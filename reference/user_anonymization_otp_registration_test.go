@@ -34,23 +34,24 @@ var otpEntryTypes = map[string]bool{
 	"UserAnonymizeOTPConsumerRecoverer": false,
 }
 
-// otpEntries lists the otp/postgres types a field type reaches through
-// go-identity structs, stopping at the first otp/postgres type on each path.
-func otpEntries(t reflect.Type, seen map[reflect.Type]bool, out map[string]bool) {
+// otpEntries maps the field path to each otp/postgres type a field type
+// reaches through go-identity structs, stopping at the first otp/postgres
+// type on each path.
+func otpEntries(t reflect.Type, path string, seen map[reflect.Type]bool, out map[string]string) {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map || t.Kind() == reflect.Chan {
 		t = t.Elem()
+	}
+	if strings.HasSuffix(t.PkgPath(), "/go-identity/otp/postgres") {
+		out[path] = t.Name()
+		return
 	}
 	if seen[t] {
 		return
 	}
 	seen[t] = true
-	if strings.HasSuffix(t.PkgPath(), "/go-identity/otp/postgres") {
-		out[t.Name()] = true
-		return
-	}
 	if t.Kind() == reflect.Struct && strings.HasPrefix(t.PkgPath(), "github.com/faustbrian/go-identity") {
 		for i := range t.NumField() {
-			otpEntries(t.Field(i).Type, seen, out)
+			otpEntries(t.Field(i).Type, path+"."+t.Field(i).Name, seen, out)
 		}
 	}
 }
@@ -86,7 +87,8 @@ func registeredOTPConsumers(t *testing.T) []string {
 	return names
 }
 
-// Every feature field holding an OTP consuming owner must register it, so
+// Every OTP consuming owner a feature field holds must be registered at its
+// own path or an enclosing one, so
 // forgetting registerOTPConsumer fails here rather than leaving a consume the
 // anonymization worker can never recover.
 func TestEveryOTPConsumingFeatureFieldRegisters(t *testing.T) {
@@ -103,20 +105,21 @@ func TestEveryOTPConsumingFeatureFieldRegisters(t *testing.T) {
 		if field.Name == "otpConsumers" || field.Name == "userAnonymizationOTP" {
 			continue
 		}
-		entries := map[string]bool{}
-		otpEntries(field.Type, map[reflect.Type]bool{}, entries)
-		consuming := false
-		for entry := range entries {
-			kind, known := otpEntryTypes[entry]
+		entries := map[string]string{}
+		otpEntries(field.Type, field.Name, map[reflect.Type]bool{}, entries)
+		for path, entry := range entries {
+			consuming, known := otpEntryTypes[entry]
 			if !known {
-				t.Fatal("classify this otp/postgres type as consuming or not", field.Name, entry)
+				t.Fatal("classify this otp/postgres type as consuming or not", path, entry)
 			}
-			consuming = consuming || kind
-		}
-		if consuming && !slices.ContainsFunc(registered, func(name string) bool {
-			return name == field.Name || strings.HasPrefix(name, field.Name+".")
-		}) {
-			t.Fatal("an OTP consuming feature field is not registered with registerOTPConsumer", field.Name, entries)
+			// A registration covers the consuming owner at its own path or at
+			// an enclosing owner state, such as one MFA OTP enrollment state
+			// holding both of its issuers.
+			if consuming && !slices.ContainsFunc(registered, func(name string) bool {
+				return path == name || strings.HasPrefix(path, name+".")
+			}) {
+				t.Fatal("an OTP consuming feature owner is not registered with registerOTPConsumer", path, entry)
+			}
 		}
 	}
 }
