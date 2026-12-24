@@ -1,0 +1,117 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"encoding/base64"
+	"sync/atomic"
+	"testing"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/session"
+)
+
+// A link callback abandoned after its journal entry is reserved, here by the
+// caller's context ending inside risk admission, leaves an unfinished
+// preparation. Recovery reports it in progress, with nothing linked, the flow
+// still issued and its custody unerased: while the lease is live it asks the
+// caller to wait for the lease, and after the lease expires the kernel still
+// keeps an unattached account-link preparation pending, because a missing
+// attachment does not prove the link never ran. A same-key retry then resumes
+// the original command and commits it once, and recovery reports that.
+func TestOneTapLinkRecoveryReportsAnUnfinishedLink(t *testing.T) {
+	f := newOneTapLinkCallbackFixture(t)
+	ctx := f.ctx
+	var abandon atomic.Pointer[context.CancelFunc]
+	c := f.start
+	c.Risk = oneTapStartIntegrationRisk(t, f.pool, &oneTapStartCounterBoundary{before: func(ctx context.Context) error {
+		if cancel := abandon.Swap(nil); cancel != nil {
+			(*cancel)()
+			return ctx.Err()
+		}
+		return nil
+	}})
+	link, err := NewAssertionOneTapLinkStartService(f.pool, oneTapLinkStartConfig(c, f.oneTapLinkSignedIn.completion))
+	if err != nil {
+		t.Fatal(err)
+	}
+	completion, err := NewAssertionOneTapLinkCompletionService(link, OneTapLinkCompletionConfig{ConfigurationID: "onetap-link-completion-v1", FlowKeys: map[uint32]session.DigestKey{1: c.Issuance.LookupKey}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := link.StartLink(ctx, f.request(t, "link-unfinished-start"))
+	flow, delivered := started.Browser()
+	if err != nil || !delivered {
+		t.Fatal("start the link flow", err)
+	}
+	request := f.callback(t, flow, "unfinished-subject")
+
+	abandoned, cancel := context.WithCancel(ctx)
+	defer cancel()
+	abandon.Store(&cancel)
+	if result, err := completion.Link(abandoned, request); err == nil || result.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("an abandoned link callback committed", result.Outcome, err)
+	}
+	if abandon.Load() != nil {
+		t.Fatal("the link callback never reached risk admission")
+	}
+	query, err := completion.LinkRecoveryQuery(ctx, flow.FlowID, oneTapLinkUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := base64.RawURLEncoding.Strict().DecodeString(string(query.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	var live bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state,lease_until>clock_timestamp() FROM identity.commands WHERE command_id=$1`, command).Scan(&state, &live); err != nil || state != "pending" || !live {
+		t.Fatal("the abandoned link callback did not leave its journal entry pending under a live lease", state, live, err)
+	}
+	untouched := func(when string) {
+		t.Helper()
+		if f.linked(t, oneTapLinkUser, "unfinished-subject") != 0 {
+			t.Fatal("an unfinished link callback linked", when)
+		}
+		if state, erased := f.flowState(t, flow.FlowID); state != "issued" || erased {
+			t.Fatal("an unfinished link callback consumed its flow or erased its custody", when, state, erased)
+		}
+	}
+	untouched("after abandonment")
+	caller := oneTapLinkRecoveryCaller(oneTapLinkUser, flow.FlowID)
+
+	pending, err := completion.RecoverLink(ctx, query, caller)
+	if err != nil || pending.Outcome != identity.CommitOutcomeInProgress || pending.CommandID != query.CommandID || pending.RetryAfter <= 0 {
+		t.Fatal("a live unfinished link was not reported in progress with a retry delay", pending.Outcome, pending.RetryAfter, err)
+	}
+	untouched("after live recovery")
+
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE command_id=$1`, command); err != nil {
+		t.Fatal(err)
+	}
+	expired, err := completion.RecoverLink(ctx, query, caller)
+	if err != nil || expired.Outcome != identity.CommitOutcomeInProgress || expired.CommandID != query.CommandID || expired.RetryAfter >= pending.RetryAfter {
+		t.Fatal("an expired unfinished link was not kept pending for a prompt retry", expired.Outcome, expired.RetryAfter, err)
+	}
+	untouched("after expired recovery")
+
+	retry, err := completion.Link(ctx, request)
+	if err != nil || retry.Outcome != identity.CommitOutcomeCommitted || retry.CommandID != query.CommandID {
+		t.Fatal("a same-key retry did not resume and commit the original link command", retry.Outcome, err)
+	}
+	if f.linked(t, oneTapLinkUser, "unfinished-subject") != 1 {
+		t.Fatal("the resumed link callback did not link exactly once")
+	}
+	if state, erased := f.flowState(t, flow.FlowID); state != "consumed" || !erased {
+		t.Fatal("the resumed link callback did not consume its flow and erase its custody", state, erased)
+	}
+	var commands int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE purpose=$1`, oneTapCallbackPurpose).Scan(&commands); err != nil || commands != 1 {
+		t.Fatal("the resumed link callback journaled another command", commands, err)
+	}
+	recovered, err := completion.RecoverLink(ctx, query, caller)
+	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.CommandID != query.CommandID {
+		t.Fatal("the resumed link outcome was not recovered as committed", recovered.Outcome, err)
+	}
+}
