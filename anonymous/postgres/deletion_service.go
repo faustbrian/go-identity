@@ -569,7 +569,7 @@ func (p *deletionPhase) restore(ctx context.Context, k kernel.RequestKeyPreparat
 		return err
 	}
 	b := input.Command.Binding
-	if input.Schema != 1 || b.CommandID != k.Admission.CommandID || b.TenantID != k.Scope.TenantID || b.ActorID != k.Scope.ActorID || b.ActorKind != k.Scope.ActorKind || b.UserID != identity.UserID(k.Scope.ActorID) || b.RecordID != string(b.UserID) || b.PolicyID != p.service.config().PolicyID || b.PolicyVersion != k.PolicyVersion || input.Command.Operation != deletionOperation() || !readInstant(input.PreparedAt) || !input.Until.After(input.PreparedAt) || input.Until.Sub(input.PreparedAt) > 20*time.Second {
+	if input.Schema != 1 || b.CommandID != k.Admission.CommandID || b.TenantID != k.Scope.TenantID || b.ActorID != k.Scope.ActorID || b.ActorKind != k.Scope.ActorKind || b.UserID != identity.UserID(k.Scope.ActorID) || b.RecordID != string(b.UserID) || b.PolicyID != p.service.config().PolicyID || b.PolicyVersion != k.PolicyVersion || input.Command.Operation != deletionOperation() || !readInstant(input.PreparedAt) || !input.Until.After(input.PreparedAt) || input.Until.Sub(input.PreparedAt) > 20*time.Second+identity.MaximumStampLead {
 		return anonymous.ErrInvalidInput
 	}
 	if f, ok := intent.Fields(); ok && !reflect.DeepEqual(f, input.Intent) {
