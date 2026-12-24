@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -50,5 +51,20 @@ func TestMFAClockLeadIncompleteDetectsAStoppedMigration(t *testing.T) {
 				t.Fatalf("incomplete=%v, want %v", got, tc.incomplete)
 			}
 		})
+	}
+}
+
+// Readiness reads names and validation only; expression text and digests can
+// change across PostgreSQL major versions.
+func TestMFAClockLeadReadinessIgnoresExpressionText(t *testing.T) {
+	for _, forbidden := range []string{"md5", "pg_get_expr", "pg_get_constraintdef", "obj_description", "conbin"} {
+		if strings.Contains(mfaClockLeadReadinessSQL, forbidden) {
+			t.Fatal("readiness compares expression text", forbidden)
+		}
+	}
+	for _, want := range []string{"convalidated", "$2,$3,$4", ")=3"} {
+		if !strings.Contains(mfaClockLeadReadinessSQL, want) {
+			t.Fatal("readiness lost", want)
+		}
 	}
 }

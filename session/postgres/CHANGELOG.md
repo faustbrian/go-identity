@@ -18,6 +18,11 @@
 - Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration that
   replaces the installed session record CHECK with
 
+- `RequireMFAClockLeadSessionSchema` checks only the clock-lead check names
+  and their validation, no longer the marker's predicate digest, so a
+  PostgreSQL major upgrade that deparses the predicate differently stays
+  ready. The migration stages still check the digest.
+
 - Add `ErrMFAClockLeadIncomplete`: `RequireOAuthMFASessionSchema` and
   `RequireMFAClockLeadSessionSchema` report a clock lead stopped before its
   cutover (the clock-lead record check and the predecessor continuation named
