@@ -174,4 +174,18 @@ func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.C
 	return nil
 }
 
-var _ kernel.OAuthSignupPreparationRefusalContributor = (*signinCallbackPhase)(nil)
+// OAuthSigninMFARequired reports whether the authenticated refusal is the
+// sealed mfa-required output, so its denial audit reads mfa_required. It
+// binds the exact original command and generation and performs no IO.
+func (p *signinCallbackPhase) OAuthSigninMFARequired(ctx context.Context, original identity.Command, generation uint64, wire []byte) (bool, error) {
+	if p == nil || original != p.original {
+		return false, identity.ForbiddenError{}
+	}
+	output, err := p.openRefusalOutput(ctx, generation, wire)
+	if err != nil {
+		return false, err
+	}
+	return output.Reason == preparationRefusalMFA, nil
+}
+
+var _ kernel.OAuthSigninMFARefusalContributor = (*signinCallbackPhase)(nil)

@@ -162,7 +162,9 @@ func TestOAuthMFAChallengeRefusesSubstitutedDeclarations(t *testing.T) {
 		"another user":   func(m *kernel.MFAContinuationPlan, _ *oauthMFAChallengePhase) { m.UserID = "CgoKCgoKCgoKCgoKCgoKCg" },
 		"factor moved":   func(m *kernel.MFAContinuationPlan, _ *oauthMFAChallengePhase) { m.FactorVersion++ },
 		"another digest": func(m *kernel.MFAContinuationPlan, _ *oauthMFAChallengePhase) { m.ScopeDigest = [32]byte{1} },
-		"output user":    func(_ *kernel.MFAContinuationPlan, p *oauthMFAChallengePhase) { p.output.User = "CgoKCgoKCgoKCgoKCgoKCg" },
+		"output user": func(_ *kernel.MFAContinuationPlan, p *oauthMFAChallengePhase) {
+			p.output.User = "CgoKCgoKCgoKCgoKCgoKCg"
+		},
 		"other output": func(_ *kernel.MFAContinuationPlan, p *oauthMFAChallengePhase) {
 			p.wire = append([]byte(nil), p.wire[:len(p.wire)-1]...)
 		},
@@ -219,4 +221,40 @@ func mustScope(t *testing.T, p *oauthMFAChallengePhase) kernel.MFAContinuationPl
 		t.Fatal(err)
 	}
 	return m
+}
+
+// The mfa-required signin is not a failure: the kernel audits it as
+// mfa_required, and the signin plan cannot carry failure counters or risk
+// evidence, so its refusal terminal charges nothing toward lockout.
+func TestSigninMFARequiredIsNotAFailure(t *testing.T) {
+	owner, phase := signinMFAFixture(t)
+	mfa, err := owner.OAuthSigninMFARequired(context.Background(), owner.original, 1, phase.wire)
+	if err != nil || !mfa {
+		t.Fatal("mfa-required refusal not reported for its audit", err)
+	}
+	account, err := owner.sealPreparationRefusal(context.Background(), 1, preparationRefusalAccount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mfa, err := owner.OAuthSigninMFARequired(context.Background(), owner.original, 1, account); err != nil || mfa {
+		t.Fatal("an ordinary account refusal reported as mfa-required", err)
+	}
+	if _, err := owner.OAuthSigninMFARequired(context.Background(), phase.command, 1, phase.wire); err == nil {
+		t.Fatal("another command reported this signin's refusal")
+	}
+	feature, proof := owner.registration(), owner.flow.statePlan
+	plan := kernel.CommandPlan{Feature: &feature, SubjectType: "authentication_attempt", Capability: &proof, Lifecycle: &kernel.LifecyclePlan{EventType: "session.created.v1"}, Audits: []kernel.AuditPlan{{EventType: "identity.oauth.handle_callback"}}}
+	if err := owner.ValidateFeatureCommand(owner.original, plan); err != nil {
+		t.Fatal("ordinary signin plan refused", err)
+	}
+	counted := plan
+	counted.CommandCounters = &kernel.CommandCounterPlan{PolicyVersion: 1}
+	if err := owner.ValidateFeatureCommand(owner.original, counted); err == nil {
+		t.Fatal("signin plan admitted failure counters")
+	}
+	risky := plan
+	risky.RiskEvidence = &kernel.RiskEvidencePlan{}
+	if err := owner.ValidateFeatureCommand(owner.original, risky); err == nil {
+		t.Fatal("signin plan admitted risk evidence")
+	}
 }

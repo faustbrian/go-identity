@@ -12,6 +12,9 @@
   the factor and policy generations, consumes the original browser and
   persists the continuation and its child. A replay converges on the same
   challenge and returns it without the bearer.
+  Its refusal audit reads `mfa_required`, and the signin plan carries no
+  failure counter or risk evidence, so an MFA user never drifts toward
+  lockout.
 
 - Document replaying the original keyed request as the recovery route for a
   One Tap sign-in, redirect or link start whose outcome is unknown, and
