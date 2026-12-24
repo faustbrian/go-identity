@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `OIDCProvider.ReauthenticationExchange` judges its window at
+  `identity.DeadlineInstant(now, startedAt)` and accepts a provider auth_time
+  up to `identity.MaximumStampLead` before `startedAt`, which is database
+  time; an earlier auth_time is still refused, and an auth_time after the
+  trusted clock is still refused.
+
 - Judge a proxy OIDC evidence binding, which the production database clock
   issues, at `identity.DeadlineInstant` when sealing and opening: an issue
   time up to `identity.MaximumStampLead` ahead of this host's clock is
