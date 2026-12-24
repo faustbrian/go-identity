@@ -79,7 +79,9 @@ func (p *otpActivePhase) PrepareRequestKey(ctx context.Context, k kernel.Request
 	if err != nil {
 		return nil, err
 	}
-	life, err := original.Lifetime(now)
+	// The primary session may be stamped on the application clock while now
+	// is database time.
+	life, err := original.LifetimeAcross(now)
 	if err != nil {
 		return nil, otpStepUpLifetimeRefusal(err)
 	}
