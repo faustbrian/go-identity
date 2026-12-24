@@ -14,6 +14,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/oauth"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -296,6 +297,22 @@ func NewLogoutService(pool *database.Pool, c LogoutServiceConfig) (*LogoutServic
 		return nil, invalid
 	}
 	return s, nil
+}
+
+// CheckMFAReadiness is the startup readiness check for the OAuthMFA
+// selection: the session store must hold the validated OAuth MFA record and
+// continuation constraints, and the mfa/postgres continuation history must
+// admit identity.oauth.callback, the only origin of an OAuth MFA session.
+// It refuses a service built without OAuthMFA. A schema mismatch is
+// ForbiddenError and a failed read UnavailableError; either must stop startup.
+func (s *LogoutService) CheckMFAReadiness(ctx context.Context) error {
+	if ctx == nil || s == nil || s.config == nil || !s.config().OAuthMFA {
+		return identity.InvalidInputError{Field: "oauth_logout_mfa"}
+	}
+	if err := sessionpg.RequireOAuthMFASessionSchema(ctx, s.pool, s.config().Session.Repository.Schema); err != nil {
+		return err
+	}
+	return mfapg.RequireOAuthContinuationSchema(ctx, s.pool)
 }
 
 // FinalRedirectAllowlist returns a copy of the exact final-page allowlist, so

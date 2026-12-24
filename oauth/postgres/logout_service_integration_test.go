@@ -335,6 +335,15 @@ func TestLogoutWithOAuthMFASelectionStillRevokesSingleFactorSessions(t *testing.
 	if !f.authenticated(t) {
 		t.Fatal("the OAuth MFA reader refused the single-factor session")
 	}
+	// This fixture installs no OAuth MFA session schema: readiness must stop
+	// startup, and a single-factor selection has no MFA readiness to check.
+	if err := f.service.CheckMFAReadiness(f.ctx); !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatal("OAuth MFA readiness without its schema", err)
+	}
+	plain := newLogoutFixture(t, false)
+	if err := plain.service.CheckMFAReadiness(plain.ctx); !errors.As(err, new(identity.InvalidInputError)) {
+		t.Fatal("OAuth MFA readiness without the selection", err)
+	}
 	result, err := f.start(t, "logout-mfa-selection", logoutTestFinal, f.csrf)
 	if err != nil {
 		t.Fatal("logout start", err)

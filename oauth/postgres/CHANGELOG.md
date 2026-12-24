@@ -6,7 +6,8 @@
   also reads and revokes completed OAuth-primary MFA sessions, fencing the
   session's recorded TOTP or OTP factor at its original generation, and still
   logs out single-factor OAuth sessions. It requires the session
-  `OAuthMFAMigrationSource` and the mfa/postgres factor history.
+  `OAuthMFAMigrationSource` and the mfa/postgres factor history;
+  `LogoutService.CheckMFAReadiness` is its startup readiness check.
 
 - Add `SigninCompletionService.WithMFA` and `CheckMFAReadiness`. With MFA
   selected, an existing-account signin (callback or signin-token) whose
