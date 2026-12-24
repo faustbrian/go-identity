@@ -1667,6 +1667,16 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if apiKeyDeleteExpired != nil {
 		adminCandidates = append(adminCandidates, apiKeyDeleteExpired.admin)
 	}
+	if c.UserAnonymization != nil {
+		// Selection admits at most one API-key storage graph.
+		keys := apiKeyOwner
+		if apiKeyDeleteExpired != nil {
+			keys = apiKeyDeleteExpired.keys
+		}
+		if err := attachUserAnonymizationAPIKey(c, d, userAnonymization, keys, c.PasswordVerification.Native.Coordinator.MaximumDuration); err != nil {
+			return err
+		}
+	}
 	httpAdminMFARecoveryIssue, err := composeAdminMFARecoveryIssueHTTP(c, adminMFARecoveryIssue, sessionOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err

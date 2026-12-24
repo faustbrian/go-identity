@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"fmt"
+	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
@@ -93,6 +94,10 @@ type UserAnonymizationConfiguration struct {
 	// is composed, needs unlink revocation history, and adds no routes or
 	// automatic dispatch.
 	OAuth *UserAnonymizationOAuthConfig
+	// APIKey selects the identity/apikey and identity/apikey/valkey consumer
+	// and its owner applications. It is required whenever APIKey is composed
+	// and adds no routes or automatic dispatch.
+	APIKey *UserAnonymizationAPIKeyConfig
 	// RetainQueuedDeliveryHistory keeps the native migrations selected
 	// without making the queued delivery worker available.
 	RetainQueuedDeliveryHistory bool
@@ -358,6 +363,9 @@ type userAnonymizationState struct {
 	oauthSchema                           string
 	oauth                                 *oauthpg.UserAnonymization
 	oauthApplication                      *kernel.UserAnonymizeOAuthApplication
+	apiKey                                *apikeypg.UserAnonymization
+	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
+	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
 	queuedDeliveryHistory                 bool
 	queuedDelivery                        *deliverypg.UserAnonymizePayloadCleaner
 	signupDeliveryEnabled                 bool
@@ -457,6 +465,11 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	if (c.SocialOAuth != nil) != (c.UserAnonymization.OAuth != nil) || c.SocialOAuth != nil &&
 		!c.SocialOAuth.RetainUnlinkRevocationHistory && (c.SocialOAuth.Unlink == nil || c.SocialOAuth.Unlink.ProviderRevocation == nil) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_oauth"}
+	}
+	// Composed API keys hold user data, so anonymization must erase them,
+	// whichever graph composes the key storage.
+	if (c.APIKey != nil || c.HTTPAPIKeyDeleteExpired != nil) != (c.UserAnonymization.APIKey != nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_apikey"}
 	}
 	if c.UserAnonymization.TOTPUnattachedEnrollmentOutputs != nil && c.MFAEnrollment == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_totp_unattached_enrollment_output"}

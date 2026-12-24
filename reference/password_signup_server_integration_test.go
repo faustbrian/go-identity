@@ -441,6 +441,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
 	anonymizeOAuth                          bool
+	anonymizeAPIKey                         bool
 	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
@@ -2663,6 +2664,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.anonymizeLocalePreferences {
 			configureReferenceLocaleAnonymization(t, &c)
 		}
+		if extensions.anonymizeAPIKey {
+			configureReferenceAPIKeyAnonymization(t, &c)
+		}
 		if extensions.anonymizeOAuth {
 			userAnonymizationPolicy.socialLink = &referenceSocialOIDCPolicy{actor: authorization.SubjectID(c.PasswordSignup.PreAuth.ActorID)}
 			f.anonymizeOAuthIssuer = configureReferenceSocialOIDC(t, &c, origin, true, false)
@@ -4254,6 +4258,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizeSessionCache {
 		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
+	}
+	if extensions.anonymizeAPIKey {
+		installReferenceAPIKeyAnonymizationHistory(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeLocalePreferences {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
@@ -7887,7 +7894,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferenceAdminMFARecoveryIssueJourney(t, ctx, f, features, workers, c, adminMFARecoveryIssuePolicy, client, network.URL, origin, messages, extensions.adminMFARecoveryIssueHTTP, extensions.adminMFAResetHTTP)
 		return
 	}
-	if apiKeyDeleteExpiredPolicy != nil {
+	// The anonymization graph selects expiry cleanup only for its MFA-capable
+	// key storage; its own journey is proven by the expiry tests.
+	if apiKeyDeleteExpiredPolicy != nil && !extensions.anonymizeAPIKey {
 		proveReferenceAPIKeyDeleteExpiredHTTPS(t, ctx, f, features, workers, c, deps, workerConfigs, server, client, network.URL, origin, messages, apiKeyDeleteExpiredPolicy)
 		return
 	}

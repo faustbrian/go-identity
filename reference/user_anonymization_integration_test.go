@@ -569,6 +569,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationOAuth(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the OAuth worker")
 	}
+	if c.UserAnonymization.APIKey != nil {
+		proveReferenceAPIKeyAnonymization(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationAPIKey(); err == nil || worker != nil {
+		t.Fatal("account anonymization without API keys enabled the API-key worker")
+	}
 	if c.UserAnonymization.SessionCompletion != nil {
 		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)
 		return

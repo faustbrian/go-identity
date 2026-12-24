@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.oauthApplication != nil
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.oauthApplication != nil || n.apiKeyApplication != nil
 }
 
 // requireUserAnonymizationOwnerChainOrder refuses a catalog where any
@@ -196,6 +196,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.localePreferences != nil {
 		if err := s.requireUserAnonymizationLocalePreferenceStorage(ctx); err != nil {
 			return err
+		}
+	}
+	if n.apiKey != nil {
+		// The acknowledgements and the per-key evidence index are native-only.
+		if err := n.apiKey.CheckSchema(ctx); err != nil {
+			return identity.UnavailableError{}
 		}
 	}
 	if n.queuedDelivery != nil {
@@ -454,6 +460,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.socialOAuthUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.apiKeyUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}
