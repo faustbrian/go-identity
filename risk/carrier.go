@@ -307,7 +307,7 @@ func validCarrierFact(f CarrierObservation, r CarrierRequest, s CarrierSource, n
 
 func carrierPurpose(r CarrierRequest, version uint64) (string, bool) {
 	b := r.Binding
-	if !scopeID(b.Tenant) || !scopeID(b.Subject) || !scopeID(b.PreAuthTransaction) || len(b.PreAuthTransaction) < 16 || !scopeID(b.Attempt) || len(b.Attempt) < 16 || b.PolicyVersion != version || !canonicalRecoveryNumber(b.CanonicalNumber) {
+	if !scopeID(b.Tenant) || !recoverySubject(b.Subject, r.Phase) || !scopeID(b.PreAuthTransaction) || len(b.PreAuthTransaction) < 16 || !scopeID(b.Attempt) || len(b.Attempt) < 16 || b.PolicyVersion != version || !canonicalRecoveryNumber(b.CanonicalNumber) {
 		return "", false
 	}
 	switch r.Phase {
@@ -318,6 +318,15 @@ func carrierPurpose(r CarrierRequest, version uint64) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// recoverySubject admits an empty subject only for a suppressed phone reset
+// initiation: a request for an absent, unverified or ineligible account still
+// runs the same velocity and carrier work and receives same-shape evidence.
+// Completion always names the recipient, so subjectless evidence can never
+// complete a reset.
+func recoverySubject(subject string, phase IssuancePhase) bool {
+	return scopeID(subject) || subject == "" && phase == PhoneResetInitiation
 }
 
 func canonicalRecoveryNumber(s string) bool {

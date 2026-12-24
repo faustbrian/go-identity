@@ -83,7 +83,7 @@ func TestCarrierPhasesAndBindingsRejectBeforeReaders(t *testing.T) {
 		}
 	}
 	for _, mutate := range []func(*PhoneRecoveryScope){
-		func(b *PhoneRecoveryScope) { b.Tenant = "" }, func(b *PhoneRecoveryScope) { b.Subject = "" },
+		func(b *PhoneRecoveryScope) { b.Tenant = "" }, func(b *PhoneRecoveryScope) { b.Subject = "not a subject" },
 		func(b *PhoneRecoveryScope) { b.CanonicalNumber = "358401234567" }, func(b *PhoneRecoveryScope) { b.CanonicalNumber = "+0001234567" },
 		func(b *PhoneRecoveryScope) { b.PreAuthTransaction = "short" }, func(b *PhoneRecoveryScope) { b.Attempt = "short" },
 		func(b *PhoneRecoveryScope) { b.PolicyVersion = 4 }, func(b *PhoneRecoveryScope) { b.RecoveryOperation = "identity.password.reset" },
@@ -392,4 +392,35 @@ func FuzzCarrierRequestBounds(f *testing.F) {
 			t.Fatal("assessed input cannot be used", err)
 		}
 	})
+}
+
+// A suppressed initiation (no recipient subject) runs the same carrier work;
+// completion without a subject is refused before any reader.
+func TestCarrierSubjectlessOnlyForInitiation(t *testing.T) {
+	now := testContext().Now
+	config := carrierConfig(t, &now)
+	reads := 0
+	for i := range config.Sources {
+		read := config.Sources[i].Read
+		config.Sources[i].Read = func(ctx context.Context, r CarrierRequest) (CarrierObservation, error) {
+			reads++
+			return read(ctx, r)
+		}
+	}
+	e, err := NewCarrierEvaluator(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := phoneBinding()
+	binding.Subject = ""
+	got, err := e.Assess(context.Background(), CarrierRequest{Binding: binding, Phase: PhoneResetInitiation})
+	if err != nil || got.Metadata().Purpose != "phone-password-reset-initiate" || reads != len(config.Sources) {
+		t.Fatal("subjectless initiation skipped the carrier readers", err, reads)
+	}
+	completion := binding
+	completion.RecoveryOperation = "identity.phone.password-reset-complete"
+	reads = 0
+	if _, err := e.Assess(context.Background(), CarrierRequest{Binding: completion, Phase: PhoneResetCompletion}); !errors.Is(err, ErrInvalidCarrierRequest) || reads != 0 {
+		t.Fatal("subjectless completion admitted", err)
+	}
 }

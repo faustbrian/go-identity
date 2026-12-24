@@ -304,7 +304,7 @@ func (k EvidenceKey) RestoreIssue(p PreparedEvidence) (EvidenceIssue, error) {
 // hashing. A valid integrity signature never substitutes for native admission.
 func validPreparedEvidence(p PreparedEvidence) bool {
 	b := p.Binding
-	if !validEvidenceCommandID(b.CommandID) || !scopeID(b.Tenant) || !scopeID(b.Subject) || !scopeID(b.Actor) || b.PolicyVersion == 0 || b.KeyVersion == 0 || b.IntentDigest == ([32]byte{}) || p.ProofDigest == ([32]byte{}) || !databaseEvidenceTime(p.PreparedAt) || !databaseEvidenceTime(p.ExpiresAt) || !p.ExpiresAt.After(p.PreparedAt) || p.ExpiresAt.Sub(p.PreparedAt) > 2*time.Minute {
+	if !validEvidenceCommandID(b.CommandID) || !scopeID(b.Tenant) || !recoverySubject(b.Subject, b.Phase) || !scopeID(b.Actor) || b.PolicyVersion == 0 || b.KeyVersion == 0 || b.IntentDigest == ([32]byte{}) || p.ProofDigest == ([32]byte{}) || !databaseEvidenceTime(p.PreparedAt) || !databaseEvidenceTime(p.ExpiresAt) || !p.ExpiresAt.After(p.PreparedAt) || p.ExpiresAt.Sub(p.PreparedAt) > 2*time.Minute {
 		return false
 	}
 	switch b.Phase {
@@ -477,6 +477,13 @@ func (s PhoneEvidenceIssuer) intent(r PhoneEvidenceRequest, now time.Time) (Evid
 	// the issuer precheck or the sole coordinator's authoritative primary read.
 	a, err := s.state.evaluation.state.counters.admitScope(c, BeforeCredential)
 	if err != nil {
+		return EvidenceIntent{}, ErrInvalidEvidenceRequest
+	}
+	// An initiation's velocity subject is anonymous for every request, so a
+	// registered and a suppressed request (one with no recipient) charge
+	// exactly the same counters; naming a user or session on either would make
+	// throttling an account oracle.
+	if r.Recovery.Phase == PhoneResetInitiation && (r.Subject.User != "" || r.Subject.Session != "") {
 		return EvidenceIntent{}, ErrInvalidEvidenceRequest
 	}
 	if _, err := counterDimensions(r.Subject, c.Tenant, a.Profile.Dimensions); err != nil {
