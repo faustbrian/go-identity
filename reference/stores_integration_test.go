@@ -253,6 +253,14 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		t.Fatal("fixture entropy unavailable")
 	}
 	name := "reference_" + hex.EncodeToString(unique[:])
+	// Native audit creates cluster-wide roles that outlive this database, and
+	// the migration plan rightly refuses a fresh audit install while they
+	// exist. Every test shares one cluster, so a test that creates the roles
+	// drops them again; roles it found are left to their owner.
+	var auditRolesBefore int
+	if err := admin.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_roles WHERE rolname IN ('audit_writer','audit_reader','audit_retention')`).Scan(&auditRolesBefore); err != nil {
+		t.Fatal("cannot read fixture audit roles")
+	}
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		t.Fatal("cannot create owned fixture database")
 	}
@@ -261,6 +269,11 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		defer cancel()
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 			t.Error("owned fixture database cleanup failed")
+		}
+		if auditRolesBefore == 0 {
+			if _, err := admin.Exec(cleanup, "DROP ROLE IF EXISTS audit_writer, audit_reader, audit_retention"); err != nil {
+				t.Error("owned fixture audit role cleanup failed")
+			}
 		}
 		if err := admin.Close(cleanup); err != nil {
 			t.Error("fixture admin cleanup failed")
