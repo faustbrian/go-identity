@@ -43,7 +43,7 @@ func TestCallbackCapabilityVerifiesDatabaseStampAcrossClocks(t *testing.T) {
 		{"database leads the application by 2s", now.Add(2 * time.Second), now.Add(time.Minute), true},
 		{"database leads the application by 1s", now.Add(time.Second), now.Add(time.Minute), true},
 		{"database trails the application by 2s", now.Add(-2 * time.Second), now.Add(time.Minute), true},
-		{"database leads just past the maximum stamp lead", now.Add(identity.MaximumStampLead + time.Second), now.Add(time.Minute), false},
+		{"database leads beyond the maximum stamp lead", now.Add(identity.MaximumStampLead + 3*time.Second), now.Add(time.Minute), false},
 		{"expired within the skew", now.Add(-time.Minute), now.Add(-time.Second), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

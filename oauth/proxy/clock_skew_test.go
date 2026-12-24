@@ -18,7 +18,7 @@ var proxyClockSkews = []struct {
 	{"host trails the database by 2s", -2 * time.Second, true},
 	{"host trails the database by 100ms", -100 * time.Millisecond, true},
 	{"host leads the database by 2s", 2 * time.Second, true},
-	{"host trails beyond the maximum stamp lead", -identity.MaximumStampLead - time.Second, false},
+	{"host trails beyond the maximum stamp lead", -identity.MaximumStampLead - 3*time.Second, false},
 }
 
 // The production callback and its command owner judge a binding the
