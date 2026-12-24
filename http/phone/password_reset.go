@@ -66,6 +66,13 @@ type PasswordResetConfig struct {
 	// DeliveryLocales opts the request handler into language negotiation for
 	// both SMS templates. Nil ignores language hints. Completion ignores it.
 	DeliveryLocales *PasswordResetDeliveryLocaleConfig
+	// ReportSendLimited answers a request the number's send family refused
+	// with 429 rate_limited and Retry-After instead of the public 202. Set it
+	// only when the native service answers numbers with and without an
+	// eligible account alike (password/postgres Suppression); otherwise the
+	// refusal would reveal registered numbers. False keeps every native result
+	// behind the 202 acknowledgment.
+	ReportSendLimited bool
 }
 
 // PasswordResetResponse is credential-free selected transport metadata.
@@ -378,7 +385,14 @@ func newPasswordResetHandler(c PasswordResetConfig, complete bool, middleware []
 					reject(w, r, identityhttp.ErrInvalidInput)
 					return
 				}
-				attemptPasswordResetRequest(r.Context(), c, s, input)
+				// The number's send family refused it, definitely, for a number
+				// with and without an account alike: nothing was sent; retry after
+				// Retry-After with a fresh Idempotency-Key.
+				if limited, ok := attemptPasswordResetRequest(r.Context(), c, s, input); ok && c.ReportSendLimited && limited.RetryAfter >= time.Second && limited.RetryAfter <= time.Hour {
+					a.out = PasswordResetResponse{CommandID: s.command, CommitOutcome: "not_committed"}
+					reject(w, r, failure{429, "rate_limited", limited.RetryAfter})
+					return
+				}
 				a.out = PasswordResetResponse{Accepted: true, CommandID: s.command}
 				write(w, r, 202)
 				return
@@ -454,16 +468,23 @@ func passwordResetEvidenceForPurpose(r risk.PhoneEvidenceResult, purpose string)
 // The public acknowledgment deliberately reveals no account-dependent native
 // result, including provider panics. This catches only the private attempt, never
 // transport writes or middleware. Actual native owners still fail closed.
-func attemptPasswordResetRequest(ctx context.Context, c PasswordResetConfig, s *passwordResetInput, input phone.PasswordResetInitiationRiskRequest) {
-	defer func() { _ = recover() }()
+// It reports only a definite send-limited refusal; every other result stays private.
+func attemptPasswordResetRequest(ctx context.Context, c PasswordResetConfig, s *passwordResetInput, input phone.PasswordResetInitiationRiskRequest) (limited otp.SendLimitedError, ok bool) {
+	defer func() {
+		if recover() != nil {
+			limited, ok = otp.SendLimitedError{}, false
+		}
+	}()
 	evaluated, err := c.Risk.EvaluatePasswordResetRequestRisk(ctx, input)
 	if err != nil || !passwordResetRiskAdmitted(evaluated, "phone-password-reset-initiate", c.Now()) {
-		return
+		return otp.SendLimitedError{}, false
 	}
 	request, err := phone.NewPasswordResetRequestRequest(phone.PasswordResetRequestRequestSpec{TenantID: s.facts.TenantID(), CommandID: s.command, Number: s.number, Flow: s.flow, RiskEvidence: evaluated.Evidence.Reference, RiskIssuanceCommandID: s.issuance, IdempotencyKey: s.key, Caller: s.caller, Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID(), DeliveryLocales: s.deliveryLocales})
-	if err == nil {
-		_, _ = c.Service.PasswordResetRequest(ctx, request)
+	if err != nil {
+		return otp.SendLimitedError{}, false
 	}
+	_, err = c.Service.PasswordResetRequest(ctx, request)
+	return errors.AsType[otp.SendLimitedError](err)
 }
 
 type passwordResetHandler struct{ pipeline http.Handler }

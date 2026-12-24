@@ -69,7 +69,11 @@ acknowledgment**, not account eligibility, durable queueing or SMS delivery.
 The same response covers native/risk/provider failure and exposes only the
 client's original attempt ID. This prevents eligibility enumeration; use native
 operational state and actual sender observations to establish delivery. The
-transport does not retry or fabricate a committed receipt.
+transport does not retry or fabricate a committed receipt. With
+`ReportSendLimited`, a request the number's send family refused answers `429`
+`rate_limited` with `Retry-After` instead; set it only when the native service
+answers numbers with and without an eligible account alike (password/postgres
+`Suppression`), or the refusal would reveal registered numbers.
 
 Successful completion returns credential-free original command/outcome,
 credential version and required session-revocation result. An error never claims

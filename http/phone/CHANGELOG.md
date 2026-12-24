@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `PasswordResetConfig.ReportSendLimited`. With it, a phone password
+  reset request that the number's send family refused answers `429`
+  `rate_limited` with `Retry-After` and `commitOutcome` `not_committed`
+  instead of the public `202`. Every other native result stays behind the
+  `202`. Set it only with a native service that answers numbers with and
+  without an eligible account alike, such as password/postgres with
+  `Suppression`.
+
 - Answer a phone signup verification send refused by the number's resend
   interval or hourly limit with 429 `rate_limited` and `Retry-After`,
   identically whether or not the number is taken, instead of 503. The

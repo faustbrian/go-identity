@@ -396,3 +396,44 @@ func FuzzPasswordResetRequestBody(f *testing.F) {
 		}
 	})
 }
+
+// A send-limited refusal stays behind the public 202 unless the deployment
+// opts in, which it may only do when the native service answers numbers with
+// and without an account alike; then it is 429 with Retry-After.
+func TestPasswordResetRequestReportsSendLimitedOnlyWhenOptedIn(t *testing.T) {
+	for _, report := range []bool{false, true} {
+		c, o, r := resetTransportFixture(t)
+		c.ReportSendLimited = report
+		o.nativeErr = otp.NewSendLimitedError(29 * time.Second)
+		h, err := phonehttp.NewPasswordResetRequestHandler(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		if !report {
+			if w.Code != 202 || w.Header().Get("Retry-After") != "" || out["accepted"] != true {
+				t.Fatal("send-limited refusal escaped the public acknowledgment", w.Code)
+			}
+			continue
+		}
+		if w.Code != 429 || w.Header().Get("Retry-After") != "29" || out["error"] != "rate_limited" || out["commitOutcome"] != "not_committed" || out["accepted"] != nil || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("opted-in send-limited refusal was not 429 with Retry-After", w.Code, w.Header().Get("Retry-After"), out)
+		}
+	}
+	// Any other native result stays private either way.
+	c, o, r := resetTransportFixture(t)
+	c.ReportSendLimited = true
+	o.nativeErr = identity.UnavailableError{}
+	h, err := phonehttp.NewPasswordResetRequestHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 202 {
+		t.Fatal("opt-in exposed a non-limited native result", w.Code)
+	}
+}
