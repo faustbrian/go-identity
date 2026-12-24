@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An authenticated TOTP step-up may prove the organization owner actions
+  `identity.organization.archive`, `restore`, `delete` and `owner-transfer`.
+
 - Accept the distinct recovery-regenerate purpose in authenticated OTP input.
   Native selection, original proof custody and atomic effects remain required.
 
