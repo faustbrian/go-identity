@@ -250,7 +250,7 @@ func (s *AccountUnlinkService) accountUnlink(ctx context.Context, r AccountUnlin
 		return out, ForbiddenError{}
 	}
 	p := g.Payload()
-	if p.Issuer != s.config.ProofIssuer || len(p.Audiences) != 1 || p.Audiences[0] != s.config.ProofAudience || p.IssuedAt.IsZero() || p.ExpiresAt.IsZero() || now.Before(p.IssuedAt) || now.Before(p.NotBefore) || !now.Before(p.ExpiresAt) || !p.ExpiresAt.After(p.IssuedAt) || p.ExpiresAt.Sub(p.IssuedAt) > s.config.MaximumProofAge || now.Sub(p.IssuedAt) >= s.config.MaximumProofAge {
+	if p.Issuer != s.config.ProofIssuer || len(p.Audiences) != 1 || p.Audiences[0] != s.config.ProofAudience || p.IssuedAt.IsZero() || p.ExpiresAt.IsZero() || !proofPayloadCurrent(now, p, s.config.MaximumProofAge) {
 		return out, ForbiddenError{}
 	}
 	command, e := NewAccountUnlinkCommand(AccountUnlinkCommand{Binding: b, Change: r.Change, Proof: g, SessionID: r.SessionID, SessionVersion: r.SessionVersion, RevokeProvider: r.RevokeProvider})
