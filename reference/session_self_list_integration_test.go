@@ -126,9 +126,16 @@ var consumerCredentialField = regexp.MustCompile(`(?i)("?[A-Za-z0-9_-]*(?:passwo
 // a fixture value, which the caller removes afterwards.
 var consumerSessionCookie = regexp.MustCompile(`(?i)((?:__Host-|__Secure-)?[A-Za-z0-9_-]*session[A-Za-z0-9_-]*=)([^\s;,"]+)`)
 
+// A standalone Bearer or Basic credential, and a password, secret or token
+// followed only by a space, lose the value too.
+var consumerSchemeCredential = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
+var consumerSpacedCredential = regexp.MustCompile(`(?i)\b(password|secret|token)\s+[^\s,;"}]+`)
+
 func redactConsumerCredentials(text string) string {
 	text = consumerCredentialField.ReplaceAllString(text, "${1}[redacted]")
-	return consumerSessionCookie.ReplaceAllString(text, "${1}[redacted]")
+	text = consumerSessionCookie.ReplaceAllString(text, "${1}[redacted]")
+	text = consumerSchemeCredential.ReplaceAllString(text, "$1 [redacted]")
+	return consumerSpacedCredential.ReplaceAllString(text, "$1 [redacted]")
 }
 
 func proveReferenceSelfDeviceInventoryDisabled(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {
@@ -404,10 +411,12 @@ func TestExternalConsumerTailRedactsFixtureAndCredentials(t *testing.T) {
 		`    body {"access_token":"tok-json-1","token_type":"Bearer","refresh_token":"tok-json-2"}` + "\n" +
 		"    Set-Cookie: __Host-session=cookie-value-1; Path=/; Secure\n" +
 		"    sent __Host-session=cookie-value-2 with x-api-key=key-value-1\n" +
+		"    retried with Bearer tok-standalone-1 and basic tok-standalone-2\n" +
+		"    leaked token tok-spaced-1, secret tok-spaced-2 and password tok-spaced-3\n" +
 		"    x_test.go:12: exchange denied 403\nlast line\n")
 	stderr := []byte("panic: token=sk_live_1234 for registered@example.invalid\n")
 	tail := externalConsumerTail(fixture, stdout, stderr)
-	for _, leaked := range []string{"synthetic-registration-password", "registered@example.invalid", "https://127.0.0.1:4443", "abc.def", "dXNlcjpwYXNz", "tok-json-1", "tok-json-2", "cookie-value-1", "cookie-value-2", "key-value-1", "sk_live_1234"} {
+	for _, leaked := range []string{"synthetic-registration-password", "registered@example.invalid", "https://127.0.0.1:4443", "abc.def", "dXNlcjpwYXNz", "tok-json-1", "tok-json-2", "cookie-value-1", "cookie-value-2", "key-value-1", "sk_live_1234", "tok-standalone-1", "tok-standalone-2", "tok-spaced-1", "tok-spaced-2", "tok-spaced-3"} {
 		if strings.Contains(tail, leaked) {
 			t.Fatalf("tail leaked %q:\n%s", leaked, tail)
 		}
