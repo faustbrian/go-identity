@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `RequestKeyConfig.PhonePasswordResetRequestSuppression`, which requires
+  `PhonePasswordResetRequestPreparationProvenance` and an applied
+  `PhonePasswordResetRequestSuppressionMigrationSource`. Its native phone
+  reset-request owner implements
+  `PhonePasswordResetRequestKeySuppressionContributor` and reports either the
+  recipient or a suppressed request; a suppressed request is stored without a
+  subject and with the suppression marker set. Call
+  `Coordinator.CheckPhonePasswordResetRequestSuppressionStorage` at startup so
+  a binary deployed before the migration refuses to start.
+
 - Add `PreparationDeniedError` and the opt-in
   `FeatureAdmissionDenialContributor`. An allowlisted request (the
   `identity.otp.send` issued and suppressed sends and the

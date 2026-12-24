@@ -38,7 +38,16 @@ type RequestKeyConfig struct {
 	// True rejects an unprepared allocation on that route; matching prepared
 	// legacy replays still retain their original bytes and unknown subject.
 	PhonePasswordResetRequestPreparationProvenance bool
-	lookupKey                                      func() [32]byte
+	// PhonePasswordResetRequestSuppression additionally lets the native phone
+	// reset-request owner prepare a suppressed request (an absent, unverified or
+	// ineligible account) under the same mapping: no subject, with the
+	// immutable suppression marker set. It requires the provenance writer above
+	// and an applied PhonePasswordResetRequestSuppressionMigrationSource; check
+	// that with CheckPhonePasswordResetRequestSuppressionStorage at startup. The
+	// owner must implement PhonePasswordResetRequestKeySuppressionContributor.
+	// False never names the marker column.
+	PhonePasswordResetRequestSuppression bool
+	lookupKey                            func() [32]byte
 }
 
 // NewRequestKeyConfig validates and copies a nonzero lookup key and trusted
@@ -252,8 +261,8 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 				var wire []byte
 				var err error
 				if preparation.phoneProvenance {
-					wire, preparation.phoneSubject, err = generatePhonePasswordResetRequestPreparation(w,
-						preparation.owner.(PhonePasswordResetRequestKeyPreparationContributor), binding, intent)
+					wire, preparation.phoneSubject, preparation.phoneSuppressed, err = generatePhonePasswordResetRequestPreparation(w,
+						preparation.owner.(PhonePasswordResetRequestKeyPreparationContributor), binding, intent, c.requestKeys.PhonePasswordResetRequestSuppression)
 				} else {
 					wire, err = generateRequestPreparation(w, preparation.owner, binding, intent)
 				}
@@ -278,7 +287,22 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 			if preparation.phoneProvenance {
 				query += `,phone_reset_request_preparation_subject_id`
 				selection += `,$14`
-				insert = append(insert, string(preparation.phoneSubject))
+				var subject any = string(preparation.phoneSubject)
+				if preparation.phoneSuppressed {
+					subject = nil
+				}
+				insert = append(insert, subject)
+				if c.requestKeys.PhonePasswordResetRequestSuppression {
+					// The marker is TRUE only for a suppressed preparation and
+					// otherwise NULL; FALSE is never written.
+					query += `,` + phoneResetRequestSuppressedColumn
+					selection += `,$15::boolean`
+					var marker any
+					if preparation.phoneSuppressed {
+						marker = true
+					}
+					insert = append(insert, marker)
+				}
 			}
 			if provenance := preparation.scimProvenance; provenance != nil {
 				query += `,scim_preparation_organization_id,scim_preparation_provider_id,scim_preparation_connection_id,
@@ -339,7 +363,8 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 }
 
 func validRequestKeyConfig(c RequestKeyConfig) bool {
-	return queryScopeText(c.Namespace) && c.lookupKey != nil && c.lookupKey() != ([32]byte{}) && validCommandQueryPolicy(c.Policy)
+	return queryScopeText(c.Namespace) && c.lookupKey != nil && c.lookupKey() != ([32]byte{}) && validCommandQueryPolicy(c.Policy) &&
+		(!c.PhonePasswordResetRequestSuppression || c.PhonePasswordResetRequestPreparationProvenance)
 }
 
 func validRequestKeyScope(s RequestKeyScope) bool {

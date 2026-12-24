@@ -167,7 +167,7 @@ func TestPhoneRequestPreparationPreservesSameInvocationSubject(t *testing.T) {
 			}
 			return wire, subject, nil
 		}}
-		got, recipient, err := generatePhonePasswordResetRequestPreparation(t.Context(), owner, binding, intent)
+		got, recipient, _, err := generatePhonePasswordResetRequestPreparation(t.Context(), owner, binding, intent, false)
 		if err != nil || recipient != subject || calls != 1 || len(got) != 3 {
 			t.Fatal("ciphertext and original recipient were not obtained together", err)
 		}
@@ -199,7 +199,7 @@ func TestPhoneRequestPreparationPreservesSameInvocationSubject(t *testing.T) {
 				}
 				return wire, "recipient", nil
 			}}
-			got, subject, err := generatePhonePasswordResetRequestPreparation(ctx, owner, binding, intent)
+			got, subject, _, err := generatePhonePasswordResetRequestPreparation(ctx, owner, binding, intent, false)
 			if err == nil || got != nil || subject != "" || err.Error() == "private phone preparation" {
 				t.Fatal("failed callback disclosed subject or ciphertext", err)
 			}

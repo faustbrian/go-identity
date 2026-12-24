@@ -39,6 +39,33 @@ type PhonePasswordResetRequestKeyPreparationContributor interface {
 	PreparePhonePasswordResetRequestKey(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, identity.UserID, error)
 }
 
+// PhonePasswordResetRequestKeySuppressionContributor is the native phone
+// request owner a PhonePasswordResetRequestSuppression composition requires.
+// Its callback is the same single authenticated preparation and reports either
+// the original recipient or, for an absent, unverified or ineligible account,
+// a suppressed request. It decides suppression from the account itself, never
+// from the initiating actor or unauthenticated wire; a registered recipient
+// must always be reported as its subject.
+type PhonePasswordResetRequestKeySuppressionContributor interface {
+	PhonePasswordResetRequestKeyPreparationContributor
+	PreparePhonePasswordResetRequestKeyOutcome(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, PhonePasswordResetRequestPreparationOutcome, error)
+}
+
+// PhonePasswordResetRequestPreparationOutcome is exactly one of a valid
+// recipient Subject or Suppressed with an empty Subject. Anything else fails
+// without retaining a mapping.
+type PhonePasswordResetRequestPreparationOutcome struct {
+	Subject    identity.UserID
+	Suppressed bool
+}
+
+func (o PhonePasswordResetRequestPreparationOutcome) valid() bool {
+	if o.Suppressed {
+		return o.Subject == ""
+	}
+	return queryScopeText(string(o.Subject))
+}
+
 type requestKeyPreparer interface {
 	PrepareRequestKey(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, error)
 }
@@ -82,6 +109,7 @@ type requestKeyPreparation struct {
 	scimProvenance                               *SCIMStandalonePatchPreparationProvenance
 	phoneProvenance                              bool
 	phoneSubject                                 identity.UserID
+	phoneSuppressed                              bool
 	// hooked marks the ResolvePreparedRequestKey entry point, the only one
 	// selected operation hooks admit.
 	hooked bool
@@ -141,6 +169,9 @@ func (c *Coordinator) validateRequestPreparation(scope RequestKeyScope, feature 
 	if c.requestKeys != nil && c.requestKeys.PhonePasswordResetRequestPreparationProvenance && scope.RouteID == phoneResetRequestOutputPurpose {
 		_, native := owner.(PhonePasswordResetRequestKeyPreparationContributor)
 		if !native || scope.Method != "POST" || feature != phoneResetRequestInputRegistration {
+			return invalidRequestKey()
+		}
+		if _, suppressible := owner.(PhonePasswordResetRequestKeySuppressionContributor); c.requestKeys.PhonePasswordResetRequestSuppression && !suppressible {
 			return invalidRequestKey()
 		}
 	}
@@ -294,26 +325,42 @@ func usernamePreparationDenial(b RequestKeyPreparationBinding) bool {
 // This per-invocation adapter reuses the established callback bounds, panic and
 // cancellation handling without introducing a second native preparation call.
 type phonePasswordResetRequestPreparer struct {
-	owner   PhonePasswordResetRequestKeyPreparationContributor
-	subject identity.UserID
+	owner       PhonePasswordResetRequestKeyPreparationContributor
+	suppression bool
+	outcome     PhonePasswordResetRequestPreparationOutcome
 }
 
 func (p *phonePasswordResetRequestPreparer) PrepareRequestKey(ctx context.Context, b RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
+	if p.suppression {
+		owner, ok := p.owner.(PhonePasswordResetRequestKeySuppressionContributor)
+		if !ok {
+			return nil, identity.UnavailableError{}
+		}
+		wire, outcome, err := owner.PreparePhonePasswordResetRequestKeyOutcome(ctx, b, intent)
+		if err != nil || !outcome.valid() {
+			return nil, identity.UnavailableError{}
+		}
+		p.outcome = outcome
+		return wire, nil
+	}
 	wire, subject, err := p.owner.PreparePhonePasswordResetRequestKey(ctx, b, intent)
 	if err != nil || !queryScopeText(string(subject)) {
 		return nil, identity.UnavailableError{}
 	}
-	p.subject = subject
+	p.outcome = PhonePasswordResetRequestPreparationOutcome{Subject: subject}
 	return wire, nil
 }
 
-func generatePhonePasswordResetRequestPreparation(ctx context.Context, owner PhonePasswordResetRequestKeyPreparationContributor, b RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, identity.UserID, error) {
-	preparer := &phonePasswordResetRequestPreparer{owner: owner}
+// generatePhonePasswordResetRequestPreparation runs the single native
+// preparation. With suppression selected the owner may report a suppressed
+// request instead of a subject.
+func generatePhonePasswordResetRequestPreparation(ctx context.Context, owner PhonePasswordResetRequestKeyPreparationContributor, b RequestKeyPreparationBinding, intent identity.RequestIntent, suppression bool) ([]byte, identity.UserID, bool, error) {
+	preparer := &phonePasswordResetRequestPreparer{owner: owner, suppression: suppression}
 	wire, err := generateRequestPreparation(ctx, preparer, b, intent)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	return wire, preparer.subject, nil
+	return wire, preparer.outcome.Subject, preparer.outcome.Suppressed, nil
 }
 
 // oauthLinkStartPreparationDenial admits only the exact native OAuth account
