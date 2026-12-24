@@ -47,6 +47,17 @@
 - Session anonymization completion now returns a recorded acknowledgement
   even when a hold was placed after it; a hold blocks only a first erasure.
 
+- Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration that
+  replaces the installed session record CHECK with
+  `session_record_binding_clock_lead_v1`, the same predicate with
+  `identity.MaximumStampLead` added to the MFA proof order and the factor
+  deadline ceiling. Install it last in the record-constraint chain.
+- Fix: stored-record expiry derivation, stored reads, revoke-set, revoke,
+  update, replay evidence and end-session mappings judge a record at
+  `Session.LifetimeAcross(LastActivityAt)`, so an MFA record whose
+  application-stamped primary proof leads its database-stamped activity is
+  accepted within the lead.
+
 - Fix: bearer alias reads judge the database-stamped alias on the
   application clock, and MFA-consumed pre-auth checks and trusted-device
   completion judge the application-stamped flow, session and proof on
