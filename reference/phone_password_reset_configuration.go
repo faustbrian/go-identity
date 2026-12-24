@@ -66,7 +66,7 @@ type phonePasswordResetState struct {
 	policyVersion          uint64
 	preparationProvenance  bool
 	suppression            bool
-	// riskPolicies and commandQuery decide the suppressed request's
+	// riskPolicies and commandPolicies decide the suppressed request's
 	// anonymous-flow risk evaluation and its own command observation.
 	riskPolicies    []*kernel.CommandQueryPolicy
 	commandPolicies []*kernel.CommandQueryPolicy
