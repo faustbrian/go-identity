@@ -3176,6 +3176,18 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// that also reject a graph without native passkeys.
 		invalid.HTTPPasskey = nil
 		invalid.UserAnonymization = nil
+		if invalid.PhonePasswordReset != nil && invalid.PhonePasswordReset.Request.Suppression {
+			// Suppression requires the anonymization histories removed above;
+			// isolate the passkey guard from that separate requirement.
+			reset := *invalid.PhonePasswordReset
+			reset.Request.Suppression, reset.Request.RequestKeys.PhonePasswordResetRequestSuppression, reset.Request.Risk.Store.SuppressedInitiation = false, false, false
+			invalid.PhonePasswordReset = &reset
+			if invalid.HTTPPhonePasswordReset != nil {
+				http := *invalid.HTTPPhonePasswordReset
+				http.ReportSendLimited = false
+				invalid.HTTPPhonePasswordReset = &http
+			}
+		}
 		invalid.HTTPUserAnonymization = nil
 		if a := invalid.AdminAuthorization; a != nil && a.UserDelete != nil {
 			// Admin user deletion requires user anonymization too.
