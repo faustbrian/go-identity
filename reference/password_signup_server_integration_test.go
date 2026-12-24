@@ -4965,6 +4965,13 @@ END $$`); err != nil {
 	if seen["identity.mfa.security-key-assert-options"] != securityKeyAssertion {
 		t.Fatal("security-key assertion route selection differs from the Reference document")
 	}
+	securityKeyVerify := c.HTTPMFA != nil && c.HTTPMFA.PasswordSecurityKeyVerify
+	if securityKeyVerify {
+		wantOperations++
+	}
+	if seen["identity.mfa.security-key-assert-verify"] != securityKeyVerify {
+		t.Fatal("security-key verification route selection differs from the Reference document")
+	}
 	if c.HTTPMFAEnrollment != nil {
 		wantOperations++
 		if !seen["identity.mfa.enable"] {

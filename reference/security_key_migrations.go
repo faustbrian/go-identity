@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	webauthnpg "github.com/faustbrian/go-webauthn/postgres"
 )
@@ -224,4 +226,60 @@ func (s StoreSet) SecurityKeyMFAMigrations(ctx context.Context) (migrations.Sour
 		return nil, identity.UnavailableError{}
 	}
 	return fixedMigrationSource(slices.Clone(catalog[i].history)), nil
+}
+
+// securityKeySessionMigrationCatalog installs the security-key session record
+// history (schemas 23 and 24) after every session record predecessor, when
+// security-key completion is selected or its history is already installed.
+// The native source validates the actual predecessor and refuses unknown ones.
+func (s StoreSet) securityKeySessionMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if s.state == nil || s.state.features == nil {
+		return catalog, nil
+	}
+	schema := s.state.features.migrations.passwordSigninSchema
+	if schema == "" {
+		return catalog, nil
+	}
+	if s.state.features.securityKeyCompletion == nil {
+		installed, err := s.securityKeySessionMigrationInstalled(ctx, schema)
+		if err != nil || !installed {
+			return catalog, err
+		}
+	}
+	previous := ""
+	for _, history := range catalog {
+		for _, guard := range history.guards {
+			if guard.schema != schema {
+				continue
+			}
+			for _, constraint := range guard.constraints {
+				if strings.HasPrefix(constraint, "sessions.session_record_binding_") {
+					previous = strings.TrimPrefix(constraint, "sessions.")
+				}
+			}
+		}
+	}
+	record, err := (sessionpg.SecurityKeyMFARecordMigrationSource{Schema: schema, PreviousConstraint: previous, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	owners := map[migrations.Version]ModuleID{1: "identity/session/postgres", 2: "identity/session/postgres", 3: "identity/session/postgres"}
+	return append(catalog, migrationHistory{namespace: securityKeySessionNamespace, history: record, owners: owners,
+		guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"sessions.session_record_binding_security_key_mfa_v1", "sessions.session_credential_continuation_security_key_mfa_v1"}}}}), nil
+}
+
+const securityKeySessionNamespace = "identity_session_security_key_mfa_record"
+
+// securityKeySessionMigrationInstalled keeps an installed history in the
+// catalog after completion is deselected; it selects no operation owner.
+func (s StoreSet) securityKeySessionMigrationInstalled(ctx context.Context, schema string) (bool, error) {
+	if s.state.pool == nil || s.state.pool.Raw() == nil {
+		return false, nil
+	}
+	var installed bool
+	err := s.state.pool.Raw().QueryRow(ctx, `SELECT
+ EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=$1)
+ OR EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$2 AND c.relname='sessions' AND k.conname='session_record_binding_security_key_mfa_v1')`,
+		"golib_migrations_"+securityKeySessionNamespace, schema).Scan(&installed)
+	return installed, err
 }

@@ -119,6 +119,7 @@ type featureMigrationConfig struct {
 	passwordMFA, passwordTOTP                               bool
 	passwordRecovery                                        bool
 	passwordOTP                                             bool
+	passwordSecurityKey                                     bool
 	emailOTP                                                bool
 	phoneOTP                                                bool
 	onlineOTPCustody                                        bool

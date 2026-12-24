@@ -264,6 +264,7 @@ type featureState struct {
 	mfaEnrollment                         *mfaEnrollmentState
 	securityKeyEnrollment                 *securityKeyEnrollmentState
 	securityKeyAssertion                  mfa.SecurityKeyAssertionService
+	securityKeyCompletion                 *passwordSecurityKeyCompletionService
 	retainSecurityKeyEnrollmentHistory    bool
 	mfaOTPEnrollment                      *mfaOTPEnrollmentState
 	mfaListing                            *mfa.ListService
@@ -1041,11 +1042,16 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	securityKeyCompletionOwner, err := composeSecurityKeyCompletion(c, d, passwordSigninOwner, evaluator)
+	if err != nil {
+		return err
+	}
 	migrationConfig.passwordMFA = c.PasswordSignin != nil && c.PasswordSignin.MFA != nil
 	migrationConfig.organizationMFAPassword = migrationConfig.passwordMFA && c.Organization != nil && c.Organization.ActiveSelection
 	migrationConfig.passwordTOTP = passwordTOTP != nil
 	migrationConfig.passwordRecovery = passwordRecovery != nil
 	migrationConfig.passwordOTP = passwordOTP != nil
+	migrationConfig.passwordSecurityKey = securityKeyCompletionOwner != nil
 	passwordSignupOwner, err := composePasswordSignup(c, d, evaluator)
 	if err != nil {
 		return err
@@ -2371,6 +2377,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.securityKeyEnrollment = securityKeyEnrollmentOwner
 	if securityKeyAssertionOwner != nil {
 		s.features.securityKeyAssertion = securityKeyAssertionOwner
+	}
+	if securityKeyCompletionOwner != nil {
+		s.features.securityKeyCompletion = securityKeyCompletionOwner
 	}
 	s.features.retainSecurityKeyEnrollmentHistory = c.RetainSecurityKeyEnrollmentHistory || securityKeyEnrollmentOwner != nil
 	s.features.otpFactorStorage = c.installsOTPFactorStorage()

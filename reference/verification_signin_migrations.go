@@ -46,7 +46,7 @@ func (s StoreSet) verificationSigninMigrationCatalog(ctx context.Context, catalo
 	}
 	catalog = append(catalog, migrationHistory{namespace: "identity_verification_signin_session", history: steps, owners: map[migrations.Version]ModuleID{1: "identity/session/postgres"}, guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_issuances_verification_parent_unique"}, columns: []string{"session_issuances.verification_command_id"}, constraints: []string{"session_issuances.session_issuances_purpose_v7", "session_issuances.session_issuances_verification_parent"}}}})
 	selected := s.state.features.migrations
-	if verificationFirst && (s.state.features.verificationTOTP != nil || selected.magicTOTP || selected.passwordTOTP || selected.passwordRecovery || selected.passwordOTP) {
+	if verificationFirst && (s.state.features.verificationTOTP != nil || selected.magicTOTP || selected.passwordTOTP || selected.passwordSecurityKey || selected.passwordRecovery || selected.passwordOTP) {
 		catalog, err = magicLinkTOTPRequiredMigrations(ctx, catalog, schema, s.state.config.Schema, true)
 		if err != nil {
 			return nil, err

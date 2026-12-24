@@ -366,7 +366,7 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 			}
 		}
 	}
-	if state.features != nil && (state.features.migrations.magicSessionSchema != "" || state.features.migrations.passwordTOTP || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP || state.features.verificationSignin != nil || passkeyTOTP) {
+	if state.features != nil && (state.features.migrations.magicSessionSchema != "" || state.features.migrations.passwordTOTP || state.features.migrations.passwordSecurityKey || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP || state.features.verificationSignin != nil || passkeyTOTP) {
 		schema := state.features.migrations.magicSessionSchema
 		if schema == "" {
 			schema = state.features.migrations.passwordSigninSchema
@@ -387,7 +387,7 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 				case "sessions.session_credential_continuation_v1":
 					guards[i].constraints[j] = "sessions.session_credential_continuation_v2"
 				}
-				if state.features.migrations.magicTOTP || state.features.migrations.passwordTOTP || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP || state.features.verificationTOTP != nil || passkeyTOTP {
+				if state.features.migrations.magicTOTP || state.features.migrations.passwordTOTP || state.features.migrations.passwordSecurityKey || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP || state.features.verificationTOTP != nil || passkeyTOTP {
 					switch guards[i].constraints[j] {
 					case "session_issuances.session_issuances_purpose_v5":
 						guards[i].constraints[j] = "session_issuances.session_issuances_purpose_v6"
@@ -397,7 +397,7 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 						guards[i].constraints[j] = "sessions.session_record_binding_v6"
 					}
 				}
-				if state.features.migrations.passwordTOTP || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP || passkeyTOTP {
+				if state.features.migrations.passwordTOTP || state.features.migrations.passwordSecurityKey || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP || passkeyTOTP {
 					switch guards[i].constraints[j] {
 					case "sessions.session_record_binding_v6":
 						guards[i].constraints[j] = "sessions.session_record_binding_v7"
@@ -429,7 +429,7 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 						guards[i].constraints[j] = "session_issuances.session_issuances_purpose_v7"
 					}
 				}
-				if state.features.verificationSessionLineage == VerificationBeforeMFA && (state.features.verificationTOTP != nil || state.features.migrations.magicTOTP || state.features.migrations.passwordTOTP || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP) {
+				if state.features.verificationSessionLineage == VerificationBeforeMFA && (state.features.verificationTOTP != nil || state.features.migrations.magicTOTP || state.features.migrations.passwordTOTP || state.features.migrations.passwordSecurityKey || state.features.migrations.passwordRecovery || state.features.migrations.passwordOTP) {
 					switch guards[i].constraints[j] {
 					case "session_issuances.session_issuances_purpose_v5", "session_issuances.session_issuances_purpose_v6", "session_issuances.session_issuances_purpose_v7":
 						guards[i].constraints[j] = "session_issuances.session_issuances_purpose_v8"
@@ -682,6 +682,7 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 
 func readinessCatalogGuardsForHistory(state *storeState, history migrationHistory, trustedDeviceSchema string) []migrationGuard {
 	guards := trustedDeviceUseReadinessGuards(readinessCatalogGuards(state, history), trustedDeviceSchema)
+	guards = securityKeySessionReadinessGuards(state, guards)
 	guards = phoneSignupReadinessGuards(state, guards)
 	guards = phoneOTPTOTPReadinessGuards(state, guards)
 	guards = organizationMFAPasswordReadinessGuards(state, guards)
@@ -746,6 +747,34 @@ func trustedDeviceUseReadinessGuards(guards []migrationGuard, schema string) []m
 				if strings.HasPrefix(constraint, "session_issuances.session_issuances_purpose_") {
 					guards[i].constraints[j] = "session_issuances.session_issuances_purpose_device_use_v1"
 				}
+			}
+		}
+	}
+	return guards
+}
+
+// securityKeySessionReadinessGuards requires the security-key session record
+// successors in place of the predecessors its cutover drops. It follows
+// trusted-device use and precedes the phone SMS-code suffix, whose own names
+// it leaves unchanged. Historical collision guards stay intact.
+func securityKeySessionReadinessGuards(state *storeState, guards []migrationGuard) []migrationGuard {
+	f := state.features
+	if f == nil || !f.migrations.passwordSecurityKey || f.migrations.passwordSigninSchema == "" {
+		return guards
+	}
+	schema := f.migrations.passwordSigninSchema
+	guards = slices.Clone(guards)
+	for i := range guards {
+		if guards[i].schema != schema {
+			continue
+		}
+		guards[i].constraints = slices.Clone(guards[i].constraints)
+		for j, constraint := range guards[i].constraints {
+			switch constraint {
+			case "sessions.session_record_binding_v6", "sessions.session_record_binding_v7", "sessions.session_record_binding_v8", "sessions.session_record_binding_v9", "sessions.session_record_binding_passkey_mfa_v1", "sessions.session_record_binding_trusted_device_v1", "sessions.session_record_binding_password_mfa_v1":
+				guards[i].constraints[j] = "sessions.session_record_binding_security_key_mfa_v1"
+			case "sessions.session_credential_continuation_v3", "sessions.session_credential_continuation_v4", "sessions.session_credential_continuation_v5", "sessions.session_credential_continuation_v6", "sessions.session_credential_continuation_passkey_mfa_v1", "sessions.session_credential_continuation_trusted_device_v1", "sessions.session_credential_continuation_password_mfa_v1":
+				guards[i].constraints[j] = "sessions.session_credential_continuation_security_key_mfa_v1"
 			}
 		}
 	}

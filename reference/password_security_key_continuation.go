@@ -7,9 +7,11 @@ import (
 	"slices"
 	"time"
 
+	bearerauth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
+	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -75,13 +77,32 @@ func newPasswordSecurityKeyContinuationSource(pool *database.Pool, c passwordSec
 	return s, nil
 }
 
+// passwordSecurityKeyContinuationInput is the continuation custody an options
+// or verify request presents.
+type passwordSecurityKeyContinuationInput struct {
+	TenantID         identity.TenantID
+	ContinuationID   mfa.ContinuationID
+	Proof            capability.Proof
+	PreAuthID        identity.PreAuthTransactionID
+	Cookie           bearerauth.BearerCredential
+	Caller           authorization.DecisionContext
+	Origin, Callback string
+}
+
 // AuthenticateSecurityKeyAssertion authenticates every part of the original
 // continuation for one options request and returns its complete custody.
 func (s *passwordSecurityKeyContinuationSource) AuthenticateSecurityKeyAssertion(ctx context.Context, r mfa.SecurityKeyAssertOptionsRequest) (mfapg.SecurityKeyAssertionContinuation, error) {
 	if ctx == nil || s == nil || r.Validate() != nil {
 		return nil, invalidPasswordSecurityKey()
 	}
-	grant, primaryID, _, err := s.issuer.ReadIssuanceOrigin(ctx, s.pool, r.Proof, "identity.mfa.complete")
+	return s.authenticate(ctx, passwordSecurityKeyContinuationInput{TenantID: r.TenantID, ContinuationID: r.ContinuationID, Proof: r.Proof, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Caller: r.Caller, Origin: r.Origin, Callback: r.Callback})
+}
+
+// authenticate authenticates the continuation proof and its capability
+// origin, the flow cookie, the original password primary and the current
+// directory and policy authority.
+func (s *passwordSecurityKeyContinuationSource) authenticate(ctx context.Context, r passwordSecurityKeyContinuationInput) (*passwordSecurityKeyContinuation, error) {
+	grant, primaryID, replayVersion, err := s.issuer.ReadIssuanceOrigin(ctx, s.pool, r.Proof, "identity.mfa.complete")
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +173,7 @@ func (s *passwordSecurityKeyContinuationSource) AuthenticateSecurityKeyAssertion
 		return nil, identity.ForbiddenError{}
 	}
 	credential := kernel.CredentialAdmission{Credential: identity.CredentialRef{ID: identity.CredentialID(primary.Authentication.CredentialID), TenantID: r.TenantID, UserID: user, Kind: identity.CredentialPassword, Owner: "identity/password", Version: primary.Authentication.CredentialVersion}, UserAuthorityVersion: vector.User.Version, IdentifierAuthorityVersion: vector.Identifier.Version, CredentialAuthorityVersion: vector.Credential.Version}
-	return &passwordSecurityKeyContinuation{source: s, flow: flow, primaryID: primaryID, recipient: primary.Recipient, credential: credential, scope: scope, authorization: epoch.Version,
+	return &passwordSecurityKeyContinuation{source: s, flow: flow, primaryID: primaryID, primary: primary, continuation: continuation, replayVersion: replayVersion, recipient: primary.Recipient, credential: credential, scope: scope, authorization: epoch.Version,
 		directory: kernel.DirectoryAuthorityAdmission{Query: directory.Query, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion},
 		bindings:  mfapg.SecurityKeyAssertionContinuationBindings{Grant: grant, Issuer: s.config.IssuerURL, ContinuationID: r.ContinuationID, PreAuthID: r.PreAuthID, UserID: user, PrimaryCommandID: primaryID, PolicyVersion: c.PolicyVersion, ExpiresAt: c.ExpiresAt}}, nil
 }
@@ -162,6 +183,9 @@ type passwordSecurityKeyContinuation struct {
 	source        *passwordSecurityKeyContinuationSource
 	flow          session.PreAuthTransaction
 	primaryID     identity.CommandID
+	primary       passwordpg.MFAPasswordPrimary
+	continuation  mfa.PartialAuthContinuation
+	replayVersion uint32
 	recipient     kernel.RecipientRecord
 	credential    kernel.CredentialAdmission
 	directory     kernel.DirectoryAuthorityAdmission

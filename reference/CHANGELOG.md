@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `SecurityKeyConfiguration.Completion` and
+  `HTTPMFAConfiguration.PasswordSecurityKeyVerify` select security-key login
+  completion at `POST /v1/mfa/security-key-assert-verify`. The assertion,
+  the ceremony and child consumption, the continuation completion and the
+  session commit in one transaction; a retry returns metadata only.
+  `FeatureSet.MFASecurityKeyCompletion` exposes the composed service. The
+  graph installs the security-key session record history (schemas 23 and 24)
+  after the password MFA session history.
+
 - JWT access issuers (workload and OIDC) refuse at composition a signing
   authority whose maximum TTL is shorter than `Protocol.AccessTTL`; before,
   every issuance failed at runtime.

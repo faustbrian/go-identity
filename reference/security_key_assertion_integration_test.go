@@ -5,12 +5,15 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 
@@ -41,8 +44,9 @@ func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConf
 	t.Helper()
 	configureReferencePasswordMFA(t, c, origin)
 	c.PasswordSignin.MFA.AllowedMethods = []string{"security-key"}
+	totp := c.PasswordSignin.TOTP
 	c.PasswordSignin.TOTP = nil
-	c.HTTPMFA.PasswordTOTPVerify, c.HTTPMFA.PasswordSecurityKeyOptions = false, true
+	c.HTTPMFA.PasswordTOTPVerify, c.HTTPMFA.PasswordSecurityKeyOptions, c.HTTPMFA.PasswordSecurityKeyVerify = false, true, true
 	host, err := url.Parse(origin)
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +64,8 @@ func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConf
 		MaximumDuration: 3 * time.Second, Coordinator: c.PasswordSignin.Native.Coordinator, RequestKeys: requestKeys, IntentKey: [32]byte{196},
 		Protocol: webauthn.Config{TenantID: otpTenant, RelyingParty: webauthn.RelyingParty{ID: host.Hostname(), Name: "Example", Origins: []string{origin}, Version: 1}, ChallengeKey: challenge, MaximumDuration: 3 * time.Second},
 	}}
+	c.SecurityKeys.Completion = &reference.SecurityKeyCompletionConfiguration{ConfigurationID: "reference-security-key-completion-v1", PolicyID: "reference-security-key-completion",
+		ActiveEnvelopeKeyID: totp.ActiveEnvelopeKeyID, RiskKeys: totp.RiskKeys, MaximumDuration: 3 * time.Second}
 }
 
 func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.Context, f liveStores, client *http.Client, base, origin string, user identity.UserID) {
@@ -89,7 +95,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		}
 		data, err := io.ReadAll(io.LimitReader(response.Body, 300001))
 		closed := response.Body.Close()
-		if err != nil || closed != nil || len(data) > 300000 || response.Header.Get("Cache-Control") != "no-store" || strings.HasPrefix(path, "/v1/mfa/") && response.Header.Get("Set-Cookie") != "" {
+		if err != nil || closed != nil || len(data) > 300000 || response.Header.Get("Cache-Control") != "no-store" || path == "/v1/mfa/security-key-assert-options" && response.Header.Get("Set-Cookie") != "" {
 			t.Fatal("assertion response bounds, cache or cookie leak")
 		}
 		return response, data
@@ -127,7 +133,11 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1,active_factors=0 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
 		t.Fatal(err)
 	}
-	credential := seedReferenceConfirmedSecurityKeyFor(t, ctx, f, user, host.Hostname(), origin)
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := seedReferenceConfirmedSecurityKeyWith(t, ctx, f, user, host.Hostname(), origin, referenceSecurityKeyCOSE(signer))
 	flow, cookies, response, primary := signin()
 	callback := origin + "/reset"
 	if response.StatusCode != http.StatusOK || !primary.ChallengeRequired || primary.SignedIn || response.Header.Get("X-MFA-Token") == "" {
@@ -176,11 +186,95 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	}
 	// MaxAttempts is 3: one more round is allowed, and the last attempt is
 	// kept for completion, so the round after it is refused.
-	if status, second := options("reference-security-key-assert-b"); status != http.StatusOK || len(second["options"]) == 0 || attempts() != before-2 {
+	status, second := options("reference-security-key-assert-b")
+	if status != http.StatusOK || len(second["options"]) == 0 || attempts() != before-2 {
 		t.Fatal("second assertion round unavailable", status, string(second["error"]))
 	}
 	if status, spent := options("reference-security-key-assert-c"); status != http.StatusForbidden || len(spent["options"]) != 0 || attempts() != before-2 {
 		t.Fatal("the last continuation attempt was spent on options", status, string(spent["error"]))
 	}
+	// Verification completes the continuation with the second round's
+	// ceremony and issues the session; a bad signature commits nothing.
+	var ceremony string
+	var delivered struct {
+		PublicKey struct {
+			Challenge string `json:"challenge"`
+		} `json:"publicKey"`
+	}
+	if json.Unmarshal(second["commandID"], &ceremony) != nil || json.Unmarshal(second["options"], &delivered) != nil || delivered.PublicKey.Challenge == "" {
+		t.Fatal("second assertion round has no ceremony")
+	}
+	verify := func(command string, assertion []byte) (*http.Response, map[string]json.RawMessage) {
+		body := map[string]any{"commandID": command, "preAuthID": flow.FlowID, "continuationID": primary.ChallengeID, "token": token, "ceremonyID": ceremony, "credential": json.RawMessage(assertion), "callbackURL": callback}
+		response, data := invoke("/v1/mfa/security-key-assert-verify", body, "", cookies)
+		var out map[string]json.RawMessage
+		if json.Unmarshal(data, &out) != nil {
+			t.Fatal("assert-verify response malformed", response.StatusCode)
+		}
+		return response, out
+	}
+	newCommand := func() string {
+		id, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(id)
+	}
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response, out := verify(newCommand(), referenceSecurityKeyAssertion(t, other, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 2)); response.StatusCode != http.StatusForbidden || string(out["signedIn"]) != "false" || attempts() != before-2 {
+		t.Fatal("an assertion from another key was accepted or spent an attempt", response.StatusCode, string(out["error"]))
+	}
+	command := newCommand()
+	response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 2))
+	if response.StatusCode != http.StatusOK || string(out["signedIn"]) != "true" || string(out["commitOutcome"]) != `"committed"` || len(out["sessionID"]) == 0 || len(response.Cookies()) == 0 {
+		t.Fatal("security-key verification did not sign in", response.StatusCode, string(out["error"]))
+	}
+	var state int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM identity_mfa.continuations WHERE tenant_id=$1 AND user_id=$2 AND continuation_id=$3`, otpTenant, string(user), primary.ChallengeID).Scan(&state); err != nil || state == 1 {
+		t.Fatal("the continuation was not completed", state, err)
+	}
+	if response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 3)); response.StatusCode != http.StatusConflict || string(out["error"]) != `"replay"` || len(response.Cookies()) != 0 {
+		t.Fatal("a verification retry redelivered a session", response.StatusCode, string(out["error"]))
+	}
 	p.proven = true
+}
+
+// referenceSecurityKeyCOSE encodes an ES256 public key as a COSE key.
+func referenceSecurityKeyCOSE(key *ecdsa.PrivateKey) []byte {
+	coord := func(b []byte) []byte { return append([]byte{0x58, byte(len(b))}, b...) }
+	x, y := make([]byte, 32), make([]byte, 32)
+	key.PublicKey.X.FillBytes(x)
+	key.PublicKey.Y.FillBytes(y)
+	cose := []byte{0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21}
+	cose = append(cose, coord(x)...)
+	cose = append(cose, 0x22)
+	return append(cose, coord(y)...)
+}
+
+// referenceSecurityKeyAssertion is a genuine ES256 assertion over the
+// delivered challenge, signed by key, with user presence and verification.
+func referenceSecurityKeyAssertion(t *testing.T, key *ecdsa.PrivateKey, id, handle []byte, challenge, origin, rpID string, count uint32) []byte {
+	t.Helper()
+	client, err := json.Marshal(map[string]any{"type": "webauthn.get", "challenge": challenge, "origin": origin, "crossOrigin": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := sha256.Sum256([]byte(rpID))
+	auth := append(append([]byte{}, rp[:]...), 0x05)
+	auth = append(auth, byte(count>>24), byte(count>>16), byte(count>>8), byte(count))
+	h := sha256.Sum256(client)
+	digest := sha256.Sum256(append(bytes.Clone(auth), h[:]...))
+	sig, err := ecdsa.SignASN1(rand.Reader, key, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.RawURLEncoding.EncodeToString
+	wire, err := json.Marshal(map[string]any{"id": b64(id), "rawId": b64(id), "type": "public-key", "response": map[string]string{"clientDataJSON": b64(client), "authenticatorData": b64(auth), "signature": b64(sig), "userHandle": b64(handle)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wire
 }

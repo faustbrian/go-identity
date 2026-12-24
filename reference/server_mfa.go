@@ -49,10 +49,14 @@ type HTTPMFAConfiguration struct {
 	// options for password-MFA continuations. It requires
 	// SecurityKeys.Assertion and shares the delivery IP budget's limiter.
 	PasswordSecurityKeyOptions bool
-	ActorID                    identity.ActorID
-	PolicyRevision             authorization.Revision
-	VerificationNamespace      string
-	VerificationKey            [32]byte
+	// PasswordSecurityKeyVerify independently selects security-key login
+	// completion for password-MFA continuations. It requires
+	// SecurityKeys.Completion and the verification rate namespace.
+	PasswordSecurityKeyVerify bool
+	ActorID                   identity.ActorID
+	PolicyRevision            authorization.Revision
+	VerificationNamespace     string
+	VerificationKey           [32]byte
 }
 
 type mfaHTTPState struct {
@@ -72,6 +76,7 @@ type mfaHTTPState struct {
 	send         *passwordTOTPHTTPProfile
 	delivery     *identityhttp.AuthRateLimiter
 	securityKey  *passwordTOTPHTTPProfile
+	keyVerify    *passwordTOTPHTTPProfile
 }
 
 type passwordTOTPHTTPProfile struct {
@@ -86,7 +91,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_mfa"}
-	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend && !c.HTTPMFA.PasswordSecurityKeyOptions) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
+	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend && !c.HTTPMFA.PasswordSecurityKeyOptions && !c.HTTPMFA.PasswordSecurityKeyVerify) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
 		return nil, invalid
 	}
 	h := *c.HTTPMFA
@@ -185,10 +190,20 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		}
 		out.securityKey, out.delivery = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.SecurityKeys.Assertion.Native.MaximumDuration}, rate.limiter
 	}
+	if h.PasswordSecurityKeyVerify {
+		if c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil || c.PasswordSignin.MFA == nil || c.SecurityKeys == nil || c.SecurityKeys.Completion == nil {
+			return nil, invalid
+		}
+		n, p := c.PasswordSignin.Native, *c.PasswordSignin.PreAuth
+		if p.Origin != base.deployment.Origin || p.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
+			return nil, invalid
+		}
+		out.keyVerify = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.SecurityKeys.Completion.MaximumDuration}
+	}
 	if (authorization.DecisionContext{PolicyRevision: h.PolicyRevision, Request: authorization.Request{Tenant: "configuration", Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(h.ActorID)}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: "configuration"}}}).Validate() != nil {
 		return nil, invalid
 	}
-	if h.TOTPVerify || h.PasswordTOTPVerify || h.UsernameTOTPVerify || h.VerificationTOTPVerify || h.PasskeyTOTPVerify || h.PhoneOTPTOTPVerify || h.PasswordRecoveryUse || h.PasswordOTPVerify {
+	if h.TOTPVerify || h.PasswordTOTPVerify || h.UsernameTOTPVerify || h.VerificationTOTPVerify || h.PasskeyTOTPVerify || h.PhoneOTPTOTPVerify || h.PasswordRecoveryUse || h.PasswordOTPVerify || h.PasswordSecurityKeyVerify {
 		limiter, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: h.VerificationNamespace, Key: h.VerificationKey, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
 		if err != nil {
 			return nil, invalid
@@ -375,6 +390,18 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 		}
 		p := h.securityKey
 		config.SecurityKeyAssertOptions = &mfahttp.SecurityKeyAssertOptionsConfig{Network: network, Service: owner, Rate: h.delivery, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: p.timeout}
+	}
+	if h != nil && h.keyVerify != nil {
+		owner, err := f.MFASecurityKeyCompletion()
+		if err != nil {
+			return nil, err
+		}
+		native, ok := owner.(mfahttp.SecurityKeyVerifyService)
+		if !ok {
+			return nil, identity.InvalidInputError{Field: "reference_http_mfa_security_key_verify"}
+		}
+		p := h.keyVerify
+		config.SecurityKeyAssertVerify = &mfahttp.SecurityKeyAssertVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
 	}
 	feature, err := mfahttp.NewFeature(config)
 	if err != nil {

@@ -25,6 +25,10 @@ type SecurityKeyConfiguration struct {
 	// Assertion selects security-key assertion options for password-MFA
 	// continuations; see SecurityKeyAssertionConfiguration.
 	Assertion *SecurityKeyAssertionConfiguration
+	// Completion selects security-key completion of password-MFA
+	// continuations, with session issuance; it requires Assertion. See
+	// SecurityKeyCompletionConfiguration.
+	Completion *SecurityKeyCompletionConfiguration
 }
 
 // Format prevents accidental configuration disclosure.

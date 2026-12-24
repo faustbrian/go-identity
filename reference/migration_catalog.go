@@ -336,6 +336,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.securityKeySessionMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.phoneOTPTOTPMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -716,7 +720,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		}
 	}
 	if c.passwordMFA {
-		catalog, err = passwordTOTPMigrationCatalog(ctx, catalog, c.passwordSigninSchema, s.state.config.Schema, c.passwordTOTP || c.passwordRecovery || c.passwordOTP, s.state.features.verificationSessionLineage == VerificationBeforeMFA)
+		catalog, err = passwordTOTPMigrationCatalog(ctx, catalog, c.passwordSigninSchema, s.state.config.Schema, c.passwordTOTP || c.passwordRecovery || c.passwordOTP || c.passwordSecurityKey, s.state.features.verificationSessionLineage == VerificationBeforeMFA)
 		if err != nil {
 			return nil, err
 		}

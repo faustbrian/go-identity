@@ -172,6 +172,20 @@ func seedReferenceConfirmedSecurityKey(t *testing.T, ctx context.Context, f live
 // seedReferenceConfirmedSecurityKeyFor seeds the confirmed key under rpID.
 func seedReferenceConfirmedSecurityKeyFor(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, rpID, origin string) []byte {
 	t.Helper()
+	return seedReferenceConfirmedSecurityKeyWith(t, ctx, f, user, rpID, origin, []byte{0xa5, 0x01, 0x02, 0x03, 0x26})
+}
+
+// referenceSecurityKeyHandle is the user handle the seeded key carries.
+func referenceSecurityKeyHandle(user identity.UserID) []byte {
+	handle := bytes.Repeat([]byte{9}, 32)
+	copy(handle, []byte(user))
+	return handle
+}
+
+// seedReferenceConfirmedSecurityKeyWith seeds the confirmed key under rpID
+// with the given COSE public key.
+func seedReferenceConfirmedSecurityKeyWith(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, rpID, origin string, publicKey []byte) []byte {
+	t.Helper()
 	command := func(purpose string) (identity.CommandID, []byte) {
 		t.Helper()
 		id, err := identity.NewCommandID()
@@ -197,10 +211,9 @@ func seedReferenceConfirmedSecurityKeyFor(t *testing.T, ctx context.Context, f l
 		t.Fatal(err)
 	}
 	factor := string(factorID)
-	handle := bytes.Repeat([]byte{9}, 32)
-	copy(handle, []byte(user))
+	handle := referenceSecurityKeyHandle(user)
 	credentialID := []byte("reference-security-key-" + factor[:8])
-	record, err := json.Marshal(webauthn.Credential{TenantID: otpTenant, UserID: user, RPID: rpID, ID: credentialID, UserHandle: handle, PublicKey: []byte{0xa5, 0x01, 0x02, 0x03, 0x26}, Algorithm: -7, Counter: 1, Version: 1})
+	record, err := json.Marshal(webauthn.Credential{TenantID: otpTenant, UserID: user, RPID: rpID, ID: credentialID, UserHandle: handle, PublicKey: publicKey, Algorithm: -7, Counter: 1, Version: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
