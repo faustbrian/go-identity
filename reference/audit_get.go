@@ -296,7 +296,9 @@ func (f AuditInvestigator) auditGet(ctx context.Context, req AuditGetRequest, ad
 }
 
 func freshAuditInvestigator(result session.GetResult, now time.Time) bool {
-	lifetime, err := result.Session.Lifetime(now)
+	// A database-stamped session (OTP, magic link, TOTP completion) may lead
+	// the investigator's clock; LifetimeAcross admits the bounded lead.
+	lifetime, err := result.Session.LifetimeAcross(now)
 	return result.Authenticated && err == nil && lifetime.Fresh && result.ValidateAt(now) == nil
 }
 
