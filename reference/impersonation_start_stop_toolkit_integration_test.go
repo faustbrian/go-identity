@@ -22,6 +22,11 @@ import (
 
 const referenceImpersonationStartStopToolkitBinaryEnv = "IDENTITYTEST_REFERENCE_IMPERSONATION_START_STOP_BINARY"
 
+// referenceImpersonationToolkitStartAttempts is how many Start requests the
+// external start phase sends: the original and one same-key repeat. Each
+// consumes one of the actor's shared Start attempts.
+const referenceImpersonationToolkitStartAttempts = 2
+
 type referenceImpersonationStartStopToolkit struct {
 	binary                                                string
 	started, stopped                                      bool

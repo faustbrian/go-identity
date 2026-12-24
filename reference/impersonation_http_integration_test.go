@@ -357,9 +357,14 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 	}
 	assertSecretFree(data)
 	if !direct {
-		// Both initial Start and metadata replay consumed one actor attempt.
-		// Exhaust the same owner's remaining 28 attempts without new effects.
-		for range 28 {
+		// The initial Start, each external same-key repeat and the metadata
+		// replay above each consumed one of the actor's 30 attempts. Exhaust
+		// the remainder without new effects.
+		remaining := 28
+		if toolkit != nil {
+			remaining -= referenceImpersonationToolkitStartAttempts - 1
+		}
+		for range remaining {
 			response, data = invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
 			var retained startMetadata
 			if response.StatusCode != http.StatusOK || json.Unmarshal(data, &retained) != nil || retained != expectedReplay || len(response.Cookies()) != 0 {
