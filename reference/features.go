@@ -180,6 +180,7 @@ type featureState struct {
 	auditRetentionPolicyAdmin             *sessionpg.AuditRetentionPolicyAdministrator
 	auditPolicyHTTP                       *auditRetentionPolicyHTTPState
 	auditLegalHoldAdmin                   *sessionpg.AuditLegalHoldAdministrator
+	auditRetentionDeletion                *auditRetentionDeletionState
 	auditLegalHoldHTTP                    *auditLegalHoldHTTPState
 	auditGetHTTP                          *auditReadHTTPState
 	auditListHTTP                         *auditReadHTTPState
@@ -341,6 +342,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateAuditLegalHoldAdministrationSelection(c); err != nil {
+		return err
+	}
+	if err := validateAuditRetentionDeletionSelection(c); err != nil {
 		return err
 	}
 	if err := validateAuditLegalHoldHTTPSelection(c); err != nil {
@@ -1229,6 +1233,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	auditLegalHoldAdmin, err := composeAuditLegalHoldAdministration(c, d)
+	if err != nil {
+		return err
+	}
+	auditRetentionDeletion, err := composeAuditRetentionDeletion(c, d)
 	if err != nil {
 		return err
 	}
@@ -2340,6 +2348,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.auditRetentionPolicyAdmin = auditRetentionPolicyAdmin
 	s.features.auditPolicyHTTP = httpAuditRetentionPolicyUpdate
 	s.features.auditLegalHoldAdmin = auditLegalHoldAdmin
+	s.features.auditRetentionDeletion = auditRetentionDeletion
 	s.features.auditLegalHoldHTTP = httpAuditLegalHold
 	s.features.auditGetHTTP = httpAuditGet
 	s.features.auditListHTTP = httpAuditList

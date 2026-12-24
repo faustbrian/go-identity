@@ -873,6 +873,7 @@ type signupGraphExtensions struct {
 	auditRetentionPolicyAdmin            bool
 	auditRetentionPolicyHTTP             bool
 	auditLegalHoldHTTP                   bool
+	auditRetentionDeletion               bool
 	auditGet                             bool
 	auditGetHTTP                         bool
 	auditList                            bool
@@ -3581,6 +3582,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var auditGetPolicy *referenceAuditGetPolicy
 	if extensions.auditGet || extensions.auditList || extensions.auditSearch {
 		auditGetPolicy = configureReferenceAuditGet(t, ctx, f, &c, &deps)
+	}
+	var auditRetentionRoles *referenceAuditRetentionRoles
+	if extensions.auditRetentionDeletion {
+		auditRetentionRoles = configureReferenceAuditRetentionDeletion(t, ctx, f, &c, &deps)
 	}
 	var auditListPolicy *referenceAuditListPolicy
 	if extensions.auditList {
@@ -7979,6 +7984,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			return
 		}
 		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, config, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.auditRetentionDeletion {
+		proveReferenceAuditRetentionDeletion(t, ctx, f, features, workers, c, auditLegalHold, auditRetentionRoles, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.auditLegalHoldHTTP {

@@ -46,6 +46,9 @@ type ReferenceDependencies struct {
 	// are required only for selected audit investigation. The caller owns both.
 	AuditReader *pgxpool.Pool
 	AuditWriter *pgxpool.Pool
+	// AuditRetention uses the separately provisioned audit retention role and
+	// is required only for selected offline retention deletion.
+	AuditRetention *pgxpool.Pool
 }
 
 // StoreConfiguration contains selected adapter configuration exactly once.
@@ -131,6 +134,9 @@ type StoreConfiguration struct {
 	// HTTPAuditRetentionPolicyUpdate separately enables the selected direct
 	// operator's canonical HTTPS route with shared administrative admission.
 	HTTPAuditRetentionPolicyUpdate *HTTPAuditRetentionPolicyUpdateConfiguration
+	// AuditRetentionDeletion opts in to the offline plan, confirm and delete
+	// operator for expired audit records. It mounts no HTTP route.
+	AuditRetentionDeletion *AuditRetentionDeletionConfiguration
 	// AuditLegalHoldAdministration opts in to the direct Go legal-hold
 	// operator. It mounts no HTTP route and prunes nothing.
 	AuditLegalHoldAdministration *AuditLegalHoldAdministrationConfiguration
