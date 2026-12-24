@@ -135,6 +135,7 @@ func TestOAuthMFACommitCheckBelongsToTheOAuthSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	//glippy:ignore nil-flow -- this test proves an absent owner and Work are refused.
 	if err := password.Check(t.Context(), kernel.Work{}, nil, identity.Command{}); err == nil {
 		t.Fatal("a password selection ran the OAuth commit check")
 	}
@@ -142,11 +143,13 @@ func TestOAuthMFACommitCheckBelongsToTheOAuthSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	//glippy:ignore nil-flow -- this test proves an absent owner and Work are refused.
 	if err := oauth.Check(t.Context(), kernel.Work{}, nil, identity.Command{}); err == nil {
 		t.Fatal("the OAuth commit check passed without its Work")
 	}
 	otp, _ := NewMFAOAuthOTPCompletionEffect(c, oauthMFAEffectProfile())
 	recovery, _ := NewMFAOAuthRecoveryCompletionEffect(c, oauthMFAEffectProfile())
+	//glippy:ignore nil-flow -- this test proves an absent owner and Work are refused.
 	if otp.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil || recovery.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil {
 		t.Fatal("the OTP or recovery commit check passed without its Work")
 	}
