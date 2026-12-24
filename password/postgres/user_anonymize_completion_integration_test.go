@@ -143,6 +143,20 @@ func testUserAnonymizePasswordCompletion(t *testing.T, ctx context.Context, pool
 	if replay, _ := again.Acknowledgement.MarshalBinary(); !bytes.Equal(wire, replay) {
 		t.Fatal("a retry sealed a second checkpoint instead of returning the first")
 	}
+	// A hold placed after the checkpoint does not hide it. Native placement
+	// also advances the privacy epoch.
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+1 WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		held := complete(PasswordAnonymizationApplied)
+		if replay, _ := held.Acknowledgement.MarshalBinary(); !bytes.Equal(wire, replay) {
+			t.Fatal("a later hold replaced the committed checkpoint")
+		}
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)); err != nil {
+		t.Fatal(err)
+	}
 	status, err := completion.Status(ctx, scope)
 	if read, _ := status.MarshalBinary(); err != nil || !bytes.Equal(wire, read) {
 		t.Fatal("status did not authenticate the committed checkpoint", err)

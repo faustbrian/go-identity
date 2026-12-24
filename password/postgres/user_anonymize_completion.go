@@ -125,7 +125,8 @@ func NewAnonymizedPasswordCompletion(pool *database.Pool, config PasswordAnonymi
 
 // Complete records the first and only Password checkpoint for an exact
 // admitted generation once no native or kernel-owned Password payload for the
-// user remains. It never trusts a previous worker's drained count. A hold or
+// user remains. It never trusts a previous worker's drained count. An existing
+// checkpoint is returned first, even under a later hold; otherwise a hold or
 // remaining data leaves the scope pending.
 func (s *AnonymizedPasswordCompletion) Complete(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (PasswordAnonymizationCompletionResult, error) {
 	var zero PasswordAnonymizationCompletionResult
@@ -148,18 +149,20 @@ func (s *AnonymizedPasswordCompletion) Complete(ctx context.Context, scope kerne
 	if err != nil {
 		return zero, err
 	}
-	if admission.Held {
-		if err := call.Err(); err != nil {
-			return zero, err
-		}
-		return PasswordAnonymizationCompletionResult{State: PasswordAnonymizationHeld}, nil
-	}
+	// A committed checkpoint is the answer even under a hold placed after it:
+	// reading it touches no Password payload, and the hold only defers work.
 	prior, err := s.read(call, tx, scope)
 	if err == nil {
 		return PasswordAnonymizationCompletionResult{State: PasswordAnonymizationApplied, Acknowledgement: prior}, nil
 	}
 	if !errors.Is(err, ErrPasswordAnonymizationCheckpointAbsent) {
 		return zero, err
+	}
+	if admission.Held {
+		if err := call.Err(); err != nil {
+			return zero, err
+		}
+		return PasswordAnonymizationCompletionResult{State: PasswordAnonymizationHeld}, nil
 	}
 	state, reason, err := s.residue(call, tx, scope)
 	if err != nil {
