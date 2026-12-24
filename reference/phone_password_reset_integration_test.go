@@ -539,6 +539,14 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 				t.Fatal("second genuine phone reset cooldown did not become eligible")
 			}
 		}
+		// The HTTP delivery budget (10 per IP and 5 per number per hour) is
+		// fixed and shared by every delivery to this number. Enrollment,
+		// signin and the original reset from this one test client already
+		// spent it. Empty the test-owned rate state, as if the hour had
+		// passed, so the second genuine reset reaches the native owner.
+		if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+			t.Fatal("reset the test-owned delivery budget", err)
+		}
 		extraFlow, extraBrowser := start("phone-reset")
 		extraCommand, err := identity.NewCommandID()
 		if err != nil {
