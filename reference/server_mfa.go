@@ -225,10 +225,14 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 	if err != nil {
 		return nil, err
 	}
-	if h == nil && enrollment == nil && stepup == nil && regeneration == nil && revoke == nil && listing == nil && management == nil && disable == nil && adminRecoveryIssue == nil && adminReset == nil && securityKeyOptions == nil {
+	securityKeyVerify, err := s.mfaSecurityKeyVerifyHTTPConfig(network, f)
+	if err != nil {
+		return nil, err
+	}
+	if h == nil && enrollment == nil && stepup == nil && regeneration == nil && revoke == nil && listing == nil && management == nil && disable == nil && adminRecoveryIssue == nil && adminReset == nil && securityKeyOptions == nil && securityKeyVerify == nil {
 		return nil, nil
 	}
-	config := mfahttp.FeatureConfig{List: listing, Enable: enrollment, SecurityKeyOptions: securityKeyOptions, ActiveStepUp: stepup, RecoveryRegenerate: regeneration, TrustedDeviceRevoke: revoke, FactorUpdate: management, Disable: disable, AdminMFARecoveryIssue: adminRecoveryIssue, AdminMFAReset: adminReset}
+	config := mfahttp.FeatureConfig{List: listing, Enable: enrollment, SecurityKeyOptions: securityKeyOptions, SecurityKeyVerify: securityKeyVerify, ActiveStepUp: stepup, RecoveryRegenerate: regeneration, TrustedDeviceRevoke: revoke, FactorUpdate: management, Disable: disable, AdminMFARecoveryIssue: adminRecoveryIssue, AdminMFAReset: adminReset}
 	if h != nil && h.passkey != nil {
 		owner, err := f.PasskeyTOTP()
 		if err != nil {
@@ -364,7 +368,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 		if operations[i].Record.OperationID == "identity.mfa.list" {
 			operations[i].Handler = s.guardSessionLifetime(operations[i].Handler)
 		}
-		if operations[i].Record.OperationID == "identity.mfa.enable" || operations[i].Record.OperationID == "identity.mfa.security-key-register-options" || operations[i].Record.OperationID == "identity.mfa.totp-uri" || operations[i].Record.OperationID == "identity.mfa.recovery-regenerate" || operations[i].Record.OperationID == "identity.mfa.trusted-device-revoke" || (operations[i].Record.OperationID == "identity.mfa.totp-verify" && (config.EnrollmentConfirmation != nil || config.ActiveStepUp != nil)) {
+		if operations[i].Record.OperationID == "identity.mfa.enable" || operations[i].Record.OperationID == "identity.mfa.security-key-register-options" || operations[i].Record.OperationID == "identity.mfa.security-key-register-verify" || operations[i].Record.OperationID == "identity.mfa.totp-uri" || operations[i].Record.OperationID == "identity.mfa.recovery-regenerate" || operations[i].Record.OperationID == "identity.mfa.trusted-device-revoke" || (operations[i].Record.OperationID == "identity.mfa.totp-verify" && (config.EnrollmentConfirmation != nil || config.ActiveStepUp != nil)) {
 			operations[i].Handler = &mfaEnrollmentLifetimeHandler{state: s.state, next: operations[i].Handler, operation: operations[i].Record.OperationID, stepup: config.ActiveStepUp != nil, stepupOnly: config.ActiveStepUp != nil && config.EnrollmentConfirmation == nil && config.TOTPVerify == nil && config.PasswordTOTPVerify == nil && config.VerificationTOTPVerify == nil && config.UsernameTOTPVerify == nil && config.PasskeyTOTPVerify == nil}
 		}
 	}

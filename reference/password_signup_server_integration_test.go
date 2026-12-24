@@ -4861,12 +4861,12 @@ END $$`); err != nil {
 	} else if seen["identity.mfa.list"] {
 		t.Fatal("unselected list route advertised")
 	}
-	securityKeyOptions := c.SecurityKeys != nil && c.SecurityKeys.Enrollment != nil && c.SecurityKeys.Enrollment.HTTP != nil
-	if securityKeyOptions {
-		wantOperations++
+	securityKeyRoutes := c.SecurityKeys != nil && c.SecurityKeys.Enrollment != nil && c.SecurityKeys.Enrollment.HTTP != nil
+	if securityKeyRoutes {
+		wantOperations += 2
 	}
-	if seen["identity.mfa.security-key-register-options"] != securityKeyOptions {
-		t.Fatal("security-key register-options selection differs from the Reference document")
+	if seen["identity.mfa.security-key-register-options"] != securityKeyRoutes || seen["identity.mfa.security-key-register-verify"] != securityKeyRoutes {
+		t.Fatal("security-key registration route selection differs from the Reference document")
 	}
 	if c.HTTPMFAEnrollment != nil {
 		wantOperations++

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- HTTPSecurityKeyEnrollmentConfiguration also selects
+  POST /v1/mfa/security-key-register-verify on its own verification rate
+  budget (VerifyRateNamespace, VerifyRateKey). The security-key factor
+  history gains version 53, which retains the verify request digest.
+
 - SecurityKeyConfiguration.Enrollment selects native security-key
   second-factor enrollment through the graph's password verification
   owner, security-key WebAuthn store, shared FactorProfiles and counted

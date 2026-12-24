@@ -106,7 +106,7 @@ func installReferenceSecurityKeyMFAHistory(t *testing.T, ctx context.Context, f 
 		t.Fatal("obtain selected security-key factor history", err)
 	}
 	history, err := source.Load(ctx)
-	if err != nil || len(history) != 3 || history[1].TransactionMode() != migrations.TransactionModeNone {
+	if err != nil || len(history) != 4 || history[1].TransactionMode() != migrations.TransactionModeNone {
 		t.Fatal("selected security-key history lost its concurrent subject index", err)
 	}
 	db := stdlib.OpenDBFromPool(f.pool.Raw())

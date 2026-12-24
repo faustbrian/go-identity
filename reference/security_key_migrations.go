@@ -23,7 +23,9 @@ const (
 	securityKeyEnrollmentVersion = migrations.Version(50)
 	securityKeyIndexVersion      = migrations.Version(51)
 	securityKeyFactorVersion     = migrations.Version(52)
-	securityKeyPasswordNamespace = "identity_security_key_password"
+	// securityKeyActivationRequestVersion retains the verify request digest.
+	securityKeyActivationRequestVersion = migrations.Version(53)
+	securityKeyPasswordNamespace        = "identity_security_key_password"
 	// securityKeyPasswordVersion follows every password version the graph
 	// allocates (administrative password set is 10000).
 	securityKeyPasswordVersion = migrations.Version(10100)
@@ -70,6 +72,7 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory) (mig
 	base = append(slices.Clone(base), references...)
 	var source migrations.Source = mfapg.SecurityKeyEnrollmentMigrationSource{Base: fixedMigrationSource(base), Version: securityKeyEnrollmentVersion}
 	source = mfapg.SecurityKeyFactorMigrationSource{Base: source, IndexVersion: securityKeyIndexVersion, Version: securityKeyFactorVersion}
+	source = mfapg.SecurityKeyActivationRequestMigrationSource{Base: source, Version: securityKeyActivationRequestVersion}
 	full, err := source.Load(ctx)
 	if err != nil {
 		return migrationHistory{}, err
@@ -79,11 +82,12 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory) (mig
 	// so the native runner installs the whole suffix outside Reference.
 	return migrationHistory{
 		namespace: SecurityKeyMFAMigrationNamespace, history: slices.Clone(full[len(base):]),
-		owners:     map[migrations.Version]ModuleID{securityKeyEnrollmentVersion: owner, securityKeyIndexVersion: owner, securityKeyFactorVersion: owner},
+		owners:     map[migrations.Version]ModuleID{securityKeyEnrollmentVersion: owner, securityKeyIndexVersion: owner, securityKeyFactorVersion: owner, securityKeyActivationRequestVersion: owner},
 		nativeOnly: true, nativeAfterReference: true,
 		guards: []migrationGuard{
 			{version: securityKeyEnrollmentVersion, schema: "identity_mfa", tables: []string{"security_key_enrollments"}},
 			{version: securityKeyFactorVersion, schema: "identity_mfa", tables: []string{"security_key_factors"}, constraints: []string{"security_key_enrollments.mfa_security_key_enrollment_subject"}},
+			{version: securityKeyActivationRequestVersion, schema: "identity_mfa", columns: []string{"security_key_factors.activation_request_digest"}},
 		},
 	}, nil
 }

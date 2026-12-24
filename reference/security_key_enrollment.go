@@ -40,14 +40,17 @@ type SecurityKeyEnrollmentConfiguration struct {
 }
 
 // HTTPSecurityKeyEnrollmentConfiguration selects the cookie-only
-// security-key registration options route. Origin is the one exact HTTPS
-// origin the WebAuthn ceremony is bound to and must be one of
-// Native.Protocol.RelyingParty.Origins. Namespace and key are stable rate
-// identity, not signing or encryption keys.
+// security-key registration options and verify routes. Origin is the one
+// exact HTTPS origin the WebAuthn ceremony is bound to and must be one of
+// Native.Protocol.RelyingParty.Origins. The options route uses the secret
+// rate budget and verify the separate verification budget. Namespaces and
+// keys are stable rate identity, not signing or encryption keys.
 type HTTPSecurityKeyEnrollmentConfiguration struct {
-	Origin        identityhttp.Origin
-	RateNamespace string
-	RateKey       [32]byte
+	Origin              identityhttp.Origin
+	RateNamespace       string
+	RateKey             [32]byte
+	VerifyRateNamespace string
+	VerifyRateKey       [32]byte
 }
 
 // Format redacts native cryptographic and policy custody.
@@ -98,6 +101,8 @@ type securityKeyEnrollmentState struct {
 type securityKeyEnrollmentHTTPState struct {
 	origin   identityhttp.Origin
 	rate     *identityhttp.KeyedSecretRateLimiter
+	verify   *identityhttp.ChallengeVerificationRateLimiter
+	lifetime time.Duration
 	revision authorization.Revision
 	now      func() time.Time
 	timeout  time.Duration
@@ -150,7 +155,13 @@ func composeSecurityKeyEnrollment(c StoreConfiguration, d ReferenceDependencies,
 		if err != nil {
 			return nil, invalid
 		}
-		state.http = &securityKeyEnrollmentHTTPState{origin: h.Origin, rate: limiter, revision: authorization.Revision(o.RequestKeys.Policy.PolicyVersion), now: c.Session.Native.Execution.Clock.Now, timeout: n.MaximumDuration}
+		verify, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: h.VerifyRateNamespace, Key: h.VerifyRateKey, Now: c.Session.Native.Execution.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
+		if err != nil {
+			//glippy:ignore discarded-error -- Close fails only for a nil or unconfigured limiter; this one was just built.
+			limiter.Close()
+			return nil, invalid
+		}
+		state.http = &securityKeyEnrollmentHTTPState{origin: h.Origin, rate: limiter, verify: verify, lifetime: n.TTL, revision: authorization.Revision(o.RequestKeys.Policy.PolicyVersion), now: c.Session.Native.Execution.Clock.Now, timeout: n.MaximumDuration}
 	}
 	return state, nil
 }
@@ -159,6 +170,8 @@ func (s *securityKeyEnrollmentState) close() {
 	if s != nil && s.http != nil {
 		//glippy:ignore discarded-error -- Close fails only for a nil or unconfigured limiter, which composition never builds.
 		s.http.rate.Close()
+		//glippy:ignore discarded-error -- Close fails only for a nil or unconfigured limiter, which composition never builds.
+		s.http.verify.Close()
 	}
 }
 
@@ -215,4 +228,20 @@ func (s *Server) mfaSecurityKeyOptionsHTTPConfig(network identityhttp.NetworkCon
 	}
 	h := state.securityKeyEnrollment.http
 	return &mfahttp.SecurityKeyOptionsConfig{Network: network, Sessions: state.session.reader, Proofs: state.passwordVerification.proofs, Enrollment: owner, Rate: h.rate, Cookie: state.session.config.Cookie, Origin: h.origin, PolicyRevision: h.revision, Now: h.now, MaximumDuration: h.timeout}, nil
+}
+
+func (s *Server) mfaSecurityKeyVerifyHTTPConfig(network identityhttp.NetworkConfig, f FeatureSet) (*mfahttp.SecurityKeyVerifyConfig, error) {
+	state := s.state.features
+	if state.securityKeyEnrollment == nil || state.securityKeyEnrollment.http == nil {
+		return nil, nil
+	}
+	if state.session == nil {
+		return nil, identity.InvalidInputError{Field: "reference_http_security_key_enrollment"}
+	}
+	owner, err := f.MFASecurityKeyEnrollment()
+	if err != nil {
+		return nil, err
+	}
+	h := state.securityKeyEnrollment.http
+	return &mfahttp.SecurityKeyVerifyConfig{Network: network, Sessions: state.session.reader, Enrollment: owner, Rate: h.verify, Cookie: state.session.config.Cookie, Origin: h.origin, ChallengeLifetime: h.lifetime, PolicyRevision: h.revision, Now: h.now, MaximumDuration: h.timeout}, nil
 }

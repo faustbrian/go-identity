@@ -5,6 +5,12 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -33,7 +39,9 @@ const referenceSecurityKeyOptionsAction = "identity.mfa.security-key-register-op
 // A genuinely signed-up and signed-in account verifies its password for the
 // security-key action and receives registration options over HTTPS. The
 // retry with the same key returns only metadata, and the pending key and the
-// consumed proof are durable.
+// consumed proof are durable. A genuine registration then confirms the key
+// under the client's verify command; its retry is metadata and a changed
+// response under the same command is a conflict.
 func TestReferenceSecurityKeyRegisterOptionsHTTPS(t *testing.T) {
 	p := &referenceSecurityKeyEnrollmentFixture{}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyEnrollment: p}, true)
@@ -81,7 +89,7 @@ func configureReferenceSecurityKeyEnrollment(t *testing.T, c *reference.StoreCon
 	c.SecurityKeys.Enrollment = &reference.SecurityKeyEnrollmentConfiguration{
 		Native: native, Primary: passwordpg.MFAEnablePrimaryConfig{Audience: "reference-security-key-enrollment", MaximumAge: 2 * time.Minute, PrimaryFreshFor: 5 * time.Minute},
 		CSRFKeys: c.PasswordVerification.CSRFKeys,
-		HTTP:     &reference.HTTPSecurityKeyEnrollmentConfiguration{Origin: identityhttp.Origin(origin), RateNamespace: "reference-security-key-options-http", RateKey: [32]byte{192}},
+		HTTP:     &reference.HTTPSecurityKeyEnrollmentConfiguration{Origin: identityhttp.Origin(origin), RateNamespace: "reference-security-key-options-http", RateKey: [32]byte{192}, VerifyRateNamespace: "reference-security-key-verify-http", VerifyRateKey: [32]byte{193}},
 	}
 }
 
@@ -192,5 +200,120 @@ func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.
 	if pending() != 1 || consumed() != 1 {
 		t.Fatal("retry created a second pending key or spent another proof")
 	}
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registration := referenceSecurityKeyRegistration(t, signer, []byte("reference-security-key"), creation.PublicKey.Challenge, host.Hostname(), origin)
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := func(csrfToken string, response []byte) (int, map[string]json.RawMessage) {
+		payload, _ := json.Marshal(map[string]any{"commandID": command, "ceremonyID": fresh.CommandID, "response": json.RawMessage(response)})
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/mfa/security-key-register-verify", bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-CSRF-Token", csrfToken)
+		r.AddCookie(sessionCookie)
+		response2, err := client.Do(r)
+		if err != nil {
+			t.Fatal("register-verify transport unavailable", err)
+		}
+		defer response2.Body.Close()
+		if response2.Header.Get("Set-Cookie") != "" || response2.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("register-verify leaked a session or a cacheable response")
+		}
+		var out map[string]json.RawMessage
+		if err := json.NewDecoder(io.LimitReader(response2.Body, 16384)).Decode(&out); err != nil {
+			t.Fatal("register-verify response malformed", response2.StatusCode)
+		}
+		return response2.StatusCode, out
+	}
+	confirmed := func() (int64, int64) {
+		var factors, active int64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2),(SELECT active_factors FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2)`, otpTenant, string(user)).Scan(&factors, &active); err != nil {
+			t.Fatal(err)
+		}
+		return factors, active
+	}
+	if status, out := verify(strings.Repeat("A", 43), registration); status != http.StatusForbidden || string(out["error"]) != `"denied"` {
+		t.Fatal("wrong synchronizer verify response", status, string(out["error"]))
+	}
+	if factors, active := confirmed(); factors != 0 || active != 0 {
+		t.Fatal("wrong synchronizer confirmed a factor")
+	}
+	status, activated := verify(csrfWire, registration)
+	if status != http.StatusOK || string(activated["activated"]) != "true" || string(activated["replayed"]) != "false" || string(activated["commandID"]) != `"`+string(command)+`"` || string(activated["factorID"]) != `"`+fresh.FactorID+`"` {
+		t.Fatal("genuine registration not confirmed under the client's command", status, string(activated["error"]))
+	}
+	if factors, active := confirmed(); factors != 1 || active != 1 {
+		t.Fatal("verify did not make the key the first active factor", factors, active)
+	}
+	status, replayed := verify(csrfWire, registration)
+	if status != http.StatusOK || string(replayed["activated"]) != "false" || string(replayed["replayed"]) != "true" || string(replayed["commandID"]) != `"`+string(command)+`"` {
+		t.Fatal("verify retry was not metadata only", status, string(replayed["error"]))
+	}
+	changed := referenceSecurityKeyRegistration(t, signer, []byte("reference-security-key-2"), creation.PublicKey.Challenge, host.Hostname(), origin)
+	if status, out := verify(csrfWire, changed); status != http.StatusConflict || string(out["commitOutcome"]) != `"conflict"` {
+		t.Fatal("a changed response under the committed command was not a conflict", status, string(out["error"]))
+	}
+	if factors, active := confirmed(); factors != 1 || active != 1 {
+		t.Fatal("retries changed the confirmed factor", factors, active)
+	}
 	p.proven = true
+}
+
+// referenceSecurityKeyRegistration is a genuine none-attestation ES256
+// security-key registration with UV, credProtect and a non-resident key,
+// signed by key over the delivered challenge for rpID and origin.
+func referenceSecurityKeyRegistration(t *testing.T, key *ecdsa.PrivateKey, id []byte, challenge, rpID, origin string) []byte {
+	t.Helper()
+	head := func(major byte, n int) []byte {
+		if n < 24 {
+			return []byte{major<<5 | byte(n)}
+		}
+		if n < 256 {
+			return []byte{major<<5 | 24, byte(n)}
+		}
+		return binary.BigEndian.AppendUint16([]byte{major<<5 | 25}, uint16(n))
+	}
+	text := func(s string) []byte { return append(head(3, len(s)), s...) }
+	raw := func(b []byte) []byte { return append(head(2, len(b)), b...) }
+	cose := []byte{0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21}
+	cose = append(cose, raw(key.X.FillBytes(make([]byte, 32)))...)
+	cose = append(cose, 0x22)
+	cose = append(cose, raw(key.Y.FillBytes(make([]byte, 32)))...)
+	rp := sha256.Sum256([]byte(rpID))
+	auth := append(append([]byte{}, rp[:]...), 0x45|0xc0)
+	auth = binary.BigEndian.AppendUint32(auth, 0)
+	auth = append(auth, make([]byte, 16)...)
+	auth = binary.BigEndian.AppendUint16(auth, uint16(len(id)))
+	auth = append(auth, id...)
+	auth = append(auth, cose...)
+	auth = append(auth, 0xa1)
+	auth = append(auth, text("credProtect")...)
+	auth = append(auth, 0x03)
+	att := []byte{0xa3}
+	att = append(att, text("fmt")...)
+	att = append(att, text("none")...)
+	att = append(att, text("attStmt")...)
+	att = append(att, 0xa0)
+	att = append(att, text("authData")...)
+	att = append(att, raw(auth)...)
+	client, err := json.Marshal(map[string]any{"type": "webauthn.create", "challenge": challenge, "origin": origin, "crossOrigin": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.RawURLEncoding.EncodeToString
+	wire, err := json.Marshal(map[string]any{"id": b64(id), "rawId": b64(id), "type": "public-key",
+		"response":               map[string]string{"clientDataJSON": b64(client), "attestationObject": b64(att)},
+		"clientExtensionResults": map[string]any{"credProps": map[string]bool{"rk": false}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wire
 }
