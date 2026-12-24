@@ -63,7 +63,6 @@
   system clock reads nanoseconds, which PostgreSQL cannot store, so a
   consumer comparing the stored proof refused it as unavailable.
   `NewSigninService` now refuses a `ProofTTL` with sub-microsecond digits.
-||||||| parent of aba10e7c (fix(password/postgres): judge stamps across clocks)
 
 - Password sign-in MFA AllowedMethods may include "security-key", alone or
   with TOTP, OTP and recovery-code (at most four). It requires security-key
