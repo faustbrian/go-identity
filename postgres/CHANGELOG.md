@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add `PhonePasswordResetRequestSuppressionMigrationSource`. It adds the
+  immutable `phone_reset_request_preparation_suppressed` marker to
+  `identity.request_key_mappings`, lets the phone provenance cutoff admit a
+  subjectless phone reset preparation only when the marker is set, and builds
+  `request_key_mappings_phone_reset_historical_input_v2`, which excludes
+  marked rows from historical-input selection. Historical phone input readers
+  already accept both catalog states, so ship them before applying it. The
+  index step runs `CREATE INDEX CONCURRENTLY` alone; if it is interrupted,
+  readers ignore the invalid index and keep using the original one, while
+  PostgreSQL keeps maintaining it on every write until it is dropped. Recover
+  with `DROP INDEX CONCURRENTLY
+  identity.request_key_mappings_phone_reset_historical_input_v2` and rerun the
+  unapplied step.
+
 - Allow the selected magic-link CAPTCHA request to release a refused
   attempt's unstarted lease, and accept any valid single CAPTCHA use distinct
   from the consumer instead of a command-derived issuance identity.

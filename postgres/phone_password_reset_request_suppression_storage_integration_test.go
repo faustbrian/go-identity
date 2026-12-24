@@ -197,9 +197,3 @@ func (tx suppressionPageTracingTx) Query(ctx context.Context, query string, args
 	}
 	return tx.Tx.Query(ctx, query, args...)
 }
-
-// The H2 migration slice owns this statement; the readers are proven against
-// it here before it ships.
-var historicalPhoneResetInputSuppressedIndexSQL = `CREATE INDEX CONCURRENTLY ` + historicalPhoneResetInputSuppressedIndexName + `
- ON identity.request_key_mappings(namespace,tenant_id,command_id)
- WHERE ` + historicalPhoneResetInputSuppressedSelectionPredicate + `;`
