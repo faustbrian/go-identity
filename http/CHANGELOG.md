@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the stored-session synchronizer profile for security-key
+  second-factor registration options and verify, with no aged-token,
+  origin-only, bearer or Referer fallback.
+
 - Add the canonical `identity.organization.deletion-plan` row from
   `http/organization_deletion_plan_contracts.json`, which retains the cascade
   plan that `identity.organization.delete` cites. Both organization deletion

@@ -725,6 +725,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.mfa.enable" || r.OperationID == "identity.mfa.totp-uri" || r.OperationID == "identity.mfa.recovery-regenerate" || r.OperationID == "identity.mfa.factor-update" || r.OperationID == "identity.mfa.disable") && r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// Native security-key second-factor enrollment checks the original
+		// stored-session synchronizer before admission and under the mutation
+		// fences, with no aged-token, origin-only, bearer or Referer fallback.
+		if r.OperationID == "identity.mfa.security-key-register-options" || r.OperationID == "identity.mfa.security-key-register-verify" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Administrative recovery issuance checks the original stored-session
 		// synchronizer in its native executor, as does the administrative
 		// reset. Neither has an aged-token, login variant, bearer or Referer
