@@ -212,7 +212,11 @@ func privacyWorkerSealDeadline(lease PrivacyExportWorkerLeaseRecord, manifest id
 	if err != nil {
 		return time.Time{}, err
 	}
-	if now.UnixMicro() < manifest.CreatedAtMicroseconds || now.UnixMicro() >= manifest.ExpiresAtMicroseconds {
+	// SealObject's caller stamps CreatedAt on its own clock, which may lead
+	// database time by identity.MaximumStampLead; the expiry is judged no
+	// earlier than now.
+	at, err := identity.DeadlineInstant(now, time.UnixMicro(manifest.CreatedAtMicroseconds))
+	if err != nil || at.UnixMicro() >= manifest.ExpiresAtMicroseconds {
 		return time.Time{}, identity.ConflictError{}
 	}
 	manifestDeadline := started.Add(time.UnixMicro(manifest.ExpiresAtMicroseconds).Sub(now))
