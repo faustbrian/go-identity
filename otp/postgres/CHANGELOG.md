@@ -66,6 +66,11 @@
   acknowledgement; `ReadUserAnonymizeOTPCompletion` is its completion source.
   Destination lockouts and send families are retained abuse state.
 
+- MFA login and email password reset send records, and the OTP sign-in
+  session mapping, no longer order a database-stamped challenge or session
+  after the application-stamped browser flow exactly; only a flow stamped
+  more than `identity.MaximumStampLead` ahead is refused.
+
 - Judge application-stamped originals on database time across clocks. A
   browser pre-auth flow, an authenticated session, and an
   email-change origin may lead database time by up to
