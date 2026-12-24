@@ -141,9 +141,11 @@ func TestMFASecurityKeyConsumedPrimaryUsesOriginalExpiryAndClosesRows(t *testing
 			}
 		}
 		for name, change := range map[string]func(*identity.CommandBinding){
-			"otp operation": func(b *identity.CommandBinding) { b.OperationID, b.SchemaID = "identity.mfa.otp-verify", "mfa-otp-verify" },
-			"user subject":  func(b *identity.CommandBinding) { b.UserID = "user-a" },
-			"no flow":       func(b *identity.CommandBinding) { b.AnonymousFlowID = "" },
+			"otp operation": func(b *identity.CommandBinding) {
+				b.OperationID, b.SchemaID = "identity.mfa.otp-verify", "mfa-otp-verify"
+			},
+			"user subject": func(b *identity.CommandBinding) { b.UserID = "user-a" },
+			"no flow":      func(b *identity.CommandBinding) { b.AnonymousFlowID = "" },
 		} {
 			bad := b
 			change(&bad)

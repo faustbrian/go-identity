@@ -186,6 +186,9 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 		operation = mfaRecoveryCompletionSessionOperation()
 	} else if method == "otp" {
 		operation = mfaOTPCompletionSessionOperation()
+	} else if method == "security-key" {
+		// The verified WebAuthn assertion, not a submitted code, is the factor.
+		code, operation = true, securityKeyCompletionSessionOperation()
 	} else if method != "totp" {
 		return deny()
 	}
@@ -468,6 +471,8 @@ func (e *MFATOTPCompletionEffect) recoverNativeMFA(ctx context.Context, w kernel
 		operation, digest = mfaRecoveryCompletionSessionOperation(), mfaRecoveryIssuanceDigest
 	} else if method == "otp" {
 		operation, digest = mfaOTPCompletionSessionOperation(), mfaOTPIssuanceDigest
+	} else if method == "security-key" {
+		operation, digest = securityKeyCompletionSessionOperation(), mfaSecurityKeyIssuanceDigest
 	} else if method != "totp" {
 		return kernel.RecoveryUnknown, session.ErrInvalidSessionCommand
 	}

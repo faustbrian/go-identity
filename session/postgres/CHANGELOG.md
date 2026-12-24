@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add MFASecurityKeyCompletionEffect and
+  NewMFAPasswordSecurityKeyCompletionEffect: an original-password session is
+  persisted only after the recorded security-key completion in the same
+  Work. Password MFA session admission accepts the "security-key" method.
+
 - Add RequireMFASecurityKeyConsumedPreAuth, the read-only original-browser
   fence for security-key assertion options and verify under a password-MFA
   continuation.

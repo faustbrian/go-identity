@@ -34,7 +34,7 @@ func passwordMFASessionAdmissionMethod(c IdentifierAdmissionConfig, record sessi
 	}
 	s, err := record.Bindings()
 	m, me := record.MFAAuthentication().Bindings()
-	if err != nil || me != nil || method != "totp" && method != "otp" && method != "recovery-code" || c.AuthenticationMethod != "password" || c.CredentialKind != identity.CredentialPassword || c.CredentialOwner != "identity/password" || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || m.Method != method || string(m.PrimaryCommandID) != string(s.Authentication.Proof.ID) {
+	if err != nil || me != nil || method != "totp" && method != "otp" && method != "recovery-code" && method != "security-key" || c.AuthenticationMethod != "password" || c.CredentialKind != identity.CredentialPassword || c.CredentialOwner != "identity/password" || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || m.Method != method || string(m.PrimaryCommandID) != string(s.Authentication.Proof.ID) {
 		return deny()
 	}
 	key, err := mfapg.FactorAuthorityKey(s.TenantID, s.UserID)
