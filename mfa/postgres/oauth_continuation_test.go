@@ -240,7 +240,8 @@ func TestOlderOriginExpansionsRefuseToFollowOAuth(t *testing.T) {
 			}
 		})
 	}
-	if err := RequireOAuthContinuationSchema(nil, nil); err == nil { //glippy:ignore nil-context -- this test proves a nil context is rejected.
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
+	if err := RequireOAuthContinuationSchema(nil, nil); err == nil {
 		t.Fatal("readiness accepted no pool")
 	}
 }
