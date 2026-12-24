@@ -226,7 +226,13 @@ func TestSigninHistoricalOutcomesNeverRedeliverGuestCredentials(t *testing.T) {
 // The record, cookie policy, remember policy and reveal-once custody are real.
 func freshGuestResult(t *testing.T, c anonymoushttp.SigninConfig) anonymous.SigninResult {
 	t.Helper()
-	now := c.Now()
+	return guestResultStampedAt(t, c, c.Now())
+}
+
+// guestResultStampedAt returns a committed guest session stamped at now, as
+// the database clock stamps it.
+func guestResultStampedAt(t *testing.T, c anonymoushttp.SigninConfig, now time.Time) anonymous.SigninResult {
+	t.Helper()
 	remember, err := session.ResolveRememberPolicy(session.RememberDefault, c.Lifetime)
 	if err != nil {
 		t.Fatal(err)

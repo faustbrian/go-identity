@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: guest sign-in and upgrade delivery judge the database-stamped
+  session and its cookie at `Session.DeadlineInstant`, so a session stamped
+  up to `identity.MaximumStampLead` ahead of this host is delivered instead
+  of failing with 503. Requires the session release with
+  `Session.LifetimeAcross`.
+
 - Explicitly select name-only `keep_source` upgrade admission with
   `NewUpgradeHandlerWithDisplayNameTransfer` or its upgrade-only canonical
   feature. Closed wire metadata mirrors the selected decision. The default
