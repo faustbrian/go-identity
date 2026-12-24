@@ -102,7 +102,7 @@ AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phon
 	if err != nil {
 		return err
 	}
-	if now.Before(original.IssuedAt) || !now.Before(original.ExpiresAt) {
+	if at, err := continuationAt(c, now); err != nil || !at.Before(original.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return ctx.Err()

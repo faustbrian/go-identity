@@ -178,7 +178,9 @@ func (p *trustedDeviceRevokePhase) load(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if now.Before(s.Authentication.Proof.IssuedAt) || !now.Before(until) {
+	// The primary proof is stamped on the application clock; now is
+	// database time.
+	if at, err := sessionStampAt(now, s.Authentication.Proof.IssuedAt); err != nil || !at.Before(until) {
 		return identity.ForbiddenError{}
 	}
 	snapshot, err := primary.Snapshot()
@@ -340,8 +342,9 @@ func (a *trustedDeviceRevokeAdmission) Check(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// CreatedAt is database time and now is the application clock.
 	now := time.Now().UTC()
-	if now.Before(a.phase.input.CreatedAt) || !now.Before(a.phase.input.Until) {
+	if at, err := sessionStampAt(now, a.phase.input.CreatedAt); err != nil || !at.Before(a.phase.input.Until) {
 		return identity.ForbiddenError{}
 	}
 	return a.risk.CheckAt(ctx, now)
@@ -431,7 +434,7 @@ func (p *trustedDeviceRevokePhase) restoreOutput(ctx context.Context, generation
 		return err
 	}
 	s, err := original.Bindings()
-	if err != nil || s.TenantID != b.TenantID || s.UserID != b.UserID || i.Record.Original.Proof.SessionID != s.SessionID || i.Record.Original.Proof.SessionVersion != s.Version || i.CreatedAt.Before(s.Authentication.Proof.IssuedAt) || i.Record.Original.Issuer != p.state.stepup.config.Issuer || i.Record.Original.Environment != p.state.stepup.config.Environment {
+	if err != nil || s.TenantID != b.TenantID || s.UserID != b.UserID || i.Record.Original.Proof.SessionID != s.SessionID || i.Record.Original.Proof.SessionVersion != s.Version || !stampsOrdered(i.CreatedAt, s.Authentication.Proof.IssuedAt) || i.Record.Original.Issuer != p.state.stepup.config.Issuer || i.Record.Original.Environment != p.state.stepup.config.Environment {
 		return identity.ForbiddenError{}
 	}
 	until, err := p.deadline(primary, i.Record)

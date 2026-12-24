@@ -431,7 +431,9 @@ func (p *otpActivePhase) persistProof(ctx context.Context, w kernel.Work, now ti
 	if err != nil {
 		return err
 	}
-	life, err := original.Lifetime(now)
+	// The primary session may be stamped on the application clock while now
+	// is database time.
+	life, err := original.LifetimeAcross(now)
 	if err != nil {
 		return identity.ForbiddenError{}
 	}

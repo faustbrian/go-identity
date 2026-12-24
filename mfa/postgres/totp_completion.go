@@ -194,7 +194,7 @@ AND c.expires_at>clock_timestamp()`, []any{string(m.TenantID), string(m.UserID),
 	if err != nil {
 		return deny(attemptStoreError(ctx, err))
 	}
-	if len(primary) != 16 || s.continuation.RequirePending(now) != nil {
+	if len(primary) != 16 || requirePendingAt(s.continuation, now) != nil {
 		return deny(identity.ForbiddenError{})
 	}
 	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(primary))
@@ -239,7 +239,7 @@ func completeTOTP(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuthCont
 		return invalidAuthority()
 	}
 	s, err := c.Bindings()
-	if err != nil || c.RequirePending(now) != nil || s.Version == math.MaxUint64 || s.ID != m.ContinuationID || s.TenantID != m.TenantID || s.SubjectID != identity.SubjectID(m.UserID) || s.Version != m.ContinuationVersion || s.FactorVersion != m.FactorAuthorityVersion {
+	if err != nil || requirePendingAt(c, now) != nil || s.Version == math.MaxUint64 || s.ID != m.ContinuationID || s.TenantID != m.TenantID || s.SubjectID != identity.SubjectID(m.UserID) || s.Version != m.ContinuationVersion || s.FactorVersion != m.FactorAuthorityVersion {
 		return identity.ForbiddenError{}
 	}
 	if err := m.Profile.Validate(); err != nil {
@@ -252,7 +252,7 @@ func completeTOTP(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuthCont
 	}
 	// RecordAttempt validates allowed-method membership and the shared version
 	// before any write. Successful use on the last attempt completes, not revokes.
-	next, err := c.RecordAttempt("totp", now, s.Version)
+	next, err := recordAttemptAt(c, "totp", now, s.Version)
 	if err != nil {
 		return err
 	}
