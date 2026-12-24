@@ -750,7 +750,19 @@ func TestNativeFamilyRevocationIntegration(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		migrate(append(append(withGeneration, lastLogin...), aliases...))
+		// Both the single-factor and the password/TOTP last-method preference
+		// proofs share this database: install their optional erasure and
+		// preference histories once here, not once per proof.
+		erasure, e := (LastLoginMethodErasureMigrationSource{Schema: "session_store", Version: 3502}).Load(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		preferences, e := (LastLoginMethodPreferenceMigrationSource{Schema: "session_store", Version: 3503}).Load(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		history := append(append(withGeneration, lastLogin...), aliases...)
+		migrate(append(append(history, erasure...), preferences...))
 		testNativeIssueIntegration(t, ctx, pool)
 		t.Run("native session authentication", func(t *testing.T) { testNativeSessionAuthentication(t, ctx, pool) })
 		t.Run("native OTP session authentication", func(t *testing.T) { testNativeOTPSessionAuthentication(t, ctx, pool) })

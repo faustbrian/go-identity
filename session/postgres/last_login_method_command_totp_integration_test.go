@@ -13,7 +13,6 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
-	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 )
 
@@ -21,20 +20,8 @@ import (
 // This proves protected preference mutation, not public password/TOTP issuance.
 func testPasswordTOTPLastLoginPreferences(t *testing.T, ctx context.Context, pool *database.Pool, config SessionServiceConfig, original session.Session, token session.Token) {
 	t.Helper()
-	for _, source := range []migrations.Source{
-		LastLoginMethodErasureMigrationSource{Schema: config.Repository.Schema, Version: 3502},
-		LastLoginMethodPreferenceMigrationSource{Schema: config.Repository.Schema, Version: 3503},
-	} {
-		history, err := source.Load(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, step := range history {
-			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
-				t.Fatal("install original preference histories", err)
-			}
-		}
-	}
+	// The native issuance fixture installs the erasure and preference
+	// histories once for every last-method preference proof sharing it.
 	spec, err := original.Bindings()
 	if err != nil {
 		t.Fatal(err)

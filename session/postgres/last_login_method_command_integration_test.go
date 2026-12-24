@@ -12,28 +12,13 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
-	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 )
 
 func testNativeLastLoginMethodPreferences(t *testing.T, ctx context.Context, pool *database.Pool, reader *session.SessionService, execution IssueExecutorConfig, csrfKey session.CSRFKey, issue func(*testing.T) (session.GetRequest, session.GetResult, session.CSRFToken)) {
 	t.Helper()
 	// The native issuance fixture has already applied and validated the scoped
-	// last-method table. Add only the two further optional histories here.
-	for _, source := range []migrations.Source{
-		LastLoginMethodErasureMigrationSource{Schema: execution.Repository.Schema, Version: 3502},
-		LastLoginMethodPreferenceMigrationSource{Schema: execution.Repository.Schema, Version: 3503},
-	} {
-		steps, err := source.Load(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, step := range steps {
-			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
-				t.Fatal("load optional preference history", err)
-			}
-		}
-	}
+	// last-method table and its optional erasure and preference histories.
 	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
 		Namespace: "native-preferences", NoticeVersion: "notice-v1", Methods: []session.LoginMethodID{"password"}, Retention: time.Hour,
 	})

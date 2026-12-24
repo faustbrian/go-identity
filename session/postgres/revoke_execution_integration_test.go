@@ -215,8 +215,13 @@ func testOwnedRevokeExecution(t *testing.T, ctx context.Context, pool *database.
 	})
 	t.Run("database expiry and clock skew bound slow audit", func(t *testing.T) {
 		target := issue(t)
-		lag := issueTestClock{now: time.Now().Add(-200 * time.Millisecond)}
 		source, _ := original.Session.Bindings()
+		// The lagging clock must not precede the source's activity: let a
+		// freshly issued source age past the skew instead of failing on speed.
+		if wait := time.Until(source.LastActivityAt.Add(201 * time.Millisecond)); wait > 0 {
+			time.Sleep(wait)
+		}
+		lag := issueTestClock{now: time.Now().Add(-200 * time.Millisecond)}
 		if lag.now.Before(source.LastActivityAt) {
 			t.Fatal("source fixture is too young for skew")
 		}
