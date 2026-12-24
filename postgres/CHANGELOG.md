@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Register the organization owner's deletion closure as a record-subject
+  feature. `OrganizationDeletionCloseRegistration` admits the
+  `organization.deletion.close` operation from the organization/postgres
+  membership contributor only: subject `organization`, one
+  `organization.deletion-closed.v1` event for both closure outcomes, and
+  recovery authorized for the reconciler service account on the exact
+  `organization` resource. It grants no operator authority, deletion or
+  waiver.
 - Add feature-declared extra audit attributes. A
   `FeatureAuditAttributeContributor` declares, per registered operation, up
   to eight `FeatureAuditAttribute`s (a dotted key outside the kernel's

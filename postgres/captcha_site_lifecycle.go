@@ -46,6 +46,9 @@ func recordFeatureEvent(reg FeatureRegistration) string {
 	if event := tenantLifecycleRecordEvent(reg); event != "" {
 		return event
 	}
+	if event := organizationDeletionCloseRecordEvent(reg); event != "" {
+		return event
+	}
 	return ssoDirectorySyncRecordEvent(reg)
 }
 
@@ -64,6 +67,9 @@ func recordFeatureSubject(reg FeatureRegistration) string {
 	}
 	if tenantLifecycleRecordEvent(reg) != "" {
 		return tenantLifecycleSubject
+	}
+	if organizationDeletionCloseRecordEvent(reg) != "" {
+		return organizationDeletionCloseSubject
 	}
 	return ""
 }
