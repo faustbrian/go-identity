@@ -93,7 +93,7 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
  'consumer_command_id',NULL,'consumer_purpose',NULL,'consumer_fingerprint',NULL,'consumer_generation',NULL,'consumer_attempt_id',NULL,
  'consumer_attempt_fingerprint',NULL,'consumer_issuer_version',NULL,'consumer_envelope',NULL,'consumer_owner',NULL,
  'consumer_record_requirement',NULL,'consumer_subject_requirement',NULL,'anonymized_at',NULL))).*
- FROM otp_store.challenges c WHERE c.tenant_id=$4 ORDER BY c.issued_at LIMIT 1`, id, subject, issue, tenant); err != nil {
+ FROM otp_store.challenges c WHERE c.tenant_id=$4 AND c.send_family_digest IS NOT NULL ORDER BY c.issued_at LIMIT 1`, id, subject, issue, tenant); err != nil {
 			t.Fatal("clone native challenge", err)
 		}
 		return id
@@ -328,6 +328,60 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	none, err := completion.Complete(ctx, kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: empty, CascadeID: emptyCascade, Generation: 1})
 	if err != nil || none.State != OTPAnonymizationApplied || none.Acknowledgement.Record().Status != identity.LifecycleAcknowledgementNotApplicable {
 		t.Fatal("a user without OTP rows was not acknowledged not-applicable", none.State, err)
+	}
+	// Race: a reservation in flight across the gate is waited for and seen.
+	const racer = "AAAAAAAAAAAAAAAAAAAABg"
+	if _, err := db.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, tenant, racer); err != nil {
+		t.Fatal(err)
+	}
+	raced := clone(racer, 96, false)
+	raceConsumer := otpCommand(t, ctx, db, tenant, 97)
+	raceCascade, _ := identity.NewCascadeID()
+	admit(racer, raceCascade)
+	if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, racer); err != nil {
+		t.Fatal(err)
+	}
+	reservation, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reservation.Rollback(context.Background()) }()
+	if _, err := reservation.Exec(ctx, `WITH instant AS MATERIALIZED(SELECT pg_catalog.clock_timestamp() AS now) UPDATE identity.commands SET state='pending',generation=1,attempt=1,
+ lease_owner=$1,lease_until=instant.now+interval '1 minute',heartbeat_at=instant.now,created_at=instant.now,updated_at=instant.now FROM instant WHERE command_id=$1`, raceConsumer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reservation.Exec(ctx, `UPDATE otp_store.challenges SET state='reserved',version=version+1,used_attempts=1,consumer_command_id=$2,consumer_purpose='identity.otp.send',
+ consumer_fingerprint=pg_catalog.sha256($2),consumer_generation=1,consumer_attempt_id='AQEBAQEBAQEBAQEBAQEBAQ',consumer_attempt_fingerprint=pg_catalog.sha256('attempt'),
+ consumer_issuer_version=1,reserved_at=pg_catalog.clock_timestamp(),consumer_envelope='\x01',consumer_owner='identity/otp',consumer_record_requirement=1,consumer_subject_requirement=0
+ WHERE challenge_id=$1`, raced, raceConsumer); err != nil {
+		t.Fatal(err)
+	}
+	type raceResult struct {
+		out OTPAnonymizationCompletionResult
+		err error
+	}
+	finished := make(chan raceResult, 1)
+	raceScope := kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: racer, CascadeID: raceCascade, Generation: 1}
+	go func() {
+		out, err := completion.Complete(ctx, raceScope)
+		finished <- raceResult{out, err}
+	}()
+	select {
+	case r := <-finished:
+		t.Fatal("completion passed the gate while a reservation held the challenge", r.out.State, r.err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := reservation.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := <-finished
+	var raceState string
+	var raceCustody bool
+	if err := db.QueryRow(ctx, `SELECT state,consumer_envelope IS NOT NULL AND anonymized_at IS NULL FROM otp_store.challenges WHERE challenge_id=$1`, raced).Scan(&raceState, &raceCustody); err != nil {
+		t.Fatal(err)
+	}
+	if r.err != nil || r.out.State != OTPAnonymizationRemaining || raceState != "reserved" || !raceCustody {
+		t.Fatal("a reservation committed across the gate lost its custody", r.out.State, raceState, raceCustody, r.err)
 	}
 	// One ledger row deletes at most one subject lockout.
 	if _, err := db.Exec(ctx, `INSERT INTO otp_store.lockouts(tenant_id,kind,scope_digest) VALUES($1,'subject',$2)`, tenant, subject.digest[:]); err != nil {
