@@ -196,6 +196,16 @@ func (w *referenceLocalePreferenceDeletionFixture) prove(t *testing.T, ctx conte
 	if replay, err := consumer.Contribute(ctx, scope, 1); err != nil || replay.State != want || replay.Acknowledgement.Record() != first.Acknowledgement.Record() {
 		t.Fatal("locale retry changed original completion", err)
 	}
+	// A hold placed after the acknowledgement never hides it.
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+		t.Fatal(err)
+	}
+	if heldReplay, err := consumer.Contribute(ctx, scope, 1); err != nil || heldReplay.State != want || heldReplay.Held || heldReplay.Acknowledgement.Record() != first.Acknowledgement.Record() {
+		t.Fatal("a hold after the acknowledgement hid the committed locale completion", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+		t.Fatal(err)
+	}
 	provePreferenceLifecycleBindingDenials(t, ctx, nativeConsumer, command)
 	rotated, _ := identity.NewLifecycleAcknowledgementEvidenceKey(6, [32]byte{0x76})
 	config.CurrentKeyVersion = 6
