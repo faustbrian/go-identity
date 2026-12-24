@@ -40,7 +40,7 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 }
 
 func nativeTOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	if nativeTOTPPreferenceFactorConsumer(b, f, life) || organizationSelectionTOTPFactorConsumer(b, f, life) {
+	if nativeTOTPPreferenceFactorConsumer(b, f, life) || organizationSelectionTOTPFactorConsumer(b, f, life) || oauthLogoutStartFactorConsumer(b, f, life) {
 		return true
 	}
 	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) {

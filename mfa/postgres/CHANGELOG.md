@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The TOTP and OTP session factor fences admit the identity/oauth
+  logout-start owner (its exact operation, registered contributor, session
+  record and single revoked event), so an OAuth MFA session's logout is
+  guarded by its recorded factor.
+
 - `RequireTOTPSessionFactor` also admits a session's own active-organization
   selection Work: contributor organization/postgres (organization.membership),
   operation identity.organization.active-set (organization-active-selection
