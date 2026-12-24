@@ -16,7 +16,8 @@ import (
 // repository and coordinator. v1 lists no route for it, so none is mounted.
 // It requires the canonical link PasswordReset: an email-code reset never
 // restores a compromised password, so a graph without the link reset would
-// leave compromised users no way back.
+// leave compromised users no way back. Only the native PasswordReset is
+// required: an in-process-only graph, with no HTTP reset route, is accepted.
 type PasswordCompromiseConfiguration struct {
 	PolicyID string
 }
@@ -114,7 +115,9 @@ func (f *PasswordCompromiseService) Recover(ctx context.Context, q identity.Reco
 }
 
 // passwordCompromiseMigrationCatalog selects the kernel's retained compromise
-// evidence as an independent forward ledger.
+// evidence as an independent forward ledger. The table holds password and
+// passkey compromises alike: a passkey compromise selection must reuse this
+// identity_credential_compromise namespace, never install the step again.
 func (s StoreSet) passwordCompromiseMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if s.state.features == nil || s.state.features.passwordCompromise == nil {
 		return catalog, nil
