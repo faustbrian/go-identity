@@ -39,20 +39,20 @@ func TestEnforcementUpdateWireMatchesHTTPAndCanonicalProfiles(t *testing.T) {
 		t.Fatal("missing selected documented wire")
 	}
 	body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-	profiles := body["oneOf"].([]any)
-	if len(profiles) != 2 {
-		t.Fatal("lost distinct native activation/deactivation profiles")
+	properties := body["properties"].(map[string]any)
+	fields := []any{"organizationID", "expectedVersion", "mode", "verifiedDomains", "recoveryExclusions"}
+	if body["additionalProperties"] != false || !slices.Equal(body["required"].([]any), fields) || len(properties) != len(fields) ||
+		!slices.Equal(properties["mode"].(map[string]any)["enum"].([]any), []any{"required", "disabled"}) {
+		t.Fatal("open or mistagged v1 request")
 	}
-	for i, mode := range []string{"required", "disabled"} {
-		profile := profiles[i].(map[string]any)
-		properties := profile["properties"].(map[string]any)
-		fields := []any{"organizationID", "expectedVersion", "mode", "domain"}
-		if mode == "required" {
-			fields = []any{"organizationID", "expectedVersion", "mode", "providerID", "domain"}
-		}
-		if profile["additionalProperties"] != false || !slices.Equal(profile["required"].([]any), fields) || len(properties) != len(fields) || properties["mode"].(map[string]any)["const"] != mode {
-			t.Fatal("open or mistagged native profile", mode)
-		}
+	domains := properties["verifiedDomains"].(map[string]any)
+	exclusions := properties["recoveryExclusions"].(map[string]any)
+	if domains["minItems"] != float64(1) || domains["maxItems"] != float64(128) || domains["uniqueItems"] != true || exclusions["maxItems"] != float64(32) ||
+		exclusions["items"].(map[string]any)["additionalProperties"] != false {
+		t.Fatal("v1 domain and exclusion bounds are not documented")
+	}
+	if _, command := properties["commandID"]; command {
+		t.Fatal("the browser wire accepts a caller command ID")
 	}
 	parameters := definition["parameters"].([]any)
 	if len(parameters) != 1 || parameters[0].(map[string]any)["name"] != "Idempotency-Key" || parameters[0].(map[string]any)["required"] != true {
@@ -88,7 +88,7 @@ func TestEnforcementUpdatePreservesNativeRecoveryRevisionRoom(t *testing.T) {
 			if json.Unmarshal([]byte(tc.body), &body) != nil {
 				t.Fatal("invalid fixture")
 			}
-			_, err := enforcementUpdateDecode(body, identity.IdempotencyKey{})
+			_, err := enforcementUpdateDecode(body, identity.IdempotencyKey{}, testTenant)
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v, error=%v", tc.valid, err)
 			}
@@ -108,22 +108,22 @@ func FuzzEnforcementUpdateWire(f *testing.F) {
 		if json.Unmarshal([]byte(input), &body) != nil {
 			return
 		}
-		request, err := enforcementUpdateDecode(body, identity.IdempotencyKey{})
+		request, err := enforcementUpdateDecode(body, identity.IdempotencyKey{}, testTenant)
 		if err != nil {
 			return
 		}
 		if request.OrganizationID == "" || request.ExpectedVersion == 0 || request.ExpectedVersion == math.MaxUint64 {
 			t.Fatal("invalid identity or version accepted")
 		}
+		if len(body) != 5 || len(request.VerifiedDomains) == 0 || len(request.VerifiedDomains) > 128 || len(request.RecoveryExclusions) > 32 {
+			t.Fatal("invalid v1 request shape accepted")
+		}
 		switch request.Mode.Name() {
 		case "required":
-			if len(body) != 5 || request.ProviderID == "" || request.Domain == "" || request.ExpectedVersion >= math.MaxUint64-1 {
-				t.Fatal("invalid activation profile accepted")
+			if request.ExpectedVersion >= math.MaxUint64-1 {
+				t.Fatal("activation consumed the disable revision")
 			}
 		case "disabled":
-			if len(body) != 4 || request.ProviderID != "" || request.Domain == "" {
-				t.Fatal("invalid deactivation profile accepted")
-			}
 		default:
 			t.Fatal("unsupported mode accepted")
 		}

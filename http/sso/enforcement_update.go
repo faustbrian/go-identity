@@ -46,19 +46,21 @@ func (EnforcementUpdateBrowser) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
-// EnforcementUpdateRequest selects only the native disabled-to-required or
-// required-to-disabled profile. Required mode carries one explicit OIDC provider
-// and verified domain; disabled mode carries no provider and the current
-// required revision's recorded domain. OrganizationID only
-// corroborates the native owner's trusted scope and grants no authority.
-// Preserve all fields and Key across retries; the owner retains command identity.
+// EnforcementUpdateRequest is the v1 identity.sso.enforcement.update request
+// without its command identity: a browser holds no server-owned CommandID, so
+// the one Idempotency-Key maps to it and the same key and request replay the
+// original completion. VerifiedDomains (1..128 canonical, unique) and
+// RecoveryExclusions (0..32, bound to the trusted tenant and organization)
+// are declared, never trusted; the native owner compares them with what it
+// derives. OrganizationID only corroborates the owner's trusted scope and
+// grants no authority. Preserve every field and Key across retries.
 type EnforcementUpdateRequest struct {
-	OrganizationID  organization.ID
-	ExpectedVersion uint64
-	Mode            sso.EnforcementMode
-	ProviderID      sso.ProviderID
-	Domain          string
-	Key             identity.IdempotencyKey
+	OrganizationID     organization.ID
+	ExpectedVersion    uint64
+	Mode               sso.EnforcementMode
+	VerifiedDomains    []string
+	RecoveryExclusions []sso.RecoveryExclusion
+	Key                identity.IdempotencyKey
 }
 
 // EnforcementUpdateOwner authenticates the original cookie and synchronizer
@@ -70,7 +72,7 @@ type EnforcementUpdateRequest struct {
 // never client input. Transport checks do not replace these invariants. Calls
 // must honor ctx and support concurrency; unknown outcomes return no policy.
 type EnforcementUpdateOwner interface {
-	UpdateEnforcement(context.Context, EnforcementUpdateBrowser, EnforcementUpdateRequest) (sso.EnforcementPolicy, identity.CommandResult, error)
+	UpdateEnforcement(context.Context, EnforcementUpdateBrowser, EnforcementUpdateRequest) (sso.EnforcementUpdateResult, error)
 }
 
 // EnforcementUpdateAdminRate enters the shared canonical rate.admin budget
@@ -88,12 +90,16 @@ type EnforcementUpdateAdminRate interface {
 // must remain alive and concurrency-safe for the handler's lifetime. Construction
 // starts no I/O, factors, policy storage or recovery-capability issuance.
 type EnforcementUpdateConfig struct {
-	Network         identityhttp.NetworkConfig
-	TrustedOrigins  []identityhttp.Origin
-	Cookie          session.CookiePolicy
-	Sessions        *session.SessionService
-	AdminRate       EnforcementUpdateAdminRate
-	Owner           EnforcementUpdateOwner
+	Network        identityhttp.NetworkConfig
+	TrustedOrigins []identityhttp.Origin
+	Cookie         session.CookiePolicy
+	Sessions       *session.SessionService
+	AdminRate      EnforcementUpdateAdminRate
+	Owner          EnforcementUpdateOwner
+	// Exclusions, when set, also selects POST
+	// /v1/sso/enforcement/recovery-exclusion, the caller's own derived
+	// recovery exclusion read, on the same cookie, origin, CSRF and quota.
+	Exclusions      EnforcementRecoveryExclusionOwner
 	Now             func() time.Time
 	MaximumDuration time.Duration
 }
@@ -153,12 +159,29 @@ func NewEnforcementUpdateFeature(c EnforcementUpdateConfig) (identityhttp.Featur
 		return invalid()
 	}
 	// #nosec G101 -- CSRF header name and policy, not a credential.
-	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: enforcementUpdateOperation, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: enforcementUpdateCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
+	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: enforcementUpdateOperation, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: enforcementUpdateCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 65536})
 	if err != nil {
 		return invalid()
 	}
 	op.Wire = enforcementUpdateWire(cookie.Name)
-	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: []identityhttp.OperationDescriptor{op}})
+	operations := []identityhttp.OperationDescriptor{op}
+	if c.Exclusions != nil {
+		if !configuredOwner(c.Exclusions) {
+			return invalid()
+		}
+		read, err := h.recoveryExclusionPipeline()
+		if err != nil {
+			return invalid()
+		}
+		// #nosec G101 -- CSRF header name and policy, not a credential.
+		exclusion, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: enforcementRecoveryExclusionOperation, Handler: read, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: enforcementUpdateCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
+		if err != nil {
+			return invalid()
+		}
+		exclusion.Wire = enforcementRecoveryExclusionWire()
+		operations = append(operations, exclusion)
+	}
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: operations})
 }
 
 func (h enforcementUpdateHTTP) pipeline() (http.Handler, error) {
@@ -228,17 +251,19 @@ func (h enforcementUpdateHTTP) decode(r *http.Request) (enforcementUpdateHTTPSta
 	if err != nil {
 		return s, identityhttp.ErrInvalidInput
 	}
-	s.request, err = enforcementUpdateDecode(body, key)
+	s.request, err = enforcementUpdateDecode(body, key, s.browser.TenantID)
 	return s, err
 }
 
-func enforcementUpdateDecode(body map[string]json.RawMessage, key identity.IdempotencyKey) (EnforcementUpdateRequest, error) {
+func enforcementUpdateDecode(body map[string]json.RawMessage, key identity.IdempotencyKey, tenant identity.TenantID) (EnforcementUpdateRequest, error) {
 	var request EnforcementUpdateRequest
 	var organizationID, mode string
 	invalid := func() (EnforcementUpdateRequest, error) {
 		return EnforcementUpdateRequest{}, identityhttp.ErrInvalidInput
 	}
-	if !providerUpdateString(body, "organizationID", &organizationID, true) || !directoryProviderID(sso.ProviderID(organizationID)) || json.Unmarshal(body["expectedVersion"], &request.ExpectedVersion) != nil || request.ExpectedVersion == 0 || request.ExpectedVersion == math.MaxUint64 || !providerUpdateString(body, "mode", &mode, true) {
+	if len(body) != 5 || !providerUpdateString(body, "organizationID", &organizationID, true) || !directoryProviderID(sso.ProviderID(organizationID)) ||
+		json.Unmarshal(body["expectedVersion"], &request.ExpectedVersion) != nil || request.ExpectedVersion == 0 || request.ExpectedVersion == math.MaxUint64 ||
+		!providerUpdateString(body, "mode", &mode, true) {
 		return invalid()
 	}
 	var err error
@@ -247,36 +272,69 @@ func enforcementUpdateDecode(body map[string]json.RawMessage, key identity.Idemp
 		return invalid()
 	}
 	request.OrganizationID, request.Key = organization.ID(organizationID), key
-	switch mode {
-	case "required":
-		// Native activation reserves the final revision for a later ordinary
-		// or emergency disable (EnforcementActivationService's predecessor bound).
-		if request.ExpectedVersion >= math.MaxUint64-1 {
+	// Native activation reserves the final revision for a later ordinary or
+	// emergency disable (EnforcementActivationService's predecessor bound).
+	if mode == "required" && request.ExpectedVersion >= math.MaxUint64-1 {
+		return invalid()
+	}
+	if json.Unmarshal(body["verifiedDomains"], &request.VerifiedDomains) != nil || len(request.VerifiedDomains) == 0 || len(request.VerifiedDomains) > 128 {
+		return invalid()
+	}
+	seen := make(map[string]bool, len(request.VerifiedDomains))
+	for _, domain := range request.VerifiedDomains {
+		// The native owner compares canonical names. Require their exact
+		// spelling here so retries never silently change request bytes.
+		canonical, err := organization.CanonicalDomain(domain)
+		if err != nil || canonical != domain || seen[domain] {
 			return invalid()
 		}
-		var provider string
-		if len(body) != 5 || !providerUpdateString(body, "providerID", &provider, true) || !directoryProviderID(sso.ProviderID(provider)) || !providerUpdateString(body, "domain", &request.Domain, true) {
+		seen[domain] = true
+	}
+	var exclusions []map[string]json.RawMessage
+	if json.Unmarshal(body["recoveryExclusions"], &exclusions) != nil || exclusions == nil || len(exclusions) > 32 {
+		return invalid()
+	}
+	for _, member := range exclusions {
+		e, ok := enforcementUpdateExclusionDecode(member)
+		if !ok {
 			return invalid()
 		}
-		// Native activation uses organization.CanonicalDomain. Require its exact
-		// canonical spelling here so retries never silently change request bytes.
-		canonical, err := organization.CanonicalDomain(request.Domain)
-		if err != nil || canonical != request.Domain {
+		factor, err := identity.ParseCommandID(e.FactorID)
+		if err != nil {
 			return invalid()
 		}
-		request.ProviderID = sso.ProviderID(provider)
-	case "disabled":
-		// Native deactivation compares this domain with the current revision's
-		// recorded domain under the policy row lock; a mismatch is a conflict.
-		if len(body) != 4 || !providerUpdateString(body, "domain", &request.Domain, true) {
+		exclusion, err := sso.NewRecoveryExclusion(sso.RecoveryExclusionSpec{TenantID: tenant, OrganizationID: request.OrganizationID, UserID: e.UserID,
+			PolicyVersion: e.PolicyVersion, FactorID: factor, EnrollmentVersion: e.EnrollmentVersion, FactorAuthorityVersion: e.FactorAuthorityVersion})
+		if err != nil {
 			return invalid()
 		}
-		canonical, err := organization.CanonicalDomain(request.Domain)
-		if err != nil || canonical != request.Domain {
-			return invalid()
-		}
+		request.RecoveryExclusions = append(request.RecoveryExclusions, exclusion)
 	}
 	return request, nil
+}
+
+// enforcementUpdateExclusionWire is one declared recovery exclusion. Tenant
+// comes from the trusted host and organization from the request.
+type enforcementUpdateExclusionWire struct {
+	UserID                 identity.UserID
+	PolicyVersion          uint64
+	FactorID               string
+	EnrollmentVersion      uint64
+	FactorAuthorityVersion uint64
+}
+
+// enforcementUpdateExclusionDecode accepts exactly the five named members,
+// with no case alias or extra member.
+func enforcementUpdateExclusionDecode(member map[string]json.RawMessage) (enforcementUpdateExclusionWire, bool) {
+	var e enforcementUpdateExclusionWire
+	var user string
+	if len(member) != 5 || !providerUpdateString(member, "userID", &user, true) || !providerUpdateString(member, "factorID", &e.FactorID, true) ||
+		json.Unmarshal(member["policyVersion"], &e.PolicyVersion) != nil || json.Unmarshal(member["enrollmentVersion"], &e.EnrollmentVersion) != nil ||
+		json.Unmarshal(member["factorAuthorityVersion"], &e.FactorAuthorityVersion) != nil {
+		return enforcementUpdateExclusionWire{}, false
+	}
+	e.UserID = identity.UserID(user)
+	return e, true
 }
 
 func (h enforcementUpdateHTTP) execute(w http.ResponseWriter, r *http.Request, s enforcementUpdateHTTPState) {
@@ -284,40 +342,43 @@ func (h enforcementUpdateHTTP) execute(w http.ResponseWriter, r *http.Request, s
 		writeSigninError(w, r, sso.ErrUnavailable)
 		return
 	}
-	policy, receipt, err := h.config.Owner.UpdateEnforcement(r.Context(), s.browser, s.request)
+	result, err := h.config.Owner.UpdateEnforcement(r.Context(), s.browser, s.request)
 	if err != nil {
 		writeSigninError(w, r, err)
 		return
 	}
-	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !enforcementUpdateResultValid(s, policy, receipt) {
+	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !enforcementUpdateResultValid(s, result) {
 		writeSigninError(w, r, sso.ErrUnavailable)
 		return
 	}
-	bound, _ := policy.Spec()
-	writeDiscoveryJSON(w, http.StatusOK, enforcementUpdateResponse{bound.OrganizationID, bound.Version, bound.Mode.Name(), directoryCompletion{receipt.Binding.CommandID, "committed"}})
+	writeDiscoveryJSON(w, http.StatusOK, enforcementUpdateResponse{result.PolicyVersion, result.Mode, result.VerifiedDomains,
+		directoryCompletion{result.Completion.Binding.CommandID, "committed"}})
 }
 
-func enforcementUpdateResultValid(s enforcementUpdateHTTPState, policy sso.EnforcementPolicy, receipt identity.CommandResult) bool {
-	p, err := policy.Spec()
-	if err != nil || p.TenantID != s.browser.TenantID || p.OrganizationID != s.request.OrganizationID || p.Mode != s.request.Mode || p.Version != s.request.ExpectedVersion+1 {
+// enforcementUpdateResultValid accepts only this caller's own committed
+// command for the request's organization, transition and domain set.
+func enforcementUpdateResultValid(s enforcementUpdateHTTPState, result sso.EnforcementUpdateResult) bool {
+	receipt := result.Completion
+	if result.PolicyVersion != s.request.ExpectedVersion+1 || result.Mode != s.request.Mode.Name() ||
+		!sso.SameEnforcementDomains(result.VerifiedDomains, s.request.VerifiedDomains) {
 		return false
 	}
 	if receipt.Validate() != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
 		return false
 	}
 	binding, feature := receipt.Binding, receipt.Feature
-	if feature.Operation.Owner != "sso" || binding.OperationID != enforcementUpdateOperation || binding.RecordID != string(p.OrganizationID) {
+	if feature.Operation.Owner != "sso" || binding.OperationID != enforcementUpdateOperation || binding.RecordID != string(s.request.OrganizationID) {
 		return false
 	}
 	if binding.ActorKind != authorization.SubjectUser || binding.TenantID != s.browser.TenantID || binding.UserID != s.user || binding.ActorID != identity.ActorID(s.user) {
 		return false
 	}
-	return feature.BeforeVersion == s.request.ExpectedVersion && feature.AfterVersion == p.Version
+	return feature.BeforeVersion == s.request.ExpectedVersion && feature.AfterVersion == result.PolicyVersion
 }
 
 type enforcementUpdateResponse struct {
-	OrganizationID organization.ID     `json:"organizationID"`
-	Version        uint64              `json:"version"`
-	Mode           string              `json:"mode"`
-	Completion     directoryCompletion `json:"completion"`
+	PolicyVersion   uint64              `json:"policyVersion"`
+	Mode            string              `json:"mode"`
+	VerifiedDomains []string            `json:"verifiedDomains"`
+	Completion      directoryCompletion `json:"completion"`
 }

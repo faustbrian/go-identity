@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- `EnforcementUpdateConfig.Exclusions` selects POST
+  `/v1/sso/enforcement/recovery-exclusion`, which returns only the
+  authenticated administrator's own derived recovery exclusion (user, TOTP
+  factor, enrollment and factor-authority versions) under the update's cookie,
+  origin, CSRF and admin quota; no user selector is accepted.
+
+- Breaking: `POST /v1/sso/enforcement/update` speaks the v1 request
+  (`organizationID`, `expectedVersion`, `mode`, `verifiedDomains` 1..128,
+  `recoveryExclusions` 0..32) and returns `{policyVersion, mode,
+  verifiedDomains, completion}`; the native `providerID`/`domain` body is
+  removed. `EnforcementUpdateRequest` carries `VerifiedDomains` and
+  `RecoveryExclusions`, and `EnforcementUpdateOwner.UpdateEnforcement` returns
+  `sso.EnforcementUpdateResult`. The one Idempotency-Key maps to the
+  server-owned command ID; no caller command ID is accepted.
+
 - Breaking: `POST /v1/sso/domain-challenge` and `/v1/sso/domain-verify`
   require `method`, `dns-txt` or `https-well-known`. An HTTPS challenge
   publishes the exact `https://{domain}/.well-known/golib-sso` URL and body,

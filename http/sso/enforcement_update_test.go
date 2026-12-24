@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +20,10 @@ import (
 	"github.com/faustbrian/go-sso"
 )
 
-const enforcementRequiredBody = `{"organizationID":"configured-organization","expectedVersion":3,"mode":"required","providerID":"configured-provider","domain":"login.example.com"}`
-const enforcementDisabledBody = `{"organizationID":"configured-organization","expectedVersion":3,"mode":"disabled","domain":"login.example.com"}`
+const enforcementTestFactor = "AQIDBAUGBwgJCgsMDQ4PEA"
+const enforcementTestExclusion = `{"userID":"directory-owner","policyVersion":4,"factorID":"` + enforcementTestFactor + `","enrollmentVersion":2,"factorAuthorityVersion":5}`
+const enforcementRequiredBody = `{"organizationID":"configured-organization","expectedVersion":3,"mode":"required","verifiedDomains":["second.example.com","login.example.com"],"recoveryExclusions":[` + enforcementTestExclusion + `]}`
+const enforcementDisabledBody = `{"organizationID":"configured-organization","expectedVersion":3,"mode":"disabled","verifiedDomains":["second.example.com","login.example.com"],"recoveryExclusions":[]}`
 
 // These doubles delimit transport proof. Real factor custody, lockout safety,
 // organization authorization and durable key recovery belong to Reference.
@@ -27,19 +31,18 @@ type enforcementUpdateTestOwner struct {
 	calls   int
 	request EnforcementUpdateRequest
 	browser EnforcementUpdateBrowser
-	policy  sso.EnforcementPolicy
-	receipt identity.CommandResult
+	result  sso.EnforcementUpdateResult
 	err     error
 	after   func()
 }
 
-func (o *enforcementUpdateTestOwner) UpdateEnforcement(_ context.Context, b EnforcementUpdateBrowser, r EnforcementUpdateRequest) (sso.EnforcementPolicy, identity.CommandResult, error) {
+func (o *enforcementUpdateTestOwner) UpdateEnforcement(_ context.Context, b EnforcementUpdateBrowser, r EnforcementUpdateRequest) (sso.EnforcementUpdateResult, error) {
 	o.calls++
 	o.browser, o.request = b, r
 	if o.after != nil {
 		o.after()
 	}
-	return o.policy, o.receipt, o.err
+	return o.result, o.err
 }
 
 type enforcementUpdateTestRate struct {
@@ -58,15 +61,11 @@ func (a *enforcementUpdateTestRate) AdmitEnforcementUpdate(_ context.Context, _ 
 func enforcementUpdateFixture(t *testing.T, mode string) (EnforcementUpdateConfig, *enforcementUpdateTestOwner, *enforcementUpdateTestRate, func(string) *http.Request) {
 	t.Helper()
 	c, directory, _, cookie, csrf := directoryHTTPFixture(t)
-	c.Network.Limits.MaximumFields = 8
+	c.Network.Limits.MaximumFields = 32
 	receipt := directory.receipt(enforcementUpdateOperation, directory.completion, 3)
 	receipt.Binding.RecordID = "configured-organization"
-	parsed, _ := sso.ParseEnforcementMode(mode)
-	policy, err := sso.NewEnforcementPolicy(sso.EnforcementPolicySpec{TenantID: testTenant, OrganizationID: "configured-organization", Version: 4, Mode: parsed})
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner := &enforcementUpdateTestOwner{policy: policy, receipt: receipt}
+	owner := &enforcementUpdateTestOwner{result: sso.EnforcementUpdateResult{PolicyVersion: 4, Mode: mode,
+		VerifiedDomains: []string{"login.example.com", "second.example.com"}, Completion: receipt}}
 	rate := &enforcementUpdateTestRate{}
 	config := EnforcementUpdateConfig{Network: c.Network, TrustedOrigins: c.TrustedOrigins, Cookie: c.Cookie, Sessions: c.Sessions, AdminRate: rate, Owner: owner, Now: c.Now, MaximumDuration: c.MaximumDuration}
 	request := func(body string) *http.Request {
@@ -116,10 +115,11 @@ func TestEnforcementUpdateHTTPExactProfilesCustodyAndSafeResult(t *testing.T) {
 				}
 				original = w.Body.String()
 				var result map[string]json.RawMessage
-				if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result) != 4 || string(result["organizationID"]) != `"configured-organization"` || string(result["version"]) != "4" || string(result["mode"]) != `"`+tc.mode+`"` {
+				if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result) != 4 || string(result["policyVersion"]) != "4" || string(result["mode"]) != `"`+tc.mode+`"` ||
+					string(result["verifiedDomains"]) != `["login.example.com","second.example.com"]` || len(result["completion"]) == 0 {
 					t.Fatalf("unsafe result: %s", original)
 				}
-				if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Set-Cookie") != "" || strings.Contains(original, "login.example.com") || strings.Contains(original, "directory-owner") {
+				if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Set-Cookie") != "" || strings.Contains(original, "directory-owner") || strings.Contains(original, enforcementTestFactor) {
 					t.Fatal("disclosed native authority or issued credentials")
 				}
 			}
@@ -129,11 +129,21 @@ func TestEnforcementUpdateHTTPExactProfilesCustodyAndSafeResult(t *testing.T) {
 			if want != got || owner.request.OrganizationID != "configured-organization" || owner.request.ExpectedVersion != 3 || owner.request.Mode.Name() != tc.mode || owner.browser.Cookie.Token() == "" || owner.browser.CSRF == (session.CSRFToken{}) || owner.browser.TenantID != testTenant || owner.browser.Network.String() != "192.0.2.17" || rate.operation != enforcementUpdateOperation || rate.user != "directory-owner" {
 				t.Fatal("lost exact request, original browser custody or current quota identity")
 			}
-			if tc.mode == "required" && (owner.request.ProviderID != "configured-provider" || owner.request.Domain != "login.example.com") {
-				t.Fatal("activation lost explicit verified-route selection")
+			if !reflect.DeepEqual(owner.request.VerifiedDomains, []string{"second.example.com", "login.example.com"}) {
+				t.Fatal("lost the declared domain set or its exact order", owner.request.VerifiedDomains)
 			}
-			if tc.mode == "disabled" && (owner.request.ProviderID != "" || owner.request.Domain != "login.example.com") {
-				t.Fatal("deactivation invented a provider or lost its recorded domain")
+			if tc.mode == "disabled" && len(owner.request.RecoveryExclusions) != 0 {
+				t.Fatal("deactivation invented a recovery exclusion")
+			}
+			if tc.mode == "required" {
+				if len(owner.request.RecoveryExclusions) != 1 {
+					t.Fatal("activation lost its declared recovery exclusion")
+				}
+				spec, err := owner.request.RecoveryExclusions[0].Spec()
+				if err != nil || spec.TenantID != testTenant || spec.OrganizationID != "configured-organization" || spec.UserID != "directory-owner" ||
+					spec.PolicyVersion != 4 || string(spec.FactorID) != enforcementTestFactor || spec.EnrollmentVersion != 2 || spec.FactorAuthorityVersion != 5 {
+					t.Fatal("declared recovery exclusion was not bound to the trusted tenant and organization", err)
+				}
 			}
 		})
 	}
@@ -160,13 +170,23 @@ func TestEnforcementUpdateHTTPRejectsBeforeNativeWork(t *testing.T) {
 		{"unsupported mode", strings.Replace(enforcementRequiredBody, `"required"`, `"optional"`, 1), nil, 400},
 		{"case mode", strings.Replace(enforcementRequiredBody, `"required"`, `"Required"`, 1), nil, 400},
 		{"null mode", strings.Replace(enforcementRequiredBody, `"required"`, `null`, 1), nil, 400},
-		{"missing provider", strings.Replace(enforcementRequiredBody, `,"providerID":"configured-provider"`, ``, 1), nil, 400},
-		{"missing domain", strings.Replace(enforcementRequiredBody, `,"domain":"login.example.com"`, ``, 1), nil, 400},
+		{"missing domains", strings.Replace(enforcementRequiredBody, `"verifiedDomains":["second.example.com","login.example.com"],`, ``, 1), nil, 400},
+		{"empty domains", strings.Replace(enforcementRequiredBody, `["second.example.com","login.example.com"]`, `[]`, 1), nil, 400},
+		{"null domains", strings.Replace(enforcementRequiredBody, `["second.example.com","login.example.com"]`, `null`, 1), nil, 400},
+		{"duplicate domain", strings.Replace(enforcementRequiredBody, `"login.example.com"]`, `"second.example.com"]`, 1), nil, 400},
 		{"noncanonical domain", strings.Replace(enforcementRequiredBody, `login.example.com`, `Login.example.com`, 1), nil, 400},
-		{"disabled route", strings.Replace(enforcementRequiredBody, `"required"`, `"disabled"`, 1), nil, 400},
-		{"disabled without domain", strings.Replace(enforcementDisabledBody, `,"domain":"login.example.com"`, ``, 1), nil, 400},
-		{"disabled noncanonical domain", strings.Replace(enforcementDisabledBody, `login.example.com`, `Login.example.com`, 1), nil, 400},
-		{"caller recovery", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":3,"recoveryExclusions":["other"]`, 1), nil, 400},
+		{"trailing-dot domain", strings.Replace(enforcementRequiredBody, `login.example.com`, `login.example.com.`, 1), nil, 400},
+		{"too many domains", strings.Replace(enforcementRequiredBody, `["second.example.com","login.example.com"]`, enforcementTestDomains(129), 1), nil, 400},
+		{"missing exclusions", strings.Replace(enforcementRequiredBody, `,"recoveryExclusions":[`+enforcementTestExclusion+`]`, ``, 1), nil, 400},
+		{"null exclusions", strings.Replace(enforcementRequiredBody, `[`+enforcementTestExclusion+`]`, `null`, 1), nil, 400},
+		{"too many exclusions", strings.Replace(enforcementRequiredBody, `[`+enforcementTestExclusion+`]`, `[`+strings.Repeat(enforcementTestExclusion+`,`, 32)+enforcementTestExclusion+`]`, 1), nil, 400},
+		{"exclusion factor", strings.Replace(enforcementRequiredBody, enforcementTestFactor, `short`, 1), nil, 400},
+		{"exclusion zero version", strings.Replace(enforcementRequiredBody, `"enrollmentVersion":2`, `"enrollmentVersion":0`, 1), nil, 400},
+		{"exclusion tenant", strings.Replace(enforcementRequiredBody, `"userID":"directory-owner",`, `"userID":"directory-owner","tenantID":"other",`, 1), nil, 400},
+		{"exclusion missing user", strings.Replace(enforcementRequiredBody, `"userID":"directory-owner",`, ``, 1), nil, 400},
+		{"native provider body", `{"organizationID":"configured-organization","expectedVersion":3,"mode":"required","providerID":"configured-provider","domain":"login.example.com"}`, nil, 400},
+		{"provider field", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":3,"providerID":"configured-provider"`, 1), nil, 400},
+		{"required at final revision", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":18446744073709551614`, 1), nil, 400},
 		{"caller command", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":3,"commandID":"other"`, 1), nil, 400},
 		{"version zero", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":0`, 1), nil, 400},
 		{"version overflow", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":18446744073709551615`, 1), nil, 400},
@@ -177,6 +197,8 @@ func TestEnforcementUpdateHTTPRejectsBeforeNativeWork(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, owner, rate, request := enforcementUpdateFixture(t, "required")
+			c.Network.Limits.MaximumFields = 400
+			c.Network.Limits.MaximumBodyBytes, c.Network.Limits.MaximumDecodedBytes = 65536, 65536
 			h, _ := enforcementUpdateRouter(t, c)
 			body := tc.body
 			if body == "" {
@@ -210,36 +232,42 @@ func TestEnforcementUpdateHTTPRateOwnerAndProjectionFailures(t *testing.T) {
 		{"native conflict", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.err = sso.ErrConflict }, 409, 1},
 		{"native unavailable", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.err = errors.New("private") }, 503, 1},
 		{"unknown", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
-			o.receipt.Outcome = identity.CommitOutcomeUnknown
+			o.result.Completion.Outcome = identity.CommitOutcomeUnknown
 		}, 503, 1},
+		{"unknown variant", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result, o.err = sso.EnforcementUpdateResult{Completion: o.result.Completion}, sso.EnforcementUpdateUnknownCompletionError{}
+		}, 503, 1},
+		{"replay variant", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result, o.err = sso.EnforcementUpdateResult{}, sso.ConflictError{}
+		}, 409, 1},
 		{"foreign tenant", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
-			o.receipt.Binding.TenantID = "other"
+			o.result.Completion.Binding.TenantID = "other"
 		}, 503, 1},
-		{"foreign user", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.receipt.Binding.UserID = "other" }, 503, 1},
+		{"foreign user", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result.Completion.Binding.UserID = "other"
+		}, 503, 1},
 		{"foreign record", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
-			o.receipt.Binding.RecordID = "other"
+			o.result.Completion.Binding.RecordID = "other"
 		}, 503, 1},
 		{"foreign operation", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
-			o.receipt.Binding.OperationID = directoryStart
+			o.result.Completion.Binding.OperationID = directoryStart
 		}, 503, 1},
-		{"foreign actor", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.receipt.Binding.ActorID = "other" }, 503, 1},
-		{"before version", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.receipt.Feature.BeforeVersion = 2 }, 503, 1},
-		{"after version", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.receipt.Feature.AfterVersion = 5 }, 503, 1},
-		{"empty policy", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.policy = sso.EnforcementPolicy{} }, 503, 1},
-		{"wrong policy mode", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
-			p, _ := o.policy.Spec()
-			p.Mode, _ = sso.ParseEnforcementMode("disabled")
-			o.policy, _ = sso.NewEnforcementPolicy(p)
+		{"foreign actor", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result.Completion.Binding.ActorID = "other"
 		}, 503, 1},
-		{"wrong policy organization", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
-			p, _ := o.policy.Spec()
-			p.OrganizationID = "other"
-			o.policy, _ = sso.NewEnforcementPolicy(p)
+		{"before version", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result.Completion.Feature.BeforeVersion = 2
 		}, 503, 1},
-		{"wrong policy version", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
-			p, _ := o.policy.Spec()
-			p.Version = 9
-			o.policy, _ = sso.NewEnforcementPolicy(p)
+		{"after version", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result.Completion.Feature.AfterVersion = 5
+		}, 503, 1},
+		{"empty result", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result = sso.EnforcementUpdateResult{}
+		}, 503, 1},
+		{"wrong result mode", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.result.Mode = "disabled" }, 503, 1},
+		{"wrong result version", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) { o.result.PolicyVersion = 9 }, 503, 1},
+		{"wrong result domains", func(o *enforcementUpdateTestOwner, _ *enforcementUpdateTestRate) {
+			o.result.VerifiedDomains = []string{"login.example.com"}
 		}, 503, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -248,7 +276,7 @@ func TestEnforcementUpdateHTTPRateOwnerAndProjectionFailures(t *testing.T) {
 			h, _ := enforcementUpdateRouter(t, c)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, request(enforcementRequiredBody))
-			if w.Code != tc.status || owner.calls != tc.calls || strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), "configured-organization") {
+			if w.Code != tc.status || owner.calls != tc.calls || strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), "example.com") {
 				t.Fatalf("status=%d calls=%d: %s", w.Code, owner.calls, w.Body.String())
 			}
 			if tc.status == 429 && w.Header().Get("Retry-After") != "2" {
@@ -280,7 +308,7 @@ func TestEnforcementUpdateHTTPAuthorityExpiryAndCancellation(t *testing.T) {
 			h, _ := enforcementUpdateRouter(t, c)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			if w.Code == 200 || strings.Contains(w.Body.String(), "configured-organization") {
+			if w.Code == 200 || strings.Contains(w.Body.String(), "example.com") {
 				t.Fatal("expired or canceled authority disclosed success")
 			}
 			if name != "expired after owner" && owner.calls != 0 {
@@ -313,5 +341,66 @@ func TestEnforcementUpdateHTTPConfigurationAndCustodyRedaction(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprintf("%+v", browser), "private-tenant") {
 		t.Fatal("browser custody leaked")
+	}
+}
+
+func enforcementTestDomains(n int) string {
+	domains := make([]string, n)
+	for i := range domains {
+		domains[i] = fmt.Sprintf(`"d%03d.example.com"`, i)
+	}
+	return "[" + strings.Join(domains, ",") + "]"
+}
+
+// The full v1 bounds pass the transport under deployment limits sized for
+// them: 128 canonical domains and 32 exclusions reach the owner intact.
+func TestEnforcementUpdateHTTPAcceptsTheV1Bounds(t *testing.T) {
+	c, owner, _, request := enforcementUpdateFixture(t, "required")
+	c.Network.Limits.MaximumFields = 400
+	c.Network.Limits.MaximumBodyBytes, c.Network.Limits.MaximumDecodedBytes = 65536, 65536
+	body := strings.Replace(enforcementRequiredBody, `["second.example.com","login.example.com"]`, enforcementTestDomains(128), 1)
+	body = strings.Replace(body, `[`+enforcementTestExclusion+`]`, `[`+strings.Repeat(enforcementTestExclusion+`,`, 31)+enforcementTestExclusion+`]`, 1)
+	h, _ := enforcementUpdateRouter(t, c)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request(body))
+	if owner.calls != 1 || len(owner.request.VerifiedDomains) != 128 || len(owner.request.RecoveryExclusions) != 32 {
+		t.Fatalf("the v1 bounds did not reach the owner: status=%d calls=%d", w.Code, owner.calls)
+	}
+}
+
+// The largest v1 request passes the real shared decoder at exactly the
+// minimum limits Reference requires (325 fields, depth 3, 48 KiB): 128
+// 253-byte domains and 32 exclusions with 128-byte user IDs reach the owner.
+func TestEnforcementUpdateHTTPAcceptsTheLargestRequestAtTheMinimumLimits(t *testing.T) {
+	c, owner, _, request := enforcementUpdateFixture(t, "required")
+	c.Network.Limits.MaximumFields, c.Network.Limits.MaximumDepth = 325, 3
+	c.Network.Limits.MaximumBodyBytes, c.Network.Limits.MaximumDecodedBytes = 48<<10, 48<<10
+	domains := make([]string, 128)
+	for i := range domains {
+		domains[i] = fmt.Sprintf("%03d", i) + strings.Repeat("a", 60) + "." + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", 57) + ".com"
+	}
+	exclusions := make([]map[string]any, 32)
+	for i := range exclusions {
+		exclusions[i] = map[string]any{"userID": strings.Repeat("u", 127) + string(rune('a'+i%26)), "policyVersion": uint64(math.MaxUint64 - 1),
+			"factorID": enforcementTestFactor, "enrollmentVersion": uint64(math.MaxUint64 - 1), "factorAuthorityVersion": uint64(math.MaxUint64 - 1)}
+	}
+	body, err := json.Marshal(map[string]any{"organizationID": "configured-organization", "expectedVersion": uint64(math.MaxUint64 - 2), "mode": "required",
+		"verifiedDomains": domains, "recoveryExclusions": exclusions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := enforcementUpdateRouter(t, c)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request(string(body)))
+	if owner.calls != 1 || len(owner.request.VerifiedDomains) != 128 || len(owner.request.RecoveryExclusions) != 32 {
+		t.Fatalf("the largest v1 request did not pass at the minimum limits: %d bytes, status=%d calls=%d %s", len(body), w.Code, owner.calls, w.Body.String())
+	}
+	c.Network.Limits.MaximumFields = 324
+	h, _ = enforcementUpdateRouter(t, c)
+	owner.calls = 0
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, request(string(body)))
+	if w.Code != 400 || owner.calls != 0 {
+		t.Fatal("one field below the minimum still admitted the largest request", w.Code)
 	}
 }
