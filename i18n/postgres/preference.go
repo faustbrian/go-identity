@@ -760,7 +760,13 @@ func (p *preferencePhase) check(ctx context.Context, w kernel.Work, command iden
 	if err != nil {
 		return err
 	}
-	if p.observed.ValidateAt(now) != nil {
+	// The acceptance window belongs to the clock of the service that accepted
+	// the session; the session itself may carry application-clock stamps and
+	// is judged on database time across clocks.
+	if p.observed.Validate() != nil {
+		return identity.ForbiddenError{}
+	}
+	if _, err := p.observed.Session.LifetimeAcross(now); err != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil
