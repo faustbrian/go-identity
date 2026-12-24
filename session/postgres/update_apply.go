@@ -71,7 +71,7 @@ func (r *Repository) applyUpdate(ctx context.Context, w kernel.Work, native sess
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if !sessionReadTime(until) || !now.Before(until) || until.After(now.Add(20*time.Second)) || native.ValidateUpdateAt(now) != nil {
+	if !sessionReadTime(until) || !now.Before(until) || beyondObservationCeiling(until, now) || native.ValidateUpdateAt(now) != nil {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
 	before, _, err := encodeRecord(u.Source)
