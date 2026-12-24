@@ -60,6 +60,12 @@ type OAuthWorkloadConfiguration struct {
 	// required exactly when Protocol.AccessFormat is JWT. The same authority
 	// signs every access token and backs the issuer's only JWKS route.
 	AccessSigning *oauth.SigningAuthority
+	// AccessSubjectKey keys the opaque external sub of this issuer's users (JWT
+	// access and introspection), so no response carries a raw user ID. It is
+	// required when the issuer uses JWT access or owning-client introspection,
+	// is never rotated (a new key re-identifies every user to every client),
+	// and is dedicated: never a digest, intent, envelope or signing key.
+	AccessSubjectKey [32]byte
 }
 
 // HTTPOAuthWorkloadConfiguration independently opts into canonical workload
@@ -205,7 +211,8 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (p.AccessSigning != nil) || p.AccessSigning != nil && httpConfig == nil {
 		return invalid
 	}
-	storeConfig := oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters, WorkloadExchangeClientNamespace: p.WorkloadExchangeClientNamespace, AccessSigning: p.AccessSigning}
+	storeConfig := oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters, WorkloadExchangeClientNamespace: p.WorkloadExchangeClientNamespace, AccessSigning: p.AccessSigning,
+		AccessSubjectKey: p.AccessSubjectKey, AccessSubjectSource: keyedAccessSubject(p.AccessSubjectKey, p.IntentKey, p.TokenKeys)}
 	native, err := oauthpg.NewService(d.PostgreSQL, storeConfig, keys)
 	if err != nil {
 		return invalid

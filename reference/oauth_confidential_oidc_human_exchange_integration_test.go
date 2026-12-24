@@ -20,6 +20,7 @@ import (
 	"github.com/faustbrian/go-identity/risk"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
+	op "github.com/faustbrian/go-oauth-server/oidc"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
 	password "github.com/faustbrian/go-password/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
@@ -104,7 +105,7 @@ func composeReferenceConfidentialOIDCHumanExchange(c reference.StoreConfiguratio
 	return reference.ComposeStoresWithOAuthConfidentialOIDCHumanExchange(c, deps, referenceHumanExchangeNamespace)
 }
 
-func referenceHumanExchangeNativeStore(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) (*oauthpg.Store, *oauth.Service) {
+func referenceHumanExchangeNativeStore(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) (*oauthpg.Store, *oauth.Service, *op.Service) {
 	t.Helper()
 	keys, ok := deps.EnvelopeKeys.(*keyring.Provider)
 	if !ok {
@@ -124,7 +125,8 @@ func referenceHumanExchangeNativeStore(t *testing.T, c reference.StoreConfigurat
 	}
 	counters.CommandCounters = &risk.CommandCounterPolicyConfig{Policy: counters.CommandCounters.Policy, Keys: counterKeys}
 	store, err := oauthpg.NewBearerUserInfoStore(deps.PostgreSQL, oauthpg.Config{
-		Schema: p.Schema, Protocol: p.Protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
+		AccessSubjectSource: oauthpg.AccessSubjectProjected,
+		Schema:              p.Schema, Protocol: p.Protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
 		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: true,
@@ -141,7 +143,23 @@ func referenceHumanExchangeNativeStore(t *testing.T, c reference.StoreConfigurat
 	if err != nil {
 		t.Fatal("construct native owning-client introspection", err)
 	}
-	return store, service
+	// The projected subject source needs the same OIDC child as the issuer, so
+	// introspection reports the ID token's sub, never the raw user ID.
+	signing, err := oauth.NewSigningService(p.SigningAuthority, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer := p.Protocol.Issuer.String()
+	child, err := op.NewService(op.Config{Issuer: p.Protocol.Issuer, JWKSURI: issuer + "/.well-known/jwks.json", UserInfoEndpoint: issuer + "/oauth2/userinfo",
+		Signing: signing, SubjectKey: p.SubjectKey, Clock: p.Protocol.Clock, MaximumDuration: p.Protocol.MaximumDuration}, service)
+	if err != nil {
+		t.Fatal("construct the native OIDC child for introspection", err)
+	}
+	composed, err := service.WithOIDC(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, composed, child
 }
 
 func proveReferenceConfidentialOIDCHumanExchangeHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, csrf string, user identity.UserID, fixture referenceHumanExchangeFixture) {
@@ -242,7 +260,15 @@ func proveReferenceConfidentialOIDCHumanExchangeHTTPS(t *testing.T, ctx context.
 	if err != nil {
 		t.Fatal(err)
 	}
-	native, introspection := referenceHumanExchangeNativeStore(t, c, deps)
+	native, introspection, oidcChild := referenceHumanExchangeNativeStore(t, c, deps)
+	// The ID token's sub for this human and client: the same projection the
+	// issuer's OIDC child applies, which introspection must report.
+	protocol := c.OAuthConfidentialOIDC.Protocol
+	idTokenSubject, err := oidcChild.AccessSubject(oauth.OIDCClaimsInput{Issuer: protocol.Issuer, Environment: protocol.Environment,
+		TenantID: protocol.ManagedClients.TenantID, UserID: user, ClientID: fixture.client.ID})
+	if err != nil || idTokenSubject == "" || idTokenSubject == string(user) {
+		t.Fatal("ID token subject projection unavailable", err)
+	}
 	if err := native.BootstrapHumanCodeExchangeClient(ctx, oauth.IntrospectRequest{
 		ClientID: fixture.client.ID, ClientAuthentication: basic, Token: source.Access,
 	}); err != nil {
@@ -267,12 +293,12 @@ func proveReferenceConfidentialOIDCHumanExchangeHTTPS(t *testing.T, ctx context.
 	}
 	for _, access := range []string{source.Access, child.Access} {
 		observed, err := introspection.Introspect(ctx, oauth.IntrospectRequest{ClientID: fixture.client.ID, ClientAuthentication: basic, Token: access})
-		if err != nil || !observed.Active || observed.Subject != string(user) || observed.ClientID != fixture.client.ID ||
+		if err != nil || !observed.Active || observed.Subject != idTokenSubject || observed.ClientID != fixture.client.ID ||
 			observed.Resource != fixture.client.Resource || !slices.Equal(observed.Scopes, []string{"identity:read"}) {
 			t.Fatal("native original authority did not retain the actual human, caller, target and scopes", err)
 		}
 	}
-	proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t, ctx, client, origin, fixture, user, source.Access, child.Access)
+	proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t, ctx, client, origin, fixture, idTokenSubject, source.Access, child.Access)
 	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {source.Refresh}}
 	wire, _ = call(http.MethodPost, "/oauth2/token", refresh.Encode(), requestCustody{basic: true}, http.StatusOK)
 	var rotated tokenResult

@@ -148,7 +148,7 @@ func configureReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, c *referenc
 		Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute,
 		ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour,
 	}
-	c.OAuthOrganizationAPIKeyExchange = &reference.OAuthOrganizationAPIKeyExchangeConfiguration{
+	c.OAuthOrganizationAPIKeyExchange = &reference.OAuthOrganizationAPIKeyExchangeConfiguration{AccessSubjectKey: [32]byte{0x5a, 0x21},
 		Protocol: protocol, Schema: "oauth_store", TenantID: otpTenant, OrganizationID: orgID,
 		ClientPolicyNamespace: "reference-organization-key-clients", TokenKeys: []oauth.TokenDigestKey{tokenKey},
 		ActiveTokenKeyVersion: 1, IntentKey: intent, ActiveEnvelopeKeyID: "issue-envelope",
@@ -432,7 +432,7 @@ func proveReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, ctx context.Con
 			t.Fatal("owning-client organization introspection state")
 		}
 		if active {
-			if result.Subject != "" || result.ClientID != fixture.client.ID || result.Scope != token.Scope || result.Audience != fixture.client.Resource || result.Issuer != origin {
+			if result.Subject != oauth.ClientSubject(fixture.client.ID) || result.ClientID != fixture.client.ID || result.Scope != token.Scope || result.Audience != fixture.client.Resource || result.Issuer != origin {
 				t.Fatal("organization introspection fabricated a USER or changed the Basic caller/resource")
 			}
 		} else {

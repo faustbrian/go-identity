@@ -133,7 +133,7 @@ func referenceWorkloadConfiguration(t *testing.T, c reference.StoreConfiguration
 	c.Velocity.Tenants = []string{otpTenant}
 	selectDurableReferenceAdmission(&c)
 	c.DurableAdmission.Timeout = 5 * time.Second
-	c.OAuthWorkload = &reference.OAuthWorkloadConfiguration{Protocol: protocol, Schema: "oauth_store", GlobalAuthorityID: "deployment", PolicyNamespace: "oauth-workloads", BootstrapTenantIDs: []identity.TenantID{otpTenant}, TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: keys["intent"], ActiveEnvelopeKeyID: "envelope", Coordinator: coordinator, RequestKeys: requestKeys, PolicyID: "reference-oauth", Counters: protected}
+	c.OAuthWorkload = &reference.OAuthWorkloadConfiguration{AccessSubjectKey: [32]byte{0x5a, 0x21}, Protocol: protocol, Schema: "oauth_store", GlobalAuthorityID: "deployment", PolicyNamespace: "oauth-workloads", BootstrapTenantIDs: []identity.TenantID{otpTenant}, TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: keys["intent"], ActiveEnvelopeKeyID: "envelope", Coordinator: coordinator, RequestKeys: requestKeys, PolicyID: "reference-oauth", Counters: protected}
 	c.HTTPOAuthWorkload = &reference.HTTPOAuthWorkloadConfiguration{Token: true, Introspect: true, Revoke: true, Namespace: "reference-oauth"}
 	c.HTTPRate = &reference.HTTPRateConfiguration{Namespace: "reference-http", IdentifierKey: keys["http"], MaximumDuration: time.Second, Timeout: time.Second, LockTimeout: 500 * time.Millisecond, RollbackTimeout: 500 * time.Millisecond}
 	c.Migrations = &reference.MigrationApplyPolicy{TenantID: otpTenant, ActorID: "operator", LookupKey: keys["migration"], LockTimeout: time.Second, CleanupTimeout: time.Second}

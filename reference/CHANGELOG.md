@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Breaking: go-oauth-server 74ed1a2 never emits a raw user ID as an
+  external sub. The workload, device, session-access and both API key
+  exchange profiles gain `AccessSubjectKey`, required with JWT access or
+  owning-client introspection and never rotated; they use the keyed subject
+  source. The OIDC profiles use the projected source, so introspection and
+  JWT access report the ID token's sub. Introspection now reports an opaque
+  sub for user grants, the machine identity for workloads (including the
+  workload JWT `sub`, previously `client:<id>`), and `client:<id>` for
+  organization keys. Existing deployments of those profiles that use JWT
+  access or introspection must supply a new dedicated `AccessSubjectKey`
+  (not the intent key or a token digest key) or composition fails. Resource
+  servers that map an introspected or JWT `sub` to an internal user ID must
+  change: `sub` no longer carries it.
+
 - A BearerSignin password/TOTP graph now completes TOTP natively with
   bearer-only sessions (`MagicLinkTOTPCompletionConfig.BearerSessions`), so
   they can select an active organization. The completion's transport follows

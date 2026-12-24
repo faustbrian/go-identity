@@ -99,7 +99,7 @@ func configureReferenceOAuthSessionAccess(t *testing.T, c reference.StoreConfigu
 	counters := c.PasswordSignup.Counters
 	counters.CommandCounters = &risk.CommandCounterPolicyConfig{Policy: registrationRiskPolicy(t, 9, false)}
 	counters.EnforceLockouts = true
-	return reference.OAuthSessionAccessConfiguration{
+	return reference.OAuthSessionAccessConfiguration{AccessSubjectKey: [32]byte{0x5a, 0x21},
 		Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: label, Resource: resource, Scopes: scopes,
 			Clients: []oauth.Client{{ID: label, Owner: owner, Version: 1, AuthenticationMethod: "none", Public: true,
 				Redirects: []string{referenceOIDCRedirect}, Scopes: scopes.Scopes(), Resource: resource}},

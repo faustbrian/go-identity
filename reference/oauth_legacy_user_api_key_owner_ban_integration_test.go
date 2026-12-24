@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -326,7 +327,7 @@ func TestReferencePostgresOAuthLegacyUserAPIKeyOwnerBanHTTPS(t *testing.T) {
 			t.Fatal("owner-ban strict introspection state")
 		}
 		if active {
-			if result.Subject != string(owner.Spec().UserID) || result.ClientID != fixture.client.ID || result.Scope != token.Scope || result.Audience != fixture.client.Resource || result.Issuer != origin {
+			if len(result.Subject) != 43 || strings.Contains(result.Subject, string(owner.Spec().UserID)) || result.ClientID != fixture.client.ID || result.Scope != token.Scope || result.Audience != fixture.client.Resource || result.Issuer != origin {
 				t.Fatal("independently identified legacy USER introspection changed authority")
 			}
 		} else {

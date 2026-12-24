@@ -202,7 +202,7 @@ func TestReferencePostgresOAuthWorkloadJWTAccess(t *testing.T) {
 	payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
 	var claims map[string]any
 	if string(header) != `{"alg":"ES256","typ":"at+jwt","kid":"workload-access"}` || json.Unmarshal(payload, &claims) != nil ||
-		claims["sub"] != oauth.ClientSubject("reference-machine") || claims["client_id"] != "reference-machine" || claims["iss"] != origin {
+		claims["sub"] != "oauth-worker" || claims["client_id"] != "reference-machine" || claims["iss"] != origin {
 		t.Fatal("workload JWT header or claims", string(header), claims)
 	}
 	if active := post("introspect", url.Values{"token": {access}}); string(active["active"]) != "true" {

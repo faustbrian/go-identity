@@ -34,6 +34,12 @@ type OAuthUserAPIKeyExchangeConfiguration struct {
 	IntentKey             [32]byte
 	ActiveEnvelopeKeyID   string
 	ResourceVerification  *oauth.ResourceVerificationConfig
+	// AccessSubjectKey keys the opaque external sub of this issuer's users (JWT
+	// access and introspection), so no response carries a raw user ID. It is
+	// required when the issuer uses JWT access or owning-client introspection,
+	// is never rotated (a new key re-identifies every user to every client),
+	// and is dedicated: never a digest, intent, envelope or signing key.
+	AccessSubjectKey [32]byte
 }
 
 func (OAuthUserAPIKeyExchangeConfiguration) Format(f fmt.State, _ rune) {
@@ -158,6 +164,7 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion,
 		IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: coordinator, RequestKeys: requestKeys,
 		PolicyID: "reference-oauth-user-api-key", Counters: c.APIKey.Counters,
+		AccessSubjectKey: p.AccessSubjectKey, AccessSubjectSource: keyedAccessSubject(p.AccessSubjectKey, p.IntentKey, p.TokenKeys),
 		APIKeyExchange: &oauthpg.APIKeyExchangeConfig{
 			TenantID: p.TenantID, Configuration: source, Source: keys.selfOnly, ClientPolicyNamespace: p.ClientPolicyNamespace,
 		},

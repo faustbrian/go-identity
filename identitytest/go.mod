@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
 	github.com/faustbrian/go-identity/session v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
-	github.com/faustbrian/go-oauth-server v0.0.0-20261223080216-b98723283bbf
+	github.com/faustbrian/go-oauth-server v0.0.0-20261224065725-74ed1a2a98bf
 	github.com/faustbrian/go-password/v2 v2.1.0
 )
 

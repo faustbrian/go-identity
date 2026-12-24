@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -223,7 +224,7 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) proveLegacy(t *testing.T, ctx c
 			t.Fatal("legacy descendant introspection state")
 		}
 		if active {
-			if result.Subject != string(user) || result.ClientID != f.client.ID || result.Scope != scopes || result.Audience != f.client.Resource || result.Issuer != origin {
+			if len(result.Subject) != 43 || strings.Contains(result.Subject, string(user)) || result.ClientID != f.client.ID || result.Scope != scopes || result.Audience != f.client.Resource || result.Issuer != origin {
 				t.Fatal("legacy introspection changed USER owner, caller or resource")
 			}
 			return

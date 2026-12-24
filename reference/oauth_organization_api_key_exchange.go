@@ -33,6 +33,12 @@ type OAuthOrganizationAPIKeyExchangeConfiguration struct {
 	IntentKey             [32]byte
 	ActiveEnvelopeKeyID   string
 	ResourceVerification  *oauth.OrganizationResourceVerificationConfig
+	// AccessSubjectKey keys the opaque external sub of this issuer's users (JWT
+	// access and introspection), so no response carries a raw user ID. It is
+	// required when the issuer uses JWT access or owning-client introspection,
+	// is never rotated (a new key re-identifies every user to every client),
+	// and is dedicated: never a digest, intent, envelope or signing key.
+	AccessSubjectKey [32]byte
 }
 
 // Format redacts configured client, token and envelope custody.
@@ -156,6 +162,7 @@ func (s *storeState) composeOAuthOrganizationAPIKeyExchange(c StoreConfiguration
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion,
 		IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: coordinator, RequestKeys: requestKeys,
 		PolicyID: "reference-oauth-organization-api-key", Counters: c.APIKey.Counters,
+		AccessSubjectKey: p.AccessSubjectKey, AccessSubjectSource: keyedAccessSubject(p.AccessSubjectKey, p.IntentKey, p.TokenKeys),
 	}
 	// The native organization constructor requires Config.APIKeyExchange unset:
 	// one explicit source owns selection, and the actual organization-enabled

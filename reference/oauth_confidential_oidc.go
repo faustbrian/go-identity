@@ -469,6 +469,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		ClientSecretRotation: !public || updateSelected, ClientMetadataUpdates: updateSelected, PublicClients: public, RPInitiatedLogout: logout != nil,
 		ConsentNarrowing: profiles.oidcConsentUpdate, ConsentReuseTTL: profiles.oidcPublicSilent,
 		HumanCodeExchangeClientNamespace: profiles.oidcHumanExchangeClientNamespace,
+		// The OIDC child is always composed, so every external sub is its
+		// projection: the ID token sub, never a keyed or raw value.
+		AccessSubjectSource: oauthpg.AccessSubjectProjected,
 	}
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
 	if profiles.oidcPublicEmail {

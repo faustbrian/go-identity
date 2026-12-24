@@ -12,10 +12,9 @@ import (
 	"testing"
 	"time"
 
-	identity "github.com/faustbrian/go-identity"
 )
 
-func proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t *testing.T, ctx context.Context, client *http.Client, origin string, fixture referenceHumanExchangeFixture, user identity.UserID, sourceAccess, childAccess string) {
+func proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t *testing.T, ctx context.Context, client *http.Client, origin string, fixture referenceHumanExchangeFixture, idTokenSubject, sourceAccess, childAccess string) {
 	t.Helper()
 	protocol := *client
 	protocol.Jar = nil
@@ -54,7 +53,7 @@ func proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t *testing.T, 
 		}
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(wire, &observed) != nil || json.Unmarshal(wire, &fields) != nil || len(fields) != 7 ||
-			!observed.Active || observed.ClientID != fixture.client.ID || observed.Subject != string(user) ||
+			!observed.Active || observed.ClientID != fixture.client.ID || observed.Subject != idTokenSubject ||
 			observed.Audience != fixture.client.Resource || observed.Issuer != origin || observed.Scope != "identity:read" || observed.Expiry <= time.Now().Unix() {
 			t.Fatalf("%s HTTP introspection lost the original human, owning client, issuer, resource or safe metadata projection", token.name)
 		}

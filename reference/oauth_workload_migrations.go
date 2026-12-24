@@ -2,6 +2,8 @@ package reference
 
 import (
 	"context"
+	oauth "github.com/faustbrian/go-oauth-server"
+	"slices"
 
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -155,4 +157,41 @@ func (s StoreSet) oauthWorkloadMigrationCatalog(ctx context.Context, catalog []m
 		catalog = append(catalog, signing)
 	}
 	return infrastructureMigrationCatalog(ctx, catalog)
+}
+
+// keyedAccessSubject is the bound subject source of an issuer without an OIDC
+// child: Keyed with its dedicated key, or none, so a store that must emit a
+// subject without one fails closed at construction. A key that reuses the
+// intent key or any token digest key is not dedicated: it yields an invalid
+// source, which the store refuses at construction.
+func keyedAccessSubject(key, intent [32]byte, tokenKeys []oauth.TokenDigestKey) oauthpg.AccessSubjectSource {
+	if key == ([32]byte{}) {
+		return 0
+	}
+	if key == intent || slices.ContainsFunc(tokenKeys, func(existing oauth.TokenDigestKey) bool { return sameTokenDigestKey(key, existing) }) {
+		return oauthpg.AccessSubjectKeyed + 1
+	}
+	return oauthpg.AccessSubjectKeyed
+}
+
+// sameTokenDigestKey reports whether material is the token digest key's own
+// material, by comparing both keys' digests of one fixed probe token. The
+// key's material is never exposed.
+func sameTokenDigestKey(material [32]byte, key oauth.TokenDigestKey) bool {
+	candidate, err := oauth.NewTokenDigestKey(key.Version(), material[:])
+	if err != nil {
+		return false
+	}
+	probe, err := oauth.ParseToken("AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA")
+	if err != nil {
+		return false
+	}
+	issuer, err := oauth.NewIssuer("https://subject-key.invalid")
+	if err != nil {
+		return false
+	}
+	scope := oauth.TokenScope{Issuer: issuer, Environment: "probe", ClientID: "probe", Kind: oauth.TokenAccess}
+	a, errA := probe.Digest(candidate, scope)
+	b, errB := probe.Digest(key, scope)
+	return errA == nil && errB == nil && a == b
 }

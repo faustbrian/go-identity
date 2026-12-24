@@ -25,7 +25,7 @@ require (
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df // indirect
 	github.com/faustbrian/go-identity/session v0.0.0-20261221054058-d09552b74f62 // indirect
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be // indirect
-	github.com/faustbrian/go-oauth-server v0.0.0-20261223080216-b98723283bbf // indirect
+	github.com/faustbrian/go-oauth-server v0.0.0-20261224065725-74ed1a2a98bf // indirect
 	github.com/faustbrian/go-password/v2 v2.1.0 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect

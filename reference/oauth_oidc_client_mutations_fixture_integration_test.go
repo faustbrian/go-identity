@@ -51,7 +51,8 @@ func referenceClientMutationNativeObserver(t *testing.T, c reference.StoreConfig
 	policy := p.Protocol.ManagedClients
 	updates := !public && policy.ConfidentialOIDCUpdates || public && policy.PublicOIDCUpdates
 	config := oauthpg.Config{
-		Schema: p.Schema, Protocol: p.Protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
+		AccessSubjectSource: oauthpg.AccessSubjectProjected,
+		Schema:              p.Schema, Protocol: p.Protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
 		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true,

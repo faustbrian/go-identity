@@ -49,6 +49,12 @@ type OAuthDeviceConfiguration struct {
 	// existing exact native consent and the genuine original session subject.
 	// Missing consent denies; no HTTP route or silent approval is selected.
 	ConsentBoundSessions bool
+	// AccessSubjectKey keys the opaque external sub of this issuer's users (JWT
+	// access and introspection), so no response carries a raw user ID. It is
+	// required when the issuer uses JWT access or owning-client introspection,
+	// is never rotated (a new key re-identifies every user to every client),
+	// and is dedicated: never a digest, intent, envelope or signing key.
+	AccessSubjectKey [32]byte
 }
 
 // HTTPOAuthDeviceConfiguration enables the device authorization and consent
@@ -130,6 +136,7 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 		IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID,
 		Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID,
 		Counters: counters, ConsentManagement: true,
+		AccessSubjectKey: p.AccessSubjectKey, AccessSubjectSource: keyedAccessSubject(p.AccessSubjectKey, p.IntentKey, p.TokenKeys),
 	}, keys)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_store"}

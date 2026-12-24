@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,7 +196,7 @@ func configureReferenceOAuthUserAPIKeyExchange(t *testing.T, c *reference.StoreC
 		Discovery:      oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: origin + "/oauth2/authorize", TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke", IntrospectionEndpoint: origin + "/oauth2/introspect"},
 		Clock:          clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour,
 	}
-	c.OAuthUserAPIKeyExchange = &reference.OAuthUserAPIKeyExchangeConfiguration{
+	c.OAuthUserAPIKeyExchange = &reference.OAuthUserAPIKeyExchangeConfiguration{AccessSubjectKey: [32]byte{0x5a, 0x21},
 		Protocol: protocol, Schema: "oauth_store", TenantID: otpTenant, ClientPolicyNamespace: "reference-user-key-clients",
 		TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: intent, ActiveEnvelopeKeyID: "issue-envelope",
 		ResourceVerification: &oauth.ResourceVerificationConfig{Issuer: issuer, Environment: referenceOAuthUserAPIKeyEnvironment, TenantID: otpTenant, ClientID: client.ID, ClientVersion: client.Version, Resource: client.Resource, Scopes: scopes, Clock: clock.System{}, MaximumDuration: 2 * time.Second},
@@ -395,7 +396,7 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 			}
 			return
 		}
-		if result.Subject != string(source.Record.Owner.Spec().UserID) || result.ClientID != f.client.ID || result.Scope != scopes || result.Audience != f.client.Resource || result.Issuer != origin || result.Expires <= time.Now().Unix() || result.Expires > expires.Unix() {
+		if owner := string(source.Record.Owner.Spec().UserID); len(result.Subject) != 43 || strings.Contains(result.Subject, owner) || result.ClientID != f.client.ID || result.Scope != scopes || result.Audience != f.client.Resource || result.Issuer != origin || result.Expires <= time.Now().Unix() || result.Expires > expires.Unix() {
 			t.Fatal("introspection lost USER owner, Basic caller or resource binding")
 		}
 	}
