@@ -395,8 +395,11 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 				}()
 				spec, err := result.Session.Session.Bindings()
 				meta, metaErr := result.Session.Session.MagicLinkAuthentication().Bindings()
-				now := c.Now()
-				if err != nil || metaErr != nil || now.IsZero() || now.Before(spec.IssuedAt) || now.Before(meta.AuthenticatedAt) || !now.Before(meta.ValidUntil) {
+				if err != nil || metaErr != nil {
+					return false
+				}
+				now, err := sessionDeadline(c, spec, meta)
+				if err != nil || !now.Before(meta.ValidUntil) {
 					return false
 				}
 				_, err = spec.Remember.Evaluate(now, spec.IssuedAt, spec.LastActivityAt, meta.AuthenticatedAt)
@@ -417,13 +420,16 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResult) (string, string, string, error) {
 	deny := func() (string, string, string, error) { return "", "", "", identityhttp.ErrUnavailable }
 	spec, e := out.Session.Session.Bindings()
-	now := c.Now()
-	if e != nil || now.IsZero() || spec.TenantID != s.request.TenantID || spec.UserID != s.rate.UserID || spec.Audience != c.Audience || spec.Authentication.Kind != session.AuthenticationMagicLink || spec.IssuedAt.After(now) || out.Session.Cookie.Value != "" {
+	if e != nil || spec.TenantID != s.request.TenantID || spec.UserID != s.rate.UserID || spec.Audience != c.Audience || spec.Authentication.Kind != session.AuthenticationMagicLink || out.Session.Cookie.Value != "" {
 		return deny()
 	}
 	meta, e := out.Session.Session.MagicLinkAuthentication().Bindings()
 	csrfState, csrfErr := out.Session.Session.CSRFState().Bindings()
-	if e != nil || meta.CommandID != s.request.CommandID || meta.CapabilityID != s.rate.ChallengeID || meta.AuthenticatedAt.After(now) || !now.Before(meta.ValidUntil) || csrfErr != nil || csrfState.Binding != (session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
+	if e != nil {
+		return deny()
+	}
+	now, e := sessionDeadline(c, spec, meta)
+	if e != nil || meta.CommandID != s.request.CommandID || meta.CapabilityID != s.rate.ChallengeID || !now.Before(meta.ValidUntil) || csrfErr != nil || csrfState.Binding != (session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
 		return deny()
 	}
 	if _, e = spec.Remember.Evaluate(now, spec.IssuedAt, spec.LastActivityAt, meta.AuthenticatedAt); e != nil {
@@ -450,4 +456,14 @@ func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResul
 	}
 	attributes.Value = wire
 	return attributes.String(), csrf, string(spec.SessionID), nil
+}
+
+// sessionDeadline is the instant at which the handler judges a session the
+// database stamped: the host clock, or the latest session stamp when the
+// database clock leads it. Judging the stamps' not-before order against the
+// host clock would refuse a fresh session whenever the database clock leads,
+// and the owner already ordered them when it wrote the session. A stamp
+// leading the host by more than identity.MaximumStampLead fails closed.
+func sessionDeadline(c ConsumeConfig, spec session.SessionSpec, meta session.MagicLinkAuthenticationSpec) (time.Time, error) {
+	return identity.DeadlineInstant(c.Now(), spec.IssuedAt, spec.LastActivityAt, meta.AuthenticatedAt)
 }

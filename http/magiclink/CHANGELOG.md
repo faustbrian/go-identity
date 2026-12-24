@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A consumed link's fresh session is judged across clocks with
+  `identity.DeadlineInstant`, so a database clock up to
+  `identity.MaximumStampLead` ahead of the host no longer answers 503
+  unavailable instead of signing in.
 - A request the native owner refuses with `magiclink.FlowRefusedError`
   (origin, callback or browser flow, before any command exists) answers 403
   `denied` with commitOutcome `none` instead of 503 `unavailable`, because a
