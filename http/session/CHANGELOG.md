@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `AuditLegalHoldRate.AdmitAuditLegalHold` now takes the exact
+  `operationID` of the route it admits; `organizationhttp.AdminRateLimiter`
+  implements it.
 - The deletion request and confirm routes answer
   `identity.SoleOrganizationOwnerError` with 409 `{"error":"sole_owner"}`
   (the user is the only owner of an organization in some state) and
