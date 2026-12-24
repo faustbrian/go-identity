@@ -30,7 +30,11 @@ func csrfAdmissionFixture(t testing.TB, original session.Session) (session.Sessi
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A password MFA primary is non-final without its factor, so keep it.
 	record, err := session.NewSessionWithCSRF(base, state)
+	if base.Authentication.Proof.Purpose == session.PasswordMFAPrimaryPurpose {
+		record, err = session.NewSessionWithPasswordMFAAndCSRF(base, original.MFAAuthentication(), state)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

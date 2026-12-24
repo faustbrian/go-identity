@@ -140,6 +140,11 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 		// independently completed factor must not reconstruct a usable session.
 		return Session{}, ErrInvalidSession
 	}
+	if s.Authentication.Kind == AuthenticationVerified && s.Authentication.Proof.Purpose == PasswordMFAPrimaryPurpose && factor.state == nil {
+		// A verified password comparison retained for MFA is not final either.
+		// Only a trusted device, checked above, replaces its factor.
+		return Session{}, ErrInvalidSession
+	}
 	if factor.state != nil {
 		p := factor.state
 		// Security-key completion is selected only for an original password or

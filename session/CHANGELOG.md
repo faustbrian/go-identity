@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: a verified password comparison retained for MFA
+  (`PasswordMFAPrimaryPurpose`) no longer reconstructs as a session without
+  its completed factor. Stored sessions already required the factor; the
+  in-memory constructors now refuse it too. Trusted-device sessions are
+  unchanged.
+
 - Add OAuth-primary MFA provenance: `OAuthMFAPrimaryPurpose`,
   `NewSessionWithOAuthMFA` (and `...AndCSRF`), and
   `NewMFAOAuthSessionIssuer` (and `...WithCSRF`) with `PrepareMFAOAuth`. An
