@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// SendLimitedError is a definite refusal of an OTP send by its send family:
-// a code was sent too recently for the resend interval, or the hourly send
-// limit is reached. RetryAfter is the remaining wait, at least one second and
+// SendLimitedError is a definite refusal of an OTP send by its send family
+// (a code was sent too recently for the resend interval, or the hourly send
+// limit is reached) or by the risk policy's throttle. RetryAfter is the remaining wait, at least one second and
 // at most an hour; a same-key retry reports the wait remaining then. Nothing
 // was sent or charged.
 type SendLimitedError struct {

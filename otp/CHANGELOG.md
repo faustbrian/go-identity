@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `SendDeniedError`, a definite risk denial of a send that replays under
+  its key. `SendLimitedError` also reports a risk throttle.
+
 - Add `SendLimitedError`, the definite refusal of an OTP send by its send
   family's resend interval or hourly limit, carrying the remaining wait
   (`RetryAfter`, whole seconds in 1s..1h).
