@@ -273,7 +273,13 @@ func (p *securityKeyCompletionPhase) ValidateFeaturePreparation(command identity
 // browser refuses an expired continuation, primary or invocation window.
 func (p *securityKeyCompletionPhase) browser(now time.Time) error {
 	c, err := p.continuation.continuation.Bindings()
-	if err != nil || now.Before(c.IssuedAt) || !now.Before(c.ExpiresAt) || !now.Before(c.PrimaryProofExpiresAt) || p.observedUntil.IsZero() || !now.Before(p.observedUntil) {
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	// The password-primary continuation is stamped by the application clock;
+	// now is database time in kernel work.
+	at, ok := continuationInstant(now, c.IssuedAt, c.ExpiresAt, c.PrimaryProofExpiresAt)
+	if !ok || p.observedUntil.IsZero() || !at.Before(p.observedUntil) {
 		return identity.ForbiddenError{}
 	}
 	return nil

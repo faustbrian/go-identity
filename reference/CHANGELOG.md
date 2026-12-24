@@ -59,7 +59,7 @@
   on repeat, Absent for an unknown organization.
 
 - Judge the MFA sign-in steps (TOTP and recovery-code check, password OTP
-  send and completion, trusted-device use) at the latest of the reading and
+  send and completion, security-key completion, trusted-device use) at the latest of the reading and
   the continuation, pre-auth flow and native send stamps, each within
   `identity.MaximumStampLead`, so a step reading database time no longer
   refuses a continuation the application clock stamped ahead of it, or the
