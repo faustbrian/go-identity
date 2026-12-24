@@ -23,6 +23,10 @@ var otpIssuanceOperations = []identity.FeatureOperation{
 	// The phone signup verification send; a number already taken charges
 	// the same family without issuing.
 	{Owner: "identity/phone", OperationID: "identity.phone.send-verification", SchemaID: "identity.phone.send-verification.signup.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
+	// The native phone password reset request and its suppressed twin for a
+	// number without an eligible account; both charge the number's family.
+	{Owner: "identity/phone", OperationID: "identity.phone.password-reset-request", SchemaID: "identity.phone.password-reset-request.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	PhonePasswordResetSuppressedRequestOperation(),
 	// The MFA OTP sends: enrollment and active step-up for a signed-in user,
 	// and the login challenge's send for an anonymous flow.
 	otpMFAEnrollmentSendOperation,

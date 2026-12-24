@@ -58,12 +58,35 @@ func phoneResetRequestPreparation(p CommandPlan) bool {
 		p.OTP == nil && p.Capability == nil && p.CommandCounters == nil && p.CaptchaEvidence == nil && !p.CaptchaReplayReservation
 }
 
+// PhonePasswordResetSuppressedRequestOperation is the record-free phone
+// password reset request the native phone owner runs for a number without an
+// eligible account. It is bound to the request's own pre-auth flow, never a
+// user, issues and delivers nothing, and consumes the request's subjectless
+// initiation evidence exactly as an eligible request consumes its own. The
+// OTP owner charges the number's send family for it.
+func PhonePasswordResetSuppressedRequestOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.password-reset-request", SchemaID: "identity.phone.password-reset-request.native-v1-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+}
+
+// phoneResetSuppressedRequest admits only the suppressed request's closed
+// declaration: the phone owner, an anonymous-flow binding without a user,
+// subjectless initiation evidence and no OTP, capability, delivery, counter
+// or CAPTCHA effect of its own.
+func phoneResetSuppressedRequest(b identity.CommandBinding, p CommandPlan) bool {
+	return p.Feature != nil && p.Feature.Operation == PhonePasswordResetSuppressedRequestOperation() &&
+		p.Feature.Contributor == (ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) &&
+		b.UserID == "" && b.AnonymousFlowID != "" && p.SubjectType == "otp_request" &&
+		p.RiskEvidence != nil && p.RiskEvidence.Phase == "phone-reset-initiation" && p.RiskEvidence.Purpose == "phone-password-reset-initiate" && p.RiskEvidence.Subject == "" &&
+		p.OTP == nil && p.Capability == nil && p.CapabilityIssuance == nil && p.Delivery == nil && p.CommandCounters == nil && p.CaptchaEvidence == nil && !p.CaptchaReplayReservation
+}
+
 func validateRiskPlan(b identity.CommandBinding, p CommandPlan) error {
 	r := p.RiskEvidence
 	if r == nil {
 		return nil
 	}
-	initiation := p.Feature != nil && riskInitiationOperation(p.Feature.Operation) && (p.SubjectType == "phone" || phoneResetRequestPreparation(p)) && p.Capability == nil && r.Phase == "phone-reset-initiation" && r.Purpose == "phone-password-reset-initiate"
+	initiation := p.Feature != nil && riskInitiationOperation(p.Feature.Operation) && (p.SubjectType == "phone" || phoneResetRequestPreparation(p)) && p.Capability == nil && r.Phase == "phone-reset-initiation" && r.Purpose == "phone-password-reset-initiate" ||
+		phoneResetSuppressedRequest(b, p)
 	// The capability wrapper strips only its own proof while encoding its
 	// fixed-depth base. Full phone completion still requires that wrapper, the
 	// exact SMS attempt and the distinct completion evidence before admission.

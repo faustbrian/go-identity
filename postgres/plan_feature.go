@@ -255,7 +255,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if p.OrganizationInvitationOrigin != nil {
 		return encodeOrganizationInvitationOrigin(binding, fingerprint, p)
 	}
-	if p.Feature != nil && (p.Feature.Operation.OperationID == "identity.phone.password-reset-complete" && (!proofBase || p.Feature.Operation != phonePasswordResetOperation()) || p.Feature.Operation.OperationID == "identity.phone.password-reset-request" && (!riskInitiationOperation(p.Feature.Operation) || p.RiskEvidence == nil)) {
+	if p.Feature != nil && (p.Feature.Operation.OperationID == "identity.phone.password-reset-complete" && (!proofBase || p.Feature.Operation != phonePasswordResetOperation()) || p.Feature.Operation.OperationID == "identity.phone.password-reset-request" && (!riskInitiationOperation(p.Feature.Operation) && p.Feature.Operation != PhonePasswordResetSuppressedRequestOperation() || p.RiskEvidence == nil)) {
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
