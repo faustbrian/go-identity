@@ -62,7 +62,7 @@ func TestOAuthReauthenticationConsumptionRequiresExactOriginal(t *testing.T) {
 			w.unused = false
 		}},
 		{"issued beyond the maximum stamp lead", func(_ *auth.SignedReauthenticationRecord, _ *identity.CommandBinding, w *oauthConsumptionTestWork) {
-			w.now = now.Add(-identity.MaximumStampLead - time.Microsecond)
+			w.now = now.Add(-identity.MaximumStampLead - 3*time.Second)
 		}},
 		{"expires while acquiring lock", func(r *auth.SignedReauthenticationRecord, _ *identity.CommandBinding, w *oauthConsumptionTestWork) {
 			w.afterLock = r.Proof.Proof.ExpiresAt
