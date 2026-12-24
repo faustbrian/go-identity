@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `Verifier.EvaluateSigninDenial`: a signin-purpose, consume-mode
+  denial that charges the challenge exactly like a wrong code even when the
+  code matches, for a recipient whose factor state forbids single-factor
+  signin.
 - Add `SendDeniedError`, a definite risk denial of a send that replays under
   its key. `SendLimitedError` also reports a risk throttle.
 
