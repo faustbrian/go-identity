@@ -38,7 +38,7 @@ func TestReferencePostgresMagicLinkPublicErrorLocaleHTTPS(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 				postgresBaseline: true, magicLinkLocale: delivery, magicLinkErrorLocale: fixture,
 			}, false, true)
-			if fixture.neutralRequests < 3 || !fixture.requestConflict || !fixture.superseded || !fixture.freshConsume || !fixture.consumeReplay {
+			if fixture.neutralRequests < 3 || !fixture.requestConflict || fixture.flowDenials != 5 || fixture.budgetRefusals != 1 || !fixture.superseded || !fixture.freshConsume || !fixture.consumeReplay {
 				t.Fatal("original Magic-Link journey did not prove every selected public outcome")
 			}
 		})
@@ -53,6 +53,7 @@ type referenceMagicLinkErrorLocaleFixture struct {
 	request, consume, excludeConsume                         bool
 	neutralRequests                                          int
 	requestConflict, superseded, freshConsume, consumeReplay bool
+	flowDenials, budgetRefusals                              int
 }
 
 func referenceMagicLinkErrorLocale(ctx context.Context) *referenceMagicLinkErrorLocaleFixture {
@@ -140,7 +141,12 @@ func (f *referenceMagicLinkErrorLocaleFixture) observe(t *testing.T, response *h
 	if value, present := wire["error"]; present && json.Unmarshal(value, &code) != nil {
 		t.Fatal("Magic-Link machine code is not a string")
 	}
+	var assertLanguage func(selected bool, text, selectedLanguage string)
 	assertText := func(selected bool, text string) {
+		t.Helper()
+		assertLanguage(selected, text, "fi")
+	}
+	assertLanguage = func(selected bool, text, selectedLanguage string) {
 		t.Helper()
 		value, present := wire["message"]
 		var message string
@@ -149,7 +155,7 @@ func (f *referenceMagicLinkErrorLocaleFixture) observe(t *testing.T, response *h
 		}
 		language := ""
 		if text != "" {
-			language = "fi"
+			language = selectedLanguage
 		}
 		if present != (text != "") || message != text || response.Header.Get("Content-Language") != language || referenceMagicLinkErrorVariesByLanguage(response.Header) != selected {
 			t.Fatal("Magic-Link error did not preserve its selected language or machine-only fallback")
@@ -172,18 +178,49 @@ func (f *referenceMagicLinkErrorLocaleFixture) observe(t *testing.T, response *h
 		}
 		return
 	}
-	if len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || response.Header.Get("X-MFA-Token") != "" || response.Header.Get("Retry-After") != "" {
-		t.Fatal("Magic-Link conflict or replay changed native credential or retry custody")
-	}
 	for _, field := range []string{"token", "email", "sessionID", "csrfToken", "challengeID", "credential"} {
 		if _, present := wire[field]; present {
 			t.Fatal("Magic-Link error disclosed a credential, identity or challenge field")
 		}
 	}
+	if len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || response.Header.Get("X-MFA-Token") != "" {
+		t.Fatal("Magic-Link error changed native credential custody")
+	}
+	// Only the journey's destination-budget spending requests, which name an
+	// unknown browser flow, may be refused here: five definite flow denials,
+	// then the transport budget. Every other request error is the language
+	// conflict and keeps its exact native outcome.
+	if path == "/v1/magic-link/request" && strings.HasPrefix(response.Request.Header.Get("Idempotency-Key"), "reference-magic-spend-") {
+		var out magichttp.RequestResponse
+		if json.Unmarshal(payload, &out) != nil || out.Accepted {
+			t.Fatal("unknown-flow request was accepted")
+		}
+		text := ""
+		switch {
+		case f.flowDenials < 5:
+			if response.StatusCode != http.StatusForbidden || code != "denied" || out.CommitOutcome != "none" || out.CommandID == "" || response.Header.Get("Retry-After") != "" {
+				t.Fatal("unknown-flow request was not a definite non-committing denial", response.StatusCode, code, out.CommitOutcome)
+			}
+			f.flowDenials++
+		default:
+			if response.StatusCode != http.StatusTooManyRequests || code != "rate_limited" || out.CommandID != "" || response.Header.Get("Retry-After") == "" || f.budgetRefusals != 0 {
+				t.Fatal("spent destination budget was not one transport refusal", response.StatusCode, code)
+			}
+			f.budgetRefusals++
+		}
+		if f.request {
+			text = "Public Magic-Link request error: " + code
+		}
+		assertLanguage(f.request, text, "en")
+		return
+	}
+	if response.Header.Get("Retry-After") != "" {
+		t.Fatal("Magic-Link conflict or replay changed native retry custody")
+	}
 	if path == "/v1/magic-link/request" {
 		var out magichttp.RequestResponse
 		if json.Unmarshal(payload, &out) != nil || response.StatusCode != http.StatusConflict || code != "conflict" || out.Accepted || out.CommitOutcome != "conflict" || out.CommandID == "" {
-			t.Fatal("request language conflict lost its native machine outcome")
+			t.Fatal("request language conflict lost its native machine outcome", response.StatusCode, code, out.CommitOutcome)
 		}
 		text := ""
 		if f.request {

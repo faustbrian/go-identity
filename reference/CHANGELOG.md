@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Magic-link public-error locale proof now classifies the journey's
+  unknown-flow requests strictly: five definite 403 denials, then one
+  transport 429. Every other request error must still be the language
+  conflict.
 - Breaking: `OrganizationDeletionConfiguration.Closure` is required. It
   selects the deployment reconciler (service account and authorization for
   `organization.deletion.close`) that records consumer acknowledgements and
