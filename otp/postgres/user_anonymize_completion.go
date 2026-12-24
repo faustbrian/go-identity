@@ -232,14 +232,28 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 // trusted identity owner must use the same primary, hold the original pending
 // admission lock and own the transaction; this method never begins, commits,
 // rolls back or retains it, erases nothing and signs nothing.
-// ErrOTPAnonymizationCompletionAbsent proves neither absence nor completion.
+// An absent checkpoint returns kernel.ErrUserAnonymizeCompletionPending
+// wrapping ErrOTPAnonymizationCompletionAbsent; it proves neither absence nor
+// completion.
 func (s *AnonymizedOTPCompletion) ReadUserAnonymizeOTPCompletion(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
 	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) {
 		return identity.LifecycleAcknowledgementV1{}, identity.InvalidInputError{Field: "otp_anonymization_completion"}
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
 	defer cancel()
-	return s.read(call, tx, scope)
+	ack, err := s.read(call, tx, scope)
+	return ack, userAnonymizeCompletionPending(err)
+}
+
+// userAnonymizeCompletionPending marks an absent OTP checkpoint as the
+// kernel's retryable kernel.ErrUserAnonymizeCompletionPending class for the
+// completion source, keeping ErrOTPAnonymizationCompletionAbsent in the chain.
+// Other errors pass unchanged.
+func userAnonymizeCompletionPending(err error) error {
+	if errors.Is(err, ErrOTPAnonymizationCompletionAbsent) {
+		return fmt.Errorf("%w: %w", kernel.ErrUserAnonymizeCompletionPending, err)
+	}
+	return err
 }
 
 func nilOTPCompletionTx(tx pgx.Tx) bool {

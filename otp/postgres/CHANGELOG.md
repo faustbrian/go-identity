@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ReadUserAnonymizeOTPCompletion` returns an absent checkpoint as
+  `postgres.ErrUserAnonymizeCompletionPending` wrapping
+  `ErrOTPAnonymizationCompletionAbsent`, so the kernel retries it; every
+  other error is unchanged.
 - Anonymization completion answers Remaining, erasing nothing, while a
   consuming command is still pending on one of the user's reserved
   challenges; `ReadUserAnonymizePendingConsumers` lists them and
