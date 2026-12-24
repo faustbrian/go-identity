@@ -25,7 +25,7 @@
   Destination lockouts and send families are retained abuse state.
 
 - Judge application-stamped originals on database time across clocks. A
-  browser pre-auth flow, an authenticated or first-password session, and an
+  browser pre-auth flow, an authenticated session, and an
   email-change origin may lead database time by up to
   `identity.MaximumStampLead`; one further ahead is still refused, and every
   expiry and freshness deadline is decided no earlier than database time.

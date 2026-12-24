@@ -222,15 +222,9 @@ func (p *Contributor) firstPasswordTime(original session.Session, binding otp.OT
 	if p == nil || p.firstPassword == nil || now.Before(binding.IssuedAt) || !now.Before(binding.ExpiresAt) {
 		return ErrInvalidCommand
 	}
-	// The OTP session is stamped on database time, but a refresh restamps its
-	// activity on the application clock, so it is judged across clocks.
-	at, err := original.DeadlineInstant(now)
-	if err != nil {
-		return ErrInvalidCommand
-	}
-	lifetime, err := original.Lifetime(at)
+	lifetime, err := original.Lifetime(now)
 	provenance, pe := original.OTPAuthentication().Bindings()
-	if err != nil || pe != nil || !lifetime.Fresh || !at.Before(provenance.AuthenticatedAt.Add(p.firstPassword.freshness)) {
+	if err != nil || pe != nil || !lifetime.Fresh || !now.Before(provenance.AuthenticatedAt.Add(p.firstPassword.freshness)) {
 		return ErrInvalidCommand
 	}
 	return nil
