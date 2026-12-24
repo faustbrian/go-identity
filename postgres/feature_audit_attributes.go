@@ -86,7 +86,9 @@ func declaredFeatureAuditValues(registry *contributorRegistryState, feature *Fea
 	if len(declared) == 0 {
 		return nil, nil
 	}
-	spec, ok := command.Feature()
+	// The command may carry credential custody, so read it through the
+	// codec's projection, which admits every feature variant the kernel runs.
+	spec, ok := commandFeature(command)
 	if !ok || spec.Operation != feature.Operation {
 		return nil, invalidAudit()
 	}

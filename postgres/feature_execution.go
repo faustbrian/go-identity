@@ -1187,6 +1187,13 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	if e = validateFeatureCommand(phase, command, p.snapshot()); e != nil {
 		return result, w.fail(ctx, invalidPlan())
 	}
+	// Declared audit attributes are copied from the command before any
+	// domain effect: a missing required field or a value outside its syntax
+	// refuses the command as invalid input.
+	declaredAudit, e := declaredFeatureAuditValues(p.registry, p.feature, command)
+	if e != nil {
+		return result, w.fail(ctx, identity.InvalidInputError{Field: "feature_audit_attribute"})
+	}
 	w.state.featureAttempted = true
 	defer func() {
 		if recover() != nil {
@@ -1543,12 +1550,8 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			var selected bool
 			success, selected, e = adminPasswordSetSuccessAudit(ctx, p, command, now)
 			if !selected {
-				var declared map[string]string
-				declared, e = declaredFeatureAuditValues(p.registry, p.feature, command)
-				if e == nil {
-					success, e = featureMutationAuditsWith(ctx, p, now, "committed", declared)
-					w.state.featureAuditValues = declared
-				}
+				success, e = featureMutationAuditsWith(ctx, p, now, "committed", declaredAudit)
+				w.state.featureAuditValues = declaredAudit
 			}
 		}
 		if e != nil {

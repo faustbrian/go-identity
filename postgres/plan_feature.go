@@ -596,6 +596,12 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	if err := validateFeatureCommand(entry.contributor.(FeatureExecutionContributor), command, admitted.snapshot()); err != nil {
 		return fail()
 	}
+	// A declared audit attribute's field must be present when required and
+	// hold a value of its kind, refused here as invalid input before any
+	// transaction.
+	if _, err := declaredFeatureAuditValues(admitted.registry, admitted.feature, command); err != nil {
+		return fail()
+	}
 	if admitted.counters != nil {
 		for _, e := range admitted.contributors {
 			if e.descriptor.Owner == "identity/risk/postgres" && validateCommandCounters(e.contributor.(CommandCounterContributor), command, *admitted.counters) != nil {

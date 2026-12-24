@@ -22,6 +22,9 @@ type scimUpdatePhase struct {
 	expected identity.Command
 	intent   SCIMUserUpdateIntent
 	mode     string
+	// auditAttributes is the declaration FeatureAuditAttributes returns;
+	// nil declares none.
+	auditAttributes []FeatureAuditAttribute
 }
 
 func (*scimUpdatePhase) Descriptor() ContributorDescriptor { return scimUserCreationDescriptor() }
