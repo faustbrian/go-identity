@@ -63,6 +63,28 @@ func TestPermissionNarrowingSweepNarrowsUnusedUserKeys(t *testing.T) {
 	if _, err := apikeypg.NewPermissionNarrowingSweeper(x.primary, nil, apikeypg.PermissionNarrowingConfig{TenantID: baselineTenant, ActorID: reductionActor, ActorPolicyNamespace: x.c.Profile.PolicyNamespace}); !errors.Is(err, apikey.ErrInvalid) {
 		t.Fatal("sweeper accepted the owner namespace for its actor", err)
 	}
+	// A retained revision's older keys do not decode under the current
+	// profile, so the sweeper refuses that composition.
+	retained := x.c
+	currentSpec := retained.Configuration.Spec()
+	currentSpec.Revision++
+	if retained.Configuration, err = apikey.NewConfiguration(currentSpec); err != nil {
+		t.Fatal(err)
+	}
+	olderSpec := currentSpec
+	olderSpec.Revision, olderSpec.State = currentSpec.Revision-1, apikey.ConfigurationVerifyOnly
+	older, err := apikey.NewConfiguration(olderSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained.RetainedRevision = &apikeypg.RetainedRevisionConfig{Configuration: older, VerifyUntil: time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)}
+	withRetained, err := apikeypg.NewService(x.f.pool, retained)
+	if err != nil {
+		t.Fatal("retained composition", err)
+	}
+	if _, err := apikeypg.NewPermissionNarrowingSweeper(withRetained, nil, apikeypg.PermissionNarrowingConfig{TenantID: baselineTenant, ActorID: reductionActor, ActorPolicyNamespace: reductionNamespace}); !errors.Is(err, apikey.ErrInvalid) {
+		t.Fatal("sweeper accepted a retained revision", err)
+	}
 }
 
 // With limit 1 each page holds one key and a cursor until the sweep is done,

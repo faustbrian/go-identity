@@ -69,9 +69,14 @@ type PermissionNarrowingSweeper struct {
 // NewPermissionNarrowingSweeper validates composition without I/O. users is a
 // NewService primary for user-owned keys; organizations, when non-nil, is a
 // NewOrganizationService primary for organization-owned keys. Both must select
-// a profile PermissionReductionStore supports.
+// a profile PermissionReductionStore supports and no retained revision, whose
+// older-revision keys the current profile cannot decode. Keys of a legacy
+// configuration are never swept. Under the Revoke disposition a sweep revokes
+// irreversibly every key whose owner's current policy dropped a permission,
+// dormant ones included, so a transient policy misconfiguration revokes keys
+// at the next page; prefer Narrow where that risk matters.
 func NewPermissionNarrowingSweeper(users, organizations *Service, c PermissionNarrowingConfig) (*PermissionNarrowingSweeper, error) {
-	if !scope(string(c.TenantID)) || !scope(string(c.ActorID)) || !reductionPrimary(users, false, c.ActorPolicyNamespace) || organizations != nil && !reductionPrimary(organizations, true, c.ActorPolicyNamespace) {
+	if !scope(string(c.TenantID)) || !scope(string(c.ActorID)) || !reductionPrimary(users, false, c.ActorPolicyNamespace) || organizations != nil && !reductionPrimary(organizations, true, c.ActorPolicyNamespace) || users.config().RetainedRevision != nil || organizations != nil && organizations.config().RetainedRevision != nil {
 		return nil, apikey.ErrInvalid
 	}
 	return &PermissionNarrowingSweeper{users: users, organizations: organizations, config: c}, nil
@@ -106,8 +111,9 @@ func (s *PermissionNarrowingSweeper) NarrowStalePermissions(ctx context.Context,
 	}
 	out := PermissionNarrowingPage{Next: after, Done: len(rows) < limit}
 	var failures []error
+	authorities := map[*Service]apikey.ConfigurationAuthorityBinding{}
 	for _, row := range rows {
-		narrowed, err := s.narrow(page, row)
+		narrowed, err := s.narrow(page, row, authorities)
 		if page.Err() != nil {
 			// Unfinished, not failed: the next page re-decides this key.
 			out.Done = false
@@ -158,7 +164,7 @@ func (s *PermissionNarrowingSweeper) page(ctx context.Context, after PermissionN
 
 // narrow decides one key from its owner's current policy and, when the grant
 // shrinks, applies the reduction as its own command.
-func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRow) (bool, error) {
+func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRow, authorities map[*Service]apikey.ConfigurationAuthorityBinding) (bool, error) {
 	primary := s.users
 	if s.organizations != nil && row.configuration == s.organizations.config().Configuration.Spec().ID && row.configuration != s.users.config().Configuration.Spec().ID {
 		primary = s.organizations
@@ -177,9 +183,14 @@ func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRo
 		}
 		primary = s.organizations
 	}
-	configuration, err := primary.configurationAuthority(ctx, s.config.TenantID)
-	if err != nil {
-		return false, err
+	// One configuration authority read per primary per page.
+	configuration, ok := authorities[primary]
+	if !ok {
+		var err error
+		if configuration, err = primary.configurationAuthority(ctx, s.config.TenantID); err != nil {
+			return false, err
+		}
+		authorities[primary] = configuration
 	}
 	binding := sourceBindingForRecord(record, configuration)
 	var current apikey.CurrentAuthority
