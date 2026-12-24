@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `StageUserAnonymizePasswordFirstSetInputErasure` and
+  `UserAnonymizePasswordFirstSetInputMigrationSource`. They erase the sealed
+  request input of one committed first password set (OTP or OAuth), which
+  is attributed only by the admitted user's own keyed mapping; first
+  password set keeps no feature preparation output. The installed SCIM
+  update guard predicate and every sibling request-key guard are kept.
+  Aborted and uncertain first password sets are not covered yet.
+
 - Add `Coordinator.RecoverUserAnonymizeOTPConsumer` for the anonymization
   worker: under the pending identity/otp admission, and after the registered
   OTP owner locks and confirms the user's reserved challenge, it runs the
