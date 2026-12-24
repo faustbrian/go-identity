@@ -327,7 +327,7 @@ func (fixture *referenceMagicLinkEnumerationFixture) prove(t *testing.T, ctx con
 	}
 	var uses int
 	var superseded *string
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT uses,superseded_by_command_id FROM capability_identity_one_use WHERE origin_command_id=$1`, string(lastKnown.command)).Scan(&uses, &superseded); err != nil || uses != 1 || superseded != nil {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT uses,superseded_by_command_id FROM public.capability_identity_one_use WHERE tenant_id=$2 AND origin_command_id=$1`, string(lastKnown.command), otpTenant).Scan(&uses, &superseded); err != nil || uses != 1 || superseded != nil {
 		t.Fatal("the consumed link was not the last accepted registered request's grant", err, uses, superseded)
 	}
 
