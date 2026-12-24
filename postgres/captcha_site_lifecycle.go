@@ -25,31 +25,38 @@ type CanonicalCaptchaSiteLifecycleContributor interface {
 }
 
 func recordFeatureEvent(reg FeatureRegistration) string {
-	if reg == RiskPolicyChangeRegistration() {
-		return string(identity.LifecycleRiskPolicyChangedV1)
+	for _, r := range recordFeatures() {
+		if r.registration == reg {
+			return r.event
+		}
 	}
-	if reg == HIBPConfigurationChangeRegistration() {
-		return string(identity.LifecycleHIBPConfigurationChangedV1)
+	return ""
+}
+
+// recordFeature is one record-subject feature registration and its
+// lifecycle event.
+type recordFeature struct {
+	registration FeatureRegistration
+	event        string
+}
+
+// recordFeatures is every record-subject feature. recordFeatureEvent and the
+// registry's reservation of record-feature IDs and schemas both read it, so
+// a record feature added here is reserved with it.
+func recordFeatures() []recordFeature {
+	return []recordFeature{
+		{RiskPolicyChangeRegistration(), string(identity.LifecycleRiskPolicyChangedV1)},
+		{HIBPConfigurationChangeRegistration(), string(identity.LifecycleHIBPConfigurationChangedV1)},
+		{HIBPCacheResetRegistration(), string(identity.LifecycleHIBPCacheResetV1)},
+		{CaptchaSiteSecretRotateRegistration(), string(identity.LifecycleCaptchaSecretRotatedV1)},
+		{CaptchaSiteConfigurationChangeRegistration(), string(identity.LifecycleCaptchaConfigurationChangedV1)},
+		{CaptchaSiteDisableRegistration(), string(identity.LifecycleCaptchaSiteDisabledV1)},
+		{TenantDisableRegistration(), tenantLifecycleRecordEvent(TenantDisableRegistration())},
+		{TenantRestoreRegistration(), tenantLifecycleRecordEvent(TenantRestoreRegistration())},
+		{OrganizationDeletionCloseRegistration(), organizationDeletionCloseRecordEvent(OrganizationDeletionCloseRegistration())},
+		{SSODirectorySyncSourcePassFinishRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassFinishRegistration())},
+		{SSODirectorySyncSourcePassAdvanceRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassAdvanceRegistration())},
 	}
-	if reg == HIBPCacheResetRegistration() {
-		return string(identity.LifecycleHIBPCacheResetV1)
-	}
-	if reg == CaptchaSiteSecretRotateRegistration() {
-		return string(identity.LifecycleCaptchaSecretRotatedV1)
-	}
-	if reg == CaptchaSiteConfigurationChangeRegistration() {
-		return string(identity.LifecycleCaptchaConfigurationChangedV1)
-	}
-	if reg == CaptchaSiteDisableRegistration() {
-		return string(identity.LifecycleCaptchaSiteDisabledV1)
-	}
-	if event := tenantLifecycleRecordEvent(reg); event != "" {
-		return event
-	}
-	if event := organizationDeletionCloseRecordEvent(reg); event != "" {
-		return event
-	}
-	return ssoDirectorySyncRecordEvent(reg)
 }
 
 func recordFeatureSubject(reg FeatureRegistration) string {

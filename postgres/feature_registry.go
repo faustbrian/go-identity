@@ -112,19 +112,12 @@ func (s *contributorRegistryState) registerFeatures(index int) error {
 	return nil
 }
 
-// reservedRecordFeatures are the record features whose operation ID and
-// schema no other subject, owner or contract may claim.
-func reservedRecordFeatures() []FeatureRegistration {
-	return []FeatureRegistration{RiskPolicyChangeRegistration(), HIBPConfigurationChangeRegistration(), HIBPCacheResetRegistration(),
-		CaptchaSiteSecretRotateRegistration(), CaptchaSiteConfigurationChangeRegistration(), CaptchaSiteDisableRegistration()}
-}
-
-// reservedRecordFeature returns the reserved registration whose operation ID
-// or schema op claims.
+// reservedRecordFeature returns the record feature registration whose
+// operation ID or schema op claims.
 func reservedRecordFeature(op identity.FeatureOperation) (FeatureRegistration, bool) {
-	for _, r := range reservedRecordFeatures() {
-		if op.OperationID == r.Operation.OperationID || op.SchemaID == r.Operation.SchemaID {
-			return r, true
+	for _, r := range recordFeatures() {
+		if op.OperationID == r.registration.Operation.OperationID || op.SchemaID == r.registration.Operation.SchemaID {
+			return r.registration, true
 		}
 	}
 	return FeatureRegistration{}, false
@@ -179,13 +172,9 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if scimManagedReconcileWithdrawalClaimed(op.OperationID, op.SchemaID) || d == withdrawal.Contributor {
 		return op == withdrawal.Operation && d == withdrawal.Contributor
 	}
-	// The organization deletion closure ID and schema are reserved: no other
-	// subject, owner or contract can claim them as an ordinary feature.
-	if closure := OrganizationDeletionCloseRegistration(); op.OperationID == closure.Operation.OperationID || op.SchemaID == closure.Operation.SchemaID {
-		return op == closure.Operation && d == closure.Contributor
-	}
-	// The risk policy, HIBP and captcha site record features are reserved
-	// the same way: their IDs and schemas belong to their exact registration.
+	// Every record feature's ID and schema are reserved for its exact
+	// registration: no other subject, owner or contract can claim them as
+	// an ordinary feature.
 	if reserved, claimed := reservedRecordFeature(op); claimed {
 		return op == reserved.Operation && d == reserved.Contributor
 	}
