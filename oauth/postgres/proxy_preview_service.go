@@ -62,6 +62,7 @@ type ProxyPreviewService struct {
 	config       ProxyPreviewConfig
 	admission    *oauthproxy.PreviewCompletionAdmission
 	crypto       capability.Service
+	cryptoConfig capability.ServiceConfig
 	authority    *ProviderAuthority
 	custodyFence bool
 }
@@ -127,11 +128,13 @@ func newProxyPreviewService(signin *SigninCompletionService, c ProxyPreviewConfi
 	if err != nil {
 		return nil, err
 	}
-	crypto, err := capability.NewService(start.config.Capability.Crypto)
+	// The preview grant carries the production database's issue time.
+	verify := crossClockCapabilityConfig(start.config.Capability.Crypto)
+	crypto, err := capability.NewService(verify)
 	if err != nil {
 		return nil, oauthproxy.CompletionInvalid
 	}
-	return &ProxyPreviewService{signin: signin, config: c, admission: admission, crypto: crypto, authority: a}, nil
+	return &ProxyPreviewService{signin: signin, config: c, admission: admission, crypto: crypto, cryptoConfig: verify, authority: a}, nil
 }
 
 func (s *ProxyPreviewService) registered(b oauth.ProxyOIDCEvidenceBinding) (oauth.ProviderProfile, bool) {
