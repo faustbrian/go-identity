@@ -30,6 +30,14 @@ type HTTPMagicLinkConfiguration struct {
 }
 
 // Format redacts deployment rate custody.
+
+// The composed magic-link owners expose the native replay probes, so the
+// request route skips only its destination bucket for committed replays.
+var (
+	_ magichttp.KeyedRequestReplayer        = composedMagicRequest{}
+	_ magichttp.KeyedCaptchaRequestReplayer = composedMagicCaptchaRequest{}
+)
+
 func (HTTPMagicLinkConfiguration) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "reference.HTTPMagicLinkConfiguration(redacted)")
 }

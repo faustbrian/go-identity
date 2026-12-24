@@ -116,6 +116,29 @@ func (f composedMagicRequest) RiskRefusal(err error) (time.Duration, bool) {
 	return f.state.features.magicRequest.RiskRefusal(err)
 }
 
+// KeyedRequestReplay forwards the native read-only committed-replay probe, so
+// the HTTP request route skips only its destination bucket for an exact
+// replay of a committed request from the same original browser.
+func (f composedMagicRequest) KeyedRequestReplay(ctx context.Context, r magiclink.RequestRequest) (bool, error) {
+	w, done, err := composedPasswordReset(f).enter(ctx, r.TenantID)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	return f.state.features.magicRequest.KeyedRequestReplay(w, r)
+}
+
+// KeyedCaptchaRequestReplay is KeyedRequestReplay for the CAPTCHA-selected
+// owner; the token is not part of the matched request.
+func (f composedMagicCaptchaRequest) KeyedCaptchaRequestReplay(ctx context.Context, r magiclink.CaptchaRequest) (bool, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.Request.TenantID)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	return f.state.features.magicRequest.KeyedCaptchaRequestReplay(w, r)
+}
+
 func (f composedMagicRequest) Request(ctx context.Context, r magiclink.RequestRequest) (magiclink.RequestResult, error) {
 	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
 	if err != nil {

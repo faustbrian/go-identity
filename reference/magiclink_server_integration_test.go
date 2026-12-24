@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -305,6 +306,43 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		if captcha != nil {
 			captcha.check(t, ctx, f, 2, 4)
 		}
+	}
+	// The composed owner exposes the committed-replay probe: once requests
+	// for the same address spend the destination budget, the original
+	// browser's same-key replay still returns its receipt and issues nothing.
+	// The spending requests name an unknown flow, so native work refuses them
+	// before any issuance or provider call. Start from fresh test-owned
+	// budget so earlier graph deliveries cannot spend the shared IP bucket.
+	grants := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM capability_identity_one_use`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	issued := grants()
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
+	}
+	for i := range 6 {
+		unknown, _ := identity.NewPreAuthTransactionID()
+		spend := maps.Clone(request)
+		spend["preAuthID"] = string(unknown)
+		r, _ = invoke("/v1/magic-link/request", spend, browser, "reference-magic-spend-"+strconv.Itoa(i))
+		if r.StatusCode == http.StatusOK || i == 5 && r.StatusCode != http.StatusTooManyRequests || grants() != issued {
+			t.Fatal("a request for an unknown flow issued or escaped the destination budget", i, r.StatusCode)
+		}
+	}
+	r, payload = invoke("/v1/magic-link/request", request, browser, "reference-magic-original")
+	var stored magichttp.RequestResponse
+	if r.StatusCode != http.StatusOK || json.Unmarshal(payload, &stored) != nil || !stored.Accepted || stored.CommandID != ack.CommandID || grants() != issued {
+		t.Fatal("a committed magic-link replay paid the spent destination budget", r.StatusCode, string(payload))
+	}
+	// Give the rest of the journey, which sends a genuinely new request, a
+	// fresh destination budget again.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
 	}
 	if localized != nil {
 		language = "fi"
