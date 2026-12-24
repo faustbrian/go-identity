@@ -233,12 +233,15 @@ func (g configurableQuorumGrantSnapshot) projectStatus(now time.Time) (impersona
 		return "", 0, false
 	}
 	activeVersion := g.required + 2
+	// now is the application clock; startedAt and a stored expiry were
+	// written on database time, so each is judged at identity.DeadlineInstant.
 	switch impersonation.Status(g.activeState.String) {
 	case impersonation.StatusActive:
-		if g.stopped || g.revoked || g.activeVersion.Int16 != activeVersion || now.Before(g.startedAt.Time) {
+		at, err := identity.DeadlineInstant(now, g.startedAt.Time)
+		if err != nil || g.stopped || g.revoked || g.activeVersion.Int16 != activeVersion {
 			return "", 0, false
 		}
-		if !now.Before(g.activeExpiresAt.Time) {
+		if !at.Before(g.activeExpiresAt.Time) {
 			return observedVersion(impersonation.StatusExpired, g.activeVersion.Int16)
 		}
 		return observedVersion(impersonation.StatusActive, g.activeVersion.Int16)
@@ -253,7 +256,7 @@ func (g configurableQuorumGrantSnapshot) projectStatus(now time.Time) (impersona
 		}
 		return observedVersion(impersonation.StatusRevoked, g.activeVersion.Int16)
 	case impersonation.StatusExpired:
-		if g.stopped || g.revoked || g.activeVersion.Int16 != activeVersion+1 || now.Before(g.activeExpiresAt.Time) {
+		if _, err := identity.DeadlineInstant(now, g.activeExpiresAt.Time); err != nil || g.stopped || g.revoked || g.activeVersion.Int16 != activeVersion+1 {
 			return "", 0, false
 		}
 		return observedVersion(impersonation.StatusExpired, g.activeVersion.Int16)
