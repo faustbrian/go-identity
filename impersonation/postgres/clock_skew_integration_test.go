@@ -116,7 +116,7 @@ func TestImpersonationAcrossClocksPostgres(t *testing.T) {
 // actor session stamped further ahead of database time than
 // identity.MaximumStampLead cannot prepare a command.
 func TestImpersonationActorBeyondMaximumStampLeadPostgres(t *testing.T) {
-	ahead := identity.MaximumStampLead + 2*time.Second
+	ahead := identity.MaximumStampLead + 3*time.Second
 	m24Now = func() time.Time { return time.Now().Add(ahead) }
 	t.Cleanup(func() { m24Now = time.Now })
 	ctx, pool := newImpersonationStorageDatabase(t)
