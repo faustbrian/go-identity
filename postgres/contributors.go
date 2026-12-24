@@ -41,6 +41,9 @@ type contributorRegistryState struct {
 	features     []FeatureRegistration
 	featureByKey map[featureOperationKey]int
 	featureOwner map[string]int
+	// featureAuditAttributes is the frozen per-operation declaration of
+	// extra audit attributes, absent for operations that declare none.
+	featureAuditAttributes map[featureOperationKey][]FeatureAuditAttribute
 }
 
 type registeredContributor struct {
@@ -70,7 +73,7 @@ func NewContributorRegistry(contributors []Contributor) (*ContributorRegistry, e
 	}
 	s := &contributorRegistryState{
 		entries: make([]registeredContributor, 0, len(contributors)), byID: make(map[string]int, len(contributors)),
-		featureByKey: make(map[featureOperationKey]int), featureOwner: make(map[string]int),
+		featureByKey: make(map[featureOperationKey]int), featureOwner: make(map[string]int), featureAuditAttributes: make(map[featureOperationKey][]FeatureAuditAttribute),
 	}
 	for _, c := range contributors {
 		if nilContributor(c) {

@@ -318,7 +318,7 @@ func (w Work) StageAudit(index uint16, record audit.Record) error {
 		validRecord = boundSubject == auditExportSubject && validAuditExportRecord(w.state.binding, record)
 		limits = auditExportLimits()
 	} else {
-		validRecord = validSecurityAuditRecord(record, boundSubject)
+		validRecord = validFeatureSecurityAuditRecord(record, boundSubject, func(key string) bool { return declaredFeatureAuditKey(w, key) }) && validFeatureAuditAttributeValues(w, record.Attributes())
 	}
 	if record.Action() != p.EventType || !validRecord {
 		return deny()
@@ -370,6 +370,13 @@ func validKernelAuditRecord(r audit.Record) bool {
 }
 
 func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
+	return validFeatureSecurityAuditRecord(r, featureSubject, nil)
+}
+
+// validFeatureSecurityAuditRecord is validSecurityAuditRecord that also
+// admits the keys declared reports as the Work feature's declared extra
+// attributes; the caller separately checks their values.
+func validFeatureSecurityAuditRecord(r audit.Record, featureSubject string, declared func(string) bool) bool {
 	if !r.RedactionApplied() || r.Description() != "" || !kernelAuditContext(r.Context()) || !randomAuditID(r.ID()) || !auditOutcomeReason(r.Outcome(), r.ReasonCode()) {
 		return false
 	}
@@ -420,7 +427,9 @@ func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
 				return false
 			}
 		default:
-			return false
+			if declared == nil || !declared(key) {
+				return false
+			}
 		}
 	}
 	return true

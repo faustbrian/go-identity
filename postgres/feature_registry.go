@@ -96,6 +96,15 @@ func (s *contributorRegistryState) registerFeatures(index int) error {
 		if owner, exists := s.featureOwner[operation.OperationID]; exists && owner != index {
 			return invalidRegistry()
 		}
+		if declarer, declares := entry.contributor.(FeatureAuditAttributeContributor); declares {
+			attrs := declarer.FeatureAuditAttributes(operation)
+			if !validFeatureAuditAttributes(attrs) {
+				return invalidRegistry()
+			}
+			if len(attrs) != 0 {
+				s.featureAuditAttributes[key] = append([]FeatureAuditAttribute(nil), attrs...)
+			}
+		}
 		s.featureOwner[operation.OperationID] = index
 		s.featureByKey[key] = len(s.features)
 		s.features = append(s.features, FeatureRegistration{Contributor: entry.descriptor, Operation: operation})
