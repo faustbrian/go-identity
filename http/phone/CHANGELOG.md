@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add the optional `KeyedPasswordResetRequestReplayer` probe. When the
+  `PasswordResetService` implements it, a phone reset request whose key
+  already holds this exact request's committed original skips only the
+  destination budget; IP is still charged first. A probe error, a different
+  body under the same key or any other state is charged as before.
+
 - Add `PasswordResetConfig.ReportSendLimited`. With it, a phone password
   reset request that the number's send family refused answers `429`
   `rate_limited` with `Retry-After` and `commitOutcome` `not_committed`

@@ -366,6 +366,15 @@ func newPasswordResetHandler(c PasswordResetConfig, complete bool, middleware []
 			if err != nil {
 				return identityhttp.ErrInvalidInput
 			}
+			// IP was charged first. A committed replay of this exact request
+			// already spent its destination budget; the native owner replays
+			// it without new work. Anything else, including a probe error or a
+			// different body under the same key, is charged.
+			if replayer, ok := c.Service.(KeyedPasswordResetRequestReplayer); ok {
+				if replay, err := passwordResetRequestReplay(r.Context(), replayer, c, s); err == nil && replay {
+					return nil
+				}
+			}
 			return rateError(c.DeliveryRate.AdmitDeliveryIdentifier(r.Context(), s.facts, identityhttp.AuthRateRequest{OperationID: string(action), Identifier: number.E164}))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, state passwordResetState) {
@@ -485,6 +494,27 @@ func attemptPasswordResetRequest(ctx context.Context, c PasswordResetConfig, s *
 	}
 	_, err = c.Service.PasswordResetRequest(ctx, request)
 	return errors.AsType[otp.SendLimitedError](err)
+}
+
+// KeyedPasswordResetRequestReplayer is an optional PasswordResetService
+// probe: it reports whether key already holds this exact request's committed
+// original, read-only, alike for every number. The request handler then skips
+// only the destination budget for that replay.
+type KeyedPasswordResetRequestReplayer interface {
+	KeyedPasswordResetRequestReplay(context.Context, phone.PasswordResetInitiationRiskRequest, identity.IdempotencyKey, []string) (bool, error)
+}
+
+func passwordResetRequestReplay(ctx context.Context, replayer KeyedPasswordResetRequestReplayer, c PasswordResetConfig, s *passwordResetInput) (replay bool, err error) {
+	defer func() {
+		if recover() != nil {
+			replay, err = false, identityhttp.ErrUnavailable
+		}
+	}()
+	input, err := phone.NewPasswordResetInitiationRiskRequest(phone.PasswordResetInitiationRiskRequestSpec{TenantID: s.facts.TenantID(), CommandID: s.command, IssuanceCommandID: s.issuance, Number: s.number, Flow: s.flow, Caller: s.caller, Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()})
+	if err != nil {
+		return false, err
+	}
+	return replayer.KeyedPasswordResetRequestReplay(ctx, input, s.key, s.deliveryLocales)
 }
 
 type passwordResetHandler struct{ pipeline http.Handler }
