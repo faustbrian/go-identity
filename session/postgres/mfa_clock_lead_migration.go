@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -326,15 +325,8 @@ func RequireMFAClockLeadSessionSchema(ctx context.Context, pool *database.Pool, 
 		}
 		return identity.UnavailableError{}
 	}
-	reverted, err := mfaClockLeadReverted(bounded, pool, schema)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return identity.UnavailableError{}
-	}
-	if reverted {
-		return errors.Join(identity.ForbiddenError{}, ErrMFAClockLeadReplaced)
+	if err := mfaClockLeadIntact(ctx, bounded, pool, schema); err != nil {
+		return err
 	}
 	if !ready {
 		return identity.ForbiddenError{}

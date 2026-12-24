@@ -31,3 +31,24 @@ func TestMFAClockLeadRevertedDetectsTheReplacedPair(t *testing.T) {
 		}
 	}
 }
+
+func TestMFAClockLeadIncompleteDetectsAStoppedMigration(t *testing.T) {
+	marker := "identity.mfa-clock-lead.v1:" + oauthMFARecordConstraint + ":" + oauthMFAContinuationConstraint + ":a:b"
+	for _, tc := range []struct {
+		name       string
+		comments   map[string]string
+		incomplete bool
+	}{
+		{"before the clock lead", map[string]string{oauthMFARecordConstraint: "", oauthMFAContinuationConstraint: ""}, false},
+		{"after expand", map[string]string{oauthMFARecordConstraint: "", oauthMFAContinuationConstraint: "", mfaClockLeadConstraint: marker, mfaClockLeadGuardConstraint: ""}, true},
+		{"after cutover", map[string]string{mfaClockLeadConstraint: marker, mfaClockLeadContinuationConstraint: "", mfaClockLeadGuardConstraint: ""}, false},
+		{"clock-lead record without a marker", map[string]string{mfaClockLeadConstraint: "", oauthMFAContinuationConstraint: ""}, false},
+		{"predecessor continuation gone", map[string]string{mfaClockLeadConstraint: marker}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mfaClockLeadIncompleteIn(tc.comments); got != tc.incomplete {
+				t.Fatalf("incomplete=%v, want %v", got, tc.incomplete)
+			}
+		})
+	}
+}
