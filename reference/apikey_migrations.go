@@ -86,8 +86,15 @@ func (s StoreSet) apiKeyMigrationCatalog(ctx context.Context, catalog []migratio
 	}
 	catalog = append(catalog, migrationHistory{namespace: "identity_api_key_organization_owner", history: organizationSteps, owners: map[migrations.Version]ModuleID{1: "identity/apikey/postgres"},
 		guards: []migrationGuard{{version: 1, schema: "identity_api_keys", columns: []string{"keys.organization_id"}, constraints: []string{"keys.identity_api_keys_exact_owner", "keys.identity_api_keys_organization_owner"}}}})
-	if owner.metadataPaging {
-		return apiKeyMetadataMigrationCatalog(ctx, catalog, true)
+	// Archive revocation requires the organization metadata index: the drive
+	// and the recovery sweep page organization keys through it.
+	if owner.metadataPaging || owner.archive != nil {
+		if catalog, err = apiKeyMetadataMigrationCatalog(ctx, catalog, true); err != nil {
+			return nil, err
+		}
+	}
+	if owner.archive != nil {
+		return apiKeyOrganizationArchiveMigrationCatalog(ctx, catalog)
 	}
 	return catalog, nil
 }

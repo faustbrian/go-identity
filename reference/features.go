@@ -1214,6 +1214,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	// No fallback: a selected archive observer that no revoker bound is a
+	// composition error, never a silent no-op.
+	if organizationOwner != nil && organizationOwner.retirement != nil && !organizationOwner.retirement.bound() {
+		return identity.InvalidInputError{Field: "reference_api_key_organization_archive"}
+	}
 	oauthUserAPIKey, err := s.composeOAuthUserAPIKeyExchange(c, d, apiKeyOwner)
 	if err != nil {
 		return err
@@ -2774,6 +2779,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	if owner := s.features.apiKeyStorage(); owner != nil {
 		if owner.deletion != nil {
 			if err := owner.deletion.CheckSchema(w); err != nil {
+				return err
+			}
+		}
+		if owner.archive != nil {
+			if err := owner.archive.CheckSchema(w); err != nil {
 				return err
 			}
 		}

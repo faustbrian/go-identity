@@ -65,6 +65,12 @@ type APIKeyConfiguration struct {
 	RiskKeys             []risk.EvidenceKey
 	ActiveEnvelopeKeyID  string
 	RetainedEnvelopeKeys map[string][]byte
+	// OrganizationArchive selects durable revocation of an organization's keys
+	// once its credential epoch advanced (archive): the native archive revoker,
+	// driven after each committed archive and recovered by
+	// FeatureSet.ReconcileAPIKeyOrganizationArchives. It requires
+	// OrganizationOwned and adds its own migration history.
+	OrganizationArchive *APIKeyOrganizationArchiveConfiguration
 	// RetainedRevision selects one older modern revision of Configuration that
 	// stays verify-only or deprecated until its absolute cutoff, beneath the
 	// current configuration row. Nil preserves single-revision storage. It adds
@@ -81,12 +87,23 @@ type APIKeyConfiguration struct {
 	ValidateCanonicalKeyID func(context.Context, apikey.KeyID) error
 }
 
+// APIKeyOrganizationArchiveConfiguration selects the archive revoker's trusted
+// service actor. Its scope must be provisioned and allowed
+// identity.apikey.organization-archive-revoke on resource organization.
+type APIKeyOrganizationArchiveConfiguration struct {
+	ActorID                identity.ActorID
+	ActorPolicyNamespace   string
+	RetentionPolicyVersion uint64
+	BatchSize              uint16
+}
+
 type apiKeyState struct {
 	legacyAdministrator *apikeypg.LegacyAdministrativeRevoker
 	deletion            *apikeypg.DeletionContributor
 	quotaReduction      bool
 	usage               bool
 	retained            bool
+	archive             *apikeypg.OrganizationArchiveRevoker
 	native              *apikeypg.Service
 	selfOnly            *apikeypg.Service
 	configuration       apikey.Configuration
@@ -127,6 +144,9 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	if n.RetainedRevision != nil && (n.Valkey != nil || n.OrganizationValkey != nil || n.QuotaReduction) {
 		return nil, invalid
+	}
+	if n.OrganizationArchive != nil && (!n.OrganizationOwned || organizations == nil || organizations.retirement == nil) {
+		return nil, identity.InvalidInputError{Field: "reference_api_key_organization_archive"}
 	}
 	if n.OrganizationOwned && (organizations == nil || organizations.repository == nil) {
 		return nil, identity.InvalidInputError{Field: "reference_api_key_organization"}
@@ -200,9 +220,25 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 			return nil, invalid
 		}
 	}
+	var archive *apikeypg.OrganizationArchiveRevoker
+	if n.OrganizationArchive != nil {
+		tenants := c.Velocity.Tenants
+		if c.DurableAdmission != nil {
+			tenants = c.DurableAdmission.Tenants
+		}
+		if len(tenants) != 1 {
+			return nil, identity.InvalidInputError{Field: "reference_api_key_organization_archive"}
+		}
+		a := n.OrganizationArchive
+		archive, err = apikeypg.NewOrganizationArchiveRevoker(native, organizations.repository.CredentialAuthority(), apikeypg.OrganizationArchiveConfig{TenantID: identity.TenantID(tenants[0]), ActorID: a.ActorID, ActorPolicyNamespace: a.ActorPolicyNamespace, RetentionPolicyVersion: a.RetentionPolicyVersion, BatchSize: a.BatchSize})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_api_key_organization_archive"}
+		}
+		organizations.retirement.bind(archive)
+	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, retained: n.RetainedRevision != nil, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, retained: n.RetainedRevision != nil, archive: archive, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `APIKey.OrganizationArchive` and
+  `FeatureSet.ReconcileAPIKeyOrganizationArchives`: committed organization
+  archives durably revoke the organization's API keys, with a paged recovery
+  sweep for lost drives. Composition fails if the revoker is not bound.
+
 - Durable last-login history records social OAuth and One Tap signins as
   `oidc:<provider>` (or `oauth:<provider>` for plain OAuth 2.0 providers)
   and every enterprise OIDC, OAuth 2.0 and SAML signin as `sso`, when the

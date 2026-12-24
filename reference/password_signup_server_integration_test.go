@@ -830,6 +830,7 @@ type signupGraphExtensions struct {
 	organizationExpiry                   bool
 	organizationLifecycle                bool
 	organizationDeletion                 bool
+	organizationArchiveKeys              *referenceOrganizationArchiveFixture
 	organizationTeams                    bool
 	organizationTeamCRUD                 bool
 	organizationTeamMutationsToolkit     *referenceOrganizationTeamMutationsToolkit
@@ -1529,6 +1530,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.apiKeyUserDeletion; fixture != nil {
 		selectedAuthorization = fixture.policy
 	}
+	if fixture := extensions.organizationArchiveKeys; fixture != nil {
+		selectedAuthorization = fixture.policy
+	}
 	if extensions.oauthOrganizationAPIKeyExchange {
 		selectedAuthorization = referenceOAuthOrganizationAPIKeyExchangePolicy{}
 	}
@@ -1825,6 +1829,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationKey && extensions.organizationKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
+	}
+	if extensions.organizationArchiveKeys != nil {
+		configureReferenceOrganizationArchiveKeys(t, &c, origin)
 	}
 	if extensions.organizationTeams {
 		c.Organization.Core.Teams = organization.TeamConfig{Version: 1, MaximumTeams: 10, MaximumMembers: 100}
@@ -3224,6 +3231,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.organizationDeletion {
 		proveReferenceOrganizationDeletionSelection(t, c, deps)
 	}
+	if extensions.organizationArchiveKeys != nil {
+		proveReferenceOrganizationArchiveKeysSelection(t, c, deps)
+	}
 	if extensions.organizationUpgrade {
 		successor := c
 		organizationUpgrade = &successor
@@ -4247,7 +4257,7 @@ END $$`); err != nil {
 	if extensions.passwordChangeLocalization != nil {
 		config.PasswordChangeLocalization = referencePasswordChangeLocalization(t)
 	}
-	if extensions.apiKey || extensions.organizationKey {
+	if extensions.apiKey || extensions.organizationKey || extensions.organizationArchiveKeys != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
 	}
@@ -6378,6 +6388,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOrganizationTeams(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationDeletion {
 				proveReferenceOrganizationDeletion(t, ctx, f, selectedConfig, deps, selected, workers, client, network.URL, origin, messages, cookies, csrf)
+			} else if fixture := extensions.organizationArchiveKeys; fixture != nil {
+				fixture.prove(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationLifecycle {
 				proveReferenceOrganizationLifecycle(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationExpiry {

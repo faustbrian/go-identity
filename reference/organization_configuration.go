@@ -167,6 +167,9 @@ func (OrganizationInvitationConfiguration) MarshalText() ([]byte, error) {
 }
 
 type organizationState struct {
+	// retirement forwards committed archives to the API-key archive revoker
+	// when one is selected; nil otherwise.
+	retirement            *retirementForwarder
 	fieldsProfile         organization.OrganizationFieldsProfile
 	teamFieldsProfile     organization.TeamFieldsProfile
 	repository            *organizationpg.Repository
@@ -348,7 +351,13 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_coordinator"}
 	}
-	service, err := organizationpg.NewService(participant, organizationpg.ServiceConfig{Core: n.Core, Sessions: sessions.reader, TeamSelectionSessions: teamSessions, Authorization: query.Authorization, Risk: counters, Coordinator: coordinator, Registry: registry})
+	var retirement *retirementForwarder
+	var observers []organizationpg.LifecycleObserver
+	if c.APIKey != nil && c.APIKey.OrganizationArchive != nil {
+		retirement = &retirementForwarder{}
+		observers = []organizationpg.LifecycleObserver{retirement}
+	}
+	service, err := organizationpg.NewService(participant, organizationpg.ServiceConfig{Core: n.Core, Sessions: sessions.reader, TeamSelectionSessions: teamSessions, Authorization: query.Authorization, Risk: counters, Coordinator: coordinator, Registry: registry, LifecycleObservers: observers})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_service"}
 	}
@@ -356,7 +365,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_operations"}
 	}
-	state := &organizationState{repository: repository, operations: operations, permissionConfig: n.Core, maximum: n.Core.MaximumDuration, teams: n.Core.Teams.MaximumTeams != 0}
+	state := &organizationState{retirement: retirement, repository: repository, operations: operations, permissionConfig: n.Core, maximum: n.Core.MaximumDuration, teams: n.Core.Teams.MaximumTeams != 0}
 	state.fieldsProfile = fieldsProfile
 	state.teamFieldsProfile = teamFieldsProfile
 	state.roleProjection = projection != nil

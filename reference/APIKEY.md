@@ -217,6 +217,23 @@ Retain the target organization with the original input/key for direct
 `RecoverOrganization`; status inquiries do not reconstruct plaintext or replay
 missing work. Organization keys never issue a user/browser session.
 
+### Archive revocation
+
+An archived organization's keys deny verification at once through the
+credential epoch. Set `APIKey.OrganizationArchive` to also revoke them
+durably: name the trusted service actor, its policy namespace, the retention
+policy version and a batch size of 1 to 8. Provision that actor's authority
+scope and allow it `identity.apikey.organization-archive-revoke` on resource
+`organization`. The selection adds the
+`identity_api_key_organization_archive` migration history, which startup
+checks. Every archive committed through the organization service drives the
+revocation after it returns; that drive is best-effort. Call
+`FeatureSet.ReconcileAPIKeyOrganizationArchives` after startup and
+periodically to finish drives lost to a crash or a withdrawn actor; pass the
+returned cursor back until it is empty. The selection requires
+`OrganizationOwned` and the organization feature, and composition fails if the
+archive revoker is not bound to the organization service.
+
 ## Executable acceptance
 
 The integration test uses real PostgreSQL and the supported public module pins:
