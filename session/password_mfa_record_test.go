@@ -94,7 +94,12 @@ func TestPasswordMFAIssuanceUsesOriginalPrimaryAndContinuationDeadline(t *testin
 	if err := validateMFAIssuanceAt(record, spec.IssuedAt); err != nil {
 		t.Fatal("valid completed password intent denied", err)
 	}
-	if err := validateMFAIssuanceAt(record, spec.IssuedAt.Add(-time.Second)); err == nil {
+	// The factor is stamped on database time, so a clock trailing it within
+	// identity.MaximumStampLead still admits it.
+	if err := validateMFAIssuanceAt(record, spec.IssuedAt.Add(-time.Second)); err != nil {
+		t.Fatal("factor stamped within the maximum lead denied", err)
+	}
+	if err := validateMFAIssuanceAt(record, spec.IssuedAt.Add(-identity.MaximumStampLead-time.Nanosecond)); err == nil {
 		t.Fatal("factor admitted before verification")
 	}
 	if err := validateMFAIssuanceAt(record, spec.Authentication.Proof.ExpiresAt); err == nil {

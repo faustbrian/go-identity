@@ -135,7 +135,9 @@ func TestAnonymousUpgradeIssuerWithholdsReplayUnknownWrongVersionAndLateDelivery
 				case "late":
 					clock.now = clock.now.Add(20 * time.Second)
 				case "backward":
-					clock.now = clock.now.Add(-time.Nanosecond)
+					// The target is stamped on database time, so only a clock
+					// trailing it beyond the maximum lead refuses it.
+					clock.now = clock.now.Add(-identity.MaximumStampLead - time.Nanosecond)
 				}
 				return e, err
 			}
