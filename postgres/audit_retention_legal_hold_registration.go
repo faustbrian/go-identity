@@ -10,6 +10,7 @@ const (
 	auditRetentionLegalHoldReleaseID     = "identity.audit-retention.legal-hold.release"
 	auditRetentionLegalHoldReleaseSchema = "identity-audit-retention-legal-hold-release-v1"
 	auditRetentionLegalHoldReleaseAudit  = "identity.audit_retention.release_legal_hold"
+	auditRetentionLegalHoldSubject       = "audit_retention_legal_hold"
 )
 
 // AuditRetentionLegalHoldCreateRegistration selects the existing audit owner
@@ -42,24 +43,28 @@ func auditRetentionLegalHoldRegistration(operation, schema string) FeatureRegist
 	return r
 }
 
-// auditRetentionOwnedAudit returns the single protected audit action that an
-// exact same-instance audit-retention feature must declare, or "" when the
-// registration is not one of those closed profiles.
-func auditRetentionOwnedAudit(feature *FeatureRegistration) string {
+// auditRetentionOwnedProfile is the fixed declaration of one same-instance
+// audit-retention feature: its single protected audit action, subject type
+// and lifecycle event.
+type auditRetentionOwnedProfile struct{ audit, subject, lifecycle string }
+
+// auditRetentionOwnedDeclaration returns the fixed declaration for an exact
+// closed audit-retention registration, or false for any other registration.
+func auditRetentionOwnedDeclaration(feature *FeatureRegistration) (auditRetentionOwnedProfile, bool) {
 	if feature == nil {
-		return ""
+		return auditRetentionOwnedProfile{}, false
 	}
 	switch *feature {
 	case AuditRetentionPolicyUpdateRegistration():
-		return auditRetentionPolicyUpdateAudit
+		return auditRetentionOwnedProfile{auditRetentionPolicyUpdateAudit, "audit_retention_policy", "identity.audit_retention.policy_changed.v1"}, true
 	case AuditRetentionLegalHoldCreateRegistration():
-		return auditRetentionLegalHoldCreateAudit
+		return auditRetentionOwnedProfile{auditRetentionLegalHoldCreateAudit, auditRetentionLegalHoldSubject, "identity.audit_retention.legal_hold_created.v1"}, true
 	case AuditRetentionLegalHoldUpdateRegistration():
-		return auditRetentionLegalHoldUpdateAudit
+		return auditRetentionOwnedProfile{auditRetentionLegalHoldUpdateAudit, auditRetentionLegalHoldSubject, "identity.audit_retention.legal_hold_updated.v1"}, true
 	case AuditRetentionLegalHoldReleaseRegistration():
-		return auditRetentionLegalHoldReleaseAudit
+		return auditRetentionOwnedProfile{auditRetentionLegalHoldReleaseAudit, auditRetentionLegalHoldSubject, "identity.audit_retention.legal_hold_released.v1"}, true
 	}
-	return ""
+	return auditRetentionOwnedProfile{}, false
 }
 
 func auditRetentionLegalHoldClaimed(operation, schema string) bool {

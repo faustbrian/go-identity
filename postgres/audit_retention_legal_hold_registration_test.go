@@ -14,13 +14,14 @@ type legalHoldProfile struct {
 	operation    string
 	schema       string
 	action       string
+	lifecycle    string
 }
 
 func legalHoldProfiles() []legalHoldProfile {
 	return []legalHoldProfile{
-		{"create", AuditRetentionLegalHoldCreateRegistration(), "identity.audit-retention.legal-hold.create", "identity-audit-retention-legal-hold-create-v1", "identity.audit_retention.create_legal_hold"},
-		{"update", AuditRetentionLegalHoldUpdateRegistration(), "identity.audit-retention.legal-hold.update", "identity-audit-retention-legal-hold-update-v1", "identity.audit_retention.update_legal_hold"},
-		{"release", AuditRetentionLegalHoldReleaseRegistration(), "identity.audit-retention.legal-hold.release", "identity-audit-retention-legal-hold-release-v1", "identity.audit_retention.release_legal_hold"},
+		{"create", AuditRetentionLegalHoldCreateRegistration(), "identity.audit-retention.legal-hold.create", "identity-audit-retention-legal-hold-create-v1", "identity.audit_retention.create_legal_hold", "identity.audit_retention.legal_hold_created.v1"},
+		{"update", AuditRetentionLegalHoldUpdateRegistration(), "identity.audit-retention.legal-hold.update", "identity-audit-retention-legal-hold-update-v1", "identity.audit_retention.update_legal_hold", "identity.audit_retention.legal_hold_updated.v1"},
+		{"release", AuditRetentionLegalHoldReleaseRegistration(), "identity.audit-retention.legal-hold.release", "identity-audit-retention-legal-hold-release-v1", "identity.audit_retention.release_legal_hold", "identity.audit_retention.legal_hold_released.v1"},
 	}
 }
 
@@ -33,7 +34,7 @@ func legalHoldFixture(t *testing.T, p legalHoldProfile) (*Coordinator, identity.
 	if p.registration != want {
 		t.Fatalf("%s registration = %#v, want %#v", p.name, p.registration, want)
 	}
-	return auditOwnedAdmissionFixture(t, p.registration, "audit_retention_legal_hold", "hold-1", "identity.audit_retention.legal_hold_changed.v1", p.action)
+	return auditOwnedAdmissionFixture(t, p.registration, "audit_retention_legal_hold", "hold-1", p.lifecycle, p.action)
 }
 
 func TestAuditRetentionLegalHoldSameInstanceRoundTrip(t *testing.T) {
@@ -62,13 +63,27 @@ func TestAuditRetentionLegalHoldSameInstanceRoundTrip(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(decoded, prepared) {
 				t.Fatalf("legal-hold plan did not survive native decode: %v", err)
 			}
-			for _, other := range []string{"identity.audit_retention.change_policy", "identity.audit_retention.delete_records"} {
+			others := []string{"identity.audit_retention.change_policy", "identity.audit_retention.delete_records"}
+			for _, q := range legalHoldProfiles() {
+				if q.action != p.action {
+					others = append(others, q.action)
+				}
+			}
+			for _, other := range others {
 				changed := bytes.Replace(wire, cborText(p.action), cborText(other), 1)
 				if bytes.Equal(changed, wire) {
 					t.Fatal("audit-action mutation was not applied")
 				}
-				if _, err := decodeFeaturePlan(spec.Binding, fingerprint, changed); err == nil {
-					t.Fatalf("decoded %s admitted protected event %s", p.name, other)
+				// A persisted plan that no longer matches its profile is
+				// treated as journal corruption, never as a usable plan.
+				if _, err := decodeFeaturePlan(spec.Binding, fingerprint, changed); err != (identity.UnavailableError{}) {
+					t.Fatalf("decoded %s with protected event %s = %v, want unavailable", p.name, other, err)
+				}
+				altered := prepared
+				altered.Audits = append([]AuditPlan(nil), prepared.Audits...)
+				altered.Audits[0].EventType = other
+				if _, err := c.PrepareCommandPlan(spec.Binding, command, altered); err != invalidPlan() {
+					t.Fatalf("admitted %s with protected event %s = %v, want invalid plan", p.name, other, err)
 				}
 			}
 		})
@@ -90,6 +105,17 @@ func TestAuditRetentionLegalHoldRejectsWrongEffects(t *testing.T) {
 				}
 			}},
 			{"policy event", func(pl *CommandPlan) { pl.Audits[0].EventType = "identity.audit_retention.change_policy" }},
+			{"policy subject", func(pl *CommandPlan) { pl.SubjectType = "audit_retention_policy" }},
+			{"other subject", func(pl *CommandPlan) { pl.SubjectType = "user" }},
+			{"sibling lifecycle", func(pl *CommandPlan) {
+				for _, q := range legalHoldProfiles() {
+					if q.lifecycle != p.lifecycle {
+						pl.Lifecycle.EventType = q.lifecycle
+						return
+					}
+				}
+			}},
+			{"policy lifecycle", func(pl *CommandPlan) { pl.Lifecycle.EventType = "identity.audit_retention.policy_changed.v1" }},
 			{"ordinary retention", func(pl *CommandPlan) { pl.Audits[0].RetentionClass = "standard" }},
 			{"no lifecycle", func(pl *CommandPlan) { pl.Lifecycle = nil }},
 			{"missing audit feature", func(pl *CommandPlan) {
@@ -119,6 +145,8 @@ func TestAuditRetentionLegalHoldRegistrationRejectsOtherTuples(t *testing.T) {
 			{"schema", func(r *FeatureRegistration) { r.Operation.SchemaID = "audit-legal-hold-other-v1" }},
 			{"schema version", func(r *FeatureRegistration) { r.Operation.SchemaVersion++ }},
 			{"no record", func(r *FeatureRegistration) { r.Operation.RecordRequirement = identity.FeatureRecordOmitted }},
+			{"record subject", func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectRecord }},
+			{"anonymous subject", func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectAnonymousFlow }},
 			{"contributor contract", func(r *FeatureRegistration) { r.Contributor.ContractID = "audit.other" }},
 			{"sibling schema", func(r *FeatureRegistration) {
 				for _, q := range legalHoldProfiles() {
