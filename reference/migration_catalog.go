@@ -459,7 +459,9 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err := requireUserAnonymizationOwnerChainOrder(catalog); err != nil {
 		return nil, err
 	}
-	return catalog, nil
+	// The MFA clock lead replaces whichever record CHECK the histories above
+	// installed last in its session schema, so it follows every one of them.
+	return mfaClockLeadMigrationCatalog(ctx, catalog)
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {
