@@ -135,7 +135,7 @@ func (s ListResult) validated(now time.Time) (ListResult, error) {
 		if _, err := identity.ParseCommandID(string(factor.ID)); err != nil {
 			return bad()
 		}
-		if seen[factor.ID] || !continuationText(factor.Method, 256) || !listLabel(factor.Label) || factor.State < FactorPending || factor.State > FactorRevoked || factor.Version == 0 || !listTime(factor.CreatedAt) || factor.CreatedAt.After(now) || !factor.LastUsedAt.IsZero() && (!listTime(factor.LastUsedAt) || factor.LastUsedAt.Before(factor.CreatedAt) || factor.LastUsedAt.After(now)) {
+		if seen[factor.ID] || !continuationText(factor.Method, 256) || !listLabel(factor.Label) || factor.State < FactorPending || factor.State > FactorRevoked || factor.Version == 0 || !listTime(factor.CreatedAt) || stampAhead(now, factor.CreatedAt) || !factor.LastUsedAt.IsZero() && (!listTime(factor.LastUsedAt) || factor.LastUsedAt.Before(factor.CreatedAt) || stampAhead(now, factor.LastUsedAt)) {
 			return bad()
 		}
 		seen[factor.ID] = true
@@ -148,7 +148,7 @@ func (s ListResult) validated(now time.Time) (ListResult, error) {
 		if _, err := identity.ParseCommandID(string(device.ID)); err != nil {
 			return bad()
 		}
-		if seenDevices[device.ID] || !listLabel(device.Label) || device.Version == 0 || !listTime(device.ExpiresAt) || !device.LastUsedAt.IsZero() && (!listTime(device.LastUsedAt) || device.LastUsedAt.After(now) || !device.LastUsedAt.Before(device.ExpiresAt)) {
+		if seenDevices[device.ID] || !listLabel(device.Label) || device.Version == 0 || !listTime(device.ExpiresAt) || !device.LastUsedAt.IsZero() && (!listTime(device.LastUsedAt) || stampAhead(now, device.LastUsedAt) || !device.LastUsedAt.Before(device.ExpiresAt)) {
 			return bad()
 		}
 		seenDevices[device.ID] = true
@@ -309,3 +309,12 @@ func (ListRequest) MarshalJSON() ([]byte, error) { return nil, identity.Forbidde
 
 // MarshalText denies implicit credential export.
 func (ListRequest) MarshalText() ([]byte, error) { return nil, identity.ForbiddenError{} }
+
+// stampAhead reports a stamp that leads now by more than
+// identity.MaximumStampLead. The database stamps a factor's or device's
+// CreatedAt and LastUsedAt, while now may be the application clock, so a
+// stamp up to the lead ahead of now is ordinary skew.
+func stampAhead(now, stamp time.Time) bool {
+	_, err := identity.DeadlineInstant(now, stamp)
+	return err != nil
+}
