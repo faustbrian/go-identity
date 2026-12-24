@@ -37,7 +37,7 @@ func TestReferenceAuditExportLoopback(t *testing.T) {
 		Origin, Certificate, OriginalCookie, CSRF, WrongCSRF, RequestKey string
 		InvestigationID                                                  identity.InvestigationID
 		QueryDigest, ExpectedDigest, AuditID, Cursor                     string
-		ExpectedLength                                                   int
+		ExpectedLength, SessionSameSite                                  int
 	}
 	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
 	defer clear(wire)
@@ -45,7 +45,8 @@ func TestReferenceAuditExportLoopback(t *testing.T) {
 	decoder.DisallowUnknownFields()
 	if err != nil || len(wire) > 16384 || decoder.Decode(&fixture) != nil || decoder.Decode(new(any)) != io.EOF ||
 		len(fixture.OriginalCookie) > 9216 || !fixture.InvestigationID.Valid() || !identity.AuditID(fixture.AuditID).Valid() ||
-		fixture.ExpectedLength <= 0 || fixture.ExpectedLength > 1<<20 || fixture.ExpectedDigest == "" || fixture.Cursor == "" || len(fixture.Cursor) > 1024 {
+		fixture.ExpectedLength <= 0 || fixture.ExpectedLength > 1<<20 || fixture.ExpectedDigest == "" || fixture.Cursor == "" || len(fixture.Cursor) > 1024 ||
+		fixture.SessionSameSite != int(http.SameSiteStrictMode) && fixture.SessionSameSite != int(http.SameSiteLaxMode) {
 		t.Fatal("invalid isolated Reference audit export fixture")
 	}
 	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)
@@ -61,25 +62,15 @@ func TestReferenceAuditExportLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal("invalid original Reference audit cookie custody")
 	}
-	// The parent exports from its password journey, whose session cookie is
-	// SameSite=Strict, and from its enterprise OIDC journey, which selects
-	// SameSite=Lax so the provider callback can carry it. Accept exactly the
-	// session scope of either Reference policy; any other attribute refuses.
-	var policy session.CookiePolicy
-	for _, mode := range []http.SameSite{http.SameSiteStrictMode, http.SameSiteLaxMode} {
-		candidate, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: mode})
-		if err != nil {
-			t.Fatal("invalid original Reference audit session policy")
-		}
-		attributes, err := candidate.DeletionAttributes()
-		if err != nil {
-			t.Fatal("invalid original Reference audit session scope")
-		}
-		if referenceRefreshCookieScope(original, attributes) {
-			policy = candidate
-		}
+	// The parent names its configured session policy: SameSite=Strict for
+	// its password journeys, SameSite=Lax for enterprise OIDC so the provider
+	// callback can carry the session. Accept exactly that policy's scope.
+	policy, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: http.SameSite(fixture.SessionSameSite)})
+	if err != nil {
+		t.Fatal("invalid original Reference audit session policy")
 	}
-	if policy == (session.CookiePolicy{}) {
+	attributes, err := policy.DeletionAttributes()
+	if err != nil || !referenceRefreshCookieScope(original, attributes) {
 		t.Fatal("invalid original Reference audit cookie custody")
 	}
 	if _, err := session.ParseToken(original.Value); err != nil {

@@ -5773,7 +5773,7 @@ END $$`); err != nil {
 			proveReferenceEnterpriseOIDCCookieJourney(t, ctx, client, origin, features, enterpriseIssuer, selected, nil,
 				func(actor identity.UserID, cookie *http.Cookie, csrf string) {
 					proveReferenceAuditInvestigationForCookie(t, ctx, f, features, auditGetPolicy, auditSearchPolicy, client, network.URL, origin,
-						actor, cookie, csrf, false, true, true)
+						actor, cookie, csrf, false, true, true, referenceSessionSameSite(t, c))
 				})
 			return
 		}
@@ -6876,7 +6876,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if passkeyAuditExport {
 					whileAuthenticated = func(browser *http.Client, cookie *http.Cookie, proof string) {
 						proveReferenceAuditInvestigationForCookie(t, ctx, f, selected, auditGetPolicy, auditSearchPolicy, browser, network.URL, origin,
-							user, cookie, proof, false, true, true)
+							user, cookie, proof, false, true, true, referenceSessionSameSite(t, selectedConfig))
 						passkeyAuditExportProved = true
 					}
 				}
@@ -8011,7 +8011,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.auditSearch && !passkeyAuditExport {
 		if extensions.auditInvestigationIntents {
-			proveReferenceAuditInvestigationIntent(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages, extensions.auditSearchHTTP, extensions.auditExport, extensions.auditExportHTTPS)
+			proveReferenceAuditInvestigationIntent(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages, extensions.auditSearchHTTP, extensions.auditExport, extensions.auditExportHTTPS, referenceSessionSameSite(t, c))
 			return
 		}
 		if extensions.auditSearchHTTP {

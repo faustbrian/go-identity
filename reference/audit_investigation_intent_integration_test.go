@@ -40,7 +40,7 @@ func TestReferencePostgresAuthenticatedAuditInvestigationIntentHTTPS(t *testing.
 	}, true)
 }
 
-func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, pools *referenceAuditGetPolicy, policy *referenceAuditSearchPolicy, client *http.Client, base, origin string, messages <-chan string, https, export, exportHTTPS bool) {
+func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, pools *referenceAuditGetPolicy, policy *referenceAuditSearchPolicy, client *http.Client, base, origin string, messages <-chan string, https, export, exportHTTPS bool, sessionSameSite http.SameSite) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -50,10 +50,10 @@ func proveReferenceAuditInvestigationIntent(t *testing.T, ctx context.Context, f
 		t.Fatal("resolve genuine password/TOTP investigator session", err)
 	}
 	actor := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-	proveReferenceAuditInvestigationForCookie(t, ctx, f, features, pools, policy, &transport, base, origin, actor.user, cookies[0], csrf, https, export, exportHTTPS)
+	proveReferenceAuditInvestigationForCookie(t, ctx, f, features, pools, policy, &transport, base, origin, actor.user, cookies[0], csrf, https, export, exportHTTPS, sessionSameSite)
 }
 
-func proveReferenceAuditInvestigationForCookie(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, pools *referenceAuditGetPolicy, policy *referenceAuditSearchPolicy, client *http.Client, base, origin string, actor identity.UserID, cookie *http.Cookie, csrf string, https, export, exportHTTPS bool) {
+func proveReferenceAuditInvestigationForCookie(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, pools *referenceAuditGetPolicy, policy *referenceAuditSearchPolicy, client *http.Client, base, origin string, actor identity.UserID, cookie *http.Cookie, csrf string, https, export, exportHTTPS bool, sessionSameSite http.SameSite) {
 	t.Helper()
 	if pools == nil || policy == nil {
 		t.Fatal("retained investigation intent requires the restricted audit pools and exact-predicate policy")
@@ -329,7 +329,7 @@ func proveReferenceAuditInvestigationForCookie(t *testing.T, ctx context.Context
 	if export {
 		later := proveReferenceAuditExport(t, ctx, f, investigator, pools, policy, actor, token, csrf, page, record, subject, from, sink)
 		if exportHTTPS {
-			proveReferenceAuditExportHTTPS(t, ctx, &transport, base, origin, cookie, csrf, page, record, later, policy)
+			proveReferenceAuditExportHTTPS(t, ctx, &transport, base, origin, cookie, csrf, page, record, later, policy, sessionSameSite)
 		}
 	}
 	beforeAccesses, beforeIntents = counts()

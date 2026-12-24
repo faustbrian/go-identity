@@ -47,7 +47,7 @@ func TestReferencePostgresPasskeyTOTPAuditExportHTTPS(t *testing.T) {
 	}, true)
 }
 
-func proveReferenceAuditExportHTTPS(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookie *http.Cookie, csrf string, page reference.AuditSearchResult, record, later audit.Record, policy *referenceAuditSearchPolicy) {
+func proveReferenceAuditExportHTTPS(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookie *http.Cookie, csrf string, page reference.AuditSearchResult, record, later audit.Record, policy *referenceAuditSearchPolicy, sessionSameSite http.SameSite) {
 	t.Helper()
 	if client == nil || cookie == nil || !cookie.HttpOnly || policy == nil || !strings.HasPrefix(base, "https://") {
 		t.Fatal("native export HTTPS witness requires TLS, the genuine original cookie and its current audit policy")
@@ -184,9 +184,9 @@ func proveReferenceAuditExportHTTPS(t *testing.T, ctx context.Context, client *h
 				Origin, Certificate, OriginalCookie, CSRF, WrongCSRF, RequestKey string
 				InvestigationID                                                  identity.InvestigationID
 				QueryDigest, ExpectedDigest, AuditID, Cursor                     string
-				ExpectedLength                                                   int
+				ExpectedLength, SessionSameSite                                  int
 			}{base, string(certificate), cookie.Raw, csrf, wrongCSRF, firstKey,
-				page.InvestigationID, hex.EncodeToString(page.QueryDigest[:]), expectedDigest, string(auditID), cursor, len(expected)})
+				page.InvestigationID, hex.EncodeToString(page.QueryDigest[:]), expectedDigest, string(auditID), cursor, len(expected), int(sessionSameSite)})
 	}
 	policy.mu.Lock()
 	policy.exportDenyEvent = true
@@ -201,4 +201,15 @@ func proveReferenceAuditExportHTTPS(t *testing.T, ctx context.Context, client *h
 	policy.exportDenyEvent = false
 	policy.mu.Unlock()
 	assertDenied(denied, "application/json", "{\"error\":\"denied\"}\n")
+}
+
+// referenceSessionSameSite is the configured native session cookie's SameSite,
+// the exact oracle an isolated consumer checks the transferred cookie against.
+func referenceSessionSameSite(t *testing.T, c reference.StoreConfiguration) http.SameSite {
+	t.Helper()
+	attributes, err := c.Session.Native.Cookie.DeletionAttributes()
+	if err != nil || attributes.SameSite != http.SameSiteStrictMode && attributes.SameSite != http.SameSiteLaxMode {
+		t.Fatal("Reference session cookie policy must select SameSite Strict or Lax", err)
+	}
+	return attributes.SameSite
 }
