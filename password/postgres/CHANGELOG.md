@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An email-code password reset for a disabled (compromised) password is
+  suppressed: it sends no code, leaves nothing pending and answers exactly
+  like an absent address, with the same result, charged send limit and
+  refusal. The canonical link reset remains the journey that re-enables the
+  password.
+
 - Add `PasswordCompromiseService` (`MarkCompromised`, `Recover`), the
   native operator owner of `identity.password.mark-compromised`. It
   disables the user's password and advances its version, the user version

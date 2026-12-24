@@ -168,6 +168,16 @@ func (p *resetRequestPhase) AdmitFeaturePreparation(ctx context.Context, w kerne
 	if _, err = w.RequireResetRecipientCredential(ctx, p, recipient, credential, enabled); err != nil {
 		return err
 	}
+	// An email-code reset never restores a disabled (compromised) password:
+	// it sends no code and answers exactly like an absent address. The
+	// canonical link reset is the journey that re-enables it.
+	if p.emailOTP() != nil && !enabled {
+		if err := w.SuppressResetRequestPreparation(ctx, p); err != nil {
+			return err
+		}
+		p.selected = p.selected.withoutRecipient()
+		return nil
+	}
 	factor, err := p.requestFactors(ctx, w, c, recipient.User.ID)
 	var forbidden identity.ForbiddenError
 	if errors.As(err, &forbidden) {
