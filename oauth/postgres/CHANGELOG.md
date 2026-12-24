@@ -7,6 +7,8 @@
   prove it for an abandoned start: the replay reports `InProgress` while the
   original lease is live, then resumes and commits the original command once,
   delivering the browser context only to the invocation that commits.
+  `OneTapStartResult.RetryAfter` carries the wait hint of an `InProgress`
+  replay.
 
 - A One Tap callback, sign-in or link, completes only while the directory
   authority its start was admitted under is current. A global or tenant

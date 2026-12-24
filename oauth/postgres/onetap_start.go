@@ -309,9 +309,12 @@ type OneTapRedirectBrowserStart struct {
 // and obtained custody from the exact session issuer receipt. Terminal replay
 // and explicit recovery do not release any browser material.
 type OneTapStartResult struct {
-	CommandID       identity.CommandID
-	Outcome         identity.CommitOutcome
-	Replayed        bool
+	CommandID identity.CommandID
+	Outcome   identity.CommitOutcome
+	Replayed  bool
+	// RetryAfter is the kernel's wait hint when Outcome is InProgress: replay
+	// the same original keyed request after it.
+	RetryAfter      time.Duration
 	browser         func() OneTapBrowserStart
 	redirectBrowser func() OneTapRedirectBrowserStart
 }
@@ -429,7 +432,7 @@ func (s *OneTapStartService) start(ctx context.Context, spec onetap.BrowserStart
 		return out, err
 	}
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, command, plan)
-	out.CommandID, out.Outcome = key.Admission.CommandID, receipt.Outcome
+	out.CommandID, out.Outcome, out.RetryAfter = key.Admission.CommandID, receipt.Outcome, receipt.RetryAfter
 	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted {
 		return out, err
 	}

@@ -59,8 +59,8 @@ func proveOneTapStartReplayRecovery(t *testing.T, ctx context.Context, pool *dat
 
 	// While the lease is live the original key reports the start in progress.
 	live, err := start(ctx)
-	if _, delivered := live.Browser(); err != nil || live.CommandID != first.CommandID || live.Outcome != identity.CommitOutcomeInProgress || delivered || flows() != before {
-		t.Fatal("a replay under a live lease did not report the original start in progress without effects", live.Outcome, err)
+	if _, delivered := live.Browser(); err != nil || live.CommandID != first.CommandID || live.Outcome != identity.CommitOutcomeInProgress || live.RetryAfter <= 0 || delivered || flows() != before {
+		t.Fatal("a replay under a live lease did not report the original start in progress, with a wait hint and without effects", live.Outcome, live.RetryAfter, err)
 	}
 
 	// After the lease expires the original key resumes the original command;
