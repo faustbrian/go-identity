@@ -39,13 +39,15 @@
 //     reserved for a check that reads the very clock that stamped every time
 //     it compares.
 //
-// MaximumStampLead is the single bound for ordering stamps across clocks. It
-// is fixed, not configurable, so a change to it changes every importer's
-// behavior and is a breaking change. The configurable ClockUncertainty
-// budgets of session.ServiceConfig and apikey.ConfigurationSpec are a
-// different bound: how long an observation read on one clock stays usable on
-// another (the session budget is capped at 5s, the API-key budget at 10s
-// together with its decision race budget). They do not order stamps.
+// MaximumStampLead is the single fixed bound for ordering stamps across
+// clocks. It is not configurable, so a change to it changes every importer's
+// behavior and is a breaking change. The configurable ClockUncertainty of
+// session.ServiceConfig (at most 5s) bounds how long an observation read on
+// one clock stays usable on another; it does not order stamps. API-key
+// verification is the one documented exception: it admits an owner
+// observation stamped up to its configured apikey ClockUncertainty (at most
+// 10s together with the decision race budget) ahead of database time, a
+// bounded tolerance the configuration owns.
 package identity
 
 import (
