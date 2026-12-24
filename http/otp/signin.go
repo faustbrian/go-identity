@@ -385,21 +385,24 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 			}
 			spec, e := result.Issuance.Session.Bindings()
 			now := c.Now()
-			if e != nil || spec.TenantID != request.TenantID || spec.Audience != c.Audience || spec.SessionID != result.SessionID || spec.IssuedAt.After(now) || !now.Before(spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())) || result.Issuance.Cookie.Value != "" {
+			if e != nil || spec.TenantID != request.TenantID || spec.Audience != c.Audience || spec.SessionID != result.SessionID || result.Issuance.Cookie.Value != "" {
 				respond(503, "unavailable")
 				return
 			}
 			metadata, e := result.Issuance.Session.OTPAuthentication().Bindings()
 			csrfState, csrfErr := result.Issuance.Session.CSRFState().Bindings()
-			if e != nil || metadata.CommandID != out.CommandID || metadata.SendCommandID != command || !now.Before(metadata.ValidUntil) || phone && metadata.IdentifierKind != identity.IdentifierPhone || csrfErr != nil || csrfState.Binding != (session.CSRFBinding{TenantID: request.TenantID, SessionID: result.SessionID, SessionVersion: spec.Version}) {
+			if e != nil || metadata.CommandID != out.CommandID || metadata.SendCommandID != command || phone && metadata.IdentifierKind != identity.IdentifierPhone || csrfErr != nil || csrfState.Binding != (session.CSRFBinding{TenantID: request.TenantID, SessionID: result.SessionID, SessionVersion: spec.Version}) {
 				respond(503, "unavailable")
 				return
 			}
-			if _, e = spec.Remember.Evaluate(now, spec.IssuedAt, spec.LastActivityAt, metadata.AuthenticatedAt); e != nil {
+			at, current := issuedSessionCurrent(result.Issuance.Session, metadata.ValidUntil, now)
+			if !current {
 				respond(503, "unavailable")
 				return
 			}
-			attributes, e := c.SessionCookie.Attributes(spec.Remember, now, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))
+			// The remaining-lifetime ceiling is judged at the session's
+			// deadline instant, as the session itself is.
+			attributes, e := c.SessionCookie.Attributes(spec.Remember, at, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))
 			issuedCookie := result.Issuance.Cookie
 			// Match the fixed scope/security tuple, then serialize the selected
 			// policy at delivery time. Native persistence attributes may be older;

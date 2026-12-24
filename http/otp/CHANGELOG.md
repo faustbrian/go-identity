@@ -8,6 +8,12 @@
   answers `403` with error `denied` instead of `503 unavailable`, and its
   recovery answers the same. Signin localization catalogs must add the
   `identity.otp.signin.denied` message, which phone signin shares.
+- Deliver an OTP sign-in session the database stamped ahead of this host:
+  the session, its authentication deadline and the cookie's remaining
+  lifetime are judged at `Session.DeadlineInstant(now)`, so a stamp up to
+  `identity.MaximumStampLead` ahead is delivered and one further ahead is
+  withheld.
+
 - `NewPhoneSigninHandler` and the phone signin feature accept
   `SigninConfig.Captcha`, requiring `captchaToken`, when the CAPTCHA owner is
   the same phone owner as `Service`.
