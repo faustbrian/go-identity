@@ -8,6 +8,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
+	phonehttp "github.com/faustbrian/go-identity/http/phone"
 	"github.com/faustbrian/go-identity/otp"
 	"github.com/faustbrian/go-identity/phone"
 	"github.com/faustbrian/go-identity/risk"
@@ -20,6 +21,7 @@ import (
 type PhonePasswordResetService struct{ read func() *storeState }
 
 var _ phone.PasswordResetService = (*PhonePasswordResetService)(nil)
+var _ phonehttp.KeyedPasswordResetRequestReplayer = (*PhonePasswordResetService)(nil)
 
 // PhonePasswordReset obtains the explicitly selected native recovery profile
 // without IO. No email reset, phone enrollment/signin or HTTP is selected.
@@ -82,6 +84,21 @@ func (s *PhonePasswordResetService) PasswordResetRequest(ctx context.Context, r 
 	}
 	defer done()
 	return n.owner.PasswordResetRequest(w, r)
+}
+
+// KeyedPasswordResetRequestReplay forwards the native read-only probe for a
+// committed original of this exact request under key; it does no work.
+func (s *PhonePasswordResetService) KeyedPasswordResetRequestReplay(ctx context.Context, r phone.PasswordResetInitiationRiskRequest, key identity.IdempotencyKey, locales []string) (bool, error) {
+	b, err := r.Bindings()
+	if err != nil {
+		return false, err
+	}
+	w, n, done, err := s.enter(ctx, b.TenantID)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	return n.owner.KeyedPasswordResetRequestReplay(w, r, key, locales)
 }
 
 // PasswordResetComplete delegates the actual joint capability/SMS/TOTP/risk
