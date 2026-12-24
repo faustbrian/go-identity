@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `SSOEnforcementUpdateConfiguration.MaximumProviders` sets the enforcement
+  router's provider window per organization, disabled rows included. Zero
+  selects `DefaultSSOEnforcementMaximumProviders` (128, the v1 domain bound);
+  above 128 is refused. The composed router previously read one provider, so
+  a v1 update could enforce only one domain in an organization with one
+  provider; each enforced domain needs its own enabled provider.
+
 - A password/TOTP graph may now select `Organization.ActiveSelection` and
   `ActiveTeamSelection`. Completed TOTP browser sessions select and clear
   their active team, with the factor fenced in Work. Active organization

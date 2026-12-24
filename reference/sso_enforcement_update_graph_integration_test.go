@@ -113,5 +113,13 @@ func (f *referenceEnforcementAdminFixture) proveHTTPSUpdate(t *testing.T, ctx co
 	client := api.Client()
 	client.Timeout = 5 * time.Second
 	live.config = config
+	// The composed router's provider window is left at its default. With two
+	// enabled providers in the organization, the former window of one would
+	// refuse every route with a conflict; the default routes.
+	var enabled int
+	if err := live.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM sso_providers.providers WHERE tenant_id=$1 AND organization_id=$2 AND enabled`,
+		otpTenant, string(f.organization)).Scan(&enabled); err != nil || enabled != 2 || config.SSOEnforcementUpdate.MaximumProviders != 0 {
+		t.Fatal("the composed enforcement graph does not route with two providers on the default window", enabled, err)
+	}
 	proveReferenceSSOEnforcementUpdateHTTPS(t, ctx, live, client, api.URL, origin, cookies, csrf, f.organization, f.activation.provider, f.activation.domain)
 }

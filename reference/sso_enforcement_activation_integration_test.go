@@ -291,11 +291,12 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 	f.activation.features = features
 	f.activation.domain = "required-sso.example.invalid"
 	f.activation.provider = f.registerEnforcementProvider(t, ctx, stores, features, "activation", nil)
-	if !f.activation.deactivation {
+	if !f.activation.deactivation && f.activation.httpsUpdate == nil {
 		return
 	}
 	// Register the second provider now, while the owner's password still
-	// yields the supported single-factor bearer session.
+	// yields the supported single-factor bearer session. The composed HTTPS
+	// update routes with both providers in the organization.
 	organizations, err := organizationpg.NewRepository(stores.pool, f.configuration.Organization.Repository)
 	if err != nil {
 		t.Fatal(err)
@@ -597,7 +598,7 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 		t.Fatal("compose the separately authorized break-glass issuer", err)
 	}
 	router, err := ssopg.NewProviderRouter(stores.pool, ssopg.ProviderRouterConfig{Clock: admin.Session.Validation.Clock, Envelope: crypto,
-		MaximumDuration: time.Second, Lifetime: 8 * time.Second, PolicyVersion: 9, MaximumProviders: 4})
+		MaximumDuration: time.Second, Lifetime: 8 * time.Second, PolicyVersion: 9, MaximumProviders: reference.DefaultSSOEnforcementMaximumProviders})
 	if err != nil {
 		t.Fatal("compose the primary provider router", err)
 	}

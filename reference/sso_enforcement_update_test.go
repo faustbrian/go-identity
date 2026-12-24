@@ -127,3 +127,23 @@ func TestSSOEnforcementUpdateRejectsForeignScopeBeforeNativeAccess(t *testing.T)
 		t.Fatal("request-selected organization replaced the trusted scope", err)
 	}
 }
+
+// The enforcement router's provider window defaults to the v1 domain bound,
+// accepts any explicit window up to 128 and refuses a larger one at selection.
+func TestSSOEnforcementUpdateProviderWindow(t *testing.T) {
+	c := enforcementUpdateSelectionConfiguration()
+	if got := c.SSOEnforcementUpdate.maximumProviders(); DefaultSSOEnforcementMaximumProviders != 128 || got != DefaultSSOEnforcementMaximumProviders {
+		t.Fatal("the default provider window is not the v1 domain bound", got)
+	}
+	for _, window := range []uint32{1, 2, 128} {
+		c := enforcementUpdateSelectionConfiguration()
+		c.SSOEnforcementUpdate.MaximumProviders = window
+		if err := validateSSOEnforcementUpdateSelection(c); err != nil || c.SSOEnforcementUpdate.maximumProviders() != window {
+			t.Fatal("an explicit provider window was refused or ignored", window, err)
+		}
+	}
+	c.SSOEnforcementUpdate.MaximumProviders = 129
+	if err := validateSSOEnforcementUpdateSelection(c); err == nil {
+		t.Fatal("a provider window above 128 was selected")
+	}
+}

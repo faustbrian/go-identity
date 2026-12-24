@@ -25,7 +25,12 @@ import (
 // Authorization and BreakGlassAuthorization supply separate current native
 // decisions. RecoveryIssuer must select the dedicated identity.sso.break-glass
 // audience and its own key custody; construction and updates issue no grant.
-// MaximumTOTPAge is positive and at most five minutes. Borrowed dependencies
+// MaximumTOTPAge is positive and at most five minutes. MaximumProviders bounds
+// the provider rows the enforcement router reads per organization, disabled
+// rows included; an organization with more rows cannot route. A provider
+// routes only the one domain it was enabled for, so v1 updates for N domains
+// need N enabled providers within this bound. Zero selects
+// DefaultSSOEnforcementMaximumProviders; above 128 is refused. Borrowed dependencies
 // must outlive the graph and support concurrent bounded calls. Existing native
 // enforcement, provider, organization and request-preparation migrations must
 // be installed; this selection neither initializes policy nor creates schemas.
@@ -38,6 +43,20 @@ type SSOEnforcementUpdateConfiguration struct {
 	RecoveryIssuer          capabilitypg.IssuerConfig
 	ReasonCommitmentKey     [32]byte
 	MaximumTOTPAge          time.Duration
+	MaximumProviders        uint32
+}
+
+// DefaultSSOEnforcementMaximumProviders is the enforcement router's provider
+// window when MaximumProviders is zero: the v1 VerifiedDomains bound, so a
+// required policy can name every domain the operation admits.
+const DefaultSSOEnforcementMaximumProviders uint32 = 128
+
+// maximumProviders resolves the configured provider window.
+func (c SSOEnforcementUpdateConfiguration) maximumProviders() uint32 {
+	if c.MaximumProviders == 0 {
+		return DefaultSSOEnforcementMaximumProviders
+	}
+	return c.MaximumProviders
 }
 
 func (SSOEnforcementUpdateConfiguration) Format(w fmt.State, _ rune) {
@@ -101,7 +120,7 @@ func validateSSOEnforcementUpdateSelection(c StoreConfiguration) error {
 		!validDirectorySelector(n.PolicyID) || !validDirectorySelector(n.KeyReference) ||
 		nilServerDependency(n.Authorization) || nilServerDependency(n.BreakGlassAuthorization) ||
 		n.RecoveryIssuer.Audience != "identity.sso.break-glass" || n.ReasonCommitmentKey == ([32]byte{}) ||
-		n.MaximumTOTPAge <= 0 || n.MaximumTOTPAge > 5*time.Minute {
+		n.MaximumTOTPAge <= 0 || n.MaximumTOTPAge > 5*time.Minute || n.MaximumProviders > 128 {
 		return invalid
 	}
 	policy, selected := referenceNativeRequiredSSOPolicy(c.PasswordSignin)
@@ -158,11 +177,12 @@ func composeSSOEnforcementUpdate(c StoreConfiguration, d ReferenceDependencies, 
 	if err != nil {
 		return nil, err
 	}
-	// The native activation request always names one exact provider; no
-	// automatic discovery window or deployment default is selected here.
+	// The native activation request names one exact provider. The v1 update
+	// routes every declared domain over the organization's provider window,
+	// one enabled provider per domain; no deployment default is selected.
 	router, err := ssopg.NewProviderRouter(d.PostgreSQL, ssopg.ProviderRouterConfig{
 		Clock: execution.Clock, Envelope: crypto, MaximumDuration: maximum,
-		Lifetime: maximum, PolicyVersion: execution.PolicyVersion, MaximumProviders: 1,
+		Lifetime: maximum, PolicyVersion: execution.PolicyVersion, MaximumProviders: scope.maximumProviders(),
 	})
 	if err != nil {
 		return nil, err
