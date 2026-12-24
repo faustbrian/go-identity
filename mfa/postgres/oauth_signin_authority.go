@@ -46,3 +46,21 @@ func RequireOAuthSigninFactors(ctx context.Context, w kernel.Work, owner kernel.
 	feature, _ := command.Feature()
 	return readKnownEmptyFactors(ctx, w, feature.Binding, account.Account.UserID, expectedVersion)
 }
+
+// ReadOAuthSigninEnrolledFactors observes an existing provider account's
+// enrolled MFA generation before the native signin owner seals its
+// mfa-required output. It answers only when at least one factor is active;
+// known-empty, missing or corrupt state denies, so it never replaces
+// ReadOAuthSigninFactors. This is preliminary metadata: the OAuth MFA
+// challenge re-locks the same generation and refuses if it moved. The
+// borrowed pool and 1ms..5s duration bound the read; nothing is started.
+func ReadOAuthSigninEnrolledFactors(ctx context.Context, pool *database.Pool, tenant identity.TenantID, user identity.UserID, maximumDuration time.Duration) (mfa.FactorAuthority, error) {
+	state, err := readPrimaryFactorState(ctx, pool, tenant, user, maximumDuration)
+	if err != nil {
+		return mfa.FactorAuthority{}, err
+	}
+	if state.RequireEmailRecovery(tenant, user) == nil {
+		return mfa.FactorAuthority{}, identity.ForbiddenError{}
+	}
+	return state, nil
+}

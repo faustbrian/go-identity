@@ -20,10 +20,11 @@ const oauthSigninPurpose = "identity.oauth.callback"
 // PersistOAuthContinuation stores the pending challenge after an OAuth signin
 // whose sealed output required an enrolled factor, during the registered
 // identity.oauth.mfa-challenge owner's protected Apply. The owner must first
-// authenticate that signin's committed output and the original browser flow
-// in this Work. The continuation's origin is the signin command
-// (identity.oauth.callback), not this challenge; it must be committed with
-// its claim intact. Frozen child scope, the selected user and the current
+// authenticate that signin's retained sealed output and the original browser
+// flow in this Work. The continuation's origin is the signin command
+// (identity.oauth.callback), not this challenge. That signin ends through the
+// kernel's preparation-refusal terminal (aborted, class denied) with its
+// sealed output retained, and its claim must be intact. Frozen child scope, the selected user and the current
 // enrolled factor generation must agree, and at least one selected primary
 // factor must be confirmed. No provider token is stored. This neither
 // verifies a factor nor issues a capability or session. Duplicate insertion
@@ -50,7 +51,7 @@ func PersistOAuthContinuation(ctx context.Context, w kernel.Work, owner kernel.O
 	if err := RequireOAuthChallengeFactors(ctx, w, owner, command, challenge.UserID, challenge.FactorVersion, s.AllowedMethods); err != nil {
 		return err
 	}
-	origin, err := committedOAuthSignin(ctx, w, b.TenantID, s.OAuthCommandID)
+	origin, err := terminalOAuthMFASignin(ctx, w, b.TenantID, s.OAuthCommandID)
 	if err != nil {
 		return err
 	}
@@ -137,17 +138,20 @@ type continuationOrigin struct {
 	generation  uint64
 }
 
-// committedOAuthSignin reads the committed identity.oauth.callback command and
-// its claim fingerprint, sharing them so the command cannot change before
-// this Work commits. A missing, uncommitted or foreign command denies.
-func committedOAuthSignin(ctx context.Context, w kernel.Work, tenant identity.TenantID, id identity.CommandID) (continuationOrigin, error) {
+// terminalOAuthMFASignin reads the identity.oauth.callback command that ended
+// with its sealed refusal output retained, and its claim fingerprint, sharing
+// both so neither can change before this Work commits. A missing, pending,
+// committed, otherwise terminal or foreign command denies. Only the native
+// owner can open the retained output; this read does not authenticate it.
+func terminalOAuthMFASignin(ctx context.Context, w kernel.Work, tenant identity.TenantID, id identity.CommandID) (continuationOrigin, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(string(id))
 	if err != nil || len(raw) != 16 {
 		return continuationOrigin{}, invalidAuthority()
 	}
 	rows, err := w.Query(ctx, `SELECT k.fingerprint,j.generation::text FROM identity.commands j
 JOIN identity.identity_command_id_claims k ON k.command_id=j.command_id AND k.tenant_id=j.tenant_id AND k.purpose=j.purpose
-WHERE j.tenant_id=$1 AND j.purpose=$2 AND j.command_id=$3 AND j.state='committed' FOR SHARE OF j,k`, string(tenant), oauthSigninPurpose, raw)
+WHERE j.tenant_id=$1 AND j.purpose=$2 AND j.command_id=$3 AND j.state='aborted' AND j.terminal_class='denied'
+AND j.preparation_ciphertext IS NOT NULL AND j.preparation_ciphertext_generation=j.generation FOR SHARE OF j,k`, string(tenant), oauthSigninPurpose, raw)
 	if err != nil {
 		return continuationOrigin{}, identity.UnavailableError{}
 	}

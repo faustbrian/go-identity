@@ -6,6 +6,12 @@
   requires the actor's known-empty factor generation and fences the
   target's exact generation whether or not the target is enrolled.
 
+- Add `ReadOAuthSigninEnrolledFactors`, the enrolled counterpart of
+  `ReadOAuthSigninFactors`, which answers only when the user has an active
+  factor. The OAuth continuation's origin is now the identity.oauth.callback
+  signin that ended through the refusal terminal (aborted, class denied) with
+  its sealed output retained; a committed signin never qualifies.
+
 - A committed verify retry whose retained digest cannot be read answers an
   unknown outcome with UnavailableError instead of a conflict, and a refused
   attempt prefers the replay of a concurrent same-command commit. The
