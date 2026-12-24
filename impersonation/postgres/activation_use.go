@@ -70,9 +70,11 @@ func (s *Service) ValidateUse(ctx context.Context, input UseInput) (UseResult, e
 	if err != nil {
 		return UseResult{}, err
 	}
+	// startedAt is database time and before is the application clock.
+	started, startErr := identity.DeadlineInstant(before, row.startedAt)
 	if row.status != impersonation.StatusActive || row.version != stopProofActiveVersion(row) || row.policy != s.config.Policy ||
 		row.authorityNamespace != s.config.Session.Profile.PolicyNamespace ||
-		before.Before(row.startedAt) || !before.Before(row.expiresAt) || !slices.Contains(row.scope.Permissions(), input.Permission) {
+		startErr != nil || !started.Before(row.expiresAt) || !slices.Contains(row.scope.Permissions(), input.Permission) {
 		return UseResult{}, identity.ForbiddenError{}
 	}
 	if err := s.authorizeDerivedUse(bounded, row, input.Permission, row.actor); err != nil {

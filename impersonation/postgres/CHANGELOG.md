@@ -11,6 +11,17 @@
   replaced without the anonymization branch. `UserAnonymizeReasonMigrationSource`
   installs its storage in its own namespace and refuses any chain narrower
   than v1-v13.
+- Judge across clocks: the actor's password+TOTP session and its TOTP age
+  are judged at the session's deadline instant when a command prepares or
+  applies on database time, and the acceptance window on the accepting
+  service's clock. The start preflight, derived use, self-stop and the
+  direct and configurable status projections judge database-stamped
+  approval decisions, activation starts and stored expiries at
+  `identity.DeadlineInstant` of the application clock. A stamp up to
+  `identity.MaximumStampLead` ahead is admitted; one further ahead is still
+  refused. Requires the root and session releases with `DeadlineInstant`,
+  `Session.DeadlineInstant` and `GetResult.Validate`.
+
 - Revoke every fixed-one grant and active derived session of a suspended or
   banned actor or target inside the original status Work. Use is denied at
   once, the terminal cause is recorded per grant, retries return the original
