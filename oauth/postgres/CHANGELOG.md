@@ -32,6 +32,15 @@
   erased token set. `ReadUserAnonymizeOAuthCompletion` is the completion
   source for the kernel application.
 
+- Judge the sign-in and One Tap callbacks, the sign-in and One Tap starts and
+  the original pre-auth browser check across clocks: the read start, the
+  transaction, the pre-auth flow's `IssuedAt` and One Tap's `ObservedAt` are
+  judged at `identity.DeadlineInstant` from database time or the application
+  clock, and their deadlines no earlier than the reading. The One Tap
+  callback grant erasure judges and records `erased_at` at
+  `greatest(clock_timestamp(), DeadlineInstant(database time, issued_at))`, so
+  `erased_at>=issued_at` holds while the database trails the issuance clock.
+
 - Add `LogoutServiceConfig.OAuthMFA`. When selected, RP-Initiated Logout
   also reads and revokes completed OAuth-primary MFA sessions, fencing the
   session's recorded TOTP or OTP factor at its original generation, and still
