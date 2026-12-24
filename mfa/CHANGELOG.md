@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- SecurityKeyVerifyRequest carries the client's own CommandID instead of an
+  IdempotencyKey: a retry with the same CommandID and request recovers that
+  command, and a changed request under it conflicts.
+
 - Define the security-key second-factor enrollment port:
   SecurityKeyEnrollmentService with its options and verify requests and
   results. Requests redact their session, proof, CSRF and browser response

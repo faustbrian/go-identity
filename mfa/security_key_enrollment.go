@@ -32,19 +32,21 @@ type SecurityKeyOptionsRequest struct {
 }
 
 // SecurityKeyVerifyRequest is the browser's registration response for an
-// issued options ceremony. CeremonyID is the options command; the
-// idempotency key selects this verify command. Session and CSRFToken must
-// still be the options command's current session and synchronizer.
+// issued options ceremony. CeremonyID is the options command. CommandID is
+// the client's own verify command: a retry with the same CommandID and
+// request recovers that command, and a changed request under it conflicts.
+// Session and CSRFToken must still be the options command's current session
+// and synchronizer.
 type SecurityKeyVerifyRequest struct {
-	TenantID       identity.TenantID
-	IdempotencyKey identity.IdempotencyKey
-	CeremonyID     string
-	Response       []byte
-	Session        bearerauth.BearerCredential
-	CSRFToken      session.CSRFToken
-	Caller         authorization.DecisionContext
-	Origin         string
-	Network        string
+	TenantID   identity.TenantID
+	CommandID  identity.CommandID
+	CeremonyID string
+	Response   []byte
+	Session    bearerauth.BearerCredential
+	CSRFToken  session.CSRFToken
+	Caller     authorization.DecisionContext
+	Origin     string
+	Network    string
 }
 
 // SecurityKeyOptionsResult reports the options command. Options are returned
