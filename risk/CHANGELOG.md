@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A phone evidence use declaration bounds the issued record's lifetime by
+  the evidence record ceiling (two minutes plus `identity.MaximumStampLead`),
+  as the issued record does, so a record issued while the database trailed
+  its preparation restores, rechecks and prepares its use counters. The
+  preparation itself stays bounded by exactly two minutes.
+
 - Phone and CAPTCHA evidence records may live up to two minutes, or the
   configured CAPTCHA Lifetime, plus identity.MaximumStampLead. The expiry
   derives from the application clock while IssuedAt is database time, so
