@@ -13,9 +13,15 @@ import (
 // historical probe. Probes read only live payload
 // columns and never an erasure marker or worker progress.
 func TestUserAnonymizePasswordKernelResidueSQLFollowsInstalledStorage(t *testing.T) {
-	for mask := range 4 {
-		s := passwordResidueStorage{phoneSubject: mask&1 != 0, phoneSuppressed: mask&2 != 0}
+	for mask := range 8 {
+		s := passwordResidueStorage{phoneSubject: mask&1 != 0, phoneSuppressed: mask&2 != 0, credentialReplacements: mask&4 != 0}
 		sql := s.residueSQL()
+		if strings.Contains(sql, "identity.credential_replacements") != s.credentialReplacements {
+			t.Fatal("the kernel replacement probe does not follow its installed table", mask)
+		}
+		if !strings.Contains(sql, "(state,terminal_class) IS DISTINCT FROM ('committed','committed')") {
+			t.Fatal("the interim unattributed preparation probe is missing", mask)
+		}
 		for _, table := range []string{"identity_password.replacements", "public.capability_identity_one_use"} {
 			if !strings.Contains(sql, table) {
 				t.Fatal("required family probe is missing", table, mask)
@@ -29,7 +35,7 @@ func TestUserAnonymizePasswordKernelResidueSQLFollowsInstalledStorage(t *testing
 				t.Fatal("residue read a marker, progress or a foreign parameter", forbidden, mask)
 			}
 		}
-		for _, required := range []string{"'identity.password.change'", "'identity.password.set'", "'identity.password.verify'", "identity.credential_replacements"} {
+		for _, required := range []string{"'identity.password.change'", "'identity.password.set'", "'identity.admin.user-password-set'"} {
 			if !strings.Contains(sql, required) {
 				t.Fatal("a user-keyed or kernel replacement probe is missing", required, mask)
 			}

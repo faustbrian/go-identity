@@ -31,9 +31,16 @@ const (
 // to a recipient (sealed before preparation provenance). Only the native
 // Password owner's codec can decide whether any belongs to this user, so a
 // caller must not treat Clear as clearance while Historical is set.
+//
+// Unattributed reports retained preparation of a reset-complete, phone
+// reset-complete, email-OTP reset completion or admin password set command
+// that did not commit, or the admin-keyed input of such an admin set. No
+// replacement row ties these to a recipient, so a caller must not treat
+// Clear as clearance while Unattributed is set.
 type UserAnonymizePasswordKernelResidue struct {
-	Observation UserAnonymizePasswordKernelObservation
-	Historical  bool
+	Observation  UserAnonymizePasswordKernelObservation
+	Historical   bool
+	Unattributed bool
 }
 
 // ObserveUserAnonymizePasswordKernelResidue observes every kernel-owned
@@ -94,54 +101,62 @@ func ObserveUserAnonymizePasswordKernelResidue(ctx context.Context, tx pgx.Tx, s
 	}
 	var installed passwordResidueStorage
 	var families bool
-	if err := tx.QueryRow(call, passwordResidueStorageSQL).Scan(&families, &installed.phoneSubject, &installed.phoneSuppressed); err != nil || call.Err() != nil {
+	if err := tx.QueryRow(call, passwordResidueStorageSQL).Scan(&families, &installed.credentialReplacements, &installed.phoneSubject, &installed.phoneSuppressed); err != nil || call.Err() != nil {
 		return zero, readFailure(call, err)
 	}
 	if !families {
 		// Absent required storage is unknown, never an empty inventory.
 		return zero, identity.UnavailableError{}
 	}
-	var remaining, historical bool
-	if err := tx.QueryRow(call, installed.residueSQL(), string(scope.TenantID), string(scope.UserID)).Scan(&remaining, &historical); err != nil || call.Err() != nil {
+	var remaining, historical, unattributed bool
+	if err := tx.QueryRow(call, installed.residueSQL(), string(scope.TenantID), string(scope.UserID)).Scan(&remaining, &historical, &unattributed); err != nil || call.Err() != nil {
 		// Scalar existence always returns one row. A scan failure is unknown,
 		// never evidence of an empty inventory.
 		return zero, readFailure(call, err)
 	}
-	result := UserAnonymizePasswordKernelResidue{Observation: UserAnonymizePasswordKernelClear, Historical: historical}
+	result := UserAnonymizePasswordKernelResidue{Observation: UserAnonymizePasswordKernelClear, Historical: historical, Unattributed: unattributed}
 	if remaining || change == UserAnonymizePasswordChangeInputObservationRemaining || signup == userAnonymizeSignupMaterialRemaining {
 		result.Observation = UserAnonymizePasswordKernelRemaining
 	}
 	return result, nil
 }
 
-const passwordUserKeyedRoutesSQL = `('identity.password.change','identity.password.set','identity.password.verify')`
+const passwordUnattributedPurposesSQL = `('identity.password.reset-complete','identity.phone.password-reset-complete','identity.otp.password-reset','identity.admin.user-password-set')`
+
+const passwordUserKeyedRoutesSQL = `('identity.password.change','identity.password.set')`
 
 // The optional provenance columns only narrow the historical probe; without
 // them every phone reset input stays historical, which cannot clear.
+//
+// identity.credential_replacements is optional: every writer of an admin
+// set or email-OTP reset replacement requires it (their migrations alter
+// it), so where it is absent those families cannot hold data.
 type passwordResidueStorage struct {
+	credentialReplacements        bool
 	phoneSubject, phoneSuppressed bool
 }
 
 const passwordResidueStorageSQL = `SELECT
- NOT EXISTS (SELECT 1 FROM (VALUES ('identity_password.replacements'),('identity.credential_replacements'),('public.capability_identity_one_use'),
+ NOT EXISTS (SELECT 1 FROM (VALUES ('identity_password.replacements'),('public.capability_identity_one_use'),
   ('identity.request_key_mappings'),('identity.commands')) required(name)
   WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid=pg_catalog.to_regclass(required.name)
    AND c.relkind='r' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity)),
+ pg_catalog.to_regclass('identity.credential_replacements') IS NOT NULL,
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='identity.request_key_mappings'::pg_catalog.regclass
   AND a.attname='phone_reset_request_preparation_subject_id' AND a.attnum>0 AND NOT a.attisdropped),
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='identity.request_key_mappings'::pg_catalog.regclass
   AND a.attname='phone_reset_request_preparation_suppressed' AND a.attnum>0 AND NOT a.attisdropped)`
 
-// residueSQL returns one row (remaining, historical) for $1 tenant and $2
-// user. Every probe is a live payload: a NULL ciphertext is erased whatever
+// residueSQL returns one row (remaining, historical, unattributed) for $1
+// tenant and $2 user. Every probe is a live payload: a NULL ciphertext is erased whatever
 // generation erased it, and erasure markers are never read.
 func (s passwordResidueStorage) residueSQL() string {
 	// Committed change, reset, phone reset and email-OTP reset outputs.
 	probes := []string{`EXISTS(SELECT 1 FROM identity_password.replacements r
   JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(r.tenant_id,r.purpose,r.command_id)
   WHERE r.tenant_id=$1 AND r.user_id=$2 AND c.preparation_ciphertext IS NOT NULL)`}
-	// The user's own keyed Password routes: change, first-password set and
-	// the MFA-phase verify. Their outputs and inputs follow the user-actor
+	// The user's own keyed Password routes: change and first-password set.
+	// Their outputs and inputs follow the user-actor
 	// mapping whether or not a replacement was ever attached (aborted or
 	// uncertain commands keep their preparation).
 	probes = append(probes, `EXISTS(SELECT 1 FROM identity.request_key_mappings m
@@ -150,15 +165,17 @@ func (s passwordResidueStorage) residueSQL() string {
   AND m.route_id IN `+passwordUserKeyedRoutesSQL+` AND c.preparation_ciphertext IS NOT NULL)`,
 		`EXISTS(SELECT 1 FROM identity.request_key_mappings
   WHERE tenant_id=$1 AND actor_kind='user' AND actor_id=$2 AND method='POST'
-  AND route_id IN `+passwordUserKeyedRoutesSQL+` AND request_preparation_ciphertext IS NOT NULL)`,
+  AND route_id IN `+passwordUserKeyedRoutesSQL+` AND request_preparation_ciphertext IS NOT NULL)`)
+	if s.credentialReplacements {
 		// Committed replacements recorded by the kernel, including admin
 		// password set, whose keyed input sits under the admin's actor.
-		`EXISTS(SELECT 1 FROM identity.credential_replacements r
+		probes = append(probes, `EXISTS(SELECT 1 FROM identity.credential_replacements r
   JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(r.tenant_id,r.operation,r.command_key)
   WHERE r.tenant_id=$1 AND r.user_id=$2 AND c.preparation_ciphertext IS NOT NULL)`,
-		`EXISTS(SELECT 1 FROM identity.credential_replacements r
+			`EXISTS(SELECT 1 FROM identity.credential_replacements r
   JOIN identity.request_key_mappings m ON (m.tenant_id,m.route_id,m.command_id)=(r.tenant_id,r.operation,r.command_key)
   WHERE r.tenant_id=$1 AND r.user_id=$2 AND m.request_preparation_ciphertext IS NOT NULL)`)
+	}
 	// Reset request outputs and grant-linked phone reset inputs follow the
 	// grant issued to the user back to its originating command.
 	probes = append(probes, `EXISTS(SELECT 1 FROM public.capability_identity_one_use g
@@ -192,5 +209,15 @@ func (s passwordResidueStorage) residueSQL() string {
 		historical += ` AND phone_reset_request_preparation_suppressed IS NOT TRUE`
 	}
 	historical += `)`
-	return `SELECT ` + strings.Join(probes, "\n OR ") + `, ` + historical
+	// Interim: completion and admin set commands that did not commit keep
+	// their preparation with no recipient link. Any such row in the tenant
+	// blocks clearance until terminal erasure and recipient provenance land.
+	unattributed := `EXISTS(SELECT 1 FROM identity.commands
+  WHERE tenant_id=$1 AND purpose IN ` + passwordUnattributedPurposesSQL + `
+  AND preparation_ciphertext IS NOT NULL AND (state,terminal_class) IS DISTINCT FROM ('committed','committed'))
+ OR EXISTS(SELECT 1 FROM identity.request_key_mappings m
+  LEFT JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(m.tenant_id,m.route_id,m.command_id)
+  WHERE m.tenant_id=$1 AND m.method='POST' AND m.route_id='identity.admin.user-password-set'
+  AND m.request_preparation_ciphertext IS NOT NULL AND (c.state,c.terminal_class) IS DISTINCT FROM ('committed','committed'))`
+	return `SELECT ` + strings.Join(probes, "\n OR ") + `, ` + historical + `, ` + unattributed
 }
