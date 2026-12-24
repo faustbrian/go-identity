@@ -211,7 +211,10 @@ func (c *ProxyOIDCEvidenceCodec) begin(ctx context.Context, b ProxyOIDCEvidenceB
 		return time.Time{}, nil, nil, failure(InvalidInput, ctx)
 	}
 	at := c.clock.Now()
-	if ctx.Err() != nil || at.Before(b.IssuedAt) || !at.Before(b.ExpiresAt) {
+	// The production database clock issued the binding; judge it at the
+	// latest of this clock and its issue time.
+	issued, err := identity.DeadlineInstant(at, b.IssuedAt)
+	if ctx.Err() != nil || err != nil || !issued.Before(b.ExpiresAt) {
 		return time.Time{}, nil, nil, failure(InvalidProof, ctx)
 	}
 	work, cancel := context.WithTimeout(ctx, min(proxyOIDCKeyBudget, b.ExpiresAt.Sub(at)))
