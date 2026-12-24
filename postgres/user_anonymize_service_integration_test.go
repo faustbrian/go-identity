@@ -258,6 +258,15 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				targetAuthority != "6" || consumed || advancedLeaves != 0 || cascades != 0 || owners != 0 || events != 0 || successes != 0 || journalSuccess != 0 {
 				t.Fatal("late failure retained proof, authority, pending state or successful events")
 			}
+			if !committed && !errors.As(requestErr, new(identity.UnknownCommitError)) {
+				// A replay of the aborted command answers with its original
+				// attempt's class, not a bare not-committed receipt. An unknown
+				// original left the command pending, so it has no class yet.
+				again, againErr := service.Request(ctx, command, struct{}{})
+				if again.Outcome == identity.CommitOutcomeCommitted || againErr == nil || reflect.TypeOf(againErr) != reflect.TypeOf(requestErr) {
+					t.Fatalf("replay answered %T, original %T", againErr, requestErr)
+				}
+			}
 			var unrelated int
 			if err := pool.Raw().QueryRow(ctx, `SELECT
  (SELECT count(*) FROM authorization_subject_authorities WHERE

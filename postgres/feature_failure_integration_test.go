@@ -319,6 +319,11 @@ func testFeatureFailurePostgres(t *testing.T, groupOperation string) {
 				if replayed.Outcome != identity.CommitOutcomeNotCommitted || replayErr != nil {
 					t.Fatal("zero-code terminal replay behavior changed", replayErr)
 				}
+				// An owner that answers a replay like its original attempt reads
+				// the journaled class: the same plain conflict.
+				if got := coordinator.TerminalReplayError(ctx, intent.Binding); !errors.Is(got, identity.ConflictError{}) {
+					t.Fatal("terminal replay class differs from the original attempt", got)
+				}
 				return
 			}
 			assertFeatureFailure(t, result, denied, code)
@@ -343,6 +348,11 @@ func testFeatureFailurePostgres(t *testing.T, groupOperation string) {
 				}
 				recovered, recoveryErr := coordinator.RecoverFeatureCommand(ctx, query, caller)
 				assertFeatureFailure(t, recovered, recoveryErr, code)
+				// The replay class keeps the exact typed code, not the conflict it
+				// unwraps to.
+				if got := coordinator.TerminalReplayError(ctx, intent.Binding); !errors.As(got, &typed) || typed.Code != code {
+					t.Fatal("terminal replay collapsed the typed failure", code, got)
+				}
 			}
 			if phase.applied != 1 || mode == "prepared" && (phase.generated != 1 || phase.restored != 1) {
 				t.Fatal("terminal failure repeated generation/Apply", phase.applied, phase.generated, phase.restored)

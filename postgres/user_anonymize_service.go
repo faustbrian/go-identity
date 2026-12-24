@@ -127,6 +127,10 @@ func (s *UserAnonymizeService[Authentication]) Request(ctx context.Context, comm
 	}
 	reservation, result, err := s.reserve(request, command, spec, digest)
 	if reservation.state == nil || err != nil {
+		// A replayed abort answers with its original attempt's class.
+		if err == nil && result.Outcome == identity.CommitOutcomeNotCommitted {
+			err = c.TerminalReplayError(request, spec.Binding)
+		}
 		return userAnonymizeOutcome(result, err)
 	}
 	w, err := c.Begin(request, reservation)

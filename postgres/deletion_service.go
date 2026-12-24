@@ -595,32 +595,10 @@ func stageDeletionAbortAudits(ctx context.Context, w Work, before uint64, classe
 }
 
 // terminalReplay answers a replayed aborted command with its journaled class.
-// Reservation returns such a replay as NotCommitted without an error; the
-// class-carrying receipt read restores ForbiddenError for a denial and
-// UnavailableError, CancelledError or DeadlineExceededError for the others.
+// Reservation returns such a replay as NotCommitted without an error.
 func (s *DeletionService[Authentication]) terminalReplay(ctx context.Context, b identity.CommandBinding, result identity.CommandResult, err error) (identity.CommandResult, error) {
 	if err != nil || result.Outcome != identity.CommitOutcomeNotCommitted {
 		return result, err
 	}
-	c := s.owner.coordinator
-	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return result, readFailure(ctx, err)
-	}
-	defer func() {
-		//glippy:ignore context/no-background -- Rollback must survive caller cancellation; maximumDuration bounds this detached cleanup.
-		cleanup, cancel := context.WithTimeout(context.Background(), c.maximumDuration)
-		defer cancel()
-		_ = tx.Rollback(cleanup)
-	}()
-	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
-	observed, err := readRecoveryObservation(ctx, tx, key)
-	if err != nil {
-		return result, readFailure(ctx, err)
-	}
-	replayed, err := commandReceipt(creationRecoveryQuery(b), observed, nil)
-	if replayed.Binding != b || replayed.Outcome != identity.CommitOutcomeNotCommitted {
-		return result, identity.UnavailableError{}
-	}
-	return replayed, err
+	return result, s.owner.coordinator.TerminalReplayError(ctx, b)
 }

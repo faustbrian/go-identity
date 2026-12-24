@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `Coordinator.TerminalReplayError`: the error an aborted terminal
+  command's original attempt returned, read from its journaled class
+  (typed feature failures keep their code; a plain conflict is
+  `ConflictError{}`). Reservation and feature preparation keep replaying
+  as the persisted receipt without an error. `DeletionService` and
+  `UserAnonymizeService` now use it, so a replayed refusal answers like the
+  original attempt: user anonymization's admin route answers 403 instead of
+  409 on replay.
+
 - Add `LockOneTapGlobalConsumer`, `AcknowledgeOneTapGlobalConsumer`, their
   logout variants and `OneTapGlobalConsumerMigrationSource`. The
   identity/oauth/onetap consumer acknowledges a global compromise or logout
