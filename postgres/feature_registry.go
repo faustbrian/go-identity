@@ -161,6 +161,11 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if scimManagedReconcileWithdrawalClaimed(op.OperationID, op.SchemaID) || d == withdrawal.Contributor {
 		return op == withdrawal.Operation && d == withdrawal.Contributor
 	}
+	// The organization deletion closure ID and schema are reserved: no other
+	// subject, owner or contract can claim them as an ordinary feature.
+	if closure := OrganizationDeletionCloseRegistration(); op.OperationID == closure.Operation.OperationID || op.SchemaID == closure.Operation.SchemaID {
+		return op == closure.Operation && d == closure.Contributor
+	}
 	if op.SubjectRequirement == identity.FeatureSubjectRecord {
 		return recordFeatureEvent(FeatureRegistration{Operation: op, Contributor: d}) != ""
 	}

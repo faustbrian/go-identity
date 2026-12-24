@@ -16,13 +16,15 @@ func TestOrganizationDeletionCloseIsAnOwnedRecordOperation(t *testing.T) {
 		"other contract":   func(r *FeatureRegistration) { r.Contributor.ContractID = "organization.invitation" },
 		"other owner":      func(r *FeatureRegistration) { r.Contributor.Owner = "identity/postgres" },
 		"user subject":     func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectUser },
+		"anonymous flow":   func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectAnonymousFlow },
+		"other operation":  func(r *FeatureRegistration) { r.Operation.OperationID = "organization.deletion.reopen" },
 		"other schema":     func(r *FeatureRegistration) { r.Operation.SchemaID = "organization-deletion" },
 		"omitted record":   func(r *FeatureRegistration) { r.Operation.RecordRequirement = identity.FeatureRecordOmitted },
 		"snapshot version": func(r *FeatureRegistration) { r.Operation.VersionPolicy = identity.FeatureVersionSnapshotImport },
 	} {
 		changed := reg
 		change(&changed)
-		if recordFeatureEvent(changed) != "" || changed.Operation.SubjectRequirement == identity.FeatureSubjectRecord && featureContributorOwns(changed.Contributor, changed.Operation) {
+		if recordFeatureEvent(changed) != "" || featureContributorOwns(changed.Contributor, changed.Operation) {
 			t.Fatal(name, "acquired the organization deletion closure")
 		}
 	}
