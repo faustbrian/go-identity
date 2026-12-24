@@ -105,7 +105,7 @@ func (r *Repository) reserveEvidence(ctx context.Context, w identitypostgres.Ris
 // scope/current risk policy. Raw recovery equality was established by core
 // PrecheckUse; apply still owns rechecking native scope, counters and policy.
 func (r *Repository) restoreUse(b identitypostgres.RiskReservationBinding) (risk.EvidenceUseClaim, error) {
-	if r == nil || b.Plan.PolicyVersion != r.policy {
+	if r == nil || b.Plan.PolicyVersion != r.policy || !r.suppressedInitiation && b.Command.SchemaID == identitypostgres.PhonePasswordResetSuppressedRequestOperation().SchemaID {
 		return risk.EvidenceUseClaim{}, identity.ConflictError{}
 	}
 	return r.restoreHistoricalUse(b)
@@ -120,8 +120,8 @@ func (r *Repository) restoreHistoricalUse(b identitypostgres.RiskReservationBind
 	phase, purpose := risk.PhoneResetInitiation, "phone-password-reset-initiate"
 	op := nativeUseOperation()
 	if c.SchemaID == identitypostgres.PhonePasswordResetSuppressedRequestOperation().SchemaID {
-		// Historical custody of a suppressed request restores without the
-		// opt-in; current use still requires it in restoreUseCommand.
+		// Historical custody (release, recovery) of a suppressed request
+		// restores without the opt-in; restoreUse requires it for current use.
 		op = identitypostgres.PhonePasswordResetSuppressedRequestOperation()
 	}
 	if c.OperationID == "identity.phone.password-reset-complete" {

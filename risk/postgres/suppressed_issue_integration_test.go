@@ -222,6 +222,18 @@ func TestSuppressedIssuedEvidenceIntegration(t *testing.T) {
 	if _, _, err := useRepository(false).PrepareEvidenceUse(spec(suppressedOp, "", own), request, use); err == nil {
 		t.Fatal("suppressed use prepared without the opt-in")
 	}
+	// Reservation, which runs before any command validation, also requires
+	// the opt-in; release and recovery restore historical custody without it.
+	reservation := identitypostgres.RiskReservationBinding{Command: spec(suppressedOp, "", own).Binding, Plan: usePlan}
+	if _, err := useRepository(true).restoreUse(reservation); err != nil {
+		t.Fatal("suppressed reservation refused with the opt-in", err)
+	}
+	if _, err := useRepository(false).restoreUse(reservation); err == nil {
+		t.Fatal("suppressed reservation restored without the opt-in")
+	}
+	if _, err := useRepository(false).restoreHistoricalUse(reservation); err != nil {
+		t.Fatal("historical suppressed custody refused", err)
+	}
 
 	// Completion evidence can never be subjectless in storage.
 	_, err = db.ExecContext(ctx, `INSERT INTO risk_store.issued_evidence SELECT tenant_id,decode(repeat('7f',16),'hex'),command_purpose,'rei1_1_'||repeat('A',43),'','phone-password-reset-complete',policy_version,key_version,binding_digest,intent_digest,proof_digest,decode(repeat('7e',32),'hex'),issued_at,expires_at,state,response_envelope FROM risk_store.issued_evidence LIMIT 1`)

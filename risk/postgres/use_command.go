@@ -101,7 +101,7 @@ func subjectBoundUse(b identity.CommandBinding, op identity.FeatureOperation, or
 	if op == nativeUseOperation() {
 		return b.UserID != "" && scope.Subject == string(b.UserID) && b.AnonymousFlowID == ""
 	}
-	return original.Recovery.Phase == risk.PhoneResetCompletion
+	return op == nativeCompletionUseOperation() && original.Recovery.Phase == risk.PhoneResetCompletion
 }
 
 func (r *Repository) nativeUseSpec(command identity.Command) (identity.FeatureCommandSpec, bool) {

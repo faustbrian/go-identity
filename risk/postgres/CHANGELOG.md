@@ -6,11 +6,13 @@
   `ValidateRiskEvidenceCommand` and the reservation, check and finalize
   participants also accept the kernel's
   `PhonePasswordResetSuppressedRequestOperation`. It consumes only
-  subjectless initiation evidence, only bound to the same pre-auth flow the
-  evidence was issued for (the command's `AnonymousFlowID`) and never with a
-  user. The native user-bound request now requires its own subject in the
-  evidence, so neither request can consume the other's evidence. Current use
-  checks the same durable counters for both.
+  subjectless initiation evidence and never with a user. Use preparation,
+  validation, check and finalize also require the command's `AnonymousFlowID`
+  to be the pre-auth flow the evidence was issued for; reservation sees no
+  flow and relies on that later check. Without the opt-in a suppressed
+  reservation is refused, while release and recovery of one still work.
+  Current use checks the same durable counters for both requests, and
+  neither request can consume the other's evidence.
 
 - Add subjectless phone reset initiation evidence for a suppressed request
   (an absent, unverified or ineligible account), selected with
