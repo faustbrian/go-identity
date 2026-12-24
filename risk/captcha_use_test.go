@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 // This core test authenticates local custody, never durable issuance or use.
@@ -62,7 +64,7 @@ func TestCaptchaUsePreservesOriginalAndSeparatelyBindsConsumer(t *testing.T) {
 	if _, err := custody.RecheckUse(original, prepared, now); err != nil {
 		t.Fatal("callback-free native custody rejected", err)
 	}
-	for _, at := range []time.Time{now.Add(-time.Nanosecond), record.ExpiresAt, record.ExpiresAt.Add(time.Microsecond)} {
+	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Nanosecond), record.ExpiresAt, record.ExpiresAt.Add(time.Microsecond)} {
 		if use.Validate(request, at) == nil || claim.Validate(at) == nil {
 			t.Fatal("original exclusive interval not enforced")
 		}

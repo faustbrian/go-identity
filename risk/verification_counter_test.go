@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 type verificationCounterPolicy interface {
@@ -92,10 +94,15 @@ func TestVerificationCountersBindProofWithoutInventingSession(t *testing.T) {
 			t.Fatal("foreign scope or proof validated")
 		}
 	}
-	for _, at := range []time.Time{now.Add(-time.Microsecond), now.Add(time.Nanosecond), now.Add(15 * time.Minute)} {
+	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Microsecond), now.Add(time.Nanosecond), now.Add(15 * time.Minute)} {
 		if owner.ValidateVerification(command, scope, subject, "original-grant", at) == nil {
 			t.Fatal("invalid or expired observation validated")
 		}
+	}
+	// PreparedAt is application time; database time may trail it by
+	// identity.MaximumStampLead (risk/clock_deadline.go).
+	if err := owner.ValidateVerification(command, scope, subject, "original-grant", now.Add(-100*time.Millisecond)); err != nil {
+		t.Fatal("database time 100ms behind application PreparedAt denied", err)
 	}
 	for _, action := range []Action{"identity.email.verification-send", "identity.email.change-confirm", "identity.password.change", "verification-confirm"} {
 		wrong := scope

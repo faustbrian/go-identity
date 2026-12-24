@@ -48,7 +48,7 @@ func (p CommandCounterPolicy) ValidatePasskeySignup(command CounterCommand, scop
 		return ErrInvalidCounterCommand
 	}
 	b := command.state.binding
-	if primaryTime.Before(b.PreparedAt) || !primaryTime.Before(b.PreparedAt.Add(command.state.profile.EvidenceTTL)) {
+	if !counterEvidenceLive(primaryTime, b, command.state.profile.EvidenceTTL) {
 		return ErrInvalidCounterCommand
 	}
 	expected, err := p.PreparePasskeySignup(scope, subject, browserFlowID, b.PreparedAt)

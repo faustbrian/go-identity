@@ -269,7 +269,7 @@ func TestPasskeyCaptchaBridgePreservesOriginalKeysAndUnroundedCheckedTime(t *tes
 	if err != nil || bridge.Prepared().Use.CheckedAt != checked {
 		t.Fatal("bridge rounded original checked time", err)
 	}
-	if bridge.Validate(f.command, f.now) == nil || bridge.Validate(f.command, f.now.Add(time.Microsecond)) != nil {
+	if bridge.Validate(f.command, f.now.Add(-identity.MaximumStampLead)) == nil || bridge.Validate(f.command, f.now.Add(time.Microsecond-identity.MaximumStampLead)) != nil || bridge.Validate(f.command, f.now) != nil {
 		t.Fatal("native time rounded away original exclusive validity")
 	}
 }
@@ -400,7 +400,7 @@ func TestPasskeyCaptchaBridgeLiveRecheckRequiresCurrentSelectedCustody(t *testin
 			case "expired":
 				now = original.Use.ExpiresAt
 			case "before-checked":
-				now = original.Use.CheckedAt.Add(-time.Microsecond)
+				now = original.Use.CheckedAt.Add(-identity.MaximumStampLead - time.Microsecond)
 			case "nonprimary":
 				now = now.Add(time.Nanosecond)
 			}

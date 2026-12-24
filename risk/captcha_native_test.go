@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 // Native projection is the restart bridge, not a declaration of database commit.
@@ -123,7 +125,7 @@ func TestCaptchaNativeAllClosedFlowsAndValidity(t *testing.T) {
 					t.Fatal("original bounded candidate changed", e)
 				}
 			}
-			for _, at := range []time.Time{p.PreparedAt.Add(-time.Microsecond), p.ExpiresAt, p.ExpiresAt.Add(time.Microsecond), p.PreparedAt.Add(time.Nanosecond)} {
+			for _, at := range []time.Time{p.PreparedAt.Add(-identity.MaximumStampLead - time.Microsecond), p.ExpiresAt, p.ExpiresAt.Add(time.Microsecond), p.PreparedAt.Add(time.Nanosecond)} {
 				if _, e := issue.Materialize(at); !errors.Is(e, ErrInvalidEvidenceExecution) {
 					t.Fatal("invalid native primary time accepted")
 				}

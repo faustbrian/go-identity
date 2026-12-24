@@ -353,7 +353,12 @@ func (i EvidenceIssue) Intent() EvidenceIntent {
 // no public reference may be disclosed before proven commit. Repeated calls at
 // the same time return the exact same candidate, never renewed source freshness.
 func (i EvidenceIssue) Materialize(issuedAt time.Time) (EvidenceRecord, error) {
-	if i.state == nil || !databaseEvidenceTime(issuedAt) || issuedAt.Before(i.state.preparedAt) || !issuedAt.Before(i.state.expiresAt) {
+	if i.state == nil || !databaseEvidenceTime(issuedAt) {
+		return EvidenceRecord{}, ErrInvalidEvidenceExecution
+	}
+	// preparedAt is application time and issuedAt is database time: expiry is
+	// judged at the later of the two, and issuedAt stays the record's IssuedAt.
+	if at, ok := judgedAt(issuedAt, i.state.preparedAt); !ok || !at.Before(i.state.expiresAt) {
 		return EvidenceRecord{}, ErrInvalidEvidenceExecution
 	}
 	s := i.state
@@ -595,7 +600,7 @@ func (s PhoneEvidenceIssuer) Evaluate(ctx context.Context, r PhoneEvidenceReques
 	}
 	if result.Outcome == EvidenceCommitted {
 		record := executed.state.record
-		if record.KeyVersion != s.state.current.version || record.ProofDigest != issue.state.proof || !record.ExpiresAt.Equal(issue.state.expiresAt) || record.IssuedAt.Before(issue.state.preparedAt) {
+		if record.KeyVersion != s.state.current.version || record.ProofDigest != issue.state.proof || !record.ExpiresAt.Equal(issue.state.expiresAt) || !issuedAfterPreparation(record.IssuedAt, issue.state.preparedAt) {
 			// Another exact submission may have committed after our absence read.
 			// Integrity alone cannot distinguish its original response from a
 			// substituted fresh result: require primary-authorized resolution of
