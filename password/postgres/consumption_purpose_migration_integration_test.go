@@ -109,10 +109,20 @@ func TestConsumptionPurposeMigrationIsOrderIndependent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = complete.Up(ctx)
+		if _, err := complete.Up(ctx); err == nil {
+			t.Fatal("cutover completed a purpose that was neither staged nor admitted")
+		}
+		// The runner redacts SQL failures, so pin the cause on the cutover
+		// step's own SQL in a rolled-back transaction.
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec(ctx, history[2].UpSQL())
+		_ = tx.Rollback(context.Background())
 		var refused *pgconn.PgError
-		if err == nil || !strings.Contains(err.Error(), "neither staged nor admitted") && !(errors.As(err, &refused) && refused.Code == "55000") {
-			t.Fatal("cutover did not refuse a purpose that was neither staged nor admitted", err)
+		if !errors.As(err, &refused) || refused.Code != "55000" || !strings.Contains(refused.Message, "neither staged nor admitted") {
+			t.Fatal("cutover refused for another cause", err)
 		}
 		applyConsumptionPurpose(t, ctx, owned, purpose, next)
 		assertConsumptionPurposes(t, ctx, conn, []string{purpose})
