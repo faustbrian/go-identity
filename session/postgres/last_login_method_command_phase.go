@@ -113,7 +113,7 @@ func (p *lastLoginCommandPhase) checkTime(ctx context.Context, w kernel.Work, co
 		return time.Time{}, err
 	}
 	until := p.request.ValidUntil()
-	if !sessionReadTime(now) || !now.Before(until) || until.After(now.Add(20*time.Second)) {
+	if !sessionReadTime(now) || !now.Before(until) || beyondObservationCeiling(until, now) {
 		return time.Time{}, identity.ForbiddenError{}
 	}
 	return now.UTC(), nil

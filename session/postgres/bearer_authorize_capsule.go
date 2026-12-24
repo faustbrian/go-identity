@@ -57,7 +57,7 @@ func bearerAuthorizeIntent(source session.BearerIssuanceSourceSpec, policy strin
 func newBearerAuthorizeCapsule(binding identity.CommandBinding, source session.BearerIssuanceSourceSpec, sourceOrigin string, now time.Time) (bearerAuthorizeCapsule, error) {
 	deny := func() (bearerAuthorizeCapsule, error) { return bearerAuthorizeCapsule{}, identity.ForbiddenError{} }
 	spec, err := source.Session.Bindings()
-	if err != nil || spec.SessionID != binding.RecordID || spec.TenantID != binding.TenantID || spec.UserID != binding.UserID || now.Before(source.IssuedAt) || !now.Before(source.ExpiresAt) {
+	if err != nil || spec.SessionID != binding.RecordID || spec.TenantID != binding.TenantID || spec.UserID != binding.UserID || stampedAhead(now, source.IssuedAt) || !now.Before(source.ExpiresAt) {
 		return deny()
 	}
 	wire, _, err := encodeRecord(source.Session)

@@ -367,7 +367,7 @@ func judgeAnonymousDisposalTime(source session.Session, expired bool, until, now
 	if !expired {
 		_, err = source.Lifetime(now)
 	}
-	if err != nil || !now.Before(until) || until.After(now.Add(20*time.Second)) {
+	if err != nil || !now.Before(until) || beyondObservationCeiling(until, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil

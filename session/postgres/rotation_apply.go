@@ -57,7 +57,7 @@ func (r *Repository) applyRotation(ctx context.Context, w kernel.Work, native se
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if !sessionReadTime(until) || !now.Before(until) || until.After(now.Add(20*time.Second)) || native.ValidateRotationAt(now) != nil {
+	if !sessionReadTime(until) || !now.Before(until) || beyondObservationCeiling(until, now) || native.ValidateRotationAt(now) != nil {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
 	before, _, err := encodeRecord(rotation.Source)

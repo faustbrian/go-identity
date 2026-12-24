@@ -202,7 +202,7 @@ func (p *privacyDownloadIssuePhase) outputContext(generation uint64) (envelope.C
 func (p *privacyDownloadIssuePhase) GenerateFeaturePreparation(ctx context.Context, c identity.Command, generation uint64) ([]byte, error) {
 	cfg := p.owner.config
 	now := cfg.Source.Validation.Clock.Now()
-	if c != p.command || len(p.reveal) != 0 || now.Before(p.spec.IssuedAt) || !now.Before(p.spec.ExpiresAt) || requireFreshPrivacyDownloadSession(p.observed, now) != nil {
+	if c != p.command || len(p.reveal) != 0 || stampedAhead(now, p.spec.IssuedAt) || !now.Before(p.spec.ExpiresAt) || requireFreshPrivacyDownloadSession(p.observed, now) != nil {
 		return nil, identity.ForbiddenError{}
 	}
 	aad, err := p.outputContext(generation)
