@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix: the stateless session codec orders an OTP or magic-link view's
+  database-stamped SessionStart against its application-clock BoundAt and
+  read time at `identity.DeadlineInstant`, admitting a stamp up to
+  `identity.MaximumStampLead` ahead and judging expiry no earlier than now.
+
 - Fix: MFA completion is judged per stamping clock. TOTP, recovery-code
   and security-key completions, stamped on database time, are judged at
   `identity.DeadlineInstant` over the factor's VerifiedAt and the session's
