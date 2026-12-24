@@ -266,7 +266,7 @@ func contributorPlan(t *testing.T, r *kernel.ContributorRegistry, command identi
 }
 
 func TestContributorNativeDenialComposition(t *testing.T) {
-	for _, mode := range []string{"metered-correct", "metered-wrong", "native-reserve", "native-consume", "native-takeover", "native-rollback", "native-stale-directory", "native-flow-lock-expiry", "native-credential-lock-expiry", "native-recovery", "native-recovery-unknown", "wrong-replay", "correct-rollback", "audit-rollback", "stale-directory", "missing-flow", "expired-flow", "flow-lock-expiry", "exhaustion", "user-valid", "user-blocked", "user-epoch", "user-identifier-epoch", "user-credential-epoch", "user-authorization-epoch", "credential-valid", "credential-stale", "credential-disabled", "credential-lock-expiry"} {
+	for _, mode := range []string{"metered-correct", "metered-wrong", "native-reserve", "native-consume", "native-takeover", "native-rollback", "native-stale-directory", "native-flow-lock-expiry", "native-credential-lock-expiry", "native-recovery", "native-recovery-unknown", "wrong-replay", "correct-rollback", "audit-rollback", "stale-directory", "missing-flow", "expired-flow", "flow-lock-expiry", "exhaustion", "user-valid", "user-blocked", "user-epoch", "user-identifier-epoch", "user-credential-epoch", "user-authorization-epoch", "credential-valid", "credential-stale", "credential-disabled", "credential-lock-expiry", "native-credential-anonymized-consume", "native-credential-anonymized-recovery"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, db, peer, preauth := admissionDatabase(t)
 			base := kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 12}
@@ -434,6 +434,10 @@ func TestContributorNativeDenialComposition(t *testing.T) {
 				// lease loss correctly retains ambiguous custody instead of release.
 				lease = 3 * time.Second
 			}
+			if strings.HasPrefix(mode, "native-credential-anonymized") {
+				// Keep the lease live until the proof expires it explicitly.
+				lease = 30 * time.Second
+			}
 			coordinator, err := kernel.NewCoordinator(pool, registry, kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: lease, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
@@ -565,6 +569,10 @@ func TestContributorNativeDenialComposition(t *testing.T) {
 				}
 				if err := db.QueryRow(ctx, `SELECT generation FROM session_store.preauth_transactions`).Scan(&generation); err != nil || generation != wantGeneration {
 					t.Fatal("OTP and pre-auth generations diverged", err)
+				}
+				if strings.HasPrefix(mode, "native-credential-anonymized") {
+					proveNativeAnonymizedConsuming(t, ctx, db, pool, mode, coordinator, spec, command, plan, reservation, issue)
+					return
 				}
 				if mode == "native-stale-directory" {
 					if _, err := db.Exec(ctx, `UPDATE identity.tenant_authorities SET version=4`); err != nil {

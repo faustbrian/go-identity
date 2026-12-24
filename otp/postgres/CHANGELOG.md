@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Anonymization completion answers Remaining, erasing nothing, while a
+  consuming command is still pending on one of the user's reserved
+  challenges; `ReadUserAnonymizePendingConsumers` lists them and
+  `LockUserAnonymizeOTPConsumer` lets the kernel recover them. A recorded
+  acknowledgement outranks a later hold. The erasure migration adds its
+  check NOT VALID and validates it in a second step, limits each ledger row
+  to one subject-lockout delete, and readiness also verifies every guard
+  trigger and the validated check.
 - Add the identity/otp anonymization consumer. `UserAnonymizeErasureMigrationSource`
   installs a kernel-authorized erasure ledger, the consumer's signed
   acknowledgement checkpoint, and narrow guard transitions;

@@ -8,12 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"os"
 	"testing"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 )
@@ -62,11 +64,13 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 		}
 	}
 	erasure, err := (UserAnonymizeErasureMigrationSource{Schema: "otp_store", Version: 105}).Load(ctx)
-	if err != nil || len(erasure) != 1 {
+	if err != nil || len(erasure) != 2 {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, erasure[0].UpSQL()); err != nil {
-		t.Fatal("erasure migration", err)
+	for _, m := range erasure {
+		if _, err := db.Exec(ctx, m.UpSQL()); err != nil {
+			t.Fatal("erasure migration", m.Version(), err)
+		}
 	}
 	if err := VerifyUserAnonymizeErasureSchema(ctx, db, "otp_store"); err != nil {
 		t.Fatal("installed erasure guards not verified", err)
@@ -142,30 +146,12 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 		t.Fatal("a forged erasure ledger row was accepted")
 	}
 
-	// Admit the user's pending cascade with identity/otp in its manifest.
-	admission, _ := identity.NewCommandID()
-	commandKey, _ := base64.RawURLEncoding.Strict().DecodeString(string(admission))
-	oldKey, _ := base64.RawURLEncoding.Strict().DecodeString(string(original))
-	// The kernel derives the trigger event from the admission command.
-	event := sha256.Sum256([]byte("\xa4eclassilifecycleeindex\x00gprofileuidentity-effect-id-v1jcommand_idv" + string(admission)))
-	contract := kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{19}}
-	for _, statement := range []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
- SELECT $1,tenant_id,'identity.user.anonymize',fingerprint,fingerprint_key_version,safe_fields FROM identity.identity_command_id_claims WHERE command_id=$2`, []any{commandKey, oldKey}},
-		{`INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,command_plan,result_version,terminal_class,result,terminal_at)
- SELECT $1,tenant_id,'identity.user.anonymize',state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,command_plan,result_version,terminal_class,result,terminal_at FROM identity.commands WHERE command_id=$2`, []any{commandKey, oldKey}},
-		{`UPDATE identity.users SET status='suspended',privacy_disposition='anonymization-pending',version=version+1,authority_version=authority_version+1,privacy_epoch=privacy_epoch+1,legal_hold=true WHERE tenant_id=$1 AND user_id=$2`, []any{tenant, user}},
-		{`INSERT INTO identity.user_anonymize_cascades(tenant_id,cascade_id,generation,user_id,command_key,operation,manifest_version,manifest_fingerprint,before_user_version,user_version,before_authority_version,authority_version,before_privacy_epoch,privacy_epoch,legal_hold,legal_hold_version,retention_policy_version,trigger_event_id,trigger_event_type,trigger_schema_version,requested_at,deadline,state)
- SELECT tenant_id,$3,1,user_id,$4,'identity.user.anonymize','identity-lifecycle-consumers-v1',$5,version-1,version,authority_version-1,authority_version,privacy_epoch-1,privacy_epoch,true,legal_hold_version,1,$6,'identity.anonymization_requested.v1',1,transaction_timestamp(),transaction_timestamp()+interval '1 hour','pending' FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, []any{tenant, user, string(cascade), commandKey, contract.Fingerprint[:], hex.EncodeToString(event[:])}},
-		{`INSERT INTO identity.user_anonymize_consumers(tenant_id,cascade_id,generation,ordinal,consumer_id,contract_version,contract_fingerprint) VALUES($1,$2,1,5,'identity/otp',1,$3)`, []any{tenant, string(cascade), contract.Fingerprint[:]}},
-	} {
-		if _, err := db.Exec(ctx, statement.sql, statement.args...); err != nil {
-			t.Fatal("anonymize cascade fixture", err)
-		}
+	contract := otpAnonymizeTestContract
+	admit := func(subjectUser string, cascade identity.CascadeID) {
+		t.Helper()
+		admitOTPAnonymizeCascade(t, ctx, db, tenant, subjectUser, cascade, original)
 	}
+	admit(user, cascade)
 	// The ledger names only the cascade's own user.
 	if _, err := db.Exec(ctx, `INSERT INTO otp_store.user_anonymize_erasures(tenant_id,cascade_id,generation,subject_id,subject_lockout_digest) VALUES($1,$2,1,$3,$4)`, tenant, string(cascade), other, otherSubject.digest[:]); err == nil {
 		t.Fatal("an erasure ledger row for another user was accepted")
@@ -193,6 +179,39 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	}
 	if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, user); err != nil {
 		t.Fatal(err)
+	}
+	// While the reservation's consuming command is pending, live lease or
+	// not, nothing is erased; once its journal is terminal, completion proceeds.
+	reservedBefore := snapshot(reserved)
+	if _, err := db.Exec(ctx, `WITH instant AS MATERIALIZED(SELECT pg_catalog.clock_timestamp() AS now) UPDATE identity.commands SET state='pending',generation=1,attempt=1,
+ lease_owner=$1,lease_until=instant.now+interval '1 minute',heartbeat_at=instant.now,created_at=instant.now,updated_at=instant.now FROM instant WHERE command_id=$1`, consumer); err != nil {
+		t.Fatal("lease the consuming command", err)
+	}
+	leased, err := completion.Complete(ctx, scope)
+	if err != nil || leased.State != OTPAnonymizationRemaining || snapshot(reserved) != reservedBefore || snapshot(live) != liveBefore {
+		t.Fatal("anonymization erased custody under a live consuming lease", leased.State, err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE identity.commands SET lease_until=pg_catalog.clock_timestamp()-interval '1 second' WHERE command_id=$1`, consumer); err != nil {
+		t.Fatal(err)
+	}
+	expired, err := completion.Complete(ctx, scope)
+	if err != nil || expired.State != OTPAnonymizationRemaining || snapshot(reserved) != reservedBefore {
+		t.Fatal("anonymization erased custody of a pending consuming command after its lease", expired.State, err)
+	}
+	ptx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pendingConsumers, err := completion.ReadUserAnonymizePendingConsumers(ctx, ptx, scope, 16)
+	_ = ptx.Rollback(ctx)
+	consumerID := identity.CommandID(base64.RawURLEncoding.EncodeToString(consumer))
+	if err != nil || len(pendingConsumers) != 1 || pendingConsumers[0] != consumerID {
+		t.Fatal("the pending consumer list did not name the reservation's command", pendingConsumers, err)
+	}
+	// The kernel recovery settles it (proven in the native consuming test);
+	// here the journal is simply ended so erasure can be observed.
+	if _, err := db.Exec(ctx, `WITH instant AS MATERIALIZED(SELECT pg_catalog.clock_timestamp() AS now) UPDATE identity.commands SET state='aborted',updated_at=instant.now,result_version=1,terminal_class='denied',result=$1,terminal_at=instant.now FROM instant WHERE command_id=$1`, consumer); err != nil {
+		t.Fatal("end the consuming journal", err)
 	}
 	done, err := completion.Complete(ctx, scope)
 	if err != nil || done.State != OTPAnonymizationApplied || done.Acknowledgement.Record().Status != identity.LifecycleAcknowledgementApplied {
@@ -271,6 +290,18 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 			t.Fatal("a guarded erasure state changed", statement)
 		}
 	}
+	// A hold placed after the acknowledgement does not hide it. The native
+	// hold writer advances the privacy epoch on placement.
+	if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	afterHold, err := completion.Complete(ctx, scope)
+	if err != nil || afterHold.State != OTPAnonymizationApplied || !bytes.Equal(mustMarshal(t, afterHold.Acknowledgement), mustMarshal(t, done.Acknowledgement)) {
+		t.Fatal("a later hold hid the recorded acknowledgement", afterHold.State, err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
 	again, err := completion.Complete(ctx, scope)
 	if err != nil || again.State != OTPAnonymizationApplied || !bytes.Equal(mustMarshal(t, again.Acknowledgement), mustMarshal(t, done.Acknowledgement)) {
 		t.Fatal("a repeated completion was not idempotent", err)
@@ -283,6 +314,27 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	_ = tx.Rollback(ctx)
 	if err != nil || !bytes.Equal(mustMarshal(t, read), mustMarshal(t, done.Acknowledgement)) {
 		t.Fatal("the completion source did not authenticate the recorded acknowledgement", err)
+	}
+	// A user with no OTP rows acknowledges not-applicable, never silence.
+	const empty = "AAAAAAAAAAAAAAAAAAAABQ"
+	if _, err := db.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, tenant, empty); err != nil {
+		t.Fatal(err)
+	}
+	emptyCascade, _ := identity.NewCascadeID()
+	admit(empty, emptyCascade)
+	if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, empty); err != nil {
+		t.Fatal(err)
+	}
+	none, err := completion.Complete(ctx, kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: empty, CascadeID: emptyCascade, Generation: 1})
+	if err != nil || none.State != OTPAnonymizationApplied || none.Acknowledgement.Record().Status != identity.LifecycleAcknowledgementNotApplicable {
+		t.Fatal("a user without OTP rows was not acknowledged not-applicable", none.State, err)
+	}
+	// One ledger row deletes at most one subject lockout.
+	if _, err := db.Exec(ctx, `INSERT INTO otp_store.lockouts(tenant_id,kind,scope_digest) VALUES($1,'subject',$2)`, tenant, subject.digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM otp_store.lockouts WHERE kind='subject' AND scope_digest=$1`, subject.digest[:]); err == nil {
+		t.Fatal("one ledger row deleted a second subject lockout")
 	}
 	// Restoring an original guard must fail readiness.
 	base, err := guardBody(challengeSchemaSQL, "guard_challenge")
@@ -313,4 +365,233 @@ func mustMarshal(t *testing.T, ack identity.LifecycleAcknowledgementV1) []byte {
 		t.Fatal(err)
 	}
 	return wire
+}
+
+var otpAnonymizeTestContract = kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{19}}
+
+// admitOTPAnonymizeCascade supplies a trusted pending user-anonymization
+// admission, held, with identity/otp in its manifest, cloning the claim and
+// committed journal of an existing command. It does not exercise initiation.
+func admitOTPAnonymizeCascade(t *testing.T, ctx context.Context, db *pgx.Conn, tenant, subjectUser string, cascade identity.CascadeID, cloneFrom identity.CommandID) {
+	t.Helper()
+	oldKey, _ := base64.RawURLEncoding.Strict().DecodeString(string(cloneFrom))
+	admission, _ := identity.NewCommandID()
+	commandKey, _ := base64.RawURLEncoding.Strict().DecodeString(string(admission))
+	// The kernel derives the trigger event from the admission command.
+	event := sha256.Sum256([]byte("\xa4eclassilifecycleeindex\x00gprofileuidentity-effect-id-v1jcommand_idv" + string(admission)))
+	contract := otpAnonymizeTestContract
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT $1,tenant_id,'identity.user.anonymize',fingerprint,fingerprint_key_version,safe_fields FROM identity.identity_command_id_claims WHERE command_id=$2`, []any{commandKey, oldKey}},
+		{`INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,command_plan,result_version,terminal_class,result,terminal_at)
+ SELECT $1,tenant_id,'identity.user.anonymize',state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,command_plan,result_version,terminal_class,result,terminal_at FROM identity.commands WHERE command_id=$2`, []any{commandKey, oldKey}},
+		{`UPDATE identity.users SET status='suspended',privacy_disposition='anonymization-pending',version=version+1,authority_version=authority_version+1,privacy_epoch=privacy_epoch+1,legal_hold=true WHERE tenant_id=$1 AND user_id=$2`, []any{tenant, subjectUser}},
+		{`INSERT INTO identity.user_anonymize_cascades(tenant_id,cascade_id,generation,user_id,command_key,operation,manifest_version,manifest_fingerprint,before_user_version,user_version,before_authority_version,authority_version,before_privacy_epoch,privacy_epoch,legal_hold,legal_hold_version,retention_policy_version,trigger_event_id,trigger_event_type,trigger_schema_version,requested_at,deadline,state)
+ SELECT tenant_id,$3,1,user_id,$4,'identity.user.anonymize','identity-lifecycle-consumers-v1',$5,version-1,version,authority_version-1,authority_version,privacy_epoch-1,privacy_epoch,true,legal_hold_version,1,$6,'identity.anonymization_requested.v1',1,transaction_timestamp(),transaction_timestamp()+interval '1 hour','pending' FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, []any{tenant, subjectUser, string(cascade), commandKey, contract.Fingerprint[:], hex.EncodeToString(event[:])}},
+		{`INSERT INTO identity.user_anonymize_consumers(tenant_id,cascade_id,generation,ordinal,consumer_id,contract_version,contract_fingerprint) VALUES($1,$2,1,5,'identity/otp',1,$3)`, []any{tenant, string(cascade), contract.Fingerprint[:]}},
+	} {
+		if _, err := db.Exec(ctx, statement.sql, statement.args...); err != nil {
+			t.Fatal("anonymize cascade fixture", err)
+		}
+	}
+}
+
+// installOTPAnonymizeErasure installs the kernel cascade history and every
+// otp prerequisite of the erasure step that a harness has not installed.
+func installOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Conn) {
+	t.Helper()
+	privacy := kernel.PrivacyExportMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 12}, Version: 500}
+	fence := kernel.UserAnonymizeFenceMigrationSource{Base: privacy, Version: 501, ValidationVersion: 502}
+	history, err := (kernel.UserAnonymizeCascadeMigrationSource{Base: fence, Version: 503}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range history {
+		if migration.Version() >= 500 {
+			if _, err := db.Exec(ctx, migration.UpSQL()); err != nil {
+				t.Fatal("kernel cascade history", migration.Version(), err)
+			}
+		}
+	}
+	present := func(object string) bool {
+		var ok bool
+		if err := db.QueryRow(ctx, `SELECT pg_catalog.to_regprocedure($1) IS NOT NULL`, object).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	install := func(source interface {
+		Load(context.Context) ([]migrations.Migration, error)
+	}) {
+		steps, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range steps {
+			if _, err := db.Exec(ctx, m.UpSQL()); err != nil {
+				t.Fatal("otp prerequisite", m.Version(), err)
+			}
+		}
+	}
+	if !present("otp_store.guard_send_family()") {
+		install(SendFamilyMigrationSource{Schema: "otp_store", Version: 110})
+	}
+	if !present("otp_store.guard_issuance_family()") {
+		install(IssuanceMigrationSource{Schema: "otp_store", Version: 111})
+	}
+	if !present("otp_store.guard_original_custody()") {
+		install(ConsumingMigrationSource{Schema: "otp_store", Version: 112})
+	}
+	install(UserAnonymizeErasureMigrationSource{Schema: "otp_store", Version: 120})
+	if err := VerifyUserAnonymizeErasureSchema(ctx, db, "otp_store"); err != nil {
+		t.Fatal("installed erasure schema not verified", err)
+	}
+}
+
+// proveNativeAnonymizedConsuming runs the identity/otp anonymization against a
+// genuine native consuming reservation of the user: the kernel's trusted
+// recovery refuses a live lease and another user, settles an expired lease
+// through the contributor's own rollback and is repeat-safe; erasure then
+// applies; and a replay of the original command returns its stored terminal
+// receipt, never a fresh effect or an unknown outcome.
+func proveNativeAnonymizedConsuming(t *testing.T, ctx context.Context, db *pgx.Conn, pool *database.Pool, mode string, coordinator *kernel.Coordinator,
+	spec identity.FeatureCommandSpec, command identity.Command, plan kernel.CommandPlan, reservation kernel.Reservation, issue []byte) {
+	t.Helper()
+	const tenant, user = "tenant", "user"
+	if mode == "native-credential-anonymized-consume" {
+		work, err := coordinator.Begin(ctx, reservation)
+		if err != nil {
+			t.Fatal("native protected begin", err)
+		}
+		result, err := coordinator.ApplyFeature(ctx, work, command)
+		if err != nil {
+			coordinator.Abort(work, identity.UnavailableError{})
+			t.Fatal("native protected apply", err)
+		}
+		if _, err = coordinator.Commit(work, result); err != nil {
+			t.Fatal("native protected commit", err)
+		}
+	}
+	installOTPAnonymizeErasure(t, ctx, db)
+	cascade, _ := identity.NewCascadeID()
+	admitOTPAnonymizeCascade(t, ctx, db, tenant, user, cascade, identity.CommandID(base64.RawURLEncoding.EncodeToString(issue)))
+	if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, [32]byte{23})
+	if err != nil {
+		t.Fatal(err)
+	}
+	completion, err := NewAnonymizedOTPCompletion(pool, OTPAnonymizationCompletionConfiguration{Schema: "otp_store", MaximumDuration: 3 * time.Second, LockoutKey: [32]byte{0x61},
+		ConsumerContract: otpAnonymizeTestContract, RetentionPolicyVersion: 1, CurrentKeyVersion: 1, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: evidence}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: user, CascadeID: cascade, Generation: 1}
+	selection := kernel.UserAnonymizeConsumerSelection{ID: "identity/otp", Contract: otpAnonymizeTestContract, RetentionPolicyVersion: 1}
+	original := spec.Binding.CommandID
+	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(original))
+	recoverOnce := func(target kernel.UserAnonymizeCascadeScope) (kernel.UserAnonymizeOTPConsumerRecoveryResult, error) {
+		t.Helper()
+		call, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		tx, err := pool.Raw().Begin(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		out, err := coordinator.RecoverUserAnonymizeOTPConsumer(call, tx, target, original, selection, completion)
+		if err == nil {
+			if commitErr := tx.Commit(call); commitErr != nil {
+				t.Fatal(commitErr)
+			}
+		}
+		return out, err
+	}
+	state := func() (string, string) {
+		t.Helper()
+		var challenge, journal string
+		if err := db.QueryRow(ctx, `SELECT (SELECT state FROM otp_store.challenges WHERE consumer_command_id=$1),(SELECT state FROM identity.commands WHERE command_id=$1)`, key).Scan(&challenge, &journal); err != nil {
+			t.Fatal(err)
+		}
+		return challenge, journal
+	}
+	switch mode {
+	case "native-credential-anonymized-consume":
+		applied, err := completion.Complete(ctx, scope)
+		if err != nil || applied.State != OTPAnonymizationApplied {
+			t.Fatal("anonymization after a committed consume did not apply", applied.State, err)
+		}
+		var anonymized, custodyErased bool
+		if err := db.QueryRow(ctx, `SELECT anonymized_at IS NOT NULL,consumer_envelope IS NULL FROM otp_store.challenges WHERE consumer_command_id=$1`, key).Scan(&anonymized, &custodyErased); err != nil || !anonymized || !custodyErased {
+			t.Fatal("the consumed challenge kept attributable custody", anonymized, custodyErased, err)
+		}
+		// Row (a): the original replay is the stored committed receipt.
+		for range 2 {
+			_, replay, err := coordinator.ReserveOTPCommand(ctx, spec.Binding, command, plan)
+			if err != nil || replay.Outcome != identity.CommitOutcomeCommitted {
+				t.Fatal("replay after anonymization was not the stored terminal receipt", replay.Outcome, err)
+			}
+		}
+		var domains int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM public.native_otp_domain`).Scan(&domains); err != nil || domains != 1 {
+			t.Fatal("replay after anonymization repeated the effect", domains, err)
+		}
+	default:
+		// The reservation is pending: completion leaves it untouched.
+		remaining, err := completion.Complete(ctx, scope)
+		if err != nil || remaining.State != OTPAnonymizationRemaining {
+			t.Fatal("anonymization did not wait for the pending consuming command", remaining.State, err)
+		}
+		// A live lease is refused without change.
+		live, err := recoverOnce(scope)
+		if challenge, journal := state(); err != nil || live.Receipt.Outcome != identity.CommitOutcomeInProgress || challenge != "reserved" || journal != "pending" {
+			t.Fatal("trusted recovery acted on a live lease", live.Receipt.Outcome, challenge, journal, err)
+		}
+		// Another user's admission cannot settle this user's command.
+		if _, err := db.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version,authority_version,identifier_version,credential_version) VALUES('tenant','stranger','active',1,1,1,1)`); err != nil {
+			t.Fatal(err)
+		}
+		strangerCascade, _ := identity.NewCascadeID()
+		admitOTPAnonymizeCascade(t, ctx, db, tenant, "stranger", strangerCascade, identity.CommandID(base64.RawURLEncoding.EncodeToString(issue)))
+		if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id='tenant' AND user_id='stranger'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, `UPDATE identity.commands SET lease_until=pg_catalog.clock_timestamp()-interval '1 second' WHERE command_id=$1`, key); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := recoverOnce(kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: "stranger", CascadeID: strangerCascade, Generation: 1}); err == nil {
+			t.Fatal("another user's admission settled this user's consuming command")
+		}
+		if challenge, journal := state(); challenge != "reserved" || journal != "pending" {
+			t.Fatal("a refused recovery changed the reservation", challenge, journal)
+		}
+		// Row (b): the expired lease settles through the contributor's rollback.
+		settled, err := recoverOnce(scope)
+		if challenge, journal := state(); err != nil || settled.Receipt.Outcome != identity.CommitOutcomeNotCommitted || challenge != "released" || journal != "aborted" {
+			t.Fatal("trusted recovery did not roll the fenced reservation back", settled.Receipt.Outcome, challenge, journal, err)
+		}
+		again, err := recoverOnce(scope)
+		if err == nil && again.Receipt.Outcome != identity.CommitOutcomeNotCommitted {
+			t.Fatal("a repeated trusted recovery changed the settled receipt", again.Receipt.Outcome)
+		}
+		applied, err := completion.Complete(ctx, scope)
+		if err != nil || applied.State != OTPAnonymizationApplied {
+			t.Fatal("anonymization did not apply after settlement", applied.State, err)
+		}
+		// Same-key takeover after anonymization: a defined terminal answer.
+		for range 2 {
+			_, replay, err := coordinator.ReserveOTPCommand(ctx, spec.Binding, command, plan)
+			if replay.Outcome != identity.CommitOutcomeNotCommitted {
+				t.Fatal("same-key takeover after anonymization was not the stored rollback", replay.Outcome, err)
+			}
+			var unknown identity.UnknownCommitError
+			if errors.As(err, &unknown) {
+				t.Fatal("same-key takeover answered an unknown outcome")
+			}
+		}
+	}
 }

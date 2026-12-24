@@ -35,8 +35,8 @@ func TestUserAnonymizeErasureMigrationRejectsUnsafeInput(t *testing.T) {
 // the narrow anonymization transitions.
 func TestUserAnonymizeErasureMigrationShape(t *testing.T) {
 	history, err := (UserAnonymizeErasureMigrationSource{Schema: "otp_store", Version: 105}).Load(context.Background())
-	if err != nil || len(history) != 1 {
-		t.Fatal(err)
+	if err != nil || len(history) != 2 || history[1].Version() != 106 || !strings.Contains(history[1].UpSQL(), "VALIDATE CONSTRAINT otp_challenge_anonymized_v1") {
+		t.Fatal("erasure migration must validate its check in a second step", err)
 	}
 	sql := history[0].UpSQL()
 	for _, want := range []string{
@@ -49,6 +49,8 @@ func TestUserAnonymizeErasureMigrationShape(t *testing.T) {
 		"m.consumer_id='identity/otp'",
 		"OTP anonymized custody is immutable",
 		"OLD.kind='subject'",
+		"CHECK(anonymized_at IS NULL OR (isfinite(anonymized_at) AND state NOT IN('issued','reserved'))) NOT VALID",
+		"user_anonymize_lockout_deletions",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Fatal("erasure migration lacks", want)

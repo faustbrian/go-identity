@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
@@ -34,6 +35,12 @@ const (
 	OTPAnonymizationApplied OTPAnonymizationCompletionState = "applied"
 	// OTPAnonymizationHeld leaves the generation pending and erases nothing.
 	OTPAnonymizationHeld OTPAnonymizationCompletionState = "retained-under-hold"
+	// OTPAnonymizationRemaining erases nothing while a consuming command is
+	// still pending on one of the user's reserved challenges, so its recovery
+	// keeps the custody it needs. The anonymization worker settles each one
+	// with postgres.Coordinator.RecoverUserAnonymizeOTPConsumer once its lease
+	// (at most one minute) has ended, then retries.
+	OTPAnonymizationRemaining OTPAnonymizationCompletionState = "remaining"
 )
 
 // OTPAnonymizationCompletionResult is not authority to terminalize a user.
@@ -131,12 +138,7 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 	if err != nil {
 		return zero, err
 	}
-	if admission.Held {
-		if err := call.Err(); err != nil {
-			return zero, err
-		}
-		return OTPAnonymizationCompletionResult{State: OTPAnonymizationHeld}, nil
-	}
+	// A recorded acknowledgement outranks a later hold: the erasure committed.
 	prior, err := s.read(call, tx, scope)
 	if err == nil {
 		return OTPAnonymizationCompletionResult{State: OTPAnonymizationApplied, Acknowledgement: prior}, nil
@@ -144,7 +146,24 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 	if !errors.Is(err, ErrOTPAnonymizationCompletionAbsent) {
 		return zero, err
 	}
+	if admission.Held {
+		if err := call.Err(); err != nil {
+			return zero, err
+		}
+		return OTPAnonymizationCompletionResult{State: OTPAnonymizationHeld}, nil
+	}
 	tenant, user := string(scope.TenantID), string(scope.UserID)
+	// Never erase custody a pending consuming command needs for recovery; the
+	// worker settles it through the kernel first.
+	var pending bool
+	if err := tx.QueryRow(call, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.challenges c JOIN identity.commands j
+  ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.consumer_command_id,c.consumer_purpose)
+  WHERE c.tenant_id=$1 AND c.subject_id=$2 AND c.state='reserved' AND j.state='pending')`, tenant, user).Scan(&pending); err != nil {
+		return zero, challengeFailure(call)
+	}
+	if pending {
+		return OTPAnonymizationCompletionResult{State: OTPAnonymizationRemaining}, nil
+	}
 	subject := s.lockout.derive(tenant, "subject", "", user)
 	if _, err := tx.Exec(call, `INSERT INTO `+s.schema+`.user_anonymize_erasures(tenant_id,cascade_id,generation,subject_id,subject_lockout_digest)
  VALUES($1,$2,$3::text::numeric,$4,$5)`, tenant, string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), user, subject.digest[:]); err != nil {
@@ -295,4 +314,59 @@ func (s *AnonymizedOTPCompletion) read(ctx context.Context, tx pgx.Tx, scope ker
 		return zero, ErrUnavailable
 	}
 	return ack, nil
+}
+
+// ReadUserAnonymizePendingConsumers lists, oldest first and at most limit
+// (1..16), the consuming commands still pending on the anonymized user's
+// reserved challenges, inside the caller's transaction. The worker settles
+// each with postgres.Coordinator.RecoverUserAnonymizeOTPConsumer.
+func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) ([]identity.CommandID, error) {
+	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) || limit < 1 || limit > 16 {
+		return nil, identity.InvalidInputError{Field: "otp_anonymization_pending_consumers"}
+	}
+	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
+	defer cancel()
+	rows, err := tx.Query(call, `SELECT c.consumer_command_id FROM `+s.schema+`.challenges c JOIN identity.commands j
+  ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.consumer_command_id,c.consumer_purpose)
+  WHERE c.tenant_id=$1 AND c.subject_id=$2 AND c.state='reserved' AND j.state='pending'
+  ORDER BY c.reserved_at,c.challenge_id LIMIT $3`, string(scope.TenantID), string(scope.UserID), limit)
+	if err != nil {
+		return nil, challengeFailure(call)
+	}
+	defer rows.Close()
+	var out []identity.CommandID
+	for rows.Next() {
+		var key []byte
+		if err := rows.Scan(&key); err != nil || len(key) != 16 {
+			return nil, ErrUnavailable
+		}
+		out = append(out, identity.CommandID(base64.RawURLEncoding.EncodeToString(key)))
+	}
+	if rows.Err() != nil || call.Err() != nil {
+		return nil, challengeFailure(call)
+	}
+	return out, nil
+}
+
+// LockUserAnonymizeOTPConsumer implements postgres.UserAnonymizeOTPConsumerOwner:
+// it locks the one challenge original reserves and confirms its subject is
+// the scope's user, so the binding holds until the caller's transaction ends.
+func (s *AnonymizedOTPCompletion) LockUserAnonymizeOTPConsumer(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID) (string, error) {
+	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) {
+		return "", identity.InvalidInputError{Field: "otp_anonymization_consumer"}
+	}
+	key, err := base64.RawURLEncoding.Strict().DecodeString(string(original))
+	if err != nil || len(key) != 16 {
+		return "", identity.InvalidInputError{Field: "otp_anonymization_consumer"}
+	}
+	var challenge string
+	err = tx.QueryRow(ctx, `SELECT challenge_id FROM `+s.schema+`.challenges
+ WHERE tenant_id=$1 AND consumer_command_id=$2 AND subject_id=$3 AND state='reserved' FOR UPDATE`, string(scope.TenantID), key, string(scope.UserID)).Scan(&challenge)
+	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+		return "", identity.ForbiddenError{}
+	}
+	if err != nil {
+		return "", challengeFailure(ctx)
+	}
+	return challenge, nil
 }

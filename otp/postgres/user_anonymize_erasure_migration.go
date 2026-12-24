@@ -20,8 +20,11 @@ import (
 // different or reordered history fails instead of being overwritten; after it,
 // VerifyUserAnonymizeErasureSchema accepts only the replaced definitions.
 //
-// The change is additive and online: a new table, a nullable column and
-// replaced trigger functions under a bounded lock. Nothing is backfilled.
+// The change is additive and online. The first step adds tables, a bare
+// nullable column with its check NOT VALID, and replaced trigger functions,
+// with lock_timeout bounding acquisition and no table scan under the lock;
+// the second step, at Version+1, validates the check under SHARE UPDATE
+// EXCLUSIVE. Nothing is backfilled.
 // Older binaries never take the new transitions and keep working.
 type UserAnonymizeErasureMigrationSource struct {
 	Schema  string
@@ -42,11 +45,22 @@ func (s UserAnonymizeErasureMigrationSource) Load(ctx context.Context) ([]migrat
 	if err != nil {
 		return nil, err
 	}
+	if s.Version == migrations.Version(math.MaxInt64) {
+		return nil, identity.InvalidInputError{Field: "otp_user_anonymize_erasure_migration"}
+	}
 	m, err := migrations.NewMigration(s.Version, "identity_otp_user_anonymize_erasure", migrations.TransactionModeDefault, sql, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
-	return []migrations.Migration{m}, nil
+	// The anonymized_at check is added NOT VALID above, so installing never
+	// scans challenges under ACCESS EXCLUSIVE; this step validates it under
+	// SHARE UPDATE EXCLUSIVE, which ordinary OTP writes do not wait for.
+	validate, err := migrations.NewMigration(s.Version+1, "identity_otp_user_anonymize_erasure_validate", migrations.TransactionModeDefault,
+		"SET LOCAL lock_timeout='5s';\nALTER TABLE "+pgx.Identifier{s.Schema}.Sanitize()+".challenges VALIDATE CONSTRAINT otp_challenge_anonymized_v1;\n", "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{m, validate}, nil
 }
 
 // guardBody returns the exact plpgsql body of one guard function in an
@@ -133,11 +147,18 @@ const userAnonymizeChallengeGuardSQL = ` IF TG_OP='INSERT' AND NEW.anonymized_at
 `
 
 // Only a subject-scope lockout whose digest the erasure ledger names may be
-// deleted; every other lockout stays retention-required.
+// deleted, at most once per ledger row; every other lockout stays
+// retention-required. The database cannot recompute the lockout HMAC, so the
+// binding of that digest to the ledger's subject lives in Go
+// (AnonymizedOTPCompletion derives it from the deployment lockout key); the
+// ledger digest is trusted input from that owner.
 const userAnonymizeLockoutGuardSQL = `
  IF TG_OP='DELETE' THEN
   IF OLD.kind='subject' AND EXISTS(SELECT 1 FROM @schema@.user_anonymize_erasures e
    WHERE e.tenant_id=OLD.tenant_id AND e.subject_lockout_digest=OLD.scope_digest) THEN
+   INSERT INTO @schema@.user_anonymize_lockout_deletions(tenant_id,cascade_id,generation,scope_digest)
+    SELECT e.tenant_id,e.cascade_id,e.generation,OLD.scope_digest FROM @schema@.user_anonymize_erasures e
+    WHERE e.tenant_id=OLD.tenant_id AND e.subject_lockout_digest=OLD.scope_digest;
    RETURN OLD;
   END IF;
   RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='OTP lockout retention required';
@@ -200,8 +221,22 @@ CREATE TRIGGER otp_user_anonymize_erasure_guard BEFORE INSERT OR UPDATE OR DELET
  FOR EACH ROW EXECUTE FUNCTION @schema@.guard_user_anonymize_erasure();
 CREATE TRIGGER otp_user_anonymize_erasure_no_truncate BEFORE TRUNCATE ON @schema@.user_anonymize_erasures
  FOR EACH STATEMENT EXECUTE FUNCTION @schema@.guard_user_anonymize_erasure();
-ALTER TABLE @schema@.challenges ADD COLUMN anonymized_at timestamptz
- CHECK(anonymized_at IS NULL OR (isfinite(anonymized_at) AND state NOT IN('issued','reserved')));
+CREATE TABLE @schema@.user_anonymize_lockout_deletions(
+ tenant_id identity.directory_id NOT NULL,
+ cascade_id text COLLATE "C" NOT NULL,
+ generation identity.version NOT NULL,
+ scope_digest bytea NOT NULL CHECK(octet_length(scope_digest)=32),
+ deleted_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+ PRIMARY KEY(tenant_id,cascade_id,generation),
+ FOREIGN KEY(tenant_id,cascade_id,generation) REFERENCES @schema@.user_anonymize_erasures(tenant_id,cascade_id,generation)
+);
+CREATE TRIGGER otp_user_anonymize_lockout_deletion_guard BEFORE UPDATE OR DELETE ON @schema@.user_anonymize_lockout_deletions
+ FOR EACH ROW EXECUTE FUNCTION @schema@.guard_user_anonymize_erasure();
+CREATE TRIGGER otp_user_anonymize_lockout_deletion_no_truncate BEFORE TRUNCATE ON @schema@.user_anonymize_lockout_deletions
+ FOR EACH STATEMENT EXECUTE FUNCTION @schema@.guard_user_anonymize_erasure();
+ALTER TABLE @schema@.challenges ADD COLUMN anonymized_at timestamptz;
+ALTER TABLE @schema@.challenges ADD CONSTRAINT otp_challenge_anonymized_v1
+ CHECK(anonymized_at IS NULL OR (isfinite(anonymized_at) AND state NOT IN('issued','reserved'))) NOT VALID;
 CREATE TABLE @schema@.user_anonymize_acknowledgements(
  tenant_id identity.directory_id NOT NULL,
  cascade_id text COLLATE "C" NOT NULL CHECK(cascade_id ~ '^[A-Za-z0-9_-]{22}$'),
@@ -246,6 +281,29 @@ func VerifyUserAnonymizeErasureSchema(ctx context.Context, q interface {
   OR (p.oid=pg_catalog.to_regprocedure($3) AND p.prosrc=$7) OR (p.oid=pg_catalog.to_regprocedure($4) AND p.prosrc=$8))`,
 		quoted+".guard_challenge()", quoted+".guard_lockout()", quoted+".guard_issuance_family()", quoted+".guard_original_custody()",
 		expand(d.newChallenge), expand(d.newLockout), expand(d.newFamily), expand(d.newCustody)).Scan(&ok)
+	if err != nil {
+		return challengeFailure(ctx)
+	}
+	if !ok {
+		return ErrUnavailable
+	}
+	// The guards are only as good as their triggers: every guard trigger must
+	// still be attached and enabled, and the anonymized_at check validated.
+	err = q.QueryRow(ctx, `SELECT (SELECT count(*) FROM (VALUES
+  ('challenges','otp_challenge_guard','guard_challenge'),
+  ('challenges','otp_issuance_family_guard','guard_issuance_family'),
+  ('challenges','otp_original_custody_guard','guard_original_custody'),
+  ('lockouts','otp_lockout_guard','guard_lockout'),
+  ('user_anonymize_erasures','otp_user_anonymize_erasure_guard','guard_user_anonymize_erasure'),
+  ('user_anonymize_erasures','otp_user_anonymize_erasure_no_truncate','guard_user_anonymize_erasure'),
+  ('user_anonymize_lockout_deletions','otp_user_anonymize_lockout_deletion_guard','guard_user_anonymize_erasure'),
+  ('user_anonymize_lockout_deletions','otp_user_anonymize_lockout_deletion_no_truncate','guard_user_anonymize_erasure'),
+  ('user_anonymize_acknowledgements','otp_user_anonymize_acknowledgement_guard','keep_user_anonymize_acknowledgement')
+ ) required(rel,name,fn) WHERE EXISTS(SELECT 1 FROM pg_catalog.pg_trigger t
+  WHERE t.tgrelid=pg_catalog.to_regclass($1||'.'||pg_catalog.quote_ident(required.rel)) AND t.tgname=required.name
+  AND t.tgfoid=pg_catalog.to_regprocedure($1||'.'||required.fn||'()') AND NOT t.tgisinternal AND t.tgenabled IN('O','A')))=9
+ AND EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1||'.challenges')
+  AND c.conname='otp_challenge_anonymized_v1' AND c.contype='c' AND c.convalidated)`, quoted).Scan(&ok)
 	if err != nil {
 		return challengeFailure(ctx)
 	}
