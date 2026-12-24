@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/faustbrian/go-audit v1.0.0
-	github.com/faustbrian/go-audit/postgres v1.1.1-0.20261204075819-a12500ec2186
+	github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224091426-aac05399b81f
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.1.0
@@ -20,8 +20,8 @@ require (
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261130095311-3747b08ccf1d
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261212071913-c71d8782cc7a
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261205082907-133b39edc2dd
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261224070230-fb8bec1360a2
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261224070452-c9bf5376f4ed
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261224141211-cc8831c8f8a6
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261224141408-9ccbcc68c56d
 	github.com/faustbrian/go-identity/otp v0.0.0-20261224011947-dced486ff867
 	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261224133106-bccc84be3c2a
 	github.com/faustbrian/go-identity/password v0.0.0-20261224102124-005d42d2f148
@@ -29,8 +29,8 @@ require (
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261224135840-8a5602c51c3b
 	github.com/faustbrian/go-identity/risk v0.0.0-20261224131319-16b1aa73923c
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261224133106-bccc84be3c2a
-	github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261223154313-cd328c96e0a3
+	github.com/faustbrian/go-identity/session v0.0.0-20261224094056-b564fd28f256
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261224141500-bd76d71cf0b9
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
