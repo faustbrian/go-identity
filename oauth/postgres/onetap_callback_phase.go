@@ -122,11 +122,28 @@ func (p *oneTapCallbackPhase) ValidateOneTapCallbackConsumption(c identity.Comma
 }
 
 func (p *oneTapCallbackPhase) checkBrowser(now, observed time.Time) error {
-	if !rpUTCTime(now) || !rpUTCTime(observed) || now.Before(observed) || !now.Before(observed.Add(20*time.Second)) ||
-		!now.Before(p.grant.Grant.ExpiresAt) || p.browser.CheckProvider(now, p.browserSpec.Transaction.Binding, p.service.start.selected, p.cookie) != nil {
+	if !oneTapCallbackWindowOpen(now, observed, p.grant.Grant.ExpiresAt) ||
+		p.browser.CheckProvider(now, p.browserSpec.Transaction.Binding, p.service.start.selected, p.cookie) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// oneTapCallbackWindowOpen reports whether now lies within the callback read
+// window and the original grant lifetime.
+func oneTapCallbackWindowOpen(now, observed, expires time.Time) bool {
+	return rpUTCTime(now) && rpUTCTime(observed) && !now.Before(observed) && now.Before(observed.Add(20*time.Second)) && now.Before(expires)
+}
+
+// checkBrowserAtDatabase judges the browser on one database reading. The
+// issuance clock stamped the read start and the browser flow, so both are
+// judged at preAuthDeadlineInstant; the risk admission applies its own lead.
+func (p *oneTapCallbackPhase) checkBrowserAtDatabase(database, observed time.Time) error {
+	at, err := preAuthDeadlineInstant(p.browserSpec.Transaction.Binding, database, observed)
+	if err != nil {
+		return err
+	}
+	return p.checkBrowser(at, observed)
 }
 
 func (p *oneTapCallbackPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, c identity.Command) error {
@@ -151,7 +168,7 @@ func (p *oneTapCallbackPhase) AdmitFeaturePreparation(ctx context.Context, w ker
 	if err != nil {
 		return err
 	}
-	if err := p.checkBrowser(now, p.readStarted); err != nil {
+	if err := p.checkBrowserAtDatabase(now, p.readStarted); err != nil {
 		return err
 	}
 	p.authenticatedAt = now
@@ -285,9 +302,10 @@ func (p *oneTapCallbackPhase) checkCurrent(ctx context.Context, w kernel.Work) e
 	if err != nil {
 		return err
 	}
-	if err := p.checkBrowser(now, p.execution.readStarted); err != nil {
+	if err := p.checkBrowserAtDatabase(now, p.execution.readStarted); err != nil {
 		return err
 	}
+	// CheckAt applies the admission's stamp lead from this original reading.
 	return p.execution.admission.CheckAt(ctx, now)
 }
 
