@@ -43,6 +43,10 @@ type PasswordCompromiseConfig struct {
 	Repository  Config
 	Coordinator kernel.CoordinatorConfig
 	PolicyID    string
+	// Cascade is the v1 password compromise cascade policy each compromise
+	// binds and admits in its own commit. Install the kernel
+	// PasswordCompromiseCascadeMigrationSource before use.
+	Cascade kernel.PasswordCompromiseCascadePolicy
 }
 
 // PasswordCompromiseRequest marks one user's current password compromised.
@@ -70,6 +74,9 @@ type PasswordCompromiseResult struct {
 	Outcome           identity.CommitOutcome
 	CredentialVersion uint64
 	AuthorityVersion  uint64
+	// CascadeID names the pending password compromise cascade the commit
+	// started; its consumers clean up and notify asynchronously.
+	CascadeID identity.CascadeID
 }
 
 // PasswordCompromiseService disables a user's password and advances its
@@ -88,6 +95,9 @@ type PasswordCompromiseService struct {
 // NewPasswordCompromiseService freezes the configuration without IO.
 func NewPasswordCompromiseService(pool *database.Pool, c PasswordCompromiseConfig) (*PasswordCompromiseService, error) {
 	if c.Coordinator.AdmissionPolicy == nil || c.Coordinator.QueryPolicy == nil || !reauthenticationText(c.PolicyID, 128) {
+		return nil, password.ErrPasswordWork
+	}
+	if _, err := kernel.PasswordCompromiseCascadePolicyField(c.Cascade); err != nil {
 		return nil, password.ErrPasswordWork
 	}
 	repository, err := NewRepository(pool, c.Repository)
@@ -236,7 +246,11 @@ func (s *PasswordCompromiseService) MarkCompromised(ctx context.Context, r Passw
 	if err != nil {
 		return out, err
 	}
-	fields = append(fields, identity.FeatureField{Name: "admin.reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Reason}})
+	policyField, err := kernel.PasswordCompromiseCascadePolicyField(s.c.Cascade)
+	if err != nil {
+		return out, err
+	}
+	fields = append(fields, identity.FeatureField{Name: "admin.reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Reason}}, policyField)
 	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 	if err != nil {
 		return out, err
@@ -270,9 +284,10 @@ func (s *PasswordCompromiseService) MarkCompromised(ctx context.Context, r Passw
 		receipt, err = coordinator.Abort(w, err)
 	}
 	out.Outcome = receipt.Outcome
-	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
+	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil || receipt.Cascade == nil {
 		return out, err
 	}
+	out.CascadeID = receipt.Cascade.CascadeID
 	out.CredentialVersion, out.AuthorityVersion, err = s.committedVersions(ctx, keyedFirstPasswordQuery(b))
 	return out, err
 }
@@ -325,9 +340,10 @@ func (s *PasswordCompromiseService) Recover(ctx context.Context, q identity.Reco
 	caller.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(q.UserID)}
 	receipt, err := coordinator.RecoverFeatureCommand(ctx, q, caller)
 	out.CommandID, out.Outcome = q.CommandID, receipt.Outcome
-	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
+	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil || receipt.Cascade == nil {
 		return out, err
 	}
+	out.CascadeID = receipt.Cascade.CascadeID
 	out.CredentialVersion, out.AuthorityVersion, err = s.committedVersions(ctx, q)
 	return out, err
 }
@@ -352,11 +368,20 @@ type passwordCompromisePhase struct {
 	intent   kernel.CredentialCompromiseIntent
 }
 
-var _ kernel.CredentialCompromiseContributor = (*passwordCompromisePhase)(nil)
+var _ kernel.PasswordCompromiseCascadeContributor = (*passwordCompromisePhase)(nil)
 var _ kernel.FeatureCommitContributor = (*passwordCompromisePhase)(nil)
 
 func (*passwordCompromisePhase) Descriptor() kernel.ContributorDescriptor {
 	return kernel.ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}
+}
+
+// PasswordCompromiseCascadePolicy selects the cascade policy every
+// compromise command binds.
+func (p *passwordCompromisePhase) PasswordCompromiseCascadePolicy() kernel.PasswordCompromiseCascadePolicy {
+	if p == nil || p.service == nil {
+		return kernel.PasswordCompromiseCascadePolicy{}
+	}
+	return p.service.c.Cascade
 }
 
 func (*passwordCompromisePhase) FeatureOperations() []identity.FeatureOperation {

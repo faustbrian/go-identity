@@ -26,7 +26,7 @@ func TestEmailOTPResetSuppressesCompromisedPassword(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := material.Authority()
-		compromise, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: f.config.Coordinator, PolicyID: "incident-response"})
+		compromise, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: f.config.Coordinator, PolicyID: "incident-response", Cascade: testPasswordCompromiseCascade(t)})
 		if err != nil {
 			t.Fatal(err)
 		}

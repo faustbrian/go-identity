@@ -447,19 +447,7 @@ func testPublicResetCompletion(t *testing.T, ctx context.Context, pool *database
 // signs in.
 func testCompromisedPasswordResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, directory *kernel.Repository, repository *Repository, policy primitive.Policy, signinConfig SigninConfig, service *ResetService, phase *resetServiceIssuanceFixture, registry *kernel.ContributorRegistry, coordinator *kernel.Coordinator, issuer *issuerpg.Issuer, profile password.ResetProfile, b identity.CommandBinding, op identity.FeatureOperation, origin password.ResetGrantSpec, caller authorization.DecisionContext, signin *SigninService, user, canonical string) {
 	t.Helper()
-	var installed bool
-	if err := pool.Raw().QueryRow(ctx, `SELECT to_regclass('identity.credential_compromises') IS NOT NULL`).Scan(&installed); err != nil {
-		t.Fatal(err)
-	}
-	if !installed {
-		history, err := (kernel.CredentialCompromiseMigrationSource{Base: compromiseMigrationBase{}, Version: 2}).Load(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := pool.Raw().Exec(ctx, history[len(history)-1].UpSQL()); err != nil {
-			t.Fatal("install the credential-compromise evidence", err)
-		}
-	}
+	installPasswordCompromiseStorage(t, ctx, pool)
 	key := password.CredentialKey{TenantID: signinTestTenant, SubjectID: identity.UserID(user)}
 	material, err := repository.ReadPasswordCredential(ctx, key)
 	if err != nil {
@@ -470,7 +458,7 @@ func testCompromisedPasswordResetCompletion(t *testing.T, ctx context.Context, p
 	operator := signinConfig.Coordinator
 	allow := kernel.CommandQueryPolicy{Authorization: signinPublicPolicy{}, Clock: clock.System{}, PolicyVersion: 3}
 	operator.AdmissionPolicy, operator.QueryPolicy = &allow, &allow
-	compromise, err := NewPasswordCompromiseService(pool, PasswordCompromiseConfig{Repository: Config{MaximumDuration: 3 * time.Second, HashPolicy: policy}, Coordinator: operator, PolicyID: "incident-response"})
+	compromise, err := NewPasswordCompromiseService(pool, PasswordCompromiseConfig{Repository: Config{MaximumDuration: 3 * time.Second, HashPolicy: policy}, Coordinator: operator, PolicyID: "incident-response", Cascade: testPasswordCompromiseCascade(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

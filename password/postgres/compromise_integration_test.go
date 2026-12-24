@@ -5,7 +5,9 @@ package passwordpostgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
@@ -13,6 +15,7 @@ import (
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // compromiseMigrationBase is a one-step stand-in history below the kernel's
@@ -27,13 +30,73 @@ func (compromiseMigrationBase) Load(context.Context) ([]migrations.Migration, er
 
 func installCredentialCompromise(t *testing.T, f *nativeEmailOTPResetFixture) {
 	t.Helper()
-	history, err := (kernel.CredentialCompromiseMigrationSource{Base: compromiseMigrationBase{}, Version: 2}).Load(f.ctx)
+	installPasswordCompromiseStorage(t, f.ctx, f.pool)
+}
+
+// installPasswordCompromiseStorage installs the kernel's compromise evidence
+// and the password compromise cascade scope over the fixture's status cascade
+// storage, matching the scope arms the fixture already installed.
+func installPasswordCompromiseStorage(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	var evidence bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT to_regclass('identity.credential_compromises') IS NOT NULL`).Scan(&evidence); err != nil {
+		t.Fatal(err)
+	}
+	if !evidence {
+		history, err := (kernel.CredentialCompromiseMigrationSource{Base: compromiseMigrationBase{}, Version: 2}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, history[len(history)-1].UpSQL()); err != nil {
+			t.Fatal("install the credential-compromise evidence", err)
+		}
+	}
+	var scope string
+	if err := pool.Raw().QueryRow(ctx, `SELECT COALESCE((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='identity_cascade_scope' AND conrelid='identity.status_cascades'::regclass),'')`).Scan(&scope); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(scope, "password_compromise") {
+		return
+	}
+	var base migrations.Source = kernel.IdentifierRemovalCascadeMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, Version: 11}
+	if strings.Contains(scope, "identity.phone.remove") {
+		base = kernel.PhoneRemovalCascadeMigrationSource{Base: base, Version: 12}
+	}
+	if strings.Contains(scope, "identity.phone.update") {
+		base = kernel.PhoneChangeCascadeMigrationSource{Base: base, Version: 13}
+	}
+	if strings.Contains(scope, "factor_reset") {
+		base = kernel.FactorResetCascadeMigrationSource{Base: base, Version: 14, ValidationVersion: 15}
+	}
+	history, err := (kernel.PasswordCompromiseCascadeMigrationSource{Base: base, Version: 20, ValidationVersion: 21}).Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.pool.Raw().Exec(f.ctx, history[len(history)-1].UpSQL()); err != nil {
-		t.Fatal("install the credential-compromise evidence", err)
+	for _, step := range history {
+		if step.Name() == "identity_identifier_removal_cascade" && scope != "" {
+			continue
+		}
+		if step.Name() == "identity_identifier_removal_cascade" || step.Version() >= 20 {
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("install the password compromise cascade storage", step.Name(), err)
+			}
+		}
 	}
+}
+
+// testPasswordCompromiseCascade is the cascade policy the tests' compromise
+// owners bind.
+func testPasswordCompromiseCascade(t *testing.T) kernel.PasswordCompromiseCascadePolicy {
+	t.Helper()
+	contracts := map[string]kernel.StatusConsumerContract{}
+	for i, id := range identity.PasswordCompromiseConsumers() {
+		contracts[id] = kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{byte(i + 1)}}
+	}
+	policy, err := kernel.NewPasswordCompromiseCascadePolicy(kernel.PasswordCompromiseCascadeConfig{PolicyVersion: 71, MaximumDuration: time.Hour, ConsumerContracts: contracts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policy
 }
 
 func compromiseCaller() authorization.DecisionContext {
@@ -59,7 +122,7 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := before.Authority()
-		service, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: f.config.Coordinator, PolicyID: "incident-response"})
+		service, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: f.config.Coordinator, PolicyID: "incident-response", Cascade: testPasswordCompromiseCascade(t)})
 		if err != nil {
 			t.Fatal("compose the compromise owner", err)
 		}
@@ -74,7 +137,7 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		}
 		effects := func() (compromises, events, audits int) {
 			t.Helper()
-			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity.credential_compromises),
+			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity.credential_compromises c JOIN identity.status_cascades s ON s.command_id=c.command_id AND s.cascade_kind='lifecycle.cascade.password_compromise' AND (SELECT count(*) FROM identity.status_consumers WHERE cascade_id=s.cascade_id AND state='pending')=9),
  (SELECT count(*) FROM public.outbox_messages WHERE topic='password.compromised.v1'),
  (SELECT count(*) FROM audit.records WHERE action='identity.password.mark_compromised')`).Scan(&compromises, &events, &audits); err != nil {
 				t.Fatal(err)
@@ -110,7 +173,7 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		denyPolicy := kernel.CommandQueryPolicy{Authorization: signinPublicDenyPolicy{}, Clock: f.config.Coordinator.AdmissionPolicy.Clock, PolicyVersion: f.config.Coordinator.AdmissionPolicy.PolicyVersion}
 		denyCoordinator := f.config.Coordinator
 		denyCoordinator.AdmissionPolicy = &denyPolicy
-		denied, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: denyCoordinator, PolicyID: "incident-response"})
+		denied, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: denyCoordinator, PolicyID: "incident-response", Cascade: testPasswordCompromiseCascade(t)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +187,7 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		r := request(t)
 		result, err := service.MarkCompromised(f.ctx, r)
 		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CommandID != r.CommandID ||
-			result.CredentialVersion != a.Credential.Version+1 || result.AuthorityVersion != a.AuthorityVersion+1 {
+			result.CredentialVersion != a.Credential.Version+1 || result.AuthorityVersion != a.AuthorityVersion+1 || result.CascadeID == "" {
 			t.Fatal("the compromise did not commit", result.Outcome, err)
 		}
 		after, err := f.service.base.repository.ReadPasswordCredential(f.ctx, key)
