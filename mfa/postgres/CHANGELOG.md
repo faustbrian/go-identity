@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `RequireTOTPSessionFactor` also admits a session's own active-organization
+  selection Work: contributor organization/postgres (organization.membership),
+  operation identity.organization.active-set (organization-active-selection
+  v1), a user acting for itself on its session record, advancing it by one
+  version. Every other organization operation still refuses.
+
 - Add `RequireOwnerTransferFactors`: a single-factor owner's transfer
   requires the actor's known-empty factor generation and fences the
   target's exact generation whether or not the target is enrolled.

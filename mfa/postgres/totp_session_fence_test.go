@@ -140,3 +140,55 @@ func TestTOTPSessionFactorConsumerPreservesNativeRevokeOne(t *testing.T) {
 		t.Fatal("existing native revoke-one scope was changed")
 	}
 }
+
+func TestTOTPSessionFactorConsumerAdmitsOnlySelfOrganizationSelection(t *testing.T) {
+	operation := identity.FeatureOperation{Owner: "organization", OperationID: "identity.organization.active-set", SchemaID: "organization-active-selection", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	registration := kernel.FeatureRegistration{Contributor: kernel.ContributorDescriptor{Owner: "organization/postgres", ContractID: "organization.membership", Version: 1}, Operation: operation}
+	binding := identity.CommandBinding{
+		CommandID: "AAAAAAAAAAAAAAAAAAAAAQ", TenantID: "tenant-a", UserID: "user-a",
+		ActorID: "user-a", ActorKind: authorization.SubjectUser,
+		OperationID: operation.OperationID, SchemaID: operation.SchemaID, SchemaVersion: operation.SchemaVersion,
+		PolicyID: "organization", PolicyVersion: 1, CorrelationID: "correlation-a", RecordID: "session-a",
+	}
+	lifecycle := kernel.LifecyclePlan{EventType: "session.organization_changed.v1", BeforeVersion: 3, AfterVersion: 4}
+	if !nativeTOTPSessionFactorConsumer(binding, registration, lifecycle) {
+		t.Fatal("self-session organization selection refused before its factor checks")
+	}
+	for name, edit := range map[string]func(*identity.CommandBinding, *kernel.FeatureRegistration, *kernel.LifecyclePlan){
+		"invitation contributor": func(_ *identity.CommandBinding, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+			f.Contributor.ContractID = "organization.invitation"
+		},
+		"another operation": func(b *identity.CommandBinding, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+			f.Operation.OperationID, b.OperationID = "identity.organization.archive", "identity.organization.archive"
+		},
+		"another schema": func(b *identity.CommandBinding, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+			f.Operation.SchemaID, b.SchemaID = "organization-lifecycle", "organization-lifecycle"
+		},
+		"actor for another user": func(b *identity.CommandBinding, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+			b.ActorID = "admin-a"
+		},
+		"service actor": func(b *identity.CommandBinding, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+			b.ActorKind = authorization.SubjectServiceAccount
+		},
+		"no session record": func(b *identity.CommandBinding, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+			b.RecordID = ""
+		},
+		"other event": func(_ *identity.CommandBinding, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+			l.EventType = "session.rotated.v1"
+		},
+		"skipped version": func(_ *identity.CommandBinding, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+			l.AfterVersion++
+		},
+		"zero source version": func(_ *identity.CommandBinding, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+			l.BeforeVersion, l.AfterVersion = 0, 1
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, f, l := binding, registration, lifecycle
+			edit(&b, &f, &l)
+			if nativeTOTPSessionFactorConsumer(b, f, l) {
+				t.Fatal("organization selection consumer admitted", name)
+			}
+		})
+	}
+}
