@@ -152,3 +152,17 @@ func TestIdentifierProofAcrossClocks(t *testing.T) {
 		})
 	}
 }
+
+// The unlink proof's issue time is its database reading truncated to the
+// second, so a parent leading that reading by up to MaximumStampLead may lead
+// the truncated stamp by up to a second more.
+func TestUnlinkProofFollowsParentAcrossTruncation(t *testing.T) {
+	issued := queryClock{}.Now().Truncate(time.Second)
+	reading := issued.Add(900 * time.Millisecond)
+	if !unlinkProofFollowsParent(issued, reading.Add(4500*time.Millisecond)) {
+		t.Fatal("parent 4.5s ahead of the untruncated reading refused")
+	}
+	if unlinkProofFollowsParent(issued, issued.Add(time.Second+MaximumStampLead+time.Nanosecond)) {
+		t.Fatal("parent beyond the lead after truncation admitted")
+	}
+}

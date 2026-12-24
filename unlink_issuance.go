@@ -57,8 +57,10 @@ func BuildAccountUnlinkProofPayload(s AccountUnlinkProofSpec) (capability.Payloa
 // parent password proof's. The parent is stamped on the clock that verified
 // the password, usually the application clock, while the unlink proof is
 // stamped on database time truncated to the second, so the parent may lead
-// it by up to MaximumStampLead.
+// the untruncated database reading by up to MaximumStampLead. The reading
+// lies within the second after issued, so the lead is measured from the end
+// of that second.
 func unlinkProofFollowsParent(issued, parent time.Time) bool {
-	_, err := DeadlineInstant(issued, parent)
+	_, err := DeadlineInstant(issued.Add(time.Second), parent)
 	return err == nil
 }

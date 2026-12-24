@@ -64,7 +64,7 @@ func TestAccountUnlinkProofPayloadBindsOriginalIntentAndLifetime(t *testing.T) {
 	}
 	for name, change := range map[string]func(*AccountUnlinkProofSpec){
 		"issued beyond the stamp lead before parent": func(s *AccountUnlinkProofSpec) {
-			s.IssuedAt = preparation.Primary.Proof.IssuedAt.Truncate(time.Second).Add(-MaximumStampLead - time.Second)
+			s.IssuedAt = preparation.Primary.Proof.IssuedAt.Truncate(time.Second).Add(-MaximumStampLead - 2*time.Second)
 		},
 		"expires after parent": func(s *AccountUnlinkProofSpec) { s.ExpiresAt = preparation.Primary.Proof.ExpiresAt.Add(time.Second) },
 		"subsecond issue":      func(s *AccountUnlinkProofSpec) { s.IssuedAt = s.IssuedAt.Add(time.Microsecond) },
