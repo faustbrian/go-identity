@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"strings"
-	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -92,7 +91,7 @@ func (r *Repository) checkCanonicalRevokeOneCommit(ctx context.Context, w kernel
 		return identity.ForbiddenError{}
 	}
 	lifetime, err := source.record.Lifetime(at)
-	if err != nil || !at.Before(lifetime.ExpiresAt) || !now.Before(source.until) || source.until.After(now.Add(20*time.Second)) {
+	if err != nil || !at.Before(lifetime.ExpiresAt) || !now.Before(source.until) || beyondObservationCeiling(source.until, now) {
 		return identity.ForbiddenError{}
 	}
 	if r.canonicalCacheCheckpoint {

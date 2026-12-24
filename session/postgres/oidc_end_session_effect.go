@@ -133,7 +133,7 @@ func requireOriginalSessionWindow(ctx context.Context, w kernel.Work, source ses
 	if err != nil {
 		return err
 	}
-	if _, err := source.LifetimeAcross(now); err != nil || !now.Before(until) || until.After(now.Add(20*time.Second)) {
+	if _, err := source.LifetimeAcross(now); err != nil || !now.Before(until) || beyondObservationCeiling(until, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
