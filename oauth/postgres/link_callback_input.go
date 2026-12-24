@@ -237,7 +237,7 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 	if err != nil || !s.ownsSessionBearer(r.TenantID, r.Session, original) {
 		return out, identity.ForbiddenError{}
 	}
-	life, err := original.Lifetime(now)
+	life, err := original.LifetimeAcross(now)
 	if err != nil || !life.Fresh {
 		return out, identity.ForbiddenError{}
 	}

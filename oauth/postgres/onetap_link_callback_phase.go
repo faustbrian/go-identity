@@ -173,7 +173,7 @@ func (p *oneTapLinkCallbackPhase) requireSession(ctx context.Context, w kernel.W
 	if err != nil {
 		return err
 	}
-	lifetime, err := p.link.observed.Lifetime(now)
+	lifetime, err := p.link.observed.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
@@ -446,10 +446,16 @@ func (p *oneTapLinkCallbackPhase) checkCurrent(ctx context.Context, w kernel.Wor
 	if err != nil {
 		return err
 	}
-	if err := p.checkBrowser(now, p.execution.readStarted); err != nil {
+	// The browser read and the risk scope were stamped on the application
+	// clock; judge them at the latest of database time and those stamps.
+	at, err := identity.DeadlineInstant(now, p.execution.readStarted, p.execution.admission.Prepared().Scope.Now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	if err := p.checkBrowser(at, p.execution.readStarted); err != nil {
 		return err
 	}
-	return p.execution.admission.CheckAt(ctx, now)
+	return p.execution.admission.CheckAt(ctx, at)
 }
 
 // ApplyFeature fences the original session and known-empty MFA, reserves the

@@ -39,6 +39,21 @@
   `OAuthMFAMigrationSource` and the mfa/postgres factor history;
   `LogoutService.CheckMFAReadiness` is its startup readiness check.
 
+- Judge an original session in the link, One Tap link, provider info, token
+  access, token refresh, unlink and reauthentication flows with
+  `Session.LifetimeAcross` instead of an exact `Lifetime`, on database time
+  and on the application clock, so a session stamped on another clock up to
+  `identity.MaximumStampLead` ahead is admitted.
+- Provider info revalidates the session result with `GetResult.Validate` on
+  its accepting clock instead of `ValidateAt(database time)`.
+- Judge application-stamped times on database time at
+  `identity.DeadlineInstant`: the token access start, the One Tap link
+  browser read and risk scope, the proxy preview bind read and risk scope,
+  and the reauthentication proof's `IssuedAt` in the reauthentication phase,
+  its consumption and first-password use. The token refresh start, stamped
+  on database time, is judged the same way on the application clock, and the
+  proxy preview bind judges the production-issued binding the same way.
+
 - Add `SigninCompletionService.WithMFA` and `CheckMFAReadiness`. With MFA
   selected, an existing-account signin (callback or signin-token) whose
   verified user has enrolled factors ends with a sealed mfa-required output

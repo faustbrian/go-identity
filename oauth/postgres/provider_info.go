@@ -144,7 +144,12 @@ func (s *LinkService) authorizeProviderInfo(ctx context.Context, caller authoriz
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if observed.ValidateAt(now) != nil {
+	// now is database time, while the session was accepted on the session
+	// service's clock: revalidate it there and judge it across clocks here.
+	if observed.Validate() != nil {
+		return identity.ForbiddenError{}
+	}
+	if _, err := observed.Session.LifetimeAcross(now); err != nil {
 		return identity.ForbiddenError{}
 	}
 	caller = caller.Clone()

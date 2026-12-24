@@ -131,7 +131,7 @@ func (p *rpLinkPhase) requireFresh(now time.Time) error {
 	if p.flow.erased || now.Before(p.flow.loadedAt) || !now.Before(p.flow.loadedAt.Add(20*time.Second)) || now.Before(p.flow.binding.IssuedAt) || !now.Before(p.flow.binding.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
-	life, err := p.flow.original.Lifetime(now)
+	life, err := p.flow.original.LifetimeAcross(now)
 	if err != nil || !life.Fresh {
 		return identity.ForbiddenError{}
 	}

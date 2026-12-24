@@ -258,7 +258,7 @@ func (p *reauthenticationStartPhase) PrepareRequestKey(ctx context.Context, k ke
 	if !ok {
 		return nil, identity.ForbiddenError{}
 	}
-	lifetime, err := observed.Session.Lifetime(now)
+	lifetime, err := observed.Session.LifetimeAcross(now)
 	if err != nil {
 		return nil, err
 	}

@@ -121,7 +121,7 @@ func (p *providerRefreshPhase) requireCurrentSession(ctx context.Context, w kern
 	if err != nil || !p.input.validAt(now) {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := original.Lifetime(now)
+	lifetime, err := original.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
@@ -142,7 +142,7 @@ func (p *providerRefreshPhase) AdmitFeaturePreparation(ctx context.Context, w ke
 type providerRefreshAdmission struct{ phase *providerRefreshPhase }
 
 func (a providerRefreshAdmission) Check(ctx context.Context) error {
-	if ctx == nil || a.phase == nil || a.phase.input == nil || !a.phase.input.validAt(time.Now().UTC()) {
+	if ctx == nil || a.phase == nil || a.phase.input == nil || !a.phase.input.validAcross(time.Now().UTC()) {
 		return identity.ForbiddenError{}
 	}
 	return ctx.Err()

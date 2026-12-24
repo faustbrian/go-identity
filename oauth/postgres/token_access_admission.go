@@ -93,7 +93,7 @@ func (s *LinkService) authenticateProviderAccessToken(ctx context.Context, r Pro
 		b.UserID != identity.UserID(r.Caller.Request.Subject.ID) || !s.possesses(r.TenantID, r.Session, r.CSRFToken, observed.Session) {
 		return deny(identity.ForbiddenError{})
 	}
-	lifetime, err := observed.Session.Lifetime(now)
+	lifetime, err := observed.Session.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh {
 		return deny(identity.ForbiddenError{})
 	}
@@ -139,6 +139,14 @@ func (p providerAccessTokenInput) originalSession() (session.Session, error) {
 func (p providerAccessTokenInput) validAt(now time.Time) bool {
 	return rpUTCTime(p.Started) && rpUTCTime(p.ValidUntil) && rpUTCTime(now) && !now.Before(p.Started) && now.Before(p.ValidUntil) &&
 		p.ValidUntil.Sub(p.Started) <= 20*time.Second && rpUTCTime(p.ExpiresAt) && now.Before(p.ExpiresAt)
+}
+
+// validAcross is validAt for a check that reads a clock other than the
+// application clock that stamped Started, such as database time: it judges
+// the input at identity.DeadlineInstant(now, Started).
+func (p providerAccessTokenInput) validAcross(now time.Time) bool {
+	at, err := identity.DeadlineInstant(now, p.Started)
+	return err == nil && p.validAt(at)
 }
 func (p providerAccessTokenInput) matchesGrant(grant rpPreparedTokenSet) bool {
 	b, owner := grant.Binding, p.binding()

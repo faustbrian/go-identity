@@ -175,7 +175,7 @@ func (p *rpStartPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKe
 	if string(record.UserID) != string(r.Caller.Request.Subject.ID) || !s.possesses(r.TenantID, r.Session, r.CSRFToken, observed.Session) {
 		return nil, identity.ProofDeniedError{}
 	}
-	life, err := observed.Session.Lifetime(c.Session.Validation.Clock.Now())
+	life, err := observed.Session.LifetimeAcross(c.Session.Validation.Clock.Now())
 	if err != nil {
 		return nil, identity.ForbiddenError{}
 	}

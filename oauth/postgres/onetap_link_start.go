@@ -158,7 +158,7 @@ func (s *OneTapStartService) authenticateLinkSession(ctx context.Context, tenant
 	if err != nil || record.TenantID != tenant || record.UserID == "" || !s.linkPossesses(tenant, bearer, csrf, observed.Session) {
 		return nil, identity.ForbiddenError{}
 	}
-	life, err := observed.Session.Lifetime(now)
+	life, err := observed.Session.LifetimeAcross(now)
 	if err != nil || !life.Fresh {
 		return nil, identity.ForbiddenError{}
 	}
@@ -288,7 +288,7 @@ func (p *oneTapStartPhase) checkLinkSession(ctx context.Context, w kernel.Work, 
 	if _, err := mfapg.RequireOneTapLinkStartFactors(ctx, w, p, command, p.input.FactorVersion); err != nil {
 		return err
 	}
-	lifetime, err := original.Lifetime(now)
+	lifetime, err := original.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}

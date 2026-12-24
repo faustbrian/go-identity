@@ -148,7 +148,7 @@ func (p *rpStartPhase) check(ctx context.Context, w kernel.Work, command identit
 	if err != nil || now.Before(p.input.Started) || !now.Before(p.input.ValidUntil) {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := original.Lifetime(now)
+	lifetime, err := original.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}

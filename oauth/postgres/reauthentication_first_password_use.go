@@ -97,8 +97,12 @@ func sameOAuthFirstPasswordProof(a, b auth.ReauthenticationProof) bool {
 	return a == b
 }
 
+// freshOAuthFirstPasswordProof judges the proof on database time at
+// identity.DeadlineInstant: its IssuedAt is the provider's authentication
+// time, admitted on the application clock.
 func freshOAuthFirstPasswordProof(proof auth.ReauthenticationProof, now time.Time, maximumAge time.Duration) bool {
-	return !now.Before(proof.Proof.IssuedAt) && now.Before(proof.Proof.ExpiresAt) && now.Sub(proof.Proof.IssuedAt) < maximumAge
+	at, err := identity.DeadlineInstant(now, proof.Proof.IssuedAt)
+	return err == nil && at.Before(proof.Proof.ExpiresAt) && at.Sub(proof.Proof.IssuedAt) < maximumAge
 }
 
 func currentOAuthFirstPasswordAuthority(proof auth.ReauthenticationProof, observedAt, now time.Time, maximumAge time.Duration) bool {

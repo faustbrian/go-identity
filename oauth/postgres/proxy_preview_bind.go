@@ -89,8 +89,11 @@ func (s *ProxyPreviewService) bindPhase(ctx context.Context, r ProxyPreviewBindR
 	readStarted := s.config.Clock.Now().UTC()
 	l := proxyPreviewBindingLocator{Tenant: s.config.TenantID, Flow: b.TransactionID, OriginCommand: b.CommandID, IssuedAt: b.IssuedAt, ExpiresAt: b.ExpiresAt}
 	original := s.originCommand(l)
-	if original.ValidateFor(rpSigninStartOperation()) != nil || string(l.Flow) == string(l.OriginCommand) ||
-		readStarted.Before(l.IssuedAt) || !readStarted.Before(l.ExpiresAt) {
+	// The binding was issued on the production database clock; judge it at
+	// the latest of this clock and its issue time.
+	boundAt, err := identity.DeadlineInstant(readStarted, l.IssuedAt)
+	if err != nil || original.ValidateFor(rpSigninStartOperation()) != nil || string(l.Flow) == string(l.OriginCommand) ||
+		!boundAt.Before(l.ExpiresAt) {
 		return nil, oauthproxy.CompletionDenied
 	}
 	flow, err := sessionpg.ReadPreAuth(ctx, start.pool.Raw(), start.config.Session, l.Tenant, l.Flow)
@@ -220,7 +223,12 @@ func (p *proxyPreviewBindPhase) check(ctx context.Context, w kernel.Work, c iden
 		return err
 	}
 	now, err := w.DatabaseTime(ctx)
-	if err != nil || now.Before(p.readStarted) || !now.Before(p.readStarted.Add(20*time.Second)) || !now.Before(p.locator.ExpiresAt) {
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	// readStarted was stamped on the application clock.
+	now, err = identity.DeadlineInstant(now, p.readStarted)
+	if err != nil || !now.Before(p.readStarted.Add(20*time.Second)) || !now.Before(p.locator.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	scope := signinBrowserScope{Tenant: p.locator.Tenant, FlowID: p.locator.Flow, Cookie: p.request.FlowCookie, Origin: p.request.Origin,
@@ -240,7 +248,12 @@ func (p *proxyPreviewBindPhase) CheckFeatureCommit(ctx context.Context, w kernel
 	if err != nil {
 		return err
 	}
-	return p.admission.CheckAt(ctx, now)
+	// The risk scope was stamped on the application evaluator clock.
+	at, err := identity.DeadlineInstant(now, p.admission.Prepared().Scope.Now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	return p.admission.CheckAt(ctx, at)
 }
 
 func (p *proxyPreviewBindPhase) riskScope() (risk.Context, risk.Subject) {
