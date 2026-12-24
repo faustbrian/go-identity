@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `FeatureFailureOrganizationDeletionHeld` and
+  `FeatureFailureOrganizationDeletionHoldUninitialized`. Only go-organization's
+  native deletion admission (`identity.organization.delete`,
+  `organization-deletion` v1), acting for a user on an organization subject,
+  may journal them, so a held or uninitialized-hold refusal is an audited
+  terminal outcome that same-key replays return.
+
 - Remove the unreleased `Work.CompromisePasskeyCredential`,
   `CheckCompromisedPasskeyCredential` and `PasskeyCredentialCompromiseFields`.
   Breaking for any caller, though none exists: passkey compromise uses the

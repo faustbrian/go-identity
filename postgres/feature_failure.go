@@ -112,10 +112,31 @@ const (
 	// user deletion refused because the target owns more organizations than
 	// the sole-owner check reads in one bound.
 	FeatureFailureAdminDeleteOwnershipUnbounded
+	// FeatureFailureOrganizationDeletionHeld retains an original organization
+	// deletion admission refused because the organization's legal hold is
+	// placed.
+	FeatureFailureOrganizationDeletionHeld
+	// FeatureFailureOrganizationDeletionHoldUninitialized retains an original
+	// organization deletion admission refused because the organization's
+	// legal hold was never initialized (Unknown). The operator initializes it
+	// unheld through the organization hold owner before deletion.
+	FeatureFailureOrganizationDeletionHoldUninitialized
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminDeleteOwnershipUnbounded
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureOrganizationDeletionHoldUninitialized
+}
+
+// organizationDeletionOperation is go-organization's native deletion
+// admission descriptor. Only it may journal the organization deletion codes.
+func organizationDeletionOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "organization", OperationID: "identity.organization.delete", SchemaID: "organization-deletion", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
+// organizationDeletionFailureCode reports the codes only organization
+// deletion admission, acting for a user, may journal.
+func organizationDeletionFailureCode(c FeatureFailureCode) bool {
+	return c == FeatureFailureOrganizationDeletionHeld || c == FeatureFailureOrganizationDeletionHoldUninitialized
 }
 
 // adminRoleFailureCode reports the four codes only the admin role set owner,
@@ -139,7 +160,7 @@ func adminDeleteFailureCode(c FeatureFailureCode) bool {
 // userFailureCode reports the codes journaled for a user actor rather than a
 // service account.
 func userFailureCode(c FeatureFailureCode) bool {
-	return adminRoleFailureCode(c) || platformFailureCode(c) || adminDeleteFailureCode(c)
+	return adminRoleFailureCode(c) || platformFailureCode(c) || adminDeleteFailureCode(c) || organizationDeletionFailureCode(c)
 }
 
 // userFailureSubject is the plan subject type a user-actor code requires of
@@ -150,6 +171,9 @@ func userFailureSubject(op identity.FeatureOperation) string {
 	}
 	if op == adminUserDeleteOperation() {
 		return adminUserDeleteRecord
+	}
+	if op == organizationDeletionOperation() {
+		return "organization"
 	}
 	return platformSubject(op.OperationID)
 }
@@ -197,6 +221,9 @@ func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailure
 	}
 	if adminDeleteFailureCode(code) || op == adminUserDeleteOperation() {
 		return adminDeleteFailureCode(code) && op == adminUserDeleteOperation()
+	}
+	if organizationDeletionFailureCode(code) || op == organizationDeletionOperation() {
+		return organizationDeletionFailureCode(code) && op == organizationDeletionOperation()
 	}
 	if adminRoleFailureCode(code) || op == adminUserRoleSetOperation() {
 		return adminRoleFailureCode(code) && op == adminUserRoleSetOperation()
