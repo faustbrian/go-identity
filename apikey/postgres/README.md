@@ -658,6 +658,32 @@ cannot use it, writes nothing. Run it on a bounded schedule, passing each
 `Next` back until `Done`; convergence after a policy or role change is at most
 one interval times the number of pages.
 
+## User anonymization consumer
+
+`NewUserAnonymization(primary, config)` is the identity/apikey and
+identity/apikey/valkey user anonymization consumer. Install
+`UserAnonymizationMigrationSource` after the kernel's anonymization consumer
+history. With the cascade scope from trusted dispatch, call
+`Scrub(ctx, scope, cursor)` until `Done`. Each page, one bounded transaction
+under the kernel admission lock, revokes up to `BatchSize` of the user's own
+keys, blanks their Name and Metadata, bumps the configuration authority
+version (the verification and cache fence), and deletes the keys' command
+evidence, so their retries report `ErrRetryHorizonExpired`. Legacy import
+provenance is permanent: its record copy is blanked in place and its source
+fingerprint recomputed, so no hash of the old text remains; afterwards a
+re-import of the original record under a new request key conflicts, and the
+exact original request replays only its committed status. Organization keys
+are organization data and stay unchanged. `Complete` then records
+identity/apikey as Applied, or NotApplicable when the user never owned a key;
+`CompleteCache` records identity/apikey/valkey as NotApplicable, because the
+positive projection holds only the opaque user ID in envelope-sealed entries
+that expire at their bounded `ValidUntil`, and the key-version fence refuses a
+revoked key's cached principal. A recorded acknowledgement is returned before
+any hold check; a hold blocks a first erasure but never hides a committed
+one. `ReadUserAnonymizeAPIKeyCompletion` and
+`ReadUserAnonymizeAPIKeyCacheCompletion` are the kernel applications' trusted
+completion sources. A primary with a retained revision is refused.
+
 ## Organization archive revocation
 
 Archiving or deleting an organization advances its credential epoch, and

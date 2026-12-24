@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `UserAnonymization`, the identity/apikey and identity/apikey/valkey user
+  anonymization consumer: it revokes the user's keys, blanks their Name and
+  Metadata, removes their command evidence (blanking legacy import provenance
+  in place), and records signed acknowledgements, with
+  `UserAnonymizationMigrationSource`.
+
 - Add `PermissionNarrowingSweeper`: a scheduled, paged sweep that narrows
   stored user and organization key grants to current permission policy, each
   key as its own fenced reduction command under a maintenance actor limited to

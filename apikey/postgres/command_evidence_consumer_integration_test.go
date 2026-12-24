@@ -309,22 +309,28 @@ func TestCommandEvidenceKeepsImportProvenanceAndPurgesDeleteExpired(t *testing.T
 // it twice is an exact retry.
 func evidenceImportRequest(t *testing.T, f nativeConsumerFixture, c apikeypg.ServiceConfig, id string, expires time.Time) apikey.ImportRequest {
 	t.Helper()
+	return evidenceImportRequestFor(t, f, c, f.caller, f.user, id, expires)
+}
+
+// evidenceImportRequestFor builds the fixed import request for a given owner.
+func evidenceImportRequestFor(t *testing.T, f nativeConsumerFixture, c apikeypg.ServiceConfig, caller apikey.Authentication, user identity.UserID, id string, expires time.Time) apikey.ImportRequest {
+	t.Helper()
 	directory, err := kernel.NewRepository(f.pool, kernel.Config{MaximumDuration: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, err := directory.GetStatus(f.ctx, identity.UserStatusQuery{TenantID: baselineTenant, UserID: f.user})
+	status, err := directory.GetStatus(f.ctx, identity.UserStatusQuery{TenantID: baselineTenant, UserID: user})
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := apikey.NewOwner(apikey.OwnerSpec{TenantID: baselineTenant, Kind: apikey.OwnerUser, UserID: f.user, Version: status.AuthorityVersion})
+	owner, err := apikey.NewOwner(apikey.OwnerSpec{TenantID: baselineTenant, Kind: apikey.OwnerUser, UserID: user, Version: status.AuthorityVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
 	spec := c.LegacyConfiguration.Spec()
 	record := apikey.Record{ID: apikey.KeyID(id), Owner: owner, Version: 3, AuthorityVersion: 2, ConfigurationID: spec.ID, ConfigurationRevision: spec.Revision, Name: "historical evidence specimen", Status: apikey.KeyActive, Grant: []string{"invoice.read"}, CreatedAt: time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Microsecond), ExpiresAt: expires, RootID: apikey.KeyID(id), RootVersion: 2, PreviousID: "retained-predecessor", Issuer: spec.Issuer, Environment: spec.Environment, Audience: spec.Audience}
 	digest, _ := apikey.NewLegacyDigest(sha256.Sum256([]byte("evidence-historical-" + id)))
-	return apikey.ImportRequest{Authentication: f.caller, IdempotencyKey: expiryKey(t, "evidence-import-"+id), Record: record, Digest: digest, SourceID: "authenticated-source", SourceVersion: 1, Network: "192.0.2.44"}
+	return apikey.ImportRequest{Authentication: caller, IdempotencyKey: expiryKey(t, "evidence-import-"+id), Record: record, Digest: digest, SourceID: "authenticated-source", SourceVersion: 1, Network: "192.0.2.44"}
 }
 
 func TestCommandEvidencePurgedPermissionReductionRetry(t *testing.T) {
