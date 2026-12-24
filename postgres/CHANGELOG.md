@@ -101,6 +101,14 @@
   native owner can attribute. A hold returns Held before any storage read;
   families without installed storage are skipped.
 
+- Judge clocks per the identity clock policy. The authenticated
+  session-issue reservation and its checks judge the application-stamped
+  sign-in proof at `identity.DeadlineInstant(dbNow, Proof.IssuedAt)`. The
+  first user-list page's 15 minute cap, the status suspension cap, the
+  restored unlink proof's parent order and `SealObject`'s manifest creation
+  time each admit a stamp up to `identity.MaximumStampLead` ahead of database
+  time, and still refuse one further ahead.
+
 - Admit the password compromise lifecycle cascade in the compromise's own
   commit. `PasswordCompromiseCascadeMigrationSource` extends the status cascade
   scope (expansion then validation, after every other scope rebuild; factor

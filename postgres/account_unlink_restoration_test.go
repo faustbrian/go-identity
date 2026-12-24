@@ -49,10 +49,22 @@ func TestAccountUnlinkRestorationPreservesOriginalIntentAndEarliestAuthority(t *
 		func(s *identity.AccountUnlinkPreparationCommand) {
 			s.Primary.Proof.ExpiresAt = time.Unix(1050, 0).Add(-time.Nanosecond)
 		},
-		func(s *identity.AccountUnlinkPreparationCommand) { s.Primary.Proof.IssuedAt = time.Unix(991, 0) },
+		func(s *identity.AccountUnlinkPreparationCommand) {
+			s.Primary.Proof.IssuedAt = time.Unix(990, 0).Add(identity.MaximumStampLead + time.Second)
+		},
 	} {
 		if _, _, err := c.prepareRestoredAccountUnlink(recordUnlinkPreparation(t, change, 1), generated, declaration, final); err == nil {
 			t.Fatal("generated child changed original intent, counters or authority interval")
+		}
+	}
+	// The parent password proof is stamped on the verifying clock, which may
+	// lead the database-stamped child by identity.MaximumStampLead.
+	for _, lead := range []time.Duration{time.Second, 2 * time.Second, identity.MaximumStampLead} {
+		parent := recordUnlinkPreparation(t, func(s *identity.AccountUnlinkPreparationCommand) {
+			s.Primary.Proof.IssuedAt = time.Unix(990, 0).Add(lead)
+		}, 1)
+		if _, _, err := c.prepareRestoredAccountUnlink(parent, generated, declaration, final); err != nil {
+			t.Fatal("child within the stamp lead of its parent was refused", lead, err)
 		}
 	}
 	for _, mutate := range []func(*CommandPlan){

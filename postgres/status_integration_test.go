@@ -251,6 +251,46 @@ func testStatusLifecycle(t *testing.T, ctx context.Context, pool *database.Pool,
 			t.Fatal("elapsed expiry restored authority", e)
 		}
 	})
+	t.Run("maximum suspension admits an application clock within the stamp lead", func(t *testing.T) {
+		// The caller admits ExpiresAt = its clock + MaximumSuspension. The
+		// owner judges the cap on database time, which may trail or lead
+		// that clock; a lead within identity.MaximumStampLead is admitted.
+		for i, tc := range []struct {
+			name      string
+			ahead     time.Duration
+			committed bool
+		}{
+			{"application 2s ahead", 2 * time.Second, true},
+			{"application 100ms behind", -100 * time.Millisecond, true},
+			{"application beyond the maximum lead", identity.MaximumStampLead + time.Second, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				user := identity.UserID("skew-user-" + strconv.Itoa(i))
+				if _, e := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('status',$1,'active',1)`, string(user)); e != nil {
+					t.Fatal(e)
+				}
+				base := command("identity.user.suspend", 1, 1)
+				spec, _ := base.UserStatus()
+				spec.Binding.UserID = user
+				var now time.Time
+				if e := pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); e != nil {
+					t.Fatal(e)
+				}
+				spec.ExpiresAt = now.UTC().Add(tc.ahead).Add(statusFixtureConfig().Policy.MaximumSuspension).Truncate(time.Microsecond)
+				cmd, e := identity.NewUserStatusCommand(spec)
+				if e != nil {
+					t.Fatal(e)
+				}
+				r, e := owner.Execute(ctx, cmd)
+				if tc.committed && (e != nil || r.Outcome != identity.CommitOutcomeCommitted) {
+					t.Fatal("suspension at the maximum within the stamp lead was refused", tc.ahead, r.Outcome, e)
+				}
+				if !tc.committed && (e != nil || r.Outcome != identity.CommitOutcomeNotCommitted) {
+					t.Fatal("suspension beyond the stamp lead was admitted", tc.ahead, r.Outcome, e)
+				}
+			})
+		}
+	})
 	changedConfig := statusFixtureConfig()
 	t.Run("expiry is rechecked after the user row lock", func(t *testing.T) {
 		blocker, e := pool.Raw().Begin(ctx)

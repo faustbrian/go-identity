@@ -239,10 +239,20 @@ func (o *CreationUnitOfWork) applyStatus(ctx context.Context, w Work, command id
 	}
 	restriction := time.Duration(0)
 	if !spec.ExpiresAt.IsZero() {
-		if !spec.ExpiresAt.After(now) || spec.ExpiresAt.After(now.Add(c.Policy.MaximumSuspension)) {
+		if !spec.ExpiresAt.After(now) {
 			return invalid(identity.InvalidInputError{Field: "status_expiry"})
 		}
-		restriction = spec.ExpiresAt.Sub(now)
+		// The caller admitted the expiry against its own clock with the same
+		// cap. The cap is a not-before check on the request time it implies,
+		// which may lead database time by MaximumStampLead; the restriction
+		// is measured from that instant so it never exceeds the cap.
+		at := now
+		if spec.ExpiresAt.After(now.Add(c.Policy.MaximumSuspension)) {
+			if at, err = identity.DeadlineInstant(now, spec.ExpiresAt.Add(-c.Policy.MaximumSuspension)); err != nil {
+				return invalid(identity.InvalidInputError{Field: "status_expiry"})
+			}
+		}
+		restriction = spec.ExpiresAt.Sub(at)
 	}
 	if err := c.Policy.CheckTransition(current.User.Status, spec.TargetStatus, spec.Reason != "", restriction); err != nil {
 		return invalid(identity.ForbiddenError{})
