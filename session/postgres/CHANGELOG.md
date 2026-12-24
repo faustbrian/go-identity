@@ -137,7 +137,6 @@
   command consumes the original OAuth signin browser (action
   identity.oauth.callback) under its own command and policy; generic
   consumption is unchanged.
-||||||| parent of 77831442 (feat(session/postgres): select orgs on password MFA)
 
 - `SSOProviderDeletionSessionRevocationMigrationSource` accepts an empty
   `PreviousConstraint`: it then selects the sole installed purpose guard
