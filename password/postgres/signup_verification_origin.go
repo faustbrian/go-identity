@@ -83,7 +83,7 @@ func (s *SignupService) readRegistrationVerification(ctx context.Context, proof 
 	if err != nil {
 		return spec, 0, original, err
 	}
-	if c.Verification.Policy.Authorize(grant, spec, c.Coordinator.QueryPolicy.Clock.Now()) != nil {
+	if c.Verification.Policy.Authorize(grant, spec, grantInstant(c.Coordinator.QueryPolicy.Clock.Now(), grant)) != nil {
 		return spec, 0, original, identity.ForbiddenError{}
 	}
 	return spec, version, flow, nil

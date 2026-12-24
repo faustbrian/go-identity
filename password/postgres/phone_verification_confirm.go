@@ -97,7 +97,7 @@ func (p *phoneConfirmationPhase) check(ctx context.Context, w kernel.Work, c ide
 	if now.Before(p.source.at) || !now.Before(p.source.until) {
 		return identity.ForbiddenError{}
 	}
-	return p.admission.CheckAt(ctx, now)
+	return checkAuthenticationAcross(ctx, p.admission, now)
 }
 func (p *phoneConfirmationPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if err := w.RequireFeatureCommand(ctx, p, c); err != nil {

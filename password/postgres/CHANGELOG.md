@@ -21,6 +21,22 @@
   keeping `ErrPasswordAnonymizationCheckpointAbsent` in the chain, and refuses
   a typed nil transaction as invalid input.
 
+- Checks follow the clock policy of package identity. Database-time checks
+  judge application stamps (reauthentication proofs, browser sessions and
+  pre-auth flows, risk admissions and their signals, verification sign-in
+  and MFA steps) at `identity.DeadlineInstant`, and application-clock checks
+  judge database stamps (password reset, phone reset and registration
+  verification grants, identifier `VerifiedAt`, a TOTP factor's
+  `VerifiedAt`, sessions issued on database time) the same way. A stamp up
+  to `identity.MaximumStampLead` ahead of the reading clock is now admitted,
+  where the same sign-in, reauthentication, email, phone, username,
+  password change, reset, signup and first-password flows used to fail
+  closed under ordinary skew; one further ahead is still refused, and every
+  deadline is still judged on the reading clock, never before now.
+  Capability verification of a database-stamped grant on the application
+  clock passes `identity.MaximumStampLead` as payload skew only, and the
+  grant's own authorization then judges its expiry exactly.
+
 - Add `AnonymizedPasswordCompletion`, the `identity/password` anonymization
   consumer checkpoint, and `UserAnonymizeCompletionMigrationSource`, which
   adds its immutable acknowledgement table. `Complete` seals one Applied
@@ -58,6 +74,7 @@
   system clock reads nanoseconds, which PostgreSQL cannot store, so a
   consumer comparing the stored proof refused it as unavailable.
   `NewSigninService` now refuses a `ProofTTL` with sub-microsecond digits.
+||||||| parent of aba10e7c (fix(password/postgres): judge stamps across clocks)
 
 - Password sign-in MFA AllowedMethods may include "security-key", alone or
   with TOTP, OTP and recovery-code (at most four). It requires security-key

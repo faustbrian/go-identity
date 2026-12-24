@@ -121,10 +121,15 @@ func (e *signupExecution) checkFacts(ctx context.Context, w kernel.Work) error {
 	if err != nil {
 		return err
 	}
-	if err := e.admission.CheckAt(ctx, now); err != nil {
+	scope := e.admission.Prepared().Scope
+	at, err := admissionInstant(now, scope, e.facts)
+	if err != nil {
 		return password.ErrPasswordWork
 	}
-	return checkSignupScreening(ctx, e.input.generation.screening.Policy, e.admission.Prepared().Scope, e.facts, now)
+	if err := e.admission.CheckAt(ctx, at); err != nil {
+		return password.ErrPasswordWork
+	}
+	return checkSignupScreening(ctx, e.input.generation.screening.Policy, scope, e.facts, at)
 }
 
 func (e *signupExecution) apply(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {

@@ -53,7 +53,7 @@ func (s *ResetService) ResetInspect(ctx context.Context, r password.ResetInspect
 		return invalid(err)
 	}
 	now := c.Coordinator.QueryPolicy.Clock.Now()
-	origin, err := s.profile.ResolveOriginal(grant, now)
+	origin, err := s.profile.ResolveOriginal(grant, grantInstant(now, grant))
 	if err != nil || origin.TenantID != r.TenantID || origin.OriginCommandID != original || origin.FactorVersion == 0 {
 		return out, nil
 	}

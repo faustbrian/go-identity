@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -16,7 +17,12 @@ func TestUserAnonymizeActorKeepsOriginalTOTPFreshness(t *testing.T) {
 	if actor.factorDeadline() != limit || !actor.currentFactorTime(verified) || !actor.currentFactorTime(limit.Add(-time.Nanosecond)) {
 		t.Fatal("original TOTP window changed")
 	}
-	if actor.currentFactorTime(verified.Add(-time.Nanosecond)) || actor.currentFactorTime(limit) {
+	// The database clock stamps VerifiedAt: a lead within the bound is a
+	// clock difference, not a future factor.
+	if !actor.currentFactorTime(verified.Add(-identity.MaximumStampLead)) {
+		t.Fatal("a factor stamped within the maximum lead was refused")
+	}
+	if actor.currentFactorTime(verified.Add(-identity.MaximumStampLead-time.Nanosecond)) || actor.currentFactorTime(limit) || actor.currentFactorTime(time.Time{}) {
 		t.Fatal("future or expired TOTP established current authority")
 	}
 	if state := actor.factorState(); state.EnrollmentVersion != 3 || state.AuthorityVersion != 8 {

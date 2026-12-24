@@ -98,6 +98,22 @@ func (p *verificationSigninPhase) ValidateFeatureCommand(command identity.Comman
 	return nil
 }
 
+// commitInstant returns the instant at which the database-time commit check
+// judges the browser flow, the verification sign-in metadata and the risk
+// admission, which the application clock stamped. An unreadable record or a
+// stamp beyond identity.MaximumStampLead returns now, so checkTime refuses.
+func (p *verificationSigninPhase) commitInstant(now time.Time) time.Time {
+	metadata, err := p.record.MagicLinkAuthentication().Bindings()
+	if err != nil {
+		return now
+	}
+	at, err := identity.DeadlineInstant(flowInstant(now, p.flow), metadata.AuthenticatedAt, p.admission.Prepared().Scope.Now)
+	if err != nil || at.Sub(now) > identity.MaximumStampLead {
+		return now
+	}
+	return at
+}
+
 func (p *verificationSigninPhase) checkTime(ctx context.Context, at time.Time) error {
 	if p == nil || p.service == nil || p.command == (identity.Command{}) {
 		return email.ErrInvalidVerification
@@ -130,7 +146,7 @@ func (p *verificationSigninPhase) CheckFeatureCommit(ctx context.Context, w kern
 	if err != nil {
 		return err
 	}
-	if err := p.checkTime(ctx, now); err != nil {
+	if err := p.checkTime(ctx, p.commitInstant(now)); err != nil {
 		return err
 	}
 	if err := p.service.effect.CheckCurrent(ctx, w, p, command, p.recipient, p.confirmation); err != nil {

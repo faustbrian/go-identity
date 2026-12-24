@@ -370,7 +370,7 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 		return result, readerFailure(ctx)
 	}
 	now := s.c.Verifier.Now().UTC()
-	lifetime, err := original.Lifetime(now)
+	lifetime, err := original.LifetimeAcross(now)
 	if err != nil {
 		return result, identity.ForbiddenError{}
 	}
@@ -492,7 +492,7 @@ func (s *ReauthenticationService) lookup(ctx context.Context, tenant identity.Te
 		}
 		found = row.Session
 	}
-	if _, err = found.Lifetime(s.c.Verifier.Now()); err != nil {
+	if _, err = found.LifetimeAcross(s.c.Verifier.Now()); err != nil {
 		return session.Session{}, identity.ForbiddenError{}
 	}
 	return found, nil

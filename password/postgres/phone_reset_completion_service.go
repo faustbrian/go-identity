@@ -209,7 +209,7 @@ func (s *PhonePasswordResetService) PasswordResetComplete(ctx context.Context, r
 	if err != nil {
 		return out, err
 	}
-	origin, err := n.link.profile.ResolveOriginal(grant, time.Now().UTC())
+	origin, err := n.link.profile.ResolveOriginal(grant, grantInstant(time.Now().UTC(), grant))
 	if err != nil || origin.TenantID != r.TenantID || origin.OriginCommandID != sourceID || r.CommandID == sourceID || r.RiskIssuanceCommandID == sourceID {
 		return out, identity.ForbiddenError{}
 	}

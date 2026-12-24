@@ -83,16 +83,22 @@ func (p *passwordChangePhase) checkTime(ctx context.Context, w kernel.Work) erro
 	if err != nil {
 		return err
 	}
+	at, err := reauthenticationInstant(now, p.record.Proof.Proof.IssuedAt, p.original)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	use := p.use
-	use.ProofUse.Now = now
+	use.ProofUse.Now = at
 	if p.record.Proof.Validate(use) != nil {
 		return identity.ForbiddenError{}
 	}
-	if _, err = p.original.Lifetime(now); err != nil {
+	if _, err = p.original.Lifetime(at); err != nil {
 		return identity.ForbiddenError{}
 	}
-	scope := p.scope
-	scope.Now = now
+	scope, err := assessmentScope(p.scope, now, p.facts)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	decision, err := p.service.assessChangeProviders(ctx, scope, p.facts)
 	if err != nil || decision.Action != risk.Allow {
 		return identity.ForbiddenError{}

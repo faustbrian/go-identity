@@ -246,6 +246,22 @@ func (p *verificationMFAChallengePhase) plan(generated bool) (kernel.CommandPlan
 	return plan, nil
 }
 
+// commitInstant returns the instant at which the database-time check judges
+// the browser flow, the verification step, the risk admission and the MFA
+// continuation, which the application clock stamped. A stamp beyond
+// identity.MaximumStampLead returns now, so checkTime refuses.
+func (p *verificationMFAChallengePhase) commitInstant(now time.Time) time.Time {
+	stamps := []time.Time{p.input.at, p.input.admission.Prepared().Scope.Now}
+	if spec, err := p.continuation.Bindings(); err == nil {
+		stamps = append(stamps, spec.IssuedAt)
+	}
+	at, err := identity.DeadlineInstant(flowInstant(now, p.input.flow), stamps...)
+	if err != nil || at.Sub(now) > identity.MaximumStampLead {
+		return now
+	}
+	return at
+}
+
 func (p *verificationMFAChallengePhase) checkTime(ctx context.Context, at time.Time) error {
 	if err := p.service.originalBrowser(p.input.request, p.input.origin, p.input.flow, at); err != nil {
 		return err
@@ -265,10 +281,11 @@ func (p *verificationMFAChallengePhase) checkCurrent(ctx context.Context, w kern
 	if p == nil || p.service == nil || c != p.original && c != p.command {
 		return email.ErrInvalidVerification
 	}
-	at, err := w.DatabaseTime(ctx)
+	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
 	}
+	at := p.commitInstant(now)
 	if err = p.checkTime(ctx, at); err != nil {
 		return err
 	}

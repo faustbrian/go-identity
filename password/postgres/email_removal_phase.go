@@ -293,7 +293,7 @@ func (p *emailRemovalPhase) check(ctx context.Context, w kernel.Work, c identity
 	if err != nil {
 		return err
 	}
-	return p.admission.CheckAt(ctx, now)
+	return checkProtectedAcross(ctx, p.admission, now)
 }
 func (p *emailRemovalPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if err := w.RequireFeatureCommand(ctx, p, c); err != nil {
