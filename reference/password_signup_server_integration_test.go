@@ -5676,7 +5676,7 @@ END $$`); err != nil {
 			proveReferenceEnterpriseOIDCJourney(t, ctx, client, origin, ordinaryFeatures, enterpriseIssuer, selected)
 			legacy := readReferenceEnterpriseJITLegacyState(t, ctx, deps, selected)
 			configureReferenceEnterpriseJIT(t, &c, enterpriseIssuer)
-			upgraded, jitFeatures := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, func(stores reference.StoreSet) {
+			upgraded, _ := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, func(stores reference.StoreSet) {
 				request := applyRequest(t, ctx, stores, modules)
 				request.CommandID, request.IdempotencyKey = "migration_command_0002", enterpriseKey(t, "enterprise-jit-migration")
 				result, err := stores.ReferenceMigrationApply(ctx, request)
@@ -5689,7 +5689,28 @@ END $$`); err != nil {
 			if readReferenceEnterpriseJITLegacyState(t, ctx, deps, selected) != legacy {
 				t.Fatal("JIT opt-in migrations rewrote the existing enterprise identity, membership or factor authority")
 			}
-			proveReferenceEnterpriseOIDCJITJourney(t, ctx, client, origin, jitFeatures, enterpriseIssuer, selected, deps, c)
+			// A rejecting login hook refuses the first login with nothing
+			// created; an allowing hook leaves the JIT journey unchanged.
+			deny := &referenceEnterpriseLoginHook{reject: true}
+			c.EnterpriseOIDC.Completion.Hooks = referenceEnterpriseLoginHooks(t, deny)
+			denied, _ := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
+			handler = denied.Handler()
+			organizationHandler.Store(&handler)
+			beforeDenial := readReferenceEnterpriseJITCounts(t, ctx, deps, selected)
+			proveReferenceEnterpriseOIDCKeyDenial(t, ctx, client, origin, enterpriseIssuer, selected, "enterprise-jit-hook-denial")
+			if readReferenceEnterpriseJITCounts(t, ctx, deps, selected) != beforeDenial || len(deny.before) != 1 || deny.field(t, "sso_login_kind") != "jit-create" {
+				t.Fatal("a rejecting login hook did not refuse the first login with nothing created")
+			}
+			allow := &referenceEnterpriseLoginHook{}
+			c.EnterpriseOIDC.Completion.Hooks = referenceEnterpriseLoginHooks(t, allow)
+			allowed, allowedFeatures := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
+			handler = allowed.Handler()
+			organizationHandler.Store(&handler)
+			proveReferenceEnterpriseOIDCJITJourney(t, ctx, client, origin, allowedFeatures, enterpriseIssuer, selected, deps, c)
+			if len(allow.before) != 1 || allow.field(t, "sso_login_kind") != "jit-create" || len(allow.after) != 1 ||
+				allow.after[0].Observation.Outcome != identity.AttemptedCommitOutcomeCommitted {
+				t.Fatal("an allowing login hook did not see the JIT proposal once and observe its commit")
+			}
 			return
 		}
 		var roleEpoch uint64

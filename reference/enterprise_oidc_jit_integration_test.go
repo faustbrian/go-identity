@@ -6,7 +6,9 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
@@ -179,4 +181,48 @@ EXISTS(SELECT 1 FROM sso_providers.provider_login_token_sets v JOIN identity.acc
 		t.Fatalf("reference cookie does not represent the exact ordinary JIT graph: user=%t mailbox=%t account=%t member=%t factor=%t authority=%t vault=%t: %v",
 			exactUser, exactMailbox, exactAccount, exactMember, exactFactor, exactAuthorities, exactVault, err)
 	}
+}
+
+// referenceEnterpriseLoginHook records SSO login hook calls and optionally
+// rejects every proposal.
+type referenceEnterpriseLoginHook struct {
+	reject bool
+	before []identity.BeforeHookInput
+	after  []identity.AfterHookInput
+}
+
+func (h *referenceEnterpriseLoginHook) Before(_ context.Context, in identity.BeforeHookInput) (identity.BeforeHookResult, error) {
+	h.before = append(h.before, in)
+	if h.reject {
+		return identity.BeforeHookResult{Decision: identity.BeforeHookReject, Reasons: []identity.PolicyReason{"blocked"}}, nil
+	}
+	return identity.BeforeHookResult{Decision: identity.BeforeHookContinue}, nil
+}
+
+func (h *referenceEnterpriseLoginHook) After(_ context.Context, in identity.AfterHookInput) error {
+	h.after = append(h.after, in)
+	return nil
+}
+
+func (h *referenceEnterpriseLoginHook) field(t *testing.T, name string) string {
+	t.Helper()
+	for _, f := range h.before[len(h.before)-1].Fields {
+		if strings.Contains(f.Value.String, "@") {
+			t.Fatal("a login hook saw a mailbox", f.Name)
+		}
+		if f.Name == name {
+			return f.Value.String
+		}
+	}
+	t.Fatal("login hook proposal lacks", name)
+	return ""
+}
+
+func referenceEnterpriseLoginHooks(t *testing.T, h *referenceEnterpriseLoginHook) *ssopg.LoginHooks {
+	t.Helper()
+	hooks, err := ssopg.NewLoginHooks([]identity.Hook{h}, ssopg.LoginHooksConfig{Reasons: []identity.PolicyReason{"blocked"}, MaximumDuration: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hooks
 }
