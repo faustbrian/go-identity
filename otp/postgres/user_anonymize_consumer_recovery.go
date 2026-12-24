@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -37,19 +36,23 @@ func (s *SigninService) UserAnonymizeOTPConsumerOperations() []string {
 	return []string{string(s.owner.signin.operation(identity.FeatureSubjectUser).OperationID)}
 }
 
-// RecoverUserAnonymizeOTPConsumer recovers a pending sign-in consuming command
-// with the service's coordinator; a phone TOTP continuation plan, which only
-// the selected MFA recovery registry admits, falls back to that registry.
+// RecoverUserAnonymizeOTPConsumer recovers a pending sign-in consuming command.
+// The coordinator is chosen by composition, never by retrying on failure: a
+// phone service with TOTP continuation recovers every one of its sign-ins
+// with its MFA recovery registry, which admits both its single-factor and
+// continuation plans (the MFA service refuses CAPTCHA, so that registry is a
+// superset of its ordinary one); every other service uses its coordinator.
 func (s *SigninService) RecoverUserAnonymizeOTPConsumer(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID, selection kernel.UserAnonymizeConsumerSelection, owner kernel.UserAnonymizeOTPConsumerOwner) (kernel.UserAnonymizeOTPConsumerRecoveryResult, error) {
 	if s == nil || s.coordinator == nil {
 		return invalidConsumerRecovery()
 	}
-	out, err := s.coordinator.RecoverUserAnonymizeOTPConsumer(ctx, tx, scope, original, selection, owner)
-	var unavailable identity.UnavailableError
-	if s.phoneMFA != nil && s.phoneMFA.recovery != nil && errors.As(err, &unavailable) {
+	if s.phoneMFA != nil {
+		if s.phoneMFA.recovery == nil {
+			return invalidConsumerRecovery()
+		}
 		return s.phoneMFA.recovery.RecoverUserAnonymizeOTPConsumer(ctx, tx, scope, original, selection, owner)
 	}
-	return out, err
+	return s.coordinator.RecoverUserAnonymizeOTPConsumer(ctx, tx, scope, original, selection, owner)
 }
 
 // UserAnonymizeOTPConsumerOperations returns the phone sign-in operation.
