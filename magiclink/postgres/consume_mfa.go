@@ -279,7 +279,7 @@ func (p *consumePhase) checkMFA(ctx context.Context, w kernel.Work, c identity.C
 	if _, err := p.service.request.validateConsumptionScope(p.request, p.flow, p.grant, p.origin, p.selected.recipient, now); err != nil {
 		return err
 	}
-	return p.service.request.admitFlow(p.flowInput(), p.flow, now)
+	return p.service.request.admitFlowAcross(p.flowInput(), p.flow, now)
 }
 
 func (p *consumePhase) applyMFA(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
