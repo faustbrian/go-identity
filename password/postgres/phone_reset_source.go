@@ -3,6 +3,7 @@ package passwordpostgres
 import (
 	"context"
 	"crypto/hmac"
+	"errors"
 	"slices"
 	"time"
 
@@ -37,6 +38,10 @@ type phonePasswordRecoverySource struct {
 	policyVersion             uint64
 	origins, callbacks        []string
 	maximum                   time.Duration
+	// suppress turns an account-dependent refusal into a suppressed selection
+	// instead of an error, so an absent, unverified or ineligible account is
+	// indistinguishable from an eligible one to the initiating caller.
+	suppress bool
 }
 
 type phonePasswordRecoverySelection struct {
@@ -47,6 +52,9 @@ type phonePasswordRecoverySelection struct {
 	policy     kernel.UserAuthorizationAdmission
 	factor     mfapg.TOTPFactorSnapshot
 	observedAt time.Time
+	// suppressed marks an account-dependent refusal under suppression. Only
+	// flow and observedAt are set; no recipient, credential or factor is.
+	suppressed bool
 	// The SMS owner's narrower known-user query is read once during original
 	// keyed preparation. Its timestamp participates in the actual SMS AAD.
 	smsObservedAt time.Time
@@ -166,15 +174,18 @@ func (s *phonePasswordRecoverySource) prepareOriginal(ctx context.Context, r pho
 		return phonePasswordRecoverySelection{}, err
 	}
 	if out.recipient.Suppressed {
-		return phonePasswordRecoverySelection{}, identity.ForbiddenError{}
+		return s.suppressed(ctx, r.TenantID, out, identity.ForbiddenError{})
 	}
 	material, err := s.passwords.ReadPasswordCredential(ctx, password.CredentialKey{TenantID: r.TenantID, SubjectID: out.recipient.User.ID})
+	if errors.Is(err, password.ErrCredentialAbsent) {
+		return s.suppressed(ctx, r.TenantID, out, readerFailure(ctx))
+	}
 	if err != nil {
 		return phonePasswordRecoverySelection{}, readerFailure(ctx)
 	}
 	a := material.Authority()
 	if a.User.ID != out.recipient.User.ID || a.User.Status != identity.StatusActive || !a.Enabled || !a.ExpiresAt.IsZero() && !out.observedAt.Before(a.ExpiresAt) || a.AuthorityVersion != out.recipient.CredentialAuthorityVersion {
-		return phonePasswordRecoverySelection{}, identity.ForbiddenError{}
+		return s.suppressed(ctx, r.TenantID, out, identity.ForbiddenError{})
 	}
 	out.credential = kernel.CredentialAdmission{Credential: a.Credential, UserAuthorityVersion: out.recipient.UserAuthorityVersion, IdentifierAuthorityVersion: out.recipient.IdentifierAuthorityVersion, CredentialAuthorityVersion: a.AuthorityVersion}
 	directory, err := s.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: s.global, TenantID: r.TenantID})
@@ -191,8 +202,29 @@ func (s *phonePasswordRecoverySource) prepareOriginal(ctx context.Context, r pho
 	}
 	out.policy = kernel.UserAuthorizationAdmission{Scope: policy.Scope, Version: policy.Version}
 	out.factor, err = s.factors.SelectForPhoneRecovery(ctx, r.TenantID, out.recipient.User.ID)
+	if _, forbidden := errors.AsType[identity.ForbiddenError](err); forbidden {
+		return s.suppressed(ctx, r.TenantID, out, err)
+	}
 	if err != nil {
 		return phonePasswordRecoverySelection{}, err
 	}
 	return out, nil
+}
+
+// suppressed returns refusal unchanged without suppression. Under
+// suppression it returns only the authenticated flow and observation time.
+// The tenant-wide directory check still runs, so a disabled directory refuses
+// every number alike rather than only registered ones.
+func (s *phonePasswordRecoverySource) suppressed(ctx context.Context, tenant identity.TenantID, out phonePasswordRecoverySelection, refusal error) (phonePasswordRecoverySelection, error) {
+	if !s.suppress {
+		return phonePasswordRecoverySelection{}, refusal
+	}
+	directory, err := s.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: s.global, TenantID: tenant})
+	if err != nil {
+		return phonePasswordRecoverySelection{}, err
+	}
+	if !directory.Enabled {
+		return phonePasswordRecoverySelection{}, identity.ForbiddenError{}
+	}
+	return phonePasswordRecoverySelection{flow: out.flow, observedAt: out.observedAt, suppressed: true}, nil
 }

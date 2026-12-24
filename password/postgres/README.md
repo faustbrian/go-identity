@@ -394,7 +394,9 @@ Start with a lookup-free, canonical-target-bound recovery pre-auth transaction
 whose purpose is `PreAuthPhonePasswordRecovery`. Call
 `EvaluatePasswordResetRequestRisk` with its actual browser and canonical number;
 the native owner selects the current verified phone, password and confirmed
-independent TOTP account. Call `RequestPasswordReset` with that original evidence
+independent TOTP account. With `Risk.Store.SuppressedInitiation`, a number
+without such an account still gets evidence of the same shape from the same
+providers and counters, issued subjectless and scoped to the pre-auth flow. Call `RequestPasswordReset` with that original evidence
 and a stable request key. The enumeration-safe receipt means acceptance, not
 delivery or proof that an account exists. Dispatch the two encrypted original
 SMS intents using the existing delivery worker and configured sender.

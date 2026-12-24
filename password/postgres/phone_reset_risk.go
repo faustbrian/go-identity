@@ -52,10 +52,29 @@ type phonePasswordRecoveryRisk struct {
 // request-key preparation retains the complete original PhoneEvidenceRequest;
 // PrepareUse resolves its existing encrypted issuance, never today's new facts.
 func newPhonePasswordRecoveryRisk(pool *database.Pool, c phonePasswordRecoveryRiskConfig, caller authorization.DecisionContext, resolved identity.UserID) (*phonePasswordRecoveryRisk, error) {
-	if pool == nil || pool.Raw() == nil || caller.Validate() != nil || caller.Request.Subject.Kind != authorization.SubjectServiceAccount || caller.Request.Resource.Type != "identity.user" || caller.Request.Resource.ID != "" || (caller.Request.Action != "identity.phone.password-reset-request" && caller.Request.Action != "identity.phone.password-reset-complete") || c.Issuer.Executor != nil || c.Store.UseIssuer != nil || c.Store.UseCounters == nil {
+	if _, err := identity.ParseIdentifierID(string(resolved)); err != nil {
 		return nil, risk.ErrInvalidPolicy
 	}
-	if _, err := identity.ParseIdentifierID(string(resolved)); err != nil {
+	return buildPhonePasswordRecoveryRisk(pool, c, caller, authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(resolved)}, false)
+}
+
+// newPhonePasswordRecoverySuppressedRisk builds the same owners for an
+// initiation whose account is absent, unverified or ineligible. The executor is
+// scoped to the authenticated anonymous pre-auth flow instead of a user and
+// issues only subjectless initiation evidence; providers and counters are the
+// same ones an eligible account's initiation uses.
+func newPhonePasswordRecoverySuppressedRisk(pool *database.Pool, c phonePasswordRecoveryRiskConfig, caller authorization.DecisionContext, flow identity.PreAuthTransactionID) (*phonePasswordRecoveryRisk, error) {
+	if !c.Store.SuppressedInitiation || caller.Request.Action != "identity.phone.password-reset-request" {
+		return nil, risk.ErrInvalidPolicy
+	}
+	if _, err := identity.ParseIdentifierID(string(flow)); err != nil {
+		return nil, risk.ErrInvalidPolicy
+	}
+	return buildPhonePasswordRecoveryRisk(pool, c, caller, authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(flow)}, true)
+}
+
+func buildPhonePasswordRecoveryRisk(pool *database.Pool, c phonePasswordRecoveryRiskConfig, caller authorization.DecisionContext, resource authorization.Resource, suppressed bool) (*phonePasswordRecoveryRisk, error) {
+	if pool == nil || pool.Raw() == nil || caller.Validate() != nil || caller.Request.Subject.Kind != authorization.SubjectServiceAccount || caller.Request.Resource.Type != "identity.user" || caller.Request.Resource.ID != "" || (caller.Request.Action != "identity.phone.password-reset-request" && caller.Request.Action != "identity.phone.password-reset-complete") || c.Issuer.Executor != nil || c.Store.UseIssuer != nil || c.Store.UseCounters == nil {
 		return nil, risk.ErrInvalidPolicy
 	}
 	if _, err := identity.ParseIdentifierID(string(caller.Request.Tenant)); err != nil {
@@ -80,8 +99,12 @@ func newPhonePasswordRecoveryRisk(pool *database.Pool, c phonePasswordRecoveryRi
 	}
 	trusted := caller.Clone()
 	trusted.Request.Action = "identity.risk.evaluate"
-	trusted.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(resolved)}
-	executor, err := riskpg.NewExecutor(riskpg.ExecutorConfig{Pool: pool, Repository: issuing, Audit: audits, Lifecycle: outbox, Coordinator: c.Coordinator, Caller: trusted, PolicyID: c.PolicyID, RetentionPolicyVersion: c.RetentionPolicyVersion})
+	trusted.Request.Resource = resource
+	build := riskpg.NewExecutor
+	if suppressed {
+		build = riskpg.NewSuppressedExecutor
+	}
+	executor, err := build(riskpg.ExecutorConfig{Pool: pool, Repository: issuing, Audit: audits, Lifecycle: outbox, Coordinator: c.Coordinator, Caller: trusted, PolicyID: c.PolicyID, RetentionPolicyVersion: c.RetentionPolicyVersion})
 	if err != nil {
 		return nil, err
 	}

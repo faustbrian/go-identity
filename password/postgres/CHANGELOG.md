@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- With `Risk.Store.SuppressedInitiation`, phone password reset initiation
+  risk no longer refuses an absent or unverified number, a disabled, expired
+  or absent password, or an account without a confirmed TOTP.
+  `EvaluatePasswordResetRequestRisk` runs the same carrier, status and
+  velocity evaluation for it through the subjectless suppressed executor,
+  scoped to the authenticated pre-auth flow, and returns evidence of the same
+  shape. A tenant-wide disabled directory still refuses every number. The
+  request itself still refuses such an account until request suppression
+  lands. Install `riskpg.IssuedEvidenceSuppressionMigrationSource` first and
+  check it at startup with `riskpg.CheckIssuedEvidenceSuppressionStorage`.
+  `Risk.Coordinator`'s admission and query policies must grant
+  `identity.risk.evaluate` on `identity.anonymous-flow` as well as
+  `identity.user`; otherwise a suppressed initiation is denied while an
+  eligible one commits. A deployment's status source must report the same
+  state for a subjectless initiation as for an eligible account.
+
 - Add `NewActionTOTPPrimarySource`: the organization archive, restore,
   delete and owner-transfer action primary for a TOTP-enrolled owner, which
   admits a completed password/TOTP session with an action-bound TOTP step-up

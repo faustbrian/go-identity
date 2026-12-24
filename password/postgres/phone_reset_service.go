@@ -96,6 +96,7 @@ func NewPhonePasswordResetRequestService(primary *SigninService, numbers *phone.
 	if err != nil {
 		return nil, err
 	}
+	source.suppress = c.Risk.Store.SuppressedInitiation
 	profile, err := password.NewPhoneResetProfile(c.Profile)
 	if err != nil || !slices.Contains(c.Profile.Callbacks, c.Delivery.Endpoint) {
 		return nil, password.ErrPasswordWork
@@ -365,11 +366,27 @@ func (s *PhonePasswordResetRequestService) EvaluatePasswordResetRequestRisk(ctx 
 	if err != nil {
 		return out, err
 	}
-	admission, err := newPhonePasswordRecoveryRisk(native.primary.pool, native.c.Risk, r.Caller, selected.recipient.User.ID)
+	admission, err := native.initiationRisk(r.Caller, selected)
 	if err != nil {
 		return out, err
 	}
 	return admission.issuer.Evaluate(ctx, phoneResetOriginalRiskInput(r, selected))
+}
+
+// initiationRisk builds the risk owners for an initiation. A suppressed
+// selection runs the same carrier, status and velocity evaluation through the
+// subjectless executor scoped to its own authenticated flow, so its outcome,
+// provider calls and counter effect match an eligible account's. Selection
+// itself reads less for an absent account; that is not equalized here.
+func (s *phoneResetRequestService) initiationRisk(caller authorization.DecisionContext, selected phonePasswordRecoverySelection) (*phonePasswordRecoveryRisk, error) {
+	if !selected.suppressed {
+		return newPhonePasswordRecoveryRisk(s.primary.pool, s.c.Risk, caller, selected.recipient.User.ID)
+	}
+	f, err := selected.flow.Bindings()
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	return newPhonePasswordRecoverySuppressedRisk(s.primary.pool, s.c.Risk, caller, f.Binding.ID)
 }
 
 // Keep the encrypted input comparison separate from current factor selection.

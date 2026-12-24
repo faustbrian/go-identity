@@ -125,6 +125,9 @@ func (p *phoneResetKeyPhase) preparePhonePasswordResetRequestKey(ctx context.Con
 	if err != nil {
 		return nil, "", err
 	}
+	if selected.suppressed {
+		return nil, "", identity.ForbiddenError{}
+	}
 	original := phoneResetOriginalRisk(p.request, selected)
 	admission, err := newPhonePasswordRecoveryRisk(s.primary.pool, s.c.Risk, p.request.Caller, selected.recipient.User.ID)
 	if err != nil {
