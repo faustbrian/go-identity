@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- A request whose browser flow the native owner refuses before any command
-  exists, such as an unknown or foreign flow, now answers 403 `denied` with
-  commitOutcome `none` instead of 503 `unavailable`, because a retry can
-  never succeed.
+- A request the native owner refuses with `magiclink.FlowRefusedError`
+  (origin, callback or browser flow, before any command exists) answers 403
+  `denied` with commitOutcome `none` instead of 503 `unavailable`, because a
+  retry can never succeed. A plain `identity.ForbiddenError` still answers
+  503 with an unknown outcome, since it may follow a reserved request key.
 - Add `RequestRiskRefuser`. When the request Service implements it, a
   journaled risk refusal is 403 `denied` or, for a throttle, 429
   `rate_limited` with `Retry-After`, both `not_committed` and final for the

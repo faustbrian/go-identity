@@ -20,7 +20,18 @@ type flowDeniedWork struct{ *work }
 func (s flowDeniedWork) Request(_ context.Context, r magiclink.RequestRequest) (magiclink.RequestResult, error) {
 	s.calls++
 	s.last = r
-	return magiclink.RequestResult{}, fmt.Errorf("request flow: %w", identity.ForbiddenError{})
+	return magiclink.RequestResult{}, fmt.Errorf("request flow: %w", magiclink.FlowRefusedError{})
+}
+
+// postKeyForbiddenWork answers an unjournaled ForbiddenError with no result,
+// as an owner does after the request's key is reserved, for example when the
+// tenant directory is disabled during feature admission.
+type postKeyForbiddenWork struct{ *work }
+
+func (s postKeyForbiddenWork) Request(_ context.Context, r magiclink.RequestRequest) (magiclink.RequestResult, error) {
+	s.calls++
+	s.last = r
+	return magiclink.RequestResult{}, fmt.Errorf("feature admission: %w", identity.ForbiddenError{})
 }
 
 func TestRequestRefusedFlowIsDefiniteDenialNotOutage(t *testing.T) {
@@ -60,6 +71,24 @@ func TestRequestRefusedFlowIsDefiniteDenialNotOutage(t *testing.T) {
 			assertRequestErrorCustody(t, out)
 		})
 	}
+}
+
+// Only the typed pre-command refusal is definite: a plain ForbiddenError with
+// no result may have a live lease, so its outcome stays unknown.
+func TestRequestPlainForbiddenStaysUnknown(t *testing.T) {
+	c, w := fixture(t)
+	c.Service = postKeyForbiddenWork{w}
+	h, err := magiclinkhttp.NewRequestHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, request(body))
+	var reply magiclinkhttp.RequestResponse
+	if out.Code != http.StatusServiceUnavailable || json.Unmarshal(out.Body.Bytes(), &reply) != nil || reply.Accepted || reply.Error != "unavailable" || reply.CommitOutcome != "unknown" || w.calls != 1 {
+		t.Fatal("a post-key forbidden answer was reported as a definite refusal", out.Code, out.Body.String())
+	}
+	assertRequestErrorCustody(t, out)
 }
 
 // A ForbiddenError beside a known commitment must not erase it.

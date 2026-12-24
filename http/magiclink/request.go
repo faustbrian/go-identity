@@ -341,10 +341,11 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 					reject(w, r, failure{status: http.StatusForbidden, code: "signup_disabled"})
 					return
 				}
-				// An unknown, foreign or mismatched browser flow is refused
-				// before any command exists. It can never succeed on retry, so
-				// it is a definite refusal, not an outage.
-				if _, forbidden := errors.AsType[identity.ForbiddenError](e); result == (magiclink.RequestResult{}) && forbidden && r.Context().Err() == nil {
+				// The native owner refused the origin, callback or browser
+				// flow before any command exists. A retry can never succeed,
+				// so it is a definite refusal, not an outage. A plain
+				// ForbiddenError may follow a reserved key and stays unknown.
+				if _, refused := errors.AsType[magiclink.FlowRefusedError](e); result == (magiclink.RequestResult{}) && refused && r.Context().Err() == nil {
 					a.out.CommitOutcome = "none"
 					reject(w, r, failure{status: http.StatusForbidden, code: "denied"})
 					return
