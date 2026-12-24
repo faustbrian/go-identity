@@ -430,11 +430,23 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 		return out, err
 	}
 	out.Outcome = identity.CommitOutcomeUnknown
-	if err := p.loadPending(ctx); err != nil {
+	// A concurrent attempt under the same command may have committed between
+	// the first observation and any later refusal; its outcome wins.
+	refusal := func(err error) (SecurityKeyVerifyResult, error) {
+		var refused identity.ForbiddenError
+		var denied identity.ProofDeniedError
+		if errors.As(err, &refused) || errors.As(err, &denied) {
+			if replay, found, replayErr := p.replay(ctx, q, digest); found {
+				return replay, replayErr
+			}
+		}
 		return out, err
 	}
+	if err := p.loadPending(ctx); err != nil {
+		return refusal(err)
+	}
 	if p.loaded.FactorID != input.FactorID {
-		return out, identity.ForbiddenError{}
+		return refusal(identity.ForbiddenError{})
 	}
 	at, err := securityKeyDatabaseTime(ctx, state.pool)
 	if err != nil {
@@ -444,7 +456,7 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	input.RequestDigest, input.CreatedAt = digest, at
 	p.input = &input
 	if p.primary, err = state.config.Primary.RestoreSecurityKeyActivation(ctx, r, id, parent, input.FactorID, p.snapshot); err != nil {
-		return out, err
+		return refusal(err)
 	}
 	leave, err := state.enter(id, &securityKeyInvocation{activation: p})
 	if err != nil {
@@ -462,17 +474,8 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	if err == nil && nativeErr != nil {
 		err = securityKeyProtocolError(nativeErr)
 	}
-	var refused identity.ForbiddenError
-	var denied identity.ProofDeniedError
-	if errors.As(err, &refused) || errors.As(err, &denied) {
-		// A concurrent attempt under the same command may have committed and
-		// consumed the ceremony first; its outcome wins over this refusal.
-		if replay, found, replayErr := p.replay(ctx, q, digest); found {
-			return replay, replayErr
-		}
-	}
 	if err != nil {
-		return out, err
+		return refusal(err)
 	}
 	if out.Outcome != identity.CommitOutcomeCommitted {
 		return out, identity.UnknownCommitError{CommandID: id}
