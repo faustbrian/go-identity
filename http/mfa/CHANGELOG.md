@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Security-key register-options answers a committed command whose options
+  cannot be delivered with one terminal 409 options_unavailable, carrying
+  commitOutcome committed, commandID, factorID and expiresAt: start again
+  with a new Idempotency-Key and a new password verification. It was 503.
+  The ceremony check also requires the actor to be the session's user.
+
 - Add POST /v1/mfa/security-key-register-verify through
   FeatureConfig.SecurityKeyVerify: closed JSON commandID, ceremonyID and
   response, the session cookie, stored CSRF synchronizer and exact Origin; no

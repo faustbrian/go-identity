@@ -52,6 +52,11 @@ func (s securityKeyCeremonyStore) CreateCeremony(ctx context.Context, creation w
 
 func securityKeyRegistrationOptions(t *testing.T, now time.Time, command identity.CommandID, user identity.UserID) webauthn.RegistrationOptions {
 	t.Helper()
+	return securityKeyRegistrationOptionsActor(t, now, command, user, identity.ActorID(user))
+}
+
+func securityKeyRegistrationOptionsActor(t *testing.T, now time.Time, command identity.CommandID, user identity.UserID, actor identity.ActorID) webauthn.RegistrationOptions {
+	t.Helper()
 	key, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{4}, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +65,7 @@ func securityKeyRegistrationOptions(t *testing.T, now time.Time, command identit
 	if err != nil {
 		t.Fatal(err)
 	}
-	options, err := protocol.BeginRegistration(t.Context(), webauthn.BeginRegistrationRequest{Context: webauthn.CeremonyContext{CommandID: command, TenantID: "tenant-a", UserID: user, ActorID: identity.ActorID(user), CorrelationID: string(command)}, Origin: "https://tenant.example", UserHandle: bytes.Repeat([]byte{5}, 32)})
+	options, err := protocol.BeginRegistration(t.Context(), webauthn.BeginRegistrationRequest{Context: webauthn.CeremonyContext{CommandID: command, TenantID: "tenant-a", UserID: user, ActorID: actor, CorrelationID: string(command)}, Origin: "https://tenant.example", UserHandle: bytes.Repeat([]byte{5}, 32)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +150,7 @@ func TestSecurityKeyOptionsHTTPFeatureSharesEnrollmentSession(t *testing.T) {
 }
 
 func TestSecurityKeyOptionsHTTPDeliversFreshOptionsOnly(t *testing.T) {
-	for _, mode := range []string{"fresh", "replay", "replay-with-options", "foreign-ceremony", "expired-ceremony", "missing-options"} {
+	for _, mode := range []string{"fresh", "replay", "replay-with-options", "foreign-ceremony", "foreign-actor", "expired-ceremony", "missing-options"} {
 		t.Run(mode, func(t *testing.T) {
 			c, owner, _, _, clock, r := securityKeyOptionsFixture(t)
 			switch mode {
@@ -155,6 +160,8 @@ func TestSecurityKeyOptionsHTTPDeliversFreshOptionsOnly(t *testing.T) {
 				owner.result.Replayed = true
 			case "foreign-ceremony":
 				owner.result.Options = securityKeyRegistrationOptions(t, clock.now, "AAAAAAAAAAAAAAAAAAAACA", "user-a")
+			case "foreign-actor":
+				owner.result.Options = securityKeyRegistrationOptionsActor(t, clock.now, securityKeyTestCommand, "user-a", "actor-b")
 			case "expired-ceremony":
 				owner.result.Options = securityKeyRegistrationOptions(t, clock.now.Add(-time.Hour), securityKeyTestCommand, "user-a")
 			case "missing-options":
@@ -185,8 +192,10 @@ func TestSecurityKeyOptionsHTTPDeliversFreshOptionsOnly(t *testing.T) {
 					t.Fatal("retry redelivered options or lost metadata", w.Code)
 				}
 			default:
-				if w.Code != http.StatusServiceUnavailable || options || string(out["commitOutcome"]) != `"committed"` || string(out["commandID"]) != `"`+string(securityKeyTestCommand)+`"` {
-					t.Fatal("undeliverable options not refused with the committed locator", w.Code, w.Body.String())
+				// One terminal answer: the command committed but its options
+				// cannot be delivered; start again with a new key and proof.
+				if w.Code != http.StatusConflict || options || string(out["error"]) != `"options_unavailable"` || string(out["commitOutcome"]) != `"committed"` || string(out["commandID"]) != `"`+string(securityKeyTestCommand)+`"` || string(out["factorID"]) != `"factor-a"` || len(out["expiresAt"]) == 0 {
+					t.Fatal("undeliverable options not answered with options_unavailable", w.Code, w.Body.String())
 				}
 			}
 		})

@@ -306,25 +306,37 @@ func securityKeyWriteOutcome(w http.ResponseWriter, id identity.CommandID, outco
 	adminMFAResetWriteFailure(w, enableFailure{status: http.StatusAccepted, code: "unknown"}, out)
 }
 
+// securityKeyOptionsUnavailable is the one terminal answer for a committed
+// options command whose options cannot be delivered: the pending key exists
+// but this response carries no challenge. The client starts again with a new
+// Idempotency-Key and a new password verification; the stranded pending key
+// expires at expiresAt.
+var securityKeyOptionsUnavailable = enableFailure{status: http.StatusConflict, code: "options_unavailable"}
+
 func securityKeyOptionsCommitted(w http.ResponseWriter, r *http.Request, c SecurityKeyOptionsConfig, s securityKeyOptionsState, result mfa.SecurityKeyOptionsResult, out map[string]any) {
+	out["commitOutcome"] = "committed"
 	if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil || !enableText(result.FactorID, 1, 128) || result.ExpiresAt.IsZero() {
-		out["commitOutcome"] = "committed"
-		adminMFAResetWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "unavailable"}, out)
+		adminMFAResetWriteFailure(w, securityKeyOptionsUnavailable, out)
 		return
 	}
-	out["commitOutcome"], out["factorID"], out["expiresAt"], out["replayed"] = "committed", result.FactorID, result.ExpiresAt.UTC(), result.Replayed
+	out["factorID"], out["expiresAt"], out["replayed"] = result.FactorID, result.ExpiresAt.UTC(), result.Replayed
+	unavailable := func() {
+		delete(out, "options")
+		adminMFAResetWriteFailure(w, securityKeyOptionsUnavailable, out)
+	}
 	ceremony, has := result.Options.Ceremony()
 	if result.Replayed {
+		// A replay never redelivers options; one carrying them is inconsistent.
 		if has {
-			adminMFAResetWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "unavailable"}, out)
+			unavailable()
 			return
 		}
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
 	intent := ceremony.Intent
-	if !has || ceremony.ID != string(result.CommandID) || ceremony.ExpiresAt.IsZero() || intent.Kind != "create" || intent.Context.CommandID != result.CommandID || intent.Context.TenantID != s.facts.TenantID() || intent.Context.UserID != s.user || intent.Context.AnonymousFlowID != "" || intent.Origin != string(c.Origin) {
-		adminMFAResetWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "unavailable"}, out)
+	if !has || ceremony.ID != string(result.CommandID) || ceremony.ExpiresAt.IsZero() || intent.Kind != "create" || intent.Context.CommandID != result.CommandID || intent.Context.TenantID != s.facts.TenantID() || intent.Context.UserID != s.user || intent.Context.ActorID != identity.ActorID(s.user) || intent.Context.AnonymousFlowID != "" || intent.Origin != string(c.Origin) {
+		unavailable()
 		return
 	}
 	fresh := func() bool {
@@ -340,15 +352,14 @@ func securityKeyOptionsCommitted(w http.ResponseWriter, r *http.Request, c Secur
 		options = slices.Clone(wire)
 		return nil
 	}) != nil {
-		adminMFAResetWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "unavailable"}, out)
+		unavailable()
 		return
 	}
 	out["options"] = json.RawMessage(options)
 	data, err := json.Marshal(out)
 	if err != nil || !fresh() {
 		clear(data)
-		delete(out, "options")
-		adminMFAResetWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "unavailable"}, out)
+		unavailable()
 		return
 	}
 	defer clear(data)
