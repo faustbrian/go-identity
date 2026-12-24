@@ -155,6 +155,10 @@ func TestPhonePasswordResetSuppressedChargesTheRegisteredFamily(t *testing.T) {
 	if fromAbsent, err := lockout.sendIdentity(absent); err != nil || fromAbsent != fromRegistered {
 		t.Fatal("registered and absent numbers charge different reset families", err)
 	}
+	// SendRetryAfter reads exactly the family a send charges.
+	if read, err := lockout.sendFamilyDigest(c.Scope.TenantID, otp.PurposePasswordReset, "", otp.ChannelSMS, c.Scope.Destination.Value()); err != nil || read != fromRegistered {
+		t.Fatal("phone reset wait reads another family", err)
+	}
 	other := c.Scope
 	other.Destination, _ = otp.NewDestinationInput("+358401234568")
 	if fromOther, err := lockout.sendIdentity(other); err != nil || fromOther == fromRegistered {
@@ -175,7 +179,7 @@ func TestPhonePasswordResetChargeSuppressedRefusesForeignOwners(t *testing.T) {
 }
 
 func TestPhonePasswordResetSuppressedRequiresCanonicalE164(t *testing.T) {
-	for n, want := range map[string]bool{"+358401234567": true, "+12025550123": true, "358401234567": false, "+0401234567": false, "+35840 1234567": false, "+1": false, "+1234567890123456": false} {
+	for n, want := range map[string]bool{"+358401234567": true, "+12025550123": true, "+431111": true, "+1": true, "358401234567": false, "+0401234567": false, "+35840 1234567": false, "+": false, "+1234567890123456": false} {
 		if canonicalE164(n) != want {
 			t.Fatal("canonical E.164", n)
 		}

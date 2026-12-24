@@ -141,3 +141,11 @@ func TestKernelAllowsTheOTPSendLimitedCodeForPhoneSignup(t *testing.T) {
 		t.Fatal("kernel refuses the OTP send-limited code for the phone signup send")
 	}
 }
+
+func TestKernelAllowsTheOTPSendLimitedCodeForPhoneReset(t *testing.T) {
+	for _, op := range []identity.FeatureOperation{phoneResetSendOperation(), kernel.PhonePasswordResetSuppressedRequestOperation()} {
+		if !kernel.OTPSendLimitedOperation(op) {
+			t.Fatal("kernel refuses the OTP send-limited code for a phone reset request", op.SchemaID)
+		}
+	}
+}

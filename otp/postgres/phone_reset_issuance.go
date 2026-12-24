@@ -157,13 +157,14 @@ func (s *PhonePasswordResetIssuer) DeliveryContributor() *deliverypg.Contributor
 	return p.store.send.delivery
 }
 
-// canonicalE164 accepts only the phone policy's canonical form, so a
-// differently normalized number cannot charge another family.
+// canonicalE164 accepts exactly the phone policy's canonical syntax ('+', a
+// non-zero first digit, 1 to 15 digits), so a differently normalized number
+// cannot charge another family and no valid number is refused here alone.
 func canonicalE164(n string) bool {
-	if len(n) < 8 || len(n) > 16 || n[0] != '+' || n[1] < '1' || n[1] > '9' {
+	if len(n) < 2 || len(n) > 16 || n[0] != '+' || n[1] == '0' {
 		return false
 	}
-	for _, c := range n[2:] {
+	for _, c := range n[1:] {
 		if c < '0' || c > '9' {
 			return false
 		}
