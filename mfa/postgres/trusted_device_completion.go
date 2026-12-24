@@ -271,7 +271,7 @@ func (e *TrustedDeviceCompletion) Lock(ctx context.Context, w kernel.Work, owner
 		return LockedTrustedDeviceCompletion{}, err
 	}
 	scope, _ := continuation.Bindings()
-	if scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" || input.Risk.CheckAt(bounded, now) != nil {
+	if scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" || scope.OAuthCommandID != "" || input.Risk.CheckAt(bounded, now) != nil {
 		return deny()
 	}
 	lookup, _ := input.Token.DigestForTrustedDevice(e.config.LookupKeys[input.LookupKeyVersion], session.TrustedDeviceLookupScope{Deployment: e.config.Deployment, TenantID: b.Command.TenantID, UserID: plan.UserID})

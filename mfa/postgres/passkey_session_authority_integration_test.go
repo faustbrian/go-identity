@@ -145,6 +145,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 	}
 	t.Run("MFA-primary", func(t *testing.T) { testPasskeyMFAChallengeFactorAuthority(t, ctx, pool, repo) })
 	t.Run("MFA-continuation-migration", func(t *testing.T) { testPasskeyContinuationMigrationPostgres(t, ctx, pool) })
+	t.Run("MFA-oauth-continuation-migration", func(t *testing.T) { testOAuthContinuationMigrationPostgres(t, ctx, pool) })
 	t.Run("MFA-continuation-recovery", func(t *testing.T) { testPasskeyContinuationRecoveryPostgres(t, ctx, pool) })
 	// Selected guard tests may skip MFA-primary, which normally creates this
 	// native table. Install it only when absent; never substitute a factor store.

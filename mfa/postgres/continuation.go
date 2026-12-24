@@ -122,7 +122,7 @@ func PersistEmailVerificationContinuation(ctx context.Context, w kernel.Work, ow
 // Password and magic-link owners must not adopt a newer primary-origin profile
 // merely because its subject and primary ID happen to fit their legacy scope.
 func legacyPrimaryContinuationOrigin(s mfa.ContinuationSpec) bool {
-	return s.VerificationCommandID == "" && s.PasskeyCommandID == ""
+	return s.VerificationCommandID == "" && s.PasskeyCommandID == "" && s.OAuthCommandID == ""
 }
 
 func persistContinuation(ctx context.Context, w kernel.Work, c mfa.PartialAuthContinuation, b identity.CommandBinding, fingerprint [32]byte, generation uint64) error {

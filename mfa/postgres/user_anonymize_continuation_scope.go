@@ -181,11 +181,15 @@ func validateContinuationScopeForErasure(scope kernel.UserAnonymizeCascadeScope,
 			return zero, nil
 		}
 	case "identity.email.verification-signin":
-		if s.VerificationCommandID != "" && s.PasskeyCommandID == "" {
+		if s.VerificationCommandID != "" && s.PasskeyCommandID == "" && s.OAuthCommandID == "" {
 			return zero, nil
 		}
 	case "identity.passkey.signin-verify":
 		if string(s.PasskeyCommandID) == original {
+			return zero, nil
+		}
+	case oauthSigninPurpose:
+		if string(s.OAuthCommandID) == original {
 			return zero, nil
 		}
 	}

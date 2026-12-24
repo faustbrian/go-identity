@@ -23,6 +23,17 @@
   implements mfa.SecurityKeyEnrollmentService. Requests now redact their
   custody when formatted, logged or serialized.
 
+- Add `PersistOAuthContinuation`, `RequireOAuthChallengeFactors` and
+  `RecoverOAuthContinuation` for the identity.oauth.mfa-challenge owner. The
+  continuation's origin is the committed identity.oauth.callback signin, it
+  admits every supported factor (a recovery code alone is not enrollment) and
+  it stores no provider token. Account erasure accepts it under its signin
+  only; password, magic-link and trusted-device paths refuse it.
+- Add `OAuthContinuationMigrationSource`, which extends the sole installed
+  origin constraint in place under its existing name with
+  identity.oauth.callback, after any combination of earlier origin
+  expansions. Install it after every other origin expansion.
+
 - Add `TOTPActiveStepUpConfig.OrganizationActions`,
   `NewOrganizationActionFactorSource`, `OrganizationActionFactorMigrationSource`,
   `RecoverOrganizationActionFactorUse` and `RequireActionPrimaryTOTPFactors`:

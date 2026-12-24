@@ -135,7 +135,7 @@ func (i *TrustedDeviceTOTPCompletionIssuer) Issue(ctx context.Context, w kernel.
 	if err != nil || s.Authentication.Kind != session.AuthenticationVerified ||
 		s.Authentication.Proof.Method != "password" || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose ||
 		m.Method != "totp" || m.CommandID != feature.Binding.CommandID || m.PrimaryCommandID != primary ||
-		string(scope.PrimaryProofID) != string(primary) || scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" ||
+		string(scope.PrimaryProofID) != string(primary) || scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" || scope.OAuthCommandID != "" ||
 		s.TenantID != scope.TenantID || identity.SubjectID(s.UserID) != scope.SubjectID || s.Audience != scope.Audience ||
 		m.ContinuationID != identity.CommandID(scope.ID) || m.ContinuationScopeDigest != factor.ScopeDigest ||
 		m.ContinuationVersion != scope.Version || m.FactorID != factor.FactorID || m.EnrollmentVersion != factor.EnrollmentVersion ||
