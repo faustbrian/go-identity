@@ -19,8 +19,9 @@ import (
 // is the allowlist of confirmation reason codes. The operator principals
 // passed to each step must come from the deployment's authenticated offline
 // operator channel; the graph records them but does not authenticate them.
-// RetentionRole names the PostgreSQL role the AuditRetention pool must run as;
-// the graph verifies it before every operation and in readiness.
+// RetentionRole names the PostgreSQL role the AuditRetention pool must log in
+// as directly, not through SET ROLE; the graph verifies the role and its exact
+// grants before every operation and in readiness.
 type AuditRetentionDeletionConfiguration struct {
 	Reasons       []string
 	RetentionRole string
@@ -41,16 +42,34 @@ type auditRetentionDeletionState struct {
 	reasons []string
 }
 
-// auditRetentionDeletionProbeSQL proves the pool runs as the named
-// non-superuser role, migration 14 is installed and RetentionDeletionPrivilegeSQL
-// granted it the deletion path, and it cannot append ordinary audit records.
-const auditRetentionDeletionProbeSQL = `SELECT current_user = $1
- AND NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user)
+// auditRetentionDeletionProbeSQL proves the pool logged in as the named
+// role itself, not through SET ROLE, and that the role holds exactly the
+// offline deletion authority: migration 14's deletion path, the legal-hold,
+// record and policy reads planning needs, and prune_record. Neither the role
+// nor any role it can become may be a superuser, bypass row security, append
+// ordinary audit records, change or truncate audit.records, or own the audit
+// schema or any of its relations.
+const auditRetentionDeletionProbeSQL = `SELECT current_user = $1 AND session_user = current_user
+ AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles AS r WHERE pg_catalog.pg_has_role(current_user, r.oid, 'MEMBER')
+  AND (r.rolsuper OR r.rolbypassrls
+   OR has_function_privilege(r.oid, 'audit.append_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)', 'EXECUTE')
+   OR has_function_privilege(r.oid, 'audit.append_identity_record(text, bytea, integer, numeric, bytea, bytea)', 'EXECUTE')
+   OR has_table_privilege(r.oid, 'audit.records', 'DELETE') OR has_table_privilege(r.oid, 'audit.records', 'UPDATE')
+   OR has_table_privilege(r.oid, 'audit.records', 'TRUNCATE')))
+ AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'audit' AND pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER'))
+ AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace AS n WHERE n.nspname = 'audit' AND pg_catalog.pg_has_role(current_user, n.nspowner, 'MEMBER'))
  AND has_function_privilege('audit.append_retention_deletion_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)', 'EXECUTE')
- AND has_table_privilege('audit.retention_deletion_plans', 'INSERT')
- AND has_table_privilege('audit.retention_deletion_receipts', 'INSERT')
  AND has_function_privilege('audit.prune_record(text, bytea)', 'EXECUTE')
- AND NOT has_function_privilege('audit.append_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)', 'EXECUTE')`
+ AND has_function_privilege('audit.record_legally_held(text, text, timestamptz, text, timestamptz)', 'EXECUTE')
+ AND has_table_privilege('audit.records', 'SELECT') AND has_table_privilege('audit.retention_events', 'SELECT')
+ AND has_table_privilege('audit.retention_policy', 'SELECT') AND has_table_privilege('audit.retention_policy_revisions', 'SELECT')
+ AND has_column_privilege('audit.legal_hold_revisions', 'tenant_id', 'SELECT')
+ AND has_column_privilege('audit.legal_hold_revisions', 'accepted_order', 'SELECT')
+ AND has_table_privilege('audit.retention_deletion_plans', 'SELECT') AND has_table_privilege('audit.retention_deletion_plans', 'INSERT')
+ AND has_table_privilege('audit.retention_deletion_candidates', 'SELECT') AND has_table_privilege('audit.retention_deletion_candidates', 'INSERT')
+ AND has_table_privilege('audit.retention_deletion_confirmations', 'SELECT') AND has_table_privilege('audit.retention_deletion_confirmations', 'INSERT')
+ AND has_table_privilege('audit.retention_deletion_receipts', 'SELECT') AND has_table_privilege('audit.retention_deletion_receipts', 'INSERT')`
 
 // check verifies the retention pool's role, schema and grants.
 func (s *auditRetentionDeletionState) check(ctx context.Context) error {

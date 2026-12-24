@@ -7990,7 +7990,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.auditRetentionDeletion {
-		proveReferenceAuditRetentionDeletion(t, ctx, f, features, workers, c, auditLegalHold, auditRetentionRoles, client, network.URL, origin, messages)
+		proveReferenceAuditRetentionDeletion(t, ctx, f, server, features, workers, c, auditLegalHold, auditRetentionRoles, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.auditLegalHoldHTTP {

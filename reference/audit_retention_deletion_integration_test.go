@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -34,6 +33,7 @@ func TestReferencePostgresAuditRetentionDeletion(t *testing.T) {
 type referenceAuditRetentionRoles struct {
 	roles   auditpg.RoleNames
 	updater string
+	pool    *pgxpool.Pool
 }
 
 // configureReferenceAuditRetentionDeletion provisions an isolated retention
@@ -61,29 +61,26 @@ func configureReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context,
 		}
 	})
 	for _, role := range all {
-		if _, err := f.pool.Raw().Exec(ctx, "CREATE ROLE "+pgx.Identifier{role}.Sanitize()+" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"); err != nil {
+		login := "NOLOGIN"
+		if role == roles.Retention {
+			login = "LOGIN"
+		}
+		if _, err := f.pool.Raw().Exec(ctx, "CREATE ROLE "+pgx.Identifier{role}.Sanitize()+" "+login+" NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"); err != nil {
 			t.Fatal("create isolated audit retention role", err)
 		}
 	}
+	// The retention pool logs in as the role itself; the disposable test
+	// cluster trusts loopback logins.
 	config := f.pool.Raw().Config().Copy()
 	config.MaxConns, config.MinConns = 2, 0
-	prior := config.AfterConnect
-	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-		if prior != nil {
-			if err := prior(ctx, conn); err != nil {
-				return err
-			}
-		}
-		_, err := conn.Exec(ctx, "SET ROLE "+pgx.Identifier{roles.Retention}.Sanitize())
-		return err
-	}
+	config.ConnConfig.User, config.ConnConfig.Password = roles.Retention, ""
 	var err error
 	if pool, err = pgxpool.NewWithConfig(ctx, config); err != nil {
 		t.Fatal(err)
 	}
 	deps.AuditRetention = pool
 	c.AuditRetentionDeletion = &reference.AuditRetentionDeletionConfiguration{Reasons: []string{"retention_alignment"}, RetentionRole: roles.Retention}
-	return &referenceAuditRetentionRoles{roles: roles, updater: updater}
+	return &referenceAuditRetentionRoles{roles: roles, updater: updater, pool: pool}
 }
 
 // installReferenceAuditRetentionGrants installs the native audit, legal-hold
@@ -107,7 +104,7 @@ func installReferenceAuditRetentionGrants(t *testing.T, ctx context.Context, f l
 	}
 }
 
-func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, holds *referenceAuditLegalHoldPolicy, selected *referenceAuditRetentionRoles, client *http.Client, base, origin string, messages <-chan string) {
+func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f liveStores, server *reference.Server, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, holds *referenceAuditLegalHoldPolicy, selected *referenceAuditRetentionRoles, client *http.Client, base, origin string, messages <-chan string) {
 	t.Helper()
 	store, err := auditpg.NewRetentionPolicyStore(f.pool.Raw())
 	if err != nil {
@@ -207,8 +204,8 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 	if status := hold("hold-retention-before", heldID, "retention-hold-before"); status != http.StatusOK {
 		t.Fatal("create a hold over HTTPS", status)
 	}
-	if _, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(time.Hour), 1000); err == nil {
-		t.Fatal("a plan with a future cutoff was accepted")
+	if _, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(time.Hour), 1000); !errors.Is(err, audit.ErrInvalidArgument) {
+		t.Fatalf("plan with a future cutoff = %v", err)
 	}
 	cutoff := time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond)
 	plan, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), cutoff, 1000)
@@ -282,13 +279,56 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 	if _, err := features.AuditRetentionDeletionDelete(ctx, later.Digest, "operator-a", 100); !errors.Is(err, auditpg.ErrRetentionDeletionConflict) {
 		t.Fatalf("delete after a hold created over HTTPS = %v", err)
 	}
-	// Without the deletion grant the graph refuses before touching data:
-	// authority comes from the verified role and grants, not the pool object.
-	revoke := fmt.Sprintf(`REVOKE EXECUTE ON FUNCTION audit.append_retention_deletion_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea) FROM %s`, pgx.Identifier{selected.roles.Retention}.Sanitize())
-	if _, err := f.pool.Raw().Exec(ctx, revoke); err != nil {
+	// The probe accepts the role's own login and refuses the owner's login
+	// switched to it with SET ROLE, which keeps the owner's session authority.
+	if err := reference.AuditRetentionDeletionProbe(ctx, selected.pool, selected.roles.Retention); err != nil {
+		t.Fatal("probe refused the retention role's own login", err)
+	}
+	switched := f.pool.Raw().Config().Copy()
+	switched.MaxConns, switched.MinConns = 1, 0
+	switched.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET ROLE "+pgx.Identifier{selected.roles.Retention}.Sanitize())
+		return err
+	}
+	setRole, err := pgxpool.NewWithConfig(ctx, switched)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond), 1000); !errors.As(err, new(identity.UnavailableError)) {
-		t.Fatalf("plan without the deletion grant = %v", err)
+	defer setRole.Close()
+	if err := reference.AuditRetentionDeletionProbe(ctx, setRole, selected.roles.Retention); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatalf("probe over a SET ROLE login = %v", err)
+	}
+	// Any missing grant, extra authority or other login refuses both
+	// operations and readiness before touching data: authority comes from the
+	// verified role and grants, not the pool object.
+	retention := pgx.Identifier{selected.roles.Retention}.Sanitize()
+	renamed := pgx.Identifier{selected.roles.Retention + "_x"}.Sanitize()
+	const deletionRecord = `audit.append_retention_deletion_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)`
+	const appendRecord = `audit.append_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)`
+	const legallyHeld = `audit.record_legally_held(text, text, timestamptz, text, timestamptz)`
+	for _, broken := range []struct{ name, apply, restore string }{
+		{"deletion grant revoked", "REVOKE EXECUTE ON FUNCTION " + deletionRecord + " FROM " + retention, "GRANT EXECUTE ON FUNCTION " + deletionRecord + " TO " + retention},
+		{"legal-hold evaluation revoked", "REVOKE EXECUTE ON FUNCTION " + legallyHeld + " FROM " + retention, "GRANT EXECUTE ON FUNCTION " + legallyHeld + " TO " + retention},
+		{"confirmation insert revoked", "REVOKE INSERT ON audit.retention_deletion_confirmations FROM " + retention, "GRANT INSERT ON audit.retention_deletion_confirmations TO " + retention},
+		{"ordinary append granted", "GRANT EXECUTE ON FUNCTION " + appendRecord + " TO " + retention, "REVOKE EXECUTE ON FUNCTION " + appendRecord + " FROM " + retention},
+		{"writer membership granted", "GRANT " + pgx.Identifier{selected.roles.Writer}.Sanitize() + " TO " + retention, "REVOKE " + pgx.Identifier{selected.roles.Writer}.Sanitize() + " FROM " + retention},
+		{"record delete granted", "GRANT DELETE ON audit.records TO " + retention, "REVOKE DELETE ON audit.records FROM " + retention},
+		{"current_user differs from the configured role", "ALTER ROLE " + retention + " RENAME TO " + renamed, "ALTER ROLE " + renamed + " RENAME TO " + retention},
+	} {
+		if _, err := f.pool.Raw().Exec(ctx, broken.apply); err != nil {
+			t.Fatal(broken.name, err)
+		}
+		if _, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond), 1000); !errors.As(err, new(identity.UnavailableError)) {
+			t.Fatalf("plan with %s = %v", broken.name, err)
+		}
+		if r := server.Readiness(ctx); r.Ready || !slices.Contains(r.Failures, reference.ReadinessCode("native_unavailable")) {
+			t.Fatalf("readiness with %s = %#v", broken.name, r)
+		}
+		if _, err := f.pool.Raw().Exec(ctx, broken.restore); err != nil {
+			t.Fatal("restore", broken.name, err)
+		}
+		if r := server.Readiness(ctx); !r.Ready {
+			t.Fatalf("readiness after restoring %s = %#v", broken.name, r)
+		}
 	}
 }
