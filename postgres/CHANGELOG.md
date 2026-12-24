@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `CoordinatorConfig.EraseAbortedPasswordPreparations`,
+  `UserAnonymizeAbortedPasswordPreparationMigrationSource`,
+  `RequireAbortedPasswordPreparationErasure` and
+  `RetireAbortedPasswordPreparations`. With the opt-in, a reset, phone reset
+  or email-OTP reset completion or admin password set that ends aborted,
+  including through recovery rollback, clears its retained preparation in
+  the terminal write. The composition check refuses the opt-in until the
+  migration's exemption is installed; the bounded sweep clears rows that
+  were already aborted. Every earlier preparation guard exception is
+  carried forward. Pending rows keep their preparation.
+
 - Add `NewUserAnonymizeSSOApplication` and `UserAnonymizeSSOCompletionSource`,
   the kernel application of the `sso` user-anonymization consumer. Apply
   records the original signed acknowledgement that go-sso's `SSOAnonymization`

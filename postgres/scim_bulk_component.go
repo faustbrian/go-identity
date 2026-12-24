@@ -225,7 +225,7 @@ func (c *Coordinator) stageSCIMBulkGroupComponentFailure(w Work, count int) (res
 	result = featureOutcome(w.state.binding, r.request.feature, identity.CommitOutcomeNotCommitted, 0)
 	// Native 424 checkpoints carry component semantics. The original kernel
 	// receipts retain their usual no-effect class and reveal no member cause.
-	if err := terminalizeJournal(w.state.ctx, w.state.tx, r.request, r.journal, r.owner, result, "conflict"); err != nil {
+	if err := c.terminalizeJournal(w.state.ctx, w.state.tx, r.request, r.journal, r.owner, result, "conflict"); err != nil {
 		return identity.CommandResult{}, err
 	}
 	return result, nil

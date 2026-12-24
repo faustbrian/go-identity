@@ -55,7 +55,7 @@ func (c *Coordinator) denyPreparationAttachment(ctx context.Context, tx pgx.Tx, 
 		return identity.CommandResult{}, invalidWork()
 	}
 	result := featureOutcome(p.binding, q.feature, identity.CommitOutcomeNotCommitted, 0)
-	if err := terminalizeJournal(ctx, tx, q, j, owner, result, "conflict"); err != nil {
+	if err := c.terminalizeJournal(ctx, tx, q, j, owner, result, "conflict"); err != nil {
 		return identity.CommandResult{}, err
 	}
 	return result, nil

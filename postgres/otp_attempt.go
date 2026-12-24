@@ -547,7 +547,7 @@ func (c *Coordinator) recordCountedAttempt(ctx context.Context, tx pgx.Tx, comma
 		}
 		result.Outcome, result.AuditEventID = identity.CommitOutcomeCommitted, records[0].ID()
 	}
-	if err = terminalizeJournal(ctx, tx, q, j, owner, result, class); err != nil {
+	if err = c.terminalizeJournal(ctx, tx, q, j, owner, result, class); err != nil {
 		return 0, identity.CommandResult{}, err
 	}
 	// Audit/journal persistence may wait. Fence the same original native input

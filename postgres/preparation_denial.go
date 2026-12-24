@@ -150,7 +150,7 @@ func (c *Coordinator) denyUnstartedPreparation(ctx context.Context, q claimReque
 		j.failureCode, j.retryAt = FeatureFailurePreparationThrottled, now.Add(denied.RetryAfter).UTC().Truncate(time.Microsecond)
 	}
 	result = featureOutcome(p.binding, q.feature, identity.CommitOutcomeNotCommitted, 0)
-	if err := terminalizeJournal(ctx, tx, q, j, owner, result, "denied"); err != nil {
+	if err := c.terminalizeJournal(ctx, tx, q, j, owner, result, "denied"); err != nil {
 		return identity.CommandResult{}, err
 	}
 	if err := c.commitPreparation(ctx, tx); err != nil {

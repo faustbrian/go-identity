@@ -280,7 +280,7 @@ func (c *Coordinator) reserveCommandCounters(ctx context.Context, tx pgx.Tx, com
 		return false, invalidWork()
 	}
 	result := featureOutcome(p.binding, q.feature, identity.CommitOutcomeNotCommitted, 0)
-	if err = terminalizeJournal(ctx, tx, q, j, owner, result, "denied"); err != nil {
+	if err = c.terminalizeJournal(ctx, tx, q, j, owner, result, "denied"); err != nil {
 		return false, err
 	}
 	return true, nil

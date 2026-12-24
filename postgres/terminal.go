@@ -14,6 +14,15 @@ import (
 // independently minted mutation authority. Required contributor finalization
 // and staged audit must be proven before its future public caller invokes it.
 func terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journalReservation, owner [16]byte, result identity.CommandResult, class string) error {
+	return terminalizeJournalWith(ctx, tx, q, r, owner, result, class, false)
+}
+
+// terminalizeJournal applies the coordinator's selected terminal custody.
+func (c *Coordinator) terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journalReservation, owner [16]byte, result identity.CommandResult, class string) error {
+	return terminalizeJournalWith(ctx, tx, q, r, owner, result, class, c.eraseAbortedPasswordPreparations)
+}
+
+func terminalizeJournalWith(ctx context.Context, tx pgx.Tx, q claimRequest, r journalReservation, owner [16]byte, result identity.CommandResult, class string, eraseAbortedPasswordPreparations bool) error {
 	if !validJournalInput(ctx, tx, q, owner, time.Minute) || r.disposition != journalOwned || r.generation == 0 {
 		return identity.InvalidInputError{Field: "command_terminal"}
 	}
@@ -79,6 +88,13 @@ func terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journa
 	// scope-only recovery does not require the original request's secret input.
 	preparationErasure := ""
 	if oauthRPInitiationClaim(q) && !oauthRPReauthenticationStartClaim(q) || oneTapStartClaim(q) || ssoEnterpriseStartClaim(q) || eraseRetainedPreparation {
+		preparationErasure = ",preparation_ciphertext=NULL,preparation_ciphertext_generation=NULL"
+	}
+	// An aborted completion or admin password set keeps no receipt that needs
+	// its prepared output, and nothing ties that output to a recipient. With
+	// CoordinatorConfig.EraseAbortedPasswordPreparations its custody ends with
+	// the aborted terminal.
+	if eraseAbortedPasswordPreparations && state == "aborted" && abortedPasswordPreparationPurpose(q.purpose) {
 		preparationErasure = ",preparation_ciphertext=NULL,preparation_ciphertext_generation=NULL"
 	}
 	// Ordinary installations need not select the optional preparation schema.

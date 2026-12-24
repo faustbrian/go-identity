@@ -225,7 +225,7 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 		return unknown()
 	}
 	result := featureOutcome(binding, q.feature, identity.CommitOutcomeNotCommitted, 0)
-	if err := terminalizeJournal(w.state.ctx, tx, q, journal, owner, result, "denied"); err != nil {
+	if err := c.terminalizeJournal(w.state.ctx, tx, q, journal, owner, result, "denied"); err != nil {
 		return unknown()
 	}
 	if err := c.commitPreparation(w.state.ctx, tx); err != nil {

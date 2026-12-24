@@ -450,7 +450,7 @@ func (c *Coordinator) recoverCommandInTransactionForTOTPUnattached(bounded conte
 		return result, e
 	}
 	aborted := featureOutcome(result.Binding, request.feature, identity.CommitOutcomeNotCommitted, 0)
-	if e = terminalizeJournal(work.state.ctx, tx, request, journal, owner, aborted, terminalClass); e != nil {
+	if e = c.terminalizeJournal(work.state.ctx, tx, request, journal, owner, aborted, terminalClass); e != nil {
 		return result, e
 	}
 	if commitTransaction == nil {

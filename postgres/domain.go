@@ -638,7 +638,7 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 	if err := c.checkAuthenticatedCommand(w.state.ctx, w, true); err != nil {
 		return err
 	}
-	if err := terminalizeJournal(w.state.ctx, w.state.tx, r.request, r.journal, r.owner, result, "committed"); err != nil {
+	if err := c.terminalizeJournal(w.state.ctx, w.state.tx, r.request, r.journal, r.owner, result, "committed"); err != nil {
 		return err
 	}
 	if err := c.checkPreparedAdmission(w); err != nil {
@@ -837,7 +837,7 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 	result := featureOutcome(w.state.binding, r.request.feature, identity.CommitOutcomeNotCommitted, 0)
 	journal := r.journal
 	journal.failureCode = failureCode
-	if err := terminalizeJournal(terminal.state.ctx, tx, r.request, journal, r.owner, result, class); err != nil {
+	if err := c.terminalizeJournal(terminal.state.ctx, tx, r.request, journal, r.owner, result, class); err != nil {
 		return fail(err)
 	}
 	deadline, _ := terminal.state.ctx.Deadline()

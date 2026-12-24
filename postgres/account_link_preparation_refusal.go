@@ -160,7 +160,7 @@ func (c *Coordinator) finishAccountLinkRefusal(ctx context.Context, q claimReque
 		return unknown, true, invalidWork()
 	}
 	result = identity.CommandResult{Binding: p.binding, Outcome: identity.CommitOutcomeNotCommitted}
-	if err := terminalizeJournal(ctx, tx, q, r.journal, owner, result, "denied"); err != nil {
+	if err := c.terminalizeJournal(ctx, tx, q, r.journal, owner, result, "denied"); err != nil {
 		return unknown, true, err
 	}
 	if err := tx.Commit(ctx); err != nil {
