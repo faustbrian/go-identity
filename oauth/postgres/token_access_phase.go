@@ -167,10 +167,10 @@ func (p *providerAccessTokenPhase) requireCurrent(ctx context.Context, w kernel.
 		return identity.ForbiddenError{}
 	}
 	now, err := w.DatabaseTime(ctx)
-	if err != nil || !p.input.validAt(now.UTC()) {
+	if err != nil || !p.input.validAcross(now.UTC()) {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := original.Lifetime(now.UTC())
+	lifetime, err := original.LifetimeAcross(now.UTC())
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}

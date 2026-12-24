@@ -113,7 +113,10 @@ func lockOAuthReauthenticationRecord(ctx context.Context, w oauthReauthenticatio
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if now.Before(record.Proof.Proof.IssuedAt) || !now.Before(record.Proof.Proof.ExpiresAt) || now.Sub(record.Proof.Proof.IssuedAt) >= maximumAge {
+	// The proof was issued at the provider's authentication time, admitted on
+	// the application clock; judge it at the latest of database time and that.
+	at, err := identity.DeadlineInstant(now, record.Proof.Proof.IssuedAt)
+	if err != nil || !at.Before(record.Proof.Proof.ExpiresAt) || at.Sub(record.Proof.Proof.IssuedAt) >= maximumAge {
 		return "", time.Time{}, identity.ForbiddenError{}
 	}
 	return *origin, now, nil

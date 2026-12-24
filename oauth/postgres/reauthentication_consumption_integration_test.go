@@ -139,6 +139,14 @@ func oauthConsumptionDatabase(t *testing.T, committed bool) (context.Context, *p
 
 func oauthConsumptionDatabaseWithOrigin(t *testing.T, committed bool, origin *string) (context.Context, *pgx.Conn, auth.SignedReauthenticationRecord, identity.CommandBinding) {
 	t.Helper()
+	return oauthConsumptionDatabaseIssued(t, committed, origin, 0)
+}
+
+// oauthConsumptionDatabaseIssued stamps the proof lead after database time,
+// as an application clock ahead of PostgreSQL (or behind it, when negative)
+// admits the provider's authentication time.
+func oauthConsumptionDatabaseIssued(t *testing.T, committed bool, origin *string, lead time.Duration) (context.Context, *pgx.Conn, auth.SignedReauthenticationRecord, identity.CommandBinding) {
+	t.Helper()
 	ctx, db := rpMigrationDatabase(t)
 	prior, err := (MigrationSource{Schema: "oauth_rp", Version: 100}).Load(ctx)
 	if err != nil {
@@ -169,6 +177,7 @@ func oauthConsumptionDatabaseWithOrigin(t *testing.T, committed bool, origin *st
 	if err := db.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		t.Fatal(err)
 	}
+	now = now.Add(lead).UTC()
 	record.Proof.Proof.IssuedAt, record.Proof.Proof.ExpiresAt = now, now.Add(time.Minute)
 	key, err := NewReauthenticationSigningKey("consumption-evidence", ed25519.NewKeyFromSeed(bytes.Repeat([]byte{27}, ed25519.SeedSize)))
 	if err != nil {

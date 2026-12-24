@@ -136,6 +136,14 @@ func (p providerRefreshInput) validAt(now time.Time) bool {
 		!now.Before(p.Started) && now.Before(p.ValidUntil) && p.ValidUntil.Sub(p.Started) <= 20*time.Second
 }
 
+// validAcross is validAt for a check that reads a clock other than the
+// database clock that stamped Started, such as the application clock: it
+// judges the input at identity.DeadlineInstant(now, Started).
+func (p providerRefreshInput) validAcross(now time.Time) bool {
+	at, err := identity.DeadlineInstant(now, p.Started)
+	return err == nil && p.validAt(at)
+}
+
 func providerRefreshGrantDigest(grant rpPreparedTokenSet) [32]byte {
 	if len(grant.Ciphertext) == 0 || len(grant.Ciphertext) > rpMaximumTokenCiphertext {
 		return [32]byte{}
