@@ -249,7 +249,13 @@ func (s *EmailVerificationService) SendEmailVerification(ctx context.Context, r 
 			err = ctx.Err()
 		}
 	}()
-	return s.sender.send(ctx, otp.SendRequest{TenantID: r.TenantID, UserID: r.UserID, Caller: r.Caller, Flow: r.Flow, Channel: otp.ChannelEmail, Purpose: otp.PurposeEmailVerification, Network: r.Network, Device: r.Device, IdempotencyKey: r.IdempotencyKey}, &r)
+	return s.sender.send(ctx, emailVerificationSendRequest(r), &r)
+}
+
+// emailVerificationSendRequest is the generic send SendEmailVerification and
+// its replay probe both resolve.
+func emailVerificationSendRequest(r otp.EmailVerificationSendRequest) otp.SendRequest {
+	return otp.SendRequest{TenantID: r.TenantID, UserID: r.UserID, Caller: r.Caller, Flow: r.Flow, Channel: otp.ChannelEmail, Purpose: otp.PurposeEmailVerification, Network: r.Network, Device: r.Device, IdempotencyKey: r.IdempotencyKey}
 }
 
 // Resolve mutable address/factor state only in the existing first-preparation
