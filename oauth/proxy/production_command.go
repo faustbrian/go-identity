@@ -54,8 +54,11 @@ func (CallbackPrepared) Format(s fmt.State, _ rune) {
 func (CallbackPrepared) MarshalJSON() ([]byte, error) { return nil, CallbackInvalid }
 func (CallbackPrepared) MarshalText() ([]byte, error) { return nil, CallbackInvalid }
 
+// disclosableAt judges the binding, which the production database clock
+// issued, at the latest of now and its issue time.
 func (p CallbackPrepared) disclosableAt(now time.Time) bool {
-	return p.disposition == CallbackForwarded && len(p.envelope) > 0 && !now.Before(p.issuedAt) && now.Before(p.until)
+	at, err := identity.DeadlineInstant(now, p.issuedAt)
+	return err == nil && p.disposition == CallbackForwarded && len(p.envelope) > 0 && at.Before(p.until)
 }
 
 // NewProductionCommandCallback uses the same exact bound OAuth callback as
