@@ -409,11 +409,15 @@ func mfaCompletionOperationForMethod(method string) (identity.FeatureOperation, 
 
 func validateMFAIssuanceAt(record Session, now time.Time) error {
 	p, err := record.MFAAuthentication().Bindings()
-	if err != nil || now.Before(p.VerifiedAt) || !now.Before(p.ValidUntil) {
+	if err != nil {
 		return ErrInvalidIssuance
 	}
 	spec, err := record.Bindings()
 	if err != nil {
+		return ErrInvalidIssuance
+	}
+	now, err = mfaIssuanceInstant(record, spec, p, now)
+	if err != nil || now.Before(p.VerifiedAt) || !now.Before(p.ValidUntil) {
 		return ErrInvalidIssuance
 	}
 	if spec.Authentication.Kind == AuthenticationVerified {
@@ -441,4 +445,20 @@ func validateMFAIssuanceAt(record Session, now time.Time) error {
 		return validateOTPIssuanceAt(record, now)
 	}
 	return validateMagicLinkIssuanceAt(record, now)
+}
+
+// mfaIssuanceInstant returns the instant at which an MFA completion session is
+// judged when the issuer's application clock reads now. TOTP, recovery-code
+// and security-key completion stamp VerifiedAt, IssuedAt and LastActivityAt on
+// database time, while the primary proof inside the same record keeps the
+// clock that issued it, so such a record is judged at identity.DeadlineInstant
+// over all of them: a stamp up to identity.MaximumStampLead ahead of now is
+// admitted and every deadline is still judged no earlier than now. Password
+// plus OTP completion stamps on the application clock and is judged exactly
+// at now.
+func mfaIssuanceInstant(record Session, spec SessionSpec, factor MFAAuthenticationSpec, now time.Time) (time.Time, error) {
+	if factor.Method == "otp" {
+		return now, nil
+	}
+	return identity.DeadlineInstant(now, factor.VerifiedAt, spec.IssuedAt, spec.LastActivityAt, record.authenticatedAt())
 }

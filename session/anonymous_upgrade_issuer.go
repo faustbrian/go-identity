@@ -91,7 +91,9 @@ func (s *SessionIssuer) PrepareAnonymousUpgrade(b identity.CommandBinding, spec 
 	if err != nil {
 		return out, err
 	}
-	if err := validateAnonymousUpgradeIssuanceAt(record, until, s.config.Clock.Now()); err != nil {
+	if err := s.validateIssuanceAcrossClocks(record, s.config.Clock.Now(), func(record Session, at time.Time) error {
+		return validateAnonymousUpgradeIssuanceAt(record, until, at)
+	}); err != nil {
 		return out, err
 	}
 	token, record, csrf, err := s.prepareTokenRecord(record)
