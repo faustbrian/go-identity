@@ -97,7 +97,7 @@ func (p *upgradePreparation) checkTime(ctx context.Context, w kernel.Work) error
 		return err
 	}
 	local := p.service.config().Guest.Validation.Clock.Now()
-	if !readInstant(local) || now.Before(p.input.Started) || local.Before(p.input.Started) || !now.Before(p.input.Until) || !local.Before(p.input.Until) {
+	if !upgradeTimeAdmitted(now, local, p.input.Started, p.input.Until) {
 		return identity.ForbiddenError{}
 	}
 	if _, err = p.target.Lifetime(now); err != nil {
@@ -438,4 +438,11 @@ func (p *upgradePreparation) RecoverParticipant(ctx context.Context, w kernel.Re
 		return kernel.RecoveryUnknown, err
 	}
 	return kernel.RecoveryNotCommitted, nil
+}
+
+// upgradeTimeAdmitted judges an upgrade at database time now and application
+// time local. Started is database time, so the application clock admits it
+// within identity.MaximumStampLead; the deadline is judged on both clocks.
+func upgradeTimeAdmitted(now, local, started, until time.Time) bool {
+	return readInstant(local) && !now.Before(started) && !stampedAhead(local, started) && now.Before(until) && local.Before(until)
 }
