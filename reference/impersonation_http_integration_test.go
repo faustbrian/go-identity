@@ -291,6 +291,9 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 
 	var response *http.Response
 	var data []byte
+	// The actor quota is a token bucket that refills while the journey runs;
+	// the exhaustion bound below allows for that from the first Start.
+	firstStart := time.Now()
 	if toolkit != nil {
 		response, data = toolkit.start(t, ctx, client, base, origin, requesterCookies, requesterCSRF, string(expectedGrantID), key, target)
 	} else {
@@ -358,20 +361,34 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 	assertSecretFree(data)
 	if !direct {
 		// The initial Start, each external same-key repeat and the metadata
-		// replay above each consumed one of the actor's 30 attempts. Exhaust
-		// the remainder without new effects.
+		// replay above each consumed one of the actor's 30 attempts. The quota
+		// is a token bucket of 30 per minute, so it also refills one attempt
+		// every two seconds from the first Start. Replay until the first
+		// refusal: at least the unrefilled remainder must be admitted without
+		// new effects, and no more than the refill since the first Start allows.
 		remaining := 28
 		if toolkit != nil {
 			remaining -= referenceImpersonationToolkitStartAttempts - 1
 		}
-		for range remaining {
+		const refill = time.Minute / 30
+		admitted := 0
+		for {
 			response, data = invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
+			if response.StatusCode == http.StatusTooManyRequests {
+				break
+			}
 			var retained startMetadata
 			if response.StatusCode != http.StatusOK || json.Unmarshal(data, &retained) != nil || retained != expectedReplay || len(response.Cookies()) != 0 {
 				t.Fatal("admitted Start replay changed original effect or cookie custody", response.StatusCode)
 			}
+			admitted++
+			if admitted > remaining+int(time.Since(firstStart)/refill)+1 {
+				t.Fatal("approved Start quota admitted more than its actor budget and refill", admitted)
+			}
 		}
-		response, data = invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
+		if admitted < remaining {
+			t.Fatal("approved Start quota refused before its actor budget was spent", admitted, remaining)
+		}
 		var limited startMetadata
 		seconds, parseErr := time.ParseDuration(response.Header.Get("Retry-After") + "s")
 		if response.StatusCode != http.StatusTooManyRequests || parseErr != nil || seconds < time.Second || seconds > time.Minute || json.Unmarshal(data, &limited) != nil || limited.Started || limited.CredentialIssued || limited.CommitOutcome != "none" || limited.CommandID != "" || limited.GrantID != "" || limited.ActorID != "" || limited.TargetID != "" || limited.Error != "rate_limited" || len(response.Cookies()) != 0 {

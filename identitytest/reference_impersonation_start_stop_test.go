@@ -165,6 +165,11 @@ func TestReferenceImpersonationStartStopLoopback(t *testing.T) {
 	if fixture.Phase == "start" {
 		input := identitytest.ImpersonationStartRequest{Client: client, Origin: fixture.Origin, CSRF: fixture.CSRF, GrantID: fixture.GrantID, RequestKey: fixture.RequestKey}
 		var originalMetadata referenceImpersonationStartMetadata
+		// The original Start and one same-key repeat each spend one of the
+		// actor's shared Start attempts. The Reference parent counts both
+		// through referenceImpersonationToolkitStartAttempts in
+		// reference/impersonation_start_stop_toolkit_integration_test.go; keep
+		// them in step.
 		for attempt := range 2 {
 			response, callErr := identitytest.IdentitytestImpersonationStart(t, ctx, input)
 			body := read(response, callErr, "/v1/impersonation/start")
