@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ReadUserAnonymizeOAuthCompletion` wraps the kernel's
+  `ErrUserAnonymizeCompletionPending` while no acknowledgement is recorded,
+  keeping `ErrUserAnonymizationAcknowledgementAbsent` in the chain.
+
 - `UserAnonymization.ReadUserAnonymizeOAuthCompletion` returns
   `ErrUserAnonymizationAcknowledgementAbsent` while the consumer has not
   acknowledged the scope, instead of a raw `pgx.ErrNoRows`, and any other

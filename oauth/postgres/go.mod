@@ -13,15 +13,16 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220064427-add80efc27d3
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261224090636-75592be6f887
+	github.com/faustbrian/go-identity v0.0.0-20261224135745-c35058c6ac7e
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261224102439-e64940e546fd
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261224132213-d1b1ad9c686c
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261224102439-e64940e546fd
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261220065924-0c3a68526b66
 	github.com/faustbrian/go-identity/password v0.0.0-20261213155159-04e80d5130fb
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261214040550-066e9eb48562
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261224110410-359997fb089b
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261224192531-a44a9e36ef6f
 	github.com/faustbrian/go-identity/risk v0.0.0-20261224005617-7cd5e5f642d5
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261223192238-ca1660f33010
 	github.com/faustbrian/go-identity/session v0.0.0-20261224102439-e64940e546fd
@@ -47,7 +48,6 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6 // indirect
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758 // indirect
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261205082907-133b39edc2dd // indirect
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261224102439-e64940e546fd // indirect
 	github.com/faustbrian/go-identity/otp v0.0.0-20261224011947-dced486ff867 // indirect
 	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261224102439-e64940e546fd // indirect
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d // indirect

@@ -242,7 +242,7 @@ func TestUserAnonymizationErasesCustodyAndAcknowledgesOnce(t *testing.T) {
 	}
 	_, err = worker.ReadUserAnonymizeOAuthCompletion(f.ctx, unacknowledged, scope)
 	_ = unacknowledged.Rollback(f.ctx)
-	if !errors.Is(err, ErrUserAnonymizationAcknowledgementAbsent) {
+	if !errors.Is(err, ErrUserAnonymizationAcknowledgementAbsent) || !errors.Is(err, kernel.ErrUserAnonymizeCompletionPending) {
 		t.Fatal("the completion source did not report the absent acknowledgement as pending", err)
 	}
 	setHold := func(held bool) {

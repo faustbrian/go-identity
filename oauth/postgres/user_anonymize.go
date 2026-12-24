@@ -172,6 +172,10 @@ func (s *UserAnonymization) Complete(ctx context.Context, scope kernel.UserAnony
 
 // Status returns the authenticated original acknowledgement for the scope.
 // identity.ForbiddenError means none is recorded; it does not imply erasure.
+// Status answers this consumer's own callers, for whom an absent record is a
+// refusal to disclose one; ReadUserAnonymizeOAuthCompletion answers the
+// kernel application, for which the same absence means the consumer is still
+// pending and the application should retry.
 func (s *UserAnonymization) Status(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (UserAnonymizationResult, error) {
 	if _, ok := oauthAnonymizationSource(ctx, scope); s == nil || s.pool == nil || !ok {
 		return UserAnonymizationResult{}, identity.InvalidInputError{Field: "oauth_user_anonymization_scope"}
@@ -191,8 +195,9 @@ func (s *UserAnonymization) Status(ctx context.Context, scope kernel.UserAnonymi
 // ReadUserAnonymizeOAuthCompletion is the kernel application's completion
 // source. It authenticates the original acknowledgement inside the supplied
 // transaction and never closes it, erases or signs. A scope with nothing
-// recorded yet returns ErrUserAnonymizationAcknowledgementAbsent, which the
-// kernel application passes through unchanged as pending.
+// recorded yet returns kernel.ErrUserAnonymizeCompletionPending wrapping
+// ErrUserAnonymizationAcknowledgementAbsent; the kernel application passes it
+// through unchanged and its callers retry.
 func (s *UserAnonymization) ReadUserAnonymizeOAuthCompletion(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
 	if _, ok := oauthAnonymizationSource(ctx, scope); s == nil || s.pool == nil || tx == nil || !ok {
 		return identity.LifecycleAcknowledgementV1{}, identity.InvalidInputError{Field: "oauth_user_anonymization_scope"}
@@ -201,7 +206,7 @@ func (s *UserAnonymization) ReadUserAnonymizeOAuthCompletion(ctx context.Context
 	defer cancel()
 	ack, err := s.read(call, tx, scope)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identity.LifecycleAcknowledgementV1{}, ErrUserAnonymizationAcknowledgementAbsent
+		return identity.LifecycleAcknowledgementV1{}, userAnonymizeCompletionPending(ErrUserAnonymizationAcknowledgementAbsent)
 	}
 	if err != nil {
 		return identity.LifecycleAcknowledgementV1{}, oauthAnonymizationFailure(call)
