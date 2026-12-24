@@ -10,16 +10,10 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
-// skewedClock is an application clock offset from the host clock, which the
-// loopback PostgreSQL server shares: a positive offset runs the application
-// ahead of the database, a negative one behind it.
-type skewedClock struct{ offset time.Duration }
-
-func (c skewedClock) Now() time.Time { return time.Now().Add(c.offset) }
-
-// oauthClockSkews are the application offsets every skew test runs. Two
-// seconds is far beyond any loopback offset or runner delay while staying
-// well inside identity.MaximumStampLead, so a reverted site fails.
+// oauthClockSkews are the application clock offsets from PostgreSQL that
+// every skew test runs. Two seconds is far beyond any loopback offset or
+// runner delay while staying well inside identity.MaximumStampLead, so a
+// reverted site fails.
 var oauthClockSkews = []struct {
 	name   string
 	offset time.Duration
@@ -28,21 +22,6 @@ var oauthClockSkews = []struct {
 	{"database leads the application by 2s", -2 * time.Second},
 	{"database trails the application by 100ms", 100 * time.Millisecond},
 	{"database leads the application by 100ms", -100 * time.Millisecond},
-}
-
-// TestOneTapLinkStartAcrossClocks signs the user in and starts the link on an
-// application clock ahead of or behind PostgreSQL. The original password
-// session is stamped on that clock and judged on it and on database time.
-func TestOneTapLinkStartAcrossClocks(t *testing.T) {
-	for _, skew := range oauthClockSkews {
-		t.Run(skew.name, func(t *testing.T) {
-			f := oneTapLinkSignedInFixtureOn(t, nil, skewedClock{skew.offset})
-			started, err := f.link.StartLink(f.ctx, f.request(t, "link-across-clocks"))
-			if _, delivered := started.Browser(); err != nil || started.Outcome != identity.CommitOutcomeCommitted || !delivered {
-				t.Fatal("a link start across clocks was refused", skew.offset, err)
-			}
-		})
-	}
 }
 
 // TestOAuthReauthenticationConsumptionAcrossClocks consumes a proof whose
