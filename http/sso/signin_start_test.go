@@ -190,26 +190,31 @@ func TestEnterpriseSigninStartUsesTrustedBrowserAndOriginalKey(t *testing.T) {
 	}
 }
 
-// rate.provider: the shared per-IP and per-provider start budget refuses with a
-// retry hint before native admission, and a refused start never reaches it.
+// rate.provider: the shared per-IP and per-provider start budget admits the
+// first 30 starts, then refuses with a retry hint before native admission. The
+// budget is keyed by network address: another address still reaches the owner.
 func TestEnterpriseSigninStartRateDenialHasRetryAndNeverReachesNativeStart(t *testing.T) {
 	h := newSigninStartHarness(t)
-	var calls int
-	for i := range 200 {
+	for i := range 31 {
 		w := httptest.NewRecorder()
 		h.router.ServeHTTP(w, h.request("https://tenant.example", h.body))
-		if w.Code == http.StatusTooManyRequests {
-			if w.Header().Get("Retry-After") == "" || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" || h.probe.calls != calls || i == 0 {
-				t.Fatal("rate denial lacked a retry hint, disclosed a redirect or reached native start", i, h.probe.calls, calls)
-			}
-			w = httptest.NewRecorder()
-			h.router.ServeHTTP(w, h.request("https://tenant.example", h.body))
-			if w.Code != http.StatusTooManyRequests || h.probe.calls != calls {
-				t.Fatal("a later start inside the refused window reached native start", w.Code)
-			}
-			return
+		if i < 30 && (w.Code == http.StatusTooManyRequests || h.probe.calls != i+1) {
+			t.Fatal("start inside the budget was refused or skipped native admission", i, w.Code, h.probe.calls)
 		}
-		calls = h.probe.calls
+		if i == 30 && (w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" || h.probe.calls != 30) {
+			t.Fatal("the 31st start was not refused with a retry hint before native admission", w.Code, h.probe.calls)
+		}
 	}
-	t.Fatal("the shared start budget never refused")
+	again := httptest.NewRecorder()
+	h.router.ServeHTTP(again, h.request("https://tenant.example", h.body))
+	if again.Code != http.StatusTooManyRequests || h.probe.calls != 30 {
+		t.Fatal("a later start from the refused address reached native start", again.Code, h.probe.calls)
+	}
+	other := h.request("https://tenant.example", h.body)
+	other.RemoteAddr = "198.51.100.23:41000"
+	w := httptest.NewRecorder()
+	h.router.ServeHTTP(w, other)
+	if w.Code == http.StatusTooManyRequests || h.probe.calls != 31 {
+		t.Fatal("another network address shared the refused budget", w.Code, h.probe.calls)
+	}
 }
