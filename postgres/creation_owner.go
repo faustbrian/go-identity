@@ -363,6 +363,14 @@ func securityMutationAuditCausationWith(ctx context.Context, b identity.CommandB
 		// Durable RP cancellation succeeded; authentication did not. Preserve
 		// the real erasure transition without recording a successful signin.
 		outcome, reason = audit.OutcomeDenied, "provider_denied"
+	} else if class == "mfa-required" {
+		// The signin of a verified user with enrolled factors creates no
+		// session and waits for a factor. It is not an authentication failure.
+		if !feature || b.OperationID != "identity.oauth.callback" || b.SchemaID != "oauth-signin-callback-v1" || b.SchemaVersion != 1 {
+			return audit.Record{}, invalidAudit()
+		}
+		changes, after = audit.ChangeSetInput{NoChange: true}, strconv.FormatUint(before, 10)
+		outcome, reason = audit.OutcomeDenied, "mfa_required"
 	} else if class != "committed" {
 		changes, after = audit.ChangeSetInput{NoChange: true}, strconv.FormatUint(before, 10)
 		switch class {

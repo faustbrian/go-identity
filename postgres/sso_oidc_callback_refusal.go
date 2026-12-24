@@ -51,7 +51,7 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 	unknown := func() (identity.CommandResult, bool, error) {
 		return featureOutcome(binding, q.feature, identity.CommitOutcomeUnknown, 0), true, identity.UnknownCommitError{CommandID: binding.CommandID}
 	}
-	var restore func(context.Context, identity.Command, uint64, []byte) (bool, error)
+	var restore, mfaRequired func(context.Context, identity.Command, uint64, []byte) (bool, error)
 	var cleanup func(context.Context, Work) error
 	var descriptor ContributorDescriptor
 	switch {
@@ -71,6 +71,9 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 		restore = refusalOwner.RestoreOAuthSignupPreparationRefusal
 		cleanup = refusalOwner.CleanupOAuthSignupPreparationRefusal
 		descriptor = ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.signin", Version: 1}
+		if mfaOwner, ok := participant.(OAuthSigninMFARefusalContributor); ok {
+			mfaRequired = mfaOwner.OAuthSigninMFARequired
+		}
 	case ssoOIDCCallbackClaim(q):
 		refusalOwner, ok := participant.(SSOOIDCPreparationRefusalContributor)
 		if !ok {
@@ -116,6 +119,16 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 	if !refused {
 		return identity.CommandResult{}, false, nil
 	}
+	auditClass := "denied"
+	if mfaRequired != nil {
+		mfa, err := mfaRequired(ctx, original, journal.generation, bytes.Clone(wire))
+		if err != nil || ctx.Err() != nil {
+			return unknown()
+		}
+		if mfa {
+			auditClass = "mfa-required"
+		}
+	}
 
 	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -149,7 +162,7 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 	if err := configureKernelWork(ctx, w); err != nil {
 		return unknown()
 	}
-	if err := c.auditProviderPreparationRefusal(ctx, w, plan); err != nil {
+	if err := c.auditProviderPreparationRefusal(ctx, w, plan, auditClass); err != nil {
 		return unknown()
 	}
 	w.state.featureInvocation = participant
@@ -176,12 +189,18 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 	return result, true, identity.ForbiddenError{}
 }
 
-func (c *Coordinator) auditProviderPreparationRefusal(ctx context.Context, w Work, plan *admittedKernelPlan) error {
+// auditProviderPreparationRefusal stages the refusal's denial audit. Class is
+// "denied", or "mfa-required" for the OAuth signin's sealed mfa-required
+// output only; the journal terminal is the same denied refusal for both.
+func (c *Coordinator) auditProviderPreparationRefusal(ctx context.Context, w Work, plan *admittedKernelPlan, class string) error {
+	if class != "denied" && (class != "mfa-required" || plan.feature == nil || plan.feature.Operation != oauthSigninAccountOperation()) {
+		return invalidAudit()
+	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
 	}
-	records, err := featureMutationAudits(ctx, plan, now, "denied")
+	records, err := featureMutationAudits(ctx, plan, now, class)
 	if err != nil {
 		return err
 	}

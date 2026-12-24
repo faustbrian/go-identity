@@ -1752,6 +1752,9 @@ func featureMutationAuditsWith(ctx context.Context, p *admittedKernelPlan, now t
 		}
 		return []audit.Record{record}, nil
 	}
+	if class == "mfa-required" && (p.feature == nil || p.feature.Operation != oauthSigninAccountOperation()) {
+		return nil, invalidAudit()
+	}
 	if class == "committed" && p.feature != nil && oauthCallbackDenialSelected(p.feature.Operation) {
 		class = "provider-denied"
 	}
