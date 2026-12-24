@@ -16,6 +16,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,12 +79,46 @@ func runExternalPasswordSessionConsumer(t *testing.T, ctx context.Context, binar
 	command := exec.CommandContext(bounded, binary, "-test.run="+selector, "-test.count=1", "-test.v")
 	command.Env = append(os.Environ(), stdinSelection)
 	command.Stdin = bytes.NewReader(wire)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
 	output, err := command.Output()
 	defer clear(output)
 	if err != nil || !bytes.Contains(output, []byte(marker)) {
-		t.Fatal("isolated external password session consumer failed", selector)
+		t.Fatalf("isolated external password session consumer failed %s: %v\n%s", selector, err, externalConsumerTail(wire, output, stderr.Bytes()))
 	}
 	t.Log("external verified HTTPS consumer passed:", marker)
+}
+
+// externalConsumerTail returns the last lines of a failed consumer's stdout
+// and stderr for the test failure, with every fixture value (password,
+// certificate, origin, identifier) and every credential-shaped line removed,
+// so CI failures are diagnosable without a local rerun.
+func externalConsumerTail(fixture, stdout, stderr []byte) string {
+	const maximum = 4096
+	var secrets []string
+	var values map[string]any
+	if json.Unmarshal(fixture, &values) == nil {
+		for _, v := range values {
+			if text, ok := v.(string); ok && len(text) >= 4 {
+				secrets = append(secrets, text)
+			}
+		}
+	}
+	// Only the value after a credential-named field or a Bearer scheme is
+	// removed; test names and messages stay readable.
+	credential := regexp.MustCompile(`(?i)\b(password|secret|token|cookie|set-cookie|authorization|bearer|api[-_]?key)\b(\s*[:=]\s*|\s+)("[^"]*"|\S+)`)
+	redact := func(raw []byte) string {
+		text := string(raw)
+		for _, secret := range secrets {
+			text = strings.ReplaceAll(text, secret, "[redacted]")
+		}
+		text = credential.ReplaceAllString(text, "$1$2[redacted]")
+		if len(text) > maximum {
+			text = "..." + text[len(text)-maximum:]
+		}
+		return text
+	}
+	return "consumer stdout (tail):\n" + redact(stdout) + "\nconsumer stderr (tail):\n" + redact(stderr)
 }
 
 func proveReferenceSelfDeviceInventoryDisabled(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {
@@ -340,5 +376,28 @@ func proveReferenceSelfSessionList(t *testing.T, ctx context.Context, client *ht
 	originalAfter, additionalAfter := read(original), read(additional)
 	if !reflect.DeepEqual(originalBefore.Principal, originalAfter.Principal) || !reflect.DeepEqual(additionalBefore.Principal, additionalAfter.Principal) || !reflect.DeepEqual(originalBefore.Session, originalAfter.Session) || !reflect.DeepEqual(additionalBefore.Session, additionalAfter.Session) {
 		t.Fatal("self-session list or cursor replay changed original session activity or lifetime")
+	}
+}
+
+// A failed consumer's diagnostic tail never carries fixture values or
+// credential-shaped text, and stays bounded.
+func TestExternalConsumerTailRedactsFixtureAndCredentials(t *testing.T) {
+	fixture, err := json.Marshal(externalPasswordSessionFixture{Origin: "https://127.0.0.1:4443", Certificate: "-----BEGIN CERTIFICATE-----abc", Identifier: "registered@example.invalid", Password: "synthetic-registration-password", CookieName: "__Host-session"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := []byte("--- FAIL: TestReferenceOAuthUserAPIKeyExchangeLoopback\n    x_test.go:10: login with synthetic-registration-password at https://127.0.0.1:4443 failed\n    Authorization: Bearer abc.def\n" + strings.Repeat("x", 8192) + "\nlast line\n")
+	stderr := []byte("panic: token=sk_live_1234 for registered@example.invalid\n")
+	tail := externalConsumerTail(fixture, stdout, stderr)
+	for _, leaked := range []string{"synthetic-registration-password", "registered@example.invalid", "https://127.0.0.1:4443", "abc.def", "sk_live_1234"} {
+		if strings.Contains(tail, leaked) {
+			t.Fatalf("tail leaked %q:\n%s", leaked, tail)
+		}
+	}
+	if !strings.Contains(tail, "last line") || !strings.Contains(tail, "panic:") || len(tail) > 2*4096+128 {
+		t.Fatalf("tail lost the diagnostic end or is unbounded (%d bytes)", len(tail))
+	}
+	if !strings.Contains(externalConsumerTail(fixture, []byte("--- FAIL: TestReferenceOAuthUserAPIKeyExchangeLoopback (0.1s)\n    x_test.go:12: exchange denied 403\n"), nil), "TestReferenceOAuthUserAPIKeyExchangeLoopback (0.1s)\n    x_test.go:12: exchange denied 403") {
+		t.Fatalf("tail lost the diagnostic end or is unbounded (%d bytes)", len(tail))
 	}
 }
