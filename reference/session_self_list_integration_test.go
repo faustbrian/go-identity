@@ -104,21 +104,31 @@ func externalConsumerTail(fixture, stdout, stderr []byte) string {
 			}
 		}
 	}
-	// Only the value after a credential-named field or a Bearer scheme is
-	// removed; test names and messages stay readable.
-	credential := regexp.MustCompile(`(?i)\b(password|secret|token|cookie|set-cookie|authorization|bearer|api[-_]?key)\b(\s*[:=]\s*|\s+)("[^"]*"|\S+)`)
 	redact := func(raw []byte) string {
-		text := string(raw)
+		text := redactConsumerCredentials(string(raw))
 		for _, secret := range secrets {
 			text = strings.ReplaceAll(text, secret, "[redacted]")
 		}
-		text = credential.ReplaceAllString(text, "$1$2[redacted]")
 		if len(text) > maximum {
 			text = "..." + text[len(text)-maximum:]
 		}
 		return text
 	}
 	return "consumer stdout (tail):\n" + redact(stdout) + "\nconsumer stderr (tail):\n" + redact(stderr)
+}
+
+// A credential-named field, optionally quoted as in JSON, keeps its name and
+// separator; its value, including a Bearer or Basic scheme and its token, is
+// removed. Names may carry prefixes or underscores (access_token, x-api-key).
+var consumerCredentialField = regexp.MustCompile(`(?i)("?[A-Za-z0-9_-]*(?:password|secret|token|cookie|authorization|api[-_]?key)"?\s*[:=]\s*)("[^"]*"|(?:(?:bearer|basic)\s+)?[^\s,;"}]+)`)
+
+// A session cookie pair loses its value; its name is kept only when it is not
+// a fixture value, which the caller removes afterwards.
+var consumerSessionCookie = regexp.MustCompile(`(?i)((?:__Host-|__Secure-)?[A-Za-z0-9_-]*session[A-Za-z0-9_-]*=)([^\s;,"]+)`)
+
+func redactConsumerCredentials(text string) string {
+	text = consumerCredentialField.ReplaceAllString(text, "${1}[redacted]")
+	return consumerSessionCookie.ReplaceAllString(text, "${1}[redacted]")
 }
 
 func proveReferenceSelfDeviceInventoryDisabled(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, workers []deliverypg.WorkerConfig) {
@@ -386,18 +396,28 @@ func TestExternalConsumerTailRedactsFixtureAndCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout := []byte("--- FAIL: TestReferenceOAuthUserAPIKeyExchangeLoopback\n    x_test.go:10: login with synthetic-registration-password at https://127.0.0.1:4443 failed\n    Authorization: Bearer abc.def\n" + strings.Repeat("x", 8192) + "\nlast line\n")
+	// Every credential form sits after the long run, inside the kept tail.
+	stdout := []byte(strings.Repeat("x", 8192) + "\n--- FAIL: TestReferenceOAuthUserAPIKeyExchangeLoopback (0.1s)\n" +
+		"    x_test.go:10: login with synthetic-registration-password at https://127.0.0.1:4443 failed\n" +
+		"    Authorization: Bearer abc.def\n" +
+		"    authorization: Basic dXNlcjpwYXNz\n" +
+		`    body {"access_token":"tok-json-1","token_type":"Bearer","refresh_token":"tok-json-2"}` + "\n" +
+		"    Set-Cookie: __Host-session=cookie-value-1; Path=/; Secure\n" +
+		"    sent __Host-session=cookie-value-2 with x-api-key=key-value-1\n" +
+		"    x_test.go:12: exchange denied 403\nlast line\n")
 	stderr := []byte("panic: token=sk_live_1234 for registered@example.invalid\n")
 	tail := externalConsumerTail(fixture, stdout, stderr)
-	for _, leaked := range []string{"synthetic-registration-password", "registered@example.invalid", "https://127.0.0.1:4443", "abc.def", "sk_live_1234"} {
+	for _, leaked := range []string{"synthetic-registration-password", "registered@example.invalid", "https://127.0.0.1:4443", "abc.def", "dXNlcjpwYXNz", "tok-json-1", "tok-json-2", "cookie-value-1", "cookie-value-2", "key-value-1", "sk_live_1234"} {
 		if strings.Contains(tail, leaked) {
 			t.Fatalf("tail leaked %q:\n%s", leaked, tail)
 		}
 	}
-	if !strings.Contains(tail, "last line") || !strings.Contains(tail, "panic:") || len(tail) > 2*4096+128 {
-		t.Fatalf("tail lost the diagnostic end or is unbounded (%d bytes)", len(tail))
+	for _, kept := range []string{"--- FAIL: TestReferenceOAuthUserAPIKeyExchangeLoopback (0.1s)", "x_test.go:12: exchange denied 403", "last line", "panic:"} {
+		if !strings.Contains(tail, kept) {
+			t.Fatalf("tail lost %q:\n%s", kept, tail)
+		}
 	}
-	if !strings.Contains(externalConsumerTail(fixture, []byte("--- FAIL: TestReferenceOAuthUserAPIKeyExchangeLoopback (0.1s)\n    x_test.go:12: exchange denied 403\n"), nil), "TestReferenceOAuthUserAPIKeyExchangeLoopback (0.1s)\n    x_test.go:12: exchange denied 403") {
-		t.Fatalf("tail lost the diagnostic end or is unbounded (%d bytes)", len(tail))
+	if len(tail) > 2*4096+128 {
+		t.Fatalf("tail is unbounded (%d bytes)", len(tail))
 	}
 }
