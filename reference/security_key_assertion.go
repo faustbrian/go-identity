@@ -23,6 +23,10 @@ import (
 // continuation source, which authenticates the continuation proof, flow
 // cookie, primary and directory and policy authority. Options rounds are
 // budgeted by continuation attempts; HTTPMFAConfiguration selects the route.
+//
+// Security-key completion (assert-verify) has not shipped yet. No graph may
+// select "security-key" in PasswordSignin.MFA.AllowedMethods until it does:
+// a continuation could then be started but never completed with a key.
 type SecurityKeyAssertionConfiguration struct {
 	Native mfapg.SecurityKeyAssertionConfig
 }

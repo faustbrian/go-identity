@@ -9,6 +9,9 @@
   continuation, flow cookie, primary, directory and policy authority, as for
   an OTP send, and requires PasswordSignin MFA to allow "security-key".
   `FeatureSet.MFASecurityKeyAssertion` exposes the composed service.
+  PasswordSignin MFA may offer "security-key" only with SecurityKeys
+  selected. Security-key completion has not shipped: no graph may select
+  security-key sign-in until it does.
 
 - Wire phone password reset `Request.Suppression`. Selecting it requires
   preparation provenance and the user-anonymization phone reset request-input

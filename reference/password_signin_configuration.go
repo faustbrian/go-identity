@@ -67,6 +67,9 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 		}
 	}
 	n.Risk.Evaluation = evaluator
+	if err := validatePasswordSigninSecurityKeySelection(c); err != nil {
+		return nil, err
+	}
 	if captcha != nil {
 		if username {
 			if c.Username == nil || !c.Username.Signin || c.Username.TOTP != nil || c.PasswordSignin.MFA != nil {
@@ -128,4 +131,14 @@ func (PasswordSigninConfiguration) MarshalJSON() ([]byte, error) {
 // MarshalText denies implicit text/map-key export of configuration custody.
 func (PasswordSigninConfiguration) MarshalText() ([]byte, error) {
 	return nil, risk.ErrSensitiveSerialization
+}
+
+// validatePasswordSigninSecurityKeySelection refuses a password sign-in that
+// offers "security-key" without selected security-key storage: the offer
+// could never be honored and the sign-in fence would read absent storage.
+func validatePasswordSigninSecurityKeySelection(c StoreConfiguration) error {
+	if c.PasswordSignin != nil && c.PasswordSignin.MFA != nil && slices.Contains(c.PasswordSignin.MFA.AllowedMethods, "security-key") && c.SecurityKeys == nil {
+		return identity.InvalidInputError{Field: "reference_password_signin_security_key"}
+	}
+	return nil
 }
