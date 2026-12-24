@@ -19,6 +19,9 @@ type SigninCallbackResult struct {
 	Outcome   IdentityDeliveryResult
 	Session   session.IssueResult
 	CSRFToken session.CSRFToken
+	// MFA, when set, replaces the session: the verified user must complete
+	// an enrolled factor. Outcome and Session are then zero.
+	MFA *SigninMFAChallenge
 }
 
 // NewSigninCallbackResult validates the exact committed anonymous callback and

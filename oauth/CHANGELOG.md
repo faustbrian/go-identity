@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `SigninMFAChallenge` and `SigninCallbackResult.MFA`: the outcome of a
+  signin whose verified user has enrolled factors, with no session. It
+  carries the continuation ID, the selectable methods, its expiry, the
+  original callback and the child bearer on the new commit only.
+
 - Add `FormPostCallbackRequest`, a form_post callback with the
   transaction's `Correlation` from the frontchannel cookie and no device,
   and the `FormPostSignin` owner contract. A form_post
