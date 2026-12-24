@@ -22,6 +22,11 @@ const oauthAnonymizationConsumerID = "identity/oauth"
 // erasure and acknowledgement commit. Query Status or retry the exact scope.
 var ErrUserAnonymizationOutcomeUnknown = errors.New("oauth/postgres: user anonymization outcome unknown")
 
+// ErrUserAnonymizationAcknowledgementAbsent means the exact scope has no
+// recorded acknowledgement yet: the consumer is still pending. It proves
+// neither erasure nor absent custody; complete the consumer and retry.
+var ErrUserAnonymizationAcknowledgementAbsent = errors.New("oauth/postgres: user anonymization acknowledgement absent")
+
 // UserAnonymizationState describes the "identity/oauth" consumer only.
 type UserAnonymizationState string
 
@@ -185,7 +190,9 @@ func (s *UserAnonymization) Status(ctx context.Context, scope kernel.UserAnonymi
 
 // ReadUserAnonymizeOAuthCompletion is the kernel application's completion
 // source. It authenticates the original acknowledgement inside the supplied
-// transaction and never closes it, erases or signs.
+// transaction and never closes it, erases or signs. A scope with nothing
+// recorded yet returns ErrUserAnonymizationAcknowledgementAbsent, which the
+// kernel application passes through unchanged as pending.
 func (s *UserAnonymization) ReadUserAnonymizeOAuthCompletion(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
 	if _, ok := oauthAnonymizationSource(ctx, scope); s == nil || s.pool == nil || tx == nil || !ok {
 		return identity.LifecycleAcknowledgementV1{}, identity.InvalidInputError{Field: "oauth_user_anonymization_scope"}
@@ -193,8 +200,11 @@ func (s *UserAnonymization) ReadUserAnonymizeOAuthCompletion(ctx context.Context
 	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
 	defer cancel()
 	ack, err := s.read(call, tx, scope)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return identity.LifecycleAcknowledgementV1{}, ErrUserAnonymizationAcknowledgementAbsent
+	}
 	if err != nil {
-		return identity.LifecycleAcknowledgementV1{}, err
+		return identity.LifecycleAcknowledgementV1{}, oauthAnonymizationFailure(call)
 	}
 	return ack, nil
 }

@@ -236,6 +236,15 @@ func TestUserAnonymizationErasesCustodyAndAcknowledgesOnce(t *testing.T) {
 	if _, err := worker.Status(f.ctx, scope); !errors.As(err, new(identity.ForbiddenError)) {
 		t.Fatal("an unacknowledged scope reported an acknowledgement", err)
 	}
+	unacknowledged, err := f.pool.Raw().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = worker.ReadUserAnonymizeOAuthCompletion(f.ctx, unacknowledged, scope)
+	_ = unacknowledged.Rollback(f.ctx)
+	if !errors.Is(err, ErrUserAnonymizationAcknowledgementAbsent) {
+		t.Fatal("the completion source did not report the absent acknowledgement as pending", err)
+	}
 	setHold := func(held bool) {
 		t.Helper()
 		if _, err := f.db.Exec(f.ctx, `UPDATE identity.users SET legal_hold=$1,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+CASE WHEN $1 THEN 1 ELSE 0 END WHERE tenant_id='tenant' AND user_id='user-a'`, held); err != nil {

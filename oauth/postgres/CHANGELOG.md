@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `UserAnonymization.ReadUserAnonymizeOAuthCompletion` returns
+  `ErrUserAnonymizationAcknowledgementAbsent` while the consumer has not
+  acknowledged the scope, instead of a raw `pgx.ErrNoRows`, and any other
+  read failure as unavailable.
+
 - Add `UserAnonymization`, the identity/oauth consumer of user
   anonymization, and `UserAnonymizeMigrationSource`. One transaction
   crypto-erases every retained provider token set of the user, keeping the
