@@ -335,7 +335,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	} else if fields >= 9 && !captchaProfile && !bearerAuthorize && !bearerIssue {
 		contributors = 5
 	}
-	if auditRetentionPolicyUpdateSelected(p.Feature) || auditExport {
+	if auditRetentionOwnedSelected(p.Feature) || auditExport {
 		contributors--
 	}
 	r.expect(4, uint64(contributors))

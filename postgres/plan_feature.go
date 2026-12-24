@@ -263,9 +263,9 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
-	auditPolicyUpdate := auditRetentionPolicyUpdateSelected(p.Feature)
+	auditPolicyUpdate := auditRetentionOwnedSelected(p.Feature)
 	if auditPolicyUpdate {
-		if !validAuditRetentionPolicyUpdateDeclaration(p) {
+		if !validAuditRetentionOwnedDeclaration(p) {
 			return nil, invalidPlan()
 		}
 	}

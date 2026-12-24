@@ -79,6 +79,13 @@ func auditPolicyAdmissionFixture(t *testing.T) (*Coordinator, identity.Command, 
 	if registration != want {
 		t.Fatalf("policy update registration = %#v, want %#v", registration, want)
 	}
+	return auditOwnedAdmissionFixture(t, registration, "audit_retention_policy", "deployment", "identity.audit_retention.policy_changed.v1", "identity.audit_retention.change_policy")
+}
+
+// auditOwnedAdmissionFixture builds one same-instance audit-retention plan for
+// any closed profile: domain, the combined audit feature and lifecycle.
+func auditOwnedAdmissionFixture(t *testing.T, registration FeatureRegistration, subject, record, lifecycleEvent, action string) (*Coordinator, identity.Command, CommandPlan, *auditPolicyAdmissionCombined) {
+	t.Helper()
 	combined := &auditPolicyAdmissionCombined{&auditPolicyAdmissionExecution{&auditPolicyAdmissionDeclaration{registration}}}
 	c, _, _ := coordinatorFixture(t)
 	domain := &auditPolicyAdmissionDomain{registryContributor{c.registry.state.entries[0].descriptor}}
@@ -90,7 +97,7 @@ func auditPolicyAdmissionFixture(t *testing.T) (*Coordinator, identity.Command, 
 	c.registry = registry
 	binding := codecBinding()
 	binding.OperationID, binding.SchemaID, binding.SchemaVersion = registration.Operation.OperationID, registration.Operation.SchemaID, registration.Operation.SchemaVersion
-	binding.RecordID = "deployment"
+	binding.RecordID = record
 	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{
 		Binding: binding, Operation: registration.Operation,
 		Fields: []identity.FeatureField{{Name: "expected-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: 17}}},
@@ -98,18 +105,18 @@ func auditPolicyAdmissionFixture(t *testing.T) (*Coordinator, identity.Command, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed, err := securityMutationAudit(t.Context(), binding, 17, 18, time.UnixMicro(1700000000000000).UTC(), "committed", "identity.audit_retention.change_policy", "audit_retention_policy", binding.RecordID, "protected", true)
+	seed, err := securityMutationAudit(t.Context(), binding, 17, 18, time.UnixMicro(1700000000000000).UTC(), "committed", action, subject, binding.RecordID, "protected", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest, err := FeatureAuditBindingDigest(binding, registration.Operation, "audit_retention_policy", seed)
+	digest, err := FeatureAuditBindingDigest(binding, registration.Operation, subject, seed)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := CommandPlan{
-		Contributors: registry.Descriptors(), Feature: &registration, SubjectType: "audit_retention_policy",
-		Lifecycle: &LifecyclePlan{EventType: "identity.audit_retention.policy_changed.v1", BeforeVersion: 17, AfterVersion: 18},
-		Audits:    []AuditPlan{{EventType: "identity.audit_retention.change_policy", SchemaVersion: 1, BindingDigest: digest, RetentionPolicyVersion: 17, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true, RetentionClass: "protected"}},
+		Contributors: registry.Descriptors(), Feature: &registration, SubjectType: subject,
+		Lifecycle: &LifecyclePlan{EventType: lifecycleEvent, BeforeVersion: 17, AfterVersion: 18},
+		Audits:    []AuditPlan{{EventType: action, SchemaVersion: 1, BindingDigest: digest, RetentionPolicyVersion: 17, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true, RetentionClass: "protected"}},
 	}
 	return c, command, plan, combined
 }

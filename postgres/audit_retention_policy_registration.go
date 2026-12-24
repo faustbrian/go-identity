@@ -25,11 +25,14 @@ func AuditRetentionPolicyUpdateRegistration() FeatureRegistration {
 	}
 }
 
-func auditRetentionPolicyUpdateSelected(feature *FeatureRegistration) bool {
-	return feature != nil && *feature == AuditRetentionPolicyUpdateRegistration()
+// auditRetentionOwnedSelected reports the closed same-instance audit-retention
+// profiles: the policy update and the three legal-hold mutations.
+func auditRetentionOwnedSelected(feature *FeatureRegistration) bool {
+	return auditRetentionOwnedAudit(feature) != ""
 }
 
-func validAuditRetentionPolicyUpdateDeclaration(plan CommandPlan) bool {
-	return plan.Lifecycle != nil && len(plan.Audits) == 1 &&
-		plan.Audits[0].EventType == auditRetentionPolicyUpdateAudit && plan.Audits[0].RetentionClass == "protected"
+func validAuditRetentionOwnedDeclaration(plan CommandPlan) bool {
+	event := auditRetentionOwnedAudit(plan.Feature)
+	return event != "" && plan.Lifecycle != nil && len(plan.Audits) == 1 &&
+		plan.Audits[0].EventType == event && plan.Audits[0].RetentionClass == "protected"
 }
