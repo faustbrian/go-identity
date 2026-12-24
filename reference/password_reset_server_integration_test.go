@@ -565,8 +565,12 @@ func proveReferencePasswordCompromiseRestore(t *testing.T, ctx context.Context, 
 	}
 	operator := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(command), Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.password.mark-compromised", Resource: authorization.Resource{Type: "identity.user"}, Environment: authorization.Environment{Time: time.Now().UTC()}}}
 	marked, err := compromise.MarkCompromised(ctx, passwordpg.PasswordCompromiseRequest{TenantID: otpTenant, UserID: user, CommandID: command, ExpectedUserVersion: a.User.Version, ExpectedCredentialVersion: a.Credential.Version, ExpectedAuthorityVersion: a.AuthorityVersion, Reason: "credential found in a breach corpus", Caller: operator})
-	if err != nil || marked.Outcome != identity.CommitOutcomeCommitted || marked.CredentialVersion != a.Credential.Version+1 || marked.AuthorityVersion != a.AuthorityVersion+1 {
+	if err != nil || marked.Outcome != identity.CommitOutcomeCommitted || marked.CredentialVersion != a.Credential.Version+1 || marked.AuthorityVersion != a.AuthorityVersion+1 || marked.CascadeID == "" {
 		t.Fatal("the reference password compromise did not commit", marked.Outcome, err)
+	}
+	var pending int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.status_consumers c JOIN identity.status_cascades s USING(tenant_id,cascade_id) WHERE s.cascade_id=$1 AND s.cascade_kind='lifecycle.cascade.password_compromise' AND s.state='pending' AND c.state='pending'`, string(marked.CascadeID)).Scan(&pending); err != nil || pending != len(identity.PasswordCompromiseConsumers()) {
+		t.Fatal("the reference compromise did not start its cascade with every consumer pending", pending, err)
 	}
 	if current, err := validation.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: prior}); err == nil && current.Authenticated {
 		t.Fatal("a session of the compromised password stayed usable")

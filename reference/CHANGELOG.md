@@ -97,6 +97,13 @@
   kernel's credential-compromise evidence as the independent
   `identity_credential_compromise` migration ledger at version 10000, and
   readiness requires it.
+- `PasswordCompromiseConfiguration.Cascade` selects the v1 password compromise
+  cascade policy each compromise admits in its own commit, and
+  `PasswordCompromiseResult.CascadeID` names it. The selection adds the
+  `identity_password_compromise_cascade` ledger at 5500/5501 after the native
+  cascade storage prefix (phone removal 1900, phone change 1901, factor reset
+  5400/5401), which it selects whenever it is missing, so those can never
+  follow the compromise cascade.
 
 - `SSODomainVerificationConfiguration.HTTPSEngine` optionally admits the
   HTTPS well-known domain proof method. Domain challenge and verify bodies

@@ -22,6 +22,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -114,7 +115,11 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 		// Selected exactly when proveNativeServerPasswordReset receives no
 		// delivery profile, which then requires the restore proof.
 		if len(resetDelivery) == 0 {
-			c.PasswordCompromise = &reference.PasswordCompromiseConfiguration{PolicyID: "incident-response"}
+			contracts := map[string]kernel.StatusConsumerContract{}
+			for i, id := range identity.PasswordCompromiseConsumers() {
+				contracts[id] = kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{byte(i + 1)}}
+			}
+			c.PasswordCompromise = &reference.PasswordCompromiseConfiguration{PolicyID: "incident-response", Cascade: kernel.PasswordCompromiseCascadeConfig{PolicyVersion: 81, MaximumDuration: time.Hour, ConsumerContracts: contracts}}
 		}
 		c.HTTPEmailSignin = nil
 		resetMessages = make(chan referenceResetDeliveryMessage, 1)

@@ -1,8 +1,10 @@
 package reference
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -20,6 +22,9 @@ import (
 // required: an in-process-only graph, with no HTTP reset route, is accepted.
 type PasswordCompromiseConfiguration struct {
 	PolicyID string
+	// Cascade selects the v1 password compromise cascade policy each
+	// compromise admits; its consumers clean up and notify asynchronously.
+	Cascade kernel.PasswordCompromiseCascadeConfig
 }
 
 type passwordCompromiseState struct {
@@ -46,8 +51,12 @@ func composePasswordCompromise(c StoreConfiguration, d ReferenceDependencies) (*
 	if d.PostgreSQL == nil {
 		return nil, identity.InvalidInputError{Field: "reference_password_compromise"}
 	}
+	cascade, err := kernel.NewPasswordCompromiseCascadePolicy(c.PasswordCompromise.Cascade)
+	if err != nil {
+		return nil, err
+	}
 	login := c.PasswordSignin.Native
-	native, err := passwordpg.NewPasswordCompromiseService(d.PostgreSQL, passwordpg.PasswordCompromiseConfig{Repository: login.Repository, Coordinator: login.Coordinator, PolicyID: c.PasswordCompromise.PolicyID})
+	native, err := passwordpg.NewPasswordCompromiseService(d.PostgreSQL, passwordpg.PasswordCompromiseConfig{Repository: login.Repository, Coordinator: login.Coordinator, PolicyID: c.PasswordCompromise.PolicyID, Cascade: cascade})
 	if err != nil {
 		return nil, err
 	}
@@ -138,21 +147,92 @@ func (s StoreSet) credentialCompromiseMigrationCatalog(ctx context.Context, cata
 		return nil, err
 	}
 	step := history[len(history)-1]
-	return append(catalog, migrationHistory{namespace: "identity_credential_compromise", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{step.Version(): "identity/postgres"}, guards: []migrationGuard{{version: 10000, schema: "identity", tables: []string{"credential_compromises"}}}}), nil
+	catalog = append(catalog, migrationHistory{namespace: "identity_credential_compromise", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{step.Version(): "identity/postgres"}, guards: []migrationGuard{{version: 10000, schema: "identity", tables: []string{"credential_compromises"}}}})
+	if s.state.features.passwordCompromise == nil {
+		return catalog, nil
+	}
+	return passwordCompromiseCascadeCatalog(ctx, catalog)
 }
+
+// passwordCompromiseCascadeCatalog selects the complete native cascade
+// storage prefix, with the same ledgers and versions the administrative MFA
+// reset selects, then the password compromise cascade scope after it. The
+// prefix only widens stored-row checks; it selects no phone or factor owner.
+// Selecting it always keeps the cascade's bytes stable, and keeps factor
+// reset and phone storage ahead of it, since those cannot follow it.
+func passwordCompromiseCascadeCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == passwordCompromiseCascadeHistory }) {
+		return catalog, nil
+	}
+	catalog, err := emailRemovalMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	prefix := func() []migrations.Migration {
+		base := slices.Clone(catalog[0].history)
+		for _, h := range catalog {
+			switch h.namespace {
+			case "identity_identifier_removal", "identity_phone_removal_kernel", "identity_phone_change_kernel", adminMFAResetKernelHistory:
+				base = append(base, h.history...)
+			}
+		}
+		slices.SortFunc(base, func(a, b migrations.Migration) int { return cmp.Compare(a.Version(), b.Version()) })
+		return base
+	}
+	base := prefix()
+	if !slices.ContainsFunc(base, func(step migrations.Migration) bool { return step.Name() == "identity_phone_removal_cascade" }) {
+		steps, err := (kernel.PhoneRemovalCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 1900}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{namespace: "identity_phone_removal_kernel", history: []migrations.Migration{steps[len(steps)-1]}, owners: map[migrations.Version]ModuleID{1900: "identity/postgres"}, guards: []migrationGuard{{version: 1900, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "identity.phone.remove"}}})
+		base = prefix()
+	}
+	if !slices.ContainsFunc(base, func(step migrations.Migration) bool { return step.Name() == "identity_phone_change_cascade" }) {
+		steps, err := (kernel.PhoneChangeCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 1901}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{namespace: "identity_phone_change_kernel", history: []migrations.Migration{steps[len(steps)-1]}, owners: map[migrations.Version]ModuleID{1901: "identity/postgres"}, guards: []migrationGuard{{version: 1901, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "identity.phone.update"}}})
+		base = prefix()
+	}
+	if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == adminMFAResetKernelHistory }) {
+		history, err := (kernel.FactorResetCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 5400, ValidationVersion: 5401}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{namespace: adminMFAResetKernelHistory, history: history[len(base):], owners: map[migrations.Version]ModuleID{5400: "identity/postgres", 5401: "identity/postgres"},
+			guards: []migrationGuard{{version: 5400, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "lifecycle.cascade.factor_reset"}}})
+		base = prefix()
+	}
+	history, err := (kernel.PasswordCompromiseCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 5500, ValidationVersion: 5501}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: passwordCompromiseCascadeHistory, history: history[len(base):], owners: map[migrations.Version]ModuleID{5500: "identity/postgres", 5501: "identity/postgres"},
+		guards: []migrationGuard{{version: 5500, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "lifecycle.cascade.password_compromise"}}}), nil
+}
+
+const passwordCompromiseCascadeHistory = "identity_password_compromise_cascade"
 
 func (s StoreSet) requireCredentialCompromiseMigrations(ctx context.Context) error {
 	catalog, err := s.migrationCatalog(ctx)
 	if err != nil {
 		return err
 	}
+	// The evidence ledger serves password and passkey compromise alike; a
+	// password compromise also starts its cascade, whose ledger it requires.
+	required := 1
+	if s.state.features.passwordCompromise != nil {
+		required = 2
+	}
 	var selected []migrationHistory
 	for _, history := range catalog {
-		if history.namespace == "identity_credential_compromise" {
+		if history.namespace == "identity_credential_compromise" || required == 2 && history.namespace == passwordCompromiseCascadeHistory {
 			selected = append(selected, history)
 		}
 	}
-	if len(selected) != 1 {
+	if len(selected) != required {
 		return identity.UnavailableError{}
 	}
 	present, err := readinessSchemaPresent(ctx, s.state, selected)
