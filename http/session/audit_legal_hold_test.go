@@ -40,13 +40,15 @@ func (n *legalHoldNative) ChangeAuditLegalHoldWithAdmission(ctx context.Context,
 
 type legalHoldRate struct {
 	calls int
+	ops   []string
 	retry time.Duration
 	err   error
 }
 
 func (*legalHoldRate) Configured() bool { return true }
-func (r *legalHoldRate) AdmitAuditLegalHold(context.Context, identityhttp.NetworkFacts, identity.UserID) (time.Duration, error) {
+func (r *legalHoldRate) AdmitAuditLegalHold(_ context.Context, _ identityhttp.NetworkFacts, op string, _ identity.UserID) (time.Duration, error) {
 	r.calls++
+	r.ops = append(r.ops, op)
 	return r.retry, r.err
 }
 
@@ -116,6 +118,9 @@ func TestAuditLegalHoldRoutesPassExactInputAndCommittedProjection(t *testing.T) 
 	}
 	if n.calls != 3 || r.calls != 3 {
 		t.Fatalf("native=%d rate=%d", n.calls, r.calls)
+	}
+	if want := []string{"identity.audit-retention.legal-hold.create", "identity.audit-retention.legal-hold.update", "identity.audit-retention.legal-hold.release"}; strings.Join(r.ops, " ") != strings.Join(want, " ") {
+		t.Fatalf("admitted operations = %v", r.ops)
 	}
 	n.calls = 0
 	serveAuditPolicy(t, h, legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", legalHoldCreateBody, true))

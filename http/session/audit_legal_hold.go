@@ -90,11 +90,12 @@ type AuditLegalHoldNative interface {
 	ChangeAuditLegalHoldWithAdmission(context.Context, AuditLegalHoldInput, func(context.Context, identity.UserID) error) (AuditLegalHoldResult, error)
 }
 
-// AuditLegalHoldRate borrows the shared audited rate.admin owner. Success has
-// no retry hint; ErrRateLimited requires 1..60 whole seconds.
+// AuditLegalHoldRate borrows the shared audited rate.admin owner. Each call
+// names the exact hold operation being admitted. Success has no retry hint;
+// ErrRateLimited requires 1..60 whole seconds.
 type AuditLegalHoldRate interface {
 	Configured() bool
-	AdmitAuditLegalHold(context.Context, identityhttp.NetworkFacts, identity.UserID) (time.Duration, error)
+	AdmitAuditLegalHold(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, actor identity.UserID) (time.Duration, error)
 }
 
 // AuditLegalHoldConfig selects the three detached legal-hold operations with
@@ -212,7 +213,7 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		}
 		attempted = true
 		admittedUntil = deadline
-		retry, admissionErr = h.rate.AdmitAuditLegalHold(bounded, facts, actor)
+		retry, admissionErr = h.rate.AdmitAuditLegalHold(bounded, facts, string(h.op), actor)
 		if bounded.Err() != nil || ctx.Err() != nil {
 			retry, admissionErr = 0, identity.UnavailableError{}
 			return admissionErr
