@@ -3,6 +3,7 @@
 package postgres_test
 
 import (
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationpg "github.com/faustbrian/go-migrations/v3/postgres"
 )
@@ -269,7 +271,11 @@ func TestCommandEvidenceKeepsImportProvenanceAndPurgesDeleteExpired(t *testing.T
 	f := setupNativeConsumer(t)
 	installCommandEvidence(t, f)
 	service, c := expiryLegacyService(t, f)
-	expiryImport(t, f, service, c, f.caller, f.user, "01ARZ3NDEKTSV4RRFFQ69G5FAV", time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond), false)
+	imported := evidenceImportRequest(t, f, c, "01ARZ3NDEKTSV4RRFFQ69G5FAV", time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond))
+	original, err := service.Import(f.ctx, imported)
+	if err != nil || original.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("original import", err)
+	}
 	request := apikey.DeleteExpiredRequest{Authentication: f.caller, IdempotencyKey: expiryKey(t, "evidence-delete-expired"), Limit: 8}
 	if out, err := service.DeleteExpired(f.ctx, request); err != nil || out.Deleted != 1 {
 		t.Fatal("original delete-expired page", err)
@@ -287,7 +293,38 @@ func TestCommandEvidenceKeepsImportProvenanceAndPurgesDeleteExpired(t *testing.T
 	if out.Deleted != 0 {
 		t.Error("purged delete-expired retry disclosed a count")
 	}
+	// The exact re-import replays the original import from its kept
+	// provenance, and a new import still commits past the deferred key.
+	replayed, err := service.Import(f.ctx, imported)
+	if err != nil || replayed.Outcome != identity.CommitOutcomeCommitted || replayed.Binding != original.Binding {
+		t.Fatal("exact re-import after purge did not replay the original", err)
+	}
+	if after := journalCommands(t, f); after != before {
+		t.Fatal("exact re-import started a command", before, after)
+	}
 	expiryImport(t, f, service, c, f.caller, f.user, "01ARZ3NDEKTSV4RRFFQ69G5FAW", time.Now().UTC().Add(48*time.Hour).Truncate(time.Microsecond), false)
+}
+
+// evidenceImportRequest builds one fixed legacy import request, so sending
+// it twice is an exact retry.
+func evidenceImportRequest(t *testing.T, f nativeConsumerFixture, c apikeypg.ServiceConfig, id string, expires time.Time) apikey.ImportRequest {
+	t.Helper()
+	directory, err := kernel.NewRepository(f.pool, kernel.Config{MaximumDuration: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := directory.GetStatus(f.ctx, identity.UserStatusQuery{TenantID: baselineTenant, UserID: f.user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := apikey.NewOwner(apikey.OwnerSpec{TenantID: baselineTenant, Kind: apikey.OwnerUser, UserID: f.user, Version: status.AuthorityVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := c.LegacyConfiguration.Spec()
+	record := apikey.Record{ID: apikey.KeyID(id), Owner: owner, Version: 3, AuthorityVersion: 2, ConfigurationID: spec.ID, ConfigurationRevision: spec.Revision, Name: "historical evidence specimen", Status: apikey.KeyActive, Grant: []string{"invoice.read"}, CreatedAt: time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Microsecond), ExpiresAt: expires, RootID: apikey.KeyID(id), RootVersion: 2, PreviousID: "retained-predecessor", Issuer: spec.Issuer, Environment: spec.Environment, Audience: spec.Audience}
+	digest, _ := apikey.NewLegacyDigest(sha256.Sum256([]byte("evidence-historical-" + id)))
+	return apikey.ImportRequest{Authentication: f.caller, IdempotencyKey: expiryKey(t, "evidence-import-"+id), Record: record, Digest: digest, SourceID: "authenticated-source", SourceVersion: 1, Network: "192.0.2.44"}
 }
 
 func TestCommandEvidencePurgedPermissionReductionRetry(t *testing.T) {
