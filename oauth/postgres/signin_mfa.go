@@ -317,6 +317,7 @@ func (s *SigninCompletionService) challenge(ctx context.Context, p *signinCallba
 		if e != nil {
 			receipt.Outcome, err = identity.CommitOutcomeUnknown, e
 		} else {
+			//glippy:ignore discarded-error -- safety net for early returns; after Commit it only reports closed Work.
 			defer coordinator.Abort(work, identity.UnavailableError{})
 			receipt, err = coordinator.ApplyFeature(ctx, work, command)
 			if err != nil {
