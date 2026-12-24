@@ -25,8 +25,10 @@ func TestOrganizationDeletionCloseIsARecordOperationOfAServiceAccount(t *testing
 		"user subject alias":      func(o *identity.FeatureOperation) { o.SubjectRequirement = identity.FeatureSubjectUser },
 		"anonymous subject alias": func(o *identity.FeatureOperation) { o.SubjectRequirement = identity.FeatureSubjectAnonymousFlow },
 		"foreign owner":           func(o *identity.FeatureOperation) { o.Owner = "scim" },
-		"schema reused":           func(o *identity.FeatureOperation) { o.OperationID = "organization.deletion.reopen" },
-		"other schema version":    func(o *identity.FeatureOperation) { o.SchemaVersion = 2 },
+		"schema reused": func(o *identity.FeatureOperation) {
+			o.OperationID, o.SubjectRequirement = "organization.deletion.reopen", identity.FeatureSubjectUser
+		},
+		"other schema version": func(o *identity.FeatureOperation) { o.SchemaVersion = 2 },
 	} {
 		candidate := operation
 		change(&candidate)
