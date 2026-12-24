@@ -2255,7 +2255,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	s.features.passwordSignup = passwordSignupOwner
 	s.features.firstPassword = firstPasswordOwner
-	s.features.registerOTPConsumer("firstPassword", firstPasswordOwner != nil, nil)
+	if firstPasswordOwner != nil && firstPasswordOwner.keyed != nil {
+		s.features.registerOTPConsumer("firstPassword", true, firstPasswordOwner.keyed)
+	} else {
+		s.features.registerOTPConsumer("firstPassword", firstPasswordOwner != nil, nil)
+	}
 	s.features.username = usernameOwner
 	s.features.phone = phoneOwner
 	s.features.registerOTPConsumer("phone", phoneOwner != nil, nil)
@@ -2434,7 +2438,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.passwordTrustedDeviceUse = passwordTrustedDeviceUse
 	s.features.passwordRecovery = passwordRecovery
 	s.features.passwordOTP = passwordOTP
-	s.features.registerOTPConsumer("passwordOTP", passwordOTP != nil, nil)
+	if passwordOTP != nil {
+		s.features.registerOTPConsumer("passwordOTP", true, passwordOTP)
+	}
 	s.features.httpMFA = httpMFA
 	s.features.httpMFAEnrollment = httpMFAEnrollment
 	s.features.httpMFAActiveStepUp = httpMFAActiveStepUp

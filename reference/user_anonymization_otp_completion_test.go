@@ -34,7 +34,7 @@ func otpCompletionTestConfig(t *testing.T) (StoreConfiguration, ReferenceDepende
 func TestUserAnonymizationOTPRefusesUncoveredConsumingOwners(t *testing.T) {
 	c, d := otpCompletionTestConfig(t)
 	signup := fakeOTPRecoverer{operations: []identity.FeatureOperation{kernel.PhoneSignupVerifyRegistration().Operation}}
-	for _, owner := range []string{"phone", "mfaOTPEnrollment", "email.otpChange", "passwordOTP", "firstPassword", "phoneChange", "emailOTPReset", "phonePasswordReset", "dummyFutureOwner"} {
+	for _, owner := range []string{"phone", "mfaOTPEnrollment", "email.otpChange", "phoneChange", "emailOTPReset", "phonePasswordReset", "dummyFutureOwner"} {
 		f := &featureState{}
 		f.registerOTPConsumer("phoneSignup.verify", true, signup)
 		f.registerOTPConsumer(owner, true, nil)
