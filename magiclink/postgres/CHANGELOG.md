@@ -13,6 +13,11 @@
   reports the caller's cause, but withholds the session token, cookie, CSRF
   token and MFA proof. A committed CAPTCHA issuance is carried into use
   instead of being treated as an outage.
+- The grant checks in consume, the consume rate source, the prospective
+  origin and delivery generation read the capability issuer's configured
+  `Issuer.Crypto.Clock` instead of the process clock, so they judge on the
+  same clock as the issuer's own verification.
+
 - Judge the database-stamped grant on this host's clock across clocks in
   consume, the consume rate source, the prospective origin and delivery
   generation (`capability.Verify` and `Possession.Authorize`), and stop
