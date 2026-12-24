@@ -403,7 +403,7 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			a.csrf = synchronizer
 			a.fresh = func() bool {
 				now := c.Now()
-				_, e := result.Session.Session.Lifetime(now)
+				_, e := result.Session.Session.LifetimeAcross(now)
 				return s.target.ValidateAt(now) == nil && now.Before(result.Session.DeliveryValidUntil) && now.Before(s.device.ExpiresAt()) && now.Before(spec.ExpiresAt) && now.Before(record.Proof.Proof.ExpiresAt) && e == nil
 			}
 			a.revoke = func() { out.Upgraded = false; out.Error = "unavailable" }

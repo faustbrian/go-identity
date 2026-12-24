@@ -363,7 +363,8 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 			a.cookies, a.csrf = []string{cookie}, csrf
 			a.fresh = func() bool {
 				now := c.Now()
-				_, err := result.Session.Session.Lifetime(now)
+				// The guest session is stamped on database time.
+				_, err := result.Session.Session.LifetimeAcross(now)
 				return !now.Before(started) && now.Before(started.Add(20*time.Second)) && now.Before(s.device.ExpiresAt()) && err == nil
 			}
 			a.revoke = func() { out.SignedIn = false; out.Error = "unavailable" }
@@ -379,7 +380,7 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 func signinDelivery(c SigninConfig, r anonymous.SigninRequest, out anonymous.SigninResult, now time.Time) (string, string, error) {
 	s, err := out.Session.Session.Bindings()
 	q, _, scopeErr := out.Recovery.Bindings()
-	if err != nil || scopeErr != nil || out.Session.CommandID != q.CommandID || out.Session.Replayed || out.Session.CommitOutcome != identity.CommitOutcomeCommitted || s.TenantID != r.TenantID || s.Audience != c.Audience || s.Remember != r.Remember || s.Authentication.Kind != session.AuthenticationAnonymous || s.IssuedAt.After(now) {
+	if err != nil || scopeErr != nil || out.Session.CommandID != q.CommandID || out.Session.Replayed || out.Session.CommitOutcome != identity.CommitOutcomeCommitted || s.TenantID != r.TenantID || s.Audience != c.Audience || s.Remember != r.Remember || s.Authentication.Kind != session.AuthenticationAnonymous {
 		return "", "", identityhttp.ErrUnavailable
 	}
 	return sessionDelivery(c.SessionCookie, out.Session, out.CSRFToken, now)
@@ -387,14 +388,22 @@ func signinDelivery(c SigninConfig, r anonymous.SigninRequest, out anonymous.Sig
 
 func sessionDelivery(cookie session.CookiePolicy, out session.IssueResult, token session.CSRFToken, now time.Time) (string, string, error) {
 	s, err := out.Session.Bindings()
-	if err != nil || out.Replayed || out.CommitOutcome != identity.CommitOutcomeCommitted || s.IssuedAt.After(now) {
+	if err != nil || out.Replayed || out.CommitOutcome != identity.CommitOutcomeCommitted {
 		return "", "", identityhttp.ErrUnavailable
 	}
-	lifetime, err := out.Session.Lifetime(now)
+	// Guest and upgraded sessions are stamped on database time, which may
+	// lead this clock: the session and its cookie are judged at the
+	// session's instant, which admits a stamp within
+	// identity.MaximumStampLead and is never before now.
+	at, err := out.Session.DeadlineInstant(now)
 	if err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
-	attributes, err := cookie.Attributes(s.Remember, now, lifetime.AbsoluteExpiresAt)
+	lifetime, err := out.Session.Lifetime(at)
+	if err != nil {
+		return "", "", identityhttp.ErrUnavailable
+	}
+	attributes, err := cookie.Attributes(s.Remember, at, lifetime.AbsoluteExpiresAt)
 	if err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
