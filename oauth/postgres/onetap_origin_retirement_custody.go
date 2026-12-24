@@ -52,6 +52,7 @@ func (s *OneTapStartService) openOneTapRetirementGrant(ctx context.Context, orig
 type oneTapRetirementErasure struct {
 	schema string
 	args   []any
+	issued time.Time
 }
 
 func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.Context, w kernel.Work, scope kernel.OneTapOriginRetirementScope, grant kernel.CapabilityPlan) (identity.CommandBinding, session.PreAuthTransaction, oneTapRetirementErasure, error) {
@@ -110,7 +111,7 @@ func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.
 		return deny(identity.ForbiddenError{})
 	}
 	digest := sha256.Sum256(ciphertext)
-	mutation := oneTapRetirementErasure{schema: c.Schema, args: []any{string(scope.TenantID), flowID, originID, operation, issued, expires, digest[:]}}
+	mutation := oneTapRetirementErasure{schema: c.Schema, args: []any{string(scope.TenantID), flowID, originID, operation, issued, expires, digest[:]}, issued: issued}
 	return original, record, mutation, nil
 }
 
@@ -144,15 +145,26 @@ func oneTapLinkRetirementCustodySQL(schema string) string {
 func oneTapRetirementEraseSQL(schema string) string {
 	// Unlike live callback erasure, source-authorized retirement must also erase
 	// expired custody. The immutable original deadline is compared, not renewed.
+	// $8 is oneTapGrantEraseInstant over database time and the issuance stamp:
+	// issued_at may lead database time by up to identity.MaximumStampLead, and
+	// erased_at records the later instant so erased_at>=issued_at holds.
 	return `UPDATE ` + rpQuotedSchema(schema) + `.onetap_callback_grants
- SET proof_ciphertext=NULL,erased_at=pg_catalog.clock_timestamp()
+ SET proof_ciphertext=NULL,erased_at=greatest(pg_catalog.clock_timestamp(),$8::timestamptz)
  WHERE tenant_id=$1 AND flow_id=$2 AND origin_command_id IS NOT DISTINCT FROM $3 AND origin_operation=$4
- AND issued_at=$5 AND expires_at=$6 AND issued_at<=pg_catalog.clock_timestamp() AND erased_at IS NULL
+ AND issued_at=$5 AND expires_at=$6 AND issued_at<=$8::timestamptz AND erased_at IS NULL
  AND pg_catalog.sha256(proof_ciphertext)=$7`
 }
 
 func (m oneTapRetirementErasure) erase(ctx context.Context, w kernel.Work) error {
-	count, err := w.Exec(ctx, oneTapRetirementEraseSQL(m.schema), m.args...)
+	database, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	at, err := oneTapGrantEraseInstant(database, m.issued)
+	if err != nil {
+		return err
+	}
+	count, err := w.Exec(ctx, oneTapRetirementEraseSQL(m.schema), append(append([]any(nil), m.args...), at)...)
 	if err != nil {
 		return err
 	}
