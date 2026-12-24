@@ -309,7 +309,14 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 	if err == nil || denied.Outcome == identity.CommitOutcomeCommitted {
 		t.Fatal("real N+1 counters did not deny")
 	}
-	assertOTPGraphCounts(t, ctx, f, 3, 1, 1, 5, 2)
+	// The pre-start risk refusal is journaled: beside the risk decision it
+	// records the request's terminal failure audit, and a same-key replay
+	// returns that refusal without a new attempt or audit.
+	assertOTPGraphCounts(t, ctx, f, 3, 1, 1, 6, 2)
+	if replay, err := service.Send(ctx, third); err == nil || replay.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("journaled N+1 refusal replay did not deny")
+	}
+	assertOTPGraphCounts(t, ctx, f, 3, 1, 1, 6, 2)
 	// A wholly reconstructed public graph has no adopted native activation.
 	// It may return an authenticated terminal receipt, but cannot debit or issue
 	// for a fresh/unresolved request. This is not cross-process native adoption.
