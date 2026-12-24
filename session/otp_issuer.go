@@ -332,7 +332,10 @@ func (s *SessionIssuer) validateRequestAt(r IssueRequest, now time.Time) error {
 		if r.state == nil || r.state.upgrade == nil {
 			return ErrInvalidIssuance
 		}
-		return validateAnonymousUpgradeIssuanceAt(r.state.upgrade.record, r.state.upgrade.until, now)
+		until := r.state.upgrade.until
+		return s.validateIssuanceAcrossClocks(r.state.upgrade.record, now, func(record Session, at time.Time) error {
+			return validateAnonymousUpgradeIssuanceAt(record, until, at)
+		})
 	}
 	if r.state != nil && r.state.upgrade != nil {
 		return ErrInvalidIssuance
