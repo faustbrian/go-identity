@@ -347,3 +347,37 @@ func TestPreAuthIssuerKeepsRefusingFlowStampedAfterItsClock(t *testing.T) {
 	}
 	noPreAuthDelivery(t, out)
 }
+
+// A nanosecond clock, as on Linux, must not stamp the preauth record with
+// sub-microsecond times: the PostgreSQL executor stores and compares them
+// at microsecond precision, so every public flow start would fail.
+func TestPreAuthIssuerStampsMicrosecondExactTimesUnderNanosecondClock(t *testing.T) {
+	_, key, spec := preAuthFixture(t)
+	clock := &preAuthIssuerClock{now: spec.Binding.IssuedAt.Add(123 * time.Nanosecond)}
+	cookie, err := NewCookiePolicy(CookieConfig{Name: "__Host-identity_flow", SameSite: http.SameSiteLaxMode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &preAuthIssueStub{execute: func(_ context.Context, command PreAuthIssueCommand) (PreAuthIssueExecution, error) {
+		return preAuthCommitted(command), nil
+	}}
+	issuer, err := NewPreAuthIssuer(executor, PreAuthIssuerConfig{ActorID: "preauth-service", Action: spec.Binding.Intent.Action, Origin: spec.Binding.Intent.Origin, CallbackURL: spec.Binding.Intent.CallbackURL, PolicyID: spec.Binding.Intent.PolicyID, PolicyVersion: spec.Binding.Intent.PolicyVersion, Clock: clock, MaximumDuration: time.Second, FlowTTL: 5 * time.Minute, LookupKey: key, TokenSize: 32, Cookie: cookie})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := issuer.Prepare(PreAuthPrepareInput{CommandID: "AgICAgICAgICAgICAgICAg", TenantID: spec.Binding.Intent.TenantID, CorrelationID: "preauth-nanosecond", Remember: spec.Binding.Intent.Remember})
+	if err != nil {
+		t.Fatal("nanosecond clock refused preparation", err)
+	}
+	c, ok := p.Command()
+	if !ok {
+		t.Fatal("missing retained command")
+	}
+	s, _ := c.Record.Bindings()
+	if s.Binding.IssuedAt.Nanosecond()%1000 != 0 || s.Binding.ExpiresAt.Nanosecond()%1000 != 0 {
+		t.Fatal("preauth record carries sub-microsecond precision", s.Binding.IssuedAt, s.Binding.ExpiresAt)
+	}
+	if want := clock.now.Truncate(time.Microsecond); !s.Binding.IssuedAt.Equal(want) {
+		t.Fatal("preauth issue time did not round down to the microsecond", s.Binding.IssuedAt, want)
+	}
+}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Round preauth record times down to the microsecond. `PreAuthIssuer`
+  stamped `IssuedAt` and `ExpiresAt` with the nanoseconds a Linux system
+  clock reads, which the microsecond-exact PostgreSQL executor refused, so
+  every public flow start failed as unavailable.
+
 - Add `SessionService.PrepareAdminUserDelete` and `AdminUserDeleteAdmission`,
   the administrator-write admission for `identity.admin.user-delete`, bound
   to the request intent. It shares the role set admission's checks; the two

@@ -181,7 +181,10 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 	if s == nil {
 		return out, ErrInvalidIssuance
 	}
-	now := s.config.Clock.Now().UTC()
+	// The record's times are stored and compared at microsecond precision;
+	// a nanosecond clock (Linux) must not stamp finer ones. See
+	// SessionService.Get for the admission deadline.
+	now := s.config.Clock.Now().UTC().Truncate(time.Microsecond)
 	placeholder := TokenDigest{KeyVersion: s.config.LookupKey.state.version, Sum: [32]byte{1}}
 	validationID := id
 	if validationID == "" {
