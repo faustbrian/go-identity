@@ -21,6 +21,7 @@ import (
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -108,8 +109,10 @@ func TestConsumptionPurposeMigrationIsOrderIndependent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := complete.Up(ctx); err == nil {
-			t.Fatal("cutover completed a purpose that was neither staged nor admitted")
+		_, err = complete.Up(ctx)
+		var refused *pgconn.PgError
+		if err == nil || !strings.Contains(err.Error(), "neither staged nor admitted") && !(errors.As(err, &refused) && refused.Code == "55000") {
+			t.Fatal("cutover did not refuse a purpose that was neither staged nor admitted", err)
 		}
 		applyConsumptionPurpose(t, ctx, owned, purpose, next)
 		assertConsumptionPurposes(t, ctx, conn, []string{purpose})

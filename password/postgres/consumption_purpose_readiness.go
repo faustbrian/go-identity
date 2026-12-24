@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	database "github.com/faustbrian/go-postgres"
@@ -22,6 +23,13 @@ const consumptionUnlistedProbe = "identity.consumption.unlisted-probe"
 // guard, a lost shape or an unadmitted purpose is ForbiddenError, so a native
 // history applied after a runtime purpose cannot silently drop it. Database
 // failure is UnavailableError.
+//
+// The probe creates a temporary table, so pool must reach a writable primary;
+// a read-only replica reports UnavailableError. When readiness refuses after
+// a native fixed-list history replaced the guard, apply each dropped runtime
+// purpose again as a new ConsumptionPurposeMigrationSource history under a
+// fresh namespace after that native step; its add step widens the current
+// guard again, and readiness then passes.
 func RequireConsumptionPurposes(ctx context.Context, pool *database.Pool, schema string, purposes []string) error {
 	if ctx == nil || pool == nil || pool.Raw() == nil || schema == "" || len(purposes) == 0 {
 		return identity.InvalidInputError{Field: "password_consumption_purposes"}
@@ -35,7 +43,11 @@ func RequireConsumptionPurposes(ctx context.Context, pool *database.Pool, schema
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer func() {
+		bounded, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer stop()
+		_ = tx.Rollback(bounded)
+	}()
 	var guard string
 	err = tx.QueryRow(ctx, `SELECT pg_catalog.pg_get_expr(c.conbin,c.conrelid) FROM pg_catalog.pg_constraint c
  WHERE c.conrelid=pg_catalog.to_regclass($1) AND c.conname='reauthentication_consumption_complete' AND c.contype='c' AND c.convalidated`,
@@ -74,7 +86,7 @@ func RequireConsumptionPurposes(ctx context.Context, pool *database.Pool, schema
 	} else if !ok {
 		return identity.ForbiddenError{}
 	}
-	rejected := []struct{ id, purpose, at any }{{id[:30], "identity.password.change", at}, {id, "identity.password.change", "infinity"}, {id, nil, at}, {id, consumptionUnlistedProbe, at}}
+	rejected := []struct{ id, purpose, at any }{{nil, "identity.password.change", at}, {id[:30], "identity.password.change", at}, {id, "identity.password.change", "infinity"}, {id, nil, at}, {id, consumptionUnlistedProbe, at}}
 	for _, tuple := range rejected {
 		ok, err := admits(tuple.id, tuple.purpose, tuple.at)
 		if err != nil {
