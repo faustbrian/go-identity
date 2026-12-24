@@ -56,7 +56,7 @@ func TestImpersonationAcrossClocksPostgres(t *testing.T) {
 			requestID := m24Must(identity.NewCommandID())
 			request, err := service.PrepareRequest(ctx, RequestInput{
 				Authentication: requester, CommandID: requestID, Target: "target-user",
-				Scope:    m24Must(impersonation.NewScope([]string{"profile.read"})),
+				Scope:    m24Must(impersonation.NewScope([]string{"profile.read", "address.read"})),
 				Reason:   m24Must(impersonation.NewReason("private support case request")),
 				Duration: 10 * time.Minute, Network: "192.0.2.11",
 			})
@@ -125,7 +125,7 @@ func TestImpersonationActorBeyondMaximumStampLeadPostgres(t *testing.T) {
 	service := m24Must(NewService(pool, cfg))
 	_, err := service.PrepareRequest(context.WithoutCancel(ctx), RequestInput{
 		Authentication: requester, CommandID: m24Must(identity.NewCommandID()), Target: "target-user",
-		Scope:    m24Must(impersonation.NewScope([]string{"profile.read"})),
+		Scope:    m24Must(impersonation.NewScope([]string{"profile.read", "address.read"})),
 		Reason:   m24Must(impersonation.NewReason("private support case request")),
 		Duration: 10 * time.Minute, Network: "192.0.2.11",
 	})
