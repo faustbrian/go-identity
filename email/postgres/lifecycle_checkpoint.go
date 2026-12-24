@@ -126,15 +126,17 @@ func (p *LifecycleCheckpointContributor) ContributeLifecycle(ctx context.Context
 	if admission.CommandID != c.CommandID || admission.UserVersion != c.ExpectedVersion || admission.PrivacyEpoch != c.PrivacyEpoch {
 		return zero, identity.ConflictError{}
 	}
-	if admission.Held {
-		return email.LifecycleCheckpointResult{Command: c, Outcome: email.LifecycleCheckpointPending, Held: true}, nil
-	}
+	// A checkpoint recorded before a later hold stays the original result:
+	// read it first, and report pending only when none exists yet.
 	prior, err := p.read(call, tx, c, admission.EventID)
 	if err == nil {
 		return prior, nil
 	}
 	if !errors.Is(err, ErrLifecycleCheckpointAbsent) {
 		return zero, checkpointFailure(ctx, err)
+	}
+	if admission.Held {
+		return email.LifecycleCheckpointResult{Command: c, Outcome: email.LifecycleCheckpointPending, Held: true}, nil
 	}
 	effect, err := p.domain.Retire(call, tx, kernel.EmailAnonymizationRetirementIntent{Scope: scope, CommandID: c.CommandID, ExpectedUserVersion: c.ExpectedVersion, PrivacyEpoch: c.PrivacyEpoch})
 	if err != nil {
