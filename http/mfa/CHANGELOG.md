@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add POST /v1/mfa/security-key-register-options through
+  FeatureConfig.SecurityKeyOptions: cookie, stored CSRF synchronizer,
+  exact Origin, Idempotency-Key and a committed password verification.
+  Registration options are delivered only by the invocation that freshly
+  committed them; a retry returns metadata. 202 means repeat the same key
+  and 503 not_committed means start again. Enable and security-key options
+  share one MFAEnrollmentSession scheme.
+
 - `ActiveStepUpConfig.Purposes` may select the organization owner actions
   (archive, restore, delete, owner-transfer), at most nine purposes in all.
 

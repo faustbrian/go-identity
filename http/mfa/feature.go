@@ -58,8 +58,11 @@ type FeatureConfig struct {
 	// PhoneOTPTOTPVerify selects only original phone SMS-code plus TOTP
 	// completion. Singleton X-MFA-Variant: phone-otp is always required. It
 	// never becomes a default or a fallback after another primary fails.
-	PhoneOTPTOTPVerify     *TOTPVerifyConfig
-	Enable                 *EnableConfig
+	PhoneOTPTOTPVerify *TOTPVerifyConfig
+	Enable             *EnableConfig
+	// SecurityKeyOptions independently selects security-key second-factor
+	// registration options. It shares the Enable session cookie scheme.
+	SecurityKeyOptions     *SecurityKeyOptionsConfig
 	URI                    *URIConfig
 	EnrollmentConfirmation *EnrollmentConfirmationConfig
 	// ActiveStepUp selects only the explicit authenticated step-up verify arm.
@@ -74,7 +77,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // NewFeatureWithMiddleware binds hooks to actual owned phases without granting
 // credential output ownership or returning a partial feature on failure.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.Enable == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
+	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -311,6 +314,18 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		op.Wire = enableWire(*c.Enable)
 		operations = append(operations, op)
 	}
+	if c.SecurityKeyOptions != nil {
+		h, err := NewSecurityKeyOptionsHandlerWithMiddleware(*c.SecurityKeyOptions, m)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/mfa", OperationID: securityKeyOptionsOperation, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = securityKeyOptionsWire(*c.SecurityKeyOptions)
+		operations = append(operations, op)
+	}
 	if c.URI != nil {
 		h, err := NewURIHandlerWithMiddleware(*c.URI, m)
 		if err != nil {
@@ -323,16 +338,17 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		op.Wire = uriWire(*c.URI)
 		operations = append(operations, op)
 	}
-	// The login methods share the same original flow/device cookie contract.
+	// The login methods share the same original flow/device cookie contract,
+	// and the enrollment routes share one original session cookie contract.
 	// HTTP's document owner requires one declaration per global component, so
 	// keep these two canonical declarations once without merging other schemes
 	// or allowing conflicting definitions to hide a composition error.
-	browser := make(map[string][]byte, 2)
+	browser := make(map[string][]byte, 3)
 	for i := range operations {
 		wire := operations[i].Wire
 		kept := wire.SecuritySchemes[:0]
 		for _, component := range wire.SecuritySchemes {
-			if component.Name == "MFAOriginalFlow" || component.Name == "MFABrowserDevice" {
+			if component.Name == "MFAOriginalFlow" || component.Name == "MFABrowserDevice" || component.Name == "MFAEnrollmentSession" {
 				if previous, exists := browser[component.Name]; exists {
 					if !bytes.Equal(previous, component.Definition) {
 						return identityhttp.Feature{}, identityhttp.ErrInvalidInput
