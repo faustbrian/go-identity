@@ -24,6 +24,10 @@ func (s PasskeyContinuationMigrationSource) Load(ctx context.Context) ([]migrati
 	if err != nil {
 		return nil, err
 	}
+	// This fixed-list expansion would drop the in-place OAuth origin.
+	if oauthOriginInstalled(history) {
+		return nil, invalidAuthority()
+	}
 	constraint := "continuations_origin_purpose_check"
 	purposes := "'identity.magic-link.consume','identity.passkey.signin-verify'"
 	if s.PasswordSignin || s.VerificationSignin || s.UsernameSignin || s.PhoneSignin {

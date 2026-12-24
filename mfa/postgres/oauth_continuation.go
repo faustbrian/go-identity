@@ -61,7 +61,7 @@ func PersistOAuthContinuation(ctx context.Context, w kernel.Work, owner kernel.O
 
 func oauthContinuationMatches(c mfa.PartialAuthContinuation, b identity.CommandBinding, challenge kernel.MFAContinuationPlan) bool {
 	s, err := c.Bindings()
-	if err != nil || s.OAuthCommandID == "" || s.OAuthCommandID == b.CommandID || s.PasskeyCommandID != "" || s.VerificationCommandID != "" {
+	if err != nil || s.OAuthCommandID == "" || string(s.OAuthCommandID) != b.RecordID || s.OAuthCommandID == b.CommandID || s.PasskeyCommandID != "" || s.VerificationCommandID != "" {
 		return false
 	}
 	digest, err := c.ScopeDigest()
@@ -92,7 +92,7 @@ func RequireOAuthChallengeFactors(ctx context.Context, w kernel.Work, owner kern
 	b, feature, life, err := w.FeatureScope(owner)
 	op := kernel.OAuthMFAChallengeOperation()
 	if err != nil || !ok || feature.Operation != op || feature.Contributor != kernel.OAuthMFAChallengeDescriptor() || b.ValidateFor(op) != nil || spec.Binding != b ||
-		spec.Operation != op || b.UserID != "" || b.AnonymousFlowID == "" || life != (kernel.LifecyclePlan{EventType: "mfa.challenge.created.v1"}) {
+		spec.Operation != op || b.UserID != "" || b.AnonymousFlowID == "" || life != (kernel.LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1}) || b.RecordID == string(b.CommandID) {
 		return invalidAuthority()
 	}
 	state, err := readFactorAuthority(ctx, w, b, user, version)

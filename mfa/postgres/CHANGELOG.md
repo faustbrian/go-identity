@@ -32,7 +32,12 @@
 - Add `OAuthContinuationMigrationSource`, which extends the sole installed
   origin constraint in place under its existing name with
   identity.oauth.callback, after any combination of earlier origin
-  expansions. Install it after every other origin expansion.
+  expansions. Every older fixed-list origin expansion (password,
+  verification, username, phone, passkey, phone-OTP) now refuses to follow
+  it instead of dropping the purpose, and `RequireOAuthContinuationSchema`
+  refuses startup when the installed constraint does not admit it.
+- The OAuth continuation's origin must be the challenge's required record,
+  the sealed signin command.
 
 - Add `TOTPActiveStepUpConfig.OrganizationActions`,
   `NewOrganizationActionFactorSource`, `OrganizationActionFactorMigrationSource`,

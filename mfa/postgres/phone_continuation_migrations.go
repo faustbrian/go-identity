@@ -25,6 +25,10 @@ func (s PhoneContinuationMigrationSource) Load(ctx context.Context) ([]migration
 	if err != nil {
 		return nil, err
 	}
+	// This fixed-list expansion would drop the in-place OAuth origin.
+	if oauthOriginInstalled(history) {
+		return nil, invalidAuthority()
+	}
 	constraint := "continuations_origin_purpose_check"
 	purposes := "'identity.magic-link.consume','identity.password.signin','identity.phone.password-signin'"
 	if s.VerificationSignin {

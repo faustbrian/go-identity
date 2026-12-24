@@ -6,6 +6,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // OAuthContinuationMigrationSource appends the identity/oauth signin
@@ -15,8 +16,11 @@ import (
 // produced it, and its predicate is extended in place under the same name, so
 // every installed purpose is retained. Allocate both versions permanently
 // after Base and install both before selecting OAuth MFA. Install it after
-// every other continuation origin expansion; the phone-OTP expansion refuses
-// to follow it. Expansion replaces the CHECK NOT VALID under a 5s lock
+// every other continuation origin expansion: each older fixed-list expansion
+// (password, verification, username, phone, passkey, phone-OTP) refuses to
+// follow it rather than drop identity.oauth.callback, and
+// RequireOAuthContinuationSchema refuses startup when the installed
+// constraint does not admit it. Expansion replaces the CHECK NOT VALID under a 5s lock
 // timeout; validation scans retained rows in its separate transaction.
 // Neither step rewrites or backfills rows. No down migration is provided.
 type OAuthContinuationMigrationSource struct {
@@ -38,14 +42,9 @@ func (s OAuthContinuationMigrationSource) Load(ctx context.Context) ([]migration
 	history = history[:len(history)-1]
 	table := false
 	for _, step := range history {
-		switch step.Name() {
-		case "identity_mfa_continuations":
-			table = true
-		case "identity_mfa_oauth_continuations_expand", "identity_mfa_oauth_continuations_validate":
-			return nil, invalidAuthority()
-		}
+		table = table || step.Name() == "identity_mfa_continuations"
 	}
-	if !table {
+	if !table || oauthOriginInstalled(history) {
 		return nil, invalidAuthority()
 	}
 	for _, stage := range []struct {
@@ -124,3 +123,47 @@ BEGIN` + oauthContinuationSelectSQL + `
 END
 $identity_mfa_oauth_validate$;
 `
+
+// oauthOriginInstalled reports whether history already holds the OAuth origin
+// expansion, so a later fixed-list origin expansion would silently drop it.
+func oauthOriginInstalled(history []migrations.Migration) bool {
+	for _, step := range history {
+		if step.Name() == "identity_mfa_oauth_continuations_expand" || step.Name() == "identity_mfa_oauth_continuations_validate" {
+			return true
+		}
+	}
+	return false
+}
+
+// RequireOAuthContinuationSchema is the startup readiness check for OAuth
+// MFA: the sole installed origin constraint must be validated and admit
+// identity.oauth.callback. A missing, ambiguous, unvalidated or narrowed
+// constraint returns ForbiddenError (schema incompatible), a failed read
+// UnavailableError; either must stop startup. It reads catalog
+// metadata only, through the borrowed pool within the caller's deadline.
+func RequireOAuthContinuationSchema(ctx context.Context, pool *database.Pool) error {
+	if ctx == nil || pool == nil {
+		return invalidAuthority()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var count int64
+	var admits bool
+	err := pool.Raw().QueryRow(ctx, oauthContinuationReadinessSQL).Scan(&count, &admits)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return identity.UnavailableError{}
+	}
+	if count != 1 || !admits {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+const oauthContinuationReadinessSQL = `SELECT count(*), COALESCE(bool_and(c.convalidated AND pg_catalog.strpos(pg_catalog.pg_get_expr(c.conbin,c.conrelid),pg_catalog.quote_literal('identity.oauth.callback'))<>0),false)
+FROM pg_catalog.pg_constraint c
+WHERE c.conrelid='identity_mfa.continuations'::pg_catalog.regclass AND c.contype='c'
+AND c.conname IN ('continuations_origin_purpose_check','continuations_origin_purpose_v2','continuations_origin_purpose_username_v1','continuations_origin_purpose_phone_v1','continuations_origin_purpose_passkey_v1','continuations_origin_purpose_phone_otp_v1')`

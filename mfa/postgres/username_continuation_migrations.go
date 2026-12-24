@@ -45,6 +45,10 @@ func (s UsernameContinuationMigrationSource) Load(ctx context.Context) ([]migrat
 	if err != nil {
 		return nil, err
 	}
+	// This fixed-list expansion would drop the in-place OAuth origin.
+	if oauthOriginInstalled(history) {
+		return nil, invalidAuthority()
+	}
 	history[len(history)-1] = forward
 	return history, nil
 }

@@ -22,6 +22,10 @@ func (s PasswordContinuationMigrationSource) Load(ctx context.Context) ([]migrat
 	if err != nil {
 		return nil, err
 	}
+	// This fixed-list expansion would drop the in-place OAuth origin.
+	if oauthOriginInstalled(history) {
+		return nil, invalidAuthority()
+	}
 	forward, err := migrations.NewMigration(s.Version, "identity_mfa_password_continuations", migrations.TransactionModeDefault, passwordContinuationSQL, "")
 	if err != nil {
 		return nil, err

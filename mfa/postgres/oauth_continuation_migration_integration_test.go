@@ -4,6 +4,7 @@ package mfapostgres
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -78,6 +79,9 @@ func testOAuthContinuationMigrationPostgres(t *testing.T, ctx context.Context, p
 			if _, err := insert(oauthSigninPurpose); err == nil {
 				t.Fatal("predecessor accepted the OAuth origin")
 			}
+			if err := RequireOAuthContinuationSchema(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
+				t.Fatal("readiness admitted OAuth MFA before its origin expansion", err)
+			}
 			updated, err := (OAuthContinuationMigrationSource{Base: migrationList(history), Version: 20, ValidationVersion: 21}).Load(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -117,6 +121,20 @@ func testOAuthContinuationMigrationPostgres(t *testing.T, ctx context.Context, p
 			}
 			if _, err := pool.Raw().Exec(ctx, expand.UpSQL()); err == nil {
 				t.Fatal("a repeated expansion was accepted")
+			}
+			if err := RequireOAuthContinuationSchema(ctx, pool); err != nil {
+				t.Fatal("readiness refused the installed OAuth origin", err)
+			}
+			// An out-of-band fixed-list replacement that drops the purpose must
+			// stop startup rather than fail later at the first OAuth challenge.
+			if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.continuations WHERE origin_purpose<>'identity.magic-link.consume'`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Raw().Exec(ctx, "ALTER TABLE identity_mfa.continuations DROP CONSTRAINT "+after+", ADD CONSTRAINT "+after+" CHECK(origin_purpose IN('identity.magic-link.consume'))"); err != nil {
+				t.Fatal(err)
+			}
+			if err := RequireOAuthContinuationSchema(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
+				t.Fatal("readiness admitted a constraint that drops the OAuth origin", err)
 			}
 		})
 	}

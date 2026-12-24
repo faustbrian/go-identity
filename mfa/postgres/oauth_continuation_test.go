@@ -24,7 +24,7 @@ func oauthContinuationTestFixture(t *testing.T, change func(*mfa.ContinuationSpe
 	s.OAuthCommandID = oauthTestSigninID
 	s.PrimaryProofID = auth.ProofID(oauthTestSigninID)
 	s.AllowedMethods = []string{"otp", "recovery-code", "totp"}
-	b := identity.CommandBinding{CommandID: "BQUFBQUFBQUFBQUFBQUFBQ", TenantID: s.TenantID, AnonymousFlowID: string(s.SourcePreAuthID)}
+	b := identity.CommandBinding{CommandID: "BQUFBQUFBQUFBQUFBQUFBQ", TenantID: s.TenantID, AnonymousFlowID: string(s.SourcePreAuthID), RecordID: string(oauthTestSigninID)}
 	c, err := mfa.NewPartialAuthContinuation(s)
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +86,11 @@ func TestOAuthContinuationRefusesSubstitution(t *testing.T) {
 	b.CommandID = oauthTestSigninID
 	if oauthContinuationMatches(c, b, plan) {
 		t.Fatal("the signin command persisted its own continuation")
+	}
+	c, b, plan = oauthContinuationTestFixture(t, nil)
+	b.RecordID = "AgICAgICAgICAgICAgICAg"
+	if oauthContinuationMatches(c, b, plan) {
+		t.Fatal("a challenge recorded under another signin persisted this continuation")
 	}
 }
 
@@ -161,9 +166,6 @@ func TestOAuthContinuationMigrationRetainsHistoryAndPurposes(t *testing.T) {
 	if !strings.Contains(expand.UpSQL(), "CHECK ((%s) OR origin_purpose=%L) NOT VALID") || !strings.Contains(expand.UpSQL(), "'continuations_origin_purpose_phone_otp_v1'") {
 		t.Fatal("expansion does not extend every known installed predicate in place")
 	}
-	if _, err := (PhoneOTPContinuationMigrationSource{Base: migrationList(history), Version: 5, ValidationVersion: 6}).Load(ctx); err == nil {
-		t.Fatal("fixed-list phone-OTP expansion followed the OAuth expansion and would drop its purpose")
-	}
 	for _, bad := range []OAuthContinuationMigrationSource{
 		{}, {Base: base, Version: 3}, {Base: base, Version: 2, ValidationVersion: 4},
 		{Base: base, Version: 3, ValidationVersion: migrations.Version(^uint64(0))},
@@ -188,4 +190,56 @@ func (l migrationList) Load(ctx context.Context) ([]migrations.Migration, error)
 		return nil, err
 	}
 	return append([]migrations.Migration(nil), l...), nil
+}
+
+// Every older fixed-list origin expansion either preserves the in-place OAuth
+// origin or refuses to follow it. Each loads over its ordinary predecessors
+// and is refused over the same predecessors plus the OAuth expansion.
+func TestOlderOriginExpansionsRefuseToFollowOAuth(t *testing.T) {
+	ctx := t.Context()
+	table := ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}
+	password := PasswordContinuationMigrationSource{Base: table, Version: 3}
+	verification := VerificationContinuationMigrationSource{Base: password, Version: 4}
+	username := UsernameContinuationMigrationSource{Base: verification, Version: 5, VerificationSignin: true}
+	phone := PhoneContinuationMigrationSource{Base: username, Version: 6, VerificationSignin: true, UsernameSignin: true}
+	passkey := PasskeyContinuationMigrationSource{Base: phone, Version: 7, PasswordSignin: true, VerificationSignin: true, UsernameSignin: true, PhoneSignin: true}
+	withOAuth := func(base migrations.Source) migrations.Source {
+		return OAuthContinuationMigrationSource{Base: base, Version: 20, ValidationVersion: 21}
+	}
+	for _, step := range []struct {
+		name  string
+		after func(migrations.Source) migrations.Source
+		base  migrations.Source
+	}{
+		{"password", func(b migrations.Source) migrations.Source {
+			return PasswordContinuationMigrationSource{Base: b, Version: 30}
+		}, table},
+		{"verification", func(b migrations.Source) migrations.Source {
+			return VerificationContinuationMigrationSource{Base: b, Version: 30}
+		}, password},
+		{"username", func(b migrations.Source) migrations.Source {
+			return UsernameContinuationMigrationSource{Base: b, Version: 30, VerificationSignin: true}
+		}, verification},
+		{"phone", func(b migrations.Source) migrations.Source {
+			return PhoneContinuationMigrationSource{Base: b, Version: 30, VerificationSignin: true, UsernameSignin: true}
+		}, username},
+		{"passkey", func(b migrations.Source) migrations.Source {
+			return PasskeyContinuationMigrationSource{Base: b, Version: 30, PasswordSignin: true, VerificationSignin: true, UsernameSignin: true, PhoneSignin: true}
+		}, phone},
+		{"phone-otp", func(b migrations.Source) migrations.Source {
+			return PhoneOTPContinuationMigrationSource{Base: b, Version: 30, ValidationVersion: 31}
+		}, passkey},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			if _, err := step.after(step.base).Load(ctx); err != nil {
+				t.Fatal("ordinary predecessor order refused", err)
+			}
+			if history, err := step.after(withOAuth(step.base)).Load(ctx); err == nil || history != nil {
+				t.Fatal("older expansion followed the OAuth origin and would drop it")
+			}
+		})
+	}
+	if err := RequireOAuthContinuationSchema(nil, nil); err == nil { //glippy:ignore nil-context -- this test proves a nil context is rejected.
+		t.Fatal("readiness accepted no pool")
+	}
 }
