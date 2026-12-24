@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -22,11 +23,14 @@ import (
 
 // The caller owns the selected HTTPS graph and genuine password/TOTP journey,
 // including its enabled provider, verified domain and minimal disabled v1 policy.
-func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, stores liveStores, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, org organization.ID, provider sso.ProviderID, domain string) {
+// proveReferenceSSOEnforcementUpdateHTTPS drives the v1 browser update for
+// every domain in domains, each routed to its own enabled provider; providers
+// must not appear in any response.
+func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, stores liveStores, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, org organization.ID, providers []sso.ProviderID, domains []string) {
 	t.Helper()
 	endpoint, err := url.Parse(base)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" ||
-		client == nil || len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" || org == "" || provider == "" || domain == "" {
+		client == nil || len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" || org == "" || len(providers) == 0 || len(domains) != len(providers) {
 		t.Fatal("enforcement HTTPS witness requires the selected graph and original authenticated browser custody")
 	}
 	if stores.config.Session == nil || stores.config.PasswordSignin == nil {
@@ -58,11 +62,11 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 		t.Fatal("enforcement browser lacks genuine original password/TOTP provenance")
 	}
 
+	sorted := slices.Sorted(slices.Values(domains))
 	type projection struct {
-		OrganizationID organization.ID `json:"organizationID"`
-		Version        uint64          `json:"version"`
-		Mode           string          `json:"mode"`
-		Completion     struct {
+		PolicyVersion uint64 `json:"policyVersion"`
+		Mode          string `json:"mode"`
+		Completion    struct {
 			CommandID string `json:"commandID"`
 			Outcome   string `json:"outcome"`
 		} `json:"completion"`
@@ -100,7 +104,11 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 			len(response.Header.Values("Set-Cookie")) != 0 || response.Header.Get("X-CSRF-Token") != "" || response.Header.Get("Location") != "" {
 			t.Fatal("enforcement response violated bounded credential-free JSON custody")
 		}
-		for _, secret := range []string{cookies[0].Value, csrf, key, factor.FactorID, string(actor.UserID), string(provider), domain} {
+		secrets := []string{cookies[0].Value, csrf, key, factor.FactorID, string(actor.UserID)}
+		for _, provider := range providers {
+			secrets = append(secrets, string(provider))
+		}
+		for _, secret := range secrets {
 			if secret != "" && bytes.Contains(data, []byte(secret)) {
 				t.Fatal("enforcement response disclosed browser, request or private recovery/provider fields")
 			}
@@ -111,13 +119,16 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 		}
 		var result projection
 		if response.StatusCode == http.StatusOK {
-			if len(fields) != 4 || fields["organizationID"] == nil || fields["version"] == nil || fields["mode"] == nil || fields["completion"] == nil {
-				t.Fatal("enforcement success disclosed fields outside its safe policy projection")
+			if len(fields) != 4 || fields["policyVersion"] == nil || fields["mode"] == nil || fields["verifiedDomains"] == nil || fields["completion"] == nil {
+				t.Fatal("enforcement success disclosed fields outside its safe v1 projection")
 			}
-			decoder := json.NewDecoder(bytes.NewReader(data))
-			decoder.DisallowUnknownFields()
-			if decoder.Decode(&result) != nil || result.OrganizationID != org || result.Completion.CommandID == "" || result.Completion.Outcome != "committed" {
-				t.Fatal("enforcement success omitted its exact organization or committed completion")
+			var returned []string
+			if json.Unmarshal(fields["verifiedDomains"], &returned) != nil || !slices.Equal(returned, sorted) {
+				t.Fatal("enforcement success did not return exactly the declared domain set", returned)
+			}
+			if json.Unmarshal(fields["policyVersion"], &result.PolicyVersion) != nil || json.Unmarshal(fields["mode"], &result.Mode) != nil ||
+				json.Unmarshal(fields["completion"], &result.Completion) != nil || result.Completion.CommandID == "" || result.Completion.Outcome != "committed" {
+				t.Fatal("enforcement success omitted its policy version or committed completion")
 			}
 		} else {
 			var code string
@@ -187,7 +198,40 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 		}
 	}
 
-	required := map[string]any{"organizationID": org, "expectedVersion": 1, "mode": "required", "providerID": provider, "domain": domain}
+	exclusion := readOwnRecoveryExclusion(t, ctx, &transport, base, origin, org, csrf, cookies)
+	if exclusion["userID"] != string(actor.UserID) || exclusion["factorID"] != factor.FactorID ||
+		exclusion["enrollmentVersion"] != float64(factor.EnrollmentVersion) || exclusion["factorAuthorityVersion"] != float64(factor.FactorAuthorityVersion) {
+		t.Fatal("the own-exclusion read did not return the browser's genuine derived recovery exclusion")
+	}
+	if read() != baseline {
+		t.Fatal("the own-exclusion read changed policy or recorded effects")
+	}
+	// There is no user selector: naming any user is refused before native
+	// work, so another user's exclusion can be neither read nor probed.
+	selector, err := json.Marshal(map[string]any{"organizationID": org, "userID": "another-enforcement-user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/sso/enforcement/recovery-exclusion", bytes.NewReader(selector))
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe.Header.Set("Content-Type", "application/json")
+	probe.Header.Set("Origin", origin)
+	probe.Header.Set("X-CSRF-Token", csrf)
+	for _, cookie := range cookies {
+		probe.AddCookie(cookie)
+	}
+	probed, err := transport.Do(probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = probed.Body.Close()
+	if probed.StatusCode != http.StatusBadRequest {
+		t.Fatal("a user selector reached the own-exclusion read", probed.StatusCode)
+	}
+	exclusion["policyVersion"] = 2
+	required := map[string]any{"organizationID": org, "expectedVersion": 1, "mode": "required", "verifiedDomains": domains, "recoveryExclusions": []any{exclusion}}
 	for _, denial := range []struct {
 		name    string
 		csrf    string
@@ -204,7 +248,7 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 
 	const activationKey = "reference-enforcement-https-required"
 	status, activatedWire, activated := invoke(required, activationKey, csrf, cookies)
-	if status != http.StatusOK || activated.Version != 2 || activated.Mode != "required" {
+	if status != http.StatusOK || activated.PolicyVersion != 2 || activated.Mode != "required" {
 		var mappings int
 		err := stores.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.request_key_mappings
  WHERE tenant_id=$1 AND actor_id=$2 AND route_id='identity.sso.enforcement.update'`, otpTenant, string(actor.UserID)).Scan(&mappings)
@@ -216,8 +260,14 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 	if status != http.StatusOK || retry != activated || !bytes.Equal(retryWire, activatedWire) || read() != requiredState {
 		t.Fatal("exact activation retry did not recover its original response without reapplying", status)
 	}
+	// The browser holds no command ID: the same key with another request is
+	// the same mapped command's conflict, never a new command.
+	changed := map[string]any{"organizationID": org, "expectedVersion": 1, "mode": "required", "verifiedDomains": domains[:1], "recoveryExclusions": []any{exclusion}}
+	if status, _, _ := invoke(changed, activationKey, csrf, cookies); status != http.StatusConflict || read() != requiredState {
+		t.Fatal("the same key with another request was not a conflict without effects", status)
+	}
 
-	wrongDomain := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "domain": "other-enforcement.example.invalid"}
+	wrongDomain := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "verifiedDomains": []string{"other-enforcement.example.invalid"}, "recoveryExclusions": []any{}}
 	status, wrongWire, _ := invoke(wrongDomain, "reference-enforcement-https-disabled-wrong", csrf, cookies)
 	// The refused command is journaled as aborted, with no audit or event.
 	afterConflict := read()
@@ -226,7 +276,7 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 	if status != http.StatusConflict || afterConflict != expected {
 		t.Fatal("HTTPS disable with a domain other than the recorded one did not conflict without effects", status)
 	}
-	stale := map[string]any{"organizationID": org, "expectedVersion": 1, "mode": "disabled", "domain": domain}
+	stale := map[string]any{"organizationID": org, "expectedVersion": 1, "mode": "disabled", "verifiedDomains": domains, "recoveryExclusions": []any{}}
 	status, staleWire, _ := invoke(stale, "reference-enforcement-https-disabled-stale", csrf, cookies)
 	if status != http.StatusConflict || !bytes.Equal(staleWire, wrongWire) {
 		t.Fatal("wrong-domain 409 body differs from a stale-revision 409 body", status)
@@ -236,9 +286,9 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 	}
 	// Count the aborted commands both refusals journaled.
 	baseline.commands += read().commands - requiredState.commands
-	disabled := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "domain": domain}
+	disabled := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "verifiedDomains": domains, "recoveryExclusions": []any{}}
 	status, disabledWire, deactivated := invoke(disabled, "reference-enforcement-https-disabled", csrf, cookies)
-	if status != http.StatusOK || deactivated.Version != 3 || deactivated.Mode != "disabled" || deactivated.Completion.CommandID == activated.Completion.CommandID {
+	if status != http.StatusOK || deactivated.PolicyVersion != 3 || deactivated.Mode != "disabled" || deactivated.Completion.CommandID == activated.Completion.CommandID {
 		t.Fatal("distinct HTTPS update did not commit disabled v3 with a distinct command", status)
 	}
 	assertCompletion(deactivated)
@@ -251,4 +301,37 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 	if status != http.StatusOK || retry != activated || !bytes.Equal(retryWire, activatedWire) || read() != disabledState {
 		t.Fatal("original activation retry did not recover v2 while current policy remained disabled v3", status)
 	}
+}
+
+// readOwnRecoveryExclusion obtains the caller's own derived recovery exclusion
+// the way a browser does, through the selected read on the original cookie,
+// exact origin and synchronizer.
+func readOwnRecoveryExclusion(t *testing.T, ctx context.Context, client *http.Client, base, origin string, org organization.ID, csrf string, cookies []*http.Cookie) map[string]any {
+	t.Helper()
+	wire, err := json.Marshal(map[string]any{"organizationID": org})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/sso/enforcement/recovery-exclusion", bytes.NewReader(wire))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", origin)
+	request.Header.Set("X-CSRF-Token", csrf)
+	for _, cookie := range cookies {
+		request.AddCookie(cookie)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal("own-exclusion read transport failed", err)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(response.Body, 4097))
+	closeErr := response.Body.Close()
+	var out map[string]any
+	if readErr != nil || closeErr != nil || response.StatusCode != http.StatusOK || response.Header.Get("Cache-Control") != "no-store" ||
+		len(response.Header.Values("Set-Cookie")) != 0 || json.Unmarshal(data, &out) != nil || len(out) != 4 {
+		t.Fatal("own-exclusion read was not a bounded no-store record", response.StatusCode, string(data))
+	}
+	return out
 }

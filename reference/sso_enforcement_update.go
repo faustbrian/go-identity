@@ -14,6 +14,7 @@ import (
 	ssohttp "github.com/faustbrian/go-identity/http/sso"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	organization "github.com/faustbrian/go-organization"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
@@ -224,19 +225,52 @@ func composeSSOEnforcementUpdate(c StoreConfiguration, d ReferenceDependencies, 
 	return native, nil
 }
 
-func (s *ssoEnforcementUpdateState) UpdateEnforcement(ctx context.Context, b ssohttp.EnforcementUpdateBrowser, r ssohttp.EnforcementUpdateRequest) (sso.EnforcementPolicy, identity.CommandResult, error) {
+func (s *ssoEnforcementUpdateState) UpdateEnforcement(ctx context.Context, b ssohttp.EnforcementUpdateBrowser, r ssohttp.EnforcementUpdateRequest) (sso.EnforcementUpdateResult, error) {
 	if b.TenantID != s.scope.TenantID || string(r.OrganizationID) != s.scope.OrganizationID || !b.Network.IsValid() {
-		return sso.EnforcementPolicy{}, identity.CommandResult{}, sso.ErrForbidden
+		return sso.EnforcementUpdateResult{}, sso.ErrForbidden
 	}
 	cookie, err := session.ParseToken(b.Cookie.Token())
 	if err != nil {
-		return sso.EnforcementPolicy{}, identity.CommandResult{}, sso.ErrForbidden
+		return sso.EnforcementUpdateResult{}, sso.ErrForbidden
 	}
-	result, err := s.service.Update(ctx, ssopg.EnforcementUpdateKeyedRequest{
+	return s.service.Update(ctx, ssopg.EnforcementUpdateKeyedRequest{
 		Authentication:  ssopg.EnforcementAdminRequest{TenantID: b.TenantID, OrganizationID: r.OrganizationID, Cookie: cookie, CSRF: b.CSRF},
-		ExpectedVersion: r.ExpectedVersion, Mode: r.Mode, Provider: r.ProviderID, Domain: r.Domain, Key: r.Key,
+		ExpectedVersion: r.ExpectedVersion, Mode: r.Mode, VerifiedDomains: r.VerifiedDomains, RecoveryExclusions: r.RecoveryExclusions, Key: r.Key,
 	})
-	return result.Policy, result.Receipt, err
+}
+
+// ObserveRecoveryExclusion returns only the authenticated administrator's own
+// derived recovery exclusion for the trusted scope.
+func (s *ssoEnforcementUpdateState) ObserveRecoveryExclusion(ctx context.Context, b ssohttp.EnforcementUpdateBrowser, org organization.ID) (ssohttp.EnforcementRecoveryExclusion, error) {
+	if b.TenantID != s.scope.TenantID || string(org) != s.scope.OrganizationID || !b.Network.IsValid() {
+		return ssohttp.EnforcementRecoveryExclusion{}, sso.ErrForbidden
+	}
+	cookie, err := session.ParseToken(b.Cookie.Token())
+	if err != nil {
+		return ssohttp.EnforcementRecoveryExclusion{}, sso.ErrForbidden
+	}
+	own, err := s.service.ObserveRecoveryExclusion(ctx, ssopg.EnforcementAdminRequest{TenantID: b.TenantID, OrganizationID: org, Cookie: cookie, CSRF: b.CSRF})
+	if err != nil {
+		return ssohttp.EnforcementRecoveryExclusion{}, err
+	}
+	return ssohttp.EnforcementRecoveryExclusion{UserID: own.UserID, FactorID: own.FactorID, EnrollmentVersion: own.EnrollmentVersion, FactorAuthorityVersion: own.FactorAuthorityVersion}, nil
+}
+
+// A full v1 enforcement update has five members, 128 domains and 32
+// recovery exclusions of five members each: 5+128+32+160 = 325 decoder
+// fields (members and array elements both count) at depth three, and at most
+// about 42 KB of JSON for 253-byte domains, 128-byte IDs and maximal
+// versions. Smaller transport limits would advertise a route that refuses
+// every full request with 400, so composition refuses them at startup.
+const (
+	enforcementUpdateMinimumFields = 325
+	enforcementUpdateMinimumDepth  = 3
+	enforcementUpdateMinimumBytes  = 48 << 10
+)
+
+func enforcementUpdateLimitsFit(l identityhttp.Limits) bool {
+	return l.MaximumFields >= enforcementUpdateMinimumFields && l.MaximumDepth >= enforcementUpdateMinimumDepth &&
+		l.MaximumBodyBytes >= enforcementUpdateMinimumBytes && l.MaximumDecodedBytes >= enforcementUpdateMinimumBytes
 }
 
 func (s *Server) appendSSOEnforcementUpdateFeature(contributions []identityhttp.Feature, network identityhttp.NetworkConfig) ([]identityhttp.Feature, error) {
@@ -245,9 +279,12 @@ func (s *Server) appendSSOEnforcementUpdateFeature(contributions []identityhttp.
 		return contributions, nil
 	}
 	native := f.ssoEnforcementUpdate
+	if !enforcementUpdateLimitsFit(network.Limits) {
+		return nil, identity.InvalidInputError{Field: "reference_http_sso_enforcement_update"}
+	}
 	feature, err := ssohttp.NewEnforcementUpdateFeature(ssohttp.EnforcementUpdateConfig{
 		Network: network, TrustedOrigins: native.origins, Cookie: f.session.config.Cookie, Sessions: f.session.reader,
-		Owner: native, AdminRate: native.admin, Now: time.Now, MaximumDuration: native.maximum,
+		Owner: native, Exclusions: native, AdminRate: native.admin, Now: time.Now, MaximumDuration: native.maximum,
 	})
 	if err != nil {
 		return nil, err

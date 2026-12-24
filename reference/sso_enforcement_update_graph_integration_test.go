@@ -16,6 +16,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-sso"
 )
 
 func TestReferencePostgresSSOEnforcementUpdateHTTPS(t *testing.T) {
@@ -101,6 +102,16 @@ func (f *referenceEnforcementAdminFixture) proveHTTPSUpdate(t *testing.T, ctx co
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal("initialize real enforcement HTTPS graph", err)
 	}
+	// The fixture's shared transport limits are too small for a full v1
+	// update, so composition refuses the route at startup rather than
+	// advertising one that answers every full request with 400.
+	var undersized identity.InvalidInputError
+	if _, err := reference.NewServer(serverConfig, deps, features); !errors.As(err, &undersized) || undersized.Field != "reference_http_sso_enforcement_update" {
+		t.Fatal("an undersized deployment advertised the enforcement update route", err)
+	}
+	limits := &serverConfig.HTTP.Network.Limits
+	limits.MaximumFields, limits.MaximumDepth = max(limits.MaximumFields, 325), max(limits.MaximumDepth, 3)
+	limits.MaximumBodyBytes, limits.MaximumDecodedBytes = max(limits.MaximumBodyBytes, 48<<10), max(limits.MaximumDecodedBytes, 48<<10)
 	server, err := reference.NewServer(serverConfig, deps, features)
 	if err != nil {
 		t.Fatal("compose selected enforcement HTTPS routes", err)
@@ -115,11 +126,13 @@ func (f *referenceEnforcementAdminFixture) proveHTTPSUpdate(t *testing.T, ctx co
 	live.config = config
 	// The composed router's provider window is left at its default. With two
 	// enabled providers in the organization, the former window of one would
-	// refuse every route with a conflict; the default routes.
+	// refuse the two-domain update's routing with a conflict.
 	var enabled int
 	if err := live.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM sso_providers.providers WHERE tenant_id=$1 AND organization_id=$2 AND enabled`,
 		otpTenant, string(f.organization)).Scan(&enabled); err != nil || enabled != 2 || config.SSOEnforcementUpdate.MaximumProviders != 0 {
 		t.Fatal("the composed enforcement graph does not route with two providers on the default window", enabled, err)
 	}
-	proveReferenceSSOEnforcementUpdateHTTPS(t, ctx, live, client, api.URL, origin, cookies, csrf, f.organization, f.activation.provider, f.activation.domain)
+	// Two verified domains, each on its own enabled provider, in one update.
+	proveReferenceSSOEnforcementUpdateHTTPS(t, ctx, live, client, api.URL, origin, cookies, csrf, f.organization,
+		[]sso.ProviderID{f.activation.provider, f.activation.second.provider}, []string{f.activation.domain, f.activation.second.domain})
 }

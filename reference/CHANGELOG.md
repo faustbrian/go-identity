@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The composed SSO enforcement update serves the v1 browser request through
+  `EnforcementUpdateKeyedService.Update`, so one update can require SSO for
+  several verified domains, each on its own enabled provider.
+
 - `SSOEnforcementUpdateConfiguration.MaximumProviders` sets the enforcement
   router's provider window per organization, disabled rows included. Zero
   selects `DefaultSSOEnforcementMaximumProviders` (128, the v1 domain bound);

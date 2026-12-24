@@ -434,8 +434,9 @@ func (f *referenceEnforcementAdminFixture) proveLaterRouteFailsInsideWork(t *tes
 	got := <-done
 	f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET enablement_credential_generation=enablement_credential_generation-100
  WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(later))
-	if got.err == nil || got.result.PolicyVersion != 0 || got.result.Completion.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("a later route that lost its sign-in path inside Work did not refuse the activation", got.err)
+	if !errors.Is(got.err, sso.EnforcementUpdateAuthorizationDeniedError{}) || errors.Is(got.err, sso.ErrConflict) || got.result.PolicyVersion != 0 ||
+		got.result.Completion.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a later route that lost its sign-in path inside Work was not refused as authorization denied", got.err)
 	}
 	f.assertEnforcementPolicy(t, ctx, stores, "5", "disabled")
 	if recorded := f.recordedEnforcementDomains(t, ctx, stores)["6"]; recorded != nil {

@@ -2,8 +2,12 @@ package reference
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,13 +120,13 @@ func TestSSOEnforcementUpdateRejectsForeignScopeBeforeNativeAccess(t *testing.T)
 		"network": {TenantID: "tenant-a"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, receipt, err := s.UpdateEnforcement(context.Background(), browser, ssohttp.EnforcementUpdateRequest{OrganizationID: "org-a"})
-			if !errors.Is(err, sso.ErrForbidden) || receipt.Binding.CommandID != "" {
+			result, err := s.UpdateEnforcement(context.Background(), browser, ssohttp.EnforcementUpdateRequest{OrganizationID: "org-a"})
+			if !errors.Is(err, sso.ErrForbidden) || result.Completion.Binding.CommandID != "" {
 				t.Fatal("foreign browser reached the native enforcement owner", err)
 			}
 		})
 	}
-	_, _, err := s.UpdateEnforcement(context.Background(), ssohttp.EnforcementUpdateBrowser{TenantID: "tenant-a", Network: netip.MustParseAddr("127.0.0.1")}, ssohttp.EnforcementUpdateRequest{OrganizationID: "foreign"})
+	_, err := s.UpdateEnforcement(context.Background(), ssohttp.EnforcementUpdateBrowser{TenantID: "tenant-a", Network: netip.MustParseAddr("127.0.0.1")}, ssohttp.EnforcementUpdateRequest{OrganizationID: "foreign"})
 	if !errors.Is(err, sso.ErrForbidden) {
 		t.Fatal("request-selected organization replaced the trusted scope", err)
 	}
@@ -145,5 +149,48 @@ func TestSSOEnforcementUpdateProviderWindow(t *testing.T) {
 	c.SSOEnforcementUpdate.MaximumProviders = 129
 	if err := validateSSOEnforcementUpdateSelection(c); err == nil {
 		t.Fatal("a provider window above 128 was selected")
+	}
+}
+
+// The minimum transport limits admit the largest v1 request: the worst-case
+// body fits the byte bound, and smaller limits are refused at composition.
+func TestSSOEnforcementUpdateMinimumTransportLimits(t *testing.T) {
+	domains := make([]string, 128)
+	for i := range domains {
+		label := fmt.Sprintf("%03d", i) + strings.Repeat("a", 60)
+		domains[i] = label + "." + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", 57) + ".com"
+		if len(domains[i]) != 253 {
+			t.Fatal("fixture domain is not 253 bytes", len(domains[i]))
+		}
+	}
+	exclusions := make([]map[string]any, 32)
+	for i := range exclusions {
+		exclusions[i] = map[string]any{"userID": strings.Repeat("u", 128), "policyVersion": uint64(math.MaxUint64 - 1), "factorID": strings.Repeat("f", 22),
+			"enrollmentVersion": uint64(math.MaxUint64 - 1), "factorAuthorityVersion": uint64(math.MaxUint64 - 1)}
+	}
+	body, err := json.Marshal(map[string]any{"organizationID": strings.Repeat("o", 128), "expectedVersion": uint64(math.MaxUint64 - 2), "mode": "disabled",
+		"verifiedDomains": domains, "recoveryExclusions": exclusions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) > enforcementUpdateMinimumBytes {
+		t.Fatal("the largest v1 request exceeds the minimum byte bound", len(body))
+	}
+	fit := identityhttp.Limits{MaximumHeaderBytes: 8192, MaximumURLBytes: 2048, MaximumBodyBytes: enforcementUpdateMinimumBytes,
+		MaximumDecodedBytes: enforcementUpdateMinimumBytes, MaximumFields: enforcementUpdateMinimumFields, MaximumDepth: enforcementUpdateMinimumDepth}
+	if !enforcementUpdateLimitsFit(fit) {
+		t.Fatal("the minimum limits were refused")
+	}
+	for name, change := range map[string]func(*identityhttp.Limits){
+		"fields":  func(l *identityhttp.Limits) { l.MaximumFields-- },
+		"depth":   func(l *identityhttp.Limits) { l.MaximumDepth-- },
+		"body":    func(l *identityhttp.Limits) { l.MaximumBodyBytes-- },
+		"decoded": func(l *identityhttp.Limits) { l.MaximumDecodedBytes-- },
+	} {
+		small := fit
+		change(&small)
+		if enforcementUpdateLimitsFit(small) {
+			t.Fatalf("undersized %s limits were accepted", name)
+		}
 	}
 }
