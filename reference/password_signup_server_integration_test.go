@@ -1203,6 +1203,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		deps.PostgreSQL = fixture.modern.tracePrimary(t, ctx, f.pool)
 		ctx = context.WithValue(ctx, referencePhoneResetRequestModernInputContextKey{}, fixture.modern)
 	}
+	if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.suppression != nil {
+		ctx = context.WithValue(ctx, referencePhoneResetSuppressionContextKey{}, fixture.suppression)
+	}
 	if proof := extensions.anonymizePasswordResetCompletionOutputDurable; proof != nil {
 		deps.PostgreSQL = proof.tracePrimary(t, ctx, f.pool)
 	}
@@ -2625,8 +2628,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
 			fixture.configure(&c)
 			c.UserAnonymization.EnablePhoneResetRequestOutputDurableProgress = extensions.anonymizePhoneResetRequestOutputDurable != nil
-			f.phoneResetRequestOutputs = fixture.modern == nil
-			f.phoneResetRequestInputs = fixture.includeInputs && fixture.modern == nil
+			f.phoneResetRequestOutputs = !fixture.retainsModernHistories()
+			f.phoneResetRequestInputs = fixture.includeInputs && !fixture.retainsModernHistories()
 		}
 		if extensions.anonymizePasswordChangeOutputs || extensions.anonymizePasswordChangeInputs || c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure {
 			c.PasswordChange.Native.SessionDisposition = sessionpg.PasswordChangePreserveSessions
@@ -2912,8 +2915,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var phoneResetScreeningCalls *atomic.Int32
 	if extensions.phonePasswordReset {
 		calls, phoneResetScreeningCalls = configureReferencePhonePasswordReset(t, &c, origin)
-		if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.modern != nil {
+		if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.retainsModernHistories() {
 			c.PhonePasswordReset.Request.RequestKeys.PhonePasswordResetRequestPreparationProvenance = true
+		}
+		if fixture := extensions.phoneResetRequestOutputs; fixture != nil && fixture.suppression != nil {
+			fixture.suppression.configure(&c)
 		}
 		if extensions.phoneResetDeliveryLocales {
 			configureReferencePhonePasswordResetLocales(t, &c)

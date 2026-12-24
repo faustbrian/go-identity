@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	phonehttp "github.com/faustbrian/go-identity/http/phone"
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
 // HTTPPhonePasswordResetConfiguration independently selects request/completion
@@ -123,4 +125,47 @@ func (HTTPPhonePasswordResetConfiguration) MarshalJSON() ([]byte, error) {
 }
 func (HTTPPhonePasswordResetConfiguration) MarshalText() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_serialization"}
+}
+
+// requirePhoneResetSendLimitedPolicy refuses startup unless, for every
+// configured tenant, the graph's risk query and admission policies allow the
+// suppressed request's identity.risk.evaluate on identity.anonymous-flow as
+// well as on identity.user, and the command query policy allows its
+// identity.phone.password-reset-request on identity.anonymous-flow. Without
+// them an absent number's request fails before it charges its send family,
+// so a 429 would be answered only for registered numbers.
+func requirePhoneResetSendLimitedPolicy(ctx context.Context, native *phonePasswordResetState, h *phonePasswordResetHTTPState, tenants []string) error {
+	refused := identity.UnavailableError{}
+	if ctx == nil || native == nil || h == nil || !h.config.ReportSendLimited {
+		return nil
+	}
+	if !native.suppression || native.commandQuery == nil || len(native.riskPolicies) != 2 || len(tenants) == 0 {
+		return refused
+	}
+	const probe = "AAAAAAAAAAAAAAAAAAAAAA"
+	type check struct {
+		policy   *kernel.CommandQueryPolicy
+		action   authorization.Action
+		resource authorization.Resource
+	}
+	var checks []check
+	for _, policy := range native.riskPolicies {
+		checks = append(checks,
+			check{policy, "identity.risk.evaluate", authorization.Resource{Type: "identity.anonymous-flow", ID: probe}},
+			check{policy, "identity.risk.evaluate", authorization.Resource{Type: "identity.user", ID: probe}})
+	}
+	checks = append(checks, check{native.commandQuery, "identity.phone.password-reset-request", authorization.Resource{Type: "identity.anonymous-flow", ID: probe}})
+	for _, tenant := range tenants {
+		for _, c := range checks {
+			if c.policy == nil || c.policy.Authorization == nil {
+				return refused
+			}
+			request := authorization.DecisionContext{CorrelationID: probe, PolicyRevision: h.config.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(h.config.ActorID)}, Action: c.action, Resource: c.resource}}
+			decision, err := c.policy.Authorization.Decide(ctx, request)
+			if err != nil || decision.Outcome != authorization.Allow || decision.Revision != h.config.PolicyRevision {
+				return refused
+			}
+		}
+	}
+	return nil
 }

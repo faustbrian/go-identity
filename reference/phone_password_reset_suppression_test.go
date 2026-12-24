@@ -1,10 +1,12 @@
 package reference
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -100,5 +102,49 @@ func TestPhoneResetSuppressionMigrationCatalog(t *testing.T) {
 	// It never adds its ledgers twice.
 	if _, err := store(true).phoneResetSuppressionMigrationCatalog(ctx, got); err == nil {
 		t.Fatal("suppression history appended twice")
+	}
+}
+
+type suppressionPolicyProbe struct{ denyAnonymous, denyUser, denyCommand bool }
+
+func (p suppressionPolicyProbe) Decide(_ context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	deny := c.Request.Action == "identity.risk.evaluate" && (c.Request.Resource.Type == "identity.anonymous-flow" && p.denyAnonymous || c.Request.Resource.Type == "identity.user" && p.denyUser) ||
+		c.Request.Action == "identity.phone.password-reset-request" && p.denyCommand
+	if deny {
+		return authorization.Decision{Outcome: authorization.Deny, Revision: c.PolicyRevision}, nil
+	}
+	return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision}, nil
+}
+
+// ReportSendLimited starts only when the graph's policies let an absent
+// number's request reach its send-family charge.
+func TestPhoneResetSendLimitedRequiresAnonymousFlowPolicy(t *testing.T) {
+	state := func(risk, command suppressionPolicyProbe) *phonePasswordResetState {
+		r := &kernel.CommandQueryPolicy{Authorization: risk, PolicyVersion: 9}
+		return &phonePasswordResetState{suppression: true, riskPolicies: []*kernel.CommandQueryPolicy{r, r}, commandQuery: &kernel.CommandQueryPolicy{Authorization: command, PolicyVersion: 9}}
+	}
+	h := &phonePasswordResetHTTPState{config: HTTPPhonePasswordResetConfiguration{ActorID: "phone-reset-service", PolicyRevision: 9, ReportSendLimited: true}}
+	tenants := []string{"AQEBAQEBAQEBAQEBAQEBAQ"}
+	if err := requirePhoneResetSendLimitedPolicy(t.Context(), state(suppressionPolicyProbe{}, suppressionPolicyProbe{}), h, tenants); err != nil {
+		t.Fatal("permissive policies refused", err)
+	}
+	for name, s := range map[string]*phonePasswordResetState{
+		"risk denies anonymous flow": state(suppressionPolicyProbe{denyAnonymous: true}, suppressionPolicyProbe{}),
+		"risk denies user":           state(suppressionPolicyProbe{denyUser: true}, suppressionPolicyProbe{}),
+		"command denies flow":        state(suppressionPolicyProbe{}, suppressionPolicyProbe{denyCommand: true}),
+	} {
+		if err := requirePhoneResetSendLimitedPolicy(t.Context(), s, h, tenants); !errors.As(err, new(identity.UnavailableError)) {
+			t.Error(name, "started", err)
+		}
+	}
+	off := *h
+	off.config.ReportSendLimited = false
+	if err := requirePhoneResetSendLimitedPolicy(t.Context(), state(suppressionPolicyProbe{denyAnonymous: true}, suppressionPolicyProbe{}), &off, tenants); err != nil {
+		t.Fatal("check ran without ReportSendLimited", err)
+	}
+	unsuppressed := state(suppressionPolicyProbe{}, suppressionPolicyProbe{})
+	unsuppressed.suppression = false
+	if err := requirePhoneResetSendLimitedPolicy(t.Context(), unsuppressed, h, tenants); err == nil {
+		t.Fatal("ReportSendLimited started without suppression")
 	}
 }

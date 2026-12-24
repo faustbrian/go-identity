@@ -12,9 +12,12 @@
   guards. Initialize runs the native suppression storage check. Add
   `HTTPPhonePasswordResetConfiguration.ReportSendLimited`, which answers a
   send-limited request with 429 and Retry-After; composition refuses it
-  without Suppression, since only registered numbers are limited then. The
-  graph's risk coordinator policies must also admit `identity.risk.evaluate`
-  on `identity.anonymous-flow`.
+  without Suppression, since only registered numbers are limited then, and
+  Initialize refuses it unless, for every configured tenant, the risk
+  coordinator's query and admission policies allow `identity.risk.evaluate`
+  on `identity.anonymous-flow` and `identity.user` and the command query
+  policy allows `identity.phone.password-reset-request` on
+  `identity.anonymous-flow`.
 
 - `StoreConfiguration.PasswordCompromise` (`PasswordCompromiseConfiguration`)
   selects the native password compromise owner, reached through

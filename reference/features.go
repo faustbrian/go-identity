@@ -2796,6 +2796,13 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 				return err
 			}
 		}
+		tenants := make([]string, 0, len(s.tenants))
+		for tenant := range s.tenants {
+			tenants = append(tenants, tenant)
+		}
+		if err := requirePhoneResetSendLimitedPolicy(w, s.features.phonePasswordReset, s.features.httpPhonePasswordReset, tenants); err != nil {
+			return err
+		}
 		if err := s.features.phonePasswordReset.sms.Initialize(w, s.pool); err != nil {
 			return err
 		}

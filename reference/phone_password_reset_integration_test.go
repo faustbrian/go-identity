@@ -55,6 +55,14 @@ func (p referencePhonePasswordResetPolicy) Decide(ctx context.Context, c authori
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 	}
+	// A suppressed request's risk evaluation and its own command are bound to
+	// the request's anonymous pre-auth flow instead of a user.
+	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" && c.Request.Resource.Type == "identity.anonymous-flow" && c.Request.Resource.ID != "" {
+		switch c.Request.Action {
+		case "identity.phone.password-reset-request", "identity.risk.evaluate":
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+	}
 	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" && c.Request.Action == "identity.phone.password-reset-request" && c.Request.Resource.Type == "identity.request-admission" && c.Request.Resource.ID == "identity.phone.password-reset-request" {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
@@ -280,6 +288,9 @@ func proveReferencePhonePasswordReset(t *testing.T, ctx context.Context, f liveS
 		t.Fatal("public phone reset did not preserve enumeration-safe acknowledgment", r.StatusCode, accepted.Error)
 	}
 	locales.assertAcknowledgment(t, r)
+	if suppression, ok := ctx.Value(referencePhoneResetSuppressionContextKey{}).(*referencePhoneResetSuppressionFixture); ok {
+		suppression.prove(t, call, wire, command)
+	}
 	for range 2 {
 		out, err := workers.ProcessDeliveryOne(ctx, 1)
 		if err != nil || !out.Claimed {

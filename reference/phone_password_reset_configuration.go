@@ -15,6 +15,7 @@ import (
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/phone"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -65,6 +66,10 @@ type phonePasswordResetState struct {
 	policyVersion          uint64
 	preparationProvenance  bool
 	suppression            bool
+	// riskPolicies and commandQuery decide the suppressed request's
+	// anonymous-flow risk evaluation and its own command observation.
+	riskPolicies []*kernel.CommandQueryPolicy
+	commandQuery *kernel.CommandQueryPolicy
 }
 
 func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, primary *passwordpg.SigninService, state *storeState) (*phonePasswordResetState, error) {
@@ -167,7 +172,7 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 		return nil, err
 	}
 	identifierKey := slices.Clone(n.IdentifierKey)
-	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, preparationProvenance: r.RequestKeys.PhonePasswordResetRequestPreparationProvenance, suppression: r.Suppression, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, preparationProvenance: r.RequestKeys.PhonePasswordResetRequestPreparationProvenance, suppression: r.Suppression, riskPolicies: []*kernel.CommandQueryPolicy{r.Risk.Coordinator.QueryPolicy, r.Risk.Coordinator.AdmissionPolicy}, commandQuery: n.Coordinator.QueryPolicy, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, err
@@ -182,6 +187,10 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 // historical-input histories, which install the provenance cutoff and the
 // erasure columns the suppressed historical-input index reads. A compliant
 // deployment installs anonymization anyway; a missing history is refused.
+// Every selection phoneResetHistoricalInputHistorySelected accepts sets the
+// historical-input history, whose catalog always appends the retirement
+// ledger with the cutoff (userAnonymizationMigrationCatalog); the suppression
+// catalog also refuses a catalog without that cutoff.
 func validatePhoneResetSuppressionSelection(c StoreConfiguration) error {
 	if c.PhonePasswordReset == nil || !c.PhonePasswordReset.Request.Suppression {
 		return nil

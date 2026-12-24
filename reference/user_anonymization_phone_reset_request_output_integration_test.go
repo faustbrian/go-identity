@@ -40,10 +40,19 @@ type referencePhoneResetRequestOutputFixture struct {
 	includeInputs bool
 	historical    *referencePhoneResetRequestHistoricalInputFixture
 	modern        *referencePhoneResetRequestModernInputFixture
+	// suppression retains the modern histories request suppression builds on
+	// and selects suppression itself, instead of a modern retirement proof.
+	suppression *referencePhoneResetSuppressionFixture
+}
+
+// retainsModernHistories reports a profile that installs the modern
+// request-input and historical-input retirement histories as history only.
+func (fixture *referencePhoneResetRequestOutputFixture) retainsModernHistories() bool {
+	return fixture.modern != nil || fixture.suppression != nil
 }
 
 func (fixture *referencePhoneResetRequestOutputFixture) configure(c *reference.StoreConfiguration) {
-	if fixture.modern != nil {
+	if fixture.retainsModernHistories() {
 		c.UserAnonymization.RetainPhonePasswordResetRequestOutputSweepHistory = true
 		c.UserAnonymization.RetainPhonePasswordResetRequestInputSweepHistory = true
 		c.UserAnonymization.RetainPhonePasswordResetRequestHistoricalInputRetirementHistory = true
@@ -102,12 +111,15 @@ func (fixture *referencePhoneResetRequestOutputFixture) install(t *testing.T, ct
 			t.Fatal("install exact native phone request prerequisite", err)
 		}
 	}
-	if fixture.modern != nil {
+	if fixture.retainsModernHistories() {
 		source, err := stores.UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationSource(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		installReferencePhoneHistoricalInputHistory(t, ctx, f, source, reference.UserAnonymizationPhoneResetRequestHistoricalInputRetirementMigrationNamespace)
+	}
+	if fixture.suppression != nil {
+		fixture.suppression.install(t, ctx, f, stores, features)
 	}
 }
 
