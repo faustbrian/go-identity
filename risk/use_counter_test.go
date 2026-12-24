@@ -2,6 +2,7 @@ package risk
 
 import (
 	"context"
+	identity "github.com/faustbrian/go-identity"
 	"reflect"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestPhoneEvidenceUseCountersRetainActualOwnerAndOriginalAttempt(t *testing.
 					t.Fatal("changed issuance acquired current counter scope")
 				}
 			}
-			for _, at := range []time.Time{time.Time{}, primary.Add(time.Nanosecond), record.IssuedAt.Add(-time.Microsecond), record.ExpiresAt} {
+			for _, at := range []time.Time{time.Time{}, primary.Add(time.Nanosecond), record.IssuedAt.Add(-identity.MaximumStampLead - time.Microsecond), record.ExpiresAt} {
 				if c, err := issuer.PrepareUseCounters(original, prepared, at); err == nil || c.state != nil {
 					t.Fatal("invalid/expired primary observation accepted")
 				}

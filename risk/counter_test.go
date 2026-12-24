@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 type counterStoreFunc func(context.Context, CounterCommand) (CounterResult, error)
@@ -310,9 +312,9 @@ func TestCounterLateCancelledAndExpiredResultsRetainCommitButNoFacts(t *testing.
 					case "expired-window":
 						snapshot[0].WindowExpiresAt = now
 					case "future-window":
-						snapshot[0].WindowStartedAt = now.Add(time.Nanosecond)
+						snapshot[0].WindowStartedAt = now.Add(identity.MaximumStampLead + time.Nanosecond)
 					case "future-observation":
-						snapshot[0].ObservedAt = now.Add(time.Nanosecond)
+						snapshot[0].ObservedAt = now.Add(identity.MaximumStampLead + time.Nanosecond)
 					case "expired-observation":
 						snapshot[0].ObservedAt = now.Add(-5 * time.Minute)
 					}
