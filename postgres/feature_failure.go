@@ -141,7 +141,7 @@ const (
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureDeletionOwnershipUnbounded
+	return c >= FeatureFailureUniqueness && c <= FeatureFailurePreparationThrottled
 }
 
 // organizationDeletionOperation is go-organization's native deletion
@@ -392,6 +392,10 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 	s := w.state
 	invocationMatches := s.featureApplying && sameParticipant(s.featureInvocation, p) && s.featureApplyCommand != nil && *s.featureApplyCommand == command
 	if s.rows != nil || !invocationMatches {
+		return reject(invalidWork())
+	}
+	if preparationDenialCode(code) {
+		// Only the coordinator journals a pre-start refusal, never Work.
 		return reject(invalidWork())
 	}
 	if code == FeatureFailureOTPSendLimited {

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -42,20 +43,23 @@ const maximumPreparationThrottle = time.Hour
 
 // deniableOperation is the kernel's closed allowlist of operations whose
 // pre-start risk refusal may be journaled. Each entry is an anonymous or
-// self-service request whose admission writes nothing before the marker.
+// self-service request whose admission has no consuming-command effect
+// before the marker.
 func deniableOperation(op identity.FeatureOperation) bool {
 	return otpSendRequestOperation(op) || magicLinkRequestOperation(op)
 }
 
-// otpSendRequestOperation is the identity.otp.send issued and suppressed
+// otpSendRequestOperations are the identity.otp.send issued and suppressed
 // operations, for a user or an anonymous flow.
+var otpSendRequestOperations = []identity.FeatureOperation{
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-preauth", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted},
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-preauth-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
+}
+
 func otpSendRequestOperation(op identity.FeatureOperation) bool {
-	for _, known := range otpIssuanceOperations[:4] {
-		if op == known {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(otpSendRequestOperations, op)
 }
 
 func preparationDenialCode(c FeatureFailureCode) bool {

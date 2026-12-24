@@ -30,7 +30,7 @@ func TestDeniableRefusalIsKernelAllowlisted(t *testing.T) {
 		}
 		return featureCodecCommand(t, identity.FeatureCommandSpec{Binding: b, Operation: op})
 	}
-	for _, op := range otpIssuanceOperations[:4] {
+	for _, op := range otpSendRequestOperations {
 		c := command(op)
 		denied, ok := deniableRefusal(denialOptIn{selected: true}, c, PreparationDeniedError{})
 		if !ok || denied.Throttled() {
@@ -112,6 +112,17 @@ func TestJournalResultRetryAtOnlyWithThrottle(t *testing.T) {
 	} {
 		if _, err := encodeJournalResultRetry(claimRequest{}, identity.CommandResult{}, tc.code, "denied", tc.retryAt); err == nil {
 			t.Fatal(name)
+		}
+	}
+}
+
+func TestPreparationDenialCodesAreValid(t *testing.T) {
+	if !FeatureFailurePreparationDenied.valid() || !FeatureFailurePreparationThrottled.valid() || (FeatureFailurePreparationThrottled + 1).valid() {
+		t.Fatal("pre-start refusal codes outside the valid range")
+	}
+	for _, op := range otpSendRequestOperations {
+		if !otpIssuanceOperation(op) {
+			t.Fatal("a journaled send refusal operation is not an OTP send", op.SchemaID)
 		}
 	}
 }
