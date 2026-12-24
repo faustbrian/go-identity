@@ -8,8 +8,7 @@ import identity "github.com/faustbrian/go-identity"
 const OrganizationResource = "organization"
 
 const (
-	organizationDeletionCloseID      = "organization.deletion.close"
-	organizationDeletionClosedEvent  = "organization.deletion-closed.v1"
+	organizationDeletionClosedEvent  = identity.OrganizationDeletionClosedEvent
 	organizationDeletionCloseSubject = "organization"
 )
 
@@ -22,9 +21,7 @@ const (
 func OrganizationDeletionCloseRegistration() FeatureRegistration {
 	return FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "organization/postgres", ContractID: "organization.membership", Version: 1},
-		Operation: identity.FeatureOperation{Owner: "organization", OperationID: organizationDeletionCloseID,
-			SchemaID: "organization-deletion-closure", SchemaVersion: 1,
-			RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectRecord},
+		Operation:   identity.OrganizationDeletionCloseOperation(),
 	}
 }
 

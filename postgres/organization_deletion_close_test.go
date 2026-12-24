@@ -13,11 +13,13 @@ func TestOrganizationDeletionCloseIsAnOwnedRecordOperation(t *testing.T) {
 		t.Fatal("organization deletion closure is not an owned record operation")
 	}
 	for name, change := range map[string]func(*FeatureRegistration){
-		"other contract":   func(r *FeatureRegistration) { r.Contributor.ContractID = "organization.invitation" },
-		"other owner":      func(r *FeatureRegistration) { r.Contributor.Owner = "identity/postgres" },
-		"user subject":     func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectUser },
-		"anonymous flow":   func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectAnonymousFlow },
-		"other operation":  func(r *FeatureRegistration) { r.Operation.OperationID = "organization.deletion.reopen" },
+		"other contract": func(r *FeatureRegistration) { r.Contributor.ContractID = "organization.invitation" },
+		"other owner":    func(r *FeatureRegistration) { r.Contributor.Owner = "identity/postgres" },
+		"user subject":   func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectUser },
+		"anonymous flow": func(r *FeatureRegistration) { r.Operation.SubjectRequirement = identity.FeatureSubjectAnonymousFlow },
+		"other operation": func(r *FeatureRegistration) {
+			r.Operation.OperationID, r.Operation.SubjectRequirement = "organization.deletion.reopen", identity.FeatureSubjectUser
+		},
 		"other schema":     func(r *FeatureRegistration) { r.Operation.SchemaID = "organization-deletion" },
 		"omitted record":   func(r *FeatureRegistration) { r.Operation.RecordRequirement = identity.FeatureRecordOmitted },
 		"snapshot version": func(r *FeatureRegistration) { r.Operation.VersionPolicy = identity.FeatureVersionSnapshotImport },
@@ -48,5 +50,12 @@ func TestOrganizationDeletionCloseQueryRequiresServiceActorOnTheOrganization(t *
 		if validQuerySubject(changed) {
 			t.Fatal(name, "accepted for organization deletion closure")
 		}
+	}
+}
+
+func TestOrganizationDeletionCloseRegistrationPassesRootValidation(t *testing.T) {
+	// A stale root pin would refuse the record operation at composition.
+	if err := OrganizationDeletionCloseRegistration().Operation.Validate(); err != nil {
+		t.Fatal("the pinned root refuses the organization deletion closure", err)
 	}
 }
