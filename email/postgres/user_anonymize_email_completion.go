@@ -22,8 +22,9 @@ import (
 // contributor, hold the original pending admission lock and own the
 // transaction's whole lifetime; this method never begins, commits, rolls back
 // or retains it, erases nothing and signs nothing. The earlier caller deadline
-// or MaximumDuration bounds the read. ErrLifecycleCheckpointAbsent proves
-// neither absent email nor completion. The checkpoint's applied or
+// or MaximumDuration bounds the read. Absence wraps both the retryable
+// kernel.ErrUserAnonymizeCompletionPending and ErrLifecycleCheckpointAbsent;
+// it proves neither absent email nor completion. The checkpoint's applied or
 // not-applicable acknowledgement is returned unchanged; the identity owner
 // alone compares it with the original admission and event. Historical
 // evidence grants no current address, verification or closure authority.
@@ -50,7 +51,7 @@ func (p *LifecycleCheckpointContributor) ReadUserAnonymizeEmailCompletion(ctx co
 		return zero, checkpointFailure(call, call.Err())
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return zero, ErrLifecycleCheckpointAbsent
+		return zero, userAnonymizeCompletionPending(ErrLifecycleCheckpointAbsent)
 	}
 	if err != nil {
 		return zero, checkpointFailure(call, err)
