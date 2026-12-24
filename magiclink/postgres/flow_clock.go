@@ -28,3 +28,10 @@ func grantIssuedWithinFlow(grantIssued, flowIssued time.Time) bool {
 	_, err := identity.DeadlineInstant(grantIssued, flowIssued.UTC().Truncate(time.Second))
 	return err == nil
 }
+
+// grantClock reads the clock the capability issuer verifies grants with
+// (Issuer.Crypto.Clock), so the grant checks after ReadMagicLinkOrigin and
+// delivery verification judge on the same configured clock as the issuer.
+func (s *RequestService) grantClock() time.Time {
+	return s.config().Issuer.Crypto.Clock().UTC()
+}

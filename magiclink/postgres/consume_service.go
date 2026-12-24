@@ -213,7 +213,7 @@ func (s *ConsumeService) Consume(ctx context.Context, r magiclink.ConsumeRequest
 		// The database clock stamped the grant; judge it on this host's clock
 		// only through grantInstant.
 		var at time.Time
-		if at, err = grantInstant(time.Now().UTC(), grant.Payload().IssuedAt); err == nil {
+		if at, err = grantInstant(s.request.grantClock(), grant.Payload().IssuedAt); err == nil {
 			selected, err = s.request.validateConsumptionScope(r, flow, grant, origin, recipient, at)
 		}
 	}
