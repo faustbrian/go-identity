@@ -154,7 +154,12 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 	}
 	tenant, user := string(scope.TenantID), string(scope.UserID)
 	// Never erase custody a pending consuming command needs for recovery; the
-	// worker settles it through the kernel first.
+	// worker settles it through the kernel first. Lock the user's live
+	// challenges first, so an in-flight reservation is waited for and its
+	// committed pending journal is visible to the check below.
+	if _, err := tx.Exec(call, `SELECT challenge_id FROM `+s.schema+`.challenges WHERE tenant_id=$1 AND subject_id=$2 AND state IN('issued','reserved') ORDER BY challenge_id FOR UPDATE`, tenant, user); err != nil {
+		return zero, challengeFailure(call)
+	}
 	var pending bool
 	if err := tx.QueryRow(call, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.challenges c JOIN identity.commands j
   ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.consumer_command_id,c.consumer_purpose)
@@ -349,8 +354,10 @@ func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.
 }
 
 // LockUserAnonymizeOTPConsumer implements postgres.UserAnonymizeOTPConsumerOwner:
-// it locks the one challenge original reserves and confirms its subject is
+// it locks the one challenge original reserved and confirms its subject is
 // the scope's user, so the binding holds until the caller's transaction ends.
+// A challenge already settled by that command is accepted too, so a repeat
+// recovery returns the stored terminal receipt.
 func (s *AnonymizedOTPCompletion) LockUserAnonymizeOTPConsumer(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID) (string, error) {
 	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) {
 		return "", identity.InvalidInputError{Field: "otp_anonymization_consumer"}
@@ -361,7 +368,7 @@ func (s *AnonymizedOTPCompletion) LockUserAnonymizeOTPConsumer(ctx context.Conte
 	}
 	var challenge string
 	err = tx.QueryRow(ctx, `SELECT challenge_id FROM `+s.schema+`.challenges
- WHERE tenant_id=$1 AND consumer_command_id=$2 AND subject_id=$3 AND state='reserved' FOR UPDATE`, string(scope.TenantID), key, string(scope.UserID)).Scan(&challenge)
+ WHERE tenant_id=$1 AND consumer_command_id=$2 AND subject_id=$3 AND state IN('reserved','released','revoked','finalized') FOR UPDATE`, string(scope.TenantID), key, string(scope.UserID)).Scan(&challenge)
 	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
 		return "", identity.ForbiddenError{}
 	}

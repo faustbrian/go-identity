@@ -575,8 +575,8 @@ func proveNativeAnonymizedConsuming(t *testing.T, ctx context.Context, db *pgx.C
 			t.Fatal("trusted recovery did not roll the fenced reservation back", settled.Receipt.Outcome, challenge, journal, err)
 		}
 		again, err := recoverOnce(scope)
-		if err == nil && again.Receipt.Outcome != identity.CommitOutcomeNotCommitted {
-			t.Fatal("a repeated trusted recovery changed the settled receipt", again.Receipt.Outcome)
+		if challenge, journal := state(); err != nil || again.Receipt.Outcome != identity.CommitOutcomeNotCommitted || challenge != "released" || journal != "aborted" {
+			t.Fatal("a repeated trusted recovery did not return the settled receipt", again.Receipt.Outcome, challenge, journal, err)
 		}
 		applied, err := completion.Complete(ctx, scope)
 		if err != nil || applied.State != OTPAnonymizationApplied {
