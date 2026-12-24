@@ -200,7 +200,28 @@ func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, sche
 		}
 		return identity.UnavailableError{}
 	}
-	reverted, err := mfaClockLeadReverted(bounded, pool, schema)
+	if err := mfaClockLeadIntact(ctx, bounded, pool, schema); err != nil {
+		return err
+	}
+	if !ready {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// mfaClockLeadIntact refuses a schema where MFAClockLeadMigrationSource is
+// only partly applied (ErrMFAClockLeadIncomplete) or its checks were replaced
+// (ErrMFAClockLeadReplaced), each joined with identity.ForbiddenError. A
+// failed read is UnavailableError, or the caller's context error.
+func mfaClockLeadIntact(ctx, bounded context.Context, pool *database.Pool, schema string) error {
+	incomplete, err := mfaClockLeadIncomplete(bounded, pool, schema)
+	if err == nil && incomplete {
+		return errors.Join(identity.ForbiddenError{}, ErrMFAClockLeadIncomplete)
+	}
+	var reverted bool
+	if err == nil {
+		reverted, err = mfaClockLeadReverted(bounded, pool, schema)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -210,10 +231,53 @@ func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, sche
 	if reverted {
 		return errors.Join(identity.ForbiddenError{}, ErrMFAClockLeadReplaced)
 	}
-	if !ready {
-		return identity.ForbiddenError{}
-	}
 	return nil
+}
+
+// ErrMFAClockLeadIncomplete reports a session schema where
+// MFAClockLeadMigrationSource added its record check but has not finished:
+// the predecessor continuation check named in its marker is still installed
+// and the clock-lead continuation is not. Run the remaining stages; each is
+// safe to rerun.
+var ErrMFAClockLeadIncomplete = errors.New("session/postgres: MFA clock-lead migration incomplete; rerun MFAClockLeadMigrationSource to finish its validate and cutover stages")
+
+// mfaClockLeadIncomplete reports whether the clock-lead record check exists
+// while the predecessor continuation named in its marker is still installed
+// and the clock-lead continuation is not.
+func mfaClockLeadIncomplete(ctx context.Context, pool *database.Pool, schema string) (bool, error) {
+	rows, err := pool.Raw().Query(ctx, `SELECT c.conname::text, coalesce(pg_catalog.obj_description(c.oid,'pg_constraint'),'') FROM pg_catalog.pg_constraint c
+ WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c' AND (c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%')`, pgx.Identifier{schema}.Sanitize())
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	comments := map[string]string{}
+	for rows.Next() {
+		var name, comment string
+		if err := rows.Scan(&name, &comment); err != nil {
+			return false, err
+		}
+		comments[name] = comment
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return mfaClockLeadIncompleteIn(comments), nil
+}
+
+// mfaClockLeadIncompleteIn is mfaClockLeadIncomplete over installed check
+// names and their comments.
+func mfaClockLeadIncompleteIn(comments map[string]string) bool {
+	marker, lead := comments[mfaClockLeadConstraint]
+	if _, done := comments[mfaClockLeadContinuationConstraint]; !lead || done {
+		return false
+	}
+	fields := strings.Split(marker, ":")
+	if len(fields) != 5 || fields[0] != "identity.mfa-clock-lead.v1" {
+		return false
+	}
+	_, predecessor := comments[fields[2]]
+	return predecessor
 }
 
 // ErrMFAClockLeadReplaced reports a session schema where

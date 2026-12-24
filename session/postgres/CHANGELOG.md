@@ -18,6 +18,12 @@
 - Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration that
   replaces the installed session record CHECK with
 
+- Add `ErrMFAClockLeadIncomplete`: `RequireOAuthMFASessionSchema` and
+  `RequireMFAClockLeadSessionSchema` report a clock lead stopped before its
+  cutover (the clock-lead record check and the predecessor continuation named
+  in its marker are both installed) as a ForbiddenError joined with it,
+  instead of `ErrMFAClockLeadReplaced`. Rerun the migration to finish it.
+
 - `MFAClockLeadMigrationSource` may also follow record binding v9,
   `passkey_mfa_v1` or `trusted_device_v1` as the last record source when
   OAuth MFA is not installed, and still requires v9; any other predecessor
