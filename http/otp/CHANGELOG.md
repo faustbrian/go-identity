@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Deliver a phone sign-in TOTP challenge whose expiry the database stamped
+  at the five-minute maximum while the database leads this host: the
+  ceiling admits `identity.MaximumStampLead`, and the expiry is still judged
+  on this host.
+
 - Deliver an OTP sign-in session the database stamped ahead of this host:
   the session, its authentication deadline and the cookie's remaining
   lifetime are judged at `Session.DeadlineInstant(now)`, so a stamp up to
