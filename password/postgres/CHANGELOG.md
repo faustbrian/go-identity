@@ -248,7 +248,6 @@
   `RevokePolicy`). Startup `SessionDisposition` is now a minimum; weaker
   selections deny. Keyed intent binds the selection, so a changed selection
   under the same key conflicts and retries restore the original.
-||||||| parent of 3c68ec26 (feat(email): add keyed current-address stages)
 
 - Add opt-in current-address confirmation before pending email attachment,
   using original encrypted candidate intent, existing one-use consumption and
