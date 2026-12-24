@@ -49,8 +49,23 @@ func TestAccountUnlinkProofPayloadBindsOriginalIntentAndLifetime(t *testing.T) {
 		t.Fatal("signed child permits a different provider revocation choice")
 	}
 
+	// The parent password proof is stamped on the verifying clock and the
+	// child on database time truncated to the second, so the parent may lead
+	// the child by MaximumStampLead.
+	for _, lead := range []time.Duration{time.Second, 2 * time.Second, MaximumStampLead} {
+		candidate := spec
+		candidate.IssuedAt = preparation.Primary.Proof.IssuedAt.Add(-lead).Truncate(time.Second).Add(time.Second)
+		if candidate.IssuedAt.After(preparation.Primary.Proof.IssuedAt) {
+			candidate.IssuedAt = candidate.IssuedAt.Add(-time.Second)
+		}
+		if _, err := BuildAccountUnlinkProofPayload(candidate); err != nil {
+			t.Fatal("child within the stamp lead of its parent was refused:", lead, err)
+		}
+	}
 	for name, change := range map[string]func(*AccountUnlinkProofSpec){
-		"issued before parent": func(s *AccountUnlinkProofSpec) { s.IssuedAt = preparation.Primary.Proof.IssuedAt.Add(-time.Second) },
+		"issued beyond the stamp lead before parent": func(s *AccountUnlinkProofSpec) {
+			s.IssuedAt = preparation.Primary.Proof.IssuedAt.Truncate(time.Second).Add(-MaximumStampLead - time.Second)
+		},
 		"expires after parent": func(s *AccountUnlinkProofSpec) { s.ExpiresAt = preparation.Primary.Proof.ExpiresAt.Add(time.Second) },
 		"subsecond issue":      func(s *AccountUnlinkProofSpec) { s.IssuedAt = s.IssuedAt.Add(time.Microsecond) },
 		"expiry at issue":      func(s *AccountUnlinkProofSpec) { s.ExpiresAt = s.IssuedAt },
