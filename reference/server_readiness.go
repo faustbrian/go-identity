@@ -754,9 +754,13 @@ func trustedDeviceUseReadinessGuards(guards []migrationGuard, schema string) []m
 }
 
 // securityKeySessionReadinessGuards requires the security-key session record
-// successors in place of the predecessors its cutover drops. It follows
-// trusted-device use and precedes the phone SMS-code suffix, whose own names
-// it leaves unchanged. Historical collision guards stay intact.
+// successors in place of the predecessors its cutover drops. The names are
+// exactly SecurityKeyMFARecordMigrationSource's accepted predecessors. It
+// follows trusted-device use; the suffixes installed after security-key MFA
+// (phone SMS-code, organization password MFA and OAuth MFA, which accept it
+// as their predecessor) rewrite its names in their own later passes, and
+// their names are never rewritten here. Historical collision guards stay
+// intact.
 func securityKeySessionReadinessGuards(state *storeState, guards []migrationGuard) []migrationGuard {
 	f := state.features
 	if f == nil || !f.migrations.passwordSecurityKey || f.migrations.passwordSigninSchema == "" {

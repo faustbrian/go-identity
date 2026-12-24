@@ -17,12 +17,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	webauthn "github.com/faustbrian/go-webauthn"
 )
 
@@ -68,7 +71,7 @@ func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConf
 		ActiveEnvelopeKeyID: totp.ActiveEnvelopeKeyID, RiskKeys: totp.RiskKeys, MaximumDuration: 3 * time.Second}
 }
 
-func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.Context, f liveStores, client *http.Client, base, origin string, user identity.UserID) {
+func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool) {
 	t.Helper()
 	host, _ := url.Parse(origin)
 	invoke := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
@@ -236,8 +239,102 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM identity_mfa.continuations WHERE tenant_id=$1 AND user_id=$2 AND continuation_id=$3`, otpTenant, string(user), primary.ChallengeID).Scan(&state); err != nil || state == 1 {
 		t.Fatal("the continuation was not completed", state, err)
 	}
+	issued, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
+	var sessionID string
+	if json.Unmarshal(out["sessionID"], &sessionID) != nil || sessionID == "" || csrf == "" {
+		t.Fatal("security-key session delivered no session or CSRF token")
+	}
 	if response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 3)); response.StatusCode != http.StatusConflict || string(out["error"]) != `"replay"` || len(response.Cookies()) != 0 {
 		t.Fatal("a verification retry redelivered a session", response.StatusCode, string(out["error"]))
+	}
+	// The issued security-key session reads as authenticated and revokes.
+	if !readSession(issued) {
+		t.Fatal("the issued security-key session did not read as authenticated")
+	}
+	// Revoke-one goes through the native owner: the Reference HTTP
+	// self-revoke route serves single-factor graphs only.
+	c := config.Session.Native
+	validation := c.Validation
+	validation.Clock = c.Execution.Clock
+	profile := config.PasswordSignin.Native.Profile
+	selection := sessionpg.SingleFactorSessionAdmissionConfig{Verified: &profile}
+	reader, err := sessionpg.NewSelectedSessionService(f.pool, sessionpg.SelectedSessionServiceConfig{Repository: c.Execution.Repository, Validation: validation, Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: selection, MFAPassword: &profile}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor, err := sessionpg.NewCookieRevokeOneExecutor(f.pool, sessionpg.RevokeOneExecutorConfig{Execution: c.Execution, Sessions: reader, Admission: &selection, MFAPassword: &profile}, config.Session.CSRFKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookieToken, err := session.ParseToken(issued[0].Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned, err := session.NewCredential(session.CredentialCookie, cookieToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	synchronizer, err := session.ParseCSRFToken(csrf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := reader.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: owned})
+	if err != nil || !current.Authenticated {
+		t.Fatal("the native reader refused the security-key session", err)
+	}
+	spec, _ := current.Session.Bindings()
+	if spec.SessionID != sessionID {
+		t.Fatal("the native reader returned another session")
+	}
+	op := session.RevokeOneOperation()
+	revokeID, _ := identity.NewCommandID()
+	binding := identity.CommandBinding{CommandID: revokeID, TenantID: spec.TenantID, UserID: spec.UserID, ActorID: identity.ActorID(spec.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: spec.SessionID, PolicyID: c.Execution.PolicyID, PolicyVersion: c.Execution.PolicyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: "security-key-revoke-one"}
+	revokeCommand, err := session.NewRevokeOneCommand(binding, current.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revokeRequest, err := reader.PrepareRevokeOneWithCSRF(current, revokeCommand, synchronizer, config.Session.CSRFKeys[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := executor.ExecuteRevokeOneWithCSRF(ctx, revokeRequest); err != nil || result.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("the security-key session could not be revoked", err, result.Outcome)
+	}
+	if readSession(issued) {
+		t.Fatal("a revoked security-key session still reads as authenticated")
+	}
+	// A second security-key session is unauthenticated by a factor
+	// generation bump.
+	flow2, cookies2, response2, primary2 := signin()
+	if response2.StatusCode != http.StatusOK || !primary2.ChallengeRequired {
+		t.Fatal("second password sign-in did not require the security key", response2.StatusCode)
+	}
+	token2 := response2.Header.Get("X-MFA-Token")
+	second2 := func() (string, string) {
+		response, data := invoke("/v1/mfa/security-key-assert-options", map[string]any{"preAuthID": flow2.FlowID, "continuationID": primary2.ChallengeID, "token": token2, "callbackURL": callback}, "reference-security-key-assert-d", cookies2)
+		var out map[string]json.RawMessage
+		var id string
+		var options struct {
+			PublicKey struct {
+				Challenge string `json:"challenge"`
+			} `json:"publicKey"`
+		}
+		if response.StatusCode != http.StatusOK || json.Unmarshal(data, &out) != nil || json.Unmarshal(out["commandID"], &id) != nil || json.Unmarshal(out["options"], &options) != nil {
+			t.Fatal("second assertion options unavailable", response.StatusCode)
+		}
+		return id, options.PublicKey.Challenge
+	}
+	ceremony2, challenge2 := second2()
+	body := map[string]any{"commandID": newCommand(), "preAuthID": flow2.FlowID, "continuationID": primary2.ChallengeID, "token": token2, "ceremonyID": ceremony2, "credential": json.RawMessage(referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), challenge2, origin, host.Hostname(), 4)), "callbackURL": callback}
+	response3, data3 := invoke("/v1/mfa/security-key-assert-verify", body, "", cookies2)
+	if response3.StatusCode != http.StatusOK || !readSession(response3.Cookies()) {
+		t.Fatal("second security-key session unavailable", response3.StatusCode, string(data3))
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+		t.Fatal(err)
+	}
+	if readSession(response3.Cookies()) {
+		t.Fatal("a factor generation bump left a security-key session authenticated")
 	}
 	p.proven = true
 }

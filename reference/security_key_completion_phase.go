@@ -45,7 +45,6 @@ type securityKeyCompletionPhase struct {
 	finalization  *webauthnpg.SecurityKeyFinalization
 	transition    webauthn.AssertionTransition
 	base, command identity.Command
-	plan          kernel.CommandPlan
 	observedUntil time.Time
 	preparedAt    time.Time
 	result        identity.CommandResult
@@ -554,6 +553,11 @@ func (p *securityKeyCompletionPhase) CheckFeatureCommit(ctx context.Context, w k
 		return identity.ForbiddenError{}
 	}
 	if err := p.finalization.Check(ctx, w, p, command); err != nil {
+		return err
+	}
+	// Repeat the original continuation's primary, browser, directory,
+	// credential and policy fences after every write, as TOTP and OTP do.
+	if err := p.continuation.Check(ctx, w, p, command); err != nil {
 		return err
 	}
 	if err := p.state.primary.RequireSigninPolicy(ctx, w, p, command, p.continuation.primary.Recipient.User.ID); err != nil {

@@ -6041,8 +6041,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if fixture := extensions.securityKeyAssertion; fixture != nil {
-		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			fixture.prove(t, ctx, f, client, network.URL, origin, user)
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			fixture.prove(t, ctx, f, c, client, network.URL, origin, user, readSession)
 		}
 	}
 	if witness := extensions.emailOTPReset; witness != nil {
