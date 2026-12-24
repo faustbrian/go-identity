@@ -76,6 +76,41 @@ so the order they are enabled in matters on an existing database:
   installs the later purpose's migrations against the live constraint.
   Selecting every needed feature before the first migration avoids it.
 
+## MFA session record clock lead
+
+When a session schema's last MFA record source is binding v9 (password OTP),
+passkey MFA or trusted device, the catalog ends with the
+`identity_session_mfa_clock_lead` history. Its three stages replace that
+schema's session record CHECK with one that lets a factor's database-stamped
+`VerifiedAt` trail the application-stamped primary proof and continuation by
+`identity.MaximumStampLead`. A schema with security-key, phone-OTP,
+organization-password or staged password MFA records does not get it, because
+Reference installs no OAuth MFA after them.
+
+Once applied, the clock lead freezes that schema's MFA record lineage:
+
+- There is no down migration. The cutover drops or renames the record and
+  continuation CHECKs that every record source names as its predecessor.
+- Enabling any session record feature after the clock lead (passkey MFA,
+  trusted device, security key, phone OTP MFA, organization MFA password)
+  fails its migration. Reference refuses such a selection before any SQL
+  runs: composing the catalog returns `InvalidInputError` with field
+  `reference_mfa_clock_lead_frozen`, and the schema is unchanged.
+- Rolling code back past the cutover is an outage. Earlier code requires the
+  predecessor CHECKs at readiness and in its record migrations, so it cannot
+  become ready against the frozen schema.
+- The applied clock lead stays in the catalog from its installed CHECK even
+  if the selection changes, and readiness runs
+  `sessionpg.RequireMFAClockLeadSessionSchema`. A missing, wrong or replaced
+  clock-lead pair reports `schema_incompatible`.
+
+Select every session record feature the deployment will use before the
+clock lead is first applied. A store that needs one later has no supported
+in-place path today: apply the target selection to a fresh database and move
+the data, or wait for a record source written to accept the clock-lead pair
+(`session_record_binding_clock_lead_v1` and
+`session_credential_continuation_clock_lead_v1`) as its predecessor.
+
 ## Close an admitted organization deletion
 
 `OrganizationDeletionConfiguration.Closure` selects the deployment service
