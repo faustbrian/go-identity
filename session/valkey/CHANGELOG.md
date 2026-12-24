@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `OrganizationDeletionCacheConsumer`, the session cache consumer of an
+  organization deletion. It invalidates the cached projections of every
+  session the session consumer revoked for the deleted organization, paging
+  them from the primary, and then seals its applied acknowledgement with the
+  organization's credential epoch.
+
 - Error text changes to the v1 identities: `ErrUnavailable` from
   `session/valkey: unavailable` to `identity/session/valkey:unavailable`, and
   wrapped outages from `session/valkey <phase>/<class>: ...` to
