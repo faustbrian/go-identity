@@ -12,6 +12,42 @@ See [selected HIBP current-policy composition](hibp_current_policy.md) for the
 actual native configuration/policy/key fences around the existing observed
 checker, unchanged provider age and current native assessment.
 
+## Clock-lead CHECK swaps
+
+Several tables order a time the application clock wrote against one the
+database wrote. Each such CHECK is replaced by one that admits
+`identity.MaximumStampLead` (5s), which is the go-identity clock policy. Install
+every source whose base table you have:
+
+| Source | Table | Replaces | Install after |
+|---|---|---|---|
+| `CounterChargeClockLeadMigrationSource` | `counter_charges` | `prepared_at<=observed_at` | `CounterMigrationSource` |
+| `VelocityAttemptClockLeadMigrationSource` | `velocity_attempts` | `recorded_at>=prepared_at` | `VelocityMigrationSource` |
+| `IssuedEvidenceClockLeadMigrationSource` | `issued_evidence` | `expires_at-issued_at<=interval '2 minutes'` | `MigrationSource` |
+| `CaptchaIssuedEvidenceClockLeadMigrationSource` | `captcha_issued_evidence` | the same two-minute lifetime | `CaptchaMigrationSource` |
+
+Each source allocates `Version..Version+2` for three stages. Commit each stage
+in its own transaction, which is the runner default, and in this order:
+
+1. `*_expand` adds the replacement CHECK `NOT VALID` while the original still
+   holds. It takes ACCESS EXCLUSIVE only for the catalog change and scans
+   nothing.
+2. `*_validate` runs `VALIDATE CONSTRAINT`. It scans the table under SHARE
+   UPDATE EXCLUSIVE, so reads and writes continue while it runs.
+3. `*_cutover` requires the validated replacement and then drops the original.
+   It takes ACCESS EXCLUSIVE only for the catalog change.
+
+Every stage sets `lock_timeout = '2s'`, so it fails rather than queueing
+behind a long transaction. Every stage is safe to rerun: expand does nothing
+once the replacement exists, validating a validated constraint does nothing,
+and cutover does nothing once the original is gone. A stage refuses to run
+when the original CHECK is missing or appears more than once, and cutover
+refuses to run before the replacement is validated. Until cutover the
+original CHECK holds, so no row is admitted early. No row is rewritten.
+
+The Go checks already admit the lead, so you can deploy the code before the
+migrations: a row the original CHECK refuses is never written.
+
 ## Pending native result retention recovery
 
 The activated `OwnedJournal` connection includes owner-only access to the

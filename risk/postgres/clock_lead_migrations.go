@@ -72,10 +72,65 @@ func (s VelocityAttemptClockLeadMigrationSource) Load(ctx context.Context) ([]mi
 	})
 }
 
+// IssuedEvidenceClockLeadMigrationSource lets an issued phone evidence row
+// keep an expiry up to identity.MaximumStampLead beyond two minutes after its
+// issued_at. issued_at is the executor's database time while the expiry
+// derives from the application clock (at most two minutes after preparation),
+// so the original CHECK(expires_at>issued_at AND
+// expires_at-issued_at<=interval '2 minutes') refuses evidence at its full
+// lifetime whenever the database clock trails the application clock.
+//
+// Allocate Version..Version+2 after MigrationSource. The stages commit
+// separately, exactly as for CounterChargeClockLeadMigrationSource.
+type IssuedEvidenceClockLeadMigrationSource struct {
+	Schema  string
+	Version migrations.Version
+}
+
+var _ migrations.Source = IssuedEvidenceClockLeadMigrationSource{}
+
+// Load returns the three pure migration stages; invalid allocation or context
+// returns no history.
+func (s IssuedEvidenceClockLeadMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	return clockLeadMigrations(ctx, s.Schema, s.Version, evidenceLifetimeSwap("issued_evidence", "identity_risk_issued_evidence_clock_lead"))
+}
+
+// CaptchaIssuedEvidenceClockLeadMigrationSource is the same swap for
+// captcha_issued_evidence, whose issued_at is also database time and whose
+// expiry derives from the application clock.
+//
+// Allocate Version..Version+2 after CaptchaMigrationSource. The stages commit
+// separately, exactly as for CounterChargeClockLeadMigrationSource.
+type CaptchaIssuedEvidenceClockLeadMigrationSource struct {
+	Schema  string
+	Version migrations.Version
+}
+
+var _ migrations.Source = CaptchaIssuedEvidenceClockLeadMigrationSource{}
+
+// Load returns the three pure migration stages; invalid allocation or context
+// returns no history.
+func (s CaptchaIssuedEvidenceClockLeadMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	return clockLeadMigrations(ctx, s.Schema, s.Version, evidenceLifetimeSwap("captcha_issued_evidence", "identity_risk_captcha_issued_evidence_clock_lead"))
+}
+
+// evidenceLifetimeSwap replaces an evidence table's two-minute lifetime CHECK
+// with one that admits identity.MaximumStampLead beyond it, matching
+// evidenceRecordCeiling.
+func evidenceLifetimeSwap(table, stagePrefix string) clockLeadSwap {
+	return clockLeadSwap{
+		table:       table,
+		original:    "CHECK (((expires_at > issued_at) AND ((expires_at - issued_at) <= '00:02:00'::interval)))",
+		name:        table + "_lifetime_lead_check",
+		predicate:   "expires_at>issued_at AND expires_at-issued_at<=interval '2 minutes'+@lead@",
+		stagePrefix: stagePrefix,
+	}
+}
+
 // original is the replaced check's exact pg_get_constraintdef text. The
 // installed checks are table constraints with generated names, so stages find
-// them by definition; a missing, unvalidated or duplicated original fails the
-// stage instead of dropping something else.
+// them by definition; a missing or unvalidated original, or more than one,
+// fails the stage instead of dropping something else.
 type clockLeadSwap struct {
 	table, original, name, predicate, stagePrefix string
 }
@@ -83,6 +138,23 @@ type clockLeadSwap struct {
 // clockLeadInterval is identity.MaximumStampLead as a PostgreSQL interval.
 var clockLeadInterval = "interval '" + strconv.FormatInt(identity.MaximumStampLead.Microseconds(), 10) + " microseconds'"
 
+// clockLeadMigrations returns three stages, each its own transaction with a 2s
+// lock_timeout, so a stage fails rather than queueing behind a long
+// transaction. Each stage is safe to rerun, as a runner recovering an
+// unrecorded stage may do:
+//
+//   - expand adds the replacement CHECK NOT VALID while the original still
+//     holds. ADD CONSTRAINT takes ACCESS EXCLUSIVE for the catalog change only
+//     and scans nothing. When the replacement already exists it does nothing.
+//   - validate runs VALIDATE CONSTRAINT, which scans under SHARE UPDATE
+//     EXCLUSIVE and so allows concurrent reads and writes. Validating an
+//     already validated constraint does nothing.
+//   - cutover requires the validated replacement, then drops the original,
+//     taking ACCESS EXCLUSIVE for the catalog change only. When the original is
+//     already gone it does nothing.
+//
+// The original CHECK holds until cutover, so no stage admits a row the
+// previous one refused, and no row is rewritten.
 func clockLeadMigrations(ctx context.Context, schema string, version migrations.Version, swap clockLeadSwap) ([]migrations.Migration, error) {
 	if ctx == nil || !validSchema(schema) || version == 0 || version > migrations.Version(math.MaxInt64)-2 {
 		return nil, identity.InvalidInputError{Field: "risk_migration"}
@@ -91,16 +163,28 @@ func clockLeadMigrations(ctx context.Context, schema string, version migrations.
 		return nil, err
 	}
 	table := pgx.Identifier{schema, swap.table}.Sanitize()
+	relation := "pg_catalog.to_regclass('" + table + "')"
 	predicate := strings.ReplaceAll(swap.predicate, "@lead@", clockLeadInterval)
 	const lock = "SET LOCAL lock_timeout = '2s';\nSET LOCAL search_path = pg_catalog;\n"
-	find := "SELECT c.conname INTO STRICT original FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('" + table + "') AND c.contype='c' AND c.convalidated AND pg_catalog.pg_get_constraintdef(c.oid)='" + swap.original + "';\n"
-	block := func(action string) string {
-		return "DO $identity_clock_lead$\nDECLARE original text;\nBEGIN\n" + find + action + "END\n$identity_clock_lead$;\n"
+	// originals counts the validated original CHECKs; replacement reports
+	// whether the named replacement exists and whether it is validated.
+	declare := "DECLARE originals integer; original text; present boolean; validated boolean;\nBEGIN\n" +
+		"SELECT count(*), min(c.conname) INTO originals, original FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.convalidated AND pg_catalog.pg_get_constraintdef(c.oid)='" + strings.ReplaceAll(swap.original, "'", "''") + "';\n" +
+		"SELECT count(*)=1, coalesce(bool_and(c.convalidated),false) INTO present, validated FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.conname='" + swap.name + "';\n" +
+		"IF originals>1 THEN RAISE EXCEPTION 'identity risk clock lead: more than one original check on %', '" + table + "'; END IF;\n"
+	block := func(body string) string {
+		return "DO $identity_clock_lead$\n" + declare + body + "END\n$identity_clock_lead$;\n"
 	}
+	expand := block("IF NOT present THEN\n" +
+		"IF originals<>1 THEN RAISE EXCEPTION 'identity risk clock lead: original check missing on %', '" + table + "'; END IF;\n" +
+		"EXECUTE 'ALTER TABLE " + table + " ADD CONSTRAINT " + swap.name + " CHECK(" + strings.ReplaceAll(predicate, "'", "''") + ") NOT VALID';\n" +
+		"END IF;\n")
+	cutover := block("IF NOT present OR NOT validated THEN RAISE EXCEPTION 'identity risk clock lead: replacement check not validated on %', '" + table + "'; END IF;\n" +
+		"IF originals=1 THEN EXECUTE pg_catalog.format('ALTER TABLE " + table + " DROP CONSTRAINT %I',original); END IF;\n")
 	stages := []struct{ name, sql string }{
-		{swap.stagePrefix + "_expand", lock + block("") + "ALTER TABLE " + table + " ADD CONSTRAINT " + swap.name + " CHECK(" + predicate + ") NOT VALID;\n"},
+		{swap.stagePrefix + "_expand", lock + expand},
 		{swap.stagePrefix + "_validate", lock + "ALTER TABLE " + table + " VALIDATE CONSTRAINT " + swap.name + ";\n"},
-		{swap.stagePrefix + "_cutover", lock + block("EXECUTE pg_catalog.format('ALTER TABLE "+table+" DROP CONSTRAINT %I',original);\n")},
+		{swap.stagePrefix + "_cutover", lock + cutover},
 	}
 	history := make([]migrations.Migration, 0, len(stages))
 	for i, stage := range stages {
