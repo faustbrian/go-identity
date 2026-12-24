@@ -14,6 +14,7 @@ import (
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // These password/factor/passkey markers and audit/outbox sinks are fixture-only
@@ -111,12 +112,18 @@ func (p *anonymizeServiceLifecycleFixture) PersistLifecycle(ctx context.Context,
 }
 
 func TestUserAnonymizeServiceNativeAdmissionAndRecovery(t *testing.T) {
-	proveUserAnonymizeServiceAdmission(t, false)
+	proveUserAnonymizeServiceAdmission(t)
 }
 
-func proveUserAnonymizeServiceAdmission(t *testing.T, mfaApplication bool) {
+// userAnonymizeAdmissionCheck runs on the committed held-target admission,
+// after the session applications, with the frozen consumer contracts.
+type userAnonymizeAdmissionCheck func(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contracts map[string]StatusConsumerContract)
+
+// proveUserAnonymizeServiceAdmission proves every admission mode; given after
+// checks it runs only held-target and hands them the admission.
+func proveUserAnonymizeServiceAdmission(t *testing.T, after ...userAnonymizeAdmissionCheck) {
 	modes := []string{"held-target", "pending-status", "passkey-failure", "audit-failure", "outbox-failure"}
-	if mfaApplication {
+	if len(after) != 0 {
 		modes = []string{"held-target"}
 	}
 	for _, mode := range modes {
@@ -301,8 +308,8 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				t.Run("apply exact session and Valkey completions independently", func(t *testing.T) {
 					proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"], contracts["identity/session/valkey"], contracts["identity/i18n"])
 				})
-				if mfaApplication {
-					proveUserAnonymizeMFAApplication(t, ctx, pool, result, contracts["identity/mfa"])
+				for _, check := range after {
+					check(t, ctx, pool, result, contracts)
 				}
 			}
 			allow = false

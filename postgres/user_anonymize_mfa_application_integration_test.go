@@ -27,7 +27,9 @@ func (s testUserAnonymizeNativeMFASource) ReadUserAnonymizeMFACompletion(ctx con
 }
 
 func TestUserAnonymizeMFAApplicationNativeAdmissionAndRecovery(t *testing.T) {
-	proveUserAnonymizeServiceAdmission(t, true)
+	proveUserAnonymizeServiceAdmission(t, func(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contracts map[string]StatusConsumerContract) {
+		proveUserAnonymizeMFAApplication(t, ctx, pool, result, contracts["identity/mfa"])
+	})
 }
 
 func proveUserAnonymizeMFAApplication(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contract StatusConsumerContract) {
