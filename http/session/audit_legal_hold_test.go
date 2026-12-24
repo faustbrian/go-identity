@@ -16,32 +16,44 @@ import (
 )
 
 type legalHoldNative struct {
-	calls int
-	input sessionhttp.AuditLegalHoldInput
-	err   error
+	calls      int
+	admissions int
+	input      sessionhttp.AuditLegalHoldInput
+	err        error
+	change     func(*sessionhttp.AuditLegalHoldResult)
 }
 
 func (n *legalHoldNative) ChangeAuditLegalHoldWithAdmission(ctx context.Context, input sessionhttp.AuditLegalHoldInput, admit func(context.Context, identity.UserID) error) (sessionhttp.AuditLegalHoldResult, error) {
 	n.calls++
 	n.input = input
-	if err := admit(ctx, "authenticated-admin"); err != nil {
-		return sessionhttp.AuditLegalHoldResult{}, err
+	for range n.admissions {
+		if err := admit(ctx, "authenticated-admin"); err != nil && n.admissions == 1 {
+			return sessionhttp.AuditLegalHoldResult{}, err
+		}
 	}
-	return sessionhttp.AuditLegalHoldResult{HoldID: input.HoldID, HoldVersion: input.ExpectedVersion + 1, AuditID: auditPolicyID}, n.err
+	out := sessionhttp.AuditLegalHoldResult{HoldID: input.HoldID, HoldVersion: input.ExpectedVersion + 1, AuditID: auditPolicyID}
+	if n.change != nil {
+		n.change(&out)
+	}
+	return out, n.err
 }
 
-type legalHoldRate struct{ calls int }
+type legalHoldRate struct {
+	calls int
+	retry time.Duration
+	err   error
+}
 
 func (*legalHoldRate) Configured() bool { return true }
 func (r *legalHoldRate) AdmitAuditLegalHold(context.Context, identityhttp.NetworkFacts, identity.UserID) (time.Duration, error) {
 	r.calls++
-	return 0, nil
+	return r.retry, r.err
 }
 
 func legalHoldHandler(t *testing.T) (http.Handler, identityhttp.OpenAPIDocument, *legalHoldNative, *legalHoldRate) {
 	t.Helper()
 	_, _, policy := auditPolicyFixture(t)
-	n, r := &legalHoldNative{}, &legalHoldRate{}
+	n, r := &legalHoldNative{admissions: 1}, &legalHoldRate{}
 	ops, err := sessionhttp.NewAuditLegalHoldOperations(sessionhttp.AuditLegalHoldConfig{Network: policy.Network, TrustedOrigins: policy.TrustedOrigins, OriginalCookieName: policy.OriginalCookieName, Native: n, Rate: r, MaximumDuration: time.Second})
 	if err != nil || len(ops) != 3 {
 		t.Fatal(len(ops), err)
@@ -139,5 +151,74 @@ func TestAuditLegalHoldRoutesDenyWrongCustodyAndFields(t *testing.T) {
 	n.err = identity.ConflictError{}
 	if w := serveAuditPolicy(t, h, legalHoldRequest("/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, false)); w.Code != http.StatusConflict {
 		t.Fatalf("native conflict status=%d", w.Code)
+	}
+}
+
+func TestAuditLegalHoldRoutesDenyForeignCustody(t *testing.T) {
+	const path = "/v1/audit-retention/legal-hold/update"
+	for _, tc := range []struct {
+		name   string
+		mutate func(*http.Request)
+		status int
+	}{
+		{"authorization header", func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, 400},
+		{"query", func(r *http.Request) { r.URL.RawQuery = "tenant=other" }, 400},
+		{"trailer", func(r *http.Request) { r.Trailer = http.Header{"X-Late": {"1"}} }, 400},
+		{"referer only", func(r *http.Request) { r.Header.Del("Origin"); r.Header.Set("Referer", "https://tenant.example/") }, 403},
+		{"missing csrf", func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, 403},
+		{"alternate csrf spelling", func(r *http.Request) {
+			token := r.Header.Get("X-CSRF-Token")
+			r.Header.Del("X-CSRF-Token")
+			r.Header["X_Csrf_Token"] = []string{token}
+		}, 400},
+		{"alternate cookie spelling", func(r *http.Request) {
+			r.AddCookie(&http.Cookie{Name: "__host-identity_session", Value: auditPolicyToken(4)})
+		}, 400},
+		{"csrf cookie", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: "csrf_token", Value: auditPolicyToken(2)}) }, 400},
+		{"non-tenant host", func(r *http.Request) { r.Host = "other.example"; r.Header.Set("Origin", "https://other.example") }, 421},
+		{"plain http", func(r *http.Request) { r.TLS = nil }, 421},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, n, _ := legalHoldHandler(t)
+			r := legalHoldRequest(path, legalHoldUpdateBody, true)
+			tc.mutate(r)
+			w := serveAuditPolicy(t, h, r)
+			if w.Code != tc.status || n.calls != 0 {
+				t.Fatalf("status=%d want %d native=%d body=%s", w.Code, tc.status, n.calls, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestAuditLegalHoldRoutesBoundAdmissionAndResult(t *testing.T) {
+	const path = "/v1/audit-retention/legal-hold/release"
+	t.Run("rate limited", func(t *testing.T) {
+		h, _, _, r := legalHoldHandler(t)
+		r.retry, r.err = 7*time.Second, identityhttp.ErrRateLimited
+		w := serveAuditPolicy(t, h, legalHoldRequest(path, legalHoldReleaseBody, false))
+		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "7" {
+			t.Fatalf("status=%d retry=%q", w.Code, w.Header().Get("Retry-After"))
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		native func(*legalHoldNative)
+	}{
+		{"native skips admission", func(n *legalHoldNative) { n.admissions = 0 }},
+		{"admission called twice", func(n *legalHoldNative) { n.admissions = 2 }},
+		{"wrong hold ID", func(n *legalHoldNative) { n.change = func(r *sessionhttp.AuditLegalHoldResult) { r.HoldID = "hold-2" } }},
+		{"wrong hold version", func(n *legalHoldNative) { n.change = func(r *sessionhttp.AuditLegalHoldResult) { r.HoldVersion++ } }},
+		{"noncanonical audit ID", func(n *legalHoldNative) {
+			n.change = func(r *sessionhttp.AuditLegalHoldResult) { r.AuditID = "AAAAAAAAAAAAAAAAAAAAAA" }
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _, n, _ := legalHoldHandler(t)
+			tc.native(n)
+			w := serveAuditPolicy(t, h, legalHoldRequest(path, legalHoldReleaseBody, false))
+			if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "holdVersion") {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
