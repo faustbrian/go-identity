@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Add `UserAnonymization`, the identity/oauth consumer of user
+  anonymization, and `UserAnonymizeMigrationSource`. One transaction
+  crypto-erases every retained provider token set of the user, keeping the
+  row and its user, account and origin linkage with the erasure's reason,
+  cascade source, time and the erased ciphertext's SHA-256; erases the
+  secrets of the user's open link and reauthentication transactions;
+  settles the user's staged unlink revocations as not sent; and records one
+  signed applied acknowledgement. A repeat returns the recorded
+  acknowledgement even under a later hold; otherwise a legal hold erases
+  and records nothing, since LifecycleAcknowledgementV1 admits pending
+  only for reconciliation limitations. An unlink revocation still invoking its provider makes the
+  completion retryable. Refresh and provider-info reads no longer admit an
+  erased token set. `ReadUserAnonymizeOAuthCompletion` is the completion
+  source for the kernel application.
+
 - Add `LogoutServiceConfig.OAuthMFA`. When selected, RP-Initiated Logout
   also reads and revokes completed OAuth-primary MFA sessions, fencing the
   session's recorded TOTP or OTP factor at its original generation, and still

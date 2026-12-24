@@ -17,7 +17,7 @@ func providerRefreshVaultReadSQL(schema string) string {
  account_version::text,social_link_version::text,version::text,social_connection_version::text,
  array_to_string(requested_scopes,' '),array_to_string(granted_scopes,' '),scope_reported,
  received_at_seconds,received_at_nanoseconds,access_expires_at_seconds,access_expires_at_nanoseconds,token_ciphertext
- FROM @schema@.token_sets WHERE tenant_id=$1 AND user_id=$2 AND account_id=$3`, "@schema@", rpQuotedSchema(schema))
+ FROM @schema@.token_sets WHERE tenant_id=$1 AND user_id=$2 AND account_id=$3 AND token_ciphertext IS NOT NULL`, "@schema@", rpQuotedSchema(schema))
 }
 
 // The row carries no independent grant authority: the authenticated envelope

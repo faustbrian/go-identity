@@ -174,7 +174,7 @@ func providerInfoMetadataSQL(schema string) string {
  JOIN identity.account_credentials m ON m.tenant_id=a.tenant_id AND m.user_id=a.user_id AND m.account_id=a.account_id AND m.credential_id=$9
  JOIN identity.credential_references c ON c.tenant_id=m.tenant_id AND c.user_id=m.user_id AND c.credential_id=m.credential_id
  WHERE v.tenant_id=$1 AND v.user_id=$2 AND v.account_id=$3 AND v.provider_id=$4 AND v.issuer=$5
- AND v.account_version=$7::numeric AND v.social_link_version=$8::numeric AND v.social_connection_version=v.version
+ AND v.account_version=$7::numeric AND v.social_link_version=$8::numeric AND v.social_connection_version=v.version AND v.token_ciphertext IS NOT NULL
  AND a.provider=$4 AND a.issuer=$5 AND a.subject=$6 AND a.version=$7::numeric AND a.social_link_version=$8::numeric AND a.linked
  AND u.status='active' AND u.authority_version=$11::numeric AND u.identifier_version=$12::numeric AND u.credential_version=$13::numeric
  AND c.kind=3 AND c.owner='identity/oauth' AND c.version=$10::numeric AND c.enabled AND (c.expires_at IS NULL OR c.expires_at>clock_timestamp())`
