@@ -11,12 +11,12 @@ require (
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261217113305-43ce46694162
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261223102525-023a920c6877
-	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838
+	github.com/faustbrian/go-identity v0.0.0-20261224003117-c4f9417cb0d6
+	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261223100226-1d5fd3f66f10
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261223094408-97a1f9f88ec0
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261224085504-4fd7f302cac0
 	github.com/faustbrian/go-identity/risk v0.0.0-20261221120007-d4bdcf0b5767
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261015104034-f16881100907
 	github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540
