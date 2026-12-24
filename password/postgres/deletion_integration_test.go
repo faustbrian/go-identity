@@ -169,7 +169,7 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := kernel.NewDeletionService(coordinator, domain, kernel.DeletionServiceConfig[DeletionPrimaryRequest]{RetentionPolicyVersion: 1, ConsumerContracts: contracts, Issuer: issuer,
+	owner, err := kernel.NewDeletionService(coordinator, domain, kernel.DeletionServiceConfig[DeletionPrimaryRequest]{RetentionPolicyVersion: 1, ConsumerContracts: contracts, Issuer: issuer, Ownership: deletionNoOrganizations{},
 		PreparePassword: primary.PreparePassword, PrepareSession: primary.PrepareSession,
 		PrepareConfirmation: func(ctx context.Context, s identity.DeletionRequestCommandSpec, deadline time.Time) (kernel.DeletionPreparedConfirmation, error) {
 			issued := time.Now().UTC().Truncate(time.Second)
@@ -473,4 +473,12 @@ func (p proofAuthorizationOutage) Decide(ctx context.Context, c authorization.De
 		return authorization.Decision{}, authorization.ErrDecisionUnavailable
 	}
 	return p.next.Decide(ctx, c)
+}
+
+// deletionNoOrganizations is the ownership port of a deployment without
+// organizations: nobody is a sole owner.
+type deletionNoOrganizations struct{}
+
+func (deletionNoOrganizations) SoleOrganizationOwner(context.Context, kernel.Work, identity.TenantID, identity.UserID) (bool, error) {
+	return false, nil
 }
