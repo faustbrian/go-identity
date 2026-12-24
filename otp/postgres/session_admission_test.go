@@ -132,7 +132,13 @@ func TestNativeSessionProfileLimitsAndFreshness(t *testing.T) {
 	if p.sessionTime(original, deadline.Add(-time.Nanosecond)) != nil || p.sessionTime(original, deadline) == nil {
 		t.Fatal("freshness equality renewed")
 	}
-	if p.sessionTime(original, s.IssuedAt.Add(-time.Nanosecond)) == nil || p.sessionTime(session.Session{}, s.IssuedAt) == nil {
+	// Database time may trail a session the application clock stamped: a
+	// stamp up to identity.MaximumStampLead ahead is admitted, one further
+	// ahead is refused.
+	if p.sessionTime(original, s.IssuedAt.Add(-time.Second)) != nil {
+		t.Fatal("original within the maximum stamp lead refused")
+	}
+	if p.sessionTime(original, s.IssuedAt.Add(-identity.MaximumStampLead-time.Nanosecond)) == nil || p.sessionTime(session.Session{}, s.IssuedAt) == nil {
 		t.Fatal("future/zero original accepted")
 	}
 	if !strings.Contains(fmt.Sprintf("%#v", *config.Session), "redacted") {
