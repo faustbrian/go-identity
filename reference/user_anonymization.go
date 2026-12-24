@@ -95,8 +95,10 @@ type UserAnonymizationConfiguration struct {
 	// automatic dispatch.
 	OAuth *UserAnonymizationOAuthConfig
 	// APIKey selects the identity/apikey and identity/apikey/valkey consumer
-	// and its owner applications. It is required whenever APIKey is composed
-	// and adds no routes or automatic dispatch.
+	// and its owner applications. It is required whenever HTTPAPIKeyDeleteExpired
+	// is composed, the only key graph that admits the password MFA user
+	// anonymization needs; a self-service APIKey graph refuses MFA and so
+	// cannot select anonymization. It adds no routes or automatic dispatch.
 	APIKey *UserAnonymizationAPIKeyConfig
 	// RetainQueuedDeliveryHistory keeps the native migrations selected
 	// without making the queued delivery worker available.

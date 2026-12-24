@@ -13,7 +13,9 @@ import (
 
 // UserAnonymizationAPIKeyConfig selects the identity/apikey and
 // identity/apikey/valkey anonymization consumer: its signed evidence keys and
-// its page sizes. It is required whenever APIKey is composed. Retain
+// its page sizes. It is required whenever HTTPAPIKeyDeleteExpired is composed;
+// a self-service APIKey graph refuses password MFA and so cannot select user
+// anonymization. Retain
 // historical keys while their acknowledgements need to remain readable.
 type UserAnonymizationAPIKeyConfig struct {
 	CurrentKeyVersion uint32
