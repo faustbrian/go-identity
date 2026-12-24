@@ -130,8 +130,9 @@ func (HTTPPhonePasswordResetConfiguration) MarshalText() ([]byte, error) {
 // requirePhoneResetSendLimitedPolicy refuses startup unless, for every
 // configured tenant, the graph's risk query and admission policies allow the
 // suppressed request's identity.risk.evaluate on identity.anonymous-flow as
-// well as on identity.user, and the command query policy allows its
-// identity.phone.password-reset-request on identity.anonymous-flow. Without
+// well as on identity.user, and the command query and admission policies
+// allow its identity.phone.password-reset-request on identity.anonymous-flow.
+// Each check is decided at its own policy's version. Without
 // them an absent number's request fails before it charges its send family,
 // so a 429 would be answered only for registered numbers.
 func requirePhoneResetSendLimitedPolicy(ctx context.Context, native *phonePasswordResetState, h *phonePasswordResetHTTPState, tenants []string) error {
@@ -139,7 +140,7 @@ func requirePhoneResetSendLimitedPolicy(ctx context.Context, native *phonePasswo
 	if ctx == nil || native == nil || h == nil || !h.config.ReportSendLimited {
 		return nil
 	}
-	if !native.suppression || native.commandQuery == nil || len(native.riskPolicies) != 2 || len(tenants) == 0 {
+	if !native.suppression || len(native.commandPolicies) != 2 || len(native.riskPolicies) != 2 || len(tenants) == 0 {
 		return refused
 	}
 	const probe = "AAAAAAAAAAAAAAAAAAAAAA"
@@ -154,15 +155,18 @@ func requirePhoneResetSendLimitedPolicy(ctx context.Context, native *phonePasswo
 			check{policy, "identity.risk.evaluate", authorization.Resource{Type: "identity.anonymous-flow", ID: probe}},
 			check{policy, "identity.risk.evaluate", authorization.Resource{Type: "identity.user", ID: probe}})
 	}
-	checks = append(checks, check{native.commandQuery, "identity.phone.password-reset-request", authorization.Resource{Type: "identity.anonymous-flow", ID: probe}})
+	for _, policy := range native.commandPolicies {
+		checks = append(checks, check{policy, "identity.phone.password-reset-request", authorization.Resource{Type: "identity.anonymous-flow", ID: probe}})
+	}
 	for _, tenant := range tenants {
 		for _, c := range checks {
 			if c.policy == nil || c.policy.Authorization == nil {
 				return refused
 			}
-			request := authorization.DecisionContext{CorrelationID: probe, PolicyRevision: h.config.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(h.config.ActorID)}, Action: c.action, Resource: c.resource}}
+			revision := authorization.Revision(c.policy.PolicyVersion)
+			request := authorization.DecisionContext{CorrelationID: probe, PolicyRevision: revision, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(h.config.ActorID)}, Action: c.action, Resource: c.resource}}
 			decision, err := c.policy.Authorization.Decide(ctx, request)
-			if err != nil || decision.Outcome != authorization.Allow || decision.Revision != h.config.PolicyRevision {
+			if err != nil || decision.Outcome != authorization.Allow || decision.Revision != revision {
 				return refused
 			}
 		}

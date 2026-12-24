@@ -68,8 +68,8 @@ type phonePasswordResetState struct {
 	suppression            bool
 	// riskPolicies and commandQuery decide the suppressed request's
 	// anonymous-flow risk evaluation and its own command observation.
-	riskPolicies []*kernel.CommandQueryPolicy
-	commandQuery *kernel.CommandQueryPolicy
+	riskPolicies    []*kernel.CommandQueryPolicy
+	commandPolicies []*kernel.CommandQueryPolicy
 }
 
 func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, primary *passwordpg.SigninService, state *storeState) (*phonePasswordResetState, error) {
@@ -172,7 +172,7 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 		return nil, err
 	}
 	identifierKey := slices.Clone(n.IdentifierKey)
-	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, preparationProvenance: r.RequestKeys.PhonePasswordResetRequestPreparationProvenance, suppression: r.Suppression, riskPolicies: []*kernel.CommandQueryPolicy{r.Risk.Coordinator.QueryPolicy, r.Risk.Coordinator.AdmissionPolicy}, commandQuery: n.Coordinator.QueryPolicy, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, preparationProvenance: r.RequestKeys.PhonePasswordResetRequestPreparationProvenance, suppression: r.Suppression, riskPolicies: []*kernel.CommandQueryPolicy{r.Risk.Coordinator.QueryPolicy, r.Risk.Coordinator.AdmissionPolicy}, commandPolicies: []*kernel.CommandQueryPolicy{n.Coordinator.QueryPolicy, n.Coordinator.AdmissionPolicy}, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, err

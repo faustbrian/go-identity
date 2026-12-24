@@ -107,6 +107,16 @@ func TestPhoneResetSuppressionMigrationCatalog(t *testing.T) {
 
 type suppressionPolicyProbe struct{ denyAnonymous, denyUser, denyCommand bool }
 
+// revisionPolicyProbe allows only decisions made at its own revision.
+type revisionPolicyProbe struct{ revision authorization.Revision }
+
+func (p revisionPolicyProbe) Decide(_ context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if c.PolicyRevision != p.revision {
+		return authorization.Decision{Outcome: authorization.Deny, Revision: c.PolicyRevision}, nil
+	}
+	return authorization.Decision{Outcome: authorization.Allow, Revision: p.revision}, nil
+}
+
 func (p suppressionPolicyProbe) Decide(_ context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	deny := c.Request.Action == "identity.risk.evaluate" && (c.Request.Resource.Type == "identity.anonymous-flow" && p.denyAnonymous || c.Request.Resource.Type == "identity.user" && p.denyUser) ||
 		c.Request.Action == "identity.phone.password-reset-request" && p.denyCommand
@@ -119,9 +129,10 @@ func (p suppressionPolicyProbe) Decide(_ context.Context, c authorization.Decisi
 // ReportSendLimited starts only when the graph's policies let an absent
 // number's request reach its send-family charge.
 func TestPhoneResetSendLimitedRequiresAnonymousFlowPolicy(t *testing.T) {
+	permissive := &kernel.CommandQueryPolicy{Authorization: suppressionPolicyProbe{}, PolicyVersion: 9}
 	state := func(risk, command suppressionPolicyProbe) *phonePasswordResetState {
 		r := &kernel.CommandQueryPolicy{Authorization: risk, PolicyVersion: 9}
-		return &phonePasswordResetState{suppression: true, riskPolicies: []*kernel.CommandQueryPolicy{r, r}, commandQuery: &kernel.CommandQueryPolicy{Authorization: command, PolicyVersion: 9}}
+		return &phonePasswordResetState{suppression: true, riskPolicies: []*kernel.CommandQueryPolicy{r, r}, commandPolicies: []*kernel.CommandQueryPolicy{{Authorization: command, PolicyVersion: 9}, permissive}}
 	}
 	h := &phonePasswordResetHTTPState{config: HTTPPhonePasswordResetConfiguration{ActorID: "phone-reset-service", PolicyRevision: 9, ReportSendLimited: true}}
 	tenants := []string{"AQEBAQEBAQEBAQEBAQEBAQ"}
@@ -136,6 +147,19 @@ func TestPhoneResetSendLimitedRequiresAnonymousFlowPolicy(t *testing.T) {
 		if err := requirePhoneResetSendLimitedPolicy(t.Context(), s, h, tenants); !errors.As(err, new(identity.UnavailableError)) {
 			t.Error(name, "started", err)
 		}
+	}
+	// The command admission policy is checked separately from its query policy.
+	admission := state(suppressionPolicyProbe{}, suppressionPolicyProbe{})
+	admission.commandPolicies[1] = &kernel.CommandQueryPolicy{Authorization: suppressionPolicyProbe{denyCommand: true}, PolicyVersion: 9}
+	if err := requirePhoneResetSendLimitedPolicy(t.Context(), admission, h, tenants); !errors.As(err, new(identity.UnavailableError)) {
+		t.Error("command admission policy denying the flow started", err)
+	}
+	// Each policy is decided at its own version, not the HTTP revision.
+	versioned := state(suppressionPolicyProbe{}, suppressionPolicyProbe{})
+	risk := &kernel.CommandQueryPolicy{Authorization: revisionPolicyProbe{7}, PolicyVersion: 7}
+	versioned.riskPolicies = []*kernel.CommandQueryPolicy{risk, risk}
+	if err := requirePhoneResetSendLimitedPolicy(t.Context(), versioned, h, tenants); err != nil {
+		t.Fatal("permissive risk policy at its own version refused", err)
 	}
 	off := *h
 	off.config.ReportSendLimited = false
