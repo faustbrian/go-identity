@@ -35,12 +35,11 @@ func TestReferencePostgresOrganizationMFAHTTPS(t *testing.T) {
 // shows the TOTP session denied once its factor authority moved.
 func proveReferenceOrganizationMFAHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, deps reference.ReferenceDependencies, client *http.Client, base, origin string, messages <-chan string) {
 	t.Helper()
-	// The single-factor organization profiles stay refused in an MFA graph.
-	// Deletion has no TOTP owner profile yet; owner transfer and lifecycle do
-	// (TestReferencePostgresOrganizationMFAOwnerHTTPS).
+	// The single-factor deletion profile stays refused in an MFA graph: it has
+	// no TOTP owner profile yet. Owner transfer and lifecycle do
+	// (TestReferencePostgresOrganizationMFAOwnerHTTPS), and active team
+	// selection admits TOTP sessions (TestReferencePostgresOrganizationMFATeamSelectionHTTPS).
 	for name, alter := range map[string]func(*reference.OrganizationConfiguration){
-		"active selection": func(o *reference.OrganizationConfiguration) { o.ActiveSelection = true },
-		"active team":      func(o *reference.OrganizationConfiguration) { o.ActiveTeamSelection = true },
 		"deletion": func(o *reference.OrganizationConfiguration) {
 			o.Deletion = &reference.OrganizationDeletionConfiguration{}
 		},

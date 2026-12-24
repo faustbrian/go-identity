@@ -932,6 +932,7 @@ type signupGraphExtensions struct {
 	organizationMFAInvitationMine        *referenceOrganizationMFAInvitationMineWitness
 	organizationMFA                      bool
 	organizationMFAOwner                 bool
+	organizationMFATeam                  bool
 	organizationMFAReadHTTP              organizationMFAReadHTTPWitness
 	organizationMFASelfListHTTP          bool
 	organizationMFATeamListHTTP          bool
@@ -1848,9 +1849,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.HTTPOrganization.TeamMemberAdd, c.HTTPOrganization.TeamMemberRemove = true, true
 		c.HTTPOrganization.TeamListMine, c.HTTPOrganization.TeamMemberList = true, true
 	}
-	if extensions.organizationActiveTeam {
+	if extensions.organizationActiveTeam || extensions.organizationMFATeam {
 		c.Organization.ActiveTeamSelection = true
 		c.HTTPOrganization.ActiveTeamSet = true
+	}
+	if extensions.organizationMFATeam {
+		// The cookie MFA graph also composes active organization selection and
+		// installs its record suffix; its cookie sessions still cannot select.
+		c.Organization.ActiveSelection = true
 	}
 	if extensions.organizationTeamCRUD {
 		c.Organization.Core.Teams.LifecycleVersion = 1
@@ -7694,6 +7700,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.organizationMFAOwner {
 		proveReferenceOrganizationMFAOwnerHTTPS(t, ctx, f, features, workers, c, deps, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.organizationMFATeam {
+		proveReferenceOrganizationMFATeamSelectionHTTPS(t, ctx, f, features, workers, c, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.organizationMFA {

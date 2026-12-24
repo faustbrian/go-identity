@@ -676,6 +676,7 @@ func readinessCatalogGuardsForHistory(state *storeState, history migrationHistor
 	guards := trustedDeviceUseReadinessGuards(readinessCatalogGuards(state, history), trustedDeviceSchema)
 	guards = phoneSignupReadinessGuards(state, guards)
 	guards = phoneOTPTOTPReadinessGuards(state, guards)
+	guards = organizationMFAPasswordReadinessGuards(state, guards)
 	return anonymousDisplayReadinessGuards(state, history, guards)
 }
 

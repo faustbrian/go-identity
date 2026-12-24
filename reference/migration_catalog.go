@@ -336,6 +336,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.organizationMFAPasswordMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	if s.state.features == nil {
 		return catalog, nil
 	}

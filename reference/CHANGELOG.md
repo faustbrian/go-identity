@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A password/TOTP graph may now select `Organization.ActiveSelection` and
+  `ActiveTeamSelection`. Completed TOTP browser sessions select and clear
+  their active team, with the factor fenced in Work. Active organization
+  selection stays bearer-only, so cookie TOTP sessions are still refused; the
+  graph installs the organization password/MFA session record suffix last,
+  and readiness requires it. Deletion stays refused in a password/TOTP graph.
+
 - `SSODomainVerificationConfiguration.HTTPSEngine` optionally admits the
   HTTPS well-known domain proof method. Domain challenge and verify bodies
   carry `method`; the Reference proves the HTTPS journey end to end with the

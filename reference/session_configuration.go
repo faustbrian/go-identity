@@ -351,7 +351,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	}
 	readerConfig := sessionpg.SelectedSessionServiceConfig{Repository: e.Repository, Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: selection,
 		MFAMagicLink: mfa, MFAPhoneOTP: mfaPhoneOTP, MFAPassword: passwordMFA, TrustedDevicePassword: trustedDevicePassword, Passkey: passkey, MFAPasskey: mfaPasskey,
-		SSOOIDC: enterprise, OrganizationPassword: organizationPassword}, Validation: validation}
+		SSOOIDC: enterprise, OrganizationPassword: organizationPassword, OrganizationMFAPassword: organizationPassword != nil && passwordMFA != nil}, Validation: validation}
 	var reader *session.SessionService
 	switch {
 	case enterpriseSAML != nil:
@@ -364,7 +364,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	if err != nil {
 		return nil, invalid
 	}
-	execution := sessionpg.RevokeOneExecutorConfig{Execution: e, Sessions: reader, Admission: &selection, MFAMagicLink: mfa, MFAPhoneOTP: mfaPhoneOTP, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword}
+	execution := sessionpg.RevokeOneExecutorConfig{Execution: e, Sessions: reader, Admission: &selection, MFAMagicLink: mfa, MFAPhoneOTP: mfaPhoneOTP, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword, OrganizationMFAPassword: organizationPassword != nil && passwordMFA != nil}
 	execution.CanonicalCacheCheckpoint = c.Session.Cache != nil && c.Session.Cache.CanonicalLifecycle
 	if selection.Verified == nil && selection.OAuth == nil && selection.OTP == nil && selection.MagicLink == nil {
 		execution.Admission = nil

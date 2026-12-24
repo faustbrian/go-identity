@@ -23,15 +23,26 @@ func composeOrganizationActiveTeam(c StoreConfiguration, d ReferenceDependencies
 		return nil, nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_organization_active_team"}
-	if c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.MFA != nil || c.PasswordSignin.Native.Transport != password.CookieSignin || c.PasswordSignin.Native.CSRFKey.Version() == 0 || c.Organization.Core.Teams.MaximumTeams == 0 {
+	if c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.Native.Transport != password.CookieSignin || c.PasswordSignin.Native.CSRFKey.Version() == 0 || c.Organization.Core.Teams.MaximumTeams == 0 {
 		return nil, nil, invalid
 	}
 	native := c.Session.Native
 	validation := native.Validation
 	validation.Clock = native.Execution.Clock
-	reader, err := sessionpg.NewSessionService(d.PostgreSQL, sessionpg.SessionServiceConfig{
-		Repository: native.Execution.Repository, Profile: profile, Validation: validation,
-	})
+	var reader *session.SessionService
+	var err error
+	if c.PasswordSignin.MFA != nil {
+		// A password/TOTP graph also reads completed TOTP cookie sessions; the
+		// team selection Work fences their factor beside the password.
+		reader, err = sessionpg.NewSelectedSessionService(d.PostgreSQL, sessionpg.SelectedSessionServiceConfig{
+			Repository: native.Execution.Repository, Validation: validation,
+			Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: sessionpg.SingleFactorSessionAdmissionConfig{Verified: &profile}, MFAPassword: &profile},
+		})
+	} else {
+		reader, err = sessionpg.NewSessionService(d.PostgreSQL, sessionpg.SessionServiceConfig{
+			Repository: native.Execution.Repository, Profile: profile, Validation: validation,
+		})
+	}
 	if err != nil {
 		return nil, nil, invalid
 	}

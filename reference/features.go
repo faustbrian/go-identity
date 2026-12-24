@@ -1029,6 +1029,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	migrationConfig.passwordMFA = c.PasswordSignin != nil && c.PasswordSignin.MFA != nil
+	migrationConfig.organizationMFAPassword = migrationConfig.passwordMFA && c.Organization != nil && c.Organization.ActiveSelection
 	migrationConfig.passwordTOTP = passwordTOTP != nil
 	migrationConfig.passwordRecovery = passwordRecovery != nil
 	migrationConfig.passwordOTP = passwordOTP != nil

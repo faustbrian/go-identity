@@ -246,11 +246,12 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	// and, in a password/TOTP graph, completed TOTP sessions. Owner transfer and
 	// lifecycle add a TOTP-enrolled owner's profile (a one-use action-bound
 	// TOTP step-up), which the MFA step-up issuer must select. Active selection
-	// and active team keep single-factor profiles, so an MFA graph refuses them
-	// rather than silently downgrading.
+	// and active team admit completed TOTP sessions beside single-factor ones;
+	// their factor is fenced in each selection's Work. Their session records
+	// live in the password sign-in session schema.
 	selection, err := sessionAdmissionSelection(c)
 	mfa := c.PasswordSignin.MFA != nil
-	if err != nil || selection.Verified == nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection || n.Deletion != nil) {
+	if err != nil || selection.Verified == nil || mfa && n.Deletion != nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection) && c.PasswordSignin.Native.Session.Schema != c.Session.Native.Execution.Repository.Schema {
 		return nil, identity.InvalidInputError{Field: "reference_organization_profile"}
 	}
 	totpPrimary := func(primary passwordpg.ActionPrimaryConfig) (*passwordpg.ActionPrimarySource, error) {

@@ -110,6 +110,7 @@ type featureMigrationConfig struct {
 	signinSchema                                            string
 	resetSchema                                             string
 	passwordSigninSchema                                    string
+	organizationMFAPassword                                 bool
 	captchaSchema                                           string
 	requiredSSO                                             bool
 	magicSessionSchema                                      string
