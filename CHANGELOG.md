@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `PasswordCompromiseCascade` (`lifecycle.cascade.password_compromise`),
+  `PasswordCompromiseOperationID` and `PasswordCompromiseConsumers`, the v1
+  manifest. A committed `identity.password.mark-compromised` result must carry
+  exactly its pending cascade admission, validated against that manifest.
+
 - Add `OrganizationDeletionCloseOperation` and
   `OrganizationDeletionClosedEvent`: the organization owner's session-less
   record-subject closure of an admitted deletion. `FeatureOperation.Validate`

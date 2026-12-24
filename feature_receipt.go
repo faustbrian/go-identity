@@ -44,6 +44,11 @@ func validFeatureResult(r CommandResult) bool {
 			return false
 		}
 	}
+	// A password compromise admits its cascade in the same commit, whatever
+	// the native owner's command schema.
+	if f.Operation.Owner == "identity/password" && f.Operation.OperationID == PasswordCompromiseOperationID {
+		cascadeOperation = f.Operation
+	}
 	requiresCascade := cascadeOperation.Owner != "" && f.Operation == cascadeOperation
 	if r.Cascade != nil && (!requiresCascade || r.Outcome != CommitOutcomeCommitted || r.Cascade.Validate(r.Binding) != nil) || requiresCascade && r.Outcome == CommitOutcomeCommitted && r.Cascade == nil {
 		return false

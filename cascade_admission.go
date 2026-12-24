@@ -21,7 +21,15 @@ const (
 	// IdentifierChangeCascade starts cleanup after atomic identifier replacement.
 	// The old value is already retired and cannot authenticate during cleanup.
 	IdentifierChangeCascade LifecycleCascadeKind = "lifecycle.cascade.identifier_change"
+	// PasswordCompromiseCascade starts cleanup after a password compromise.
+	// The password is already disabled and every authority bound to the old
+	// credential version already denies; consumers only clean up and notify.
+	PasswordCompromiseCascade LifecycleCascadeKind = "lifecycle.cascade.password_compromise"
 )
+
+// PasswordCompromiseOperationID is the identity/password operation that
+// admits a PasswordCompromiseCascade.
+const PasswordCompromiseOperationID = "identity.password.mark-compromised"
 
 // LifecycleCascadeAdmission is a historical pending owner admission, never
 // authentication authority or asynchronous completion. Generation is initially
@@ -63,6 +71,13 @@ func FactorResetConsumers() []string {
 	return []string{"identity/mfa", "webauthn", "passkey", "identity/session", "identity/session/valkey", "audit"}
 }
 
+// PasswordCompromiseConsumers returns the complete ordered version-one
+// password compromise manifest from LIFECYCLE_CONSUMERS.md. Missing adapters
+// remain pending, never implicitly not-applicable.
+func PasswordCompromiseConsumers() []string {
+	return []string{"identity/session", "identity/session/valkey", "identity/password", "capability/postgres", "identity/mfa", "identity/oauth", "oauth-server", "identity/delivery", "audit"}
+}
+
 // Validate checks exact pending admission shape and command scope, not database
 // durability, current authority or consumer acknowledgement. Self and explicitly
 // authorized administrative removal retain the target's scope, not the actor's.
@@ -71,6 +86,9 @@ func FactorResetConsumers() []string {
 func (r LifecycleCascadeAdmission) Validate(b CommandBinding) error {
 	if b.OperationID == "identity.admin.mfa-reset" {
 		return r.validateFactorReset(b)
+	}
+	if b.OperationID == PasswordCompromiseOperationID {
+		return r.validatePasswordCompromise(b)
 	}
 	invalid := InvalidInputError{Field: "cascade_admission"}
 	op := identifierLifecycleFeatureOperation(b.OperationID)
@@ -123,6 +141,33 @@ func (r LifecycleCascadeAdmission) validateFactorReset(b CommandBinding) error {
 		return invalid
 	}
 	consumers := FactorResetConsumers()
+	if len(r.Owners) != len(consumers) {
+		return invalid
+	}
+	for i, owner := range r.Owners {
+		if owner.Owner != consumers[i] || owner.Status != RevocationPending {
+			return invalid
+		}
+	}
+	return nil
+}
+
+// validatePasswordCompromise validates admission only, not the compromise,
+// its authorization or any consumer acknowledgement. RecordID names the
+// compromised password reference; AuthorityVersion is the user's advanced
+// credential authority version, the dimension the cascade names.
+func (r LifecycleCascadeAdmission) validatePasswordCompromise(b CommandBinding) error {
+	invalid := InvalidInputError{Field: "cascade_admission"}
+	if b.UserID == "" || !validDirectoryID(string(b.UserID)) || !validDirectoryID(b.RecordID) || b.ActorKind != authorization.SubjectUser && b.ActorKind != authorization.SubjectServiceAccount {
+		return invalid
+	}
+	if _, err := ParseCascadeID(string(r.CascadeID)); err != nil {
+		return invalid
+	}
+	if r.Generation != 1 || r.Kind != PasswordCompromiseCascade || r.TenantID != b.TenantID || r.UserID != b.UserID || r.IdentifierID != "" || r.AuthorityVersion <= 1 || r.ManifestVersion != "identity-lifecycle-consumers-v1" || r.Status != RevocationPending || len(r.ExternalLimitations) != 0 {
+		return invalid
+	}
+	consumers := PasswordCompromiseConsumers()
 	if len(r.Owners) != len(consumers) {
 		return invalid
 	}
