@@ -99,6 +99,13 @@ type ContinuationSpec struct {
 	// native owners must authenticate that command's committed assertion journal.
 	// Zero preserves every existing continuation encoding and scope digest.
 	PasskeyCommandID identity.CommandID `json:",omitempty"`
+	// OAuthCommandID selects an original identity/oauth signin command whose
+	// sealed output required an enrolled factor. It equals PrimaryProofID and
+	// is the continuation's origin; the challenge that persists it is a
+	// separate command. Every supported factor may complete it. Native owners
+	// must authenticate that signin's committed output. Zero preserves every
+	// existing continuation encoding and scope digest.
+	OAuthCommandID identity.CommandID `json:",omitempty"`
 }
 
 // PartialAuthContinuation is an owned immutable partial-authentication view.
@@ -119,6 +126,11 @@ func invalidContinuation() error { return identity.InvalidInputError{Field: "mfa
 func NewPartialAuthContinuation(s ContinuationSpec) (PartialAuthContinuation, error) {
 	if s.PasskeyCommandID != "" {
 		if _, err := identity.ParseCommandID(string(s.PasskeyCommandID)); err != nil || s.VerificationCommandID != "" || string(s.PasskeyCommandID) == string(s.ID) || string(s.PasskeyCommandID) != string(s.PrimaryProofID) || len(s.AllowedMethods) != 1 || s.AllowedMethods[0] != "totp" {
+			return PartialAuthContinuation{}, invalidContinuation()
+		}
+	}
+	if s.OAuthCommandID != "" {
+		if _, err := identity.ParseCommandID(string(s.OAuthCommandID)); err != nil || s.VerificationCommandID != "" || s.PasskeyCommandID != "" || string(s.OAuthCommandID) == string(s.ID) || string(s.OAuthCommandID) != string(s.PrimaryProofID) {
 			return PartialAuthContinuation{}, invalidContinuation()
 		}
 	}
@@ -303,6 +315,8 @@ func (c PartialAuthContinuation) CapabilityPayload(issuer string) (capability.Pa
 		payload.CorrelationID = string(s.VerificationCommandID)
 	} else if s.PasskeyCommandID != "" {
 		payload.CorrelationID = string(s.PasskeyCommandID)
+	} else if s.OAuthCommandID != "" {
+		payload.CorrelationID = string(s.OAuthCommandID)
 	}
 	if _, err := capability.CanonicalPayload(payload, capability.DefaultLimits()); err != nil {
 		return capability.Payload{}, invalidContinuation()

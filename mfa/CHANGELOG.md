@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `ContinuationSpec.OAuthCommandID`, an original identity/oauth signin
+  command whose sealed output required an enrolled factor. It equals
+  `PrimaryProofID`, excludes the passkey and verification origins, allows
+  every supported factor and becomes the child's signed correlation. Zero
+  keeps every existing encoding and scope digest.
+
 - SecurityKeyVerifyRequest carries the client's own CommandID instead of an
   IdempotencyKey: a retry with the same CommandID and request recovers that
   command, and a changed request under it conflicts.
