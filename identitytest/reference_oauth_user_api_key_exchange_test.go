@@ -27,13 +27,14 @@ func TestReferenceOAuthUserAPIKeyExchangeLoopback(t *testing.T) {
 		t.Skip("no isolated Reference USER-key exchange fixture supplied")
 	}
 	var fixture struct {
-		Origin, ReferenceOrigin, Certificate, ClientID, ClientSecret, APIKey, Scope, Resource, RequestKey, UserID string
+		Origin, ReferenceOrigin, Certificate, ClientID, ClientSecret, APIKey, Scope, Resource, RequestKey, UserID, AccessSubject string
 	}
 	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
 	defer clear(wire)
 	decoder := json.NewDecoder(bytes.NewReader(wire))
 	decoder.DisallowUnknownFields()
-	if err != nil || len(wire) > 16384 || decoder.Decode(&fixture) != nil || decoder.Decode(new(any)) != io.EOF || fixture.UserID == "" {
+	if err != nil || len(wire) > 16384 || decoder.Decode(&fixture) != nil || decoder.Decode(new(any)) != io.EOF || fixture.UserID == "" ||
+		fixture.AccessSubject == "" || strings.Contains(fixture.AccessSubject, fixture.UserID) {
 		t.Fatal("invalid isolated USER-key exchange fixture input")
 	}
 	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)
@@ -154,7 +155,7 @@ func TestReferenceOAuthUserAPIKeyExchangeLoopback(t *testing.T) {
 		Expiry   int64  `json:"exp"`
 	}
 	read(response, err, "/oauth2/introspect", http.StatusOK, &principal, fixture.ClientSecret, fixture.APIKey, exchanged.AccessToken)
-	if !principal.Active || principal.ClientID != fixture.ClientID || principal.Subject != fixture.UserID || principal.Audience != fixture.Resource ||
+	if !principal.Active || principal.ClientID != fixture.ClientID || principal.Subject != fixture.AccessSubject || principal.Audience != fixture.Resource ||
 		principal.Issuer != fixture.ReferenceOrigin || principal.Scope != fixture.Scope || principal.Expiry <= time.Now().Unix() || principal.Expiry > time.Now().Add(time.Minute).Unix() {
 		t.Fatal("native USER-key access lost exact original USER, client, issuer, resource or scope binding")
 	}

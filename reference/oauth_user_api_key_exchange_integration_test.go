@@ -332,20 +332,6 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 	if err != nil || source.Record.Owner.Spec().Kind != apikey.OwnerUser || source.Record.Owner.Spec().UserID == "" {
 		t.Fatal("genuine source lost its USER owner", err)
 	}
-	if binary := os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_BINARY"); binary != "" {
-		if !referenceAdminInventoryLoopbackOrigin(base) || !referenceAdminInventoryLoopbackOrigin(origin) || response.TLS == nil ||
-			len(response.TLS.VerifiedChains) == 0 || len(response.TLS.PeerCertificates) == 0 {
-			t.Fatal("invalid isolated USER-key exchange consumer endpoint or trust")
-		}
-		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: response.TLS.PeerCertificates[0].Raw})
-		// The consumer borrows this actual issued USER key and configured Basic
-		// identity. Its one access result never returns through the stdin bridge.
-		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceOAuthUserAPIKeyExchangeLoopback$",
-			"IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_STDIN=1", "identitytest USER-key exchange verified", struct {
-				Origin, ReferenceOrigin, Certificate, ClientID, ClientSecret, APIKey, Scope, Resource, RequestKey, UserID string
-			}{base, origin, string(certificate), f.client.ID, f.secret, created.Secret, "invoice.read", f.client.Resource,
-				"reference-oauth-user-key-external-original", string(source.Record.Owner.Spec().UserID)})
-	}
 	type tokenReply struct {
 		AccessToken     string `json:"access_token"`
 		TokenType       string `json:"token_type"`
@@ -374,7 +360,7 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 	if child.ExpiresIn > root.ExpiresIn {
 		t.Fatal("child access outlived its parent")
 	}
-	introspect := func(token, scopes string, active bool) {
+	introspect := func(token, scopes string, active bool) string {
 		t.Helper()
 		payload := oauthCall("introspect", url.Values{"token": {token}, "token_type_hint": {"access_token"}})
 		var result struct {
@@ -394,14 +380,32 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 			if json.Unmarshal(payload, &fields) != nil || len(fields) != 1 || string(fields["active"]) != "false" {
 				t.Fatal("inactive introspection retained metadata")
 			}
-			return
+			return ""
 		}
 		if owner := string(source.Record.Owner.Spec().UserID); len(result.Subject) != 43 || strings.Contains(result.Subject, owner) || result.ClientID != f.client.ID || result.Scope != scopes || result.Audience != f.client.Resource || result.Issuer != origin || result.Expires <= time.Now().Unix() || result.Expires > expires.Unix() {
 			t.Fatal("introspection lost USER owner, Basic caller or resource binding")
 		}
+		return result.Subject
 	}
-	introspect(root.AccessToken, root.Scope, true)
-	introspect(child.AccessToken, child.Scope, true)
+	subject := introspect(root.AccessToken, root.Scope, true)
+	if introspect(child.AccessToken, child.Scope, true) != subject {
+		t.Fatal("child access changed the USER owner's keyed access subject")
+	}
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_BINARY"); binary != "" {
+		if !referenceAdminInventoryLoopbackOrigin(base) || !referenceAdminInventoryLoopbackOrigin(origin) || response.TLS == nil ||
+			len(response.TLS.VerifiedChains) == 0 || len(response.TLS.PeerCertificates) == 0 {
+			t.Fatal("invalid isolated USER-key exchange consumer endpoint or trust")
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: response.TLS.PeerCertificates[0].Raw})
+		// The consumer borrows this actual issued USER key and configured Basic
+		// identity. Its one access result never returns through the stdin bridge.
+		// The access subject is the keyed one observed above, never the user ID.
+		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceOAuthUserAPIKeyExchangeLoopback$",
+			"IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_STDIN=1", "identitytest USER-key exchange verified", struct {
+				Origin, ReferenceOrigin, Certificate, ClientID, ClientSecret, APIKey, Scope, Resource, RequestKey, UserID, AccessSubject string
+			}{base, origin, string(certificate), f.client.ID, f.secret, created.Secret, "invoice.read", f.client.Resource,
+				"reference-oauth-user-key-external-original", string(source.Record.Owner.Spec().UserID), subject})
+	}
 	repeated := func(subject, subjectType, scope, key, code string) {
 		t.Helper()
 		payload := callExpect("/oauth2/token", "application/x-www-form-urlencoded", exchangeForm(subject, subjectType, scope), true, key, http.StatusBadRequest)
