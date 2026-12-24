@@ -17,6 +17,16 @@
   `OrganizationActorFactorScope`, the consumer scope both organization actor
   factor fences admit.
 
+- Judge MFA continuation, attempt, OTP login send and trusted-device
+  checks on database time only for their deadlines. A database clock
+  trailing the application clock that stamped the continuation or session
+  denied the MFA step of sign-in; stamps more than
+  identity.MaximumStampLead ahead are refused. Step-up, OTP step-up,
+  factor management and trusted-device revoke judge the primary session
+  and proof the same way, and the trusted-device revoke admission judges
+  its database-stamped preparation on the application clock within the
+  same lead.
+
 - RequirePasswordSigninFactorMethods admits "security-key": a password
   sign-in may offer it only when the account has a confirmed security key.
 - A continuation offering security-key is refused unless the account holds

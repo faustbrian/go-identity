@@ -113,14 +113,14 @@ func completeRecovery(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuth
 	}
 	m := row.set
 	s, err := c.Bindings()
-	if err != nil || row.consumed || command.OperationID != "identity.mfa.recovery-use" || command.TenantID != s.TenantID || m.TenantID != s.TenantID || m.UserID != identity.UserID(s.SubjectID) || command.AnonymousFlowID != string(s.SourcePreAuthID) || m.RowVersion == 0 || m.RowVersion == math.MaxUint64 || s.Version == math.MaxUint64 || row.index >= m.CodeCount || c.RequirePending(now) != nil {
+	if err != nil || row.consumed || command.OperationID != "identity.mfa.recovery-use" || command.TenantID != s.TenantID || m.TenantID != s.TenantID || m.UserID != identity.UserID(s.SubjectID) || command.AnonymousFlowID != string(s.SourcePreAuthID) || m.RowVersion == 0 || m.RowVersion == math.MaxUint64 || s.Version == math.MaxUint64 || row.index >= m.CodeCount || requirePendingAt(c, now) != nil {
 		return identity.ForbiddenError{}
 	}
 	id, err := base64.RawURLEncoding.Strict().DecodeString(string(command.CommandID))
 	if err != nil || len(id) != 16 {
 		return invalidAuthority()
 	}
-	next, err := c.RecordAttempt("recovery-code", now, s.Version)
+	next, err := recordAttemptAt(c, "recovery-code", now, s.Version)
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ AND c.expires_at>clock_timestamp()`, []any{string(m.TenantID), string(m.UserID),
 	if err != nil {
 		return deny(attemptStoreError(ctx, err))
 	}
-	if len(primary) != 16 || s.continuation.RequirePending(now) != nil {
+	if len(primary) != 16 || requirePendingAt(s.continuation, now) != nil {
 		return deny(identity.ForbiddenError{})
 	}
 	primaryID, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(primary))
