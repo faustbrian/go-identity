@@ -118,6 +118,10 @@ jobs:
         run: |
           (cd impersonation && go test -run='^$' -fuzz='^FuzzReasonAndScope$' -fuzztime=3s -timeout=60s .)
           (cd oauth/onetap && go test -run='^$' -fuzz='^FuzzCSRF$' -fuzztime=3s -timeout=60s .)
+      # check.sh builds tools/cmd/gosecpkg for its gosec step; its parity
+      # test against stock gosec runs here, outside the module shards.
+      - name: gosecpkg tests
+        run: (cd tools && GOWORK=off go test ./cmd/gosecpkg)
 
   # The reference module's integration tests, host proofs included, against a
   # task-owned PostgreSQL cluster and the TLS Valkey fixture. Shards split by

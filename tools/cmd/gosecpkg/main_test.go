@@ -25,7 +25,8 @@ func issueSet(info *gosec.ReportInfo) []string {
 }
 
 // TestDriverMatchesStockGosec runs stock gosec's own Process on a small
-// module and requires the driver to report exactly the same issues.
+// module of two packages and requires the driver to report exactly the same
+// issues.
 func TestDriverMatchesStockGosec(t *testing.T) {
 	dir, err := filepath.Abs("testdata/sample")
 	if err != nil {
@@ -37,7 +38,7 @@ func TestDriverMatchesStockGosec(t *testing.T) {
 	stock := gosec.NewAnalyzer(config, false, true, false, 1, log.New(io.Discard, "", 0))
 	stock.LoadRules(rules.Generate(false).RulesInfo())
 	stock.LoadAnalyzers(analyzers.Generate(false).AnalyzersInfo())
-	if err := stock.Process(nil, dir); err != nil {
+	if err := stock.Process(nil, dir, filepath.Join(dir, "second")); err != nil {
 		t.Fatal(err)
 	}
 	issues, metrics, errs := stock.Report()
