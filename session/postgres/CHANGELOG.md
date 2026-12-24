@@ -56,6 +56,14 @@
   persisted only after the recorded security-key completion in the same
   Work. Password MFA session admission accepts the "security-key" method.
 
+- Fix: rotation, update, revocation, revoke-set, last-login-method,
+  MFA action, OIDC end-session and anonymous disposal apply paths judge an
+  observation deadline stamped on the application clock against database
+  time with `identity.MaximumStampLead`, so an application clock leading
+  PostgreSQL no longer refuses a live observation. Bearer authorization
+  and issuance and privacy download generation judge a stamp written on the
+  other clock within the same lead.
+
 - Add RequireMFASecurityKeyConsumedPreAuth, the read-only original-browser
   fence for security-key assertion options and verify under a password-MFA
   continuation.

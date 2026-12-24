@@ -100,7 +100,7 @@ func (p *bearerIssuePhase) checkTime(now time.Time) error {
 	}
 	lifetime, err := p.source.Lifetime(at)
 	spec, _ := p.source.Bindings()
-	if err != nil || !lifetime.Fresh || now.Before(c.IssuedAt) || !now.Before(c.ExpiresAt) || !now.Before(c.BearerExpiresAt) || !now.Before(spec.Authentication.Proof.IssuedAt.Add(15*time.Minute)) {
+	if err != nil || !lifetime.Fresh || stampedAhead(now, c.IssuedAt) || !now.Before(c.ExpiresAt) || !now.Before(c.BearerExpiresAt) || !now.Before(spec.Authentication.Proof.IssuedAt.Add(15*time.Minute)) {
 		return identity.ForbiddenError{}
 	}
 	return nil

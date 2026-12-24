@@ -193,7 +193,7 @@ func (g *PasswordMFAActionSessionGuard) checkObservation(ctx context.Context, w 
 		return identity.ForbiddenError{}
 	}
 	if observation == nil {
-		if input.ValidUntil.After(now.Add(20 * time.Second)) {
+		if beyondObservationCeiling(input.ValidUntil, now) {
 			return identity.ForbiddenError{}
 		}
 	} else {

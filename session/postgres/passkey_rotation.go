@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"strings"
-	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -110,7 +109,7 @@ func (r *Repository) CheckFeatureCommit(ctx context.Context, w kernel.Work, comm
 	if err != nil {
 		return err
 	}
-	if !sessionReadTime(until) || !now.Before(until) || until.After(now.Add(20*time.Second)) || native.ValidateRotationAt(now) != nil {
+	if !sessionReadTime(until) || !now.Before(until) || beyondObservationCeiling(until, now) || native.ValidateRotationAt(now) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil
