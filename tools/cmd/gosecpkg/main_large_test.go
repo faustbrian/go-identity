@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"log"
@@ -73,5 +74,54 @@ func TestDriverScansEveryPackageOfThePattern(t *testing.T) {
 	}
 	if !second {
 		t.Fatal("the second package was not analysed")
+	}
+}
+
+// TestScanReportsARealLoadFailure scans a package that does not type-check
+// and one that imports a missing package, and requires both the load errors
+// and gosec's skipped SSA pass to surface, never a clean run.
+func TestScanReportsARealLoadFailure(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":         "module example.com/broken\n\ngo 1.27.0\n",
+		"broken/a.go":    "package broken\n\nfunc A() int { return undefinedB() }\n",
+		"fine/fine.go":   "package fine\n\nfunc F() int { return 1 }\n",
+		"missing/doc.go": "package missing\n\nimport _ \"example.com/broken/nowhere\"\n",
+	}
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := scan(dir, []string{"./..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.errors == 0 {
+		t.Fatal("a package that does not type-check reported no errors")
+	}
+	// gosec skips SSA for the broken package and only logs it; the driver
+	// must turn that log line into a failure.
+	ssa := false
+	for _, failure := range got.failures {
+		ssa = ssa || strings.HasPrefix(failure, "Error building the SSA representation of the package broken")
+	}
+	if !ssa {
+		t.Fatalf("the skipped SSA pass was not reported as a failure: %q", got.failures)
+	}
+	failed := map[string]bool{}
+	for file := range got.info.Errors {
+		failed[filepath.Base(filepath.Dir(file))+"/"+filepath.Base(file)] = true
+	}
+	if !failed["broken/a.go"] {
+		t.Fatalf("the type error was not reported: %v", got.info.Errors)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"./..."}, dir, &out, &errOut); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
 	}
 }

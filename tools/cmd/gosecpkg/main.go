@@ -47,6 +47,11 @@ type result struct {
 // package was not analysed: an SSA build failure or panic, an analyzer or
 // rule that returned an error. gosec logs them and carries on, which would
 // otherwise hide every finding the failed pass would have reported.
+//
+// Not every failure reaches the log: the G602 slice-bounds analyzer recovers
+// its own panics and returns no result and no error, so a G602 pass that
+// panicked is indistinguishable from a clean one. That is a gosec
+// limitation this driver cannot detect.
 var analysisFailurePrefixes = []string{
 	"Error building the SSA representation",
 	"Panic when running SSA analyzer",
@@ -116,6 +121,12 @@ func scan(dir string, patterns []string) (result, error) {
 	count, scanned := 0, 0
 	for _, pkg := range pkgs {
 		if pkg.Name == "" {
+			// A package without a name failed to load at all; its errors
+			// still count, though there is nothing to analyse.
+			for _, e := range pkg.Errors {
+				loadErrors[pkg.PkgPath] = append(loadErrors[pkg.PkgPath], *gosec.NewError(0, 0, e.Error()))
+				count++
+			}
 			continue
 		}
 		scanned++
