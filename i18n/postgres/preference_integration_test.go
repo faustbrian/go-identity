@@ -580,7 +580,7 @@ func preferenceFixture(t *testing.T, ctx context.Context) (*database.Pool, Prefe
 	if _, err := authority.InitializeAuthority(ctx, pool.Raw(), scope, time.Second); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := preferenceNow().UTC().Truncate(time.Microsecond)
 	token, _ := session.NewToken(32)
 	wire, _ := token.Reveal()
 	lookup, _ := session.NewDigestKey(1, []byte("11111111111111111111111111111111"))
@@ -635,6 +635,10 @@ func preferenceFixture(t *testing.T, ctx context.Context) (*database.Pool, Prefe
 	c := PreferenceStoreConfig{Supported: []i18n.Locale{"en", "fi"}, CurrentNoticeVersion: 7, PolicyID: "locale-policy", PolicyVersion: 1, AuditRetentionVersion: 1, Authorization: policies, Clock: clock.System{}, CSRFKey: csrfKey, Audit: preferenceAudit{}, Lifecycle: preferenceLifecycle{}, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: 4 * time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, Session: sessionpg.SessionServiceConfig{Repository: sessionpg.Config{Schema: "locale_sessions", MaximumDuration: time.Second}, Profile: sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: "locale-deployment", PolicyNamespace: "users", Audience: "locale-app", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: "locale-app", Clock: clock.System{}, MaximumDuration: time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{lookup}}}}
 	return pool, c, PreferenceCredentials{Bearer: authentication.NewBearerCredential(wire), CSRF: csrfToken}
 }
+
+// preferenceNow is the application clock the fixture stamps its session
+// with. The cross-clock tests move it ahead of or behind PostgreSQL.
+var preferenceNow = time.Now
 
 func preferencePolicies(t *testing.T, revision authorization.Revision) authorization.Service {
 	t.Helper()
