@@ -731,7 +731,8 @@ func (s *UserAnonymization) Status(ctx context.Context, scope kernel.UserAnonymi
 
 // ReadUserAnonymizeAPIKeyCompletion is the kernel's trusted same-primary
 // completion source for identity/apikey. It reads inside the supplied
-// transaction and never finishes it.
+// transaction and never finishes it, and wraps
+// kernel.ErrUserAnonymizeCompletionPending while nothing is recorded.
 func (s *UserAnonymization) ReadUserAnonymizeAPIKeyCompletion(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
 	return s.readCompletion(ctx, tx, scope, s.selection)
 }
@@ -750,7 +751,8 @@ func (s *UserAnonymization) readCompletion(ctx context.Context, tx pgx.Tx, scope
 	defer cancel()
 	ack, err := s.read(call, tx, scope, selection)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identity.LifecycleAcknowledgementV1{}, identity.UnavailableError{}
+		// Nothing recorded yet is the kernel's one retryable pending class.
+		return identity.LifecycleAcknowledgementV1{}, fmt.Errorf("%w: API-key anonymization acknowledgement absent", kernel.ErrUserAnonymizeCompletionPending)
 	}
 	return ack, err
 }

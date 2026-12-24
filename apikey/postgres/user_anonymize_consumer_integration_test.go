@@ -251,8 +251,8 @@ func TestUserAnonymizationRevokesScrubsAndAcknowledges(t *testing.T) {
 	if read, err := x.worker.ReadUserAnonymizeAPIKeyCompletion(x.f.ctx, tx, x.scope); err != nil || read.Record() != result.Acknowledgement.Record() {
 		t.Fatal("completion source disagreed", err)
 	}
-	if _, err := x.worker.ReadUserAnonymizeAPIKeyCacheCompletion(x.f.ctx, tx, x.scope); err == nil {
-		t.Fatal("cache completion read before it was recorded")
+	if _, err := x.worker.ReadUserAnonymizeAPIKeyCacheCompletion(x.f.ctx, tx, x.scope); !errors.Is(err, kernel.ErrUserAnonymizeCompletionPending) {
+		t.Fatal("unrecorded cache completion was not pending", err)
 	}
 	_ = tx.Rollback(x.f.ctx)
 	// A hold after the acknowledgement never hides it.
