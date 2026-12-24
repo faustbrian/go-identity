@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `OrganizationDeletionCloseOperation` and
+  `OrganizationDeletionClosedEvent`: the organization owner's session-less
+  record-subject closure of an admitted deletion. `FeatureOperation.Validate`
+  admits its operation ID and schema only as that exact descriptor, so a
+  user-subject, anonymous-flow or foreign-owner alias is invalid.
 - Add `OrganizationOwnershipUnboundedError`, the definite refusal of
   self-service account deletion when the user's organization ownership
   exceeds what the sole-owner check reads in one bound.
