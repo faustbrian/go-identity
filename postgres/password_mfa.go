@@ -25,6 +25,9 @@ func validateMFAContinuation(owner FeatureExecutionContributor, command identity
 	if passkeyMFAOperation(p) {
 		return validatePasskeyMFAChallenge(owner, command, p)
 	}
+	if oauthMFAOperation(p) {
+		return validateOAuthMFAChallenge(owner, command, p)
+	}
 	if emailVerificationMFAOperation(p) {
 		return validateEmailVerificationMFAChallenge(owner, command, p)
 	}

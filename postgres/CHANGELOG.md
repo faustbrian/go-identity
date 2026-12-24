@@ -10,6 +10,14 @@
   recovery authorized for the reconciler service account on the exact
   `organization` resource. It grants no operator authority, deletion or
   waiver.
+
+- Add `OAuthMFAChallengeOperation` (`identity.oauth.mfa-challenge`) with its
+  registered owner, the `OAuthMFAChallengeContributor` interface and
+  `Work`/`RecoveryWork.OAuthMFAChallenge`. The challenge runs under the
+  original OAuth browser flow after a signin that ended with a sealed
+  mfa-required output, and creates only the continuation and its
+  `identity.mfa.complete` child: no session, no primary capability.
+
 - Add feature-declared extra audit attributes. A
   `FeatureAuditAttributeContributor` declares, per registered operation, up
   to eight `FeatureAuditAttribute`s (a dotted key outside the kernel's

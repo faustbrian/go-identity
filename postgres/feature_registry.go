@@ -267,6 +267,9 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if op.OperationID == oauthLogoutCompletePurpose {
 		return op == OAuthLogoutCompleteOperation() && d == OAuthLogoutCompleteDescriptor()
 	}
+	if op.OperationID == oauthMFAChallengePurpose {
+		return op == OAuthMFAChallengeOperation() && d == OAuthMFAChallengeDescriptor()
+	}
 	if op.OperationID == ssoOIDCLogoutPurpose {
 		return op == SSOOIDCLogoutOperation() && d == SSOOIDCLogoutDescriptor()
 	}

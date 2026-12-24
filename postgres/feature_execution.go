@@ -354,7 +354,7 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		_, _, err := phoneSignupCreationCommand(p, command, plan)
 		return err
 	}
-	if plan.MFAContinuation != nil && (phoneOTPMFAOperation(plan) || passwordMFAOperation(plan) || emailVerificationMFAOperation(plan) || passkeyMFAOperation(plan)) {
+	if plan.MFAContinuation != nil && (phoneOTPMFAOperation(plan) || passwordMFAOperation(plan) || emailVerificationMFAOperation(plan) || passkeyMFAOperation(plan) || oauthMFAOperation(plan)) {
 		return validateMFAContinuation(phase, command, plan)
 	}
 	if requiredPasswordChangeIssuanceSelected(plan) {
@@ -736,6 +736,10 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			}
 		} else if passkeyMFAOperation(p) {
 			if _, ok := feature.contributor.(PasskeyMFAChallengeContributor); !ok {
+				return nil, invalidPlan()
+			}
+		} else if oauthMFAOperation(p) {
+			if _, ok := feature.contributor.(OAuthMFAChallengeContributor); !ok {
 				return nil, invalidPlan()
 			}
 		} else if emailVerificationMFAOperation(p) {

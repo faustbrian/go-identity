@@ -20,6 +20,8 @@ func validPrimaryMFAPlanMode(b identity.CommandBinding, p CommandPlan, origin st
 		return validPhoneOTPMFAPlanMode(b, p, ungenerated)
 	case "passkey":
 		return validPasskeyMFAPlanMode(b, p, ungenerated)
+	case "oauth":
+		return validOAuthMFAPlanMode(b, p, ungenerated)
 	case "password", "username", "phone":
 		return origin == passwordMFAOrigin(b.OperationID) && validPasswordMFAPlanMode(b, p, ungenerated)
 	case "email-verification":

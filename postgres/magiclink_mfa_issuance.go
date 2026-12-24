@@ -29,6 +29,11 @@ func magicLinkMFAIssuanceSubject(w Work, payload capability.Payload) (identity.U
 			return "", invalidWork()
 		}
 		m, err = w.PasskeyMFAChallenge(owner)
+	} else if owner, ok := w.state.featureInvocation.(OAuthMFAChallengeContributor); ok && w.state.execution != nil && w.state.execution.reservation != nil && oauthMFAOperation(w.state.execution.reservation.plan.snapshot()) {
+		if payload.CorrelationID != string(w.state.binding.CommandID) {
+			return "", invalidWork()
+		}
+		m, err = w.OAuthMFAChallenge(owner)
 	} else if owner, ok := w.state.featureInvocation.(EmailVerificationMFAChallengeContributor); ok && w.state.execution != nil && w.state.execution.reservation != nil && emailVerificationMFAOperation(w.state.execution.reservation.plan.snapshot()) {
 		if payload.CorrelationID != w.state.binding.RecordID {
 			return "", invalidWork()

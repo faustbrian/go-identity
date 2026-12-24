@@ -20,6 +20,9 @@ func encodeMFAContinuationPlanMode(b identity.CommandBinding, fp [32]byte, p Com
 	if passkeyMFAOperation(p) {
 		return encodePrimaryMFAPlanMode(b, fp, p, "passkey", allowUngenerated)
 	}
+	if oauthMFAOperation(p) {
+		return encodePrimaryMFAPlanMode(b, fp, p, "oauth", allowUngenerated)
+	}
 	if emailVerificationMFAOperation(p) {
 		return encodePrimaryMFAPlanMode(b, fp, p, "email-verification", allowUngenerated)
 	}
@@ -36,6 +39,9 @@ func decodeMFAContinuationPlanMode(b identity.CommandBinding, fp [32]byte, data 
 	if b.OperationID == passkeyMFAPrimaryOperation().OperationID {
 		return decodePrimaryMFAPlanMode(b, fp, data, "passkey", allowUngenerated)
 	}
+	if b.OperationID == oauthMFAChallengePurpose {
+		return decodePrimaryMFAPlanMode(b, fp, data, "oauth", allowUngenerated)
+	}
 	if b.OperationID == "identity.email.verification-signin" {
 		return decodePrimaryMFAPlanMode(b, fp, data, "email-verification", allowUngenerated)
 	}
@@ -51,6 +57,9 @@ func validMFAContinuationPlanMode(b identity.CommandBinding, p CommandPlan, allo
 	}
 	if passkeyMFAOperation(p) {
 		return validPasskeyMFAPlanMode(b, p, allowUngenerated)
+	}
+	if oauthMFAOperation(p) {
+		return validOAuthMFAPlanMode(b, p, allowUngenerated)
 	}
 	if emailVerificationMFAOperation(p) {
 		return validEmailVerificationMFAPlanMode(b, p, allowUngenerated)
