@@ -249,3 +249,89 @@ func TestProxyPreviewStoreSettlesAcrossDatabases(t *testing.T) {
 		})
 	}
 }
+
+// TestProxyPreviewRetirementAfterClockLeadFailsLoudly installs the clock lead
+// on a populated base preview table and then attempts the preview retirement
+// stages, which this order does not support. The retirement expand fails, and
+// the installed constraints and rows are unchanged afterwards.
+func TestProxyPreviewRetirementAfterClockLeadFailsLoudly(t *testing.T) {
+	issued := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	ctx, db := rpMigrationDatabase(t)
+	var installed []migrations.Migration
+	for _, source := range []migrations.Source{MigrationSource{Schema: "oauth_rp", Version: 100}, ProxyPreviewBindingMigrationSource{Schema: "oauth_rp", Version: 101}} {
+		history, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := source.(MigrationSource); ok {
+			history = history[:1]
+		}
+		installed = append(installed, history...)
+	}
+	proxyPreviewApply(t, ctx, db, installed)
+	for _, mark := range []byte{10, 20} {
+		if _, err := db.Exec(ctx, proxyPreviewLeadInsert, proxyPreviewLeadRow(mark, issued)...); err != nil {
+			t.Fatal("populate", err)
+		}
+	}
+	if _, err := db.Exec(ctx, `UPDATE oauth_rp.proxy_preview_bindings SET version=2,proof_ciphertext=NULL,settled_at=$2 WHERE flow_id=$1`, "preview-20", issued.Add(-2*time.Second)); !proxyPreviewRefused(err) {
+		t.Fatal("base check admitted a settlement before the issue time", err)
+	}
+	lead, err := (ProxyPreviewClockLeadMigrationSource{Schema: "oauth_rp", Version: 102}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyPreviewApply(t, ctx, db, lead)
+	// A settlement within the lead, which only the clock lead admits.
+	if _, err := db.Exec(ctx, `UPDATE oauth_rp.proxy_preview_bindings SET version=2,proof_ciphertext=NULL,settled_at=$2 WHERE flow_id=$1`, "preview-20", issued.Add(-2*time.Second)); err != nil {
+		t.Fatal("settlement within the lead refused", err)
+	}
+	snapshot := func() (string, map[string]string, string) {
+		var rows, columns string
+		if err := db.QueryRow(ctx, `SELECT jsonb_agg(to_jsonb(t) ORDER BY flow_id)::text FROM oauth_rp.proxy_preview_bindings t`).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(ctx, `SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid='oauth_rp.proxy_preview_bindings'::regclass AND attnum>0 AND NOT attisdropped`).Scan(&columns); err != nil {
+			t.Fatal(err)
+		}
+		return rows, proxyPreviewChecks(t, ctx, db), columns
+	}
+	rowsBefore, checksBefore, columnsBefore := snapshot()
+	if _, ok := checksBefore[proxyPreviewClockLeadShape]; !ok {
+		t.Fatal("clock lead not installed", checksBefore)
+	}
+	retirement, err := (ProxyRetirementMigrationSource{Schema: "oauth_rp", Version: 105, Kind: kernel.OAuthProxyRetirePreview}).Load(ctx)
+	if err != nil || len(retirement) != 2 {
+		t.Fatal("load preview retirement", err)
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, expandErr := tx.Exec(ctx, retirement[0].UpSQL())
+	_ = tx.Rollback(ctx)
+	var pg *pgconn.PgError
+	if !errors.As(expandErr, &pg) || pg.Code != "42704" || !strings.Contains(pg.Message, proxyPreviewBaseShape) {
+		t.Fatal("retirement after the clock lead did not fail loudly on the missing base check", expandErr)
+	}
+	t.Log("retirement expand after the clock lead:", pg.Code, pg.Message)
+	// The validation stage has nothing to validate without its expand.
+	tx, err = db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, validateErr := tx.Exec(ctx, retirement[1].UpSQL())
+	_ = tx.Rollback(ctx)
+	if validateErr == nil {
+		t.Fatal("retirement validation succeeded without its expand")
+	}
+	rowsAfter, checksAfter, columnsAfter := snapshot()
+	if rowsAfter != rowsBefore || columnsAfter != columnsBefore || len(checksAfter) != len(checksBefore) {
+		t.Fatal("failed retirement changed the installed table", checksAfter)
+	}
+	for name, def := range checksBefore {
+		if checksAfter[name] != def {
+			t.Fatal("failed retirement changed constraint", name, checksAfter[name])
+		}
+	}
+}

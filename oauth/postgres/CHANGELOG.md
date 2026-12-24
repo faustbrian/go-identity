@@ -44,7 +44,9 @@
   `identity.MaximumStampLead`. Allocate Version..Version+2 after
   `ProxyPreviewBindingMigrationSource` and after both preview
   `ProxyRetirementMigrationSource` stages when used; install it before
-  deploying this release's proxy preview store. The preview store's
+  deploying this release's proxy preview store. Enabling preview retirement
+  after the clock lead is unsupported: install retirement first; installing
+  it afterwards fails loudly and changes nothing. The preview store's
   not-before and settled predicates, the settled-row recheck and the retired
   preview custody read admit the same lead.
 
