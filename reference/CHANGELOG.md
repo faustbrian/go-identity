@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The confidential and public OIDC profiles support RFC 9068 JWT access:
+  set `Protocol.AccessFormat` to `AccessFormatJWT` and `Discovery.JWKSURI` to
+  the canonical `/.well-known/jwks.json`. Tokens are signed by the issuer's
+  existing `SigningAuthority`, served by the OIDC child's JWKS route, and
+  carry the ID token's sub. JWT access requires the HTTP profile, and
+  readiness reports `access_signing_custody` until this process holds the
+  durably selected key.
+
 - The Magic-link public-error locale proof now classifies the journey's
   unknown-flow requests strictly: five definite 403 denials, then one
   transport 429. Every other request error must still be the language

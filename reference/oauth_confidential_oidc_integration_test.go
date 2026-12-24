@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -102,6 +103,12 @@ func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authoriz
 
 func TestReferencePostgresManagedConfidentialOIDCHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oauthConfidentialOIDC: true})
+}
+
+// The confidential OIDC issuer with JWT access issues ES256 at+jwt tokens
+// signed by its one authority, whose sub is the ID token's sub.
+func TestReferencePostgresManagedConfidentialOIDCJWTAccessHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oauthConfidentialOIDC: true, oauthConfidentialOIDCJWT: true})
 }
 
 func configureReferenceConfidentialOIDC(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -587,6 +594,21 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	}
 	if trial.PhoneUserInfo {
 		expected = map[string]any{"phone_number": "+12025550123", "phone_number_verified": true}
+	}
+	if c.OAuthConfidentialOIDC != nil && c.OAuthConfidentialOIDC.Protocol.AccessFormat == oauth.AccessFormatJWT {
+		for name, access := range map[string]string{"issued": issued.Access} {
+			parts := strings.Split(access, ".")
+			if len(parts) != 3 {
+				t.Fatal("JWT access token is not a compact JWS", name)
+			}
+			header, _ := base64.RawURLEncoding.DecodeString(parts[0])
+			payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+			var claims map[string]any
+			if string(header) != `{"alg":"ES256","typ":"at+jwt","kid":"reference-key"}` || json.Unmarshal(payload, &claims) != nil ||
+				claims["sub"] != idToken.Subject || claims["client_id"] != clientID || claims["iss"] != origin {
+				t.Fatal("OIDC JWT access header or claims", name, string(header), claims["sub"], idToken.Subject)
+			}
+		}
 	}
 	userInfo(issued.Access, http.StatusOK, expected)
 	if trial.KeepLiveGrant != nil {

@@ -133,6 +133,9 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		if err := issuer.registration.checkReadiness(bounded); err != nil {
 			return deny("native_unavailable")
 		}
+		if issuer.accessCustody != nil && issuer.accessCustody.check(bounded) != nil {
+			return deny("access_signing_custody")
+		}
 	}
 	if err := stores.requireOAuthFirstPasswordPreparationGuard(bounded); err != nil {
 		return deny("schema_unavailable")
@@ -189,7 +192,7 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		if err := owner.check(bounded); err != nil {
 			return deny("native_unavailable")
 		}
-		if owner.accessSigning != nil && owner.checkAccessSigningCustody(bounded) != nil {
+		if owner.accessCustody != nil && owner.accessCustody.check(bounded) != nil {
 			return deny("access_signing_custody")
 		}
 	}

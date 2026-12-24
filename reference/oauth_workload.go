@@ -18,6 +18,7 @@ import (
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
+	database "github.com/faustbrian/go-postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 	"github.com/jackc/pgx/v5"
@@ -105,10 +106,9 @@ type oauthWorkloadState struct {
 	// accessSigning is the store-bound signing service of JWT access, nil for
 	// opaque access. The JWKS route serves exactly its published keys.
 	accessSigning *oauth.SigningService
-	// accessAuthority and accessCustody read process-local custody and the
-	// durable key selection for readiness; both are nil for opaque access.
-	accessAuthority *oauth.SigningAuthority
-	accessCustody   func(context.Context) (string, error)
+	// accessCustody compares process-local custody with the durable key
+	// selection for readiness; nil for opaque access.
+	accessCustody *accessSigningCustody
 }
 
 type workloadExchangeClient struct {
@@ -218,7 +218,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		return invalid
 	}
 	var accessSigning *oauth.SigningService
-	var accessCustody func(context.Context) (string, error)
+	var accessCustody *accessSigningCustody
 	if p.AccessSigning != nil {
 		// The JWKS route's signing service binds the same authority to the same
 		// store lifecycle the issuer signs through, never a second authority.
@@ -229,22 +229,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		if accessSigning, err = oauth.NewSigningService(p.AccessSigning, store); err != nil {
 			return invalid
 		}
-		// A selected key that is durably retired or compromised reads NULL, so
-		// readiness fails closed instead of trusting stale local custody.
-		schema := pgx.Identifier{p.Schema}.Sanitize()
-		selection := "SELECT s.kid FROM " + schema + ".signing_selection s JOIN " + schema + ".signing_keys k ON k.kid=s.kid AND k.state='published' WHERE s.singleton"
-		pool := d.PostgreSQL
-		accessCustody = func(ctx context.Context) (string, error) {
-			var kid *string
-			err := pool.Raw().QueryRow(ctx, selection).Scan(&kid)
-			if errors.Is(err, pgx.ErrNoRows) || err == nil && kid == nil {
-				return "", nil
-			}
-			if err != nil {
-				return "", identity.UnavailableError{}
-			}
-			return *kid, nil
-		}
+		accessCustody = newAccessSigningCustody(d.PostgreSQL, p.Schema, p.AccessSigning)
 	}
 	crypto, err := envelope.NewService(keys)
 	if err != nil {
@@ -258,7 +243,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 	if err != nil {
 		return invalid
 	}
-	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum, exchangeClients: exchangeClients, accessSigning: accessSigning, accessAuthority: p.AccessSigning, accessCustody: accessCustody}}
+	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum, exchangeClients: exchangeClients, accessSigning: accessSigning, accessCustody: accessCustody}}
 	return nil
 }
 
@@ -513,15 +498,29 @@ func (a OAuthWorkloadAdministration) ActivateAccessSigningKey(ctx context.Contex
 // per process: after a restart, install and activate the key again.
 var ErrOAuthAccessSigningCustody = errors.New("reference: OAuth access signing custody unavailable")
 
-// checkAccessSigningCustody fails closed unless the durable selection names
-// exactly the key this process signs with, so readiness never reports a JWT
-// issuer whose issuance would fail.
-func (n *oauthWorkloadState) checkAccessSigningCustody(ctx context.Context) error {
-	selected, err := n.accessCustody(ctx)
-	if err != nil {
-		return ErrOAuthAccessSigningCustody
-	}
-	if selected == "" || n.accessAuthority.ActiveKeyID() != selected {
+// accessSigningCustody compares a JWT access issuer's process-local active key
+// with its durable, still-published key selection.
+type accessSigningCustody struct {
+	authority *oauth.SigningAuthority
+	pool      *database.Pool
+	selection string
+}
+
+func newAccessSigningCustody(pool *database.Pool, schema string, authority *oauth.SigningAuthority) *accessSigningCustody {
+	quoted := pgx.Identifier{schema}.Sanitize()
+	// A selected key that is durably retired or compromised reads NULL, so
+	// readiness fails closed instead of trusting stale local custody.
+	return &accessSigningCustody{authority: authority, pool: pool,
+		selection: "SELECT s.kid FROM " + quoted + ".signing_selection s JOIN " + quoted + ".signing_keys k ON k.kid=s.kid AND k.state='published' WHERE s.singleton"}
+}
+
+// check fails closed unless the durable selection names exactly the key this
+// process signs with, so readiness never reports an issuer whose issuance
+// would fail.
+func (c *accessSigningCustody) check(ctx context.Context) error {
+	var kid *string
+	err := c.pool.Raw().QueryRow(ctx, c.selection).Scan(&kid)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) || kid == nil || *kid == "" || c.authority.ActiveKeyID() != *kid {
 		return ErrOAuthAccessSigningCustody
 	}
 	return ctx.Err()

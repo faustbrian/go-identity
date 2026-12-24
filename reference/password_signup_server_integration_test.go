@@ -709,6 +709,7 @@ type signupGraphExtensions struct {
 	oauthDeviceBasicToolkit               bool
 	oauthDeviceBaseInstalled              bool
 	oauthConfidentialOIDC                 bool
+	oauthConfidentialOIDCJWT              bool
 	oauthConfidentialOIDCHumanExchange    bool
 	oauthConfidentialOIDCEmail            bool
 	oauthConfidentialOIDCPhone            bool
@@ -2040,6 +2041,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	} else if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
+		if extensions.oauthConfidentialOIDCJWT {
+			c.OAuthConfidentialOIDC.Protocol.AccessFormat = oauth.AccessFormatJWT
+			c.OAuthConfidentialOIDC.Protocol.Discovery.JWKSURI = origin + "/.well-known/jwks.json"
+		}
 		if witness := extensions.oauthResourceAccess; witness != nil {
 			witness.configure(t, &c, origin)
 		}
@@ -4426,7 +4431,17 @@ END $$`); err != nil {
 		if updateClient {
 			nativeIssuerConfig = referenceOIDCClientUpdateNativeBaseline(c)
 		}
-		proveReferenceIssuerWithoutHTTP(t, ctx, nativeIssuerConfig, deps, config, origin, workerConfigs, composeNativeIssuer)
+		if extensions.oauthConfidentialOIDCJWT {
+			// JWT access needs its JWKS route, so the issuer refuses to compose
+			// without the HTTP profile.
+			withoutHTTP := nativeIssuerConfig
+			withoutHTTP.HTTPOAuthConfidentialOIDC = nil
+			if _, err := composeNativeIssuer(withoutHTTP, deps); err == nil {
+				t.Fatal("JWT access OIDC issuer composed without the HTTP profile")
+			}
+		} else {
+			proveReferenceIssuerWithoutHTTP(t, ctx, nativeIssuerConfig, deps, config, origin, workerConfigs, composeNativeIssuer)
+		}
 	}
 	if extensions.oauthSessionAccess {
 		nativeOnly := privateSessionAccess
@@ -5877,7 +5892,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	// handler budget. Under load a probe can exceed that budget, so retry the
 	// same probe within the fixture setup budget instead of widening it.
 	if r := referenceSetupReadiness(ctx, t, server); !r.Ready {
-		t.Fatal("selected native readiness", r.Failures)
+		// A JWT access issuer is not ready until its signing key is installed
+		// and activated, which the issuer trial does next; nothing else may fail.
+		if !extensions.oauthConfidentialOIDCJWT || !slices.Equal(r.Failures, []reference.ReadinessCode{"access_signing_custody"}) {
+			t.Fatal("selected native readiness", r.Failures)
+		}
 	}
 	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {
 		fixture.prove(t, ctx, client, network.URL)

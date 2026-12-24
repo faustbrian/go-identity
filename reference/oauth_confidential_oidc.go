@@ -67,6 +67,8 @@ type HTTPOAuthConfidentialOIDCConfiguration struct {
 }
 
 type oauthConfidentialOIDCState struct {
+	// accessCustody guards readiness of JWT access; nil for opaque access.
+	accessCustody      *accessSigningCustody
 	core               *oauth.Service
 	provider           *oidc.Service
 	signing            *oauth.SigningService
@@ -473,6 +475,15 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		// projection: the ID token sub, never a keyed or raw value.
 		AccessSubjectSource: oauthpg.AccessSubjectProjected,
 	}
+	jwtAccess := protocol.AccessFormat == oauth.AccessFormatJWT
+	if jwtAccess {
+		// JWT access signs with the issuer's one authority, the same one the
+		// OIDC child and its JWKS route use, and needs that route served.
+		if httpConfig == nil || protocol.Discovery.JWKSURI != protocol.Issuer.String()+"/.well-known/jwks.json" {
+			return nil, invalid
+		}
+		postgresConfig.AccessSigning = p.SigningAuthority
+	}
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
 	if profiles.oidcPublicEmail {
 		newIssuerStore = oauthpg.NewPublicEmailBearerUserInfoStore
@@ -550,7 +561,11 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	if err != nil {
 		return nil, invalid
 	}
-	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
+	var accessCustody *accessSigningCustody
+	if jwtAccess {
+		accessCustody = newAccessSigningCustody(d.PostgreSQL, p.Schema, p.SigningAuthority)
+	}
+	state := &oauthConfidentialOIDCState{accessCustody: accessCustody, core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
 		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh,
 		selectedMaximumAge: profiles.oidcSelectedMaximumAge,
