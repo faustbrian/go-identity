@@ -246,6 +246,11 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if p.IdentifierAdmission != nil {
 		return nil, invalidPlan()
 	}
+	// The suppressed phone reset request issues and delivers nothing. Refuse
+	// its effects before the wrappers strip them from the base they validate.
+	if p.Feature != nil && p.Feature.Operation == PhonePasswordResetSuppressedRequestOperation() && (p.Delivery != nil || p.CapabilityIssuance != nil || p.Capability != nil) {
+		return nil, invalidPlan()
+	}
 	if p.Delivery != nil {
 		return encodeDeliveryWrappedPlan(binding, fingerprint, p, encodeFeaturePlan)
 	}

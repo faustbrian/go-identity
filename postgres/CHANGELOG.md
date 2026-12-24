@@ -5,9 +5,10 @@
 - Add `PhonePasswordResetSuppressedRequestOperation`, the record-free phone
   password reset request a native phone owner runs for a number without an
   eligible account. Its plan is admitted only bound to an anonymous flow
-  without a user, with subject type `otp_request`, consuming subjectless
-  phone reset initiation evidence, and with no OTP, capability, delivery,
-  counter or CAPTCHA effect. `FeatureFailureOTPSendLimited` is now allowed on
+  without a user, with subject type `otp_request`, the lifecycle event
+  `PhonePasswordResetSuppressedRequestEvent` at versions 0/0, consuming
+  subjectless phone reset initiation evidence, and with no OTP, capability,
+  delivery, counter or CAPTCHA effect. `FeatureFailureOTPSendLimited` is now allowed on
   it and on the native phone password reset request, so both journal a
   send-limited refusal of the number's send family alike.
 

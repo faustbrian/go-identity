@@ -42,7 +42,7 @@ func suppressedPhoneResetFixture(t *testing.T) (*Coordinator, identity.FeatureCo
 	p.Contributors = r.Descriptors()
 	p.Audits[0].EventType, p.Audits[0].RetentionClass = "phone.reset", "protected"
 	p.Audits[0].BindingDigest = securityAuditScopeDigest(s.Binding, &s.Operation, "otp_request", s.Binding.AnonymousFlowID, audit.ActorHuman, "identity-feature-audit-binding-v1")
-	p.Lifecycle.EventType, p.Lifecycle.AfterVersion = "phone.password-reset.accepted.v1", 0
+	p.Lifecycle = &LifecyclePlan{EventType: PhonePasswordResetSuppressedRequestEvent}
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	p.RiskEvidence = &RiskEvidencePlan{IssuanceCommandID: "AgICAgICAgICAgICAgICAg", Tenant: string(s.Binding.TenantID), IssuerActor: string(s.Binding.ActorID), Purpose: "phone-password-reset-initiate", Phase: "phone-reset-initiation", RecoveryOperation: s.Operation.OperationID, PolicyVersion: 1, KeyVersion: 1, IntentDigest: [32]byte{2}, ConsumerCommandID: string(s.Binding.CommandID), ConsumerActor: string(s.Binding.ActorID), EvidenceDigest: [32]byte{3}, ProofDigest: [32]byte{4}, Signature: [32]byte{5}, IssuedAt: now, CheckedAt: now.Add(time.Nanosecond), ExpiresAt: now.Add(time.Minute)}
 	return c, s, p
@@ -50,15 +50,57 @@ func suppressedPhoneResetFixture(t *testing.T) (*Coordinator, identity.FeatureCo
 
 func TestSuppressedPhoneResetRequestPlanIsAdmitted(t *testing.T) {
 	c, s, p := suppressedPhoneResetFixture(t)
-	prepared, err := c.PrepareCommandPlan(s.Binding, featureCodecCommand(t, s), p)
+	command := featureCodecCommand(t, s)
+	prepared, err := c.PrepareCommandPlan(s.Binding, command, p)
 	if err != nil || prepared.RiskEvidence == nil || prepared.RiskEvidence.Subject != "" {
 		t.Fatal("suppressed phone reset request rejected", err)
+	}
+	// Replay and recovery decode the frozen plan.
+	q, _ := prepareClaim(command, c.keys.retained[1])
+	fp := claimFingerprint(c.keys.retained[1], q.canonical)
+	wire, err := encodeFeaturePlan(s.Binding, fp, prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeFeaturePlan(s.Binding, fp, wire)
+	if err != nil || decoded.RiskEvidence == nil || *decoded.RiskEvidence != *prepared.RiskEvidence || decoded.Digest != prepared.Digest || *decoded.Lifecycle != *prepared.Lifecycle {
+		t.Fatal("suppressed plan did not round-trip", err)
+	}
+}
+
+// A well-formed delivery or reset grant, which the wrappers would strip
+// before validating the base, is refused on the suppressed request.
+func TestSuppressedPhoneResetRequestRefusesWrappedEffects(t *testing.T) {
+	_, _, real := otpResetRequestIssuanceFixture(t)
+	c, s, p := suppressedPhoneResetFixture(t)
+	command := featureCodecCommand(t, s)
+	q, _ := prepareClaim(command, c.keys.retained[1])
+	fp := claimFingerprint(c.keys.retained[1], q.canonical)
+	for name, change := range map[string]func(*CommandPlan){
+		"delivery":   func(p *CommandPlan) { p.Delivery = real.Delivery },
+		"issuance":   func(p *CommandPlan) { p.CapabilityIssuance = real.CapabilityIssuance },
+		"capability": func(p *CommandPlan) { p.Capability = &CapabilityPlan{} },
+	} {
+		candidate := p
+		change(&candidate)
+		if _, err := encodeFeaturePlan(s.Binding, fp, candidate); err == nil {
+			t.Error(name, "admitted on the suppressed request")
+		}
+	}
+}
+
+// Subjectless initiation evidence is never admitted for a user-bound request.
+func TestUserBoundPhoneResetRequestRefusesSubjectlessEvidence(t *testing.T) {
+	c, command, p := riskReservationFixture(t, &riskReservationProbe{})
+	s, _ := command.Feature()
+	p.RiskEvidence.Subject = ""
+	if _, err := c.PrepareCommandPlan(s.Binding, command, p); err == nil {
+		t.Fatal("user-bound request admitted subjectless evidence")
 	}
 }
 
 func TestSuppressedPhoneResetRequestPlanStaysClosed(t *testing.T) {
 	for name, change := range map[string]func(*identity.FeatureCommandSpec, *CommandPlan){
-		"user binding":      func(s *identity.FeatureCommandSpec, _ *CommandPlan) { s.Binding.UserID = "user-1" },
 		"evidence subject":  func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence.Subject = "user-1" },
 		"no evidence":       func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence = nil },
 		"completion phase":  func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence.Phase = "phone-reset-completion" },
@@ -77,11 +119,20 @@ func TestSuppressedPhoneResetRequestPlanStaysClosed(t *testing.T) {
 		s.Binding.SchemaID = s.Operation.SchemaID
 		command, err := identity.NewFeatureCommand(s)
 		if err != nil {
-			continue
+			t.Fatal(name, err)
 		}
 		if _, err := c.PrepareCommandPlan(s.Binding, command, p); err == nil {
 			t.Error(name, "admitted")
 		}
+	}
+}
+
+// A user binding cannot carry the suppressed operation at all.
+func TestSuppressedPhoneResetRequestRefusesAUser(t *testing.T) {
+	_, s, _ := suppressedPhoneResetFixture(t)
+	s.Binding.UserID = "user-1"
+	if _, err := identity.NewFeatureCommand(s); err == nil {
+		t.Fatal("suppressed request bound to a user")
 	}
 }
 

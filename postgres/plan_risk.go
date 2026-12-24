@@ -68,6 +68,10 @@ func PhonePasswordResetSuppressedRequestOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.password-reset-request", SchemaID: "identity.phone.password-reset-request.native-v1-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 }
 
+// PhonePasswordResetSuppressedRequestEvent is the suppressed request's
+// lifecycle event. It never claims an OTP was sent.
+const PhonePasswordResetSuppressedRequestEvent = "phone.password-reset.accepted.v1"
+
 // phoneResetSuppressedRequest admits only the suppressed request's closed
 // declaration: the phone owner, an anonymous-flow binding without a user,
 // subjectless initiation evidence and no OTP, capability, delivery, counter
@@ -76,6 +80,7 @@ func phoneResetSuppressedRequest(b identity.CommandBinding, p CommandPlan) bool 
 	return p.Feature != nil && p.Feature.Operation == PhonePasswordResetSuppressedRequestOperation() &&
 		p.Feature.Contributor == (ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) &&
 		b.UserID == "" && b.AnonymousFlowID != "" && p.SubjectType == "otp_request" &&
+		p.Lifecycle != nil && *p.Lifecycle == (LifecyclePlan{EventType: PhonePasswordResetSuppressedRequestEvent}) &&
 		p.RiskEvidence != nil && p.RiskEvidence.Phase == "phone-reset-initiation" && p.RiskEvidence.Purpose == "phone-password-reset-initiate" && p.RiskEvidence.Subject == "" &&
 		p.OTP == nil && p.Capability == nil && p.CapabilityIssuance == nil && p.Delivery == nil && p.CommandCounters == nil && p.CaptchaEvidence == nil && !p.CaptchaReplayReservation
 }
