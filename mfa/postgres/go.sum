@@ -73,8 +73,8 @@ github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758/go.mod h1:RYkG08jzyYzLkmHoTKJpJFxKB9XVMWRC+ybuOWb/r4c=
 github.com/faustbrian/go-identity/identitytest v0.0.0-20261223202210-2514c67c4b9b h1:0RaEjNjitGthZfVVtzxPRva7cufOaP1MLgrHKZvlq34=
 github.com/faustbrian/go-identity/identitytest v0.0.0-20261223202210-2514c67c4b9b/go.mod h1:mtc7geNJHE7m7JvNdS7aWqIrD6eadLnV26DATuZNOes=
-github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144 h1:a6Arh56QtRzs2F6QkdCx2iyT0DFqpfgdk+uuXPzQFkc=
-github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144/go.mod h1:krwN3zALgRzB5iQYCulj5HLYOsnzMLY8M2+DKfguCHI=
+github.com/faustbrian/go-identity/mfa v0.0.0-20261224044015-a421b52c5998 h1:Rm5xXGNbmHrXmD4GoWNTJeAzFN4vmC5sSkzUEyyLvmk=
+github.com/faustbrian/go-identity/mfa v0.0.0-20261224044015-a421b52c5998/go.mod h1:krwN3zALgRzB5iQYCulj5HLYOsnzMLY8M2+DKfguCHI=
 github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d h1:1Q2K3O5mE6hoQ0zZXdf5XgpF5qWMGAHqF68oV2m7Fsc=
 github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d/go.mod h1:IWUTgp7ZoGe9BJTfK9ayzV9NGbvkmk5DLan+zfDcea8=
 github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a h1:TWcOrg6dP79ssBpKv7HROQVyrE9yWESi2LVtPRFQAMA=

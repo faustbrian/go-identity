@@ -107,6 +107,37 @@ type TOTPActiveStepUpConfig struct {
 	// proof issuance. Zero preserves the existing action set. It neither revokes
 	// a device nor accepts a trusted-device bearer as active-factor evidence.
 	TrustedDeviceRevoke bool
+	// OrganizationActions explicitly permits proof issuance for these
+	// organization owner actions: identity.organization.archive, restore,
+	// delete and owner-transfer, each at most once. Empty preserves the
+	// existing action set. It grants no organization authority; the
+	// organization owner must consume the original action-bound proof.
+	OrganizationActions []auth.Purpose
+}
+
+// organizationStepUpActions returns a sorted copy of a closed set of distinct
+// organization owner actions, or false.
+func organizationStepUpActions(actions []auth.Purpose) ([]auth.Purpose, bool) {
+	if len(actions) > 4 {
+		return nil, false
+	}
+	actions = slices.Clone(actions)
+	slices.Sort(actions)
+	for i, action := range actions {
+		if !organizationStepUpAction(action) || i > 0 && action == actions[i-1] {
+			return nil, false
+		}
+	}
+	return actions, true
+}
+
+func organizationStepUpAction(p auth.Purpose) bool {
+	switch p {
+	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		return true
+	default:
+		return false
+	}
 }
 
 // TOTPActiveStepUpService verifies a real enrolled factor and persists original
@@ -141,6 +172,11 @@ func NewTOTPActiveStepUpService(enrollment *TOTPEnrollmentService, c TOTPActiveS
 			return nil, invalidAuthority()
 		}
 	}
+	actions, ok := organizationStepUpActions(c.OrganizationActions)
+	if !ok {
+		return nil, invalidAuthority()
+	}
+	c.OrganizationActions = actions
 	c.VerificationKeys = maps.Clone(c.VerificationKeys)
 	for id, key := range c.VerificationKeys {
 		if !factorEvidenceKeyID(id) || len(key) != ed25519.PublicKeySize {
@@ -174,9 +210,10 @@ func NewTOTPActiveStepUpService(enrollment *TOTPEnrollmentService, c TOTPActiveS
 		Comparison                         [32]byte
 		Version                            uint32
 		TTL                                time.Duration
-		EmailChange                        bool `json:",omitempty"`
-		TrustedDeviceRevoke                bool `json:",omitempty"`
-	}{s.shared.identity, c.AllowedOrigins, c.Issuer, c.Environment, c.Audience, id, key, sha256.Sum256(c.ComparisonKey[:]), c.ComparisonKeyVersion, c.TTL, c.EmailChange, c.TrustedDeviceRevoke})
+		EmailChange                        bool           `json:",omitempty"`
+		TrustedDeviceRevoke                bool           `json:",omitempty"`
+		OrganizationActions                []auth.Purpose `json:",omitempty"`
+	}{s.shared.identity, c.AllowedOrigins, c.Issuer, c.Environment, c.Audience, id, key, sha256.Sum256(c.ComparisonKey[:]), c.ComparisonKeyVersion, c.TTL, c.EmailChange, c.TrustedDeviceRevoke, c.OrganizationActions})
 	if err != nil {
 		return nil, invalidAuthority()
 	}
@@ -221,6 +258,8 @@ func (s *activeStepUpState) permitsPurpose(p auth.Purpose) bool {
 		return s.config.EmailChange
 	case "identity.mfa.trusted-device-revoke":
 		return s.config.TrustedDeviceRevoke
+	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		return slices.Contains(s.config.OrganizationActions, p)
 	default:
 		return false
 	}

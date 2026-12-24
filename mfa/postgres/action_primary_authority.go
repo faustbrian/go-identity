@@ -121,3 +121,49 @@ func actionPrimaryFactorSubjects(s identity.FeatureCommandSpec, f kernel.Feature
 	}
 	return subjects, nil
 }
+
+// RequireActionPrimaryTOTPFactors is RequireActionPrimaryFactors for a
+// TOTP-enrolled acting owner of an organization archive, restore, delete or
+// owner transfer, whose fresh proof is an action-bound TOTP step-up. In
+// canonical subject order it fences the actor's confirmed session factor
+// (factorID at the exact enrollment and generation, with actor.AuthorityVersion
+// bound as action-primary.actor-factor-version) and, for a transfer, the
+// target's exact factor generation (action-primary.target-factor-version)
+// whether or not the target is enrolled. Archive, restore and delete bind
+// equal versions for the actor alone. It locks rows until Work closes and
+// must run, in canonical order, before the action proof's own factor fence;
+// propagate every error to abort. It creates no proof and consumes nothing.
+func RequireActionPrimaryTOTPFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, factorID string, actor TOTPSessionFactorState, targetVersion uint64) error {
+	if ctx == nil || owner == nil || actor.EnrollmentVersion == 0 || actor.AuthorityVersion == 0 {
+		return invalidAuthority()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := identity.ParseCommandID(factorID); err != nil {
+		return invalidAuthority()
+	}
+	s, ok := command.Feature()
+	b, f, _, err := w.FeatureScope(owner)
+	if err != nil || !ok || b != s.Binding {
+		return invalidAuthority()
+	}
+	if _, organization := organizationActionOperation(s.Operation.OperationID); !organization {
+		return invalidAuthority()
+	}
+	subjects, err := actionPrimaryFactorSubjects(s, f, actor.AuthorityVersion, targetVersion)
+	if err != nil {
+		return err
+	}
+	for _, subject := range subjects {
+		if string(subject.user) == string(b.ActorID) {
+			err = requireTOTPSessionFactor(ctx, w, b, subject.user, factorID, actor)
+		} else {
+			_, err = readFactorAuthority(ctx, w, b, subject.user, subject.version)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}

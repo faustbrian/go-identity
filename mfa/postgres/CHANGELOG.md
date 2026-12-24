@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `TOTPActiveStepUpConfig.OrganizationActions`,
+  `NewOrganizationActionFactorSource`, `OrganizationActionFactorMigrationSource`,
+  `RecoverOrganizationActionFactorUse` and `RequireActionPrimaryTOTPFactors`:
+  a TOTP-enrolled organization owner's fresh credential-specific
+  reauthentication is a one-use step-up proof bound to the exact action,
+  session and actor, and an owner transfer may target an enrolled member.
+
 - SecurityKeyEnrollmentPrimarySource gains AuthenticateSecurityKeySession.
   Verify authenticates the current session and CSRF synchronizer before
   admission, and discloses an outcome only to the original user's unrevoked

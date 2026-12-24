@@ -90,6 +90,8 @@ func nativeFactorEvidencePurpose(p auth.Purpose) bool {
 	switch p {
 	case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request", "identity.mfa.trusted-device-revoke":
 		return true
+	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		return true
 	default:
 		return false
 	}
