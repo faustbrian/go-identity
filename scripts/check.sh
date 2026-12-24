@@ -45,7 +45,7 @@ RACE_MODULES=(all)
 GOSEC_MODULES=(
   apikey/valkey http/oauth http/scim http/sso identitytest/postgresfixture identitytest/reference impersonation
   impersonation/postgres oauth oauth/onetap oauth/postgres oauth/providers
-  oauth/proxy session/valkey
+  oauth/proxy session/postgres session/valkey
 )
 # No module promises a stable API yet.
 API_MODULES=()
