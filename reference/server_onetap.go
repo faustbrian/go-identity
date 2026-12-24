@@ -36,7 +36,7 @@ func (s *Server) oneTapFeature(network identityhttp.NetworkConfig) (*identityhtt
 	} else if n.http.EnableStart {
 		start := func(ctx context.Context, req onetap.BrowserStartRequest) (oauthhttp.OneTapStartHTTPResult, error) {
 			result, err := n.start.Start(ctx, req)
-			projection := oauthhttp.OneTapStartHTTPResult{CommandID: result.CommandID, Outcome: result.Outcome, Replayed: result.Replayed}
+			projection := oauthhttp.OneTapStartHTTPResult{CommandID: result.CommandID, Outcome: result.Outcome, Replayed: result.Replayed, RetryAfter: result.RetryAfter}
 			if browser, ok := result.Browser(); ok && err == nil {
 				projection.FlowID, projection.ClientID, projection.Nonce, projection.Origin = browser.FlowID, browser.ClientID, browser.Nonce, browser.Origin
 				projection.ExpiresAt, projection.Options, projection.Cookie, projection.Token = browser.ExpiresAt, browser.Options, browser.Cookie, browser.Token
@@ -94,7 +94,7 @@ func (s *Server) oneTapRedirectOperations(network identityhttp.NetworkConfig, n 
 	if n.http.EnableStart {
 		start := func(ctx context.Context, req onetap.BrowserRedirectStartRequest) (oauthhttp.OneTapRedirectStartHTTPResult, error) {
 			result, err := n.start.StartRedirect(ctx, req)
-			projection := oauthhttp.OneTapRedirectStartHTTPResult{CommandID: result.CommandID, Outcome: result.Outcome, Replayed: result.Replayed}
+			projection := oauthhttp.OneTapRedirectStartHTTPResult{CommandID: result.CommandID, Outcome: result.Outcome, Replayed: result.Replayed, RetryAfter: result.RetryAfter}
 			if browser, ok := result.RedirectBrowser(); ok && err == nil {
 				projection.Projection, projection.Cookie, projection.Token = browser.Projection, browser.Cookie, browser.Token
 			}
