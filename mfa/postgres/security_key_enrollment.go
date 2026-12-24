@@ -111,12 +111,18 @@ func (p PreparedSecurityKeyEnrollment) Fields() ([]identity.FeatureField, error)
 	number := func(name string, value uint64) identity.FeatureField {
 		return identity.FeatureField{Name: name, Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: value}}
 	}
+	// A non-positive enrollment span would wrap in the unsigned field; it is
+	// never produced by a valid writer, so it fails closed.
+	ttl := m.ExpiresAt.Sub(m.CreatedAt)
+	if ttl <= 0 {
+		return nil, invalidAuthority()
+	}
 	return []identity.FeatureField{
 		text("factor.id", m.FactorID), text("factor.method", "security-key"),
 		text("factor.security-key.creation-command", string(m.CreationCommandID)),
 		text("factor.security-key.rp-id", m.RPID), text("factor.security-key.origin", m.Origin),
 		number("factor.security-key.rp-version", m.RPVersion), number("factor.authority-version", m.AuthorityVersion),
-		number("factor.enrollment-ttl-nanos", uint64(m.ExpiresAt.Sub(m.CreatedAt))),
+		number("factor.enrollment-ttl-nanos", uint64(ttl)),
 		{Name: "factor.enrollment-created-at", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: m.CreatedAt}},
 		{Name: "factor.enrollment-expires-at", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: m.ExpiresAt}},
 		{Name: "factor.security-key.user-handle", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(m.UserHandle)}},

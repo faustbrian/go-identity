@@ -134,3 +134,15 @@ func TestSecurityKeyPendingEnrollmentRejectsPasskeyAssertionsAndUnboundScope(t *
 		t.Fatal("zero pending intent admitted")
 	}
 }
+
+// A pending span that is not positive would wrap in the unsigned TTL field;
+// Fields refuses it rather than recording a huge enrollment lifetime.
+func TestSecurityKeyPendingFieldsRefuseNonPositiveSpan(t *testing.T) {
+	at := time.Unix(1800000000, 0).UTC()
+	for _, expires := range []time.Time{at, at.Add(-time.Second)} {
+		p := PreparedSecurityKeyEnrollment{state: &securityKeyPendingEnrollment{metadata: PendingSecurityKeyMetadata{CreatedAt: at, ExpiresAt: expires}}}
+		if fields, err := p.Fields(); err == nil || fields != nil {
+			t.Fatal("non-positive pending span produced fields", expires.Sub(at))
+		}
+	}
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pending security-key fields refuse a non-positive enrollment span instead
+  of wrapping it into the unsigned TTL field.
+
 - SecurityKeyEnrollmentService.VerifyEnrollment runs under the client's
   CommandID, not a request key. A committed same-command retry with the same
   request returns metadata; a changed request is a ConflictError; one racing
