@@ -9,7 +9,9 @@
   session commit in one transaction; a retry returns metadata only.
   `FeatureSet.MFASecurityKeyCompletion` exposes the composed service. The
   graph installs the security-key session record history (schemas 23 and 24)
-  after the password MFA session history.
+  after the password MFA session history. PasswordSignin MFA offering
+  "security-key" now requires SecurityKeys.Assertion and
+  SecurityKeys.Completion, so every offered continuation can complete.
 
 - JWT access issuers (workload and OIDC) refuse at composition a signing
   authority whose maximum TTL is shorter than `Protocol.AccessTTL`; before,
@@ -56,8 +58,7 @@
   an OTP send, and requires PasswordSignin MFA to allow "security-key".
   `FeatureSet.MFASecurityKeyAssertion` exposes the composed service.
   PasswordSignin MFA may offer "security-key" only with SecurityKeys
-  selected. Security-key completion has not shipped: no graph may select
-  security-key sign-in until it does.
+  selected.
 
 - Wire phone password reset `Request.Suppression`. Selecting it requires
   preparation provenance and the user-anonymization phone reset request-input

@@ -134,10 +134,10 @@ func (PasswordSigninConfiguration) MarshalText() ([]byte, error) {
 }
 
 // validatePasswordSigninSecurityKeySelection refuses a password sign-in that
-// offers "security-key" without selected security-key storage: the offer
-// could never be honored and the sign-in fence would read absent storage.
+// offers "security-key" without security-key storage, assertion options and
+// completion: the offer could never be completed with a key.
 func validatePasswordSigninSecurityKeySelection(c StoreConfiguration) error {
-	if c.PasswordSignin != nil && c.PasswordSignin.MFA != nil && slices.Contains(c.PasswordSignin.MFA.AllowedMethods, "security-key") && c.SecurityKeys == nil {
+	if c.PasswordSignin != nil && c.PasswordSignin.MFA != nil && slices.Contains(c.PasswordSignin.MFA.AllowedMethods, "security-key") && (c.SecurityKeys == nil || c.SecurityKeys.Assertion == nil || c.SecurityKeys.Completion == nil) {
 		return identity.InvalidInputError{Field: "reference_password_signin_security_key"}
 	}
 	return nil

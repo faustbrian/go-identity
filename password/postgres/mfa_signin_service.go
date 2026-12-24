@@ -33,9 +33,9 @@ type MFAChallengeConfig struct {
 	// AllowedMethods is an owned explicit TOTP/OTP/security-key selection with
 	// optional recovery-code. security-key requires security-key storage and
 	// MaxAttempts of at least two, and is offered only to an account holding a
-	// confirmed key. Security-key completion (assert-verify) has not shipped:
-	// do not select security-key until it does, or the continuation can be
-	// started but never completed with a key.
+	// confirmed key. Compose security-key assertion options and completion
+	// (assert-verify) with it, or the continuation can be started but never
+	// completed with a key.
 	// Empty preserves the existing TOTP-only profile. Selection grants no factor
 	// authority; completion independently verifies the enrolled method and shares
 	// one original attempt budget. Unsupported methods and duplicates deny.
