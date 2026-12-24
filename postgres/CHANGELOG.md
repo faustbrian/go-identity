@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `LockStatusCascadeConsumer`, `AcknowledgeStatusCascadeConsumer` and
+  `ReadStatusCascadeSettlement` for consumers of the password compromise
+  status cascade, plus `StatusConsumerAcknowledgementMigrationSource`, an
+  append-only acknowledgement ledger that runs after
+  `PasswordCompromiseCascadeMigrationSource`. A consumer records `applied`,
+  `not_applicable` or `limited` once; a replay returns the original and a
+  different outcome conflicts. Settlement is derived from the ledger and
+  stays pending while any frozen consumer lacks an acknowledgement; the
+  cascade row itself stays pending.
+
 - Add `UserAnonymizeOAuthProxyApplication`, the kernel's application of the
   identity/oauth/proxy anonymization acknowledgement. It applies only the
   consumer's exact checkpoint 1, applied or not-applicable, read through a

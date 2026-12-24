@@ -106,6 +106,13 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			t.Fatal("install the password compromise cascade storage", step.Name(), err)
 		}
 	}
+	acknowledgements, err := (StatusConsumerAcknowledgementMigrationSource{Version: 14}).Load(ctx)
+	if err != nil || len(acknowledgements) != 1 {
+		t.Fatal("status consumer acknowledgement history", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, acknowledgements[0].UpSQL()); err != nil {
+		t.Fatal("install the status consumer acknowledgements", err)
+	}
 	contracts := map[string]StatusConsumerContract{}
 	for i, id := range identity.PasswordCompromiseConsumers() {
 		contracts[id] = StatusConsumerContract{Version: 1, Fingerprint: [32]byte{byte(i + 1)}}
@@ -293,6 +300,9 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			}
 			if success && (cascades != 1 || consumers != len(identity.PasswordCompromiseConsumers()) || linked != 1 || result.Cascade == nil || result.Cascade.Validate(b) != nil) || !success && (cascades != 0 || consumers != 0) {
 				t.Fatal("the password compromise cascade was not admitted atomically", cascades, consumers, linked)
+			}
+			if scenario == "commit" {
+				testStatusCascadeConsumers(t, ctx, pool, StatusCascadeConsumerScope{TenantID: b.TenantID, UserID: b.UserID, CascadeID: result.Cascade.CascadeID, CommandID: b.CommandID}, contracts)
 			}
 			if success {
 				if _, e := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), string(b.UserID)); e != nil {
