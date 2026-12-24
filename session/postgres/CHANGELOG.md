@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `ReserveOAuthMFAChallengePreAuth` and
+  `FinalizeOAuthMFAChallengePreAuth`. The identity.oauth.mfa-challenge
+  command consumes the original OAuth signin browser (action
+  identity.oauth.callback) under its own command and policy; generic
+  consumption is unchanged.
+
 - `SSOProviderDeletionSessionRevocationMigrationSource` accepts an empty
   `PreviousConstraint`: it then selects the sole installed purpose guard
   when it runs, so its SQL and checksums stay the same whether enterprise
