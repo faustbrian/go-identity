@@ -89,8 +89,16 @@ func (r *Repository) List(ctx context.Context, q identity.ListUsersQuery) (page 
 		return page, identity.UnavailableError{}
 	}
 	expires := q.ExpiresAt.UnixNano()
-	if expires <= now || snapshot == "" && expires-now > int64(15*time.Minute) {
+	if expires <= now {
 		return page, invalidList()
+	}
+	// The service stamped a first page's expiry on its own clock, at most 15
+	// minutes ahead. The cap is a not-before check on the issue time it
+	// implies, so that time may lead database time by MaximumStampLead.
+	if snapshot == "" && expires-now > int64(15*time.Minute) {
+		if _, err := identity.DeadlineInstant(time.Unix(0, now), time.Unix(0, expires-int64(15*time.Minute))); err != nil {
+			return page, invalidList()
+		}
 	}
 	bounded, stop := context.WithTimeout(bounded, time.Duration(expires-now)-time.Since(boundary))
 	defer stop()

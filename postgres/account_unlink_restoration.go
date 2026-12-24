@@ -56,7 +56,13 @@ func sameAccountUnlinkRestoredIntent(original, generated identity.Command) bool 
 	}
 	proof := spec.Proof.Payload()
 	primary := input.Primary.Proof
-	return !proof.IssuedAt.Before(primary.IssuedAt) && !proof.ExpiresAt.After(primary.ExpiresAt)
+	// The unlink proof is stamped on database time truncated to the second
+	// and its parent on the clock that verified the password, so the parent
+	// may lead it by identity.MaximumStampLead.
+	if _, err := identity.DeadlineInstant(proof.IssuedAt, primary.IssuedAt); err != nil {
+		return false
+	}
+	return !proof.ExpiresAt.After(primary.ExpiresAt)
 }
 
 // Original journal identity and generated execution intent are deliberately
