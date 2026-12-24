@@ -31,7 +31,11 @@ import (
 // histories before calling. This configuration is not request data or a UI.
 type MFAChallengeConfig struct {
 	// AllowedMethods is an owned explicit TOTP/OTP/security-key selection with
-	// optional recovery-code. security-key requires security-key storage.
+	// optional recovery-code. security-key requires security-key storage and
+	// MaxAttempts of at least two, and is offered only to an account holding a
+	// confirmed key. Security-key completion (assert-verify) has not shipped:
+	// do not select security-key until it does, or the continuation can be
+	// started but never completed with a key.
 	// Empty preserves the existing TOTP-only profile. Selection grants no factor
 	// authority; completion independently verifies the enrolled method and shares
 	// one original attempt budget. Unsupported methods and duplicates deny.
@@ -103,6 +107,9 @@ func newMFASigninService(pool *database.Pool, c SigninConfig, m MFAChallengeConf
 	methods, methodErr := freezeMFACompletionMethods(m.AllowedMethods)
 	if methodErr != nil {
 		return nil, methodErr
+	}
+	if err := requireSecurityKeyAttempts(methods, m.MaxAttempts); err != nil {
+		return nil, err
 	}
 	u, err := url.Parse(m.IssuerURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawFragment != "" || u.Opaque != "" || len(m.IssuerURL) > 2048 || m.Lifetime < time.Second || m.Lifetime > 5*time.Minute || m.Lifetime%time.Second != 0 || m.MaxAttempts < 1 || m.MaxAttempts > 100 || m.Issuer.Audience != c.Profile.Audience {
@@ -305,4 +312,14 @@ func (s *SigninService) accountMFAMethods(ctx context.Context, tenant identity.T
 		return nil, identity.ForbiddenError{}
 	}
 	return methods, nil
+}
+
+// requireSecurityKeyAttempts refuses security-key with fewer than two
+// continuation attempts: an options round never spends the last attempt,
+// so with one attempt no assertion could ever be requested.
+func requireSecurityKeyAttempts(methods []string, maxAttempts uint32) error {
+	if slices.Contains(methods, "security-key") && maxAttempts < 2 {
+		return password.ErrPasswordWork
+	}
+	return nil
 }

@@ -9,6 +9,8 @@
   confirmed key at the read factor generation; other accounts get the
   remaining methods, and with none left the sign-in is refused. A failed
   read fails the sign-in instead of dropping the method.
+- Selecting "security-key" requires MaxAttempts of at least two. Do not
+  select security-key until security-key completion ships.
 
 - Add `ConsumptionPurposeMigrationSource`, which adds one stacked consumption
   purpose (user anonymization, deletion request, organization deletion or

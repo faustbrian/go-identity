@@ -42,3 +42,14 @@ func TestMFACompletionMethodSelectionIsClosedAndOwned(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityKeySelectionRequiresTwoAttempts(t *testing.T) {
+	for attempts, allowed := range map[uint32]bool{0: false, 1: false, 2: true, 3: true} {
+		if err := requireSecurityKeyAttempts([]string{"otp", "security-key"}, attempts); (err == nil) != allowed {
+			t.Fatal("security-key attempt floor", attempts, err)
+		}
+	}
+	if err := requireSecurityKeyAttempts([]string{"totp"}, 1); err != nil {
+		t.Fatal("attempt floor applied without security-key", err)
+	}
+}

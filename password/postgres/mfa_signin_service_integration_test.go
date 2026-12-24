@@ -522,4 +522,130 @@ VALUES($1,$2,$3,2,1,2,'email','email',1,1,$4,'identity.mfa.enable',clock_timesta
 			t.Fatal("actual child resolved an unowned OTP factor")
 		}
 	}
+	testPasswordSecurityKeyChallengeSelection(t, ctx, pool, c, mc, request, mfapg.OTPFactorMigrationSource{Base: references, Version: 7})
+}
+
+// Security-key rows are storage fixtures, not an assertion verifier. This
+// proves only which methods a password continuation offers: security-key
+// exactly when the account holds a key confirmed at the locked generation.
+func testPasswordSecurityKeyChallengeSelection(t *testing.T, ctx context.Context, pool *database.Pool, c SigninConfig, mc MFAChallengeConfig, request password.SigninRequest, otp mfapg.OTPFactorMigrationSource) {
+	t.Helper()
+	if _, err := mfapg.ReadPasswordSigninSecurityKey(ctx, pool, signinTestTenant, signinTestUser, 3, time.Second); err == nil {
+		t.Fatal("absent security-key storage read as no key")
+	}
+	history, err := (mfapg.SecurityKeyFactorMigrationSource{Base: mfapg.SecurityKeyEnrollmentMigrationSource{Base: otp, Version: 8}, IndexVersion: 9, Version: 10}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range history[len(history)-3:] {
+		if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
+			t.Fatal("selected security-key history unavailable", err)
+		}
+	}
+	seedCommand := func(purpose string) []byte {
+		id, _ := identity.NewCommandID()
+		raw, _ := base64.RawURLEncoding.DecodeString(string(id))
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES($1,$2,$3,$4,1,decode('01','hex'))`, raw, signinTestTenant, purpose, make([]byte, 32)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES($1,$2,$3)`, raw, signinTestTenant, purpose); err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	// The OTP selection left the email recipient unverified; restore it so
+	// the confirmed OTP factor is the account's other method again.
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.identifiers SET verified=true,is_primary=true,verification_state=2,verified_at=clock_timestamp() WHERE tenant_id=$1 AND identifier_id='email'`, signinTestTenant); err != nil {
+		t.Fatal(err)
+	}
+	mc.AllowedMethods = []string{"otp", "security-key"}
+	service, err := NewMFASigninService(pool, c, mc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signin := func() (password.SigninResult, string, []string) {
+		t.Helper()
+		r := request
+		r.PreAuthID, _ = identity.NewPreAuthTransactionID()
+		at := time.Now().UTC().Truncate(time.Microsecond)
+		binding := session.PreAuthBinding{ID: r.PreAuthID, Intent: session.PreAuthIntent{TenantID: r.TenantID, Action: "identity.password.signin", Origin: r.Origin, CallbackURL: r.CallbackURL, Nonce: [32]byte{3}, Remember: r.Remember, PolicyID: c.PolicyID, PolicyVersion: 3}, IssuedAt: at, ExpiresAt: at.Add(5 * time.Minute)}
+		token, _ := session.ParseToken(r.Cookie.Token())
+		digest, _ := token.PreAuthDigest(c.FlowKeys[0], binding)
+		flow, flowErr := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: binding, Cookie: digest, Version: 1})
+		if flowErr != nil || sessionpg.InsertPreAuth(ctx, signinTestTx{pool}, c.Session, flow) != nil {
+			t.Fatal("security-key password browser fixture unavailable", flowErr)
+		}
+		out, _ := service.Signin(ctx, r)
+		var state string
+		if err := pool.Raw().QueryRow(ctx, `SELECT state FROM signin_sessions.preauth_transactions WHERE flow_id=$1`, string(r.PreAuthID)).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		if out.State != auth.SignInStateChallengeRequired {
+			return out, state, nil
+		}
+		verifier, _ := capability.NewService(mc.Issuer.Crypto)
+		grant, err := verifier.Verify(ctx, out.Challenge.Proof, "identity.mfa.complete", c.Profile.Audience)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, _ := mfapg.NewContinuationReader(pool, time.Second)
+		continuation, err := reader.Read(ctx, grant, mc.IssuerURL)
+		scope, scopeErr := continuation.Bindings()
+		if err != nil || scopeErr != nil {
+			t.Fatal("password continuation unreadable", err, scopeErr)
+		}
+		return out, state, scope.AllowedMethods
+	}
+	// No key: the continuation keeps OTP and never offers security-key.
+	if present, err := mfapg.ReadPasswordSigninSecurityKey(ctx, pool, signinTestTenant, signinTestUser, 3, time.Second); err != nil || present {
+		t.Fatal("an account without a key read as holding one", present, err)
+	}
+	if out, state, methods := signin(); out.State != auth.SignInStateChallengeRequired || state != "consumed" || len(methods) != 1 || methods[0] != "otp" {
+		t.Fatal("an account without a key was offered security-key or lost OTP", out.State, state, methods)
+	}
+	factor, _ := identity.NewCommandID()
+	created, activated := seedCommand("identity.mfa.security-key-register-options"), seedCommand("identity.mfa.security-key-register-verify")
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id,row_version,authority_version,rp_id,origin,rp_version,user_handle,created_command_id,created_purpose,created_at,expires_at)
+VALUES($1,$2,$3,1,2,'example.com','https://login.example.com',1,decode(repeat('09',32),'hex'),$4,'identity.mfa.security-key-register-options',clock_timestamp()-interval '9 minutes',clock_timestamp()-interval '8 minutes')`, signinTestTenant, signinTestUser, string(factor), created); err != nil {
+		t.Fatal("security-key enrollment fixture unavailable", err)
+	}
+	// A key confirmed at a later generation than the locked one never counts.
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity_mfa.security_key_factors(tenant_id,user_id,factor_id,row_version,credential_id,authority_before,activation_command_id,activation_purpose,confirmed_at)
+VALUES($1,$2,$3,2,'\x6b6579',3,$4,'identity.mfa.security-key-register-verify',clock_timestamp()-interval '7 minutes')`, signinTestTenant, signinTestUser, string(factor), activated); err != nil {
+		t.Fatal("security-key factor fixture unavailable", err)
+	}
+	if present, err := mfapg.ReadPasswordSigninSecurityKey(ctx, pool, signinTestTenant, signinTestUser, 3, time.Second); err != nil || present {
+		t.Fatal("a key confirmed after the generation counted", present, err)
+	}
+	if _, _, methods := signin(); len(methods) != 1 || methods[0] != "otp" {
+		t.Fatal("a later-generation key was offered", methods)
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_mfa.security_key_factors SET authority_before=2 WHERE tenant_id=$1 AND factor_id=$2`, signinTestTenant, string(factor)); err != nil {
+		t.Fatal(err)
+	}
+	if present, err := mfapg.ReadPasswordSigninSecurityKey(ctx, pool, signinTestTenant, signinTestUser, 3, time.Second); err != nil || !present {
+		t.Fatal("a key confirmed at the generation was not read", present, err)
+	}
+	if present, err := mfapg.ReadPasswordSigninSecurityKey(ctx, pool, signinTestTenant, signinTestUser, 4, time.Second); err != nil || present {
+		t.Fatal("a stale generation read a key", present, err)
+	}
+	if out, state, methods := signin(); out.State != auth.SignInStateChallengeRequired || state != "consumed" || len(methods) != 2 || methods[0] != "otp" || methods[1] != "security-key" {
+		t.Fatal("an account with a confirmed key was not offered security-key", out.State, state, methods)
+	}
+	// The key is removed after the pre-read offered it, before the protected
+	// Work: the fence under the locked generation refuses the continuation.
+	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.remove_security_key_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM identity_mfa.security_key_factors WHERE tenant_id=NEW.tenant_id; RETURN NEW; END $$;
+CREATE TRIGGER remove_security_key_fixture AFTER INSERT ON identity.commands FOR EACH ROW WHEN (NEW.purpose='identity.password.signin') EXECUTE FUNCTION public.remove_security_key_fixture()`); err != nil {
+		t.Fatal(err)
+	}
+	if out, state, _ := signin(); out.State == auth.SignInStateChallengeRequired || out.State == auth.SignInStateAuthenticated || out.Challenge.Proof != (capability.Proof{}) || state != "issued" {
+		t.Fatal("a continuation offered a key removed under the lock", out.State, state)
+	}
+	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER remove_security_key_fixture ON identity.commands; DROP FUNCTION public.remove_security_key_fixture()`); err != nil {
+		t.Fatal(err)
+	}
+	// With the key gone, the next sign-in keeps OTP only.
+	if _, _, methods := signin(); len(methods) != 1 || methods[0] != "otp" {
+		t.Fatal("a removed key was still offered", methods)
+	}
 }
