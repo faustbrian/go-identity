@@ -471,12 +471,13 @@ func (s CaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvidenceInten
 
 // CaptchaDenialOutage classifies one observed denial from IssueObserving. It
 // reports true for a retryable outage: cancellation, deadline or local clock
-// failure, a transient or unusable provider outcome, or a provider error with
-// no normalized outcome. A definite provider answer (rejected, binding
-// mismatch, or solved but refused by the issuer's own policy) is false even
-// when the provider adapter returns its error alongside the observation.
+// failure, a transient, unusable, zero or unknown provider outcome, or a
+// solved observation refused for a deployment or adapter fault. A definite
+// answer about the client's response (rejected, binding mismatch, or solved
+// but refused for its hostname, origin, action, score or validity window) is
+// false even when the provider adapter returns its error alongside it.
 func CaptchaDenialOutage(o CaptchaObservation, cause error) bool {
-	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, ErrInvalidContext) {
+	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, ErrInvalidContext) || errors.Is(cause, errCaptchaObservationFault) {
 		return true
 	}
 	switch o.Outcome {
@@ -485,8 +486,8 @@ func CaptchaDenialOutage(o CaptchaObservation, cause error) bool {
 	case CaptchaUnavailable, CaptchaMalformed, CaptchaThrottled, CaptchaCancelled, CaptchaAmbiguous, CaptchaUnsupported:
 		return true
 	default:
-		// No normalized outcome: only a provider error makes it an outage.
-		return cause != nil
+		// A zero or unknown outcome is never a definite answer.
+		return true
 	}
 }
 
@@ -534,12 +535,14 @@ func (s CaptchaEvidenceIssuer) issue(ctx context.Context, i CaptchaEvidenceInten
 	}
 	verifiedAt := now
 	facts, verifyErr := s.state.config.Verify(bounded, CaptchaVerificationRequest{CommandID: i.state.request.CommandID, Flow: i.state.request.Flow, Token: token})
-	deny := func(cause error) (CaptchaEvidenceResult, error) {
+	// observed reaches only the observer; the caller's error is cause.
+	denyObserved := func(cause, observed error) (CaptchaEvidenceResult, error) {
 		if rejected != nil {
-			cause = errors.Join(cause, rejected(facts, errors.Join(verifyErr, cause)))
+			cause = errors.Join(cause, rejected(facts, errors.Join(verifyErr, cause, observed)))
 		}
 		return CaptchaEvidenceResult{Outcome: EvidenceDenied}, cause
 	}
+	deny := func(cause error) (CaptchaEvidenceResult, error) { return denyObserved(cause, nil) }
 	now = s.state.config.Clock()
 	if err := bounded.Err(); err != nil {
 		return deny(err)
@@ -550,9 +553,15 @@ func (s CaptchaEvidenceIssuer) issue(ctx context.Context, i CaptchaEvidenceInten
 	if verifyErr != nil {
 		return deny(nil)
 	}
-	expires, ok := s.admitFacts(i, facts, verifiedAt, now)
-	if !ok {
+	expires, refusal := s.admitFacts(i, facts, verifiedAt, now)
+	switch refusal {
+	case captchaAdmitted:
+	case captchaFault:
+		return denyObserved(nil, errCaptchaObservationFault)
+	case captchaDefinite:
 		return deny(nil)
+	default:
+		return denyObserved(nil, errCaptchaObservationFault)
 	}
 	preparedAt := now.UTC().Truncate(time.Microsecond)
 	if preparedAt.Before(now) {
@@ -634,35 +643,60 @@ func captchaExecutionResult(i CaptchaEvidenceIntent, e CaptchaEvidenceExecution)
 	return r, nil
 }
 
-func (s CaptchaEvidenceIssuer) admitFacts(i CaptchaEvidenceIntent, f CaptchaObservation, verifiedAt, now time.Time) (time.Time, bool) {
+// captchaRefusal is why admitFacts refused an observation: a definite
+// answer about the client's response, or a deployment or adapter fault.
+type captchaRefusal uint8
+
+const (
+	captchaAdmitted captchaRefusal = iota
+	captchaDefinite
+	captchaFault
+)
+
+// errCaptchaObservationFault reports to an IssueObserving observer that a
+// solved observation was refused for a deployment or adapter fault (wrong
+// provider, site, API, version, tier or configuration version, a wrong
+// command or flow echo, or malformed fields), which is an outage.
+var errCaptchaObservationFault = errors.New("risk: CAPTCHA observation fault")
+
+func (s CaptchaEvidenceIssuer) admitFacts(i CaptchaEvidenceIntent, f CaptchaObservation, verifiedAt, now time.Time) (time.Time, captchaRefusal) {
 	c, b := s.state.config, i.state.replay.state.binding
-	if f.Flow.state == nil || f.Flow.state.input != b.Flow || f.CommandID != i.state.request.CommandID || f.Provider != b.Provider || f.Site != b.Site || f.APIProfile != b.APIProfile || f.ConfigurationVersion != b.ConfigurationVersion || f.API != c.API || f.Version != c.Version || f.Tier != c.Tier || f.Outcome != CaptchaSolved || len(f.ReasonCodes) > 32 {
-		return time.Time{}, false
+	if f.Outcome != CaptchaSolved {
+		// The normalized outcome itself classifies a non-solved answer.
+		return time.Time{}, captchaDefinite
+	}
+	if f.Flow.state == nil || f.Flow.state.input != b.Flow || f.CommandID != i.state.request.CommandID || f.Provider != b.Provider || f.Site != b.Site || f.APIProfile != b.APIProfile || f.ConfigurationVersion != b.ConfigurationVersion || f.API != c.API || f.Version != c.Version || f.Tier != c.Tier || len(f.ReasonCodes) > 32 {
+		return time.Time{}, captchaFault
 	}
 	for _, reason := range f.ReasonCodes {
 		if !captchaASCII(reason, 64) {
-			return time.Time{}, false
+			return time.Time{}, captchaFault
 		}
 	}
-	if !captchaField(f.Hostname, c.Capabilities.Hostname, 253) || !captchaField(f.Origin, c.Capabilities.Origin, 512) || !captchaField(f.Action, c.Capabilities.Action, 128) || c.Capabilities.Hostname && (!captchaHostname(f.Hostname.Value) || !slices.Contains(c.Hostnames, f.Hostname.Value)) || c.Capabilities.Origin && (!captchaOrigin(f.Origin.Value) || !slices.Contains(c.Origins, f.Origin.Value)) || c.Capabilities.Action && f.Action.Value != c.ExpectedAction || f.ScoreAvailable != c.Capabilities.Score || !captchaScore(f.Score) || !f.ScoreAvailable && f.Score != 0 || c.ScoreThreshold != nil && f.Score < *c.ScoreThreshold {
-		return time.Time{}, false
+	if !captchaField(f.Hostname, c.Capabilities.Hostname, 253) || !captchaField(f.Origin, c.Capabilities.Origin, 512) || !captchaField(f.Action, c.Capabilities.Action, 128) || f.ScoreAvailable != c.Capabilities.Score || !captchaScore(f.Score) || !f.ScoreAvailable && f.Score != 0 || !c.Capabilities.ChallengeTime && !f.ChallengeTime.IsZero() || !validTime(f.ObservedAt) || !validTime(f.ExpiresAt) {
+		return time.Time{}, captchaFault
 	}
-	if !validTime(f.ObservedAt) || !validTime(f.ExpiresAt) || f.ObservedAt.After(now) || !f.ExpiresAt.After(f.ObservedAt) || f.ExpiresAt.Sub(f.ObservedAt) > c.Lifetime || !now.Before(f.ExpiresAt) {
-		return time.Time{}, false
+	// Only what the client's response carries is a definite refusal.
+	if c.Capabilities.Hostname && (!captchaHostname(f.Hostname.Value) || !slices.Contains(c.Hostnames, f.Hostname.Value)) || c.Capabilities.Origin && (!captchaOrigin(f.Origin.Value) || !slices.Contains(c.Origins, f.Origin.Value)) || c.Capabilities.Action && f.Action.Value != c.ExpectedAction || c.ScoreThreshold != nil && f.Score < *c.ScoreThreshold {
+		return time.Time{}, captchaDefinite
+	}
+	if f.ObservedAt.After(now) || !f.ExpiresAt.After(f.ObservedAt) || f.ExpiresAt.Sub(f.ObservedAt) > c.Lifetime || !now.Before(f.ExpiresAt) {
+		return time.Time{}, captchaDefinite
 	}
 	// The callback cannot renew validity by reporting completion as its read
 	// beginning. Preserve earlier provider expiry while independently capping
 	// the interval at the core-owned invocation horizon.
 	expires := earlierEvidenceExpiry(f.ExpiresAt, verifiedAt.Add(c.Lifetime))
 	if c.Capabilities.ChallengeTime {
-		if !validTime(f.ChallengeTime) || f.ChallengeTime.After(f.ObservedAt) || !now.Before(f.ChallengeTime.Add(c.ChallengeMaxAge)) {
-			return time.Time{}, false
+		if !validTime(f.ChallengeTime) {
+			return time.Time{}, captchaFault
+		}
+		if f.ChallengeTime.After(f.ObservedAt) || !now.Before(f.ChallengeTime.Add(c.ChallengeMaxAge)) {
+			return time.Time{}, captchaDefinite
 		}
 		expires = earlierEvidenceExpiry(expires, f.ChallengeTime.Add(c.ChallengeMaxAge))
-	} else if !f.ChallengeTime.IsZero() {
-		return time.Time{}, false
 	}
-	return expires, true
+	return expires, captchaAdmitted
 }
 func captchaProof(k EvidenceKey, f CaptchaObservation) [32]byte {
 	fields := []string{f.Provider, f.Site, f.APIProfile, f.ConfigurationVersion, f.API, f.Version, f.Tier, strconv.Itoa(int(f.Outcome)), strconv.FormatBool(f.Hostname.Available), f.Hostname.Value, strconv.FormatBool(f.Origin.Available), f.Origin.Value, strconv.FormatBool(f.Action.Available), f.Action.Value, strconv.FormatBool(f.ScoreAvailable), strconv.FormatFloat(f.Score, 'g', -1, 64), evidenceTime(f.ChallengeTime), evidenceTime(f.ObservedAt), evidenceTime(f.ExpiresAt)}

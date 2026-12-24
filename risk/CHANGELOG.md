@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `CaptchaDenialOutage` treats a zero or unknown outcome, and a solved
+  observation refused for a deployment or adapter fault (provider, site,
+  API, version, tier or configuration mismatch, a wrong flow echo or
+  malformed fields), as an outage. Only refusals of what the client's
+  response carries (hostname, origin, action, score, validity window) stay
+  definite.
+
 - Add `CaptchaDenialOutage`, which tells a retryable provider outage from a
   definite provider answer in an `IssueObserving` denial, including adapters
   that return their error alongside a rejected observation.
