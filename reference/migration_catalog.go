@@ -499,6 +499,11 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		shared.owners[v] = owner
 	}
 	catalog := []migrationHistory{shared}
+	clockLead, err := s.riskClockLeadMigrationHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog = append(catalog, clockLead)
 	if s.state.durable {
 		steps, err := (riskpg.DurableCounterMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
 		if err != nil {
@@ -668,6 +673,11 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		if err != nil {
 			return nil, err
 		}
+		captchaLead, err := captchaClockLeadMigrationHistory(ctx, c.captchaSchema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, captchaLead)
 	}
 	if c.otpSigninFactors {
 		catalog, err = emailOTPFactorMigrationCatalog(ctx, catalog)
