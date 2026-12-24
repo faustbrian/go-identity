@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Password sign-in MFA AllowedMethods may include "security-key", alone or
+  with TOTP, OTP and recovery-code (at most four). It requires security-key
+  storage; username and phone sign-in stay TOTP-only.
+
 - Add `ConsumptionPurposeMigrationSource`, which adds one stacked consumption
   purpose (user anonymization, deletion request, organization deletion or
   security-key enrollment) to the live `reauthentication_consumption_complete`

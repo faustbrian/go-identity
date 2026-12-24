@@ -31,7 +31,12 @@ func TestMFACompletionMethodSelectionIsClosedAndOwned(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range [][]string{{"recovery-code"}, {"totp", "totp"}, {"otp", "otp"}, {"otp", "security-key"}, {"security-key"}, {""}, {"totp", "recovery-code", "totp"}, {"totp", "otp", "recovery-code", "otp"}} {
+	for _, selected := range [][]string{{"security-key"}, {"otp", "security-key"}, {"recovery-code", "security-key"}, {"totp", "otp", "recovery-code", "security-key"}} {
+		if methods, err := freezeMFACompletionMethods(selected); err != nil || len(methods) != len(selected) {
+			t.Fatal("explicit security-key selection denied", selected, err)
+		}
+	}
+	for _, bad := range [][]string{{"recovery-code"}, {"totp", "totp"}, {"otp", "otp"}, {"security-key", "security-key"}, {"passkey"}, {""}, {"totp", "recovery-code", "totp"}, {"totp", "otp", "recovery-code", "otp"}, {"totp", "otp", "recovery-code", "security-key", "passkey"}} {
 		if methods, err := freezeMFACompletionMethods(bad); err == nil || methods != nil {
 			t.Fatal("unsupported method selected")
 		}

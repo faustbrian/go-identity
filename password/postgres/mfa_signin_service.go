@@ -29,7 +29,8 @@ import (
 // Install password primary, MFA continuation/selected factor and complete capability
 // histories before calling. This configuration is not request data or a UI.
 type MFAChallengeConfig struct {
-	// AllowedMethods is an owned explicit TOTP/OTP selection with optional recovery-code.
+	// AllowedMethods is an owned explicit TOTP/OTP/security-key selection with
+	// optional recovery-code. security-key requires security-key storage.
 	// Empty preserves the existing TOTP-only profile. Selection grants no factor
 	// authority; completion independently verifies the enrolled method and shares
 	// one original attempt budget. Unsupported methods and duplicates deny.
@@ -262,16 +263,16 @@ func freezeMFACompletionMethods(input []string) ([]string, error) {
 	if len(input) == 0 {
 		return []string{"totp"}, nil
 	}
-	if len(input) > 3 {
+	if len(input) > 4 {
 		return nil, password.ErrPasswordWork
 	}
 	methods := slices.Clone(input)
 	slices.Sort(methods)
-	if !slices.Contains(methods, "totp") && !slices.Contains(methods, "otp") {
+	if !slices.Contains(methods, "totp") && !slices.Contains(methods, "otp") && !slices.Contains(methods, "security-key") {
 		return nil, password.ErrPasswordWork
 	}
 	for i, method := range methods {
-		if method != "totp" && method != "otp" && method != "recovery-code" || i > 0 && method == methods[i-1] {
+		if method != "totp" && method != "otp" && method != "recovery-code" && method != "security-key" || i > 0 && method == methods[i-1] {
 			return nil, password.ErrPasswordWork
 		}
 	}
