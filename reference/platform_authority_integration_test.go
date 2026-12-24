@@ -233,17 +233,25 @@ func proveReferencePlatformAuthorityHTTP(t *testing.T, ctx context.Context, f li
 	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": []string{kept, dropped}}, "binder-create"); status != http.StatusOK {
 		t.Fatal("platform role create", status, body)
 	}
-	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": dropped, "expected_version": 2, "detach_from_roles": true}, ""); status != http.StatusConflict || started(dropped) != 0 {
+	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": dropped, "expected_version": 2, "detach_from_roles": true}, ""); status != http.StatusConflict || body["error"] != "conflict" || started(dropped) != 0 {
 		t.Fatal("stale statement delete was not a 409 that starts nothing", status, body, started(dropped))
 	}
 	bound := map[string]any{"statement_id": kept, "expected_version": 1, "detach_from_roles": false}
 	if status, body := call("/v1/platform/permission-statement/delete", bound, ""); status != http.StatusOK || body["phase"] != "retiring" {
 		t.Fatal("bound statement did not retire", status, body)
 	}
-	if status, body := call("/v1/platform/permission-statement/delete", bound, ""); status != http.StatusConflict {
+	retiring := func(id string) bool {
+		t.Helper()
+		var state bool
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT retiring FROM identity.platform_statements WHERE statement_id=$1`, id).Scan(&state); err != nil {
+			t.Fatal("statement no longer exists", id, err)
+		}
+		return state
+	}
+	if status, body := call("/v1/platform/permission-statement/delete", bound, ""); status != http.StatusConflict || body["error"] != "conflict" || !retiring(kept) {
 		t.Fatal("bound statement removed without a role disposition", status, body)
 	}
-	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": kept, "expected_version": 1, "detach_from_roles": true}, ""); status != http.StatusConflict {
+	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": kept, "expected_version": 1, "detach_from_roles": true}, ""); status != http.StatusConflict || body["error"] != "conflict" || !retiring(kept) {
 		t.Fatal("statement delete changed its role disposition mid-delete", status, body)
 	}
 	detach := map[string]any{"statement_id": dropped, "expected_version": 1, "detach_from_roles": true}
