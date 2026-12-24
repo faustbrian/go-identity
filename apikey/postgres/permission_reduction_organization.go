@@ -38,12 +38,7 @@ func (OrganizationPermissionReductionStoreConfig) MarshalJSON() ([]byte, error) 
 // existing coordinator. It owns no transaction, journal, pool or goroutine.
 // Its borrowed primary must outlive use. USER constructors/defaults are unchanged.
 func NewOrganizationPermissionReductionStore(primary *Service, c OrganizationPermissionReductionStoreConfig) (*PermissionReductionStore, error) {
-	if primary == nil || primary.config == nil || primary.pool == nil || primary.pool.Raw() == nil || primary.organization == nil || primary.organization.repository == nil || primary.organizationID != "" {
-		return nil, apikey.ErrInvalid
-	}
-	source := primary.config()
-	profile := source.Configuration.Spec()
-	if !scope(string(c.TenantID)) || !scope(string(c.OrganizationID)) || !scope(string(c.ActorID)) || !scope(c.ActorPolicyNamespace) || c.ActorPolicyNamespace == source.Profile.PolicyNamespace || profile.Algorithm != apikey.AlgorithmModernHMACSHA256 || profile.State != apikey.ConfigurationActive || !supportedReduction(profile.PermissionReduction) || profile.Cache != apikey.CacheDisabled {
+	if !reductionPrimary(primary, true, c.ActorPolicyNamespace) || !scope(string(c.TenantID)) || !scope(string(c.OrganizationID)) || !scope(string(c.ActorID)) {
 		return nil, apikey.ErrInvalid
 	}
 	return &PermissionReductionStore{primary: primary, config: PermissionReductionStoreConfig{TenantID: c.TenantID, ActorID: c.ActorID, ActorPolicyNamespace: c.ActorPolicyNamespace}, organizationID: c.OrganizationID}, nil

@@ -48,15 +48,22 @@ type PermissionReductionStore struct {
 // are unchanged. Provision actual actor authority before use. Primary remains
 // borrowed and must outlive the Store; no closer or worker is created.
 func NewPermissionReductionStore(primary *Service, c PermissionReductionStoreConfig) (*PermissionReductionStore, error) {
-	if primary == nil || primary.config == nil || primary.pool == nil || primary.pool.Raw() == nil || primary.organization != nil || primary.organizationID != "" {
-		return nil, apikey.ErrInvalid
-	}
-	source := primary.config()
-	profile := source.Configuration.Spec()
-	if !scope(string(c.TenantID)) || !scope(string(c.UserID)) || !scope(string(c.ActorID)) || !scope(c.ActorPolicyNamespace) || c.ActorPolicyNamespace == source.Profile.PolicyNamespace || profile.Algorithm != apikey.AlgorithmModernHMACSHA256 || profile.State != apikey.ConfigurationActive || !supportedReduction(profile.PermissionReduction) || profile.Cache != apikey.CacheDisabled {
+	if !reductionPrimary(primary, false, c.ActorPolicyNamespace) || !scope(string(c.TenantID)) || !scope(string(c.UserID)) || !scope(string(c.ActorID)) {
 		return nil, apikey.ErrInvalid
 	}
 	return &PermissionReductionStore{primary: primary, config: c}, nil
+}
+
+// reductionPrimary reports whether primary selects a profile permission
+// reduction supports, for user owners or organization owners, with an actor
+// namespace distinct from the primary's owner namespace.
+func reductionPrimary(primary *Service, organization bool, namespace string) bool {
+	if primary == nil || primary.config == nil || primary.pool == nil || primary.pool.Raw() == nil || primary.organizationID != "" || organization != (primary.organization != nil) || organization && primary.organization.repository == nil {
+		return false
+	}
+	source := primary.config()
+	profile := source.Configuration.Spec()
+	return scope(namespace) && namespace != source.Profile.PolicyNamespace && profile.Algorithm == apikey.AlgorithmModernHMACSHA256 && profile.State == apikey.ConfigurationActive && supportedReduction(profile.PermissionReduction) && profile.Cache == apikey.CacheDisabled
 }
 
 func (s *PermissionReductionStore) actorScope() authority.AuthorityScope {

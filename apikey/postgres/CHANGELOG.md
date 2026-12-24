@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `PermissionNarrowingSweeper`: a scheduled, paged sweep that narrows
+  stored user and organization key grants to current permission policy, each
+  key as its own fenced reduction command under a maintenance actor limited to
+  `identity.apikey.update` per owner.
+
 - Add command evidence retention: `CommandEvidenceMigrationSource`, the
   trusted bounded `PurgeCommandEvidence(ctx, horizon, limit)` maintenance call
   and `ErrRetryHorizonExpired`, which an exact retry of a purged command or

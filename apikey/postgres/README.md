@@ -638,6 +638,26 @@ retrieve its original coordinator receipt; do not issue a replacement command
 or re-decide current state. A zero captured fingerprint has no fabricated handle
 and retains the existing `identity.UnknownCommitError` classification.
 
+## Scheduled permission narrowing
+
+Verification enforces current permission policy on every use and narrows a
+key it verifies, but an unused key keeps its wider stored grant.
+`NewPermissionNarrowingSweeper(users, organizations, config)` converges stored
+grants without anyone calling a reduction. `users` is a `NewService` primary;
+`organizations`, optional, a `NewOrganizationService` primary. The config fixes
+the tenant and a maintenance service actor whose namespace differs from the
+owner namespace. `NarrowStalePermissions(ctx, after, limit)` walks up to `limit`
+(1..256) keys after the cursor, bounded as a whole by `MaximumDuration`. For
+each active key whose grant exceeds its owner's current policy it runs the
+existing fenced reduction as that key's own command, through the fixed-owner
+`PermissionReductionStore`. Application policy must allow the actor
+`identity.apikey.update` on each owner, exactly as for that store, and it gains
+nothing more. A failing key is listed in `Failed` and never stops the page or
+rolls another back; a key with nothing to narrow, or whose owner currently
+cannot use it, writes nothing. Run it on a bounded schedule, passing each
+`Next` back until `Done`; convergence after a policy or role change is at most
+one interval times the number of pages.
+
 ## Organization archive revocation
 
 Archiving or deleting an organization advances its credential epoch, and
