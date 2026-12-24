@@ -147,8 +147,9 @@ func (r *Repository) generateResetRequestDeliveryMode(ctx context.Context, b ide
 		if index != 0 || len(out.deliveryWire) != 0 {
 			return password.ErrPasswordWork
 		}
-		grant, err := capability.Verify(ctx, string(token), c.resolver, capability.VerifyOptions{Issuer: payload.Issuer, Now: time.Now().UTC(), Limits: capability.DefaultLimits()})
-		if err != nil || c.profile.Authorize(grant, origin, time.Now().UTC()) != nil {
+		now := time.Now().UTC()
+		grant, err := capability.Verify(ctx, string(token), c.resolver, capability.VerifyOptions{Issuer: payload.Issuer, Now: now, Skew: crossClockVerifySkew, Limits: capability.DefaultLimits()})
+		if err != nil || c.profile.Authorize(grant, origin, grantInstant(now, grant)) != nil {
 			return password.ErrPasswordWork
 		}
 		// Bound URL expansion before encoding; the delivery template owner

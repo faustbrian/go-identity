@@ -64,7 +64,7 @@ func (r *Repository) applySignupPreAuth(ctx context.Context, w kernel.Work, owne
 	if err != nil {
 		return err
 	}
-	if r.admitSignupFlow(request, flow, key, b.PolicyID, b.PolicyVersion, now) != nil {
+	if r.admitSignupFlow(request, flow, key, b.PolicyID, b.PolicyVersion, flowInstant(now, flow)) != nil {
 		return identity.ForbiddenError{}
 	}
 	bound, fingerprint, generation, err := w.FeatureCommandIdentity(owner)
@@ -98,7 +98,7 @@ func (r *Repository) checkSignupPreAuthCommit(ctx context.Context, w kernel.Work
 	if err != nil {
 		return err
 	}
-	if r.admitSignupFlow(request, flow, key, b.PolicyID, b.PolicyVersion, now) != nil {
+	if r.admitSignupFlow(request, flow, key, b.PolicyID, b.PolicyVersion, flowInstant(now, flow)) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

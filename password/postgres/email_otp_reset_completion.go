@@ -97,7 +97,7 @@ func (p *resetCompletionPhase) generateEmailOTPReset(ctx context.Context, admiss
 	ctx, stop := context.WithTimeout(ctx, c.Timeout)
 	defer stop()
 	intent, err := passwordResetIntent(spec)
-	if err != nil || p.originalIntent(intent, c.Now()) != nil {
+	if err != nil || p.originalIntent(intent, grantInstant(c.Now(), p.grant)) != nil {
 		return identity.Command{}, nil, fmt.Errorf("selected generation intent: %w", identity.ForbiddenError{})
 	}
 	scope := admission.Prepared().Scope
@@ -129,7 +129,7 @@ func (p *resetCompletionPhase) generateEmailOTPReset(ctx context.Context, admiss
 	if err != nil {
 		return identity.Command{}, nil, password.ErrPasswordWork
 	}
-	if _, _, err := p.originalMaterial(command, c.Now()); err != nil {
+	if _, _, err := p.originalMaterial(command, grantInstant(c.Now(), p.grant)); err != nil {
 		return identity.Command{}, nil, err
 	}
 	if err := admission.Check(ctx); err != nil {

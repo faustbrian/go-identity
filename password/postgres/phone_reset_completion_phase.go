@@ -154,7 +154,7 @@ func (a phoneResetCompleteAdmission) Check(ctx context.Context) error {
 	if !now.Before(p.riskPlan.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
-	return p.service.native.link.profile.Authorize(p.grant, p.origin, now)
+	return p.service.native.link.profile.Authorize(p.grant, p.origin, grantInstant(now, p.grant))
 }
 func (a phoneResetCompleteAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {
 	if err := a.Check(ctx); err != nil {
@@ -207,7 +207,7 @@ func (p *phoneResetCompletionPhase) RestoreFeaturePreparation(ctx context.Contex
 	if err != nil || riskPlan != p.riskPlan || otpPlan != p.otpPlan {
 		return bad(password.ErrPasswordWork)
 	}
-	if _, _, err = passwordResetOriginalMaterial(command, n.source.passwords.policy, n.link.profile, p.origin, p.grant, p.consumption, time.Now().UTC()); err != nil {
+	if _, _, err = passwordResetOriginalMaterial(command, n.source.passwords.policy, n.link.profile, p.origin, p.grant, p.consumption, grantInstant(time.Now().UTC(), p.grant)); err != nil {
 		return bad(err)
 	}
 	if err = p.risk.repository.ValidateRiskEvidenceCommand(command, p.riskPlan); err != nil {
@@ -252,7 +252,11 @@ func (p *phoneResetCompletionPhase) checkTime(ctx context.Context, w kernel.Work
 		return password.ErrPasswordWork
 	}
 	b := spec.Binding
-	a, err := p.service.c.Screening.Policy.AssessProtectedProviders(ctx, risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID), Now: now}, p.facts)
+	scope, err := assessmentScope(risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}, now, p.facts)
+	if err != nil {
+		return password.ErrPasswordWork
+	}
+	a, err := p.service.c.Screening.Policy.AssessProtectedProviders(ctx, scope, p.facts)
 	if err != nil || a.Decision.Action != risk.Allow {
 		return password.ErrPasswordWork
 	}

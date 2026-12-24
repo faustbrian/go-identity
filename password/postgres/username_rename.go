@@ -309,7 +309,7 @@ func (s *UsernameRenameService) prepareRename(ctx context.Context, r username.Re
 	intent := kernel.UsernameRenameIntent{Change: identity.IdentifierChange{TenantID: r.TenantID, UserID: bindings.UserID, ID: r.IdentifierID, Action: identity.IdentifierRename, Kind: identity.IdentifierUsername, CanonicalValue: n.Canonical, DisplayValue: n.Display, NormalizationProfile: string(n.ProfileID), NormalizationVersion: n.ProfileVersion, ExpectedUserVersion: state.User.Version, ExpectedAuthorityVersion: state.AuthorityVersion, ExpectedIdentifierVersion: r.ExpectedIdentifierVersion, ExpectedVerificationVersion: r.ExpectedVerificationVersion}}
 	// Pure validation catches a stale/no-op/foreign record before any keyed
 	// reservation; the kernel repeats this against its locked primary state.
-	if _, err = identity.ApplyIdentifierChange(state, intent.Change, time.Now().UTC()); err != nil {
+	if _, err = identity.ApplyIdentifierChange(state, intent.Change, verificationInstant(time.Now().UTC(), state)); err != nil {
 		return nil, err
 	}
 	fields, err := kernel.UsernameRenameFields(intent)

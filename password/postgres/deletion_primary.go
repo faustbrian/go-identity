@@ -180,7 +180,7 @@ func (s *DeletionPrimarySource) sessionDeadline(original session.Session) (time.
 		return time.Time{}, err
 	}
 	now := s.primary.source.c.Verifier.Now()
-	lifetime, err := original.Lifetime(now)
+	lifetime, err := original.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh || b.Authentication.Kind != session.AuthenticationVerified || original.MFAAuthentication() != (session.MFAAuthentication{}) {
 		return time.Time{}, identity.ForbiddenError{}
 	}

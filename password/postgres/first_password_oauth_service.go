@@ -329,7 +329,12 @@ func oauthFirstPasswordProof(proof auth.ReauthenticationProof, tenant identity.T
 	if proof.Proof.Method != "oauth" || proof.Proof.Assurance != auth.AssuranceSingleFactor || string(proof.Proof.Audience) != audience {
 		return identity.ForbiddenError{}
 	}
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(tenant), Subject: string(user), Purpose: "identity.password.set", Audience: proof.Proof.Audience, Now: now}, SessionID: proof.SessionID, SessionVersion: proof.SessionVersion, Action: "identity.password.set", MaximumAge: maximum}
+	// The identity provider's clock stamped the proof; judge it across clocks.
+	at, err := identity.DeadlineInstant(now, proof.Proof.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(tenant), Subject: string(user), Purpose: "identity.password.set", Audience: proof.Proof.Audience, Now: at}, SessionID: proof.SessionID, SessionVersion: proof.SessionVersion, Action: "identity.password.set", MaximumAge: maximum}
 	if proof.Validate(use) != nil {
 		return identity.ForbiddenError{}
 	}

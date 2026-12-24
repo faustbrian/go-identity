@@ -52,7 +52,7 @@ func (r *Repository) generatePhoneResetCommand(ctx context.Context, input identi
 	if err != nil || spec.Operation != phonePasswordResetOperation() {
 		return command, nil, password.ErrPasswordWork
 	}
-	if err := passwordResetOriginalIntent(intent, profile, original, grant, consumption, c.Now()); err != nil {
+	if err := passwordResetOriginalIntent(intent, profile, original, grant, consumption, grantInstant(c.Now(), grant)); err != nil {
 		return command, nil, err
 	}
 	// Reverify the actual borrowed proof before any provider/hash work; a grant
@@ -103,7 +103,7 @@ func (r *Repository) generatePhoneResetCommand(ctx context.Context, input identi
 		return command, nil, password.ErrPasswordWork
 	}
 	// Provider/hash latency must not renew the grant or original predecessors.
-	if _, _, err := passwordResetOriginalMaterial(command, r.policy, profile, original, verified, consumption, c.Now()); err != nil {
+	if _, _, err := passwordResetOriginalMaterial(command, r.policy, profile, original, verified, consumption, grantInstant(c.Now(), verified)); err != nil {
 		return command, nil, err
 	}
 	return command, slices.Clone(facts), nil

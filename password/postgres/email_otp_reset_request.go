@@ -139,7 +139,7 @@ func (p *resetRequestPhase) generateEmailOTPResetDelivery(ctx context.Context, g
 			_ = proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 		}()
 		grant, err := p.service.verifier.Verify(ctx, proof, capability.Purpose(identity.OTPPasswordResetOperation().OperationID), p.service.config().Issuer.Audience)
-		if err != nil || s.service.profile.Authorize(grant, s.origin, time.Now().UTC()) != nil {
+		if err != nil || s.service.profile.Authorize(grant, s.origin, grantInstant(time.Now().UTC(), grant)) != nil {
 			return identity.ForbiddenError{}
 		}
 		sealed, err := p.service.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: token, KeyReference: p.service.config().ActiveEnvelopeKeyID, Context: aad})

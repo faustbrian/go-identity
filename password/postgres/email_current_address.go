@@ -121,7 +121,7 @@ func (s *EmailManagementService) prepareCurrentAddressRequest(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	previous, err := s.config().Change.SelectPrevious(state, r.Primary.AddressID, s.primary.source.c.Coordinator.QueryPolicy.Clock.Now())
+	previous, err := s.config().Change.SelectPrevious(state, r.Primary.AddressID, verificationInstant(s.primary.source.c.Coordinator.QueryPolicy.Clock.Now(), state))
 	if err != nil || !previous.Primary {
 		return nil, identity.ForbiddenError{}
 	}

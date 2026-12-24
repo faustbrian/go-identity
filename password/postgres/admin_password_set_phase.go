@@ -67,8 +67,10 @@ func (p *adminPasswordSetPhase) checkTime(ctx context.Context, w kernel.Work) er
 	if err := p.actor.CheckOriginalAt(now); err != nil {
 		return err
 	}
-	scope := p.scope
-	scope.Now = now
+	scope, err := assessmentScope(p.scope, now, p.facts)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	assessment, err := p.service.c.Screening.Policy.AssessProtectedProviders(ctx, scope, p.facts)
 	if err != nil {
 		return err

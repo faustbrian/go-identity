@@ -258,7 +258,7 @@ func (p *emailManagementPhase) check(ctx context.Context, w kernel.Work, c ident
 	if err != nil {
 		return err
 	}
-	return p.execution.admission.CheckAt(ctx, now)
+	return checkProtectedAcross(ctx, p.execution.admission, now)
 }
 func (p *emailManagementPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if p.execution == nil || c != p.command {

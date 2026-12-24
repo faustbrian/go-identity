@@ -344,11 +344,11 @@ func (s *EmailRemovalService) prepareRemoval(ctx context.Context, r email.Addres
 	}
 	intent.ReplacementPrimary = r.ReplacementPrimary
 	policy := email.RemovalProfile{Sessions: email.InvalidateIdentifierSessions, Recovery: r.RecoveryDisposition}
-	if _, err := policy.PlanRemoval(state, intent.Change, time.Now().UTC()); err != nil {
+	if _, err := policy.PlanRemoval(state, intent.Change, verificationInstant(time.Now().UTC(), state)); err != nil {
 		return nil, err
 	}
 	if intent.ReplacementPrimary != (identity.IdentifierPrimarySelection{}) {
-		if _, err := identity.ApplyIdentifierRemovalWithPrimary(state, intent.Change, intent.ReplacementPrimary, time.Now().UTC()); err != nil {
+		if _, err := identity.ApplyIdentifierRemovalWithPrimary(state, intent.Change, intent.ReplacementPrimary, verificationInstant(time.Now().UTC(), state)); err != nil {
 			return nil, err
 		}
 	}

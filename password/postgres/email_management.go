@@ -413,7 +413,7 @@ func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r Em
 	intent := kernel.EmailAttachmentIntent{Change: identity.IdentifierChange{TenantID: b.TenantID, UserID: b.UserID, ID: candidate, Action: identity.IdentifierAttach, Kind: identity.IdentifierEmail, CanonicalValue: address.Canonical().Record().Value, DisplayValue: address.Display(), ExpectedUserVersion: state.User.Version, ExpectedAuthorityVersion: state.AuthorityVersion}, ComparisonProfile: s.config().Domain.ComparisonProfile}
 	var previous email.PreviousAddress
 	if action == "identity.email.change-request" {
-		previous, err = s.config().Change.SelectPrevious(state, candidate, s.primary.source.c.Coordinator.QueryPolicy.Clock.Now())
+		previous, err = s.config().Change.SelectPrevious(state, candidate, verificationInstant(s.primary.source.c.Coordinator.QueryPolicy.Clock.Now(), state))
 		if err != nil {
 			return out, identity.ForbiddenError{}
 		}

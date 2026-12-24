@@ -104,7 +104,7 @@ func (s *ResetService) resetRateSource(ctx context.Context, proof capability.Pro
 	if now.IsZero() {
 		return "", "", "", 0, identity.UnavailableError{}
 	}
-	origin, err := s.profile.ResolveOriginal(grant, now)
+	origin, err := s.profile.ResolveOriginal(grant, grantInstant(now, grant))
 	if err != nil || origin.OriginCommandID != originID || origin.FactorVersion == 0 {
 		return "", "", "", 0, identity.ForbiddenError{}
 	}
