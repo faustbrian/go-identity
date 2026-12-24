@@ -118,6 +118,7 @@ type workState struct {
 	passwordRequiredChange             *passwordRequiredChangeAdmission
 	credentialIntent                   *CredentialCompromiseIntent
 	credentialReceipt                  *CredentialCompromiseReceipt
+	passwordCompromiseCascade          *identity.LifecycleCascadeAdmission
 	passkeyRemoval                     *passkeyCredentialRemovalProgress
 	replacementIntent                  *CredentialReplacementIntent
 	replacementReceipt                 *CredentialReplacementReceipt

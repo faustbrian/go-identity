@@ -18,7 +18,16 @@ import (
 
 // This native SQL seam owns only verifier state. It proves the real coordinator
 // transaction, not production password detection or audit/outbox interoperability.
-type compromiseNativePhase struct{ fail, wrongReceipt bool }
+type compromiseNativePhase struct {
+	fail, wrongReceipt bool
+	cascade            PasswordCompromiseCascadePolicy
+}
+
+func (p *compromiseNativePhase) PasswordCompromiseCascadePolicy() PasswordCompromiseCascadePolicy {
+	return p.cascade
+}
+
+var _ PasswordCompromiseCascadeContributor = (*compromiseNativePhase)(nil)
 
 func (*compromiseNativePhase) Descriptor() ContributorDescriptor {
 	return ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}
@@ -35,7 +44,7 @@ func (*compromiseNativePhase) CredentialCompromise(c identity.Command) (Credenti
 }
 func (p *compromiseNativePhase) ValidateFeatureCommand(c identity.Command, plan CommandPlan) error {
 	s, ok := c.Feature()
-	if !ok || s.Operation != p.FeatureOperations()[0] || len(s.Fields) != 9 || len(plan.Audits) != 1 || plan.Audits[0].EventType != "identity.password.mark_compromised" {
+	if !ok || s.Operation != p.FeatureOperations()[0] || len(s.Fields) != 10 || len(plan.Audits) != 1 || plan.Audits[0].EventType != "identity.password.mark_compromised" {
 		return invalidPlan()
 	}
 	for _, f := range s.Fields {
@@ -86,7 +95,30 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_compromise_native(tenant_id text,user_id text,credential_id text,disabled boolean NOT NULL,command_id text UNIQUE,PRIMARY KEY(tenant_id,user_id,credential_id));CREATE TABLE public.identity_test_compromise_epochs(command_id text PRIMARY KEY,user_before numeric,user_after numeric,epoch_before numeric,epoch_after numeric,record_before numeric,record_after numeric);`); err != nil {
 		t.Fatal(err)
 	}
-	native, auditing, outbox := &compromiseNativePhase{}, &recoveryAuditPhase{}, &compromiseOutboxPhase{}
+	// The password compromise cascade's storage: the identifier cascade columns
+	// it extends, then its own scope arm.
+	cascadeHistory, err := (PasswordCompromiseCascadeMigrationSource{Base: IdentifierRemovalCascadeMigrationSource{Base: StatusMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 11}, Version: 12, ValidationVersion: 13}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range cascadeHistory[len(cascadeHistory)-3:] {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("install the password compromise cascade storage", step.Name(), err)
+		}
+	}
+	contracts := map[string]StatusConsumerContract{}
+	for i, id := range identity.PasswordCompromiseConsumers() {
+		contracts[id] = StatusConsumerContract{Version: 1, Fingerprint: [32]byte{byte(i + 1)}}
+	}
+	cascadePolicy, err := NewPasswordCompromiseCascadePolicy(PasswordCompromiseCascadeConfig{PolicyVersion: 41, MaximumDuration: time.Hour, ConsumerContracts: contracts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyField, err := PasswordCompromiseCascadePolicyField(cascadePolicy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, auditing, outbox := &compromiseNativePhase{cascade: cascadePolicy}, &recoveryAuditPhase{}, &compromiseOutboxPhase{}
 	registry, err := NewContributorRegistry([]Contributor{repo, auditing, outbox, native})
 	if err != nil {
 		t.Fatal(err)
@@ -97,9 +129,14 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"commit", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "terminal", "disabled", "full-width", "recovery-negative", "recovery-retained", "recovery-missing"} {
+	for _, scenario := range []string{"commit", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "terminal", "disabled", "full-width", "recovery-negative", "recovery-retained", "recovery-missing", "no-cascade-policy"} {
 		t.Run(scenario, func(t *testing.T) {
 			native.fail, native.wrongReceipt = scenario == "native-failure", scenario == "receipt-failure"
+			// An owner without the cascade policy its command binds cannot commit.
+			native.cascade = cascadePolicy
+			if scenario == "no-cascade-policy" {
+				native.cascade = PasswordCompromiseCascadePolicy{}
+			}
 			auditing.fail, outbox.fail = scenario == "audit-failure", scenario == "outbox-failure"
 			b := codecBinding()
 			b.CommandID, err = identity.NewCommandID()
@@ -150,7 +187,7 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			if e != nil {
 				t.Fatal(e)
 			}
-			fields = append(fields, identity.FeatureField{Name: "reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "confirmed-compromise"}})
+			fields = append(fields, identity.FeatureField{Name: "reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "confirmed-compromise"}}, policyField)
 			command := featureCodecCommand(t, identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 			_, _, plan := featurePlanFixture(t)
 			plan.Contributors, plan.SubjectType, plan.Feature = registry.Descriptors(), "credential", &FeatureRegistration{Contributor: native.Descriptor(), Operation: op}
@@ -242,6 +279,20 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			e = pool.Raw().QueryRow(ctx, `SELECT n.disabled,(SELECT count(*) FROM identity.credential_compromises WHERE command_id=$3),(SELECT count(*) FROM public.identity_test_compromise_epochs WHERE command_id=$3),u.identifier_version::text,u.authority_version::text FROM public.identity_test_compromise_native n JOIN identity.users u USING(tenant_id,user_id) WHERE n.tenant_id=$1 AND n.user_id=$2`, string(b.TenantID), string(b.UserID), string(b.CommandID)).Scan(&disabled, &retained, &epochs, &identifiers, &userEpoch)
 			if e != nil || disabled != success || retained != int(delta) || epochs != int(delta) || identifiers != "17" || userEpoch != "19" {
 				t.Fatal("native/evidence atomicity", e)
+			}
+			var cascades, consumers, linked int
+			if e := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.status_cascades WHERE command_id=$1 AND cascade_kind='lifecycle.cascade.password_compromise' AND authority_dimension='credential' AND trigger_event_type='password.compromised.v1' AND authority_version=$2::numeric AND aggregate_version=$3::numeric AND state='pending'),
+ (SELECT count(*) FROM identity.status_consumers c JOIN identity.status_cascades s USING(tenant_id,cascade_id) WHERE s.command_id=$1 AND c.state='pending'),
+ (SELECT count(*) FROM identity.status_cascades WHERE command_id=$1 AND cascade_id=$4)`, string(b.CommandID), strconv.FormatUint(storedEpoch+delta, 10), strconv.FormatUint(storedUser+delta, 10), func() string {
+				if result.Cascade == nil {
+					return ""
+				}
+				return string(result.Cascade.CascadeID)
+			}()).Scan(&cascades, &consumers, &linked); e != nil {
+				t.Fatal(e)
+			}
+			if success && (cascades != 1 || consumers != len(identity.PasswordCompromiseConsumers()) || linked != 1 || result.Cascade == nil || result.Cascade.Validate(b) != nil) || !success && (cascades != 0 || consumers != 0) {
+				t.Fatal("the password compromise cascade was not admitted atomically", cascades, consumers, linked)
 			}
 			if success {
 				if _, e := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), string(b.UserID)); e != nil {

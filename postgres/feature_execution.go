@@ -1580,6 +1580,13 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		copy := w.state.factorResetCascade.cascade.Clone()
 		result.Cascade = &copy
 	}
+	if passwordCompromiseCascadeSelected(p.feature.Operation) {
+		cascade, e := admitPasswordCompromiseCascade(ctx, w, command, receipt, phase)
+		if e != nil {
+			return identity.CommandResult{}, e
+		}
+		result.Cascade = &cascade
+	}
 	if p.feature.Operation == emailRemovalOperation() || p.feature.Operation == phoneRemovalOperation() || p.feature.Operation == phoneChangeOperation() {
 		if e := admitIdentifierRemovalCascade(ctx, w); e != nil {
 			return identity.CommandResult{}, e

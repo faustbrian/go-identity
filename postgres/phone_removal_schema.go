@@ -39,7 +39,9 @@ func (s PhoneRemovalCascadeMigrationSource) Load(ctx context.Context) ([]migrati
 		}
 		predecessor = predecessor || step.Name() == "identity_identifier_removal_cascade"
 	}
-	if !predecessor {
+	// The password compromise cascade's scope arm must not be dropped by a
+	// later rebuild of the same check.
+	if !predecessor || passwordCompromiseFollows(history) {
 		return nil, invalid
 	}
 	step, err := migrations.NewMigration(s.Version, "identity_phone_removal_cascade", migrations.TransactionModeDefault, phoneRemovalCascadeSQL, "")

@@ -67,7 +67,9 @@ func (s FactorResetCascadeMigrationSource) Load(ctx context.Context) ([]migratio
 				return nil, invalid
 			}
 			phoneChange, expected = true, phoneChangeCascadeSQL
-		case "identity_factor_reset_cascade_expand", "identity_factor_reset_cascade_validate":
+		case "identity_factor_reset_cascade_expand", "identity_factor_reset_cascade_validate", passwordCompromiseCascadeExpandName, passwordCompromiseCascadeValidateName:
+			// The password compromise cascade's scope arm must not be dropped by
+			// a later rebuild of the same check.
 			return nil, invalid
 		}
 		if expected != "" && (step.UpSQL() != expected || step.DownSQL() != "" || step.TransactionMode() != migrations.TransactionModeDefault) {

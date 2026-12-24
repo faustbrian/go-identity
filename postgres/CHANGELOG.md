@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Admit the password compromise lifecycle cascade in the compromise's own
+  commit. `PasswordCompromiseCascadeMigrationSource` extends the status cascade
+  scope (expansion then validation, after every other scope rebuild; factor
+  reset and phone removal or change now refuse to follow it). An owner selects
+  `PasswordCompromiseCascadePolicy` through `PasswordCompromiseCascadeContributor`
+  and binds `PasswordCompromiseCascadePolicyField` into its command; an owner
+  without it cannot commit a password compromise. Every consumer stays pending.
+
 - Add `SSOSAMLPreparationRefusalContributor` and
   `SSOSAMLIDPConfirmationPreparationRefusalContributor`. A SAML ACS callback
   or an unsolicited SAML confirmation whose owner authenticates its sealed

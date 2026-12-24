@@ -257,6 +257,9 @@ func matchesDomainResult(w Work, result identity.CommandResult) bool {
 		if w.state.feature.Operation == anonymousCreationOperation() && w.state.anonymousCreation == nil {
 			return false
 		}
+		if passwordCompromiseCascadeSelected(w.state.feature.Operation) && !matchesEmailRemovalCascade(result.Cascade, w.state.passwordCompromiseCascade) {
+			return false
+		}
 		if w.state.feature.Operation == phoneChangeOperation() && (w.state.phoneChange == nil || !w.state.phoneChange.applied || !matchesEmailRemovalCascade(result.Cascade, w.state.phoneChange.cascade) || result.Feature == nil || result.Feature.BeforeVersion != w.state.execution.reservation.plan.lifecycle.BeforeVersion || result.Feature.AfterVersion != w.state.execution.reservation.plan.lifecycle.AfterVersion) {
 			return false
 		}
