@@ -45,38 +45,39 @@ type StoredSession struct {
 // issuance checks current owners and uses the protected proof-bearing profile;
 // complete bearer delivery and rotation remain pending.
 type Repository struct {
-	pool                        *database.Pool
-	schema                      string
-	maximumDuration             time.Duration
-	identifierAdmission         *IdentifierAdmissionConfig
-	privacyAdmission            *PrivacyExportAdmissionConfig
-	issueAdmission              *IssueAdmissionConfig
-	rotationMagicLink           *MagicLinkAdmissionConfig
-	rotationOTP                 *OTPAdmissionConfig
-	rotationPhoneOTP            *OTPAdmissionConfig
-	rotationPasskey             *passkeySessionSelection
-	rotationPasswordTOTP        bool
-	rotationPasswordOTP         bool
-	rotationPasswordRecovery    bool
-	cleanupBatch                uint32
-	preAuthIssue                *preAuthIssueProfile
-	cookieRevoke                *revokeCSRFInput
-	cookieRevokeSet             *revokeCSRFInput
-	cookieUpdate                *revokeCSRFInput
-	revokeAdmission             *SingleFactorSessionAdmissionConfig
-	revokeMFAMagicLink          *MagicLinkAdmissionConfig
-	revokeMFAPhoneOTP           *MagicLinkAdmissionConfig
-	revokeMFAPassword           *IdentifierAdmissionConfig
-	revokeTrustedDevicePassword *IdentifierAdmissionConfig
-	revokePasskey               *passkeySessionSelection
-	revokeMFAPasskey            *mfaPasskeySessionSelection
-	revokeOrganizationPassword  *OrganizationPasswordSessionAdmission
-	revokeSSOOIDC               *SSOOIDCSessionAdmission
-	revokeSSOOAuth2             *SSOOAuth2SessionAdmission
-	revokeSSOSAML               *SSOSAMLSessionAdmission
-	canonicalCacheCheckpoint    bool
-	canonicalFamilyActor        identity.ActorID
-	canonicalFamilyCheckpoint   bool
+	pool                          *database.Pool
+	schema                        string
+	maximumDuration               time.Duration
+	identifierAdmission           *IdentifierAdmissionConfig
+	privacyAdmission              *PrivacyExportAdmissionConfig
+	issueAdmission                *IssueAdmissionConfig
+	rotationMagicLink             *MagicLinkAdmissionConfig
+	rotationOTP                   *OTPAdmissionConfig
+	rotationPhoneOTP              *OTPAdmissionConfig
+	rotationPasskey               *passkeySessionSelection
+	rotationPasswordTOTP          bool
+	rotationPasswordOTP           bool
+	rotationPasswordRecovery      bool
+	cleanupBatch                  uint32
+	preAuthIssue                  *preAuthIssueProfile
+	cookieRevoke                  *revokeCSRFInput
+	cookieRevokeSet               *revokeCSRFInput
+	cookieUpdate                  *revokeCSRFInput
+	revokeAdmission               *SingleFactorSessionAdmissionConfig
+	revokeMFAMagicLink            *MagicLinkAdmissionConfig
+	revokeMFAPhoneOTP             *MagicLinkAdmissionConfig
+	revokeMFAPassword             *IdentifierAdmissionConfig
+	revokeTrustedDevicePassword   *IdentifierAdmissionConfig
+	revokePasskey                 *passkeySessionSelection
+	revokeMFAPasskey              *mfaPasskeySessionSelection
+	revokeOrganizationPassword    *OrganizationPasswordSessionAdmission
+	revokeOrganizationMFAPassword bool
+	revokeSSOOIDC                 *SSOOIDCSessionAdmission
+	revokeSSOOAuth2               *SSOOAuth2SessionAdmission
+	revokeSSOSAML                 *SSOSAMLSessionAdmission
+	canonicalCacheCheckpoint      bool
+	canonicalFamilyActor          identity.ActorID
+	canonicalFamilyCheckpoint     bool
 }
 
 // NewRepository validates configuration without IO. The database must already

@@ -35,6 +35,11 @@ type SelectedSessionAdmissionConfig struct {
 	// OrganizationPassword retains current organization/member authority for
 	// selected single-factor password sessions. Nil continues to reject them.
 	OrganizationPassword *OrganizationPasswordSessionAdmission
+	// OrganizationMFAPassword additionally admits password/MFA bearer sessions
+	// with a selected organization. It requires both OrganizationPassword and
+	// MFAPassword and observes the original factor and the organization
+	// together. False continues to reject them.
+	OrganizationMFAPassword bool
 	// SSOOIDC retains exact enterprise provider association, organization
 	// membership and known-empty MFA for issued browser sessions.
 	SSOOIDC *SSOOIDCSessionAdmission
@@ -59,17 +64,23 @@ func selectedSessionAdmission(c SelectedSessionAdmissionConfig) ([]session.Authe
 	if c.SSOOIDC != nil {
 		return selectedSSOOIDCAdmission(c)
 	}
+	if c.OrganizationMFAPassword && (c.OrganizationPassword == nil || c.MFAPassword == nil) {
+		return nil, "", session.ErrInvalidInput
+	}
 	if p := c.OrganizationPassword; p != nil {
 		if !p.valid() || c.SingleFactor.Verified != nil && *c.SingleFactor.Verified != p.Profile {
 			return nil, "", session.ErrInvalidInput
 		}
 		prior := c
-		prior.OrganizationPassword = nil
+		prior.OrganizationPassword, prior.OrganizationMFAPassword = nil, false
 		profile := p.Profile
 		prior.SingleFactor.Verified = &profile
 		methods, previous, err := selectedSessionAdmission(prior)
 		if err != nil {
 			return nil, "", err
+		}
+		if c.OrganizationMFAPassword {
+			return methods, nativeAdmissionCacheProfile("native-selected-organization-mfa-password-v1", previous), nil
 		}
 		return methods, nativeAdmissionCacheProfile("native-selected-organization-password-v1", previous), nil
 	}
@@ -250,7 +261,7 @@ func NewSelectedSessionService(pool *database.Pool, c SelectedSessionServiceConf
 }
 
 func newSelectedSessionService(pool *database.Pool, c SelectedSessionServiceConfig, peers enterpriseCookiePeers, methods []session.AuthenticationKind, profile string) (*session.SessionService, error) {
-	return newSelectedNativeSessionService(pool, SingleFactorSessionServiceConfig{Repository: c.Repository, Admission: c.Admission.SingleFactor, Validation: c.Validation}, c.Admission.MFAMagicLink, c.Admission.MFAPhoneOTP, c.Admission.MFAPassword, c.Admission.TrustedDevicePassword, c.Admission.Passkey, c.Admission.MFAPasskey, c.Admission.OrganizationPassword, c.Admission.SSOOIDC, peers, methods, profile)
+	return newSelectedNativeSessionService(pool, SingleFactorSessionServiceConfig{Repository: c.Repository, Admission: c.Admission.SingleFactor, Validation: c.Validation}, c.Admission.MFAMagicLink, c.Admission.MFAPhoneOTP, c.Admission.MFAPassword, c.Admission.TrustedDevicePassword, c.Admission.Passkey, c.Admission.MFAPasskey, c.Admission.OrganizationPassword, c.Admission.OrganizationMFAPassword, c.Admission.SSOOIDC, peers, methods, profile)
 }
 
 // Format redacts deployment, profile and key configuration.

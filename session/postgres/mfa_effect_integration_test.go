@@ -481,7 +481,7 @@ func testNativeMFASessionEffect(t *testing.T, ctx context.Context, pool *databas
 	}
 	for _, source := range []interface {
 		Load(context.Context) ([]migrations.Migration, error)
-	}{MFAMigrationSource{Schema: "session_store", Version: 45}, PasswordMFAMigrationSource{Schema: "session_store", Version: 47}, MFARecoveryMigrationSource{Schema: "session_store", Version: 48}, PasskeyMFAMigrationSource{Schema: "session_store", Version: 67, PreviousConstraint: "session_record_binding_v8"}} {
+	}{MFAMigrationSource{Schema: "session_store", Version: 45}, PasswordMFAMigrationSource{Schema: "session_store", Version: 47}, MFARecoveryMigrationSource{Schema: "session_store", Version: 48}, PasskeyMFAMigrationSource{Schema: "session_store", Version: 67, PreviousConstraint: "session_record_binding_v8"}, OrganizationMFAPasswordRecordMigrationSource{Schema: "session_store", Version: 70, PreviousConstraint: "session_record_binding_passkey_mfa_v1"}} {
 		history, err := source.Load(ctx)
 		if err != nil {
 			t.Fatal(err)

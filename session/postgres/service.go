@@ -131,10 +131,13 @@ type primarySessionReader struct {
 	mfaPasskeyReader            *primarySessionReader
 	organizationPassword        *OrganizationPasswordSessionAdmission
 	organizationPasswordReader  *primarySessionReader
-	ssoOrganization             OrganizationSessionAuthority
-	ssoOIDCReader               *primarySessionReader
-	ssoOAuth2Reader             *primarySessionReader
-	ssoSAMLReader               *primarySessionReader
+	// organizationMFAPasswordReader observes selected password/MFA sessions:
+	// the original factor and the selected organization in one read.
+	organizationMFAPasswordReader *primarySessionReader
+	ssoOrganization               OrganizationSessionAuthority
+	ssoOIDCReader                 *primarySessionReader
+	ssoOAuth2Reader               *primarySessionReader
+	ssoSAMLReader                 *primarySessionReader
 }
 
 var _ session.SessionReader = (*primarySessionReader)(nil)
@@ -215,6 +218,14 @@ func (r *primarySessionReader) ObserveSession(ctx context.Context, lookup sessio
 	// even when both magic-link profiles are selected by the same graph.
 	if stored.Session.MFAAuthentication() != (session.MFAAuthentication{}) {
 		vector, _ := spec.Authority.Bindings()
+		// A selected organization never falls back to a factor-only reader,
+		// which would drop the organization dimension.
+		if vector.Organization.Present {
+			if spec.Authentication.Kind != session.AuthenticationVerified || r.organizationMFAPasswordReader == nil {
+				return session.SessionObservation{}, session.ErrUnauthenticated
+			}
+			return r.organizationMFAPasswordReader.observeCredential(bounded, stored, start)
+		}
 		if spec.Authentication.Proof.Method == "passkey" || vector.Passkey.Present {
 			if r.mfaPasskeyReader != nil {
 				return r.mfaPasskeyReader.observeCredential(bounded, stored, start)
@@ -296,6 +307,9 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 	}
 	if r.organizationPassword != nil {
 		directory, credential, policy, err = OriginalOrganizationPasswordSessionAdmission(r.organizationPassword.Profile, stored.Session, binding)
+		if r.mfaPassword {
+			directory, credential, policy, err = OriginalOrganizationMFAPasswordSessionAdmission(r.organizationPassword.Profile, stored.Session, binding)
+		}
 	}
 	if r.ssoOrganization != nil {
 		directory, credential, policy, err = ssoCredentialSessionAdmission(r.profile, stored.Session, binding)

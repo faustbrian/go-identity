@@ -96,10 +96,10 @@ func NewSingleFactorSessionService(pool *database.Pool, c SingleFactorSessionSer
 	if err != nil {
 		return nil, err
 	}
-	return newSelectedNativeSessionService(pool, c, nil, nil, nil, nil, nil, nil, nil, nil, enterpriseCookiePeers{}, methods, profile)
+	return newSelectedNativeSessionService(pool, c, nil, nil, nil, nil, nil, nil, nil, false, nil, enterpriseCookiePeers{}, methods, profile)
 }
 
-func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionServiceConfig, mfa *MagicLinkAdmissionConfig, mfaPhoneOTP *MagicLinkAdmissionConfig, passwordMFA *IdentifierAdmissionConfig, trustedDevicePassword *IdentifierAdmissionConfig, passkey *PasskeySessionAdmission, mfaPasskey *MFAPasskeySessionAdmission, organization *OrganizationPasswordSessionAdmission, ssoOIDC *SSOOIDCSessionAdmission, peers enterpriseCookiePeers, methods []session.AuthenticationKind, profile string) (*session.SessionService, error) {
+func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionServiceConfig, mfa *MagicLinkAdmissionConfig, mfaPhoneOTP *MagicLinkAdmissionConfig, passwordMFA *IdentifierAdmissionConfig, trustedDevicePassword *IdentifierAdmissionConfig, passkey *PasskeySessionAdmission, mfaPasskey *MFAPasskeySessionAdmission, organization *OrganizationPasswordSessionAdmission, organizationMFA bool, ssoOIDC *SSOOIDCSessionAdmission, peers enterpriseCookiePeers, methods []session.AuthenticationKind, profile string) (*session.SessionService, error) {
 	if c.Repository.MaximumDuration > c.Validation.MaximumDuration {
 		return nil, session.ErrInvalidInput
 	}
@@ -217,6 +217,13 @@ func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionS
 	if p := organization; p != nil {
 		copied := *p
 		r.organizationPasswordReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied.Profile, organizationPassword: &copied}
+	}
+	if organizationMFA {
+		if organization == nil || passwordMFA == nil || *passwordMFA != organization.Profile {
+			return nil, session.ErrInvalidInput
+		}
+		copied := *organization
+		r.organizationMFAPasswordReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied.Profile, mfaPassword: true, organizationPassword: &copied, mfaFactors: r.mfaFactors, mfaOTPFactors: r.mfaOTPFactors}
 	}
 	if p := ssoOIDC; p != nil {
 		r.ssoOIDCReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: p.Profile, ssoOrganization: p.Authority}

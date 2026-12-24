@@ -15,11 +15,11 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261224073803-e5c60a476579
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261224074740-72d04e7e24a2
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261224094056-196982e481c4
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261224085504-4fd7f302cac0
 	github.com/faustbrian/go-identity/risk v0.0.0-20261223192044-085ef041324e
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261223192238-ca1660f33010
-	github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540
+	github.com/faustbrian/go-identity/session v0.0.0-20261224094056-b564fd28f256
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7

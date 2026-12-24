@@ -61,6 +61,10 @@ type RevokeOneExecutorConfig struct {
 	// fence as Sessions for single-factor password bearer callers/targets.
 	// Nil retains rejection of selected sessions; cookie/MFA profiles deny.
 	OrganizationPassword *OrganizationPasswordSessionAdmission
+	// OrganizationMFAPassword additionally admits password/MFA bearer targets
+	// with a selected organization, fencing their original factor and the
+	// organization. It requires OrganizationPassword and MFAPassword.
+	OrganizationMFAPassword bool
 	// SSOOIDC selects exact current enterprise cookie sessions. Use only
 	// through NewCookieRevokeOneExecutor, with the same reader selection.
 	SSOOIDC *SSOOIDCSessionAdmission
@@ -181,6 +185,12 @@ func newRevokeOneExecutor(pool *database.Pool, c RevokeOneExecutorConfig, peers 
 		}
 		copied := *p
 		owned.native.revokeOrganizationPassword = &copied
+	}
+	if c.OrganizationMFAPassword {
+		if c.OrganizationPassword == nil || c.MFAPassword == nil || *c.MFAPassword != c.OrganizationPassword.Profile {
+			return nil, session.ErrInvalidInput
+		}
+		owned.native.revokeOrganizationMFAPassword = true
 	}
 	if p := c.SSOOIDC; p != nil {
 		base := c.Execution.Profile

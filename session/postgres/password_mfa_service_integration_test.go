@@ -194,6 +194,14 @@ func testPasswordMFASessionRead(t *testing.T, ctx context.Context, pool *databas
 	if weaker, err := ordinary.Get(ctx, request); err != nil || weaker.Authenticated {
 		t.Fatal("password MFA entered single-factor reader", err)
 	}
+	t.Run("selected organization", func(t *testing.T) {
+		defer func() {
+			if _, err := pool.Raw().Exec(ctx, `UPDATE session_store.sessions SET record=$3 WHERE tenant_id=$1 AND session_id=$2`, string(s.TenantID), s.SessionID, csrfPayload); err != nil {
+				t.Error(err)
+			}
+		}()
+		testOrganizationMFAPasswordSession(t, ctx, pool, repository, validation, profile, s, original.MFAAuthentication(), request)
+	})
 	if _, err = pool.Raw().Exec(ctx, `UPDATE identity.credential_references SET enabled=false WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3`, string(s.TenantID), string(s.UserID), credentialID); err != nil {
 		t.Fatal(err)
 	}

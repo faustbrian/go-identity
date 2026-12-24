@@ -121,6 +121,17 @@ func (r *Repository) revokeRecordAdmission(record session.Session, b identity.Co
 			if _, err := record.CSRFState().Bindings(); err == nil {
 				return deny()
 			}
+			if record.MFAAuthentication() != (session.MFAAuthentication{}) {
+				if !r.revokeOrganizationMFAPassword || r.revokeMFAPassword == nil {
+					return deny()
+				}
+				directory, credential, policy, err := OriginalOrganizationMFAPasswordSessionAdmission(r.revokeOrganizationPassword.Profile, record, b)
+				factor, factorErr := record.MFAAuthentication().Bindings()
+				if err != nil || factorErr != nil {
+					return deny()
+				}
+				return revokeRecordAuthority{directory: directory, credential: &credential, policy: policy, factor: &factor, organization: true}, nil
+			}
 			directory, credential, policy, err := OriginalOrganizationPasswordSessionAdmission(r.revokeOrganizationPassword.Profile, record, b)
 			if err != nil {
 				return deny()

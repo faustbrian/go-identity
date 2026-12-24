@@ -2,11 +2,24 @@
 
 ## Unreleased
 
+- Add selection of an organization for password/TOTP bearer sessions:
+  `OrganizationMFAPasswordRecordMigrationSource` (install last in the record
+  chain), `OriginalOrganizationMFAPasswordSessionAdmission`,
+  `RequireOrganizationMFAPasswordSessionFactor` and
+  `NewOrganizationMFASelectionEffect`. `SelectedSessionAdmissionConfig` and
+  `RevokeOneExecutorConfig` gain `OrganizationMFAPassword`, which needs both
+  `OrganizationPassword` and `MFAPassword`. Observation and revocation then
+  fence the original factor generation and the organization together; a
+  factor-only reader never drops a selected organization, and rotation still
+  refuses selected sessions. OTP and recovery-code completions, cookie,
+  passkey, OAuth and trusted-device sessions still refuse an organization.
+
 - Add `ReserveOAuthMFAChallengePreAuth` and
   `FinalizeOAuthMFAChallengePreAuth`. The identity.oauth.mfa-challenge
   command consumes the original OAuth signin browser (action
   identity.oauth.callback) under its own command and policy; generic
   consumption is unchanged.
+||||||| parent of 77831442 (feat(session/postgres): select orgs on password MFA)
 
 - `SSOProviderDeletionSessionRevocationMigrationSource` accepts an empty
   `PreviousConstraint`: it then selects the sole installed purpose guard

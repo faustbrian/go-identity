@@ -32,6 +32,7 @@ type OrganizationSelectionEffect struct {
 	native  Repository
 	config  Config
 	profile OrganizationPasswordSessionAdmission
+	mfa     bool
 }
 
 // NewOrganizationSelectionEffect freezes a single-factor password/bearer
@@ -44,6 +45,31 @@ func NewOrganizationSelectionEffect(c Config, p OrganizationPasswordSessionAdmis
 	}
 	c.Schema = strings.Clone(c.Schema)
 	return &OrganizationSelectionEffect{native: Repository{schema: `"` + c.Schema + `"`, maximumDuration: c.MaximumDuration}, config: c, profile: p}, nil
+}
+
+// NewOrganizationMFASelectionEffect is NewOrganizationSelectionEffect that also
+// admits completed password/MFA bearer sessions. Each one's original factor ID,
+// enrollment and generation are fenced in the same Work as its password,
+// authorization and organization; any change denies. Single-factor password
+// sessions keep the single-factor profile. Passkey, OAuth, trusted-device and
+// cookie variants remain disabled.
+func NewOrganizationMFASelectionEffect(c Config, p OrganizationPasswordSessionAdmission) (*OrganizationSelectionEffect, error) {
+	e, err := NewOrganizationSelectionEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	e.mfa = true
+	return e, nil
+}
+
+func (e *OrganizationSelectionEffect) admission(original session.Session, b identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+	if original.MFAAuthentication() == (session.MFAAuthentication{}) {
+		return OriginalOrganizationPasswordSessionAdmission(e.profile.Profile, original, b)
+	}
+	if !e.mfa {
+		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
+	}
+	return OriginalOrganizationMFAPasswordSessionAdmission(e.profile.Profile, original, b)
 }
 
 func (e *OrganizationSelectionEffect) intent(w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command) (session.OrganizationSelectionCommandSpec, time.Time, kernel.LifecyclePlan, error) {
@@ -68,7 +94,7 @@ func (e *OrganizationSelectionEffect) intent(w kernel.Work, owner kernel.Feature
 	if l.BeforeVersion != s.Version || l.AfterVersion != n.Version {
 		return deny()
 	}
-	if _, _, _, err := OriginalOrganizationPasswordSessionAdmission(e.profile.Profile, c.Source, b); err != nil {
+	if _, _, _, err := e.admission(c.Source, b); err != nil {
 		return deny()
 	}
 	// The core transition clears version-bound CSRF. This native first profile
@@ -80,7 +106,7 @@ func (e *OrganizationSelectionEffect) intent(w kernel.Work, owner kernel.Feature
 }
 
 func (e *OrganizationSelectionEffect) requirePrimary(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, b identity.CommandBinding, original session.Session) error {
-	d, c, p, err := OriginalOrganizationPasswordSessionAdmission(e.profile.Profile, original, b)
+	d, c, p, err := e.admission(original, b)
 	if err != nil {
 		return err
 	}
@@ -90,7 +116,13 @@ func (e *OrganizationSelectionEffect) requirePrimary(ctx context.Context, w kern
 	if _, err := w.RequireActiveCredential(ctx, owner, c); err != nil {
 		return err
 	}
-	return w.RequireActiveUserAuthorization(ctx, owner, p)
+	if err := w.RequireActiveUserAuthorization(ctx, owner, p); err != nil {
+		return err
+	}
+	if original.MFAAuthentication() != (session.MFAAuthentication{}) {
+		return RequireOrganizationMFAPasswordSessionFactor(ctx, w, owner, original)
+	}
+	return nil
 }
 
 func requireOriginalOrganization(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, p OrganizationPasswordSessionAdmission, original session.Session) error {
