@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -89,11 +90,8 @@ func nilEmailCompletionTx(tx pgx.Tx) bool {
 		return true
 	}
 	v := reflect.ValueOf(tx)
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return v.IsNil()
-	}
-	return false
+	nillable := []reflect.Kind{reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice}
+	return slices.Contains(nillable, v.Kind()) && v.IsNil()
 }
 
 func validEmailCompletionScope(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) bool {
