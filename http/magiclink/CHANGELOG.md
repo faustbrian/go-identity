@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A TOTP continuation challenge may expire up to five minutes plus
+  `identity.MaximumStampLead` after the host clock, so a database clock
+  slightly ahead of the host no longer answers 503 for a five-minute
+  challenge. Its deadline is still judged on the host clock.
 - A consumed link's fresh session is judged across clocks with
   `identity.DeadlineInstant`, so a database clock up to
   `identity.MaximumStampLead` ahead of the host no longer answers 503

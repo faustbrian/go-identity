@@ -337,8 +337,11 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 			}
 			if result.State == auth.SignInStateChallengeRequired {
 				challenge := result.Challenge
+				// The database stamps ExpiresAt from its own clock, which may
+				// lead the host by up to identity.MaximumStampLead; the bound
+				// allows that lead, and the deadline stays on the host clock.
 				now := c.Now()
-				if !c.MFAContinuation || challenge.ID == s.request.CommandID || challenge.Method != "totp" || now.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.ExpiresAt.After(now.Add(5*time.Minute)) || result.Session.Session != (session.Session{}) || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || !reflect.ValueOf(result.Session.Cookie).IsZero() {
+				if !c.MFAContinuation || challenge.ID == s.request.CommandID || challenge.Method != "totp" || now.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.ExpiresAt.After(now.Add(5*time.Minute+identity.MaximumStampLead)) || result.Session.Session != (session.Session{}) || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || !reflect.ValueOf(result.Session.Cookie).IsZero() {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}

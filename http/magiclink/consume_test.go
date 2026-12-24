@@ -225,7 +225,7 @@ func TestConsumeFreshCommitDeliversOnlyOwnedCredentials(t *testing.T) {
 }
 
 func TestConsumeMFAChallengeNeverAuthenticates(t *testing.T) {
-	for _, mode := range []string{"fresh", "injected-header", "informational", "error-status", "disabled", "replay", "expired", "unknown", "error", "mixed-session", "delayed"} {
+	for _, mode := range []string{"fresh", "injected-header", "informational", "error-status", "disabled", "replay", "expired", "unknown", "error", "mixed-session", "delayed", "database-ahead", "database-ahead-beyond-bound"} {
 		t.Run(mode, func(t *testing.T) {
 			c, owner, body := consumeFixture(t)
 			now := c.Now()
@@ -252,6 +252,12 @@ func TestConsumeMFAChallengeNeverAuthenticates(t *testing.T) {
 					out.Session.Replayed = true
 				case "expired":
 					out.Challenge.ExpiresAt = now
+				case "database-ahead":
+					// A five-minute challenge stamped by a database clock
+					// leading the host by the full allowed bound.
+					out.Challenge.ExpiresAt = now.Add(5*time.Minute + identity.MaximumStampLead)
+				case "database-ahead-beyond-bound":
+					out.Challenge.ExpiresAt = now.Add(5*time.Minute + identity.MaximumStampLead + time.Second)
 				case "unknown":
 					out.Outcome, out.Session.CommitOutcome = identity.CommitOutcomeUnknown, identity.CommitOutcomeUnknown
 				case "error":
@@ -299,7 +305,7 @@ func TestConsumeMFAChallengeNeverAuthenticates(t *testing.T) {
 				t.Fatal("challenge authenticated or delivered session custody")
 			}
 			wire := out.Header().Get("X-MFA-Token")
-			if mode == "fresh" || mode == "injected-header" || mode == "informational" {
+			if mode == "fresh" || mode == "injected-header" || mode == "informational" || mode == "database-ahead" {
 				if (out.Code != http.StatusOK && mode != "informational") || leaked || wire != expectedWire || response["challengeID"] != "AwMDAwMDAwMDAwMDAwMDAw" || response["challengeRequired"] != true || strings.Contains(out.Body.String(), wire) {
 					t.Fatal("fresh challenge not delivered through owned header", out.Code)
 				}
