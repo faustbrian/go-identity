@@ -902,6 +902,20 @@ final decision, with the configured cap; provider time cannot extend a delay.
 This closes core counter/source orchestration, not durable decision recording,
 one-use issuance, recovery or real-adapter interoperability.
 
+## Evidence lifetime across clocks
+
+An issued phone or CAPTCHA evidence record has its `IssuedAt` stamped at
+database time, while its `ExpiresAt` derives from the application clock: at
+most two minutes, or the configured CAPTCHA `Lifetime`, after preparation. A
+record's lifetime (`ExpiresAt - IssuedAt`) may therefore exceed that ceiling
+by up to `identity.MaximumStampLead` when the database clock trails. Records
+are accepted up to the ceiling plus the lead, and refused beyond it. The signed
+`ExpiresAt` itself is never extended. A PostgreSQL store must also install
+`IssuedEvidenceClockLeadMigrationSource` and
+`CaptchaIssuedEvidenceClockLeadMigrationSource` from risk/postgres, whose README
+gives the stage order and lock levels. Until it does, the table CHECK keeps the
+exact two minutes.
+
 ## Security and ownership
 
 Ephemeral counter adapters authenticate an opaque command with

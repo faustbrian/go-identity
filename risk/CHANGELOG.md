@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Phone and CAPTCHA evidence records may live up to two minutes, or the
+  configured CAPTCHA Lifetime, plus identity.MaximumStampLead. The expiry
+  derives from the application clock while IssuedAt is database time, so
+  evidence at its full lifetime was refused while the database trailed.
+
 - Judge authentication admission CheckAt, command and counter validation,
   counter mutation and CAPTCHA materialization and use across clocks with
   identity.DeadlineInstant. A check on database time no longer denies an
