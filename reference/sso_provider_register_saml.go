@@ -28,6 +28,9 @@ type SSOProviderRegisterSAMLConfiguration struct {
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderRegistrationAuthorization
 	TrustedOrigin          identityhttp.Origin
+	// Hooks optionally runs application hooks on this provider operation
+	// (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 func (c *SSOProviderRegisterSAMLConfiguration) registrationSelection() *SSOProviderRegisterOIDCConfiguration {
@@ -36,7 +39,7 @@ func (c *SSOProviderRegisterSAMLConfiguration) registrationSelection() *SSOProvi
 	}
 	return &SSOProviderRegisterOIDCConfiguration{
 		TenantID: c.TenantID, OrganizationID: c.OrganizationID,
-		PolicyID: c.PolicyID, KeyReference: c.KeyReference, Authorization: c.Authorization,
+		PolicyID: c.PolicyID, KeyReference: c.KeyReference, Authorization: c.Authorization, Hooks: c.Hooks,
 	}
 }
 

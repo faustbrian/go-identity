@@ -98,6 +98,10 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		base   string
 	}
 	var samlProfile *ssopg.StaticSAMLLoginProfile
+	// Only the selected graph composes provider lifecycle hooks.
+	lifecycle := &referenceProviderLifecycleHook{}
+	lifecycleHooks := referenceProviderLifecycleHooks(t, lifecycle)
+	hooked := map[string]bool{}
 	compose := func(org organization.ID, authorization referenceSSOProviderDisableAuthorization, browser, migrate bool, suffix string, api *httptest.Server) graph {
 		t.Helper()
 		if api == nil {
@@ -112,6 +116,9 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		}
 		selected.SSOProviderDisable = &reference.SSOProviderDisableConfiguration{TenantID: otpTenant, OrganizationID: string(org), Protocol: protocol,
 			PolicyID: "reference-provider-disable", KeyReference: "issue-envelope", Authorization: authorization}
+		if hooked[suffix] {
+			selected.SSOProviderDisable.Hooks = lifecycleHooks
+		}
 		selected.HTTPSSOProviderDisable = nil
 		if browser {
 			selected.HTTPSSOProviderDisable = &reference.HTTPSSOProviderDisableConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
@@ -259,6 +266,7 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 				t.Fatal("default-off or native-only composition exposed browser disable", out.status)
 			}
 		}
+		hooked[suffix] = true
 		selected := compose(created.OrganizationID, policy, true, protocol == "saml", suffix, samlServer)
 		if protocol == "saml" {
 			_, otherProvider := referenceSSOProviderDisableEnable(t, ctx, f, c, deps, bearer, created.OrganizationID, "oidc", domain)
@@ -309,6 +317,7 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 			referenceSSOProviderDisableSAMLStart(t, ctx, f, selected.client, selected.base, provider, true)
 			activeTransactions = 1
 		}
+		hookCalls, hookObservations := len(lifecycle.before), len(lifecycle.after)
 		first := post(selected, csrf, body)
 		var reply struct {
 			Deleted                bool   `json:"deleted"`
@@ -324,6 +333,12 @@ func proveReferenceSSOProviderDisableHTTPS(t *testing.T, ctx context.Context, f 
 		if first.status != http.StatusOK || json.Unmarshal(first.body, &reply) != nil || json.Unmarshal(first.body, &projection) != nil || len(projection) != 4 ||
 			!reply.Disabled || reply.Deleted || reply.ActiveTransactionCount != activeTransactions || reply.Completion.CommandID == "" || reply.Completion.Outcome != "committed" {
 			t.Fatal("real browser disable did not return its exact safe committed result", first.status)
+		}
+		if len(lifecycle.before) != hookCalls+1 || len(lifecycle.before[hookCalls].Fields) != 4 || lifecycle.field(t, "sso_provider_operation") != "identity.sso.provider.disable" ||
+			lifecycle.field(t, "sso_provider_protocol") != protocol || lifecycle.field(t, "sso_provider_id") == "" ||
+			lifecycle.field(t, "sso_provider_organization") != string(created.OrganizationID) || len(lifecycle.after) != hookObservations+1 ||
+			lifecycle.after[hookObservations].Observation.Outcome != identity.AttemptedCommitOutcomeCommitted || lifecycle.after[hookObservations].Context.CommandID != reply.Completion.CommandID {
+			t.Fatal("the composed disable did not run its direct hook once with the four redacted fields and observe the commit")
 		}
 		for _, field := range []string{"deleted", "disabled", "activeTransactionCount", "completion"} {
 			if _, present := projection[field]; !present {

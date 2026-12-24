@@ -31,6 +31,9 @@ type SSOProviderRegisterOIDCConfiguration struct {
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderRegistrationAuthorization
 	Discovery              *SSOProviderRegisterOIDCDiscoveryConfiguration
+	// Hooks optionally runs application hooks on this provider operation
+	// (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 // SSOProviderRegisterOIDCDiscoveryConfiguration explicitly permits discovery
@@ -195,6 +198,7 @@ func composeSSOProviderRegistration(c StoreConfiguration, d ReferenceDependencie
 			LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
 			PolicyID: scope.PolicyID, PolicyVersion: execution.PolicyVersion, Counters: counters,
 			RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: scope.KeyReference,
+			Hooks: scope.Hooks,
 		},
 	}
 	if browser == nil {

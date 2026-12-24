@@ -39,6 +39,10 @@ type SSOProviderDeletionConfiguration struct {
 	// Nil retains the existing admission profile and exposes no continuation.
 	Session           *ssopg.ProviderDeletionSessionAcknowledgementConfig
 	SessionProviderID sso.ProviderID
+	// Hooks optionally runs application hooks directly on provider delete,
+	// with read-only operation, protocol, provider and organization fields
+	// (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 func (SSOProviderDeletionConfiguration) Format(w fmt.State, _ rune) {
@@ -138,6 +142,7 @@ func composeSSOProviderDeletion(c StoreConfiguration, selected *SSOProviderDelet
 		LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
 		PolicyID: scope.PolicyID, PolicyVersion: execution.PolicyVersion, Counters: counters,
 		RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: scope.KeyReference,
+		Hooks: scope.Hooks,
 	}}, nil
 }
 

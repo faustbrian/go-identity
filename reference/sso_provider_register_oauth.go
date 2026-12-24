@@ -27,6 +27,9 @@ type SSOProviderRegisterOAuthConfiguration struct {
 	OrganizationID         string
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderRegistrationAuthorization
+	// Hooks optionally runs application hooks on this provider operation
+	// (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 func (c *SSOProviderRegisterOAuthConfiguration) registrationSelection() *SSOProviderRegisterOIDCConfiguration {
@@ -35,7 +38,7 @@ func (c *SSOProviderRegisterOAuthConfiguration) registrationSelection() *SSOProv
 	}
 	return &SSOProviderRegisterOIDCConfiguration{
 		TenantID: c.TenantID, OrganizationID: c.OrganizationID,
-		PolicyID: c.PolicyID, KeyReference: c.KeyReference, Authorization: c.Authorization,
+		PolicyID: c.PolicyID, KeyReference: c.KeyReference, Authorization: c.Authorization, Hooks: c.Hooks,
 	}
 }
 

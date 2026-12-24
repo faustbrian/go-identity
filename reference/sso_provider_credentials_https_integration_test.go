@@ -130,6 +130,9 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 		client       *http.Client
 		base, origin string
 	}
+	// The selected graph composes provider lifecycle hooks; the others do not.
+	lifecycle := &referenceProviderLifecycleHook{}
+	composedHooks := map[string]*ssopg.ProviderHooks{"selected": referenceProviderLifecycleHooks(t, lifecycle)}
 	compose := func(org string, authorization referenceSSOProviderCredentialsAuthorization, browser, migrate bool, suffix string, cutover ...bool) graph {
 		t.Helper()
 		api := httptest.NewUnstartedServer(nil)
@@ -139,7 +142,7 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
 		selected.SSOProviderCredentials = &reference.SSOProviderCredentialsConfiguration{TenantID: otpTenant, OrganizationID: org,
 			PolicyID: "reference-provider-credentials", KeyReference: "issue-envelope", IngressKeyID: "issue-envelope", MaximumReferenceLifetime: time.Minute, Authorization: authorization,
-			EnabledCutover: len(cutover) == 1 && cutover[0]}
+			EnabledCutover: len(cutover) == 1 && cutover[0], Hooks: composedHooks[suffix]}
 		selected.HTTPSSOProviderCredentials = nil
 		if browser {
 			selected.HTTPSSOProviderCredentials = &reference.HTTPSSOProviderCredentialsConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
@@ -334,8 +337,16 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 	if err != nil || audits != 1 || events != 1 || effects != 1 {
 		t.Fatal("credential completion did not identify one exact actor-bound audit, rotation event and native effect", err)
 	}
+	if len(lifecycle.before) != 1 || lifecycle.before[0].Context.OperationID != "identity.sso.provider.credentials-rotate" ||
+		string(lifecycle.before[0].Context.CommandID) != reply.Completion.CommandID || len(lifecycle.after) != 1 ||
+		lifecycle.after[0].Observation.Outcome != identity.AttemptedCommitOutcomeCommitted {
+		t.Fatal("the composed credential rotation did not run Before once and observe its commit")
+	}
 	if out := post(selected, body, key, csrf); out.status != http.StatusOK || !bytes.Equal(out.body, first.body) || !reflect.DeepEqual(state(), after) {
 		t.Fatal("exact original ciphertext/key retry changed the durable successor or response", out.status)
+	}
+	if len(lifecycle.before) != 1 {
+		t.Fatal("a replayed credential rotation ran Before again")
 	}
 	_, differentCiphertext, _ := referenceSSOProviderCredentialsReference(t, ctx, deps, string(created.OrganizationID), provider, 2, 2, time.Minute)
 	if out := post(selected, differentCiphertext, key, csrf); out.status != http.StatusConflict || !reflect.DeepEqual(state(), after) {

@@ -281,6 +281,9 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		features      reference.FeatureSet
 		configuration reference.StoreConfiguration
 	}
+	// The selected graph composes provider lifecycle hooks; the others do not.
+	lifecycle := &referenceProviderLifecycleHook{}
+	composedHooks := map[string]*ssopg.ProviderHooks{"selected": referenceProviderLifecycleHooks(t, lifecycle)}
 	compose := func(org string, authorization referenceSSOProviderDeletionAuthorization, browser, migrate bool, suffix string) graph {
 		t.Helper()
 		api := httptest.NewUnstartedServer(nil)
@@ -290,7 +293,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
 		selected.SSOProviderDeletion = &reference.SSOProviderDeletionConfiguration{TenantID: otpTenant, OrganizationID: org,
 			PolicyID: "reference-provider-deletion", KeyReference: "issue-envelope", Deletion: ssopg.ProviderDeletionConfig{
-				Authorization: authorization, ConsumerContracts: contracts, MaximumCascadeDuration: time.Hour}}
+				Authorization: authorization, ConsumerContracts: contracts, MaximumCascadeDuration: time.Hour}, Hooks: composedHooks[suffix]}
 		if authorizationCacheSelected {
 			selected.SSOProviderDeletionAuthorizationCacheHistory = true
 			if suffix == "selected" || suffix == "unrelated-cache" {
@@ -593,8 +596,16 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	if err != nil || audits != 1 || events != 1 || json.Unmarshal(payload, &event) != nil || event.CascadeID != reply.Cascade.ID || event.CascadeGeneration != "1" || event.AfterVersion != afterVersion || event.SubjectID != provider {
 		t.Fatal("pending cascade did not retain its exact actor-bound audit and deletion-requested event", err)
 	}
+	if len(lifecycle.before) != 1 || len(lifecycle.after) != 1 || lifecycle.after[0].Observation.Outcome != identity.AttemptedCommitOutcomeCommitted ||
+		lifecycle.field(t, "sso_provider_operation") != "identity.sso.provider.delete" || lifecycle.field(t, "sso_provider_id") != provider ||
+		lifecycle.field(t, "sso_provider_organization") != string(created.OrganizationID) || lifecycle.after[0].Context.CommandID != lifecycle.before[0].Context.CommandID {
+		t.Fatal("the composed provider deletion did not run its direct hook once with the redacted proposal and observe the commit")
+	}
 	if repeat := post(selected, body, csrf, ""); repeat.status != http.StatusOK || !bytes.Equal(repeat.body, first.body) || !reflect.DeepEqual(state(), after) {
 		t.Fatal("exact repeated provider/version changed the original pending cascade or repeated effects", repeat.status)
+	}
+	if len(lifecycle.before) != 1 {
+		t.Fatal("a replayed provider deletion ran its direct hook again")
 	}
 	if out := post(unauthorized, body, csrf, ""); out.status != http.StatusForbidden || !reflect.DeepEqual(state(), after) {
 		t.Fatal("current deletion policy denial recovered historical cascade metadata", out.status)

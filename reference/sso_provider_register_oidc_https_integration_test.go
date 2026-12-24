@@ -157,6 +157,9 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		base, origin string
 		close        func()
 	}
+	// Only the selected OIDC graph composes provider lifecycle hooks.
+	lifecycle := &referenceProviderLifecycleHook{}
+	lifecycleHooks := referenceProviderLifecycleHooks(t, lifecycle)
 	compose := func(selectedProtocol string, tenant identity.TenantID, org organization.ID, browser, migrate bool, suffix string) graph {
 		t.Helper()
 		api := httptest.NewUnstartedServer(nil)
@@ -175,6 +178,9 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		case "oidc":
 			selected.SSOProviderRegisterOIDC = &reference.SSOProviderRegisterOIDCConfiguration{TenantID: tenant, OrganizationID: string(org),
 				PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy, Discovery: discoveryConfiguration}
+			if suffix == "selected" {
+				selected.SSOProviderRegisterOIDC.Hooks = lifecycleHooks
+			}
 			if browser {
 				selected.HTTPSSOProviderRegisterOIDC = &reference.HTTPSSOProviderRegisterOIDCConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
 					AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: denied}
@@ -182,6 +188,9 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		case "oauth2":
 			selected.SSOProviderRegisterOAuth = &reference.SSOProviderRegisterOAuthConfiguration{TenantID: tenant, OrganizationID: string(org),
 				PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy}
+			if suffix == "selected" {
+				selected.SSOProviderRegisterOAuth.Hooks = lifecycleHooks
+			}
 			if browser {
 				selected.HTTPSSOProviderRegisterOAuth = &reference.HTTPSSOProviderRegisterOAuthConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
 					AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: denied}
@@ -189,6 +198,9 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		case "saml":
 			selected.SSOProviderRegisterSAML = &reference.SSOProviderRegisterSAMLConfiguration{TenantID: tenant, OrganizationID: string(org),
 				PolicyID: "reference-provider-register", KeyReference: "issue-envelope", Authorization: policy, TrustedOrigin: identityhttp.Origin(trustedSAMLOrigin)}
+			if suffix == "selected" {
+				selected.SSOProviderRegisterSAML.Hooks = lifecycleHooks
+			}
 			if browser {
 				selected.HTTPSSOProviderRegisterSAML = &reference.HTTPSSOProviderRegisterSAMLConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
 					AdminNamespace: "ref-register-" + suffix, AdminKey: [32]byte{0xbd}, Denied: denied}
@@ -412,6 +424,12 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 		reply.ProviderID == "" || reply.Version != 1 || reply.Enabled || reply.MappingVersion != 1 || reply.VerificationRequirementCount != 2 ||
 		reply.Completion.CommandID == "" || reply.Completion.Outcome != "committed" {
 		t.Fatal("registration did not return exact safe disabled v1, pending requirements and committed receipt", first.status)
+	}
+	hookOperation := map[string]string{"oidc": "identity.sso.provider.register-oidc", "oauth2": "identity.sso.provider.register-oauth", "saml": "identity.sso.provider.register-saml"}[protocol]
+	if hookOperation == "" || len(lifecycle.before) != 1 || len(lifecycle.before[0].Fields) != 0 ||
+		lifecycle.before[0].Context.OperationID != hookOperation || string(lifecycle.before[0].Context.CommandID) != reply.Completion.CommandID ||
+		len(lifecycle.after) != 1 || lifecycle.after[0].Observation.Outcome != identity.AttemptedCommitOutcomeCommitted {
+		t.Fatal("the composed registration did not run the kernel hook profile once and observe its commit", protocol)
 	}
 	for _, field := range []string{"providerID", "version", "enabled", "mappingVersion", "verificationRequirementCount", "completion"} {
 		if projection[field] == nil {

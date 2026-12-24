@@ -42,6 +42,9 @@ type SSOProviderCredentialsConfiguration struct {
 	// select the successor version and generation. SAML IdP trust is never
 	// cut over this way.
 	EnabledCutover bool
+	// Hooks optionally runs application hooks on credentials-rotate through
+	// the kernel prepared-request profile (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 func (SSOProviderCredentialsConfiguration) Format(w fmt.State, _ rune) {
@@ -150,6 +153,7 @@ func composeSSOProviderCredentialsForSelection(c StoreConfiguration, d Reference
 		LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
 		PolicyID: scope.PolicyID, PolicyVersion: execution.PolicyVersion, Counters: counters,
 		RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: scope.KeyReference,
+		Hooks: scope.Hooks,
 	}}, nil
 }
 

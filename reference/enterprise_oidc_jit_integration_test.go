@@ -226,3 +226,43 @@ func referenceEnterpriseLoginHooks(t *testing.T, h *referenceEnterpriseLoginHook
 	}
 	return hooks
 }
+
+// referenceProviderLifecycleHook records provider lifecycle hook calls and
+// always continues.
+type referenceProviderLifecycleHook struct {
+	before []identity.BeforeHookInput
+	after  []identity.AfterHookInput
+}
+
+func (h *referenceProviderLifecycleHook) Before(_ context.Context, in identity.BeforeHookInput) (identity.BeforeHookResult, error) {
+	h.before = append(h.before, in)
+	return identity.BeforeHookResult{Decision: identity.BeforeHookContinue}, nil
+}
+
+func (h *referenceProviderLifecycleHook) After(_ context.Context, in identity.AfterHookInput) error {
+	h.after = append(h.after, in)
+	return nil
+}
+
+func (h *referenceProviderLifecycleHook) field(t *testing.T, name string) string {
+	t.Helper()
+	if len(h.before) == 0 {
+		t.Fatal("provider lifecycle hook was not called")
+	}
+	for _, f := range h.before[len(h.before)-1].Fields {
+		if f.Name == name {
+			return f.Value.String
+		}
+	}
+	t.Fatal("provider lifecycle proposal lacks", name)
+	return ""
+}
+
+func referenceProviderLifecycleHooks(t *testing.T, hook identity.Hook) *ssopg.ProviderHooks {
+	t.Helper()
+	hooks, err := ssopg.NewProviderHooks([]identity.Hook{hook}, ssopg.ProviderHooksConfig{Reasons: []identity.PolicyReason{"blocked"}, MaximumDuration: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hooks
+}

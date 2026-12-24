@@ -37,6 +37,9 @@ type SSOProviderEnableConfiguration struct {
 	// TrustedOrigin is the deployment's fixed SP origin for SAML only. Browser
 	// origins are configured separately and cannot select the SP identity.
 	TrustedOrigin identityhttp.Origin
+	// Hooks optionally runs application hooks on this provider operation
+	// (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 // HTTPSSOProviderEnableConfiguration separately opts into the original-cookie
@@ -159,6 +162,7 @@ func composeSSOProviderEnable(c StoreConfiguration, d ReferenceDependencies, cry
 			LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
 			PolicyID: c.SSOProviderEnable.PolicyID, PolicyVersion: execution.PolicyVersion, Counters: counters,
 			RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: c.SSOProviderEnable.KeyReference,
+			Hooks: scope.Hooks,
 		},
 	}
 	h := c.HTTPSSOProviderEnable

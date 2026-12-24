@@ -37,6 +37,9 @@ type SSOProviderUpdateConfiguration struct {
 	// HTTP-Redirect endpoint and mapping change; saml.ValidateRegistration
 	// revalidates the successor. Empty keeps the OIDC/OAuth2-only route.
 	SAMLTrustedOrigin identityhttp.Origin
+	// Hooks optionally runs application hooks on this provider operation
+	// (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 // HTTPSSOProviderUpdateConfiguration independently opts into the exact keyed
@@ -141,6 +144,7 @@ func composeSSOProviderUpdate(c StoreConfiguration, d ReferenceDependencies, cry
 		LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
 		PolicyID: scope.PolicyID, PolicyVersion: execution.PolicyVersion, Counters: counters,
 		RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: scope.KeyReference,
+		Hooks: scope.Hooks,
 	}}
 	h := c.HTTPSSOProviderUpdate
 	if h == nil {

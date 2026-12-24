@@ -33,6 +33,9 @@ type SSOProviderDisableConfiguration struct {
 	Protocol               string
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderDisableAuthorization
+	// Hooks optionally runs application hooks on this provider operation
+	// (ssopg.ProviderServiceConfig.Hooks).
+	Hooks *ssopg.ProviderHooks
 }
 
 // HTTPSSOProviderDisableConfiguration independently selects the canonical
@@ -139,6 +142,7 @@ func composeSSOProviderDisable(c StoreConfiguration, d ReferenceDependencies, cr
 		LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization,
 		PolicyID: scope.PolicyID, PolicyVersion: execution.PolicyVersion, Counters: counters,
 		RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: scope.KeyReference,
+		Hooks: scope.Hooks,
 	}}
 	h := c.HTTPSSOProviderDisable
 	if h == nil {
