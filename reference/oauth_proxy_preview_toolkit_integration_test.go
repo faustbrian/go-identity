@@ -16,17 +16,38 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 const referenceOAuthProxyPreviewToolkitBinary = "IDENTITYTEST_REFERENCE_OAUTH_PROXY_PREVIEW_BINARY"
 
+// referenceOAuthProxyPreviewToolkitStarts counts external consumers started,
+// so a supplied binary that no proof used fails instead of passing silently.
+var referenceOAuthProxyPreviewToolkitStarts atomic.Int64
+
 func TestReferencePostgresOAuthProxyPreviewSigninToolkit(t *testing.T) {
 	if os.Getenv(referenceOAuthProxyPreviewToolkitBinary) == "" {
 		t.Skip("no isolated identitytest OAuth preview consumer supplied")
 	}
+	requireReferenceOAuthProxyPreviewToolkitStarted(t)
 	TestReferencePostgresOAuthProxyPreviewSignin(t)
+}
+
+// requireReferenceOAuthProxyPreviewToolkitStarted fails t at cleanup when the
+// external consumer binary is supplied but the test never started it.
+func requireReferenceOAuthProxyPreviewToolkitStarted(t *testing.T) {
+	t.Helper()
+	if os.Getenv(referenceOAuthProxyPreviewToolkitBinary) == "" {
+		return
+	}
+	before := referenceOAuthProxyPreviewToolkitStarts.Load()
+	t.Cleanup(func() {
+		if !t.Failed() && referenceOAuthProxyPreviewToolkitStarts.Load() == before {
+			t.Error("the supplied external OAuth preview consumer never started")
+		}
+	})
 }
 
 // One child owns the original browser from issuance through completion. Private
@@ -70,6 +91,7 @@ func startReferenceOAuthProxyPreviewToolkit(t *testing.T, ctx context.Context, b
 		t.Fatal("cannot allocate private OAuth preview response custody")
 	}
 	bounded, cancel := context.WithTimeout(ctx, 42*time.Second)
+	referenceOAuthProxyPreviewToolkitStarts.Add(1)
 	command := exec.CommandContext(bounded, binary, "-test.run=^TestReferenceOAuthProxyPreviewLoopback$", "-test.timeout=41s", "-test.count=1", "-test.v")
 	command.Env = []string{"IDENTITYTEST_REFERENCE_OAUTH_PROXY_PREVIEW_STDIN=1"}
 	command.Stderr = io.Discard

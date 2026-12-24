@@ -33,6 +33,7 @@ import (
 )
 
 func TestReferencePostgresOAuthProxyPreviewSignin(t *testing.T) {
+	requireReferenceOAuthProxyPreviewToolkitStarted(t)
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, oauthProxyPreview: true,
 	}, true)
