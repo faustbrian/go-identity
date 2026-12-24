@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `ConsumptionPurposeMigrationSource`, which adds one stacked consumption
+  purpose (user anonymization, deletion request, organization deletion or
+  security-key enrollment) to the live `reauthentication_consumption_complete`
+  guard when it runs. Its SQL depends only on the purpose, so purposes can be
+  enabled in any order or later, after a purpose-baked history, without
+  changing installed checksums. It checks the guard keeps the native tuple
+  shape and does nothing when the purpose is already admitted.
+
 - Add `PhonePasswordResetRequestConfig.Suppression` and
   `PhonePasswordResetRequestService.CheckSuppressionStorage`. With it, a
   phone password reset request for a number without an eligible account
