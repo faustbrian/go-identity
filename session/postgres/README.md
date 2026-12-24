@@ -887,7 +887,24 @@ Stored rows and the continuation predicate are unchanged, and there is no
 down migration. `RequireOAuthMFASessionSchema` accepts the clock-lead pair.
 
 No existing record source can follow the clock lead: each names a
-predecessor check that the clock lead drops or renames, so it fails closed.
+predecessor check that the clock lead drops or renames, so it fails closed
+with its existing error and leaves the installed checks unchanged. The
+passkey-MFA, trusted-device and staged password-MFA sources refuse with
+SQLSTATE 55000 (predecessor mismatch), the security-key, phone OTP and
+organization MFA password sources with P0002 (no predecessor row), and the
+fixed v7, v8 and v9 sources with 42704 (predecessor constraint missing).
+Their SQL cannot gain a clearer message: applied migrations are bound to their
+checksums, so changing it would fail every existing history with a checksum
+mismatch.
+
+`OAuthMFAMigrationSource` itself does not refuse a second install after the
+clock lead; it would re-derive the OAuth MFA pair from the clock-lead pair.
+No supported history reaches that state, and `RequireOAuthMFASessionSchema`
+refuses it at startup: a schema whose clock-lead clauses are installed under
+another name, or whose clock-lead record and continuation checks are not both
+present, returns a ForbiddenError joined with `ErrMFAClockLeadReplaced`.
+Call `RequireOAuthMFASessionSchema` at startup for every schema that installs
+OAuth MFA or the clock lead.
 A record source written later must accept
 `session_record_binding_clock_lead_v1` and
 `session_credential_continuation_clock_lead_v1` as its predecessors and keep

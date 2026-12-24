@@ -28,7 +28,13 @@
   without OAuth MFA as the last record source or without v9. No existing
   record source can be installed after it.
 - `RequireOAuthMFASessionSchema` accepts the clock-lead record and
-  continuation pair.
+  continuation pair, and refuses with a ForbiddenError joined with the new
+  `ErrMFAClockLeadReplaced` when the clock-lead clauses are installed under
+  another name (as after OAuth MFA ran again) or the clock-lead pair is
+  incomplete.
+- Existing record sources fail closed after the clock lead with their
+  existing errors (55000, P0002 or 42704); their SQL is unchanged because
+  applied migrations are bound to their checksums.
 - Fix: stored-record expiry derivation, stored reads, revoke-set, revoke,
   update, replay evidence and end-session mappings judge a record at
   `Session.LifetimeAcross(LastActivityAt)`, so an MFA record whose
