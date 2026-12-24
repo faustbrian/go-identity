@@ -62,13 +62,14 @@ func (e *securityKeyAdapterEnv) options(t *testing.T, key string, proof auth.Rea
 
 func (e *securityKeyAdapterEnv) verify(t *testing.T, key, ceremony string, response []byte, csrf session.CSRFToken) (mfapg.SecurityKeyVerifyResult, error) {
 	t.Helper()
-	k, err := identity.NewIdempotencyKey([]byte(key))
+	sum := sha256.Sum256([]byte(key))
+	command, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(sum[:16]))
 	if err != nil {
 		t.Fatal(err)
 	}
 	caller := e.caller.Clone()
 	caller.Request.Action = "identity.mfa.security-key-register-verify"
-	return e.service.VerifyEnrollment(e.ctx, mfapg.SecurityKeyVerifyRequest{TenantID: e.tenant, IdempotencyKey: k, CeremonyID: ceremony, Response: response, Session: bearerauth.NewBearerCredential(e.bearer), CSRFToken: csrf,
+	return e.service.VerifyEnrollment(e.ctx, mfapg.SecurityKeyVerifyRequest{TenantID: e.tenant, CommandID: command, CeremonyID: ceremony, Response: response, Session: bearerauth.NewBearerCredential(e.bearer), CSRFToken: csrf,
 		Caller: caller, Origin: "https://login.example.com", Network: e.network})
 }
 
@@ -210,7 +211,7 @@ func installSecurityKeyAdapterHistory(t *testing.T, ctx context.Context, pool *d
 		apply("kernel request-key preparation", []string{requests[n-1].UpSQL()})
 	}
 	native := mfapg.RecoveryMigrationSource{Base: mfapg.TOTPFactorMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
-	mfaHistory, err := (mfapg.SecurityKeyFactorMigrationSource{Base: mfapg.SecurityKeyEnrollmentMigrationSource{Base: mfapg.OTPFactorMigrationSource{Base: mfapg.FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, Version: 7}, IndexVersion: 8, Version: 9}).Load(ctx)
+	mfaHistory, err := (mfapg.SecurityKeyActivationRequestMigrationSource{Base: mfapg.SecurityKeyFactorMigrationSource{Base: mfapg.SecurityKeyEnrollmentMigrationSource{Base: mfapg.OTPFactorMigrationSource{Base: mfapg.FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, Version: 7}, IndexVersion: 8, Version: 9}, Version: 10}).Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +220,12 @@ func installSecurityKeyAdapterHistory(t *testing.T, ctx context.Context, pool *d
 		"identity_mfa_security_key_factors": "identity_mfa.security_key_factors"}
 	for _, step := range mfaHistory[1:] {
 		table, known := marker[step.Name()]
+		if step.Name() == "identity_mfa_security_key_activation_request" {
+			if !present(`SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='identity_mfa' AND table_name='security_key_factors' AND column_name='activation_request_digest')`) {
+				apply(step.Name(), []string{step.UpSQL()})
+			}
+			continue
+		}
 		if step.Name() == "identity_mfa_security_key_enrollment_subject" {
 			if !present(`SELECT to_regclass('identity_mfa.mfa_security_key_enrollment_subject') IS NOT NULL OR to_regclass('identity_mfa.security_key_factors') IS NOT NULL`) {
 				apply(step.Name(), []string{step.UpSQL()})
