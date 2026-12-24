@@ -182,7 +182,7 @@ func nativeRevokeIntentFor(command identity.Command, operation identity.FeatureO
 			return fail()
 		}
 	}
-	life, err := source.Lifetime(spec.LastActivityAt)
+	life, err := source.LifetimeAcross(spec.LastActivityAt)
 	if err != nil || !until.After(spec.LastActivityAt) || until.After(life.ExpiresAt) {
 		return fail()
 	}
