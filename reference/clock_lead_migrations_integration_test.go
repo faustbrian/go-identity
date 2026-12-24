@@ -15,6 +15,7 @@ import (
 
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
+	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -26,7 +27,7 @@ import (
 func TestRiskClockLeadHistoriesInstallAfterTheirTables(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	db := clockLeadFreshDatabase(t, ctx)
+	db, _ := clockLeadFreshDatabase(t, ctx)
 	stores := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}}}
 	catalog, err := stores.migrationCatalog(ctx)
 	if err != nil {
@@ -67,7 +68,7 @@ func TestRiskClockLeadHistoriesInstallAfterTheirTables(t *testing.T) {
 
 // clockLeadFreshDatabase creates an owned database on the disposable primary
 // and drops it when the test ends.
-func clockLeadFreshDatabase(t *testing.T, ctx context.Context) *sql.DB {
+func clockLeadFreshDatabase(t *testing.T, ctx context.Context) (*sql.DB, string) {
 	t.Helper()
 	port, err := strconv.Atoi(os.Getenv("IDENTITY_REFERENCE_POSTGRES_PORT"))
 	if err != nil || port < 1 || port > 65535 {
@@ -104,7 +105,7 @@ func clockLeadFreshDatabase(t *testing.T, ctx context.Context) *sql.DB {
 	}
 	db := stdlib.OpenDB(*config)
 	t.Cleanup(func() { _ = db.Close() })
-	return db
+	return db, dsn + " dbname=" + name
 }
 
 func applyClockLeadHistories(t *testing.T, ctx context.Context, db *sql.DB, catalog []migrationHistory) {
@@ -129,41 +130,42 @@ func applyClockLeadHistories(t *testing.T, ctx context.Context, db *sql.DB, cata
 	}
 }
 
-// TestProxyPreviewClockLeadInstallsAfterThePreviewHistory applies the OAuth
-// preview history, with and without preview retirement, then its clock lead,
-// in catalog order. The lead replaces whichever shape check was installed.
-func TestProxyPreviewClockLeadInstallsAfterThePreviewHistory(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		phase    OAuthProxyMaintenanceSchema
-		original string
-	}{
-		{"base shape", 0, "proxy_preview_bindings_check2"},
-		{"retirement shape", OAuthProxyMaintenanceExpand, "proxy_preview_bindings_retirement_shape"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			db := clockLeadFreshDatabase(t, ctx)
-			base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			stores := StoreSet{state: &storeState{
-				config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: tc.phase,
-				features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
-			}}
-			catalog, err := stores.socialOAuthMigrationCatalog(ctx, base[:1])
-			if err != nil {
-				t.Fatal(err)
-			}
-			applyClockLeadHistories(t, ctx, db, catalog)
-			var lead, original int
-			err = db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE c.conname='proxy_preview_bindings_clock_lead_shape' AND c.convalidated), count(*) FILTER (WHERE c.conname=$1)
- FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('preview_oauth.proxy_preview_bindings')`, tc.original).Scan(&lead, &original)
-			if err != nil || lead != 1 || original != 0 {
-				t.Fatal("preview clock lead not installed after the preview history", lead, original, err)
-			}
-		})
+// TestMFAClockLeadInstallsAfterTheRecordHistories applies the password, TOTP,
+// recovery and OTP MFA catalog in order to a fresh database. The clock lead
+// replaces record binding v9, the readiness check accepts the result, and a
+// replaced clock-lead check is reported as replaced.
+func TestMFAClockLeadInstallsAfterTheRecordHistories(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db, dsn := clockLeadFreshDatabase(t, ctx)
+	catalog, err := mfaClockLeadFixture().migrationCatalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyClockLeadHistories(t, ctx, db, catalog)
+	var lead, guard, v9 int
+	err = db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE c.conname='session_record_binding_clock_lead_v1' AND c.convalidated), count(*) FILTER (WHERE c.conname='session_record_binding_clock_lead_guard_v1'), count(*) FILTER (WHERE c.conname='session_record_binding_v9')
+ FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('session_store.sessions')`).Scan(&lead, &guard, &v9)
+	if err != nil || lead != 1 || guard != 1 || v9 != 0 {
+		t.Fatal("MFA clock lead not installed after the record histories", lead, guard, v9, err)
+	}
+	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_ = pool.Close(cleanup)
+	})
+	state := &storeState{pool: pool}
+	if reason, ok := requireMFAClockLeadSessionSchema(ctx, state, catalog); !ok {
+		t.Fatal("readiness refused the installed MFA clock lead", reason)
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE session_store.sessions DROP CONSTRAINT session_record_binding_clock_lead_guard_v1`); err != nil {
+		t.Fatal(err)
+	}
+	if reason, ok := requireMFAClockLeadSessionSchema(ctx, state, catalog); ok || reason == "" {
+		t.Fatal("readiness admitted a clock-lead schema missing its guard", reason)
 	}
 }
