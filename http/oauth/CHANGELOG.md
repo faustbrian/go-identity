@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Judge the session a social OAuth or One Tap callback delivers, and its
+  session-issue proof, at `Session.DeadlineInstant` on this host's clock, and
+  the access-token handler's session freshness with `Session.LifetimeAcross`:
+  the callback stamps them on database time, which may lead this host by up
+  to `identity.MaximumStampLead`. Requires the session release with
+  `LifetimeAcross`.
+
 - `POST /v1/oauth/onetap-start` (prompt, popup and redirect button) answers a
   native start that is in progress or whose outcome is unknown with 202
   `{"commitOutcome": "in_progress"|"unknown", "commandID": ...}` instead of a
