@@ -71,7 +71,7 @@ func TestOneTapOriginRetirementExpiredErasureStaysPointBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	statement := oneTapRetirementEraseSQL(config.Schema)
-	t.Logf("actual SQL=%s; Work binary string/text25,[]byte/bytea17,[]byte/bytea17,string/text25,time.Time/timestamptz1184,time.Time/timestamptz1184,[]byte/bytea17; one added terminal erasure; no renewed deadline or callback-expiry bypass", statement)
+	t.Logf("actual SQL=%s; Work binary string/text25,[]byte/bytea17,[]byte/bytea17,string/text25,time.Time/timestamptz1184,time.Time/timestamptz1184,[]byte/bytea17,time.Time/timestamptz1184; one added terminal erasure; no renewed deadline or callback-expiry bypass", statement)
 	flow := func(n int) []byte { id := md5.Sum([]byte(fmt.Sprintf("onetap-retirement-flow:%d", n))); return id[:] }
 	command := func(n int) []byte {
 		id := md5.Sum([]byte(fmt.Sprintf("onetap-retirement-command:%d", n)))
@@ -107,7 +107,9 @@ func TestOneTapOriginRetirementExpiredErasureStaysPointBounded(t *testing.T) {
 			if test.changed {
 				selectedDigest[0]++
 			}
-			args := []any{test.tenant, flow(test.n), command(test.n), oneTapStartOperationID, issued, expires, selectedDigest[:]}
+			// The erasure instant is the judged database time; the fixture issues
+			// before it, so it never needs the stamp-lead allowance.
+			args := []any{test.tenant, flow(test.n), command(test.n), oneTapStartOperationID, issued, expires, selectedDigest[:], time.Now().UTC()}
 			var samples []time.Duration
 			for sample := range 13 {
 				if _, err := tx.Exec(ctx, `SAVEPOINT sample`); err != nil {
