@@ -151,17 +151,25 @@ func mfaClockLeadReadinessGuards(history migrationHistory, guards []migrationGua
 }
 
 // requireMFAClockLeadSessionSchema checks the installed clock lead at
-// readiness. A replaced clock lead is a schema fault, not unavailability.
+// readiness.
 func requireMFAClockLeadSessionSchema(ctx context.Context, state *storeState, catalog []migrationHistory) (ReadinessCode, bool) {
 	schema := mfaClockLeadCatalogSchema(catalog)
 	if schema == "" {
 		return "", true
 	}
-	err := sessionpg.RequireMFAClockLeadSessionSchema(ctx, state.pool, schema)
+	return mfaClockLeadReadiness(sessionpg.RequireMFAClockLeadSessionSchema(ctx, state.pool, schema))
+}
+
+// mfaClockLeadReadiness classifies the clock-lead schema check. A replaced,
+// missing or otherwise wrong clock-lead pair is a schema fault that an
+// operator must repair (ForbiddenError, with or without
+// ErrMFAClockLeadReplaced); only a failed read is unavailability.
+func mfaClockLeadReadiness(err error) (ReadinessCode, bool) {
+	var forbidden identity.ForbiddenError
 	switch {
 	case err == nil:
 		return "", true
-	case errors.Is(err, sessionpg.ErrMFAClockLeadReplaced):
+	case errors.Is(err, sessionpg.ErrMFAClockLeadReplaced), errors.As(err, &forbidden):
 		return "schema_incompatible", false
 	default:
 		return "schema_unavailable", false
