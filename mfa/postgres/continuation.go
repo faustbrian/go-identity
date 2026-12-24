@@ -125,6 +125,8 @@ func legacyPrimaryContinuationOrigin(s mfa.ContinuationSpec) bool {
 	return s.VerificationCommandID == "" && s.PasskeyCommandID == "" && s.OAuthCommandID == ""
 }
 
+const continuationInsertSQL = `INSERT INTO identity_mfa.continuations(tenant_id,continuation_id,user_id,source_preauth_id,origin_command_id,origin_purpose,origin_fingerprint,origin_generation,scope_digest,original_scope,state,version,max_attempts,attempts_remaining,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9,$10,1,1,$11,$12,$13,$14)`
+
 func persistContinuation(ctx context.Context, w kernel.Work, c mfa.PartialAuthContinuation, b identity.CommandBinding, fingerprint [32]byte, generation uint64) error {
 	s, err := c.Bindings()
 	if err != nil {
@@ -168,7 +170,13 @@ func persistContinuation(ctx context.Context, w kernel.Work, c mfa.PartialAuthCo
 	if !matched || factorVersion != strconv.FormatUint(s.FactorVersion, 10) || active <= 0 || active > 64 {
 		return identity.ForbiddenError{}
 	}
-	count, err := w.Exec(ctx, `INSERT INTO identity_mfa.continuations(tenant_id,continuation_id,user_id,source_preauth_id,origin_command_id,origin_purpose,origin_fingerprint,origin_generation,scope_digest,original_scope,state,version,max_attempts,attempts_remaining,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9,$10,1,1,$11,$12,$13,$14)`, string(s.TenantID), string(s.ID), string(s.SubjectID), string(s.SourcePreAuthID), commandID, b.OperationID, fingerprint[:], strconv.FormatUint(generation, 10), digest[:], wire, int32(s.MaxAttempts), int32(s.AttemptsRemaining), s.IssuedAt, s.ExpiresAt)
+	insert := continuationInsertSQL
+	if b.OperationID == oauthSigninPurpose {
+		// A second challenge for one OAuth signin is a definite conflict on the
+		// unique origin, not an unavailable store or an aborted transaction.
+		insert += ` ON CONFLICT(tenant_id,origin_purpose,origin_command_id) DO NOTHING`
+	}
+	count, err := w.Exec(ctx, insert, string(s.TenantID), string(s.ID), string(s.SubjectID), string(s.SourcePreAuthID), commandID, b.OperationID, fingerprint[:], strconv.FormatUint(generation, 10), digest[:], wire, int32(s.MaxAttempts), int32(s.AttemptsRemaining), s.IssuedAt, s.ExpiresAt)
 	if err != nil {
 		return identity.UnavailableError{}
 	}

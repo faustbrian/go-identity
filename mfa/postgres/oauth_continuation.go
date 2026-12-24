@@ -218,7 +218,7 @@ COALESCE(c.origin_fingerprint=k.fingerprint AND c.origin_generation<=j.generatio
 FROM identity_mfa.continuations c
 LEFT JOIN identity.identity_command_id_claims k ON k.command_id=c.origin_command_id AND k.tenant_id=c.tenant_id AND k.purpose=c.origin_purpose
 LEFT JOIN identity.commands j ON j.command_id=c.origin_command_id AND j.tenant_id=c.tenant_id AND j.purpose=c.origin_purpose
-WHERE c.tenant_id=$1 AND c.continuation_id=$2`, []any{string(b.TenantID), string(challenge.ID)}, &user, &source, &origin, &digest, &wire, &attempts, &issued, &expires, &original)
+WHERE c.tenant_id=$1 AND c.continuation_id=$2 AND c.origin_purpose='identity.oauth.callback'`, []any{string(b.TenantID), string(challenge.ID)}, &user, &source, &origin, &digest, &wire, &attempts, &issued, &expires, &original)
 	defer clear(wire)
 	if err != nil {
 		if ctx.Err() != nil {

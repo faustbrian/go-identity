@@ -12,6 +12,7 @@ import (
 	"github.com/faustbrian/go-identity/mfa"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	"github.com/jackc/pgx/v5"
 )
 
 const oauthTestSigninID identity.CommandID = "AQEBAQEBAQEBAQEBAQEBAQ"
@@ -241,5 +242,22 @@ func TestOlderOriginExpansionsRefuseToFollowOAuth(t *testing.T) {
 	}
 	if err := RequireOAuthContinuationSchema(nil, nil); err == nil { //glippy:ignore nil-context -- this test proves a nil context is rejected.
 		t.Fatal("readiness accepted no pool")
+	}
+}
+
+func TestOAuthContinuationRecoveryReadsOnlyTheOAuthOrigin(t *testing.T) {
+	c, b, plan := oauthContinuationTestFixture(t, nil)
+	_ = c
+	var sql string
+	query := func(_ context.Context, text string, _ []any, _ ...any) error {
+		sql = text
+		return pgx.ErrNoRows
+	}
+	status, err := recoverOAuthContinuation(context.Background(), query, b, plan)
+	if err != nil || status != kernel.RecoveryNotCommitted {
+		t.Fatal("missing OAuth continuation did not vote noncommit", err)
+	}
+	if !strings.Contains(sql, "c.origin_purpose='identity.oauth.callback'") {
+		t.Fatal("recovery could read a continuation of another origin by its ID")
 	}
 }

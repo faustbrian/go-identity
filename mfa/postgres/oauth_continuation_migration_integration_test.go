@@ -116,6 +116,18 @@ func testOAuthContinuationMigrationPostgres(t *testing.T, ctx context.Context, p
 					t.Fatal("expansion lost an installed or the OAuth origin", origin, err)
 				}
 			}
+			// A second challenge for one signin reaches the unique origin and
+			// affects no row, which persistence reports as ConflictError.
+			signin, err := insert(oauthSigninPurpose)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC().Truncate(time.Second)
+			second, _ := identity.NewCommandID()
+			duplicate, err := pool.Raw().Exec(ctx, continuationInsertSQL+` ON CONFLICT(tenant_id,origin_purpose,origin_command_id) DO NOTHING`, "tenant-a", string(second), "user-a", string(second), mustContinuationCommandBytes(string(signin)), oauthSigninPurpose, make([]byte, 32), "1", make([]byte, 32), []byte{1}, int32(3), int32(3), now, now.Add(time.Minute))
+			if err != nil || duplicate.RowsAffected() != 0 {
+				t.Fatal("second continuation for one OAuth signin was not a no-row conflict", err)
+			}
 			if _, err := insert("identity.unsupported"); err == nil {
 				t.Fatal("expansion broadened unrelated origins")
 			}
