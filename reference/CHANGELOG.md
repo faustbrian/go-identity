@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `SocialOAuthConfiguration.Logout` and `HTTPSocialOAuthConfiguration.Logout`
+  for OAuth RP-Initiated Logout of social sign-in sessions. Its session
+  revocation expansion selects the installed predecessor at execution time,
+  so its migration checksum is the same whichever enterprise logouts are
+  selected before or after it, and readiness accepts any known purpose
+  constraint admitting `identity.oauth.logout-start`. An earlier unreleased
+  revision named the predecessor from the current selection; it never
+  reached a migrated environment, so no installed history changes checksum.
+
 - Organization deletion composes with anonymous-upgrade and passkey password
   histories (its delete purpose extends their replaced predicate, at
   versions 50..52) and with user anonymization, self-service deletion and

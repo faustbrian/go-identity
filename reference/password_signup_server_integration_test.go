@@ -6569,7 +6569,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 			}
 			if extensions.socialOIDCLogout {
-				proveReferenceSocialLogoutHTTP(t, ctx, client, network.URL, origin, socialIssuer, user)
+				proveReferenceSocialLogoutHTTP(t, ctx, client, network.URL, origin, socialIssuer, func() bool { return server.Readiness(ctx).Ready })
 			}
 			if (extensions.socialOIDCFailure == socialAttachedProofExpiry || extensions.socialOIDCFailure == socialAttachedRPExpiry) && !f.completionFault.hit.Load() {
 				t.Fatal("callback never lost its actual attachment COMMIT acknowledgement")

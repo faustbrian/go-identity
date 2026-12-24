@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/oauth"
 	"github.com/faustbrian/go-identity/reference"
@@ -137,8 +136,13 @@ func referenceLogoutAuthenticated(t *testing.T, client *http.Client, endpoint st
 	return state.Authenticated
 }
 
-func proveReferenceSocialLogoutHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, _ identity.UserID) {
+func proveReferenceSocialLogoutHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, ready func() bool) {
 	t.Helper()
+	// A fresh install with social logout selected must report ready; a lost
+	// readiness entry for its purpose expansion fails here, not in production.
+	if !ready() {
+		t.Fatal("fresh social logout selection is not ready")
+	}
 	final := origin + "/signed-out"
 	start := func(client *http.Client, csrf, key, body string) *http.Response {
 		return referenceLogoutPost(t, ctx, client, endpoint+"/v1/oauth/logout-start", origin, body, map[string]string{"X-CSRF-Token": csrf, "Idempotency-Key": key})
@@ -351,6 +355,9 @@ func proveReferenceSocialLogoutThenEnterpriseLogout(t *testing.T, ctx context.Co
 			t.Fatal("enterprise logout enablement did not preserve social logout history", err, result.Result.State())
 		}
 	})
+	if readiness := server.Readiness(ctx); !readiness.Ready {
+		t.Fatal("social logout with later enterprise logout is not ready", readiness.Failures)
+	}
 	routes := 0
 	for _, operation := range server.OpenAPI().Operations() {
 		switch operation.Record.OperationID {
