@@ -8,6 +8,13 @@
   destination budget; IP is still charged first. A probe error, a different
   body under the same key or any other state is charged as before.
 
+- Judge database-stamped values on this host's clock across clocks: the
+  signup Verify source challenge and issued session, and phone password
+  reset risk evidence, may lead the application clock by up to
+  `identity.MaximumStampLead`; further ahead is still refused, and their
+  expiries are decided no earlier than now. Requires the root module with
+  `DeadlineInstant` and the session module with `Session.DeadlineInstant`.
+
 - Add `PasswordResetConfig.ReportSendLimited`. With it, a phone password
   reset request that the number's send family refused answers `429`
   `rate_limited` with `Retry-After` and `commitOutcome` `not_committed`
