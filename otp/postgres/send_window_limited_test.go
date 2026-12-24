@@ -121,14 +121,15 @@ func TestSendRetryAfterReportsTheLeastWaitWhenNoneRemains(t *testing.T) {
 	}
 }
 
-// An email password reset family is keyed on the address alone, so a reset
-// for an absent address charges the registered address's family exactly.
-func TestEmailPasswordResetFamilyIgnoresTheSubject(t *testing.T) {
-	reset := otp.DigestScopeSpec{Purpose: otp.PurposePasswordReset, Channel: otp.ChannelEmail, SubjectID: "user-a"}
-	if sendFamilySubject(reset) != "" {
-		t.Fatal("email reset family keyed on its user")
+// A password reset family is keyed on the address or number alone, so a
+// reset for an absent one charges the registered one's family exactly.
+func TestPasswordResetFamilyIgnoresTheSubject(t *testing.T) {
+	for _, channel := range []otp.Channel{otp.ChannelEmail, otp.ChannelSMS} {
+		if sendFamilySubject(otp.DigestScopeSpec{Purpose: otp.PurposePasswordReset, Channel: channel, SubjectID: "user-a"}) != "" {
+			t.Fatal("reset family keyed on its user", channel)
+		}
 	}
-	for _, other := range []otp.DigestScopeSpec{{Purpose: otp.PurposePasswordReset, Channel: otp.ChannelSMS, SubjectID: "user-a"}, {Purpose: otp.PurposeSignin, Channel: otp.ChannelEmail, SubjectID: "user-a"}} {
+	for _, other := range []otp.DigestScopeSpec{{Purpose: otp.PurposeSignin, Channel: otp.ChannelSMS, SubjectID: "user-a"}, {Purpose: otp.PurposeSignin, Channel: otp.ChannelEmail, SubjectID: "user-a"}} {
 		if sendFamilySubject(other) != "user-a" {
 			t.Fatal("family subject dropped for", other.Purpose, other.Channel)
 		}

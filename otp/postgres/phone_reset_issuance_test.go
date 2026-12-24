@@ -133,3 +133,43 @@ func phoneResetIssuanceRecordFixture(t *testing.T) (sendRequestRecord, identity.
 	}
 	return sendRequestRecord{continuation: continuation, policy: policy, authority: authority, issuedAt: at, expiresAt: at.Add(time.Minute), recipient: &recipient}, binding
 }
+
+// A real phone reset keys its continuation on the user and credential, a
+// suppressed one on the stand-in subject; both charge the number's one family.
+func TestPhonePasswordResetSuppressedChargesTheRegisteredFamily(t *testing.T) {
+	r, _ := phoneResetIssuanceRecordFixture(t)
+	c, err := r.continuation.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockout, err := newLockoutProfile([32]byte{91})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, absent := c.Scope, c.Scope
+	absent.SubjectID, absent.TargetID = suppressedPhonePasswordResetSubject, suppressedPhonePasswordResetSubject
+	fromRegistered, err := lockout.sendIdentity(registered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fromAbsent, err := lockout.sendIdentity(absent); err != nil || fromAbsent != fromRegistered {
+		t.Fatal("registered and absent numbers charge different reset families", err)
+	}
+	other := c.Scope
+	other.Destination, _ = otp.NewDestinationInput("+358401234568")
+	if fromOther, err := lockout.sendIdentity(other); err != nil || fromOther == fromRegistered {
+		t.Fatal("another number shares the reset family", err)
+	}
+	op := PhonePasswordResetSuppressedRequestOperation()
+	if op.Owner != "identity/phone" || op.OperationID != "identity.phone.password-reset-request" || op.RecordRequirement != identity.FeatureRecordOmitted || op.SubjectRequirement != identity.FeatureSubjectAnonymousFlow || op.SchemaID == "identity.phone.password-reset-request.native-v1" {
+		t.Fatal("suppressed phone reset operation shape", op)
+	}
+}
+
+// ChargeSuppressed refuses before any Work access without its exact owner.
+func TestPhonePasswordResetChargeSuppressedRefusesForeignOwners(t *testing.T) {
+	var nilIssuer *PhonePasswordResetIssuer
+	if err := nilIssuer.ChargeSuppressed(t.Context(), kernel.Work{}, nil, identity.Command{}, session.PreAuthTransaction{}, "+358401234567", func() error { return nil }); err != ErrInvalidCommand {
+		t.Fatal("zero issuer charged", err)
+	}
+}

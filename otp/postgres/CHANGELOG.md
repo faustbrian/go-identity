@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Key a phone password reset's send family on the number alone, and add
+  `PhonePasswordResetIssuer.ChargeSuppressed`, which charges that family for
+  a reset request whose number has no eligible account, under
+  `PhonePasswordResetSuppressedRequestOperation`. A send-limited refusal
+  returns the same error from `ChargeSuppressed` as from a real send's
+  `Persist`. Previously only a registered number was limited, so the reset
+  route answered a resend differently depending on whether the account
+  existed. Deploy transition: phone reset families were keyed on the user,
+  so for up to an hour after the deploy a number's earlier sends are not
+  counted. A resend right after the deploy is accepted once, and the hourly
+  limit restarts from the first send after it. A code sent before the deploy
+  stays in the old family, so a send after it does not replace that code,
+  and both stay valid until the old one expires. During a rolling deploy old
+  and new instances charge different families, so the hour runs from when
+  the last old instance stops. A number-keyed family (email or SMS reset)
+  now also admits predecessor codes of other subjects, such as a reassigned
+  number's previous owner, instead of failing the request as unavailable.
+
 - Add `NewPhoneSigninServiceWithCaptcha` and
   `PhoneSigninService.SigninWithCaptcha`: the SMS-code signin verifies the
   provider response before comparing the code and consumes the one-use

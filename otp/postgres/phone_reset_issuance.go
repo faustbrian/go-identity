@@ -157,6 +157,63 @@ func (s *PhonePasswordResetIssuer) DeliveryContributor() *deliverypg.Contributor
 	return p.store.send.delivery
 }
 
+// PhonePasswordResetSuppressedRequestOperation is the record-free phone
+// password reset request the phone owner runs for a number without an
+// eligible account. It is bound to the request's own pre-auth flow instead of
+// a user, issues and delivers nothing, and charges the number's send family
+// through ChargeSuppressed.
+func PhonePasswordResetSuppressedRequestOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.password-reset-request", SchemaID: "identity.phone.password-reset-request.native-v1-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+}
+
+// suppressedPhonePasswordResetSubject stands in for the user and credential a
+// suppressed phone reset has none of. A phone reset family is keyed on the
+// number alone (sendFamilySubject), so it charges the registered number's
+// family exactly; only its lockout rows carry this subject.
+const suppressedPhonePasswordResetSubject = "identity.otp.phone-password-reset.suppressed"
+
+// ChargeSuppressed charges the send family of a phone reset request whose
+// number has no eligible account, in the phone owner's Work, exactly as a
+// real reset send is charged: the family is keyed on the number alone, so an
+// absent and a registered number are limited identically. A refusal by the
+// resend interval or the hourly limit returns the same error Persist returns
+// for a real send; nothing is issued or delivered. root must be the
+// PhonePasswordResetSuppressedRequestOperation command bound to original, the
+// request's own authenticated flow, and canonical its canonical E.164 number.
+// recheck runs after every lock wait, as for an issuance.
+func (s *PhonePasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, root identity.Command, original session.PreAuthTransaction, canonical string, recheck func() error) error {
+	p := s.state()
+	if ctx == nil || p == nil || p.store == nil || p.store.send == nil || owner == nil || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) || recheck == nil {
+		return ErrInvalidCommand
+	}
+	if err := w.RequireFeatureCommand(ctx, owner, root); err != nil {
+		return err
+	}
+	spec, ok := root.Feature()
+	f, err := original.Bindings()
+	if !ok || err != nil || spec.Operation != PhonePasswordResetSuppressedRequestOperation() || spec.Binding.UserID != "" || spec.Binding.AnonymousFlowID != string(f.Binding.ID) {
+		return ErrInvalidCommand
+	}
+	flow, err := otp.NewBoundPreAuthAuthorization(original)
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	destination, err := otp.NewDestinationInput(canonical)
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	b := spec.Binding
+	continuation, err := otp.NewContinuation(otp.DigestScopeSpec{TenantID: string(b.TenantID), SubjectID: suppressedPhonePasswordResetSubject, Purpose: otp.PurposePasswordReset, Channel: otp.ChannelSMS, Destination: destination, ChallengeID: string(b.CommandID), TargetID: suppressedPhonePasswordResetSubject, PolicyVersion: b.PolicyVersion, Generation: 1}, flow, session.RememberPolicy{})
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	c, err := continuation.Bindings()
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	return p.store.chargeSendFamily(ctx, w, c.Scope, p.store.send.policy, recheck)
+}
+
 // PhonePasswordResetSendInput retains code/bearer-free original intent behind
 // diagnostic-safe closure custody. CaptureInput is its only producer. It is
 // structural, not authentication, risk clearance or current factor permission.

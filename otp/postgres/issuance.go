@@ -172,6 +172,10 @@ func lockIssuancePredecessors(ctx context.Context, query challengeQuery, row loc
 	}
 	defer rows.Close()
 	var out []issuancePredecessor
+	// A family keyed on the address or number alone (sendFamilySubject) holds
+	// every subject's codes for it: a reassigned number's previous owner, or a
+	// suppressed request's stand-in subject. Only a per-subject family requires
+	// each predecessor to be its own subject's.
 	for rows.Next() {
 		var v, subject, purpose string
 		var old issuancePredecessor
@@ -179,7 +183,7 @@ func lockIssuancePredecessors(ctx context.Context, query challengeQuery, row loc
 			return nil, ErrUnavailable
 		}
 		old.version, err = strconv.ParseUint(v, 10, 64)
-		if err != nil || old.version == 0 || strconv.FormatUint(old.version, 10) != v || !nativeTime(old.issuedAt) || subject != scope.SubjectID || purpose != string(scope.Purpose) {
+		if err != nil || old.version == 0 || strconv.FormatUint(old.version, 10) != v || !nativeTime(old.issuedAt) || sendFamilySubject(scope) != "" && subject != scope.SubjectID || purpose != string(scope.Purpose) {
 			return nil, ErrUnavailable
 		}
 		out = append(out, old)

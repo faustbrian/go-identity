@@ -29,12 +29,12 @@ func (p lockoutProfile) sendIdentity(scope otp.DigestScopeSpec) ([32]byte, error
 	return p.sendFamilyDigest(scope.TenantID, scope.Purpose, sendFamilySubject(scope), scope.Channel, scope.Destination.Value())
 }
 
-// sendFamilySubject is the subject a family is keyed on. An email password
-// reset keys on its address alone: the same family then throttles a
-// registered and an absent address, and a suppressed reset charges it
+// sendFamilySubject is the subject a family is keyed on. A password reset,
+// by email or SMS, keys on its address or number alone: the same family then
+// throttles a registered and an absent one, and a suppressed reset charges it
 // without knowing a user, so the reset route answers identically for both.
 func sendFamilySubject(scope otp.DigestScopeSpec) string {
-	if scope.Purpose == otp.PurposePasswordReset && scope.Channel == otp.ChannelEmail {
+	if scope.Purpose == otp.PurposePasswordReset && (scope.Channel == otp.ChannelEmail || scope.Channel == otp.ChannelSMS) {
 		return ""
 	}
 	return scope.SubjectID
