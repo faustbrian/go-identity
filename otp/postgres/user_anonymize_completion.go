@@ -320,17 +320,24 @@ func (s *AnonymizedOTPCompletion) read(ctx context.Context, tx pgx.Tx, scope ker
 	return ack, nil
 }
 
+// UserAnonymizePendingConsumer names one pending consuming command and the
+// operation (its journal purpose) whose recoverer must settle it.
+type UserAnonymizePendingConsumer struct {
+	CommandID identity.CommandID
+	Operation string
+}
+
 // ReadUserAnonymizePendingConsumers lists, oldest first and at most limit
 // (1..16), the consuming commands still pending on the anonymized user's
 // reserved challenges, inside the caller's transaction. The worker settles
-// each with postgres.Coordinator.RecoverUserAnonymizeOTPConsumer.
-func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) ([]identity.CommandID, error) {
+// each through the UserAnonymizeOTPConsumerRecoverer owning its operation.
+func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) ([]UserAnonymizePendingConsumer, error) {
 	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) || limit < 1 || limit > 16 {
 		return nil, identity.InvalidInputError{Field: "otp_anonymization_pending_consumers"}
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
 	defer cancel()
-	rows, err := tx.Query(call, `SELECT c.consumer_command_id FROM `+s.schema+`.challenges c JOIN identity.commands j
+	rows, err := tx.Query(call, `SELECT c.consumer_command_id,c.consumer_purpose FROM `+s.schema+`.challenges c JOIN identity.commands j
   ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.consumer_command_id,c.consumer_purpose)
   WHERE c.tenant_id=$1 AND c.subject_id=$2 AND c.state='reserved' AND j.state='pending'
   ORDER BY c.reserved_at,c.challenge_id LIMIT $3`, string(scope.TenantID), string(scope.UserID), limit)
@@ -338,13 +345,14 @@ func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.
 		return nil, challengeFailure(call)
 	}
 	defer rows.Close()
-	var out []identity.CommandID
+	var out []UserAnonymizePendingConsumer
 	for rows.Next() {
 		var key []byte
-		if err := rows.Scan(&key); err != nil || len(key) != 16 {
+		var operation string
+		if err := rows.Scan(&key, &operation); err != nil || len(key) != 16 {
 			return nil, ErrUnavailable
 		}
-		out = append(out, identity.CommandID(base64.RawURLEncoding.EncodeToString(key)))
+		out = append(out, UserAnonymizePendingConsumer{CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(key)), Operation: operation})
 	}
 	if rows.Err() != nil || call.Err() != nil {
 		return nil, challengeFailure(call)

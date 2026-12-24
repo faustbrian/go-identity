@@ -205,7 +205,7 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	pendingConsumers, err := completion.ReadUserAnonymizePendingConsumers(ctx, ptx, scope, 16)
 	_ = ptx.Rollback(ctx)
 	consumerID := identity.CommandID(base64.RawURLEncoding.EncodeToString(consumer))
-	if err != nil || len(pendingConsumers) != 1 || pendingConsumers[0] != consumerID {
+	if err != nil || len(pendingConsumers) != 1 || pendingConsumers[0] != (UserAnonymizePendingConsumer{CommandID: consumerID, Operation: "identity.otp.send"}) {
 		t.Fatal("the pending consumer list did not name the reservation's command", pendingConsumers, err)
 	}
 	// The kernel recovery settles it (proven in the native consuming test);
