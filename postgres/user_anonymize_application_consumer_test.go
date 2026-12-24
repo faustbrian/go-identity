@@ -15,6 +15,7 @@ func TestUserAnonymizeApplicationReadRefusesUnknownConsumer(t *testing.T) {
 		userAnonymizeAppliedSessionCacheConsumer: readUserAnonymizeSessionCacheApplicationSQL,
 		userAnonymizeAppliedLocaleConsumer:       readUserAnonymizeLocaleApplicationSQL,
 		userAnonymizeAppliedMFAConsumer:          readUserAnonymizeMFAApplicationSQL,
+		userAnonymizeAppliedEmailConsumer:        readUserAnonymizeEmailApplicationSQL,
 	} {
 		if got, err := userAnonymizeApplicationReadSQL(consumer); err != nil || got != want {
 			t.Fatal("wired consumer lost its own read", consumer, err)
