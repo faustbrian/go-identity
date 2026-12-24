@@ -212,7 +212,8 @@ func NewSecurityKeyAssertOptionsHandlerWithMiddleware(c SecurityKeyAssertOptions
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s securityKeyAssertState) {
 			defer func() {
-				_ = s.request.Proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+				//glippy:ignore context/no-background -- proof destruction must run even after the caller is cancelled.
+				_ = s.request.Proof.Transfer(context.WithoutCancel(r.Context()), func(context.Context, []byte) error { return nil })
 			}()
 			result, err := c.Service.AssertOptions(r.Context(), s.request)
 			securityKeyWriteOutcome(w, result.CommandID, result.Outcome, err, func(out map[string]any) {
