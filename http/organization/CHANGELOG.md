@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+- `AdminRateLimiter.AdmitEnforcementUpdate` also admits
+  `identity.sso.enforcement.recovery-exclusion`, charged to the same shared
+  administrative budget as the enforcement update.
+
 - Add `AdminRateLimiter.AdmitAuditLegalHold`, which admits the three audit
   legal-hold operations through the shared administrative budgets, each
   under its own operation name.
+
 - Add the opt-in `identity.organization.deletion-plan` and
   `identity.organization.delete` routes with the `DeletionPlanner` and
   `Deleter` ports. The plan route derives the cascade key from the request

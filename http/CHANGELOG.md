@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Register the native `identity.sso.enforcement.recovery-exclusion` row
+  from `http/sso_enforcement_recovery_exclusion_contracts.json`: POST
+  `/v1/sso/enforcement/recovery-exclusion`, fresh `org:sso-enforce`, CSRF,
+  `rate.admin`, read. Existing catalog rows are unchanged.
+
 - Admit the stored-session synchronizer profile for security-key
   second-factor registration options and verify, with no aged-token,
   origin-only, bearer or Referer fallback.

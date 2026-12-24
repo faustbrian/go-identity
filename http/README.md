@@ -515,6 +515,11 @@ Organization deletion planning uses
 explicit cascade plan digest that no v1 operation exposes; this one canonical
 row retains that plan and returns its digest. The catalog does not mount it.
 
+The SSO enforcement recovery-exclusion read uses
+`http/sso_enforcement_recovery_exclusion_contracts.json`: a native POST read of
+the caller's own derived exclusion, added as one scoped row without adopting
+other planning-snapshot drift.
+
 OIDC browser logout uses `http/oidc_logout_browser_contracts.json` for its two
 additional transport operations. Both canonical GET and form POST arrival
 bind the issuer destination and do not terminate a session. The separate

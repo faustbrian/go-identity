@@ -1,0 +1,71 @@
+{
+  "operations": [
+    {
+      "id": "identity.sso.enforcement.recovery-exclusion",
+      "owner": "sso",
+      "declared_owners": [
+        "sso"
+      ],
+      "request_type": "identity.sso.enforcement.recovery-exclusion.request.v1",
+      "result_type": "identity.sso.enforcement.recovery-exclusion.result.v1",
+      "error_types": [
+        "identity.sso.enforcement.recovery-exclusion.error.v1"
+      ],
+      "transport": {
+        "exposure": "both",
+        "http_method": "POST",
+        "http_path": "/v1/sso/enforcement/recovery-exclusion",
+        "openapi_operation_id": "identity.sso.enforcement.recovery-exclusion"
+      }
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.sso.enforcement.recovery-exclusion",
+      "owners": [
+        "sso"
+      ],
+      "access": "fresh org:sso-enforce",
+      "authorization": "resource authorization policy: fresh org:sso-enforce",
+      "csrf_origin": "CSRF",
+      "event_semantics": "Organization; returns the authenticated administrator's own derived recovery exclusion (user, TOTP factor, enrollment and factor-authority versions) that a required-mode identity.sso.enforcement.update must declare. Never another user's; no factor secret; no mutation.",
+      "exposure": "both",
+      "http_method": "POST",
+      "http_path": "/v1/sso/enforcement/recovery-exclusion",
+      "openapi_operation_id": "identity.sso.enforcement.recovery-exclusion",
+      "idempotency": "read",
+      "idempotency_transport": "Idempotency-Key and request.IdempotencyKey forbidden",
+      "rate_policy": "rate.admin",
+      "risk_class": "admin"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.sso.enforcement.recovery-exclusion.request.v1",
+      "owner": "sso",
+      "category": "operation_request",
+      "definition": {
+        "name": "EnforcementRecoveryExclusionRead",
+        "representation": "JSON body with exactly the organizationID; original same-origin session cookie, exact Origin and synchronizer (POST, because same-origin browser GETs carry no Origin). No user, factor or version selector."
+      }
+    },
+    {
+      "id": "identity.sso.enforcement.recovery-exclusion.result.v1",
+      "owner": "sso",
+      "category": "operation_result",
+      "definition": {
+        "name": "EnforcementRecoveryExclusion",
+        "representation": "The caller's own userID, TOTP factorID, enrollmentVersion and factorAuthorityVersion; the policyVersion to declare is the update's expectedVersion plus one."
+      }
+    },
+    {
+      "id": "identity.sso.enforcement.recovery-exclusion.error.v1",
+      "owner": "sso",
+      "category": "operation_error",
+      "definition": {
+        "name": "EnforcementRecoveryExclusionError",
+        "representation": "invalid_request, denied, rate_limited with Retry-After, or unavailable; no partial record."
+      }
+    }
+  ]
+}

@@ -416,7 +416,8 @@ func (l *AdminRateLimiter) AdmitProviderDelete(ctx context.Context, facts identi
 // access. Denial audits retain the exact enforcement operation without
 // broadening provider, organization or directory-sync admission.
 func (l *AdminRateLimiter) AdmitEnforcementUpdate(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
-	if operationID != "identity.sso.enforcement.update" {
+	// The own recovery-exclusion read shares the update's administrative budget.
+	if operationID != "identity.sso.enforcement.update" && operationID != "identity.sso.enforcement.recovery-exclusion" {
 		return 0, identityhttp.ErrInvalidInput
 	}
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {

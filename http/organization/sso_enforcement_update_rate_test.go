@@ -258,3 +258,39 @@ func TestSSOEnforcementUpdateAuditsFailuresAndFailsClosed(t *testing.T) {
 		})
 	}
 }
+
+// The own recovery-exclusion read is charged to the same shared administrative
+// budget as the update, and only those two enforcement operations are admitted.
+func TestSSOEnforcementRecoveryExclusionReadSharesTheAdminBudget(t *testing.T) {
+	f := newFixture(t)
+	admitter, ok := any(f.c.AdminRate).(enforcementUpdateRateAdmitter)
+	if !ok {
+		t.Fatal("shared administrative owner cannot admit SSO enforcement reads")
+	}
+	resolver, err := identityhttp.NewNetworkResolver(f.c.Network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := resolver.Resolve(request(f, "/v1/sso/enforcement/recovery-exclusion", `{}`, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry, err := f.c.AdminRate.AdmitProviderUpdate(t.Context(), facts, "identity.sso.provider.update", "user-a"); err != nil || retry != 0 {
+		t.Fatal(retry, err)
+	}
+	canonical := f.rate.last
+	if retry, err := admitter.AdmitEnforcementUpdate(t.Context(), facts, "identity.sso.enforcement.recovery-exclusion", "user-a"); err != nil || retry != 0 {
+		t.Fatal("the own-exclusion read was not admitted", retry, err)
+	}
+	if len(f.rate.last.Requests) != len(canonical.Requests) {
+		t.Fatal("the own-exclusion read split the shared administrative debit")
+	}
+	for i, before := range canonical.Requests {
+		if after := f.rate.last.Requests[i]; before.Key != after.Key || before.Policy.ID() != after.Policy.ID() || after.Cost != 1 {
+			t.Fatal("the own-exclusion read used another budget", i)
+		}
+	}
+	if _, err := admitter.AdmitEnforcementUpdate(t.Context(), facts, "identity.sso.provider.get", "user-a"); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("an unrelated operation was admitted as an enforcement operation", err)
+	}
+}
