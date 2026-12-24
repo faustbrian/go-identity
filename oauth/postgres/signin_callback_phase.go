@@ -116,18 +116,33 @@ func (p *signinCallbackPhase) ValidateOAuthSigninConsumption(c identity.Command,
 	return nil
 }
 
+// signinCallbackWindowOpen judges the callback read window and the original
+// transaction lifetime from one reading of either clock. The database stamped
+// the read start and the transaction, and the issuer's application clock
+// stamped the pre-auth flow, so preAuthDeadlineInstant over all of them keeps
+// each not-before check on its stamping clock; the reading may trail a stamp
+// by at most identity.MaximumStampLead, and the deadlines are judged no
+// earlier than the reading.
+func signinCallbackWindowOpen(flow session.PreAuthBinding, now, readStarted, issued, expires time.Time) bool {
+	at, err := preAuthDeadlineInstant(flow, now, readStarted, issued)
+	return err == nil && at.Before(readStarted.Add(20*time.Second)) && at.Before(expires)
+}
+
+// checkBrowser judges the callback at one reading of the application or the
+// database clock, and passes that original reading to the flow check, which
+// applies the flow's stamp lead itself.
 func (p *signinCallbackPhase) checkBrowser(now time.Time) error {
 	v := p.flow.binding
 	readStarted := p.flow.loadedAt
 	if p.execution != nil {
 		readStarted = p.execution.readStarted
 	}
-	if now.Before(readStarted) || !now.Before(readStarted.Add(20*time.Second)) || now.Before(v.IssuedAt) || !now.Before(v.ExpiresAt) {
-		return identity.ForbiddenError{}
-	}
 	spec, err := p.flow.original.Bindings()
 	if err != nil {
 		return err
+	}
+	if !signinCallbackWindowOpen(spec.Binding, now, readStarted, v.IssuedAt, v.ExpiresAt) {
+		return identity.ForbiddenError{}
 	}
 	return p.service.start.checkSigninCallbackBrowser(signinBrowserScope{Tenant: p.request.TenantID, FlowID: spec.Binding.ID, Cookie: p.request.FlowCookie, Remember: spec.Binding.Intent.Remember, Origin: p.request.Origin, Callback: v.Input.Callback}, v, p.flow.original, now)
 }
@@ -209,10 +224,11 @@ func (a *signinCallbackAdmission) Check(ctx context.Context) error {
 	if a == nil || a.owner == nil || ctx == nil {
 		return identity.ForbiddenError{}
 	}
-	if err := a.admission.CheckAt(ctx, time.Now().UTC()); err != nil {
+	now := time.Now().UTC()
+	if err := a.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
-	return a.owner.checkBrowser(time.Now().UTC())
+	return a.owner.checkBrowser(now)
 }
 func (a *signinCallbackAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {
 	if err := a.Check(ctx); err != nil {
