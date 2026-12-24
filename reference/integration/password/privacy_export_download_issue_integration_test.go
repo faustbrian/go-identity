@@ -29,7 +29,7 @@ const nativePrivacyDownloadPurpose = "identity.privacy-export.download"
 const nativePrivacyDownloadOrigin = "https://identity.example.test"
 
 func TestNativePrivacyExportDownloadIssuanceIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyDownloadIssueProfile)
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", nativePrivacyDownloadIssueProfile)
 }
 
 type nativePrivacyDownloadBrowser struct {

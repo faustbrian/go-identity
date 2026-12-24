@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -83,6 +82,15 @@ func TestSecondaryOTPEnrollmentConfirmationUnknownAfterIntegration(t *testing.T)
 }
 
 func testSecondaryOTPEnrollmentConfirmationIntegration(t *testing.T, scenario string) {
+	testIsolatedPrimaryPasswordCredentialIntegration(t, scenario)
+}
+
+// testIsolatedPrimaryPasswordCredentialIntegration runs the primary password
+// credential fixture in its own task-owned database. Tests in this package run
+// in one shared CI cluster, so a shared database would let one test's
+// installed histories break the next test's install.
+func testIsolatedPrimaryPasswordCredentialIntegration(t *testing.T, scenario string, profiles ...string) {
+	t.Helper()
 	port, file := os.Getenv("IDENTITY_REFERENCE_POSTGRES_PORT"), os.Getenv("IDENTITY_REFERENCE_PASSWORD_FILE")
 	password, err := os.ReadFile(file)
 	if err != nil || port == "" || file == "" {
@@ -103,35 +111,15 @@ func testSecondaryOTPEnrollmentConfirmationIntegration(t *testing.T, scenario st
 			t.Error("fixture administrator cleanup failed")
 		}
 	}()
-	// Fixed audit-role names are owned by the reused real fixture. Remember
-	// pre-existing roles and remove only those created by this invocation,
-	// after its task-owned database is gone.
-	var priorRoles []string
-	roleContext, roleStop := context.WithTimeout(context.Background(), 3*time.Second)
-	defer roleStop()
-	rows, err := admin.Query(roleContext, `SELECT rolname FROM pg_roles WHERE rolname IN('audit_writer','audit_reader','audit_retention')`)
-	if err != nil {
-		t.Fatal("audit role ownership unavailable")
-	}
-	for rows.Next() {
-		var name string
-		if rows.Scan(&name) != nil {
-			rows.Close()
-			t.Fatal("audit role ownership unavailable")
-		}
-		priorRoles = append(priorRoles, name)
-	}
-	rowErr := rows.Err()
-	rows.Close()
-	roleStop()
-	if rowErr != nil {
-		t.Fatal("audit role ownership unavailable")
-	}
+	// The audit roles are cluster-wide and shared by every fixture in the CI
+	// cluster: another test may still be using roles this run created, so
+	// cleanup never drops them. They live as long as the cluster, which CI
+	// throws away; only this run's database is dropped.
 	id, err := identity.NewCommandID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := "identity_otp_" + string(id)
+	name := "identity_password_" + string(id)
 	ctx, stop = context.WithTimeout(context.Background(), 3*time.Second)
 	_, err = admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize())
 	stop()
@@ -142,26 +130,10 @@ func testSecondaryOTPEnrollmentConfirmationIntegration(t *testing.T, scenario st
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
-			t.Error("confirmation database cleanup failed")
-			return
-		}
-		for _, role := range []string{"audit_writer", "audit_reader", "audit_retention"} {
-			if slices.Contains(priorRoles, role) {
-				continue
-			}
-			var exists bool
-			if err := admin.QueryRow(cleanup, `SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=$1)`, role).Scan(&exists); err != nil {
-				t.Error("fixture audit role cleanup unresolved")
-				continue
-			}
-			if exists {
-				if _, err := admin.Exec(cleanup, "DROP ROLE "+pgx.Identifier{role}.Sanitize()); err != nil {
-					t.Error("fixture audit role cleanup failed")
-				}
-			}
+			t.Error("isolated password database cleanup failed")
 		}
 	}()
-	testPrimaryPasswordCredentialIntegration(t, name, scenario)
+	testPrimaryPasswordCredentialIntegration(t, name, scenario, profiles...)
 }
 
 func testPublicOTPEnrollmentConfirmation(t *testing.T, ctx context.Context, pool *database.Pool, sender *mfapg.OTPEnrollmentSendService, senderConfig mfapg.OTPEnrollmentSendConfig, cfg mfapg.OTPEnrollmentConfig, keys *keyring.Provider, sent mfa.OtpSendRequest, code, wrong proofauth.OneTimeCode, scenario string, beforeProvider *func(context.Context)) {

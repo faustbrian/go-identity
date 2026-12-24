@@ -25,7 +25,7 @@ import (
 )
 
 func TestNativePrivacyExportPrimaryIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "privacy-export-primary")
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", "privacy-export-primary")
 }
 
 func testNativePrivacyExportPrimary(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, request passwordpg.ReauthenticationRequest, original session.SessionSpec, profile string) {

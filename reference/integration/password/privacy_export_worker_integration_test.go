@@ -26,11 +26,11 @@ func nativePrivacyWorkerProfile(profile string) bool {
 }
 
 func TestNativePrivacyExportWorkerLeaseIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyWorkerRaceProfile)
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", nativePrivacyWorkerRaceProfile)
 }
 
 func TestNativePrivacyExportWorkerLeaseLostAckIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyWorkerLostAckProfile)
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", nativePrivacyWorkerLostAckProfile)
 }
 
 func nativePrivacyWorkerStore(t *testing.T, pool *database.Pool, key identity.PrivacyExportEvidenceKey) *kernel.PrivacyExportWorkerStore {

@@ -24,11 +24,11 @@ import (
 )
 
 func TestNativePrivacyExportQueueFromPasswordIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "privacy-export-queue")
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", "privacy-export-queue")
 }
 
 func TestNativePrivacyExportLocaleJournalIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyLocaleJournalProfile)
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", nativePrivacyLocaleJournalProfile)
 }
 
 func installNativePrivacyQueueHistory(t *testing.T, ctx context.Context, pool *database.Pool, profile string) {

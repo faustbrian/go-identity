@@ -24,7 +24,7 @@ import (
 const nativePrivacyLocalSealProfile = "privacy-export-local-seal"
 
 func TestNativePrivacyExportLocalSealIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyLocalSealProfile)
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", nativePrivacyLocalSealProfile)
 }
 
 // The original password-origin queue and native readers supply this archive.

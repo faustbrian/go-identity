@@ -15,7 +15,7 @@ import (
 )
 
 func TestNativeUnlinkPrimaryIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "unlink-primary")
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", "unlink-primary")
 }
 
 func testNativeUnlinkPrimary(t *testing.T, ctx context.Context, pool *database.Pool, config passwordpg.ReauthenticationConfig, verification passwordpg.ReauthenticationRequest) {

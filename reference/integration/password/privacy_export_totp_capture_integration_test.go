@@ -21,7 +21,7 @@ import (
 const nativePrivacyTOTPCaptureProfile = "privacy-export-totp-capture"
 
 func TestNativePrivacyExportTOTPCaptureIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyTOTPCaptureProfile)
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", nativePrivacyTOTPCaptureProfile)
 }
 
 type nativePrivacyTOTPWitness struct {

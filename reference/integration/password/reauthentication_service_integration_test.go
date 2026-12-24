@@ -137,7 +137,11 @@ func testNativeReauthenticationService(t *testing.T, ctx context.Context, pool *
 	// Isolated email databases borrow only the cluster-wide roles already
 	// reserved by their enclosing fixture; all tables and authority are fresh.
 	if len(emailProfile) == 0 || emailProfile[0] == "action-primary" || emailProfile[0] == "unlink-primary" || emailProfile[0] == "privacy-export-primary" || emailProfile[0] == "privacy-export-queue" || nativePrivacyWorkerProfile(emailProfile[0]) {
-		if _, err = pool.Raw().Exec(ctx, auditpg.FreshInstallPreflightSQL()); err != nil {
+		// The audit roles are cluster-wide, so an earlier fixture in the same CI
+		// cluster may already hold them. Reserve each one idempotently. No
+		// fixture drops them: another test may be using them, and they live as
+		// long as the cluster.
+		if _, err = pool.Raw().Exec(ctx, idempotentAuditRolesSQL); err != nil {
 			t.Fatal("audit installation failed", err)
 		}
 	}
@@ -619,3 +623,21 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		})
 	}
 }
+
+// idempotentAuditRolesSQL reserves the fixed NOLOGIN audit roles like the
+// audit fresh-install preflight, but tolerates roles an earlier fixture in the
+// same cluster already created. A concurrent creator is absorbed by the
+// duplicate_object handler.
+const idempotentAuditRolesSQL = `DO $audit_fixture_roles$
+DECLARE
+    role_name text;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['audit_writer', 'audit_reader', 'audit_retention'] LOOP
+        BEGIN
+            EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+        EXCEPTION WHEN duplicate_object THEN
+            NULL;
+        END;
+    END LOOP;
+END
+$audit_fixture_roles$`

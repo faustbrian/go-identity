@@ -25,7 +25,7 @@ import (
 )
 
 func TestPrimaryPasswordCredentialIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "")
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "")
 }
 
 func testPrimaryPasswordCredentialIntegration(t *testing.T, databaseName string, otpConfirmation string, emailProfile ...string) {

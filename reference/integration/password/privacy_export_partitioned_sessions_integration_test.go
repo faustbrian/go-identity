@@ -23,7 +23,7 @@ import (
 // metadata at one tracked cut. This is not a complete native 23-owner export,
 // native signup/session-issuance proof or anonymous export admission.
 func TestNativePrivacyExportPartitionedSessionsIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", nativePrivacyLocaleJournalProfile)
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", nativePrivacyLocaleJournalProfile)
 }
 
 func prepareNativePrivacyPartitionedSessions(t *testing.T, ctx context.Context, pool *database.Pool, config sessionpg.Config, intent identity.PrivacyExportRequestCommand) (*sessionpg.PartitionedSessionPrivacyExportContributor, *sessionpg.PartitionedSessionPrivacyExportContributor) {

@@ -22,7 +22,7 @@ import (
 )
 
 func TestNativeActionPrimaryIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "action-primary")
+	testIsolatedPrimaryPasswordCredentialIntegration(t, "", "action-primary")
 }
 
 // This fixture proves the password owner's authentic proof, immutable native
