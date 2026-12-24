@@ -74,11 +74,12 @@ func (r *Repository) prepareSignupDelivery(ctx context.Context, spec email.Regis
 	if err != nil {
 		return prepared, password.ErrPasswordWork
 	}
-	grant, err := capability.Verify(work, string(token), c.resolver, capability.VerifyOptions{Issuer: expected.Issuer, Now: now, Skew: crossClockVerifySkew, Limits: capability.DefaultLimits()})
+	authorize := func(grant capability.Grant, at time.Time) error { return c.policy.Authorize(grant, spec, at) }
+	_, err = verifyDatabaseStampedGrant(work, string(token), c.resolver, expected.Issuer, now, authorize)
 	if work.Err() != nil {
 		return prepared, work.Err()
 	}
-	if err != nil || c.policy.Authorize(grant, spec, grantInstant(now, grant)) != nil {
+	if err != nil {
 		return prepared, password.ErrPasswordWork
 	}
 	// The delivery owner bounds URL variables to 2048 bytes. Check before query
