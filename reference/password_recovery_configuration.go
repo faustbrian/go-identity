@@ -8,6 +8,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
@@ -35,6 +36,11 @@ func composePasswordRecovery(c StoreConfiguration, d ReferenceDependencies, prim
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_password_recovery"}
+	// Recovery-code completion issues cookie sessions with CSRF only; a bearer
+	// sign-in graph refuses it rather than issuing another transport.
+	if c.PasswordSignin.Native.Transport != password.CookieSignin {
+		return nil, identity.InvalidInputError{Field: "reference_password_recovery_transport"}
+	}
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	if !ok || keys == nil || primary == nil || c.PasswordSignin.MFA == nil || c.OTP == nil {
 		return nil, invalid

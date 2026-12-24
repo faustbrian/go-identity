@@ -7703,7 +7703,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.organizationMFATeam {
-		proveReferenceOrganizationMFATeamSelectionHTTPS(t, ctx, f, features, workers, c, client, network.URL, origin, messages)
+		proveReferenceOrganizationMFATeamSelectionHTTPS(t, ctx, f, features, workers, c, deps, workerConfigs, config, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.organizationMFA {

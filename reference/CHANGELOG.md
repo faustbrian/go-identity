@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A BearerSignin password/TOTP graph now completes TOTP natively with
+  bearer-only sessions (`MagicLinkTOTPCompletionConfig.BearerSessions`), so
+  they can select an active organization. The completion's transport follows
+  the sign-in transport explicitly; a bearer graph refuses CSRF, trusted
+  devices, the phone primary, HTTP sign-in, and the cookie-only recovery-code
+  and OTP completions. Bearer completion has no HTTP form.
+
 - The composed SSO enforcement update serves the v1 browser request through
   `EnforcementUpdateKeyedService.Update`, so one update can require SSO for
   several verified domains, each on its own enabled provider.
@@ -12,6 +19,7 @@
   above 128 is refused. The composed router previously read one provider, so
   a v1 update could enforce only one domain in an organization with one
   provider; each enforced domain needs its own enabled provider.
+||||||| parent of 7bfe0dd7 (feat(reference): complete TOTP for bearer sign-in)
 
 - A password/TOTP graph may now select `Organization.ActiveSelection` and
   `ActiveTeamSelection`. Completed TOTP browser sessions select and clear

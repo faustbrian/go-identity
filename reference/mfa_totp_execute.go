@@ -40,6 +40,8 @@ func (p *magicTOTPPhase) compose() error {
 	// composed owner selects the profile without requiring secret custody.
 	if p.state.passkey != nil {
 		p.issuer, err = session.NewMFAPasskeySessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
+	} else if p.state.password != nil && p.state.config.BearerSessions {
+		p.issuer, err = session.NewMFAPasswordBearerSessionIssuer(p.delivery, p.state.config.SessionIssuer)
 	} else if p.state.password != nil {
 		p.issuer, err = session.NewMFAPasswordSessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
 	} else if p.state.verification != nil {
@@ -226,7 +228,10 @@ func executeNativeMFA(ctx context.Context, state *magicLinkTOTPState, input *mag
 	out.Session, err = p.issuer.Issue(ctx, bound)
 	out.Outcome = out.Session.CommitOutcome
 	if err == nil && out.Session.Token != (session.Token{}) {
-		out.CSRFToken, err = bound.CSRFToken()
+		// Bearer sessions carry no CSRF state to deliver.
+		if !p.state.config.BearerSessions {
+			out.CSRFToken, err = bound.CSRFToken()
+		}
 		if err == nil && input.request.TrustDevice {
 			device, token, releaseErr := p.deviceReceipt.Release(receipt)
 			if releaseErr != nil {

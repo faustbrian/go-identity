@@ -49,15 +49,20 @@ import (
 // safe; no constructor callback, IO, bootstrap or background work is performed.
 // This profile does not select enrollment, trusted devices or TOTP transport.
 type MagicLinkTOTPCompletionConfig struct {
-	MaximumDuration      time.Duration
-	ConfigurationID      string
-	PolicyID             string
-	Coordinator          kernel.CoordinatorConfig
-	Issuer               capabilitypg.IssuerConfig
-	Session              sessionpg.Config
-	Profile              sessionpg.MagicLinkAdmissionConfig
-	SessionIssuer        session.IssuerConfig
-	CSRF                 session.CSRFKey
+	MaximumDuration time.Duration
+	ConfigurationID string
+	PolicyID        string
+	Coordinator     kernel.CoordinatorConfig
+	Issuer          capabilitypg.IssuerConfig
+	Session         sessionpg.Config
+	Profile         sessionpg.MagicLinkAdmissionConfig
+	SessionIssuer   session.IssuerConfig
+	CSRF            session.CSRFKey
+	// BearerSessions selects bearer-only session issuance for a password
+	// primary whose native sign-in transport is bearer: no CSRF state is
+	// issued and CSRF must be zero. False issues cookie sessions with CSRF.
+	// Other primaries refuse it. There is no HTTP form of bearer completion.
+	BearerSessions       bool
 	CookieKeys           map[uint32]session.DigestKey
 	Risk                 risk.ProtectedProviderAdmissionCustodyConfig
 	Counters             riskpg.Config
@@ -179,6 +184,11 @@ func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestServ
 	recovery := recoveryKeys != nil
 	if !validTOTPOriginSelection(request != nil, passwordPrimary != nil, verification != nil, passkeyPrimary != nil, phoneOTPPrimary != nil, recovery, phone) {
 		return nil, invalidTOTPCompletion()
+	}
+	// Bearer sessions are selected only for the plain password TOTP primary;
+	// every other primary, recovery and the phone profile issue cookies.
+	if c.BearerSessions && (passwordPrimary == nil || recovery || phone) {
+		return nil, identity.InvalidInputError{Field: "reference_mfa_totp_bearer_primary"}
 	}
 	if pool == nil || pool.Raw() == nil || keys == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.MaximumDuration <= 0 || c.Coordinator.MaximumDuration > c.MaximumDuration || c.Session.MaximumDuration <= 0 || c.Session.MaximumDuration > c.MaximumDuration || !recovery && c.ComparisonKeyVersion == 0 || len(c.CookieKeys) == 0 || len(c.CookieKeys) > 32 || c.Issuer.Audience != c.Profile.Audience {
 		return nil, invalidTOTPCompletion()
@@ -303,6 +313,13 @@ func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestServ
 	// executor below cannot disclose anything without a reconciled exact receipt.
 	if passkeyPrimary != nil {
 		_, err = session.NewMFAPasskeySessionIssuerWithCSRF(&magicTOTPDelivery{}, c.SessionIssuer, c.CSRF)
+	} else if passwordPrimary != nil && c.BearerSessions {
+		if c.CSRF != (session.CSRFKey{}) {
+			return nil, identity.InvalidInputError{Field: "reference_mfa_totp_session_issuer"}
+		}
+		_, err = session.NewMFAPasswordBearerSessionIssuer(&magicTOTPDelivery{}, c.SessionIssuer)
+	} else if c.BearerSessions {
+		return nil, identity.InvalidInputError{Field: "reference_mfa_totp_session_issuer"}
 	} else if passwordPrimary != nil {
 		_, err = session.NewMFAPasswordSessionIssuerWithCSRF(&magicTOTPDelivery{}, c.SessionIssuer, c.CSRF)
 	} else if verification != nil {

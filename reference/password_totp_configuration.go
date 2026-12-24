@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
@@ -46,6 +47,10 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 		}
 		return nil, nil
 	}
+	bearer, err := passwordTOTPCompletionBearer(c)
+	if err != nil {
+		return nil, err
+	}
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	if !ok || keys == nil || primary == nil || c.PasswordSignin.MFA == nil || c.OTP == nil {
 		return nil, invalid
@@ -73,7 +78,7 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 		}
 		flowKeys[digest.KeyVersion] = key
 	}
-	config := MagicLinkTOTPCompletionConfig{MaximumDuration: n.MaximumDuration, ConfigurationID: n.ConfigurationID, PolicyID: n.PolicyID, Coordinator: p.Coordinator, Issuer: m.Issuer, Session: p.Session, Profile: sessionpg.MagicLinkAdmissionConfig{GlobalAuthorityID: p.Profile.GlobalAuthorityID, PolicyNamespace: p.Profile.PolicyNamespace, Audience: p.Profile.Audience}, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, CookieKeys: flowKeys, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: n.ConfigurationID, Keys: n.RiskKeys}, Counters: n.Counters, ComparisonKey: n.ComparisonKey, ComparisonKeyVersion: n.ComparisonKeyVersion, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID}
+	config := MagicLinkTOTPCompletionConfig{MaximumDuration: n.MaximumDuration, ConfigurationID: n.ConfigurationID, PolicyID: n.PolicyID, Coordinator: p.Coordinator, Issuer: m.Issuer, Session: p.Session, Profile: sessionpg.MagicLinkAdmissionConfig{GlobalAuthorityID: p.Profile.GlobalAuthorityID, PolicyNamespace: p.Profile.PolicyNamespace, Audience: p.Profile.Audience}, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, CookieKeys: flowKeys, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: n.ConfigurationID, Keys: n.RiskKeys}, Counters: n.Counters, ComparisonKey: n.ComparisonKey, ComparisonKeyVersion: n.ComparisonKeyVersion, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID, BearerSessions: bearer}
 	constructor := newPasswordTOTPService
 	if p.Phone != nil {
 		if c.PasswordSignin.TrustedDevice != nil && !c.PhoneSignin.selectsTrustedDeviceIssuance() {
@@ -103,4 +108,24 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 		service.state().trustedDevice = trusted
 	}
 	return service, nil
+}
+
+// passwordTOTPCompletionBearer selects the completion's session issuance from
+// the sign-in transport explicitly: cookie sessions with CSRF, or bearer
+// sessions without it. Bearer completion has no HTTP form, no CSRF key,
+// trusted devices or phone primary; any other transport is refused.
+func passwordTOTPCompletionBearer(c StoreConfiguration) (bool, error) {
+	invalid := identity.InvalidInputError{Field: "reference_password_totp_transport"}
+	p := c.PasswordSignin.Native
+	switch p.Transport {
+	case password.CookieSignin:
+		return false, nil
+	case password.BearerSignin:
+	default:
+		return false, invalid
+	}
+	if p.CSRFKey != (session.CSRFKey{}) || c.PasswordSignin.TrustedDevice != nil || c.PasswordSignin.TrustedDeviceUse != nil || p.Phone != nil || c.HTTPPasswordSignin != nil {
+		return false, invalid
+	}
+	return true, nil
 }

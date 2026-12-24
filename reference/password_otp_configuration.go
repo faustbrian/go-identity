@@ -12,6 +12,7 @@ import (
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
+	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -54,6 +55,11 @@ func composePasswordOTP(c StoreConfiguration, d ReferenceDependencies, primary *
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_password_otp"}
+	// OTP completion issues cookie sessions with CSRF only; a bearer sign-in
+	// graph refuses it rather than issuing another transport.
+	if c.PasswordSignin.Native.Transport != password.CookieSignin {
+		return nil, identity.InvalidInputError{Field: "reference_password_otp_transport"}
+	}
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	if !ok || keys == nil || d.PostgreSQL == nil || primary == nil || c.PasswordSignin.MFA == nil || c.PasswordSignin.PreAuth == nil || c.OTP == nil || c.Delivery == nil {
 		return nil, invalid
