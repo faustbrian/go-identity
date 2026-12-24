@@ -328,6 +328,8 @@ func validEvidenceBinding(b EvidenceIntentBinding, proof [32]byte) bool {
 		return b.RecoveryOperation == "identity.phone.password-reset-request" && b.Purpose == "phone-password-reset-initiate"
 	case PhoneResetCompletion:
 		return b.RecoveryOperation == "identity.phone.password-reset-complete" && b.Purpose == "phone-password-reset-complete"
+	case NonIssuing:
+		return false
 	default:
 		return false
 	}
