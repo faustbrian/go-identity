@@ -75,7 +75,7 @@ func (p *expiryPhase) result(ctx context.Context, receipt identity.CommandResult
 	var bound, wire []byte
 	err := p.service.pool.Raw().QueryRow(ctx, `SELECT binding,record FROM identity_api_keys.command_effects WHERE command_id=$1 AND tenant_id=$2 AND key_id=$3`, string(receipt.Binding.CommandID), string(receipt.Binding.TenantID), receipt.Binding.RecordID).Scan(&bound, &wire)
 	if err != nil {
-		return out, nativeError(ctx, err)
+		return out, evidenceError(ctx, err)
 	}
 	effect, err := decodeExpiryEffect(receipt.Binding, bound, wire)
 	if err != nil {

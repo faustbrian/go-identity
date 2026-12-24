@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"sort"
 
@@ -13,6 +14,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 const deletionAudit = "identity.api_key.deletion_revoke"
@@ -369,6 +371,9 @@ func (p *deletionPhase) result(ctx context.Context, receipt identity.CommandResu
 	}
 	var bound, wire []byte
 	err := p.owner.primary.pool.Raw().QueryRow(ctx, `SELECT binding,record FROM identity_api_keys.command_effects WHERE command_id=$1 AND tenant_id=$2 AND key_id=$3`, string(p.binding.CommandID), string(p.binding.TenantID), p.binding.RecordID).Scan(&bound, &wire)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, ErrRetryHorizonExpired
+	}
 	want, _ := json.Marshal(storedBinding(p.binding))
 	if err != nil || !bytes.Equal(bound, want) {
 		out.State = apikey.DeletionKeysOutcomeUnknown

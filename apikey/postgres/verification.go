@@ -485,6 +485,9 @@ func (p *verificationPhase) plan() (kernel.CommandPlan, error) {
 func (s *Service) verificationEffect(ctx context.Context, out apikey.AtomicVerificationResult) (apikey.AtomicVerificationResult, error) {
 	var binding, fingerprint, wire []byte
 	err := s.pool.Raw().QueryRow(ctx, `SELECT binding,fingerprint,record FROM identity_api_keys.command_effects WHERE command_id=$1 AND tenant_id=$2`, string(out.AttemptID), string(out.Original.TenantID)).Scan(&binding, &fingerprint, &wire)
+	if errors.Is(err, pgx.ErrNoRows) && out.Outcome == identity.CommitOutcomeCommitted {
+		return apikey.AtomicVerificationResult{}, ErrRetryHorizonExpired
+	}
 	if err != nil {
 		if s.config().Configuration.Spec().Quota == apikey.QuotaTokenBucket {
 			return s.unknownVerification(out)

@@ -254,7 +254,8 @@ type nativeResult struct {
 }
 
 func (s *Service) issuance(result nativeResult, executionErr error) (apikey.IssuanceResult, error) {
-	if result.receipt.Validate() != nil {
+	// A purged original has a committed receipt but no record to disclose.
+	if result.receipt.Validate() != nil || errors.Is(executionErr, ErrRetryHorizonExpired) {
 		return apikey.IssuanceResult{}, executionErr
 	}
 	out, err := apikey.NewIssuanceResult(s.config().Configuration, result.receipt, result.record, result.secret)
@@ -662,7 +663,7 @@ func nativeError(ctx context.Context, err error) error {
 	if ctx != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
-	for _, known := range []error{apikey.ErrInvalid, apikey.ErrDenied, identity.ConflictError{}, identity.UnavailableError{}, context.Canceled, context.DeadlineExceeded} {
+	for _, known := range []error{ErrRetryHorizonExpired, apikey.ErrInvalid, apikey.ErrDenied, identity.ConflictError{}, identity.UnavailableError{}, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, known) {
 			return known
 		}

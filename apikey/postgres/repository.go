@@ -202,7 +202,7 @@ func (s *Service) originalRecord(ctx context.Context, b identity.CommandBinding)
 func (s *Service) originalMetadata(ctx context.Context, b identity.CommandBinding) (apikey.Record, *apikey.ConfigurationAuthorityBinding, error) {
 	var binding, wire []byte
 	if err := s.pool.Raw().QueryRow(ctx, `SELECT binding,record FROM identity_api_keys.command_effects WHERE tenant_id=$1 AND command_id=$2 AND key_id=$3`, string(b.TenantID), string(b.CommandID), b.RecordID).Scan(&binding, &wire); err != nil {
-		return apikey.Record{}, nil, nativeError(ctx, err)
+		return apikey.Record{}, nil, evidenceError(ctx, err)
 	}
 	want, _ := json.Marshal(storedBinding(b))
 	if !bytes.Equal(binding, want) {

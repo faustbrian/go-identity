@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add command evidence retention: `CommandEvidenceMigrationSource`, the
+  trusted bounded `PurgeCommandEvidence(ctx, horizon, limit)` maintenance call
+  and `ErrRetryHorizonExpired`, which an exact retry of a purged command or
+  verification attempt returns instead of re-executing or reporting an unknown
+  or unavailable outcome.
+
 - Add `OrganizationArchiveRevoker`: a trusted service-actor worker that durably
   revokes an organization's keys once its credential epoch advanced past them
   (archive or deletion; restore never rewinds the epoch). Bounded batches run

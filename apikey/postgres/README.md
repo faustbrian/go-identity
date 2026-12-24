@@ -181,7 +181,23 @@ arithmetic and bounded composite-key query plans are `TestQuotaSQL*`. These
 native checks do not provide HTTP/Reference composition or a production workload
 throughput claim. Quota rows are private state, never a cache authority.
 
-## Bounded administrator expiry cleanup
+## Command evidence retention
+
+Every create, rotate, update, delete and verification attempt keeps one
+evidence row that lets an exact retry return its original result. Install
+`CommandEvidenceMigrationSource` to age those rows (existing rows age from
+the install), then run `PurgeCommandEvidence(ctx, horizon, limit)` from a
+trusted maintenance job. It deletes, oldest first, at most `limit` (1..1024)
+rows committed more than `horizon` (at least `MinimumRetryHorizon`, 24h) ago
+by database time, across every tenant, and returns the count to log or meter.
+It is not journaled, audited, authorized or routed. Call it until it returns
+less than `limit`; `CheckCommandEvidenceSchema` checks the install.
+
+An exact retry of a purged command or attempt never runs again, because the
+coordinator's command claim outlives the evidence: it returns
+`ErrRetryHorizonExpired` instead of the original result. Pick a horizon longer
+than any client retries. The coordinator's own command journal is not purged.
+
 
 `DeleteExpired` requires a current strict password bearer and explicit
 tenant-wide `identity.apikey.delete-expired` authorization. It is not owner

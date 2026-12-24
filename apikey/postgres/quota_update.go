@@ -195,7 +195,7 @@ func (s *Service) originalQuotaUpdate(ctx context.Context, b identity.CommandBin
 	var binding, wire []byte
 	err := s.pool.Raw().QueryRow(ctx, `SELECT binding,record FROM identity_api_keys.command_effects WHERE tenant_id=$1 AND command_id=$2 AND key_id=$3`, string(b.TenantID), string(b.CommandID), b.RecordID).Scan(&binding, &wire)
 	if err != nil {
-		return apikey.QuotaMetadata{}, nativeError(ctx, err)
+		return apikey.QuotaMetadata{}, evidenceError(ctx, err)
 	}
 	want, _ := json.Marshal(storedBinding(b))
 	var snapshot updateSnapshot

@@ -262,6 +262,9 @@ func (s *PermissionReductionStore) readEffect(ctx context.Context, command ident
 	}
 	var binding, actual, wire []byte
 	err := s.primary.pool.Raw().QueryRow(ctx, `SELECT binding,fingerprint,record FROM identity_api_keys.command_effects WHERE command_id=$1 AND tenant_id=$2`, string(command), string(s.config.TenantID)).Scan(&binding, &actual, &wire)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apikey.PermissionReductionResult{}, ErrRetryHorizonExpired
+	}
 	if err != nil {
 		return apikey.PermissionReductionResult{}, err
 	}
