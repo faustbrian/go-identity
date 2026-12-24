@@ -3,6 +3,7 @@ package magiclinkhttp
 import (
 	"encoding/json"
 	"reflect"
+	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/magiclink"
@@ -33,6 +34,15 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 // idempotency key is admitted again at once with a new provider response.
 type RequestCaptchaRejecter interface {
 	CaptchaRejected(error) bool
+}
+
+// RequestRiskRefuser classifies a request owner's errors: true only for the
+// risk policy's definite refusal journaled as the key's NotCommitted result.
+// A positive wait is a throttle (429 rate_limited with Retry-After) and zero
+// a denial (403 denied); a same-key retry returns the refusal again. A
+// Service that does not implement it reports every refusal error as 503.
+type RequestRiskRefuser interface {
+	RiskRefusal(error) (time.Duration, bool)
 }
 
 // NewFeatureWithRequestCaptcha selects CAPTCHA-protected link delivery. Request

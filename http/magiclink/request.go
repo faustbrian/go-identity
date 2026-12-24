@@ -347,6 +347,17 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 				reject(w, r, failure{status: http.StatusForbidden, code: "captcha_rejected"})
 				return
 			}
+			if refuser, ok := c.Service.(RequestRiskRefuser); ok && e != nil && result.Outcome == identity.CommitOutcomeNotCommitted && r.Context().Err() == nil {
+				// The risk policy refused it definitely, before any request
+				// effect, and the refusal is final for its Idempotency-Key.
+				if retry, refused := refuser.RiskRefusal(e); refused && retry > 0 {
+					reject(w, r, failure{status: http.StatusTooManyRequests, code: "rate_limited", retry: retry})
+					return
+				} else if refused {
+					reject(w, r, failure{status: http.StatusForbidden, code: "denied"})
+					return
+				}
+			}
 			if e != nil || r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return

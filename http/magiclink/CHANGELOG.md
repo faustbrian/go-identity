@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `RequestRiskRefuser`. When the request Service implements it, a
+  journaled risk refusal is 403 `denied` or, for a throttle, 429
+  `rate_limited` with `Retry-After`, both `not_committed` and final for the
+  Idempotency-Key.
+
 - A localized CAPTCHA request renders `captcha_rejected` with the configured
   `denied` text, so selecting CAPTCHA needs no catalog change.
 

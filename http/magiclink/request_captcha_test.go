@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -27,10 +28,19 @@ type requestCaptchaWork struct {
 	cancel                      context.CancelFunc
 	conflict                    bool
 	rejected                    error
+	refusal                     error
+	refusalWait                 time.Duration
 }
 
 func (s *requestCaptchaWork) CaptchaRejected(err error) bool {
 	return s.rejected != nil && errors.Is(err, s.rejected)
+}
+
+func (s *requestCaptchaWork) RiskRefusal(err error) (time.Duration, bool) {
+	if s.refusal == nil || !errors.Is(err, s.refusal) {
+		return 0, false
+	}
+	return s.refusalWait, true
 }
 
 var _ magiclink.CaptchaRequester = (*requestCaptchaWork)(nil)
@@ -96,7 +106,7 @@ func TestRequestCaptchaDispatchPreservesOriginalInputAndOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"committed", "unknown", "conflict", "in-progress", "not-committed", "captcha-rejected", "refused-other", "committed-error", "panic", "canceled", "changed-keyed-intent"} {
+	for _, mode := range []string{"committed", "unknown", "conflict", "in-progress", "not-committed", "captcha-rejected", "refused-other", "risk-denied", "risk-throttled", "committed-error", "panic", "canceled", "changed-keyed-intent"} {
 		t.Run(mode, func(t *testing.T) {
 			c, native := requestCaptchaFixture(t)
 			c.DeliveryLocale = &magiclinkhttp.RequestDeliveryLocaleConfig{SupportedLocales: []string{"en", "fi"}, DefaultLocale: "en"}
@@ -127,6 +137,15 @@ func TestRequestCaptchaDispatchPreservesOriginalInputAndOutcome(t *testing.T) {
 				native.rejected = errors.New("synthetic provider rejection")
 				native.failure = errors.New("synthetic private failure")
 				wantOutcome = "not_committed"
+			case "risk-denied", "risk-throttled":
+				// A journaled risk refusal is final for the key.
+				native.outcome = identity.CommitOutcomeNotCommitted
+				native.refusal = errors.New("synthetic risk refusal")
+				native.failure = native.refusal
+				wantStatus, wantOutcome = http.StatusForbidden, "not_committed"
+				if mode == "risk-throttled" {
+					native.refusalWait, wantStatus = 42*time.Second, http.StatusTooManyRequests
+				}
 			case "committed-error":
 				native.failure = errors.New("synthetic private failure")
 				wantOutcome = "committed"
@@ -156,6 +175,10 @@ func TestRequestCaptchaDispatchPreservesOriginalInputAndOutcome(t *testing.T) {
 			}
 			if (mode == "captcha-rejected") != strings.Contains(response.Body.String(), `"captcha_rejected"`) {
 				t.Fatal("CAPTCHA rejection code did not follow the owner's classification", response.Body.String())
+			}
+			wantError, wantRetry := map[string]string{"risk-denied": "denied", "risk-throttled": "rate_limited"}[mode], map[string]string{"risk-throttled": "42"}[mode]
+			if wantError != "" && (ack.Error != wantError || response.Header().Get("Retry-After") != wantRetry) {
+				t.Fatal("risk refusal did not follow the owner's classification", response.Body.String())
 			}
 			if native.captchaCalls != 1 || native.ordinaryCalls != 0 || native.calls != 1 || native.reads != 1 || native.rate.calls != 2 {
 				t.Fatal("selected request retried, fell back or changed original rate admission")
