@@ -193,6 +193,16 @@ func (i EvidenceIntent) Bindings() []EvidenceIntentBinding {
 	return result
 }
 
+// RecoveryFlow returns the pre-auth transaction the evaluated request bound.
+// A natively restored intent carries none and returns empty. A suppressed
+// (subjectless) issuance journal binds this flow as its anonymous subject.
+func (i EvidenceIntent) RecoveryFlow() string {
+	if i.state == nil || i.state.native != nil {
+		return ""
+	}
+	return i.state.request.Recovery.Binding.PreAuthTransaction
+}
+
 // EvidenceRecord is only a trusted native persistence projection. Reference
 // must be envelope-encrypted before storage; no raw number/network/provider body
 // is represented. Digests/signatures/native records never cross operation results.

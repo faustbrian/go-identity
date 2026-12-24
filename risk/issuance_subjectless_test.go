@@ -208,3 +208,27 @@ func TestEvidenceInitiationVelocityIsAnonymous(t *testing.T) {
 		t.Fatal("registered and suppressed initiations charged different counters")
 	}
 }
+
+func TestEvidenceIntentRecoveryFlow(t *testing.T) {
+	now := testContext().Now
+	cfg := issuerConfig(t, &now, evidenceExecutor{resolve: missingEvidence})
+	issuer, err := NewPhoneEvidenceIssuer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := subjectlessRequest()
+	i, err := issuer.intent(r, now)
+	if err != nil || i.RecoveryFlow() != r.Recovery.Binding.PreAuthTransaction || i.RecoveryFlow() == "" {
+		t.Fatal("evaluated intent lost its recovery flow", err)
+	}
+	if (EvidenceIntent{}).RecoveryFlow() != "" {
+		t.Fatal("zero intent reported a flow")
+	}
+	b := EvidenceIntentBinding{CommandID: r.CommandID, Tenant: "tenant", Actor: "phone-service", Purpose: "phone-password-reset-initiate", Phase: PhoneResetInitiation, RecoveryOperation: "identity.phone.password-reset-request", PolicyVersion: 3, KeyVersion: 1, IntentDigest: [32]byte{1}}
+	p := PreparedEvidence{Binding: b, PreparedAt: now, ExpiresAt: now.Add(time.Minute), ProofDigest: [32]byte{2}, Nonce: [32]byte{3}}
+	p.Signature = preparedEvidenceSignature(cfg.Keys[0], p)
+	restored, err := issuer.RestoreIssue(p)
+	if err != nil || restored.Intent().RecoveryFlow() != "" {
+		t.Fatal("restored intent reported a flow", err)
+	}
+}

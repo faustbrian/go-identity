@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `EvidenceIntent.RecoveryFlow`, the pre-auth transaction an evaluated
+  request bound (empty for a natively restored intent), so a suppressed
+  issuance journal can require its anonymous subject to be that flow.
+
 - A phone reset initiation may carry an empty `PhoneRecoveryScope.Subject`
   for a suppressed request (an absent, unverified or ineligible account). The
   issuer runs the same velocity evaluation and carrier readers and commits
