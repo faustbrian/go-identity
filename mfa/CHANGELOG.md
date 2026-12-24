@@ -7,6 +7,11 @@
   security-key assertion and issues the session. Recovery takes only the
   command correlation and never redelivers a credential.
 
+- Factor list projections admit a database-stamped `CreatedAt` or
+  `LastUsedAt` up to `identity.MaximumStampLead` ahead of the judging
+  clock. A factor enrolled moments earlier no longer fails the list while
+  the application clock trails the database.
+
 - Define the security-key second-factor sign-in options port:
   SecurityKeyAssertionService with SecurityKeyAssertOptionsRequest and its
   result. The request borrows the original password-MFA continuation and
