@@ -9,6 +9,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -84,20 +85,39 @@ func (s *sessionRecordSchema) eligible() bool {
 // allocated above every shared identity/session/postgres version, so schema
 // export orders it after the record histories. A catalog with no eligible
 // schema is unchanged; two eligible schemas are refused rather than guessed.
-func mfaClockLeadMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+//
+// Once applied, the clock lead freezes that schema's MFA record lineage: its
+// cutover drops or renames the record CHECKs every record source names as its
+// predecessor, and there is no down migration. The applied clock lead stays
+// in the catalog from its installed CHECK, whatever the current selection,
+// so readiness keeps requiring it. A record history of that schema not yet
+// fully applied (a session record feature enabled after the clock lead) is
+// refused here with reference_mfa_clock_lead_frozen, before any SQL runs,
+// instead of failing at its own migration.
+func (s StoreSet) mfaClockLeadMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == mfaClockLeadHistory }) {
 		return nil, identity.InvalidInputError{Field: "reference_mfa_clock_lead"}
 	}
-	schemas, order := sessionRecordSchemas(catalog)
-	selected := ""
-	for _, schema := range order {
-		if !schemas[schema].eligible() {
-			continue
+	installed, err := s.mfaClockLeadInstalledSchema(ctx)
+	if err != nil {
+		return nil, err
+	}
+	selected := installed
+	if installed != "" {
+		if err := s.requireFrozenRecordLineage(ctx, catalog, installed); err != nil {
+			return nil, err
 		}
-		if selected != "" {
-			return nil, identity.InvalidInputError{Field: "reference_mfa_clock_lead"}
+	} else {
+		schemas, order := sessionRecordSchemas(catalog)
+		for _, schema := range order {
+			if !schemas[schema].eligible() {
+				continue
+			}
+			if selected != "" {
+				return nil, identity.InvalidInputError{Field: "reference_mfa_clock_lead"}
+			}
+			selected = schema
 		}
-		selected = schema
 	}
 	if selected == "" {
 		return catalog, nil
@@ -112,6 +132,69 @@ func mfaClockLeadMigrationCatalog(ctx context.Context, catalog []migrationHistor
 		h.owners[step.Version()] = "identity/session/postgres"
 	}
 	return append(catalog, h), nil
+}
+
+// mfaClockLeadInstalledSchema returns the session schema whose sessions table
+// carries the applied clock-lead CHECK, or "" offline or when none does. Two
+// such schemas are refused.
+func (s StoreSet) mfaClockLeadInstalledSchema(ctx context.Context) (string, error) {
+	if s.state == nil || s.state.pool == nil || s.state.pool.Raw() == nil {
+		return "", nil
+	}
+	rows, err := s.state.pool.Raw().Query(ctx, `SELECT n.nspname FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE c.relname='sessions' AND k.conname='session_record_binding_clock_lead_v1' ORDER BY n.nspname`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var schemas []string
+	for rows.Next() {
+		var schema string
+		if err := rows.Scan(&schema); err != nil {
+			return "", err
+		}
+		schemas = append(schemas, schema)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if len(schemas) > 1 {
+		return "", identity.InvalidInputError{Field: "reference_mfa_clock_lead"}
+	}
+	if len(schemas) == 0 {
+		return "", nil
+	}
+	return schemas[0], nil
+}
+
+// requireFrozenRecordLineage refuses a catalog that would install a session
+// record source in schema after the applied clock lead: every history naming
+// a record CHECK of that schema must already be fully recorded in its ledger.
+func (s StoreSet) requireFrozenRecordLineage(ctx context.Context, catalog []migrationHistory, schema string) error {
+	for _, history := range catalog {
+		if history.namespace == "" || !slices.ContainsFunc(history.guards, func(g migrationGuard) bool {
+			return g.schema == schema && slices.ContainsFunc(g.constraints, func(c string) bool { return strings.HasPrefix(c, sessionRecordConstraintPrefix) })
+		}) {
+			continue
+		}
+		versions := make([]int64, 0, len(history.history))
+		for _, step := range history.history {
+			versions = append(versions, int64(step.Version()))
+		}
+		var complete bool
+		ledger := "golib_migrations_" + history.namespace
+		err := s.state.pool.Raw().QueryRow(ctx, `SELECT pg_catalog.to_regclass('public.'||pg_catalog.quote_ident($1)) IS NOT NULL`, ledger).Scan(&complete)
+		if err == nil && complete {
+			err = s.state.pool.Raw().QueryRow(ctx, `SELECT count(DISTINCT version)=cardinality($1::bigint[]) FROM public.`+pgx.Identifier{ledger}.Sanitize()+` WHERE version=ANY($1::bigint[])`, versions).Scan(&complete)
+		}
+		if err != nil {
+			return err
+		}
+		if !complete {
+			return identity.InvalidInputError{Field: "reference_mfa_clock_lead_frozen"}
+		}
+	}
+	return nil
 }
 
 // mfaClockLeadCatalogSchema returns the session schema the catalog installs

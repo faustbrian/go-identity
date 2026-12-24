@@ -129,7 +129,7 @@ func TestMFAClockLeadPredecessorRule(t *testing.T) {
 		for _, record := range tc.records {
 			catalog = append(catalog, migrationHistory{namespace: record, guards: []migrationGuard{{version: 1, schema: "session_store", constraints: []string{"sessions." + record}}}})
 		}
-		out, err := mfaClockLeadMigrationCatalog(t.Context(), catalog)
+		out, err := (StoreSet{state: &storeState{}}).mfaClockLeadMigrationCatalog(t.Context(), catalog)
 		if err != nil || (mfaClockLeadCatalogSchema(out) == "session_store") != tc.lead {
 			t.Fatal(tc.name, err)
 		}
