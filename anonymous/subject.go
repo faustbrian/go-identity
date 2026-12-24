@@ -155,7 +155,14 @@ func (s AnonymousSubject) RequireActive(tenant identity.TenantID, now time.Time)
 	if err != nil {
 		return err
 	}
-	if r.TenantID != tenant || !validInstant(now) || now.Before(r.CreatedAt) || !now.Before(r.ExpiresAt) || r.State != StateActive {
+	if r.TenantID != tenant || !validInstant(now) || r.State != StateActive {
+		return ErrInactive
+	}
+	// CreatedAt is database time and now may be an application clock trailing
+	// it: the creation stamp may lead now by identity.MaximumStampLead, and
+	// the expiry is still judged no earlier than now.
+	at, err := identity.DeadlineInstant(now, r.CreatedAt)
+	if err != nil || !at.Before(r.ExpiresAt) {
 		return ErrInactive
 	}
 	return nil

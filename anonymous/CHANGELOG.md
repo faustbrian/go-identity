@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: `AnonymousSubject.RequireActive` admits a database-stamped
+  `CreatedAt` up to `identity.MaximumStampLead` ahead of the application
+  clock it is judged on, so self-deletion and upgrade read a just-created
+  guest while the database leads; the expiry is still judged no earlier than
+  now. Requires the go-identity release with `DeadlineInstant`.
+
 - Add explicitly selected, bounded committed-upgrade notification through the
   original possession-bound recovery owner. Stable source/target/command mapping
   supports idempotent application hooks without repeating transfer, revealing

@@ -62,10 +62,15 @@ func TestAnonymousSubjectPreservesOwnerScopeStateAndAbsoluteExpiry(t *testing.T)
 	if err := subject.RequireActive("tenant-a", now.Add(time.Nanosecond)); err != nil {
 		t.Fatal("trusted clock precision was restricted to database storage precision", err)
 	}
+	// CreatedAt is database time; an application clock trailing it within
+	// identity.MaximumStampLead still reads the subject as active.
+	if err := subject.RequireActive("tenant-a", now.Add(-2*time.Second)); err != nil {
+		t.Fatal("subject created within the maximum stamp lead refused", err)
+	}
 	for _, test := range []struct {
 		tenant identity.TenantID
 		at     time.Time
-	}{{"tenant-b", now}, {"tenant-a", now.Add(-time.Microsecond)}, {"tenant-a", spec.ExpiresAt}, {"tenant-a", time.Time{}}} {
+	}{{"tenant-b", now}, {"tenant-a", now.Add(-identity.MaximumStampLead - time.Microsecond)}, {"tenant-a", spec.ExpiresAt}, {"tenant-a", time.Time{}}} {
 		if err := subject.RequireActive(test.tenant, test.at); err == nil {
 			t.Fatal("foreign or expired anonymous subject accepted")
 		}
