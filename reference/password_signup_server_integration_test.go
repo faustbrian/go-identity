@@ -825,6 +825,7 @@ type signupGraphExtensions struct {
 	organizationTransfer                 bool
 	organizationExpiry                   bool
 	organizationLifecycle                bool
+	organizationDeletion                 bool
 	organizationTeams                    bool
 	organizationTeamCRUD                 bool
 	organizationTeamMutationsToolkit     *referenceOrganizationTeamMutationsToolkit
@@ -2195,6 +2196,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationLifecycle {
 		configureReferenceOrganizationLifecycle(t, &c, origin)
+		if extensions.organizationDeletion {
+			configureReferenceOrganizationDeletion(t, &c)
+		}
 	}
 	if extensions.passkey {
 		configureReferencePasskey(t, &c)
@@ -3194,6 +3198,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationLifecycle {
 		proveReferenceOrganizationLifecycleSelection(t, c, deps)
+	}
+	if extensions.organizationDeletion {
+		proveReferenceOrganizationDeletionSelection(t, c, deps)
 	}
 	if extensions.organizationUpgrade {
 		successor := c
@@ -4618,6 +4625,7 @@ END $$`); err != nil {
 			{"member.leave", c.HTTPOrganization.MemberLeave},
 			{"owner-transfer", c.HTTPOrganization.OwnerTransfer},
 			{"archive", c.HTTPOrganization.Archive}, {"restore", c.HTTPOrganization.Restore},
+			{"deletion-plan", c.HTTPOrganization.DeletionPlan}, {"delete", c.HTTPOrganization.Delete},
 			{"team.member-add", c.HTTPOrganization.TeamMemberAdd}, {"team.member-remove", c.HTTPOrganization.TeamMemberRemove},
 			{"team.list-mine", c.HTTPOrganization.TeamListMine}, {"team.member-list", c.HTTPOrganization.TeamMemberList},
 			{"team.create", c.HTTPOrganization.TeamCreate}, {"team.update", c.HTTPOrganization.TeamUpdate},
@@ -6277,6 +6285,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOrganizationMyTeamDirectory(t, ctx, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationTeams {
 				proveReferenceOrganizationTeams(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
+			} else if extensions.organizationDeletion {
+				proveReferenceOrganizationDeletion(t, ctx, f, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationLifecycle {
 				proveReferenceOrganizationLifecycle(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationExpiry {

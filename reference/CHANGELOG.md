@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `OrganizationConfiguration.Deletion` selects native organization deletion
+  up to deletion-pending: the identity.organization.delete password action
+  (same audience as Lifecycle, which it requires), the deletion consumer
+  manifest and the membership-free legal-hold administrator. It installs the
+  `identity_organization_deletion` history (legal hold, deletion cascade,
+  plan index with its transactional unique lookup) and the
+  `identity_organization_deletion_actions` password purpose. It refuses graphs
+  whose password history already replaced the lifecycle predicate
+  (anonymous upgrade, passkey password, user anonymization).
+  `HTTPOrganization.DeletionPlan` and `Delete` select the HTTPS routes, and
+  `FeatureSet.OrganizationLegalHolds` returns the Go-only hold owner.
+  `OrganizationDeletionConfiguration.CascadeKey` is the required plan-route
+  deployment secret, and the no-database deletion checks run at startup.
+
 - Provider-deletion session storage now uses the native order-independent
   purpose-guard selector. Selecting enterprise OIDC or SAML logout before or
   after provider deletion no longer changes the installed history's SQL or

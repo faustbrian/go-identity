@@ -54,6 +54,10 @@ type OrganizationConfiguration struct {
 	Invitations   *OrganizationInvitationConfiguration
 	OwnerTransfer *OrganizationOwnerTransferConfiguration
 	Lifecycle     *OrganizationLifecycleConfiguration
+	// Deletion selects native organization deletion up to deletion-pending
+	// and its Go-only legal-hold owner. It requires Lifecycle and exposes no
+	// HTTP unless HTTPOrganization DeletionPlan or Delete is also selected.
+	Deletion *OrganizationDeletionConfiguration
 	// ActiveSelection enables native exact password-bearer session selection.
 	// HTTP set/read operations remain separately opt-in.
 	ActiveSelection bool
@@ -181,6 +185,7 @@ type organizationState struct {
 	lifecycle             *organizationpg.Service
 	lifecycleProofs       *passwordpg.Repository
 	lifecycleAudience     string
+	deletion              *organizationDeletionState
 	teams                 bool
 	teamLifecycle         bool
 	teamsNative           *organizationpg.Service
@@ -234,7 +239,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	// an MFA graph refuses them rather than silently downgrading.
 	selection, err := sessionAdmissionSelection(c)
 	mfa := c.PasswordSignin.MFA != nil
-	if err != nil || selection.Verified == nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection || n.OwnerTransfer != nil || n.Lifecycle != nil) {
+	if err != nil || selection.Verified == nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection || n.OwnerTransfer != nil || n.Lifecycle != nil || n.Deletion != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_organization_profile"}
 	}
 	n.Core.Clock = clock.System{}
@@ -372,6 +377,11 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	if n.OwnerTransfer != nil {
 		state.transferAudience, state.transferProofs = n.Core.OwnerTransferAudience, proofs.proofs
+	}
+	if n.Deletion != nil {
+		if state.deletion, err = composeOrganizationDeletion(n, proofs, operations); err != nil {
+			return nil, err
+		}
 	}
 	if n.Invitations == nil {
 		return state, nil

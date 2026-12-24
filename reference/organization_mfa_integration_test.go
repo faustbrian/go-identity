@@ -45,6 +45,9 @@ func proveReferenceOrganizationMFAHTTPS(t *testing.T, ctx context.Context, f liv
 		"lifecycle": func(o *reference.OrganizationConfiguration) {
 			o.Lifecycle = &reference.OrganizationLifecycleConfiguration{}
 		},
+		"deletion": func(o *reference.OrganizationConfiguration) {
+			o.Deletion = &reference.OrganizationDeletionConfiguration{}
+		},
 	} {
 		candidate, selected := c, *c.Organization
 		alter(&selected)

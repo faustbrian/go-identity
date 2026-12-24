@@ -202,6 +202,13 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 	}
 	leave := migrationHistory{namespace: "identity_organization_leave", history: leaveSteps, owners: map[migrations.Version]ModuleID{1: "organization/postgres"}, guards: []migrationGuard{{version: 1, schema: "organization", tables: []string{"organization_repeat_leave"}}}}
 	catalog = append(catalog, history, leave)
+	if s.state.features.organization.deletion != nil {
+		deletion, err := organizationDeletionMigrationHistory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, deletion)
+	}
 	if s.state.features.organization.teams {
 		history, err := organizationTeamMigrationHistory(ctx, s.state.features.organization.teamLifecycle)
 		if err != nil {
@@ -218,4 +225,36 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		return nil, err
 	}
 	return s.organizationTeamFieldsMigrationCatalog(ctx, catalog)
+}
+
+// organizationDeletionMigrationHistory keeps the legal hold, the deletion
+// cascade and the plan index in their own history after the lifecycle step,
+// so selecting deletion later inserts nothing into an applied prefix.
+func organizationDeletionMigrationHistory(ctx context.Context) (migrationHistory, error) {
+	h := migrationHistory{namespace: "identity_organization_deletion", owners: map[migrations.Version]ModuleID{}}
+	for _, step := range []struct {
+		source migrations.Source
+		guards []migrationGuard
+	}{
+		{organizationpg.OrganizationHoldMigrationSource{AddVersion: 1, ValidateVersion: 2}, []migrationGuard{
+			{version: 1, schema: "organization", columns: []string{"organizations.deletion_legal_hold", "organizations.deletion_legal_hold_version"}, functions: []string{"guard_legal_hold_authority"}, constraints: []string{"organizations.organization_legal_hold_shape"}},
+			{version: 2, schema: "organization"},
+		}},
+		{organizationpg.DeletionCascadeMigrationSource{Version: 3}, []migrationGuard{{version: 3, schema: "organization", tables: []string{"deletion_cascades"}, functions: []string{"guard_deletion_cascade"}}}},
+		{organizationpg.DeletionPlanIndexTransactionalMigrationSource{Version: 4, LookupVersion: 5}, []migrationGuard{
+			{version: 4, schema: "organization", tables: []string{"deletion_plans"}, functions: []string{"guard_deletion_plan"}},
+			{version: 5, schema: "organization", tables: []string{"organization_deletion_plan_lookup"}},
+		}},
+	} {
+		steps, err := step.source.Load(ctx)
+		if err != nil {
+			return migrationHistory{}, err
+		}
+		for _, m := range steps {
+			h.history = append(h.history, m)
+			h.owners[m.Version()] = "organization/postgres"
+		}
+		h.guards = append(h.guards, step.guards...)
+	}
+	return h, nil
 }
