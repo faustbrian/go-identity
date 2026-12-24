@@ -30,7 +30,7 @@ func TestAbortedPasswordPreparationPurposesMatchTheUnattributedProbe(t *testing.
 }
 
 // Every production terminal write must carry the coordinator's selected
-// custody; only tests may call the unselected package function.
+// custody; only tests may call the unselected helper.
 func TestProductionTerminalWritesUseTheCoordinator(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -46,7 +46,7 @@ func TestProductionTerminalWritesUseTheCoordinator(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, line := range strings.Split(string(source), "\n") {
-			if bare.MatchString(line) && !strings.HasPrefix(line, "func terminalizeJournal(") && !strings.HasPrefix(line, "func (c *Coordinator) terminalizeJournal(") {
+			if bare.MatchString(line) && !strings.HasPrefix(line, "func (c *Coordinator) terminalizeJournal(") {
 				t.Errorf("%s:%d writes a terminal without the coordinator's selected custody", file, i+1)
 			}
 		}

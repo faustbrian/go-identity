@@ -10,14 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// This is only the coordinator's final journal write, never commit/rollback or
-// independently minted mutation authority. Required contributor finalization
-// and staged audit must be proven before its future public caller invokes it.
-func terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journalReservation, owner [16]byte, result identity.CommandResult, class string) error {
-	return terminalizeJournalWith(ctx, tx, q, r, owner, result, class, false)
-}
-
-// terminalizeJournal applies the coordinator's selected terminal custody.
+// terminalizeJournal is only the coordinator's final journal write, never
+// commit/rollback or independently minted mutation authority. Required
+// contributor finalization and staged audit must be proven before it is
+// invoked. It applies the coordinator's selected terminal custody.
 func (c *Coordinator) terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journalReservation, owner [16]byte, result identity.CommandResult, class string) error {
 	return terminalizeJournalWith(ctx, tx, q, r, owner, result, class, c.eraseAbortedPasswordPreparations)
 }
