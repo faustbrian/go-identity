@@ -37,7 +37,20 @@ func (p *signinStartProbe) StartSSOOIDC(_ context.Context, tenant identity.Tenan
 	return sso.SigninStartResult{}, sso.ErrForbidden
 }
 
-func TestEnterpriseSigninStartUsesTrustedBrowserAndOriginalKey(t *testing.T) {
+// signinStartHarness composes the selected enterprise start with discovery
+// over the real router and returns a request builder with genuine cookies.
+type signinStartHarness struct {
+	router    http.Handler
+	probe     *signinStartProbe
+	request   func(origin, payload string) *http.Request
+	body      string
+	flowID    identity.PreAuthTransactionID
+	command   identity.CommandID
+	flowToken string
+}
+
+func newSigninStartHarness(t *testing.T) signinStartHarness {
+	t.Helper()
 	discovery, _, _ := discoveryFixture(t)
 	flowPolicy, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-identity_flow", SameSite: http.SameSiteLaxMode})
 	if err != nil {
@@ -117,6 +130,12 @@ func TestEnterpriseSigninStartUsesTrustedBrowserAndOriginalKey(t *testing.T) {
 		r.AddCookie(deviceCookie)
 		return r
 	}
+	return signinStartHarness{router: router, probe: probe, request: request, body: body, flowID: flowID, command: command, flowToken: flowToken}
+}
+
+func TestEnterpriseSigninStartUsesTrustedBrowserAndOriginalKey(t *testing.T) {
+	h := newSigninStartHarness(t)
+	router, probe, request, body, flowID, command, flowToken := h.router, h.probe, h.request, h.body, h.flowID, h.command, h.flowToken
 	for _, bad := range []struct{ origin, body string }{{"https://other.example", body}, {"https://tenant.example", strings.Replace(body, "approved-oidc", "other-oidc", 1)}} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, request(bad.origin, bad.body))
@@ -169,4 +188,28 @@ func TestEnterpriseSigninStartUsesTrustedBrowserAndOriginalKey(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "other-provider.example") {
 		t.Fatal("start disclosed a redirect outside the configured provider endpoint", w.Code)
 	}
+}
+
+// rate.provider: the shared per-IP and per-provider start budget refuses with a
+// retry hint before native admission, and a refused start never reaches it.
+func TestEnterpriseSigninStartRateDenialHasRetryAndNeverReachesNativeStart(t *testing.T) {
+	h := newSigninStartHarness(t)
+	var calls int
+	for i := range 200 {
+		w := httptest.NewRecorder()
+		h.router.ServeHTTP(w, h.request("https://tenant.example", h.body))
+		if w.Code == http.StatusTooManyRequests {
+			if w.Header().Get("Retry-After") == "" || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" || h.probe.calls != calls || i == 0 {
+				t.Fatal("rate denial lacked a retry hint, disclosed a redirect or reached native start", i, h.probe.calls, calls)
+			}
+			w = httptest.NewRecorder()
+			h.router.ServeHTTP(w, h.request("https://tenant.example", h.body))
+			if w.Code != http.StatusTooManyRequests || h.probe.calls != calls {
+				t.Fatal("a later start inside the refused window reached native start", w.Code)
+			}
+			return
+		}
+		calls = h.probe.calls
+	}
+	t.Fatal("the shared start budget never refused")
 }
