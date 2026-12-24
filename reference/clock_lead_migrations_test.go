@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -61,6 +62,72 @@ func TestProxyPreviewClockLeadFollowsThePreviewHistory(t *testing.T) {
 		highest := catalog[preview].history[len(catalog[preview].history)-1].Version()
 		if len(lead.history) != 3 || lead.history[0].Version() <= highest || len(lead.guards) != 1 {
 			t.Fatal("preview clock lead not allocated above the preview history", phase, highest)
+		}
+	}
+}
+
+// mfaClockLeadFixture is the password, TOTP, recovery and OTP MFA graph, whose
+// session schema ends in record binding v9.
+func mfaClockLeadFixture() StoreSet {
+	c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", signinSchema: "session_store", passwordSigninSchema: "session_store", global: "deployment", passwordMFA: true, passwordTOTP: true, passwordRecovery: true, passwordOTP: true}
+	return StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c}}}
+}
+
+// The MFA clock lead follows every record history of the eligible session
+// schema, last in the catalog and above every shared session version.
+func TestMFAClockLeadFollowsTheLastRecordHistory(t *testing.T) {
+	catalog, err := mfaClockLeadFixture().migrationCatalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := len(catalog) - 1
+	if catalog[lead].namespace != mfaClockLeadHistory || mfaClockLeadCatalogSchema(catalog) != "session_store" || len(catalog[lead].history) != 3 {
+		t.Fatal("MFA clock lead is not the last history of the v9 session schema")
+	}
+	shared := uint64(0)
+	for _, step := range catalog[0].history {
+		if catalog[0].owners[step.Version()] == "identity/session/postgres" {
+			shared = max(shared, uint64(step.Version()))
+		}
+	}
+	for _, step := range catalog[lead].history {
+		if catalog[lead].owners[step.Version()] != "identity/session/postgres" || uint64(step.Version()) <= shared {
+			t.Fatal("MFA clock lead not above every shared session version", step.Version(), shared)
+		}
+	}
+	for _, history := range catalog[:lead] {
+		for _, guard := range mfaClockLeadReadinessGuards(history, history.guards, "session_store") {
+			for _, constraint := range guard.constraints {
+				if guard.schema == "session_store" && (strings.HasPrefix(constraint, sessionRecordConstraintPrefix) && constraint != mfaClockLeadRecordGuard || strings.HasPrefix(constraint, sessionContinuationGuardPrefix) && constraint != mfaClockLeadContinuationGuard) {
+					t.Fatal("readiness still requires a predecessor the clock lead replaced", history.namespace, constraint)
+				}
+			}
+		}
+	}
+}
+
+func TestMFAClockLeadPredecessorRule(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		records []string
+		lead    bool
+	}{
+		{"v9 last", []string{"session_record_binding_v7", "session_record_binding_v8", "session_record_binding_v9"}, true},
+		{"passkey after v9", []string{"session_record_binding_v9", "session_record_binding_passkey_mfa_v1"}, true},
+		{"trusted device after v9", []string{"session_record_binding_v9", "session_record_binding_trusted_device_v1"}, true},
+		{"no v9", []string{"session_record_binding_v8", "session_record_binding_passkey_mfa_v1"}, false},
+		{"v8 last", []string{"session_record_binding_v9", "session_record_binding_v8"}, false},
+		{"security key last", []string{"session_record_binding_v9", "session_record_binding_security_key_mfa_v1"}, false},
+		{"security key before passkey without OAuth MFA", []string{"session_record_binding_v9", "session_record_binding_security_key_mfa_v1", "session_record_binding_passkey_mfa_v1"}, false},
+		{"phone OTP followed by OAuth MFA", []string{"session_record_binding_v9", "session_record_binding_phone_otp_mfa_v1", "session_record_binding_oauth_mfa_v1"}, true},
+	} {
+		var catalog []migrationHistory
+		for _, record := range tc.records {
+			catalog = append(catalog, migrationHistory{namespace: record, guards: []migrationGuard{{version: 1, schema: "session_store", constraints: []string{"sessions." + record}}}})
+		}
+		out, err := mfaClockLeadMigrationCatalog(t.Context(), catalog)
+		if err != nil || (mfaClockLeadCatalogSchema(out) == "session_store") != tc.lead {
+			t.Fatal(tc.name, err)
 		}
 	}
 }
