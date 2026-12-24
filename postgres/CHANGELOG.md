@@ -13,6 +13,12 @@
   without generating again. An owner without the interface keeps the old
   path.
 
+- Add `Work.RequireMFAOAuthCredential`: the exact original OAuth provider
+  credential (enabled, current epochs, still linked, unexpired) for the
+  subject frozen in an anonymous MFA completion plan (totp, otp,
+  recovery-code or security-key), after the child is consumed. It keeps the
+  command anonymous and grants no authentication.
+
 - Add `PhonePasswordResetSuppressedRequestOperation`, the record-free phone
   password reset request a native phone owner runs for a number without an
   eligible account. Its plan is admitted only bound to an anonymous flow
