@@ -1,0 +1,63 @@
+{
+  "operations": [
+    {
+      "id": "identity.organization.deletion-plan",
+      "owner": "organization",
+      "declared_owners": ["organization"],
+      "method": {"interface": "go:identity/http/organization:DeletionPlanner", "name": "RetainDeletionPlan", "signature": "RetainDeletionPlan(context.Context, DeletionPlanOperationRequest) (organization.DeletionPlan, error)"},
+      "request_type": "identity.organization.deletion-plan.request.v1",
+      "result_type": "identity.organization.deletion-plan.result.v1",
+      "error_types": ["identity.organization.deletion-plan.error.v1"],
+      "transport": {"exposure": "both", "http_method": "POST", "http_path": "/v1/organization/deletion-plan", "openapi_operation_id": "identity.organization.deletion-plan"}
+    }
+  ],
+  "semantics": [
+    {
+      "id": "identity.organization.deletion-plan",
+      "owners": ["organization"],
+      "access": "fresh org:delete",
+      "authorization": "resource authorization policy: fresh org:delete",
+      "csrf_origin": "CSRF",
+      "event_semantics": "Retains the generation-bound deletion cascade plan of an archived organization at its exact version and returns its digest, cascade ID, generation and archive and restore-eligible times, which identity.organization.delete cites as its explicit cascade plan digest. It changes no organization state, consumes no proof and admits no deletion. A keyed retry returns the retained plan.",
+      "exposure": "both", "http_method": "POST", "http_path": "/v1/organization/deletion-plan", "openapi_operation_id": "identity.organization.deletion-plan",
+      "idempotency": "keyed", "idempotency_transport": "exactly one Idempotency-Key header -> required request.IdempotencyKey", "rate_policy": "rate.admin", "risk_class": "admin"
+    }
+  ],
+  "types": [
+    {
+      "id": "identity.organization.deletion-plan.request.v1",
+      "owner": "organization",
+      "category": "operation_request",
+      "definition": {
+        "name": "DeletionPlanOperationRequest",
+        "fields": [
+          {"name": "TenantID", "type": "identity.TenantID", "required": true, "semantics": "Resolved from trusted HTTPS ingress, never from the body."},
+          {"name": "Bearer", "type": "authentication.BearerCredential", "required": true, "semantics": "Exactly one Authorization Bearer native session; ambient cookies supply no authority."},
+          {"name": "IdempotencyKey", "type": "identity.IdempotencyKey", "required": true},
+          {"name": "OrganizationID", "type": "organization.OrganizationID", "required": true},
+          {"name": "OrganizationVersion", "type": "uint64", "required": true, "bounds": "1..18446744073709551614", "semantics": "Exact current version of the archived organization."},
+          {"name": "ProofID", "type": "authentication.ProofID", "required": true, "semantics": "Selects an original signed password reauthentication for the identity.organization.delete action; the plan route does not consume it."}
+        ],
+        "http": "Closed JSON body: organizationID, organizationVersion, proofID. The cascade ID is derived from the tenant, organization and Idempotency-Key, with generation 1."
+      }
+    },
+    {
+      "id": "identity.organization.deletion-plan.result.v1",
+      "owner": "organization",
+      "category": "operation_result",
+      "definition": {
+        "name": "organization.DeletionPlan",
+        "representation": "HTTP projects organizationID, organizationVersion, cascadeID, generation, planDigest (32 bytes, base64url), archivedAt and restoreEligibleAt. It is retained plan metadata, not an admission, a hold read or a closure claim."
+      }
+    },
+    {
+      "id": "identity.organization.deletion-plan.error.v1",
+      "owner": "organization",
+      "category": "operation_error",
+      "definition": {
+        "name": "error",
+        "representation": "Fixed safe errors: invalid_request, forbidden, conflict (another plan under the derived key, or a version mismatch), rate_limited with a bounded Retry-After, and unavailable. No plan metadata is disclosed on failure."
+      }
+    }
+  ]
+}

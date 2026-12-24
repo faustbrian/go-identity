@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the canonical `identity.organization.deletion-plan` row from
+  `http/organization_deletion_plan_contracts.json`, which retains the cascade
+  plan that `identity.organization.delete` cites. Both organization deletion
+  operations admit the strict bearer-only profile.
+
 - Add `OperationDescriptor.RequiredRoutes`: canonical operations an operation
   advertises, such as the JWKS route behind an RFC 8414 jwks_uri. Operation
   selection and the router refuse a composition that selects the operation

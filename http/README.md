@@ -510,6 +510,11 @@ Only those two canonical rows extend the embedded catalog. Their opt-in
 HTTPS routes consume the original stored synchronizer, share `rate.admin`,
 and observe one native keyed receipt. The catalog does not mount either route.
 
+Organization deletion planning uses
+`http/organization_deletion_plan_contracts.json`. v1's delete request cites an
+explicit cascade plan digest that no v1 operation exposes; this one canonical
+row retains that plan and returns its digest. The catalog does not mount it.
+
 OIDC browser logout uses `http/oidc_logout_browser_contracts.json` for its two
 additional transport operations. Both canonical GET and form POST arrival
 bind the issuer destination and do not terminate a session. The separate
