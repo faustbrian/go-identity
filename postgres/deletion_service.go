@@ -46,10 +46,15 @@ type DeletionCapabilityIssuer interface {
 // DeletionServiceConfig selects the finite password-cookie request/confirm
 // profile. Adapters are native owners fixed at trusted startup, not caller
 // callbacks. Request proof and confirmation checks share original native scope.
+// Ownership is required: it is the same organization ownership port, and
+// should be the same instance, that administrator user deletion composes, so
+// both refuse the sole owner of an organization in any state alike. A
+// composition without organizations passes a port that always answers false.
 type DeletionServiceConfig[Authentication any] struct {
 	RetentionPolicyVersion uint64
 	ConsumerContracts      map[string]StatusConsumerContract
 	Issuer                 DeletionCapabilityIssuer
+	Ownership              AdminUserDeleteOwnership
 	PreparePassword        func(context.Context, identity.DeletionRequestCommandSpec, Authentication) (DeletionPrimaryAdmission, error)
 	PrepareSession         func(context.Context, identity.DeletionRequestCommandSpec, Authentication) (DeletionPrimaryAdmission, error)
 	PrepareConfirmation    func(context.Context, identity.DeletionRequestCommandSpec, time.Time) (DeletionPreparedConfirmation, error)
@@ -80,7 +85,7 @@ func NewDeletionService[Authentication any](c *Coordinator, r *Repository, confi
 	if err != nil {
 		return nil, err
 	}
-	if c.admissionPolicy == nil || c.queryPolicy == nil || config.PreparePassword == nil || config.PrepareSession == nil || config.PrepareConfirmation == nil || nilQueryDependency(config.Issuer) {
+	if c.admissionPolicy == nil || c.queryPolicy == nil || config.PreparePassword == nil || config.PrepareSession == nil || config.PrepareConfirmation == nil || nilQueryDependency(config.Issuer) || nilQueryDependency(config.Ownership) {
 		return nil, coordinatorError()
 	}
 	entries, err := c.registry.selectContributors([]ContributorDescriptor{config.Issuer.Descriptor(), {Owner: "capability/postgres", ContractID: "capability.one-use", Version: 1}})
@@ -115,6 +120,7 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 	if s == nil || s.owner == nil || ctx == nil {
 		return result, proof, invalidWork()
 	}
+	defer func() { err = deletionRefusal(err) }()
 	spec, ok := command.RequestDeletion()
 	if !ok || !s.matches(spec) {
 		return result, proof, identity.ForbiddenError{}
@@ -199,6 +205,11 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 		result, err = c.Abort(w, err)
 		return result, proof, err
 	}
+	if err = s.refuseSoleOwner(bounded, w, spec); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
+		result, err = c.Abort(w, err)
+		return result, proof, err
+	}
 	w.state.deletion.admitted = true
 	receipt, err := persistDeletionRequest(bounded, w, spec, issuance.Grants[0].ExpiresAt)
 	if err != nil {
@@ -233,6 +244,58 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 	return result, proof, nil
 }
 
+// refuseSoleOwner asks the organization ownership port, inside the deletion's
+// Work after the user row is locked, whether the user is the sole owner of an
+// organization in any state. The port share-locks what it reads, so no owner
+// change commits between the check and the deletion. A sole owner and an
+// unbounded ownership read each stage their journaled refusal; a port
+// conflict is a definite conflict; cancellation keeps its class; any other
+// failure refuses as an outage. None skips the check.
+func (s *DeletionService[Authentication]) refuseSoleOwner(ctx context.Context, w Work, spec identity.DeletionRequestCommandSpec) error {
+	sole, err := s.config.Ownership.SoleOrganizationOwner(ctx, w, spec.Binding.TenantID, spec.Binding.UserID)
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	case errors.Is(err, ErrAdminDeleteOwnershipUnbounded):
+		return refuseDeletion(ctx, w, FeatureFailureDeletionOwnershipUnbounded)
+	case errors.As(err, new(identity.ConflictError)):
+		return w.fail(ctx, identity.ConflictError{})
+	case err != nil:
+		return w.fail(ctx, identity.UnavailableError{})
+	case sole:
+		return refuseDeletion(ctx, w, FeatureFailureDeletionSoleOwner)
+	}
+	return nil
+}
+
+// refuseDeletion fails the Work as a conflict carrying the deletion owner's
+// journaled refusal code.
+func refuseDeletion(ctx context.Context, w Work, code FeatureFailureCode) error {
+	if w.state.featureFailure != 0 {
+		return w.fail(ctx, invalidWork())
+	}
+	err := w.fail(ctx, identity.ConflictError{})
+	if errors.As(err, new(identity.ConflictError)) {
+		w.state.featureFailure = code
+	}
+	return err
+}
+
+// deletionRefusal answers a journaled deletion refusal, first time or
+// replayed, as its identity error.
+func deletionRefusal(err error) error {
+	var typed TypedFeatureFailureError
+	switch {
+	case !errors.As(err, &typed):
+		return err
+	case typed.Code == FeatureFailureDeletionSoleOwner:
+		return identity.SoleOrganizationOwnerError{}
+	case typed.Code == FeatureFailureDeletionOwnershipUnbounded:
+		return identity.OrganizationOwnershipUnboundedError{}
+	}
+	return err
+}
+
 func discardDeletionConfirmation(prepared DeletionPreparedConfirmation, timeout time.Duration) {
 	//glippy:ignore context/no-background -- Original bearer disposal must survive caller cancellation; this root receives the configured finite cleanup timeout.
 	cleanup, cancel := context.WithTimeout(context.Background(), timeout)
@@ -248,6 +311,7 @@ func (s *DeletionService[Authentication]) Confirm(ctx context.Context, command i
 	if s == nil || s.owner == nil || ctx == nil {
 		return result, invalidWork()
 	}
+	defer func() { err = deletionRefusal(err) }()
 	spec, ok := command.ConfirmDeletion()
 	proof, hasProof := command.DeletionConfirmationProof()
 	// An outage inside Work leaves the journal pending: the outcome is
@@ -320,6 +384,12 @@ func (s *DeletionService[Authentication]) Confirm(ctx context.Context, command i
 		return c.Abort(w, err)
 	}
 	if err = requireDeletionRequest(bounded, w, spec); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
+		return c.Abort(w, err)
+	}
+	// Ownership may have changed since the request: this check, in the Work
+	// that would admit the deletion, is the authoritative one.
+	if err = s.refuseSoleOwner(bounded, w, spec.Request); err != nil {
 		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		return c.Abort(w, err)
 	}

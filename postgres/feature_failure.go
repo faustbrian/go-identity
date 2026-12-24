@@ -121,10 +121,20 @@ const (
 	// legal hold was never initialized (Unknown). The operator initializes it
 	// unheld through the organization hold owner before deletion.
 	FeatureFailureOrganizationDeletionHoldUninitialized
+	// FeatureFailureDeletionSoleOwner retains an original self-service
+	// deletion request or confirmation refused because the user is the sole
+	// owner of an organization in any state. Only the deletion owner stages
+	// it; no feature operation may journal it.
+	FeatureFailureDeletionSoleOwner
+	// FeatureFailureDeletionOwnershipUnbounded retains an original
+	// self-service deletion request or confirmation refused because the
+	// user's organization ownership exceeds what the sole-owner check reads
+	// in one bound. Only the deletion owner stages it.
+	FeatureFailureDeletionOwnershipUnbounded
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureOrganizationDeletionHoldUninitialized
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureDeletionOwnershipUnbounded
 }
 
 // organizationDeletionOperation is go-organization's native deletion
@@ -155,6 +165,12 @@ func platformFailureCode(c FeatureFailureCode) bool {
 // owner, acting for a user, may journal.
 func adminDeleteFailureCode(c FeatureFailureCode) bool {
 	return c == FeatureFailureAdminDeleteSessionRefused || c == FeatureFailureAdminDeleteSoleOwner || c == FeatureFailureAdminDeleteLastAdministrator || c == FeatureFailureAdminDeleteOwnershipUnbounded
+}
+
+// deletionFailureCode reports the codes only the self-service deletion
+// owner journals, for a deletion request or confirmation.
+func deletionFailureCode(c FeatureFailureCode) bool {
+	return c == FeatureFailureDeletionSoleOwner || c == FeatureFailureDeletionOwnershipUnbounded
 }
 
 // userFailureCode reports the codes journaled for a user actor rather than a
@@ -216,6 +232,9 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 }
 
 func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailureCode) bool {
+	if deletionFailureCode(code) {
+		return false
+	}
 	if code == FeatureFailureOTPSendLimited {
 		return otpIssuanceOperation(op)
 	}
@@ -292,6 +311,11 @@ func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailure
 func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code FeatureFailureCode, class string) bool {
 	if code == 0 {
 		return true
+	}
+	if deletionFailureCode(code) {
+		op := r.Binding.OperationID
+		return class == "conflict" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature == nil && r.Feature == nil &&
+			(op == identity.DeletionRequestOperation || op == identity.DeletionConfirmOperation) && r.Binding.ActorKind == authorization.SubjectUser
 	}
 	if code == FeatureFailureOTPSendLimited {
 		return class == "conflict" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature != nil && featureFailureCodeAllowed(*q.feature, code) && otpSendLimitedActor(*q.feature, r.Binding) && r.Feature != nil && r.Feature.Operation == *q.feature

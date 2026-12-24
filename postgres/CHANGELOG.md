@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Breaking: `DeletionServiceConfig.Ownership` is required. Self-service
+  deletion request and confirmation ask the same `AdminUserDeleteOwnership`
+  port administrator user deletion composes, inside their Work after the
+  user row is locked, and refuse the sole owner of an organization in any
+  state. The refusal is journaled under the new
+  `FeatureFailureDeletionSoleOwner` code and answers, first time and on
+  replay, as `identity.SoleOrganizationOwnerError`. An unbounded ownership
+  read is journaled likewise under `FeatureFailureDeletionOwnershipUnbounded`
+  and answers as `identity.OrganizationOwnershipUnboundedError`. A
+  composition without organizations passes a port that always answers
+  false.
+
 - Add `FeatureFailureOrganizationDeletionHeld` and
   `FeatureFailureOrganizationDeletionHoldUninitialized`. Only go-organization's
   native deletion admission (`identity.organization.delete`,

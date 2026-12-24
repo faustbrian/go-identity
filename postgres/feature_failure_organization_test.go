@@ -25,7 +25,7 @@ func TestOrganizationDeletionFailureCodesBelongOnlyToOrganizationDeletion(t *tes
 			t.Fatal("organization deletion admitted an unrelated code", code)
 		}
 	}
-	if (FeatureFailureOrganizationDeletionHoldUninitialized + 1).valid() {
+	if (FeatureFailureDeletionOwnershipUnbounded + 1).valid() {
 		t.Fatal("an unassigned code became valid")
 	}
 }
