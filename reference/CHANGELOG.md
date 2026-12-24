@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Organization deletion composes with anonymous-upgrade and passkey password
+  histories (its delete purpose extends their replaced predicate, at
+  versions 50..52) and with user anonymization, self-service deletion and
+  security-key enrollment stacked after it. The earlier
+  `reference_organization_deletion_password_history` refusal now applies
+  only when no lifecycle-bearing predicate exists. Enabling these in a
+  different order on an existing database is refused as
+  `MigrationIncompatible`; see the README for the explicit migration path.
+
 - Compose `GET /v1/user/get` and `GET /v1/user/list` behind
   `UserStatusAdministration.Directory` and `HTTPUserStatusAdministration.Get`
   and `.List`, on the shared administrative quota. An unknown user, a user

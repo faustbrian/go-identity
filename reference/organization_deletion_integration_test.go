@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +27,15 @@ import (
 
 func TestReferencePostgresOrganizationDeletionHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, postgresBaseline: true})
+}
+
+// The passkey password history replaces the lifecycle predicate; deletion
+// extends that replacement instead of the lifecycle step. This graph proves
+// the composed histories migrate and boot; the harness runs the HTTPS
+// deletion journey only on the email-signin graph, and password/postgres
+// consumes a real delete-action proof over the passkey history.
+func TestReferencePostgresOrganizationDeletionWithPasskeyPasswordHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, passkey: true, postgresBaseline: true})
 }
 
 // referenceDeletionPrivacyAdmin is the configured legal-hold administrator.
@@ -125,7 +136,7 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 // Every identity, session, action-proof, organization, legal-hold and
 // protected transaction owner here is a real public API. The only direct SQL
 // moves the archive time past the restoration window.
-func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, cookies []*http.Cookie, csrf string) {
+func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, cookies []*http.Cookie, csrf string) {
 	t.Helper()
 	sessions, err := features.Sessions()
 	if err != nil {
@@ -291,5 +302,43 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 	var status, cascade string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT o.state,d.cascade_id FROM organization.organizations o JOIN organization.deletion_cascades d USING(tenant_id,organization_id) WHERE o.tenant_id=$1 AND o.organization_id=$2`, otpTenant, string(org)).Scan(&status, &cascade); err != nil || status != "archived" || cascade != string(fresh.CascadeID) {
 		t.Fatal("the deletion-pending cascade is not durable", status, cascade, err)
+	}
+	proveReferenceOrganizationDeletionEnableLater(t, ctx, f, c, deps)
+}
+
+// Enabling a password history that sorts before the installed delete purpose
+// changes that purpose's composed history. The check refuses it as
+// MigrationIncompatible instead of letting the earlier replacement drop the
+// delete purpose; such a store needs an explicit migration plan.
+func proveReferenceOrganizationDeletionEnableLater(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
+	t.Helper()
+	if c.Passkey != nil {
+		return
+	}
+	later := c
+	configureReferencePasskey(t, &later)
+	stores, err := reference.ComposeStores(later, deps)
+	if err != nil {
+		t.Fatal("compose the graph with passkey enabled later", err)
+	}
+	defer func() {
+		bounded, stop := context.WithTimeout(context.Background(), time.Second)
+		_ = stores.Close(bounded)
+		stop()
+	}()
+	result, err := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"identity/password/postgres"}})
+	if err != nil || len(result.Statuses) != 1 || result.Statuses[0].Compatibility != reference.MigrationIncompatible {
+		t.Fatal("enabling passkey after the delete purpose was not refused as incompatible", result, err)
+	}
+	// Planning the later selection is refused before any step can run, so
+	// there is no plan for ReferenceMigrationApply to execute.
+	planned, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: []reference.ModuleID{"identity/password/postgres"}})
+	var conflict identity.ConflictError
+	if !errors.As(err, &conflict) || len(planned.Plan.Modules) != 0 {
+		t.Fatal("planning passkey after the delete purpose was not refused", err)
+	}
+	var check string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class t ON t.oid=c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='identity_password' AND t.relname='reauthentication_records' AND c.conname='reauthentication_consumption_complete'`).Scan(&check); err != nil || !strings.Contains(check, "identity.organization.delete") {
+		t.Fatal("the live consumption CHECK lost the delete purpose", err)
 	}
 }

@@ -53,6 +53,29 @@ organization, active-get on the current organization (or explicit absence),
 and active-set receipt recovery for the exact session and own user. No
 cookie, MFA, passkey or team profile is selected.
 
+## Organization deletion and password consumption histories
+
+`OrganizationConfiguration.Deletion` adds the `identity.organization.delete`
+password purpose to whichever installed consumption predicate carries the
+organization lifecycle purposes: the lifecycle step, or an anonymous-upgrade
+or passkey password history that replaced it. User anonymization, self-service
+deletion and security-key enrollment, when selected, stack their purposes after
+it. Each of these suffixes records its predecessor's predicate in its own SQL,
+so the order they are enabled in matters on an existing database:
+
+- Enabling deletion after anonymization, self-service deletion or
+  security-key enrollment is already applied, or enabling anonymous upgrade
+  or passkey after deletion is applied, changes an installed history's SQL.
+  `ReferenceMigrationCheck` reports `identity/password/postgres` as
+  `MigrationIncompatible`, and `ReferenceMigrationPlan` refuses with a
+  conflict, so no plan exists to apply (`ReferenceMigrationApply` also
+  refuses an incompatible store with `MigrationApplyIncompatible`). No purpose
+  is silently dropped.
+- Such a store needs an explicit migration plan: apply the target selection
+  to a fresh database and move the data, or prepare a reviewed plan that
+  installs the later purpose's migrations against the live constraint.
+  Selecting every needed feature before the first migration avoids it.
+
 ## Select an active team for one browser session
 
 Select `Organization.Core.Teams` and `Organization.ActiveTeamSelection`

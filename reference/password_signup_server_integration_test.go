@@ -6292,7 +6292,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.organizationTeams {
 				proveReferenceOrganizationTeams(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationDeletion {
-				proveReferenceOrganizationDeletion(t, ctx, f, selected, workers, client, network.URL, origin, messages, cookies, csrf)
+				proveReferenceOrganizationDeletion(t, ctx, f, selectedConfig, deps, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationLifecycle {
 				proveReferenceOrganizationLifecycle(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationExpiry {

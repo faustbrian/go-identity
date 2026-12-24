@@ -9,6 +9,14 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
+// The delete purpose follows the lifecycle step (28) or, in graphs whose
+// anonymous-upgrade (30) or passkey (40..42) history replaced it, the last
+// of those; both stay below user anonymization's 60.
+const (
+	organizationDeletionPasswordFirst         = 29
+	organizationDeletionReplacedPasswordFirst = 50
+)
+
 func (s StoreSet) organizationActionMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	n := s.state.features.organization
 	if n.transferProofs == nil && n.lifecycleProofs == nil && n.deletion == nil {
@@ -42,27 +50,30 @@ func (s StoreSet) organizationActionMigrationCatalog(ctx context.Context, catalo
 			return nil, err
 		}
 	}
-	if n.lifecycleProofs != nil && !present("identity_organization_actions") {
-		// Native anonymous30/passkey40+ CHECKs already retain both lifecycle
-		// purposes. Never install older SQL over their consumed records, even
-		// with handlers off: storage selection retains the installed histories.
-		if present("identity_anonymous_upgrade_password") || present("identity_passkey_password") {
-			if n.deletion != nil {
-				return nil, identity.InvalidInputError{Field: "reference_organization_deletion_password_history"}
-			}
-			return catalog, nil
-		}
+	// Native anonymous30/passkey40+ CHECKs already retain both lifecycle
+	// purposes. Never install older SQL over their consumed records, even
+	// with handlers off: storage selection retains the installed histories.
+	replaced := present("identity_anonymous_upgrade_password") || present("identity_passkey_password")
+	if n.lifecycleProofs != nil && !present("identity_organization_actions") && !replaced {
 		if err := appendLast("identity_organization_actions", 28, passwordpg.OrganizationLifecycleReauthenticationMigrationSource{Base: fixedMigrationSource(owned()), Version: 28}, "identity.organization.restore"); err != nil {
 			return nil, err
 		}
 	}
 	if n.deletion != nil && !present("identity_organization_deletion_actions") {
-		// The delete purpose extends the lifecycle predicate above. Histories
-		// that already replaced that predicate are not yet composed with it.
-		if !present("identity_organization_actions") || present("identity_anonymous_upgrade_password") || present("identity_passkey_password") || s.state.features.userAnonymization != nil {
+		// The delete purpose extends whichever installed predicate carries the
+		// lifecycle purposes: the lifecycle step, or an anonymous-upgrade or
+		// passkey replacement. Later stacked suffixes (user anonymization at
+		// 60, self-service deletion, security-key enrollment) authenticate it
+		// as a predecessor. Enabling deletion after one of those is already
+		// applied changes their composed SQL, and BuildStatus refuses it as
+		// MigrationIncompatible; that store needs an explicit migration plan.
+		if !present("identity_organization_actions") && !replaced {
 			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_password_history"}
 		}
-		const first = 29
+		first := migrations.Version(organizationDeletionPasswordFirst)
+		if replaced {
+			first = organizationDeletionReplacedPasswordFirst
+		}
 		passwords := owned()
 		steps, err := (passwordpg.OrganizationDeletionReauthenticationMigrationSource{Base: fixedMigrationSource(passwords), AddVersion: first, ValidateVersion: first + 1, CutoverVersion: first + 2}).Load(ctx)
 		if err != nil {
