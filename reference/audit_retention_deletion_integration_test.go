@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -81,11 +82,13 @@ func configureReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context,
 		t.Fatal(err)
 	}
 	deps.AuditRetention = pool
-	c.AuditRetentionDeletion = &reference.AuditRetentionDeletionConfiguration{Reasons: []string{"retention_alignment"}}
+	c.AuditRetentionDeletion = &reference.AuditRetentionDeletionConfiguration{Reasons: []string{"retention_alignment"}, RetentionRole: roles.Retention}
 	return &referenceAuditRetentionRoles{roles: roles, updater: updater}
 }
 
-func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, holds *referenceAuditLegalHoldPolicy, selected *referenceAuditRetentionRoles, client *http.Client, base, origin string, messages <-chan string) {
+// installReferenceAuditRetentionGrants installs the native audit, legal-hold
+// and retention-deletion grants after migrations; readiness requires them.
+func installReferenceAuditRetentionGrants(t *testing.T, ctx context.Context, f liveStores, selected *referenceAuditRetentionRoles) {
 	t.Helper()
 	var grants string
 	for _, build := range []func() (string, error){
@@ -102,6 +105,10 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 	if _, err := f.pool.Raw().Exec(ctx, grants); err != nil {
 		t.Fatal("install native retention grants", err)
 	}
+}
+
+func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, holds *referenceAuditLegalHoldPolicy, selected *referenceAuditRetentionRoles, client *http.Client, base, origin string, messages <-chan string) {
+	t.Helper()
 	store, err := auditpg.NewRetentionPolicyStore(f.pool.Raw())
 	if err != nil {
 		t.Fatal(err)
@@ -117,19 +124,27 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 	if err != nil {
 		t.Fatal(err)
 	}
-	builder, err := audit.NewBuilder(audit.BuilderConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	redactor, err := audit.NewRedactor(audit.RedactionRules{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ids []string
-	for range 4 {
-		record, err := builder.Build(audit.RecordInput{Action: "identity.user.update", OccurredAt: time.Now().UTC(), Outcome: audit.OutcomeSucceeded, ReasonCode: "completed",
+	// The policy keeps standard records 90 days and protected ones 365.
+	appendAged := func(age time.Duration, protected bool) string {
+		t.Helper()
+		at := time.Now().UTC().Add(-age).Truncate(time.Microsecond)
+		builder, err := audit.NewBuilder(audit.BuilderConfig{Clock: func() time.Time { return at }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		input := audit.RecordInput{Action: "identity.user.update", OccurredAt: at, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed",
 			Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: "user-1"}, Subject: audit.SubjectInput{Type: "retention_proof", ID: "user-1"},
-			Context: audit.ContextInput{TenantID: tenant}, Changes: audit.ChangeSetInput{NoChange: true}})
+			Context: audit.ContextInput{TenantID: tenant}, Changes: audit.ChangeSetInput{NoChange: true}}
+		rules := audit.RedactionRules{}
+		if protected {
+			input.Attributes = map[string]string{"retention.class": "protected"}
+			rules.AllowedAttributes = []string{"retention.class"}
+		}
+		record, err := builder.Build(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		redactor, err := audit.NewRedactor(rules)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,8 +154,14 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 		if _, err := writer.Append(ctx, record); err != nil {
 			t.Fatal(err)
 		}
-		ids = append(ids, record.ID())
+		return record.ID()
 	}
+	heldID := appendAged(100*day, false)
+	standardKept := appendAged(30*day, false)
+	protectedKept := appendAged(200*day, true) // expired if it were standard
+	standardGone := appendAged(100*day, false)
+	protectedGone := appendAged(400*day, true)
+	ids := []string{heldID, standardKept, protectedKept, standardGone, protectedGone}
 	count := func() int {
 		t.Helper()
 		var n int
@@ -183,26 +204,28 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 		_ = response.Body.Close()
 		return response.StatusCode
 	}
-	if status := hold("hold-retention-before", ids[0], "retention-hold-before"); status != http.StatusOK {
+	if status := hold("hold-retention-before", heldID, "retention-hold-before"); status != http.StatusOK {
 		t.Fatal("create a hold over HTTPS", status)
 	}
-	held := map[string]bool{ids[0]: true}
-	cutoff := time.Now().UTC().Add(time.Minute).Truncate(time.Microsecond)
+	if _, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(time.Hour), 1000); err == nil {
+		t.Fatal("a plan with a future cutoff was accepted")
+	}
+	cutoff := time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond)
 	plan, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), cutoff, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	planned := 0
+	var planned []string
 	for _, candidate := range plan.Candidates.Candidates() {
-		if held[candidate.Record().ID()] {
-			t.Fatal("a record under an active legal hold was planned for deletion")
-		}
 		if slices.Contains(ids, candidate.Record().ID()) {
-			planned++
+			planned = append(planned, candidate.Record().ID())
 		}
 	}
-	if planned != 3 {
-		t.Fatalf("plan covers %d of the 3 unheld proof records", planned)
+	slices.Sort(planned)
+	want := []string{standardGone, protectedGone}
+	slices.Sort(want)
+	if !slices.Equal(planned, want) {
+		t.Fatalf("planned proof records %v, want only the two expired ones %v", planned, want)
 	}
 	if _, err := features.AuditRetentionDeletionDelete(ctx, plan.Digest, "operator-a", 2); !errors.Is(err, auditpg.ErrRetentionDeletionUnconfirmed) {
 		t.Fatalf("delete before confirmation = %v", err)
@@ -234,26 +257,38 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.retention_deletion_receipts WHERE plan_digest = $1`, plan.Digest[:]).Scan(&receipts); err != nil || receipts != batches || deleted != total {
 		t.Fatalf("receipts = %d of %d batches, deleted %d of %d, %v", receipts, batches, deleted, total, err)
 	}
-	if n := count(); n != 1 {
-		t.Fatalf("%d proof records remain, want only the held one", n)
+	for id, want := range map[string]bool{heldID: true, standardKept: true, protectedKept: true, standardGone: false, protectedGone: false} {
+		var exists bool
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit.records WHERE record_id = $1)`, id).Scan(&exists); err != nil || exists != want {
+			t.Fatalf("proof record %s exists = %v, want %v (%v)", id, exists, want, err)
+		}
 	}
-	var survives bool
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit.records WHERE record_id = $1)`, ids[0]).Scan(&survives); err != nil || !survives {
-		t.Fatal("the held record did not survive deletion", err)
+	if n := count(); n != 3 {
+		t.Fatalf("%d proof records remain, want the held and two in-window ones", n)
 	}
 	// A hold created over HTTPS after planning moves the tenant's hold
 	// checkpoint, so the planned deletion conflicts and deletes nothing.
-	later, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(time.Minute).Truncate(time.Microsecond), 1000)
+	extra := appendAged(100*day, false) // an expired record for the second plan
+	later, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond), 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := features.AuditRetentionDeletionConfirm(ctx, later.Digest, "operator-b", "retention_alignment", expires); err != nil {
 		t.Fatal(err)
 	}
-	if status := hold("hold-retention-after", ids[0], "retention-hold-after"); status != http.StatusOK {
+	if status := hold("hold-retention-after", extra, "retention-hold-after"); status != http.StatusOK {
 		t.Fatal("create a second hold over HTTPS", status)
 	}
 	if _, err := features.AuditRetentionDeletionDelete(ctx, later.Digest, "operator-a", 100); !errors.Is(err, auditpg.ErrRetentionDeletionConflict) {
 		t.Fatalf("delete after a hold created over HTTPS = %v", err)
+	}
+	// Without the deletion grant the graph refuses before touching data:
+	// authority comes from the verified role and grants, not the pool object.
+	revoke := fmt.Sprintf(`REVOKE EXECUTE ON FUNCTION audit.append_retention_deletion_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea) FROM %s`, pgx.Identifier{selected.roles.Retention}.Sanitize())
+	if _, err := f.pool.Raw().Exec(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := features.AuditRetentionDeletionPlan(ctx, "operator-a", identity.TenantID(tenant), time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond), 1000); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatalf("plan without the deletion grant = %v", err)
 	}
 }

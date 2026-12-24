@@ -4138,6 +4138,9 @@ END $$`); err != nil {
 	if fixture := extensions.oneTapProviderEpoch; fixture != nil {
 		fixture.initialize(t, ctx, c, deps)
 	}
+	if extensions.auditRetentionDeletion {
+		installReferenceAuditRetentionGrants(t, ctx, f, auditRetentionRoles)
+	}
 	if witness := extensions.canonicalSessionLifecycle; witness != nil {
 		witness.installHistory(t, ctx, f, stores)
 	}

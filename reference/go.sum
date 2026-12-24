@@ -43,10 +43,8 @@ github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/faustbrian/go-audit v1.0.0 h1:wVUkuXXBZIBj/6ORTZEgbbBPw2ymIaXnnTDrhBVn/N4=
 github.com/faustbrian/go-audit v1.0.0/go.mod h1:IrR+KzmsdkEizekCStgGor5Mqj4OfAj25REXAqDJ540=
-github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224091426-aac05399b81f h1:r2zMMtgflSL7iAqaIeAEHFoQ5wIIVDrDvrVPsNSoZKc=
-github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224091426-aac05399b81f/go.mod h1:fu1/ac/a1nx+rRjf6DD8THyNcsMzIkTwT14dDSe19f4=
-github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224102616-41e1e4caa668 h1:mmcCsSuoyy85xjAoZCHJPi4KGy4IuhTBJJb4RV2kzKk=
-github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224102616-41e1e4caa668/go.mod h1:fu1/ac/a1nx+rRjf6DD8THyNcsMzIkTwT14dDSe19f4=
+github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224112232-3490561bab31 h1:Qsr4RuafheE79hXo0M3LeyHovBZZ/4EY913FqlvLdkE=
+github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224112232-3490561bab31/go.mod h1:fu1/ac/a1nx+rRjf6DD8THyNcsMzIkTwT14dDSe19f4=
 github.com/faustbrian/go-authentication v1.2.2 h1:EUi92M8NWgWFxpTHmNV2c4fjPsQEtvedNO2eGxIOm5Q=
 github.com/faustbrian/go-authentication v1.2.2/go.mod h1:X9NQdoYe+tzQPppKNTS2L5VEfV1VlaJAjjfrsvNKTcg=
 github.com/faustbrian/go-authentication/oidc v1.1.0 h1:AVVqbC65xUh9awKVf/JFG4YtulgbCbjjoEoP2CzGHZU=

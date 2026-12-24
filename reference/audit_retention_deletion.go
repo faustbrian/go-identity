@@ -10,6 +10,7 @@ import (
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // AuditRetentionDeletionConfiguration selects the offline retention
@@ -18,8 +19,11 @@ import (
 // is the allowlist of confirmation reason codes. The operator principals
 // passed to each step must come from the deployment's authenticated offline
 // operator channel; the graph records them but does not authenticate them.
+// RetentionRole names the PostgreSQL role the AuditRetention pool must run as;
+// the graph verifies it before every operation and in readiness.
 type AuditRetentionDeletionConfiguration struct {
-	Reasons []string
+	Reasons       []string
+	RetentionRole string
 }
 
 func (AuditRetentionDeletionConfiguration) Format(f fmt.State, _ rune) {
@@ -32,7 +36,32 @@ func (AuditRetentionDeletionConfiguration) MarshalJSON() ([]byte, error) {
 
 type auditRetentionDeletionState struct {
 	admin   *auditpg.RetentionAdmin
+	pool    *pgxpool.Pool
+	role    string
 	reasons []string
+}
+
+// auditRetentionDeletionProbeSQL proves the pool runs as the named
+// non-superuser role, migration 14 is installed and RetentionDeletionPrivilegeSQL
+// granted it the deletion path, and it cannot append ordinary audit records.
+const auditRetentionDeletionProbeSQL = `SELECT current_user = $1
+ AND NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user)
+ AND has_function_privilege('audit.append_retention_deletion_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)', 'EXECUTE')
+ AND has_table_privilege('audit.retention_deletion_plans', 'INSERT')
+ AND has_table_privilege('audit.retention_deletion_receipts', 'INSERT')
+ AND has_function_privilege('audit.prune_record(text, bytea)', 'EXECUTE')
+ AND NOT has_function_privilege('audit.append_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)', 'EXECUTE')`
+
+// check verifies the retention pool's role, schema and grants.
+func (s *auditRetentionDeletionState) check(ctx context.Context) error {
+	var ready bool
+	if err := s.pool.QueryRow(ctx, auditRetentionDeletionProbeSQL, s.role).Scan(&ready); err != nil {
+		return identity.UnavailableError{}
+	}
+	if !ready {
+		return identity.UnavailableError{}
+	}
+	return nil
 }
 
 func validateAuditRetentionDeletionSelection(c StoreConfiguration) error {
@@ -40,7 +69,7 @@ func validateAuditRetentionDeletionSelection(c StoreConfiguration) error {
 	if selected == nil {
 		return nil
 	}
-	if len(selected.Reasons) == 0 || len(selected.Reasons) > 32 {
+	if len(selected.Reasons) == 0 || len(selected.Reasons) > 32 || selected.RetentionRole == "" || len(selected.RetentionRole) > 63 {
 		return identity.InvalidInputError{Field: "reference_audit_retention_deletion"}
 	}
 	return nil
@@ -61,7 +90,7 @@ func composeAuditRetentionDeletion(c StoreConfiguration, d ReferenceDependencies
 	if err != nil {
 		return nil, invalid
 	}
-	return &auditRetentionDeletionState{admin: admin, reasons: slices.Clone(selected.Reasons)}, nil
+	return &auditRetentionDeletionState{admin: admin, pool: d.AuditRetention, role: selected.RetentionRole, reasons: slices.Clone(selected.Reasons)}, nil
 }
 
 func (f FeatureSet) auditRetentionDeletion(ctx context.Context) (*auditRetentionDeletionState, context.Context, func(), error) {
@@ -76,6 +105,12 @@ func (f FeatureSet) auditRetentionDeletion(ctx context.Context) (*auditRetention
 	if owner == nil {
 		done()
 		return nil, nil, nil, identity.UnavailableError{}
+	}
+	// Deletion authority must come from the named retention role, verified
+	// on the database, not from which pool object was configured.
+	if err := owner.check(work); err != nil {
+		done()
+		return nil, nil, nil, err
 	}
 	return owner, work, done, nil
 }
