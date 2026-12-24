@@ -466,7 +466,14 @@ func newPasswordResetHandler(c PasswordResetConfig, complete bool, middleware []
 
 func passwordResetRiskAdmitted(r risk.PhoneEvidenceResult, purpose string, now time.Time) bool {
 	e := r.Evidence
-	return !now.IsZero() && passwordResetEvidenceForPurpose(r, purpose) && !e.IssuedAt.After(now) && e.ExpiresAt.After(now)
+	if now.IsZero() || !passwordResetEvidenceForPurpose(r, purpose) {
+		return false
+	}
+	// The database clock stamped the evidence and the application clock reads
+	// now, so the evidence may lead now by identity.MaximumStampLead and its
+	// expiry is decided at the judging instant.
+	at, err := identity.DeadlineInstant(now, e.IssuedAt)
+	return err == nil && e.ExpiresAt.After(at)
 }
 
 func passwordResetEvidenceForPurpose(r risk.PhoneEvidenceResult, purpose string) bool {

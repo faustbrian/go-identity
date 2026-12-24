@@ -241,8 +241,12 @@ func TestSignupVerifyProjectionWithholdsNonOriginalOrAmbiguousCredentials(t *tes
 		"raw-cookie":   func(_ *signupVerifyExpected, n *otp.SigninResult) { n.Issuance.Cookie.Value = "replacement" },
 		"cookie-scope": func(_ *signupVerifyExpected, n *otp.SigninResult) { n.Issuance.Cookie.Path = "/other" },
 		"expired":      func(e *signupVerifyExpected, _ *otp.SigninResult) { e.Now = e.Now.Add(2 * time.Hour) },
-		"future":       func(e *signupVerifyExpected, _ *otp.SigninResult) { e.Now = e.Now.Add(-time.Second) },
-		"session":      func(_ *signupVerifyExpected, n *otp.SigninResult) { n.SessionID = "other" },
+		// The database stamped the session; this host may trail it by up to
+		// identity.MaximumStampLead, but not further.
+		"future": func(e *signupVerifyExpected, _ *otp.SigninResult) {
+			e.Now = e.Now.Add(-identity.MaximumStampLead - time.Second)
+		},
+		"session": func(_ *signupVerifyExpected, n *otp.SigninResult) { n.SessionID = "other" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, n := signupVerifyResult(t)

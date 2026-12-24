@@ -7,13 +7,13 @@ require (
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
-	github.com/faustbrian/go-identity v0.0.0-20261222132245-406f174f5264
+	github.com/faustbrian/go-identity v0.0.0-20261224003117-c4f9417cb0d6
 	github.com/faustbrian/go-identity/http v0.0.0-20261215140952-0a8e08a6bf4f
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
 	github.com/faustbrian/go-identity/risk v0.0.0-20261113005611-82309c273c6c
-	github.com/faustbrian/go-identity/session v0.0.0-20261221041125-02065ce261ec
+	github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540
 	github.com/faustbrian/go-json-schema/v2 v2.0.0
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff

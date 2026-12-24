@@ -53,8 +53,14 @@ func projectSignupVerifyResult(ctx context.Context, expected signupVerifyExpecte
 		return deny()
 	}
 	spec, err := result.Issuance.Session.Bindings()
-	now := expected.Now
-	if err != nil || now.IsZero() || spec.TenantID != expected.TenantID || spec.Audience != expected.Audience || spec.SessionID != result.SessionID || spec.IssuedAt.After(now) || !now.Before(spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())) || result.Issuance.Cookie.Value != "" {
+	if err != nil || expected.Now.IsZero() {
+		return deny()
+	}
+	// The database clock stamped the issued session and the application clock
+	// reads expected.Now, so the session is judged at its deadline instant: a
+	// stamp up to identity.MaximumStampLead ahead is admitted.
+	now, err := result.Issuance.Session.DeadlineInstant(expected.Now)
+	if err != nil || spec.TenantID != expected.TenantID || spec.Audience != expected.Audience || spec.SessionID != result.SessionID || !now.Before(spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())) || result.Issuance.Cookie.Value != "" {
 		return deny()
 	}
 	metadata, err := result.Issuance.Session.OTPAuthentication().Bindings()
