@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Define the security-key second-factor sign-in options port:
+  SecurityKeyAssertionService with SecurityKeyAssertOptionsRequest and its
+  result. The request borrows the original password-MFA continuation and
+  cookie, is keyed, and redacts its custody. The caller cannot select a
+  factor, credential or user.
+
 - Add `ContinuationSpec.OAuthCommandID`, an original identity/oauth signin
   command whose sealed output required an enrolled factor. It equals
   `PrimaryProofID`, excludes the passkey and verification origins, allows

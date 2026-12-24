@@ -1,13 +1,16 @@
 package mfa
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	bearerauth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
+	webauthn "github.com/faustbrian/go-webauthn"
 )
 
 // SecurityKeyAssertVerifyRequest borrows an original password-MFA continuation,
@@ -71,4 +74,78 @@ func (SecurityKeyAssertVerifyRequest) MarshalText() ([]byte, error) {
 // LogValue emits only a constant redaction marker.
 func (SecurityKeyAssertVerifyRequest) LogValue() slog.Value {
 	return slog.StringValue("mfa.SecurityKeyAssertVerifyRequest(redacted)")
+}
+
+// SecurityKeyAssertOptionsRequest borrows an original password-MFA
+// continuation and browser cookie to request assertion options for the
+// account's confirmed security key. The idempotency key selects the original
+// command: a matching retry recovers only that command's metadata and never
+// reissues a challenge. The native owner selects the one confirmed key; the
+// caller cannot select a factor, credential or user. TenantID, Caller, Origin
+// and Network require trusted transport provenance. Keep every borrowed input
+// immutable for the bounded call and never log it.
+type SecurityKeyAssertOptionsRequest struct {
+	TenantID                          identity.TenantID
+	IdempotencyKey                    identity.IdempotencyKey
+	ContinuationID                    ContinuationID
+	Proof                             capability.Proof
+	PreAuthID                         identity.PreAuthTransactionID
+	Cookie                            bearerauth.BearerCredential
+	Caller                            authorization.DecisionContext
+	Origin, Callback, Network, Device string
+}
+
+// Validate checks original bounded structure only. It does not authenticate
+// the continuation, read a factor, create a challenge or spend an attempt.
+func (r SecurityKeyAssertOptionsRequest) Validate() error {
+	if r.IdempotencyKey == (identity.IdempotencyKey{}) || !validOTPBrowserInput(continuationBrowserInput{
+		tenant: r.TenantID, keyed: true, continuation: r.ContinuationID,
+		flow: r.PreAuthID, proof: r.Proof, cookie: r.Cookie, caller: r.Caller,
+		origin: r.Origin, callback: r.Callback, network: r.Network, device: r.Device,
+	}, "identity.mfa.security-key-assert-options") {
+		return identity.InvalidInputError{Field: "mfa_security_key_assert_options"}
+	}
+	return nil
+}
+
+// Format prevents continuation and cookie custody escaping.
+func (SecurityKeyAssertOptionsRequest) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("mfa.SecurityKeyAssertOptionsRequest(redacted)"))
+}
+
+// MarshalJSON denies implicit borrowed-credential export.
+func (SecurityKeyAssertOptionsRequest) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+
+// MarshalText denies implicit text/map-key credential export.
+func (SecurityKeyAssertOptionsRequest) MarshalText() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+
+// LogValue emits only a constant redaction marker.
+func (SecurityKeyAssertOptionsRequest) LogValue() slog.Value {
+	return slog.StringValue("mfa.SecurityKeyAssertOptionsRequest(redacted)")
+}
+
+// SecurityKeyAssertOptionsResult reports the options command. Options are
+// returned only by the invocation that freshly committed it; a replay returns
+// metadata. Outcome zero is no authoritative observation, not rollback.
+// CeremonyID is the options command, the ceremony the assertion completes.
+type SecurityKeyAssertOptionsResult struct {
+	CommandID identity.CommandID
+	Outcome   identity.CommitOutcome
+	Replayed  bool
+	ExpiresAt time.Time
+	Options   webauthn.AssertionOptions
+}
+
+// SecurityKeyAssertionService is the narrow public security-key
+// second-factor sign-in port. AssertOptions issues assertion options for the
+// continuation's confirmed security key. Native composition owns the original
+// continuation, capability and browser custody, the WebAuthn ceremony, risk
+// and ambiguity reconciliation. Concurrent calls require immutable inputs and
+// bounded contexts.
+type SecurityKeyAssertionService interface {
+	AssertOptions(context.Context, SecurityKeyAssertOptionsRequest) (SecurityKeyAssertOptionsResult, error)
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 )
 
@@ -58,5 +60,51 @@ func TestSecurityKeyAssertionInputPreservesContinuationCustody(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprint(r), "test-credential") {
 		t.Fatal("raw browser assertion exposed")
+	}
+}
+
+func TestSecurityKeyAssertOptionsInputPreservesContinuationCustody(t *testing.T) {
+	base := securityKeyAssertionRequest(t)
+	key, err := identity.NewIdempotencyKey([]byte("security-key-assert-options"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.Caller.Request.Action = "identity.mfa.security-key-assert-options"
+	r := mfa.SecurityKeyAssertOptionsRequest{
+		TenantID: base.TenantID, IdempotencyKey: key, ContinuationID: base.ContinuationID,
+		Proof: base.Proof, PreAuthID: base.PreAuthID, Cookie: base.Cookie, Caller: base.Caller,
+		Origin: base.Origin, Callback: base.Callback, Network: base.Network,
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*mfa.SecurityKeyAssertOptionsRequest){
+		"foreign tenant": func(r *mfa.SecurityKeyAssertOptionsRequest) { r.TenantID = "other" },
+		"missing key":    func(r *mfa.SecurityKeyAssertOptionsRequest) { r.IdempotencyKey = identity.IdempotencyKey{} },
+		"missing child":  func(r *mfa.SecurityKeyAssertOptionsRequest) { r.ContinuationID = "" },
+		"wrong operation": func(r *mfa.SecurityKeyAssertOptionsRequest) {
+			r.Caller.Request.Action = "identity.mfa.security-key-assert-verify"
+		},
+		"fragment":           func(r *mfa.SecurityKeyAssertOptionsRequest) { r.Origin += "#" },
+		"missing preauth":    func(r *mfa.SecurityKeyAssertOptionsRequest) { r.PreAuthID = "" },
+		"missing cookie":     func(r *mfa.SecurityKeyAssertOptionsRequest) { r.Cookie = bearerauth.BearerCredential{} },
+		"unparsable network": func(r *mfa.SecurityKeyAssertOptionsRequest) { r.Network = "not-an-ip" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := r
+			mutate(&changed)
+			if changed.Validate() == nil {
+				t.Fatal("foreign or unbounded security-key options request accepted")
+			}
+		})
+	}
+	if got := fmt.Sprintf("%#v", r); got != "mfa.SecurityKeyAssertOptionsRequest(redacted)" {
+		t.Fatalf("borrowed options input exposed: %s", got)
+	}
+	if _, err := json.Marshal(r); err == nil {
+		t.Fatal("borrowed options input serialized")
+	}
+	if _, err := r.MarshalText(); err == nil {
+		t.Fatal("borrowed options input text-serialized")
 	}
 }
