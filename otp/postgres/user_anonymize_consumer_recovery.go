@@ -11,9 +11,10 @@ import (
 // UserAnonymizeOTPConsumerRecoverer settles a pending OTP consuming command of
 // the operations it owns through its own kernel coordinator and registry, for
 // the trusted anonymization worker. Operations names exactly the consuming
-// operation IDs it can recover, so a composition can refuse an uncovered one.
+// feature operations it can recover, so a composition routes each pending
+// command by its retained identity and refuses a collision.
 type UserAnonymizeOTPConsumerRecoverer interface {
-	UserAnonymizeOTPConsumerOperations() []string
+	UserAnonymizeOTPConsumerOperations() []identity.FeatureOperation
 	RecoverUserAnonymizeOTPConsumer(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID, selection kernel.UserAnonymizeConsumerSelection, owner kernel.UserAnonymizeOTPConsumerOwner) (kernel.UserAnonymizeOTPConsumerRecoveryResult, error)
 }
 
@@ -28,12 +29,13 @@ func invalidConsumerRecovery() (kernel.UserAnonymizeOTPConsumerRecoveryResult, e
 	return kernel.UserAnonymizeOTPConsumerRecoveryResult{}, identity.InvalidInputError{Field: "otp_anonymize_consumer_recovery"}
 }
 
-// UserAnonymizeOTPConsumerOperations returns the service's sign-in operation.
-func (s *SigninService) UserAnonymizeOTPConsumerOperations() []string {
+// UserAnonymizeOTPConsumerOperations returns the service's sign-in operations
+// for a known user and for an anonymous flow.
+func (s *SigninService) UserAnonymizeOTPConsumerOperations() []identity.FeatureOperation {
 	if s == nil || s.owner == nil || s.owner.signin == nil {
 		return nil
 	}
-	return []string{string(s.owner.signin.operation(identity.FeatureSubjectUser).OperationID)}
+	return []identity.FeatureOperation{s.owner.signin.operation(identity.FeatureSubjectUser), s.owner.signin.operation(identity.FeatureSubjectAnonymousFlow)}
 }
 
 // RecoverUserAnonymizeOTPConsumer recovers a pending sign-in consuming command.
@@ -55,8 +57,8 @@ func (s *SigninService) RecoverUserAnonymizeOTPConsumer(ctx context.Context, tx 
 	return s.coordinator.RecoverUserAnonymizeOTPConsumer(ctx, tx, scope, original, selection, owner)
 }
 
-// UserAnonymizeOTPConsumerOperations returns the phone sign-in operation.
-func (s *PhoneSigninService) UserAnonymizeOTPConsumerOperations() []string {
+// UserAnonymizeOTPConsumerOperations returns the phone sign-in operations.
+func (s *PhoneSigninService) UserAnonymizeOTPConsumerOperations() []identity.FeatureOperation {
 	if s == nil {
 		return nil
 	}
@@ -73,11 +75,11 @@ func (s *PhoneSigninService) RecoverUserAnonymizeOTPConsumer(ctx context.Context
 
 // UserAnonymizeOTPConsumerOperations returns the configured verification or
 // change-confirmation operation.
-func (s *EmailVerificationService) UserAnonymizeOTPConsumerOperations() []string {
+func (s *EmailVerificationService) UserAnonymizeOTPConsumerOperations() []identity.FeatureOperation {
 	if s == nil || s.coordinator == nil {
 		return nil
 	}
-	return []string{string(s.operation().OperationID)}
+	return []identity.FeatureOperation{s.operation()}
 }
 
 // RecoverUserAnonymizeOTPConsumer recovers with the service's coordinator.
@@ -88,12 +90,13 @@ func (s *EmailVerificationService) RecoverUserAnonymizeOTPConsumer(ctx context.C
 	return s.coordinator.RecoverUserAnonymizeOTPConsumer(ctx, tx, scope, original, selection, owner)
 }
 
-// UserAnonymizeOTPConsumerOperations returns the phone verification operation.
-func (s *PhoneSignupVerifyService) UserAnonymizeOTPConsumerOperations() []string {
+// UserAnonymizeOTPConsumerOperations returns the phone signup verification
+// operation.
+func (s *PhoneSignupVerifyService) UserAnonymizeOTPConsumerOperations() []identity.FeatureOperation {
 	if s == nil || s.read == nil || s.read() == nil {
 		return nil
 	}
-	return []string{"identity.phone.verify"}
+	return []identity.FeatureOperation{kernel.PhoneSignupVerifyRegistration().Operation}
 }
 
 // RecoverUserAnonymizeOTPConsumer recovers with a registry built exactly as

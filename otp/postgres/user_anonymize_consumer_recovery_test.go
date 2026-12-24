@@ -29,3 +29,20 @@ func TestUserAnonymizeOTPConsumerRecoverersRefuseWithoutComposition(t *testing.T
 		}
 	}
 }
+
+// A route is the identity a reserved challenge retains. It separates phone
+// enrollment confirmation from phone signup verification, which share an
+// operation ID, but not the MFA OTP enrollment confirmation from the step-up,
+// which differ only by schema, so a composition must refuse that pair.
+func TestUserAnonymizeOTPConsumerRouteSeparatesRetainedIdentity(t *testing.T) {
+	signup := UserAnonymizeOTPConsumerRouteOf(kernel.PhoneSignupVerifyRegistration().Operation)
+	enrollment := UserAnonymizeOTPConsumerRouteOf(phoneConfirmationOperation())
+	if signup.OperationID != enrollment.OperationID || signup == enrollment {
+		t.Fatal("phone signup and enrollment confirmations were not separated by their retained identity", signup, enrollment)
+	}
+	confirm := UserAnonymizeOTPConsumerRouteOf(mfaEnrollmentConfirmationOperation())
+	stepUp := UserAnonymizeOTPConsumerRouteOf((&MFAEnrollmentIssuer{active: true}).verificationOperation())
+	if confirm != stepUp {
+		t.Fatal("schema-only operations must share a route", confirm, stepUp)
+	}
+}

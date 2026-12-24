@@ -320,24 +320,42 @@ func (s *AnonymizedOTPCompletion) read(ctx context.Context, tx pgx.Tx, scope ker
 	return ack, nil
 }
 
+// UserAnonymizeOTPConsumerRoute is the consuming operation identity a
+// reserved challenge retains: the feature owner, the operation (the journal
+// purpose) and the record and subject requirements. The schema lives only in
+// the sealed plan, so operations that differ only by schema share a route and
+// must never both be routed.
+type UserAnonymizeOTPConsumerRoute struct {
+	Owner       string
+	OperationID string
+	Record      identity.FeatureRecordRequirement
+	Subject     identity.FeatureSubjectRequirement
+}
+
+// UserAnonymizeOTPConsumerRouteOf projects a feature operation onto the
+// identity its reserved challenges retain.
+func UserAnonymizeOTPConsumerRouteOf(op identity.FeatureOperation) UserAnonymizeOTPConsumerRoute {
+	return UserAnonymizeOTPConsumerRoute{Owner: op.Owner, OperationID: string(op.OperationID), Record: op.RecordRequirement, Subject: op.SubjectRequirement}
+}
+
 // UserAnonymizePendingConsumer names one pending consuming command and the
-// operation (its journal purpose) whose recoverer must settle it.
+// route whose recoverer must settle it.
 type UserAnonymizePendingConsumer struct {
 	CommandID identity.CommandID
-	Operation string
+	Route     UserAnonymizeOTPConsumerRoute
 }
 
 // ReadUserAnonymizePendingConsumers lists, oldest first and at most limit
 // (1..16), the consuming commands still pending on the anonymized user's
 // reserved challenges, inside the caller's transaction. The worker settles
-// each through the UserAnonymizeOTPConsumerRecoverer owning its operation.
+// each through the UserAnonymizeOTPConsumerRecoverer owning its route.
 func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) ([]UserAnonymizePendingConsumer, error) {
 	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) || limit < 1 || limit > 16 {
 		return nil, identity.InvalidInputError{Field: "otp_anonymization_pending_consumers"}
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
 	defer cancel()
-	rows, err := tx.Query(call, `SELECT c.consumer_command_id,c.consumer_purpose FROM `+s.schema+`.challenges c JOIN identity.commands j
+	rows, err := tx.Query(call, `SELECT c.consumer_command_id,c.consumer_purpose,c.consumer_owner,c.consumer_record_requirement,c.consumer_subject_requirement FROM `+s.schema+`.challenges c JOIN identity.commands j
   ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.consumer_command_id,c.consumer_purpose)
   WHERE c.tenant_id=$1 AND c.subject_id=$2 AND c.state='reserved' AND j.state='pending'
   ORDER BY c.reserved_at,c.challenge_id LIMIT $3`, string(scope.TenantID), string(scope.UserID), limit)
@@ -349,10 +367,13 @@ func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.
 	for rows.Next() {
 		var key []byte
 		var operation string
-		if err := rows.Scan(&key, &operation); err != nil || len(key) != 16 {
+		var owner *string
+		var record, subject *int16
+		if err := rows.Scan(&key, &operation, &owner, &record, &subject); err != nil || len(key) != 16 || owner == nil || record == nil || subject == nil {
 			return nil, ErrUnavailable
 		}
-		out = append(out, UserAnonymizePendingConsumer{CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(key)), Operation: operation})
+		out = append(out, UserAnonymizePendingConsumer{CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(key)), Route: UserAnonymizeOTPConsumerRoute{
+			Owner: *owner, OperationID: operation, Record: identity.FeatureRecordRequirement(*record), Subject: identity.FeatureSubjectRequirement(*subject)}})
 	}
 	if rows.Err() != nil || call.Err() != nil {
 		return nil, challengeFailure(call)
