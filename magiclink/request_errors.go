@@ -18,3 +18,17 @@ func (SignupDisabledError) Error() string { return "magiclink: signup disabled" 
 func (SignupDisabledError) Unwrap() error {
 	return identity.InvalidInputError{Field: "magiclink_signup_disabled"}
 }
+
+// FlowRefusedError denotes a request refused before any command exists
+// because its origin, callback or browser flow is not admitted: an unknown,
+// foreign, expired or mismatched flow. It reveals no recipient state, and a
+// retry of the same request can never succeed. A ForbiddenError returned
+// after the request's key is reserved is not this refusal.
+type FlowRefusedError struct{}
+
+// Error returns a stable redacted classification.
+func (FlowRefusedError) Error() string { return "magiclink: request flow refused" }
+
+// Unwrap preserves the native forbidden classification for callers that have
+// not adopted the more specific pre-command refusal.
+func (FlowRefusedError) Unwrap() error { return identity.ForbiddenError{} }

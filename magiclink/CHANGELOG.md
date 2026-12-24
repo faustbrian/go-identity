@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `FlowRefusedError`, which unwraps to `identity.ForbiddenError`, for a
+  request refused before any command exists because its origin, callback or
+  browser flow is not admitted.
 - Extend `SignupDisabledError` to authenticated original prospective callback
   refusal and add redacted `RiskDeniedError` for a restrictive fresh owning
   evaluator result. Neither classification grants consumption or credentials.
