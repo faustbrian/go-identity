@@ -30,7 +30,7 @@ func TestUserListFirstPageAcrossClocks(t *testing.T) {
 			if err := pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 				t.Fatal(err)
 			}
-			page, err := repo.List(ctx, identity.ListUsersQuery{TenantID: "tenant-a", Limit: 10, ExpiresAt: now.Add(tc.ahead).Add(15 * time.Minute)})
+			page, err := repo.List(ctx, identity.ListUsersQuery{TenantID: "tenant-a", Filters: identity.UserListFilters{Statuses: []identity.Status{identity.StatusActive}}, Limit: 10, ExpiresAt: now.Add(tc.ahead).Add(15 * time.Minute)})
 			if tc.listed && (err != nil || len(page.Users) != 2) {
 				t.Fatal("first page within the maximum stamp lead was refused", tc.ahead, err)
 			}
