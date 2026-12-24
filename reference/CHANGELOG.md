@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The Reference organization deletion proof also deletes an isolated
+  organization fixture through identitytest's `IdentitytestOrganizationDelete`
+  and a test deleter that drives the real archive, legal hold, plan,
+  admission, acknowledgement and closure owners: Completed, then Completed
+  on repeat, Absent for an unknown organization.
 - `SecurityKeyConfiguration.Completion` and
   `HTTPMFAConfiguration.PasswordSecurityKeyVerify` select security-key login
   completion at `POST /v1/mfa/security-key-assert-verify`. The assertion,

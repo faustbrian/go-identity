@@ -325,6 +325,7 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT o.state,d.cascade_id FROM organization.organizations o JOIN organization.deletion_cascades d USING(tenant_id,organization_id) WHERE o.tenant_id=$1 AND o.organization_id=$2`, otpTenant, string(org)).Scan(&status, &cascade); err != nil || status != "archived" || cascade != string(fresh.CascadeID) {
 		t.Fatal("the deletion-pending cascade is not durable", status, cascade, err)
 	}
+	proveReferenceOrganizationFixtureDelete(t, ctx, referenceOrganizationFixtureDeleter{t: t, f: f, features: features, owner: owner, admin: admin, call: call, proof: proof}, org)
 	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, fresh)
 	proveReferenceOrganizationDeletionEnableLater(t, ctx, f, c, deps)
 }
