@@ -34,7 +34,7 @@ func TestReferenceOAuthUserAPIKeyExchangeLoopback(t *testing.T) {
 	decoder := json.NewDecoder(bytes.NewReader(wire))
 	decoder.DisallowUnknownFields()
 	if err != nil || len(wire) > 16384 || decoder.Decode(&fixture) != nil || decoder.Decode(new(any)) != io.EOF || fixture.UserID == "" ||
-		fixture.AccessSubject == "" || strings.Contains(fixture.AccessSubject, fixture.UserID) {
+		len(fixture.AccessSubject) != 43 || strings.Contains(fixture.AccessSubject, fixture.UserID) {
 		t.Fatal("invalid isolated USER-key exchange fixture input")
 	}
 	origin, err := canonicalReferenceDriverOrigin(fixture.Origin)
