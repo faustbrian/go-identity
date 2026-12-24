@@ -266,7 +266,14 @@ func (s *Service) prepareDerivedStart(ctx context.Context, network string, p *ap
 			return PreparedActivation{}, err
 		}
 	}
-	if _, err := p.activationAt(s.config.Session.Validation.Clock.Now()); err != nil {
+	// This preflight reads the application clock, but the retained decisions
+	// were stamped on database time; judge it at the latest of now and those
+	// decisions. The applied activation is stamped and judged on database time.
+	preflight, err := activationPreflightAt(s.config.Session.Validation.Clock.Now(), start)
+	if err != nil {
+		return PreparedActivation{}, identity.ForbiddenError{}
+	}
+	if _, err := p.activationAt(preflight); err != nil {
 		return PreparedActivation{}, err
 	}
 	command, err := s.prepare(ctx, p, network)
@@ -378,12 +385,31 @@ func (p *approvalPhase) checkRetainedActivationApproval(ctx context.Context, w k
 	return nil
 }
 
+// activationPreflightAt returns identity.DeadlineInstant of an application
+// clock reading and every retained approval decision of start.
+func activationPreflightAt(now time.Time, start *activationIntent) (time.Time, error) {
+	var decided []time.Time
+	if start.approval != (impersonation.Approval{}) {
+		decided = append(decided, start.approval.At())
+	}
+	for _, approval := range start.approved.Approvals() {
+		decided = append(decided, approval.At())
+	}
+	return identity.DeadlineInstant(now, decided...)
+}
+
 func (p *approvalPhase) activationAt(at time.Time) (impersonation.ActiveBindings, error) {
 	start := p.start
 	if start == nil {
 		return impersonation.ActiveBindings{}, identity.ForbiddenError{}
 	}
-	lifetime, err := p.actor.observed.Session.Lifetime(at)
+	// The parent session may carry application-clock stamps while at is
+	// database time; judge its lifetime at its deadline instant.
+	judged, err := p.actor.observed.Session.DeadlineInstant(at)
+	if err != nil {
+		return impersonation.ActiveBindings{}, identity.ForbiddenError{}
+	}
+	lifetime, err := p.actor.observed.Session.Lifetime(judged)
 	if err != nil {
 		return impersonation.ActiveBindings{}, identity.ForbiddenError{}
 	}

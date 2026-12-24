@@ -180,8 +180,12 @@ func (p stopIntent) matches(b identity.CommandBinding) bool {
 		b.CommandID != p.row.commandID && b.CommandID != p.row.approvalID
 }
 
+// unexpired judges the activation on now, the application clock or database
+// time. startedAt is database time, so it is judged at
+// identity.DeadlineInstant(now, startedAt) and only the deadline remains.
 func (p stopIntent) unexpired(now time.Time) bool {
-	return !now.Before(p.row.startedAt) && now.Before(p.row.expiresAt)
+	at, err := identity.DeadlineInstant(now, p.row.startedAt)
+	return err == nil && at.Before(p.row.expiresAt)
 }
 
 func (s *Service) observeStop(ctx context.Context, auth StopAuthentication) (stopIntent, error) {
