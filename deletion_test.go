@@ -81,3 +81,15 @@ func TestSoleOrganizationOwnerErrorIsDistinct(t *testing.T) {
 		t.Fatal("sole owner is a ConflictError")
 	}
 }
+
+// The unbounded-ownership refusal is its own type, apart from the sole-owner
+// refusal and the generic mappings.
+func TestOrganizationOwnershipUnboundedErrorIsDistinct(t *testing.T) {
+	var err error = OrganizationOwnershipUnboundedError{}
+	if err.Error() != "identity: organization ownership exceeds the sole-owner bound" {
+		t.Fatal("unexpected text", err)
+	}
+	if errors.As(err, new(ForbiddenError)) || errors.As(err, new(ConflictError)) || errors.As(err, new(SoleOrganizationOwnerError)) {
+		t.Fatal("unbounded ownership maps to another refusal")
+	}
+}

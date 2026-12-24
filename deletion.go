@@ -254,3 +254,13 @@ func (DeletionConfirmCommandSpec) Format(s fmt.State, _ rune) {
 type SoleOrganizationOwnerError struct{}
 
 func (SoleOrganizationOwnerError) Error() string { return "identity: sole organization owner" }
+
+// OrganizationOwnershipUnboundedError refuses deleting a user whose
+// organization ownership exceeds what the sole-owner check reads in one
+// bound, so the check cannot decide. It is definite, journaled and replayed
+// as itself, and is neither a ForbiddenError nor a ConflictError.
+type OrganizationOwnershipUnboundedError struct{}
+
+func (OrganizationOwnershipUnboundedError) Error() string {
+	return "identity: organization ownership exceeds the sole-owner bound"
+}

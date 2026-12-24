@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `OrganizationOwnershipUnboundedError`, the definite refusal of
+  self-service account deletion when the user's organization ownership
+  exceeds what the sole-owner check reads in one bound.
+
 - Add `SoleOrganizationOwnerError`, the definite refusal of self-service
   account deletion for the only owner of an organization in any state.
 
