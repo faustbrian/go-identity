@@ -140,6 +140,12 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 	case userAnonymizeAppliedPasskeyConsumer:
 		insert = insertUserAnonymizePasskeyApplicationSQL
 		accepted = validUserAnonymizePasskeyApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAppliedAPIKeyConsumer:
+		insert = insertUserAnonymizeAPIKeyApplicationSQL
+		accepted = validUserAnonymizeAPIKeyApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAppliedAPIKeyCacheConsumer:
+		insert = insertUserAnonymizeAPIKeyCacheApplicationSQL
+		accepted = validUserAnonymizeAPIKeyCacheApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
 	default:
 		return zero, identity.InvalidInputError{Field: "user_anonymize_application_consumer"}
 	}
@@ -284,6 +290,10 @@ func userAnonymizeApplicationReadSQL(consumer string) (string, error) {
 		return readUserAnonymizeWebAuthnApplicationSQL, nil
 	case userAnonymizeAppliedPasskeyConsumer:
 		return readUserAnonymizePasskeyApplicationSQL, nil
+	case userAnonymizeAppliedAPIKeyConsumer:
+		return readUserAnonymizeAPIKeyApplicationSQL, nil
+	case userAnonymizeAppliedAPIKeyCacheConsumer:
+		return readUserAnonymizeAPIKeyCacheApplicationSQL, nil
 	}
 	return "", identity.InvalidInputError{Field: "user_anonymize_application_consumer"}
 }
