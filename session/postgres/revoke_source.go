@@ -310,7 +310,7 @@ func (r *Repository) requireRevokeSource(ctx context.Context, w kernel.Work, b i
 	if err != nil {
 		return err
 	}
-	if !now.Before(source.until) || source.until.After(now.Add(20*time.Second)) {
+	if !now.Before(source.until) || beyondObservationCeiling(source.until, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
