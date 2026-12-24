@@ -119,6 +119,11 @@ func (r *Repository) restoreHistoricalUse(b identitypostgres.RiskReservationBind
 	c := b.Command
 	phase, purpose := risk.PhoneResetInitiation, "phone-password-reset-initiate"
 	op := nativeUseOperation()
+	if c.SchemaID == identitypostgres.PhonePasswordResetSuppressedRequestOperation().SchemaID {
+		// Historical custody of a suppressed request restores without the
+		// opt-in; current use still requires it in restoreUseCommand.
+		op = identitypostgres.PhonePasswordResetSuppressedRequestOperation()
+	}
 	if c.OperationID == "identity.phone.password-reset-complete" {
 		phase, purpose = risk.PhoneResetCompletion, "phone-password-reset-complete"
 		op = nativeCompletionUseOperation()

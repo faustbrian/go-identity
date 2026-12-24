@@ -21,7 +21,7 @@ func (r *Repository) PreparePhoneResetCompletionEvidenceUse(command identity.Com
 	fail := func() (identity.Command, identitypostgres.RiskEvidencePlan, error) {
 		return identity.Command{}, identitypostgres.RiskEvidencePlan{}, risk.ErrInvalidEvidenceExecution
 	}
-	spec, ok := nativeUseSpec(command)
+	spec, ok := r.nativeUseSpec(command)
 	if !ok || spec.Operation != nativeCompletionUseOperation() {
 		return fail()
 	}

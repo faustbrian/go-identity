@@ -25,7 +25,7 @@ func (r *Repository) PrepareEvidenceUse(spec identity.FeatureCommandSpec, origin
 	fail := func() (identity.Command, identitypostgres.RiskEvidencePlan, error) {
 		return identity.Command{}, identitypostgres.RiskEvidencePlan{}, risk.ErrInvalidEvidenceExecution
 	}
-	if r == nil || r.useIssuer == nil || spec.Operation != nativeUseOperation() || len(spec.Fields) > 121 {
+	if r == nil || r.useIssuer == nil || !r.initiationUseOperation(spec.Operation) || len(spec.Fields) > 121 {
 		return fail()
 	}
 	spec, plan, err := r.prepareUseScope(spec, original, use)
@@ -82,9 +82,31 @@ func (r *Repository) ValidateRiskEvidenceCommand(command identity.Command, plan 
 	return err
 }
 
-func nativeUseSpec(command identity.Command) (identity.FeatureCommandSpec, bool) {
+// initiationUseOperation reports whether op may consume initiation evidence:
+// the native user-bound request, or with SuppressedInitiation the suppressed
+// request bound to its own anonymous flow.
+func (r *Repository) initiationUseOperation(op identity.FeatureOperation) bool {
+	return op == nativeUseOperation() || r != nil && r.suppressedInitiation && op == identitypostgres.PhonePasswordResetSuppressedRequestOperation()
+}
+
+// subjectBoundUse requires each initiation variant to consume only its own
+// kind of evidence: a user-bound request names its subject, and a suppressed
+// request is subjectless and bound to the same pre-auth flow its evidence was
+// issued for. Neither can consume the other's.
+func subjectBoundUse(b identity.CommandBinding, op identity.FeatureOperation, original risk.PhoneEvidenceRequest) bool {
+	scope := original.Recovery.Binding
+	if op == identitypostgres.PhonePasswordResetSuppressedRequestOperation() {
+		return b.UserID == "" && scope.Subject == "" && b.AnonymousFlowID != "" && b.AnonymousFlowID == scope.PreAuthTransaction
+	}
+	if op == nativeUseOperation() {
+		return b.UserID != "" && scope.Subject == string(b.UserID) && b.AnonymousFlowID == ""
+	}
+	return original.Recovery.Phase == risk.PhoneResetCompletion
+}
+
+func (r *Repository) nativeUseSpec(command identity.Command) (identity.FeatureCommandSpec, bool) {
 	if s, ok := command.Feature(); ok {
-		return s, s.Operation == nativeUseOperation()
+		return s, r.initiationUseOperation(s.Operation)
 	}
 	s, ok := command.PhonePasswordResetInputFeature()
 	if !ok {
@@ -101,7 +123,7 @@ func (r *Repository) restoreUseCommand(command identity.Command, plan identitypo
 	if r == nil || r.useIssuer == nil {
 		return fail()
 	}
-	s, ok := nativeUseSpec(command)
+	s, ok := r.nativeUseSpec(command)
 	if !ok {
 		return fail()
 	}
@@ -145,6 +167,9 @@ func (r *Repository) restoreUseCommand(command identity.Command, plan identitypo
 		found++
 	}
 	if found != 7 {
+		return fail()
+	}
+	if !subjectBoundUse(s.Binding, s.Operation, original) {
 		return fail()
 	}
 	if _, err := r.useIssuer.RecheckUse(original, claim.Prepared(), now); err != nil {

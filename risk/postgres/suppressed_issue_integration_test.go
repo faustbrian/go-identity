@@ -174,6 +174,55 @@ func TestSuppressedIssuedEvidenceIntegration(t *testing.T) {
 		t.Fatal("suppressed executor did not fail loudly for another flow", got.Outcome, err)
 	}
 
+	// Only the suppressed request bound to the evidence's own flow consumes
+	// subjectless evidence; the user-bound request never does.
+	var record risk.EvidenceRecord
+	var intent, proof, evidence []byte
+	var version int64
+	if err := db.QueryRowContext(ctx, `SELECT key_version,intent_digest,proof_digest,evidence_digest,issued_at,expires_at FROM risk_store.issued_evidence WHERE command_id=decode(translate($1,'-_','+/')||'==','base64')`, string(command)).Scan(&version, &intent, &proof, &evidence, &record.IssuedAt, &record.ExpiresAt); err != nil {
+		t.Fatal(err)
+	}
+	record.KeyVersion, record.Reference = uint32(version), got.Evidence.Reference
+	copy(record.IntentDigest[:], intent)
+	copy(record.ProofDigest[:], proof)
+	copy(record.EvidenceDigest[:], evidence)
+	record.IssuedAt, record.ExpiresAt = record.IssuedAt.UTC(), record.ExpiresAt.UTC()
+	consumer, _ := identity.NewCommandID()
+	use, err := issuer.PrecheckUse(ctx, request, risk.EvidenceUseRequest{CommandID: string(consumer), Actor: "phone-service", Recovery: request.Recovery, Reference: record.Reference}, record)
+	if err != nil {
+		t.Fatal("subjectless evidence precheck", err)
+	}
+	useRepository := func(suppression bool) *Repository {
+		r, err := NewRepository(Config{Schema: "risk_store", PolicyVersion: 3, EvidenceKeys: []risk.EvidenceKey{key}, EnvelopeKeys: map[string][]byte{"wrapping_v1": wrappingKey(1)}, CurrentEnvelopeKey: "wrapping_v1", SuppressedInitiation: suppression, UseIssuer: &issuer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	suppressedOp, nativeOp := identitypostgres.PhonePasswordResetSuppressedRequestOperation(), nativeUseOperation()
+	spec := func(op identity.FeatureOperation, user identity.UserID, flow string) identity.FeatureCommandSpec {
+		return identity.FeatureCommandSpec{Operation: op, Binding: identity.CommandBinding{CommandID: consumer, TenantID: "tenant", UserID: user, AnonymousFlowID: flow, ActorID: "phone-service", ActorKind: authorization.SubjectServiceAccount, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: 1, PolicyID: "phone-policy", PolicyVersion: 1, CorrelationID: string(consumer)}}
+	}
+	own := request.Recovery.Binding.PreAuthTransaction
+	useCommand, usePlan, err := useRepository(true).PrepareEvidenceUse(spec(suppressedOp, "", own), request, use)
+	if err != nil || usePlan.Subject != "" || useRepository(true).ValidateRiskEvidenceCommand(useCommand, usePlan) != nil {
+		t.Fatal("suppressed request could not consume its own subjectless evidence", err)
+	}
+	if useRepository(false).ValidateRiskEvidenceCommand(useCommand, usePlan) == nil {
+		t.Fatal("suppressed use validated without the opt-in")
+	}
+	for name, candidate := range map[string]identity.FeatureCommandSpec{
+		"another flow": spec(suppressedOp, "", "another-preauth-flow"),
+		"user-bound":   spec(nativeOp, "subject", ""),
+	} {
+		if _, _, err := useRepository(true).PrepareEvidenceUse(candidate, request, use); err == nil {
+			t.Fatal(name, "consumed subjectless evidence")
+		}
+	}
+	if _, _, err := useRepository(false).PrepareEvidenceUse(spec(suppressedOp, "", own), request, use); err == nil {
+		t.Fatal("suppressed use prepared without the opt-in")
+	}
+
 	// Completion evidence can never be subjectless in storage.
 	_, err = db.ExecContext(ctx, `INSERT INTO risk_store.issued_evidence SELECT tenant_id,decode(repeat('7f',16),'hex'),command_purpose,'rei1_1_'||repeat('A',43),'','phone-password-reset-complete',policy_version,key_version,binding_digest,intent_digest,proof_digest,decode(repeat('7e',32),'hex'),issued_at,expires_at,state,response_envelope FROM risk_store.issued_evidence LIMIT 1`)
 	var pg *pgconn.PgError
