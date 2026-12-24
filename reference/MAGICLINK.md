@@ -47,7 +47,10 @@ works without HTTP. On retry, keep the same request and key; a committed
 retry replays without provider work whatever its token. A provider rejection
 is 403 `captcha_rejected` with `not_committed`, and the same key then
 succeeds with a new token; an outage is 503 and keeps its lease until it
-expires. A failure after the response verified and generation started (the
+expires. If the reply is lost before generation started, a same-key retry
+with the same token can be refused as 403 `captcha_rejected` because that
+response was already used; retry the same key with a new token. A failure
+after the response verified and generation started (the
 start marker is written, for example a lost connection or a crash during
 generation) is 503 with `unknown`: the request may already have been sent.
 Retry the same key with the same input only; it resolves to the original
