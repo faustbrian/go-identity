@@ -148,7 +148,7 @@ func (s *storeState) composeOAuthOrganizationAPIKeyExchange(c StoreConfiguration
 		state.http, state.rateTimeout = &httpConfig, c.HTTPRate.MaximumDuration
 	}
 	requestKeys := c.OTP.RequestKeys
-	requestKeys.Policy.Clock = clock.System{}
+	requestKeys.Policy.Clock = stampClock
 	coordinator := c.OTP.Coordinator
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &requestKeys.Policy, &requestKeys.Policy
 	// Configured-Basic registration still needs its genuine session dependency;

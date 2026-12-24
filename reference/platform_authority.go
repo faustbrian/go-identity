@@ -8,7 +8,6 @@ import (
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	authorization "github.com/faustbrian/go-authorization/v5"
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	platformhttp "github.com/faustbrian/go-identity/http/platform"
@@ -30,7 +29,7 @@ func (s *adminAuthorizationState) platformService() (*kernel.PlatformCatalogServ
 	return kernel.NewPlatformCatalogService(s.pool, s.domain, kernel.PlatformCatalogServiceConfig{
 		Coordinator: s.config.Coordinator, Audit: audits, Lifecycle: outbox, Policy: s.config.Policy, Catalog: s.catalog,
 		ControlPlaneTenantID: s.config.ControlPlaneTenantID, PolicyID: s.config.PolicyID, AuditRetentionVersion: s.config.AuditRetentionVersion,
-		KeyAuthority: s.config.KeyAuthority, Clock: clock.System{}, SecurityLog: s.config.SecurityLog,
+		KeyAuthority: s.config.KeyAuthority, Clock: stampClock, SecurityLog: s.config.SecurityLog,
 	})
 }
 

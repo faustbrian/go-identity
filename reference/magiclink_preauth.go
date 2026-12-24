@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -52,11 +51,11 @@ func composeMagicLinkPreAuth(pool *database.Pool, selected *MagicLinkConfigurati
 	if !ok || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || n.Coordinator.QueryPolicy.PolicyVersion != n.Coordinator.AdmissionPolicy.PolicyVersion || !slices.Contains(n.Origins, p.Origin) || !slices.Contains(n.Callbacks, p.CallbackURL) {
 		return nil, identity.InvalidInputError{Field: "reference_magic_link_preauth"}
 	}
-	executor, err := sessionpg.NewPreAuthIssueExecutor(pool, sessionpg.PreAuthIssueExecutorConfig{Repository: n.Session, Coordinator: n.Coordinator, Authorization: n.Coordinator.QueryPolicy.Authorization, Clock: clock.System{}, ActorID: p.ActorID, Action: "identity.magic-link.consume", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, AuditRetentionVersion: p.AuditRetentionVersion})
+	executor, err := sessionpg.NewPreAuthIssueExecutor(pool, sessionpg.PreAuthIssueExecutorConfig{Repository: n.Session, Coordinator: n.Coordinator, Authorization: n.Coordinator.QueryPolicy.Authorization, Clock: stampClock, ActorID: p.ActorID, Action: "identity.magic-link.consume", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, AuditRetentionVersion: p.AuditRetentionVersion})
 	if err != nil {
 		return nil, err
 	}
-	return session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: p.ActorID, Action: "identity.magic-link.consume", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, Clock: clock.System{}, MaximumDuration: n.Session.MaximumDuration, FlowTTL: p.FlowTTL, LookupKey: key, TokenSize: p.TokenSize, Cookie: p.Cookie})
+	return session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: p.ActorID, Action: "identity.magic-link.consume", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, Clock: stampClock, MaximumDuration: n.Session.MaximumDuration, FlowTTL: p.FlowTTL, LookupKey: key, TokenSize: p.TokenSize, Cookie: p.Cookie})
 }
 
 // MagicLinkPreAuth exposes selected original-flow preparation/issuance/recovery

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	authorizationhttp "github.com/faustbrian/go-identity/http/authorization"
@@ -114,7 +113,7 @@ func (s *adminAuthorizationState) newDeleteService(tenant identity.TenantID) (*k
 	return kernel.NewAdminUserDeleteService(s.pool, s.domain, tenant, kernel.AdminUserDeleteServiceConfig{
 		Coordinator: s.config.Coordinator, Audit: audits, Lifecycle: outbox, Policy: s.config.Policy, Catalog: s.catalog, Ownership: ownershipPort(u.Organizations),
 		PolicyID: s.config.PolicyID, AuditRetentionVersion: s.config.AuditRetentionVersion, RetentionPolicyVersion: u.RetentionPolicyVersion,
-		Reasons: slices.Clone(u.Reasons), ConsumerContracts: u.ConsumerContracts, KeyAuthority: s.config.KeyAuthority, Clock: clock.System{}, SecurityLog: s.config.SecurityLog,
+		Reasons: slices.Clone(u.Reasons), ConsumerContracts: u.ConsumerContracts, KeyAuthority: s.config.KeyAuthority, Clock: stampClock, SecurityLog: s.config.SecurityLog,
 	})
 }
 

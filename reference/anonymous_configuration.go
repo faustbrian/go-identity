@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	anonymouspg "github.com/faustbrian/go-identity/anonymous/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -125,7 +124,7 @@ func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation 
 	if validation.Clock != nil || validation.Audience != s.Profile.Audience {
 		return nil, invalid
 	}
-	validation.Clock = clock.System{}
+	validation.Clock = stampClock
 	readProfile := SessionConfiguration{}
 	readProfile.Native.Validation = validation
 	if n.Deletion != nil {
@@ -164,17 +163,17 @@ func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation 
 		if cleanup.Clock != nil || cleanup.Repository != s.Repository || cleanup.Sessions != s.Sessions || cleanup.GlobalAuthorityID != s.Profile.GlobalAuthorityID || cleanup.Coordinator.MaximumDuration > c.OTP.Timeout || cleanup.RequestKeys.Policy.PolicyVersion != a.version || cleanup.Coordinator.AdmissionPolicy == nil || cleanup.Coordinator.QueryPolicy == nil || cleanup.Coordinator.AdmissionPolicy.PolicyVersion != a.version || cleanup.Coordinator.QueryPolicy.PolicyVersion != a.version || !sameServerAuthorization(cleanup.RequestKeys.Policy.Authorization, c.OTP.RequestKeys.Policy.Authorization) || !sameServerAuthorization(cleanup.Coordinator.AdmissionPolicy.Authorization, c.OTP.RequestKeys.Policy.Authorization) || !sameServerAuthorization(cleanup.Coordinator.QueryPolicy.Authorization, c.OTP.RequestKeys.Policy.Authorization) {
 			return nil, invalid
 		}
-		cleanup.Clock = clock.System{}
+		cleanup.Clock = stampClock
 		a.cleanup, err = anonymouspg.NewCleanupService(d.PostgreSQL, cleanup, keys)
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_anonymous_cleanup"}
 		}
 	}
-	executor, err := sessionpg.NewPreAuthIssueExecutor(d.PostgreSQL, sessionpg.PreAuthIssueExecutorConfig{Repository: s.Sessions, Coordinator: s.Coordinator, Authorization: s.Coordinator.QueryPolicy.Authorization, Clock: clock.System{}, ActorID: p.ActorID, Action: "identity.anonymous.signin", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: s.PolicyID, PolicyVersion: a.version, AuditRetentionVersion: p.AuditRetentionVersion})
+	executor, err := sessionpg.NewPreAuthIssueExecutor(d.PostgreSQL, sessionpg.PreAuthIssueExecutorConfig{Repository: s.Sessions, Coordinator: s.Coordinator, Authorization: s.Coordinator.QueryPolicy.Authorization, Clock: stampClock, ActorID: p.ActorID, Action: "identity.anonymous.signin", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: s.PolicyID, PolicyVersion: a.version, AuditRetentionVersion: p.AuditRetentionVersion})
 	if err != nil {
 		return nil, err
 	}
-	a.preauth, err = session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: p.ActorID, Action: "identity.anonymous.signin", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: s.PolicyID, PolicyVersion: a.version, Clock: clock.System{}, MaximumDuration: s.Sessions.MaximumDuration, FlowTTL: p.FlowTTL, LookupKey: s.FlowKeys[p.FlowKeyIndex], TokenSize: p.TokenSize, Cookie: p.Cookie})
+	a.preauth, err = session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: p.ActorID, Action: "identity.anonymous.signin", Origin: p.Origin, CallbackURL: p.CallbackURL, PolicyID: s.PolicyID, PolicyVersion: a.version, Clock: stampClock, MaximumDuration: s.Sessions.MaximumDuration, FlowTTL: p.FlowTTL, LookupKey: s.FlowKeys[p.FlowKeyIndex], TokenSize: p.TokenSize, Cookie: p.Cookie})
 	if err != nil {
 		return nil, err
 	}

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	email "github.com/faustbrian/go-identity/email"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -111,7 +110,7 @@ func composeEmailOTPReset(c StoreConfiguration, d ReferenceDependencies, base *p
 	version := n.Coordinator.AdmissionPolicy.PolicyVersion
 	executorConfig := sessionpg.PreAuthIssueExecutorConfig{
 		Repository: n.Session, Coordinator: n.Coordinator, Authorization: n.Coordinator.QueryPolicy.Authorization,
-		Clock: clock.System{}, ActorID: pre.ActorID, Purpose: session.PreAuthEmailOTPPasswordRecovery,
+		Clock: stampClock, ActorID: pre.ActorID, Purpose: session.PreAuthEmailOTPPasswordRecovery,
 		Action: session.EmailOTPPasswordRecoveryAction, Origin: pre.Origin,
 		PolicyID: n.PolicyID, PolicyVersion: version, AuditRetentionVersion: pre.AuditRetentionVersion,
 	}
@@ -122,7 +121,7 @@ func composeEmailOTPReset(c StoreConfiguration, d ReferenceDependencies, base *p
 	issuerConfig := session.PreAuthIssuerConfig{
 		ActorID: pre.ActorID, Purpose: session.PreAuthEmailOTPPasswordRecovery,
 		Action: session.EmailOTPPasswordRecoveryAction, Origin: pre.Origin,
-		PolicyID: n.PolicyID, PolicyVersion: version, Clock: clock.System{},
+		PolicyID: n.PolicyID, PolicyVersion: version, Clock: stampClock,
 		MaximumDuration: n.Session.MaximumDuration, FlowTTL: pre.FlowTTL,
 		LookupKey: c.PasswordSignin.Native.FlowKeys[pre.FlowKeyIndex], TokenSize: pre.TokenSize, Cookie: pre.Cookie,
 	}

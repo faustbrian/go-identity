@@ -12,7 +12,6 @@ import (
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -273,7 +272,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		}
 		return source, nil
 	}
-	n.Core.Clock = clock.System{}
+	n.Core.Clock = stampClock
 	e := c.Session.Native.Execution
 	// DigestKey intentionally exposes no raw key/version accessor. A harmless
 	// syntactically valid probe recovers only its public version for the native
@@ -381,7 +380,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		return nil, invalid
 	}
 	query := c.OTP.RequestKeys.Policy
-	query.Clock = clock.System{}
+	query.Clock = stampClock
 	coordinatorConfig := c.OTP.Coordinator
 	coordinatorConfig.QueryPolicy, coordinatorConfig.AdmissionPolicy = &query, &query
 	coordinator, err := kernel.NewCoordinator(d.PostgreSQL, registry, coordinatorConfig)

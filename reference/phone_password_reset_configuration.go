@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -163,11 +162,11 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 		return nil, err
 	}
 	pre := p.PreAuth
-	executor, err := sessionpg.NewPreAuthIssueExecutor(d.PostgreSQL, sessionpg.PreAuthIssueExecutorConfig{Repository: n.Session, Coordinator: n.Coordinator, Authorization: n.Coordinator.QueryPolicy.Authorization, Clock: clock.System{}, ActorID: pre.ActorID, Purpose: session.PreAuthPhonePasswordRecovery, Action: "identity.phone.password-reset-request", Origin: pre.Origin, CallbackURL: pre.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, AuditRetentionVersion: pre.AuditRetentionVersion})
+	executor, err := sessionpg.NewPreAuthIssueExecutor(d.PostgreSQL, sessionpg.PreAuthIssueExecutorConfig{Repository: n.Session, Coordinator: n.Coordinator, Authorization: n.Coordinator.QueryPolicy.Authorization, Clock: stampClock, ActorID: pre.ActorID, Purpose: session.PreAuthPhonePasswordRecovery, Action: "identity.phone.password-reset-request", Origin: pre.Origin, CallbackURL: pre.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, AuditRetentionVersion: pre.AuditRetentionVersion})
 	if err != nil {
 		return nil, err
 	}
-	issuer, err := session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: pre.ActorID, Purpose: session.PreAuthPhonePasswordRecovery, Action: "identity.phone.password-reset-request", Origin: pre.Origin, CallbackURL: pre.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, Clock: clock.System{}, MaximumDuration: n.Session.MaximumDuration, FlowTTL: pre.FlowTTL, LookupKey: n.FlowKeys[pre.FlowKeyIndex], TokenSize: pre.TokenSize, Cookie: pre.Cookie})
+	issuer, err := session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: pre.ActorID, Purpose: session.PreAuthPhonePasswordRecovery, Action: "identity.phone.password-reset-request", Origin: pre.Origin, CallbackURL: pre.CallbackURL, PolicyID: n.PolicyID, PolicyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, Clock: stampClock, MaximumDuration: n.Session.MaximumDuration, FlowTTL: pre.FlowTTL, LookupKey: n.FlowKeys[pre.FlowKeyIndex], TokenSize: pre.TokenSize, Cookie: pre.Cookie})
 	if err != nil {
 		return nil, err
 	}

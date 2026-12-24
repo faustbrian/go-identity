@@ -10,7 +10,6 @@ import (
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	authorization "github.com/faustbrian/go-authorization/v5"
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	authorizationhttp "github.com/faustbrian/go-identity/http/authorization"
@@ -270,7 +269,7 @@ func (s *adminAuthorizationState) service(tenant identity.TenantID) (*kernel.Adm
 	owner, err := kernel.NewAdminRoleService(s.pool, s.domain, tenant, kernel.AdminRoleServiceConfig{
 		Coordinator: s.config.Coordinator, Audit: audits, Lifecycle: outbox, Policy: s.config.Policy, Catalog: s.catalog,
 		PolicyID: s.config.PolicyID, AuditRetentionVersion: s.config.AuditRetentionVersion, KeyAuthority: s.config.KeyAuthority,
-		Clock: clock.System{}, SecurityLog: s.config.SecurityLog,
+		Clock: stampClock, SecurityLog: s.config.SecurityLog,
 	})
 	if err != nil {
 		return nil, err

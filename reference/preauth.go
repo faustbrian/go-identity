@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -43,7 +42,7 @@ func composeOTPPreAuth(pool *database.Pool, o OTPSendConfiguration) (*session.Pr
 	}
 	executor, err := sessionpg.NewPreAuthIssueExecutor(pool, sessionpg.PreAuthIssueExecutorConfig{
 		Repository: o.Store.PreAuth, Coordinator: o.Coordinator,
-		Authorization: o.RequestKeys.Policy.Authorization, Clock: clock.System{},
+		Authorization: o.RequestKeys.Policy.Authorization, Clock: stampClock,
 		ActorID: c.ActorID, Action: o.PreAuthAction, Origin: c.Origin, CallbackURL: c.CallbackURL,
 		PolicyID: o.PolicyID, PolicyVersion: o.PolicyVersion, AuditRetentionVersion: c.AuditRetentionVersion,
 	})
@@ -52,7 +51,7 @@ func composeOTPPreAuth(pool *database.Pool, o OTPSendConfiguration) (*session.Pr
 	}
 	return session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{
 		ActorID: c.ActorID, Action: o.PreAuthAction, Origin: c.Origin, CallbackURL: c.CallbackURL,
-		PolicyID: o.PolicyID, PolicyVersion: o.PolicyVersion, Clock: clock.System{},
+		PolicyID: o.PolicyID, PolicyVersion: o.PolicyVersion, Clock: stampClock,
 		MaximumDuration: o.Timeout, FlowTTL: c.FlowTTL, LookupKey: key, TokenSize: c.TokenSize, Cookie: c.Cookie,
 	})
 }
