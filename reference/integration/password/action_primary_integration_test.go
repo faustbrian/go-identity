@@ -22,7 +22,7 @@ import (
 )
 
 func TestNativeActionPrimaryIntegration(t *testing.T) {
-	testPrimaryPasswordCredentialIntegration(t, "identity_action_primary_test", "", "action-primary")
+	testPrimaryPasswordCredentialIntegration(t, "identity_test", "", "action-primary")
 }
 
 // This fixture proves the password owner's authentic proof, immutable native
@@ -42,7 +42,10 @@ CREATE TABLE action_primary_fixture.effects(command_id text PRIMARY KEY,operatio
 INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('AAAAAAAAAAAAAAAAAAAAAQ','target-owner','active',1);`); err != nil {
 		t.Fatal("isolated effect fixture", err)
 	}
-	for _, action := range []string{"identity.username.update", "identity.organization.owner-transfer"} {
+	// identity.username.update has a native owner whose plans the kernel admits
+	// only from the real UsernameRenameContributor (postgres 620e8855), so this
+	// test-owned effect fixture uses an operation without one.
+	for _, action := range []string{"identity.organization.owner-transfer"} {
 		t.Run(action, func(t *testing.T) {
 			target := passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: action, Audience: "action-audience"}
 			selected := config
