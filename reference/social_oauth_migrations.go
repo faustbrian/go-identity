@@ -143,6 +143,13 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	catalog = append(catalog, oauthHistory)
+	if f.oauthProxyPreview != nil {
+		lead, err := proxyPreviewClockLeadMigrationHistory(ctx, schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, lead)
+	}
 	if h := f.socialOAuth.http; h != nil && h.FormPost {
 		formPost, err := (oauthpg.FormPostMigrationSource{Schema: schema, Version: 1}).Load(ctx)
 		if err != nil {
