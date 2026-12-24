@@ -2,9 +2,13 @@ package reference
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+
+	identity "github.com/faustbrian/go-identity"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 // The risk clock-lead swaps follow the shared history and are allocated above
@@ -128,6 +132,26 @@ func TestMFAClockLeadPredecessorRule(t *testing.T) {
 		out, err := mfaClockLeadMigrationCatalog(t.Context(), catalog)
 		if err != nil || (mfaClockLeadCatalogSchema(out) == "session_store") != tc.lead {
 			t.Fatal(tc.name, err)
+		}
+	}
+}
+
+// A wrong clock-lead schema stops readiness as incompatible; only a failed
+// read is unavailable.
+func TestMFAClockLeadReadinessClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		reason ReadinessCode
+		ready  bool
+	}{
+		{"installed", nil, "", true},
+		{"missing or wrong pair", identity.ForbiddenError{}, "schema_incompatible", false},
+		{"replaced pair", errors.Join(identity.ForbiddenError{}, sessionpg.ErrMFAClockLeadReplaced), "schema_incompatible", false},
+		{"read failed", identity.UnavailableError{}, "schema_unavailable", false},
+	} {
+		if reason, ready := mfaClockLeadReadiness(tc.err); reason != tc.reason || ready != tc.ready {
+			t.Fatal(tc.name, reason, ready)
 		}
 	}
 }
