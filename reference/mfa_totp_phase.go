@@ -86,9 +86,13 @@ func (p *magicTOTPPhase) check(ctx context.Context, now time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if now.Before(p.input.scope.IssuedAt) || !now.Before(p.input.scope.ExpiresAt) || !now.Before(p.input.scope.PrimaryProofExpiresAt) {
+	// The continuation IssuedAt is stamped by the application clock (password
+	// primary) or the database clock (magic-link primary); now is database time
+	// in kernel work and application time in admission checks.
+	if _, ok := continuationInstant(now, p.input.scope.IssuedAt, p.input.scope.ExpiresAt, p.input.scope.PrimaryProofExpiresAt); !ok {
 		return identity.ForbiddenError{}
 	}
+	// CheckAt judges the risk scope from the same original reading.
 	return p.admission.CheckAt(ctx, now)
 }
 
@@ -99,6 +103,11 @@ func (p *magicTOTPPhase) browser(ctx context.Context, command identity.Command, 
 	flow, err := p.input.flow.Bindings()
 	if err != nil {
 		return err
+	}
+	// The pre-auth flow is stamped on the application clock; now may be
+	// database time. Its own expiry stays in flow.Check below.
+	if now, err = identity.DeadlineInstant(now, flow.Binding.IssuedAt); err != nil {
+		return identity.ForbiddenError{}
 	}
 	cookie, ok := command.PreAuthCookie()
 	if !ok {
