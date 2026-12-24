@@ -248,6 +248,23 @@ func installPrivacyExportComponentSchema(t *testing.T, ctx context.Context, f li
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A fresh install is one transaction, so a history with a
+		// nontransactional step (capability's concurrent index) runs through
+		// the ordinary runner, as Reference installs it.
+		nontransactional := false
+		for _, step := range history {
+			nontransactional = nontransactional || step.TransactionMode() == migrations.TransactionModeNone
+		}
+		if nontransactional {
+			runner, err := migrations.NewRunner(source, owned)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runner.Up(ctx); err != nil {
+				t.Fatal("native privacy participant migration", owner.name, err)
+			}
+			continue
+		}
 		if _, err := owned.InstallFresh(ctx, history, owner.preflight); err != nil {
 			t.Fatal("native privacy participant migration", owner.name, err)
 		}

@@ -197,6 +197,12 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	coordinatorConfig := c.PasswordVerification.Native.Coordinator
 	coordinatorConfig.QueryPolicy, coordinatorConfig.AdmissionPolicy = &query, &query
 	coordinatorConfig.TrackLifecyclePositions = true
+	// The staged export writes the user, every projection and the queue in
+	// one Work. Its fixture deadlines are load-proof (as in oauth/postgres
+	// 3d79f01b): on a loaded runner the inherited 3s budget expired inside
+	// the export request and surfaced as an unknown commit. No test here
+	// exercises these bounds.
+	coordinatorConfig.MaximumDuration, coordinatorConfig.LeaseDuration = 15*time.Second, time.Minute
 	issuerConfig := c.PasswordSignup.Issuer
 	issuerConfig.Audience = "reference-local-erasure"
 	issuer, err := capabilitypg.NewIssuer(issuerConfig)
@@ -257,7 +263,7 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 		return identity.RedactionPolicyDecision{VisibleFields: in.Fields, PolicyID: policyID, PolicyVersion: 9, Reason: "owner"}, ctx.Err()
 	}
 	queue, err := identity.NewPrivacyExportService(queueOwner, capabilities, policy, redact, identity.PrivacyExportConfig{
-		Query: identity.UserQueryConfig{Clock: clock.System{}, MaximumDuration: 3 * time.Second, PolicyID: policyID, PolicyVersion: 9,
+		Query: identity.UserQueryConfig{Clock: clock.System{}, MaximumDuration: 20 * time.Second, PolicyID: policyID, PolicyVersion: 9,
 			RedactionReasons: []identity.PolicyReason{"owner"}, ValidateCanonicalUserID: func(ctx context.Context, user identity.UserID) error {
 				if err := ctx.Err(); err != nil {
 					return err
@@ -301,7 +307,7 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil || retained.Validate() != nil || retained.Outcome != identity.CommitOutcomeCommitted || retained.Binding != intent.Binding || retained.PrivacyExport == nil || retained.PrivacyExport.Snapshot.ExportID != queued.ExportID {
 		t.Fatal("original native queue receipt unavailable", err)
 	}
-	store, err := kernel.NewPrivacyExportWorkerStore(f.pool, kernel.PrivacyExportWorkerStoreConfig{MaximumDuration: 3 * time.Second,
+	store, err := kernel.NewPrivacyExportWorkerStore(f.pool, kernel.PrivacyExportWorkerStoreConfig{MaximumDuration: 10 * time.Second,
 		LeaseDuration: 30 * time.Second, JobDuration: time.Minute, EvidenceKeys: evidence})
 	if err != nil {
 		t.Fatal(err)
