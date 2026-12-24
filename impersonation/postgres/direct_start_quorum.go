@@ -113,8 +113,14 @@ func (s directQuorumSnapshot) result(grant impersonation.GrantID, now time.Time)
 		!storageExactTime(s.requestedAt) || !storageExactTime(s.expiresAt) || !s.expiresAt.After(s.requestedAt) ||
 		s.expiresAt.Sub(s.requestedAt) > impersonation.MaximumDuration || !s.activeBound ||
 		!s.activeState.Valid || !s.activeVersion.Valid || !s.startedAt.Valid || !s.activeExpiresAt.Valid ||
-		!s.startedAt.Time.Equal(s.requestedAt) || !s.activeExpiresAt.Time.Equal(s.expiresAt) || now.Before(s.startedAt.Time) ||
+		!s.startedAt.Time.Equal(s.requestedAt) || !s.activeExpiresAt.Time.Equal(s.expiresAt) ||
 		s.approved || s.denied || !s.revocationBound || !s.stopBound {
+		return quorumObservation{}, identity.UnavailableError{}
+	}
+	// now is the application clock; startedAt and a stored expiry were
+	// written on database time, so they are judged at identity.DeadlineInstant.
+	at, err := identity.DeadlineInstant(now, s.startedAt.Time)
+	if err != nil {
 		return quorumObservation{}, identity.UnavailableError{}
 	}
 	status := impersonation.Status(s.activeState.String)
@@ -123,7 +129,7 @@ func (s directQuorumSnapshot) result(grant impersonation.GrantID, now time.Time)
 		if s.activeVersion.Int16 != 1 || s.stopped || s.revoked {
 			return quorumObservation{}, identity.UnavailableError{}
 		}
-		if !now.Before(s.expiresAt) {
+		if !at.Before(s.expiresAt) {
 			status = impersonation.StatusExpired
 		}
 	case impersonation.StatusStopped:
@@ -135,7 +141,7 @@ func (s directQuorumSnapshot) result(grant impersonation.GrantID, now time.Time)
 			return quorumObservation{}, identity.UnavailableError{}
 		}
 	case impersonation.StatusExpired:
-		if s.activeVersion.Int16 != 2 || s.stopped || s.revoked || now.Before(s.expiresAt) {
+		if _, err := identity.DeadlineInstant(now, s.expiresAt); err != nil || s.activeVersion.Int16 != 2 || s.stopped || s.revoked {
 			return quorumObservation{}, identity.UnavailableError{}
 		}
 	default:

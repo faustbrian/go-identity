@@ -247,7 +247,7 @@ func newM24RiskRepository(t *testing.T) *riskpg.Repository {
 
 func seedM24PasswordTOTPSession(t *testing.T, ctx context.Context, pool *database.Pool, user identity.UserID, lookupKey session.DigestKey, csrfKey session.CSRFKey) Authentication {
 	t.Helper()
-	now := time.Now().UTC().Truncate(time.Microsecond)
+	now := m24Now().UTC().Truncate(time.Microsecond)
 	newID := func() identity.CommandID { return m24Must(identity.NewCommandID()) }
 	signup, enrollment, factorID, primary, completion, continuation := newID(), newID(), newID(), newID(), newID(), newID()
 	seedCommand := func(id identity.CommandID, purpose string) {
@@ -352,6 +352,10 @@ func assertM24NoSessionIssuance(t *testing.T, ctx context.Context, pool *databas
 		t.Fatal("approval issued a session or changed the original administrator sessions", sessions, families, issuances, err)
 	}
 }
+
+// m24Now is the application clock the fixture stamps sessions with. The
+// cross-clock tests move it ahead of or behind PostgreSQL.
+var m24Now = time.Now
 
 func m24Exec(t *testing.T, ctx context.Context, pool *database.Pool, query string, args ...any) {
 	t.Helper()
