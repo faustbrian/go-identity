@@ -45,14 +45,17 @@ func otpEntries(t reflect.Type, path string, seen map[reflect.Type]bool, out map
 		out[path] = t.Name()
 		return
 	}
+	// seen holds only the current path's ancestors, so a struct type repeated
+	// in sibling fields is walked on each path while recursion still ends.
 	if seen[t] {
 		return
 	}
-	seen[t] = true
 	if t.Kind() == reflect.Struct && strings.HasPrefix(t.PkgPath(), "github.com/faustbrian/go-identity") {
+		seen[t] = true
 		for i := range t.NumField() {
 			otpEntries(t.Field(i).Type, path+"."+t.Field(i).Name, seen, out)
 		}
+		delete(seen, t)
 	}
 }
 
