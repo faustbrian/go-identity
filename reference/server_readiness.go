@@ -128,6 +128,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	if !present {
 		return deny("schema_incompatible")
 	}
+	// The MFA clock lead's replacement CHECK must be the one it installed; a
+	// replaced pair is a schema fault that stops startup.
+	if reason, ok := requireMFAClockLeadSessionSchema(bounded, state, catalog); !ok {
+		return deny(reason)
+	}
 	if err := stores.requireDirectorySourcePassGroupWithdrawalSchema(bounded); err != nil {
 		return deny("schema_unavailable")
 	}
@@ -258,6 +263,7 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []migrationHistory) (bool, error) {
 	schemas, tables, roles, columns, functions, constraints := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
 	trustedDeviceSchema := trustedDeviceUseCatalogSchema(catalog)
+	clockLeadSchema := mfaClockLeadCatalogSchema(catalog)
 	// A previously applied Bulk suffix keeps the alias CHECK's monotonic
 	// replacement even after the HTTP feature is disabled. Never require the
 	// removed predecessor or a schema rollback to disable routes.
@@ -271,7 +277,7 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 		}
 	}
 	for _, history := range catalog {
-		for _, guard := range readinessCatalogGuardsForHistory(state, history, trustedDeviceSchema) {
+		for _, guard := range mfaClockLeadReadinessGuards(history, readinessCatalogGuardsForHistory(state, history, trustedDeviceSchema), clockLeadSchema) {
 			if _, selected := history.owners[guard.version]; !selected {
 				continue
 			}
