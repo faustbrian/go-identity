@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 func TestMFACompletionCountersRetainProtectedPolicyWithoutSession(t *testing.T) {
@@ -81,7 +83,7 @@ func TestTrustedDeviceCompletionCountersCannotBorrowAnotherAttemptOrAction(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if foreignPolicy.ValidateMFACompletion(command, scope, subject, "original-child", now) == nil || policy.ValidateMFACompletion(CounterCommand{}, scope, subject, "original-child", now) == nil || policy.ValidateMFACompletion(command, scope, subject, "original-child", now.Add(-time.Microsecond)) == nil {
+	if foreignPolicy.ValidateMFACompletion(command, scope, subject, "original-child", now) == nil || policy.ValidateMFACompletion(CounterCommand{}, scope, subject, "original-child", now) == nil || policy.ValidateMFACompletion(command, scope, subject, "original-child", now.Add(-identity.MaximumStampLead-time.Microsecond)) == nil {
 		t.Fatal("foreign policy, absent intent or earlier primary time adopted original intent")
 	}
 }

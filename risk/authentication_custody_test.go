@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
+	identity "github.com/faustbrian/go-identity"
 )
 
 func authenticationCustodyFixture(t *testing.T) (AuthenticationAdmissionCustody, EvaluateRequest, EvaluateResult, EvaluatorConfig, EvidenceKey, *time.Time, *int) {
@@ -120,12 +121,12 @@ func TestAuthenticationAdmissionCheckAtPreservesOriginalBoundsWithoutCallbacks(t
 	}
 	beforeCalls := *calls
 	for _, admission := range []AuthenticationAdmission{a, restored} {
-		for _, at := range []time.Time{*now, now.Add(30*time.Second - time.Nanosecond), now.In(time.FixedZone("primary", 3600))} {
+		for _, at := range []time.Time{*now, now.Add(-100 * time.Millisecond), now.Add(-identity.MaximumStampLead), now.Add(30*time.Second - time.Nanosecond), now.In(time.FixedZone("primary", 3600))} {
 			if err := admission.CheckAt(context.Background(), at); err != nil {
 				t.Fatal("fresh primary observation denied", err)
 			}
 		}
-		for _, at := range []time.Time{time.Time{}, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), now.Add(-time.Nanosecond), now.Add(30 * time.Second), now.Add(time.Hour)} {
+		for _, at := range []time.Time{time.Time{}, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), now.Add(-identity.MaximumStampLead - time.Nanosecond), now.Add(30 * time.Second), now.Add(time.Hour)} {
 			if err := admission.CheckAt(context.Background(), at); !errors.Is(err, ErrInvalidAuthenticationAdmission) {
 				t.Fatal("invalid or expired observation admitted", err)
 			}

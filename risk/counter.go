@@ -541,7 +541,10 @@ func (c CounterCoordinator) Mutate(ctx context.Context, command CounterCommand) 
 	// grow on replay when native TIME follows the first transport start.
 	expires := now.Add(p.EvidenceTTL)
 	for _, counter := range raw.state.snapshot {
-		if counter.ObservedAt.After(now) || !counter.ObservedAt.Add(p.EvidenceTTL).After(now) || counter.WindowStartedAt.After(now) || !counter.WindowExpiresAt.After(now) {
+		// Snapshots carry store time (database or Valkey) and now is the
+		// application clock: deadlines are judged at the later instant.
+		at, ok := judgedAt(now, counter.ObservedAt, counter.WindowStartedAt)
+		if !ok || !counter.ObservedAt.Add(p.EvidenceTTL).After(at) || !counter.WindowExpiresAt.After(at) {
 			return result, nil
 		}
 		if counter.ObservedAt.Before(observed) {

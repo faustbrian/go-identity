@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 func TestCommandCounterPolicySeparatesProtectedAuthority(t *testing.T) {
@@ -100,7 +102,7 @@ func TestCommandCounterPolicyClosedProfilesAndBounds(t *testing.T) {
 	if err != nil || command.Bindings().Window != time.Hour || command.Bindings().Limit != 20 || p.Validate(command, scope, subject, now.Add(15*time.Minute-time.Microsecond)) != nil {
 		t.Fatal("privileged profile not retained", err)
 	}
-	for _, at := range []time.Time{{}, now.Add(-time.Microsecond), now.Add(time.Nanosecond), now.Add(15 * time.Minute)} {
+	for _, at := range []time.Time{{}, now.Add(-identity.MaximumStampLead - time.Microsecond), now.Add(time.Nanosecond), now.Add(15 * time.Minute)} {
 		if p.Validate(command, scope, subject, at) == nil {
 			t.Fatal("invalid validation time admitted")
 		}

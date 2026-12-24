@@ -100,7 +100,15 @@ func (s PhoneEvidenceIssuer) PrecheckUse(ctx context.Context, original PhoneEvid
 	if err := ctx.Err(); err != nil {
 		return EvidenceUse{}, err
 	}
-	if evaluationTime(now, start, start, s.state.timeout) != nil || start.Before(record.IssuedAt) || !now.Before(record.ExpiresAt) {
+	if evaluationTime(now, start, start, s.state.timeout) != nil {
+		return EvidenceUse{}, ErrInvalidEvidenceExecution
+	}
+	// record.IssuedAt is database time and start/now are the configured
+	// application clock: expiry is judged at the later instant.
+	if _, ok := judgedAt(start, record.IssuedAt); !ok {
+		return EvidenceUse{}, ErrInvalidEvidenceExecution
+	}
+	if at, ok := judgedAt(now, record.IssuedAt); !ok || !at.Before(record.ExpiresAt) {
 		return EvidenceUse{}, ErrInvalidEvidenceExecution
 	}
 	return EvidenceUse{state: &evidenceUse{request: request, intent: intent, record: record, checkedAt: now}}, nil

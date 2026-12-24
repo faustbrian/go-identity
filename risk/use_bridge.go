@@ -80,7 +80,11 @@ func (c EvidenceUseClaim) Prepared() PreparedEvidenceUse {
 // Validate checks only the signed original interval at trusted time. It grants
 // no row existence, current policy, caller authority, reservation or use.
 func (c EvidenceUseClaim) Validate(now time.Time) error {
-	if c.state == nil || !validTime(now) || now.Before(c.state.CheckedAt) || !now.Before(c.state.ExpiresAt) {
+	if c.state == nil || !validTime(now) {
+		return ErrInvalidEvidenceExecution
+	}
+	// CheckedAt is application time and now is database time.
+	if at, ok := judgedAt(now, c.state.CheckedAt); !ok || !at.Before(c.state.ExpiresAt) {
 		return ErrInvalidEvidenceExecution
 	}
 	return nil
@@ -103,7 +107,7 @@ func (k EvidenceKey) RestoreUse(p PreparedEvidenceUse) (EvidenceUseClaim, error)
 }
 
 func validPreparedUse(p PreparedEvidenceUse) bool {
-	return validPreparedEvidence(PreparedEvidence{Binding: p.Binding, ProofDigest: p.ProofDigest, PreparedAt: p.IssuedAt, ExpiresAt: p.ExpiresAt}) && validEvidenceCommandID(p.ConsumerCommandID) && p.ConsumerCommandID != p.Binding.CommandID && scopeID(p.ConsumerActor) && p.EvidenceDigest != ([32]byte{}) && validTime(p.CheckedAt) && p.CheckedAt.Location() == time.UTC && !p.CheckedAt.Before(p.IssuedAt) && p.CheckedAt.Before(p.ExpiresAt)
+	return validPreparedEvidence(PreparedEvidence{Binding: p.Binding, ProofDigest: p.ProofDigest, PreparedAt: p.IssuedAt, ExpiresAt: p.ExpiresAt}) && validEvidenceCommandID(p.ConsumerCommandID) && p.ConsumerCommandID != p.Binding.CommandID && scopeID(p.ConsumerActor) && p.EvidenceDigest != ([32]byte{}) && validTime(p.CheckedAt) && p.CheckedAt.Location() == time.UTC && issuedAfterPreparation(p.CheckedAt, p.IssuedAt) && p.CheckedAt.Before(p.ExpiresAt)
 }
 
 func useEvidenceSignature(k EvidenceKey, p PreparedEvidenceUse) [32]byte {
