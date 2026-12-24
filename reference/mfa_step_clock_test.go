@@ -195,3 +195,24 @@ func TestPasswordOTPCompletionBrowserAcrossClocks(t *testing.T) {
 		t.Fatal("expired continuation admitted", err)
 	}
 }
+
+// The security-key completion step judges the application-stamped
+// password-primary continuation on database time in kernel work.
+func TestSecurityKeyCompletionBrowserAcrossClocks(t *testing.T) {
+	stamped := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	remember, _ := session.NewRememberPolicy(session.RememberPolicySpec{Choice: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: 10 * time.Minute, FreshFor: 15 * time.Minute})
+	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: "AwMDAwMDAwMDAwMDAwMDAw", PrimaryProofID: "primary", PrimaryProofDigest: [32]byte{1}, PrimaryProofExpiresAt: stamped.Add(2 * time.Minute), TenantID: "tenant", SubjectID: "subject", SourcePreAuthID: "AQEBAQEBAQEBAQEBAQEBAQ", Origin: "https://identity.test", AllowedMethods: []string{"security-key"}, PolicyVersion: 3, FactorVersion: 7, RememberPolicy: remember, Purpose: "identity.mfa.complete", Audience: "identity", IssuedAt: stamped, ExpiresAt: stamped.Add(time.Minute), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &securityKeyCompletionPhase{continuation: &passwordSecurityKeyContinuation{continuation: continuation}, observedUntil: stamped.Add(time.Hour)}
+	for _, tc := range mfaStepSkew {
+		err := p.browser(stamped.Add(tc.database))
+		if tc.admitted && err != nil || !tc.admitted && !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal(tc.name, err)
+		}
+	}
+	if err := p.browser(stamped.Add(time.Minute)); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("expired continuation admitted", err)
+	}
+}
