@@ -1,6 +1,7 @@
 package magiclinkhttp_test
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -38,11 +39,11 @@ func TestConsumeJudgesDatabaseStampedSessionAcrossClocks(t *testing.T) {
 			}
 			out := httptest.NewRecorder()
 			h.ServeHTTP(out, consumeRequest(body))
-			delivered := out.Code == 200 && len(out.Result().Cookies()) == 1 && out.Header().Get("X-CSRF-Token") != ""
+			delivered := out.Code == http.StatusOK && len(out.Result().Cookies()) == 1 && out.Header().Get("X-CSRF-Token") != ""
 			if delivered != tc.delivered {
 				t.Fatal("database-stamped session judged on the wrong clock", tc.lead, out.Code, out.Body.String())
 			}
-			if !tc.delivered && (out.Code != 503 || len(out.Result().Cookies()) != 0 || out.Header().Get("X-CSRF-Token") != "") {
+			if !tc.delivered && (out.Code != http.StatusServiceUnavailable || len(out.Result().Cookies()) != 0 || out.Header().Get("X-CSRF-Token") != "") {
 				t.Fatal("a grossly leading stamp did not fail closed without credentials", out.Code)
 			}
 		})

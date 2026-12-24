@@ -12,6 +12,9 @@ import (
 	"github.com/faustbrian/go-identity/identitytest"
 )
 
+// organizationDeleteContextKey marks the caller's context in tests.
+type organizationDeleteContextKey struct{}
+
 // recordingOrganizationDeleter stands in for the fixture's native driver.
 type recordingOrganizationDeleter struct {
 	calls  int
@@ -30,7 +33,7 @@ func (d *recordingOrganizationDeleter) DeleteOrganizationFixture(ctx context.Con
 func TestIdentitytestOrganizationDeletePassesTheSelectorUnchanged(t *testing.T) {
 	for _, outcome := range []identitytest.OrganizationDeleteOutcome{identitytest.OrganizationDeleteCompleted, identitytest.OrganizationDeleteAbsent} {
 		d := &recordingOrganizationDeleter{result: identitytest.OrganizationDeleteResult{Outcome: outcome}}
-		ctx := context.WithValue(t.Context(), struct{}{}, "fixture")
+		ctx := context.WithValue(t.Context(), organizationDeleteContextKey{}, "fixture")
 		got, err := identitytest.IdentitytestOrganizationDelete(t, ctx, d, identitytest.OrganizationDeleteRequest{OrganizationID: "org-fixture"})
 		if err != nil || got.Outcome != outcome || d.calls != 1 || d.got.OrganizationID != "org-fixture" || d.ctx != ctx {
 			t.Fatal("the helper changed the selector, context or outcome", outcome, got, err)
@@ -54,7 +57,7 @@ func TestIdentitytestOrganizationDeleteRefusesInvalidInputBeforeTheDeleter(t *te
 			return err
 		},
 		"nil context": func(d *recordingOrganizationDeleter) error {
-			//nolint:staticcheck // A nil context is the input under test.
+			//glippy:ignore nil-context -- this test proves a nil context is rejected.
 			_, err := identitytest.IdentitytestOrganizationDelete(t, nil, d, identitytest.OrganizationDeleteRequest{OrganizationID: "org"})
 			return err
 		},
