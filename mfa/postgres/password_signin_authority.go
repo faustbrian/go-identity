@@ -129,10 +129,9 @@ func requirePasswordSigninFactors(ctx context.Context, w kernel.Work, owner kern
 			continue
 		}
 		query := `SELECT factor_id FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=2 AND confirmed_at IS NOT NULL AND encrypted_secret IS NOT NULL LIMIT 1`
+		args := []any(nil)
 		if method == "security-key" {
-			// Offered only with security-key storage installed; a confirmed
-			// key is the account's one security-key factor.
-			query = `SELECT factor_id FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 LIMIT 1 FOR SHARE`
+			query, args = passwordSigninSecurityKeySQL+` FOR SHARE OF f`, []any{strconv.FormatUint(version, 10)}
 		}
 		if method == "otp" {
 			query = `SELECT f.factor_id FROM identity_mfa.otp_factors f
@@ -143,9 +142,14 @@ AND i.version=f.identifier_version AND i.verification_version=f.verification_ver
 AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phone'))
 LIMIT 1 FOR SHARE OF f,i`
 		}
-		present, err := passwordSigninFactorPresent(ctx, w, query, b.TenantID, user)
+		present, err := passwordSigninFactorPresent(ctx, w, query, b.TenantID, user, args...)
 		if err != nil {
 			return err
+		}
+		// A continuation offers security-key only to an account holding a
+		// confirmed key at the locked generation, whatever else it offers.
+		if method == "security-key" && !present {
+			return identity.ForbiddenError{}
 		}
 		found = found || present
 	}
@@ -155,8 +159,50 @@ LIMIT 1 FOR SHARE OF f,i`
 	return ctx.Err()
 }
 
-func passwordSigninFactorPresent(ctx context.Context, w kernel.Work, query string, tenant identity.TenantID, user identity.UserID) (bool, error) {
-	rows, err := w.Query(ctx, query, string(tenant), string(user))
+// passwordSigninSecurityKeySQL selects the account's confirmed security key
+// at the exact factor generation $3; a key confirmed after it never counts.
+const passwordSigninSecurityKeySQL = `SELECT f.factor_id FROM identity_mfa.security_key_factors f
+JOIN identity_mfa.factor_authorities a ON a.tenant_id=f.tenant_id AND a.user_id=f.user_id
+WHERE f.tenant_id=$1 AND f.user_id=$2 AND a.version=$3::numeric AND a.active_factors>0
+AND f.authority_before<a.version LIMIT 1`
+
+// ReadPasswordSigninSecurityKey reports whether the account holds a confirmed
+// security key at the exact factor generation, so a password sign-in offers
+// security-key only to such an account. It is a bounded pre-read on the
+// borrowed pool; RequirePasswordSigninFactorMethods repeats it under the
+// locked generation and refuses a continuation offering a key that is gone.
+// Any read failure is an error, never an absent key.
+func ReadPasswordSigninSecurityKey(ctx context.Context, pool *database.Pool, tenant identity.TenantID, user identity.UserID, version uint64, maximum time.Duration) (bool, error) {
+	if ctx == nil || pool == nil || pool.Raw() == nil || version == 0 || maximum <= 0 || maximum > 5*time.Second {
+		return false, invalidAuthority()
+	}
+	if _, err := identity.ParseIdentifierID(string(tenant)); err != nil {
+		return false, invalidAuthority()
+	}
+	if _, err := identity.ParseIdentifierID(string(user)); err != nil {
+		return false, invalidAuthority()
+	}
+	bounded, stop := context.WithTimeout(ctx, maximum)
+	defer stop()
+	var id string
+	err := pool.Raw().QueryRow(bounded, passwordSigninSecurityKeySQL, string(tenant), string(user), strconv.FormatUint(version, 10)).Scan(&id)
+	if bounded.Err() != nil {
+		return false, bounded.Err()
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, identity.UnavailableError{}
+	}
+	if _, err := identity.ParseCommandID(id); err != nil {
+		return false, identity.ForbiddenError{}
+	}
+	return true, nil
+}
+
+func passwordSigninFactorPresent(ctx context.Context, w kernel.Work, query string, tenant identity.TenantID, user identity.UserID, extra ...any) (bool, error) {
+	rows, err := w.Query(ctx, query, append([]any{string(tenant), string(user)}, extra...)...)
 	if err != nil {
 		return false, identity.UnavailableError{}
 	}

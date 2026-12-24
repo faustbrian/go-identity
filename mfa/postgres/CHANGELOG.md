@@ -4,6 +4,10 @@
 
 - RequirePasswordSigninFactorMethods admits "security-key": a password
   sign-in may offer it only when the account has a confirmed security key.
+- A continuation offering security-key is refused unless the account holds
+  a key confirmed at or before the locked factor generation, whatever else
+  it offers. Add ReadPasswordSigninSecurityKey, the bounded pre-read a
+  password sign-in uses to decide whether to offer security-key.
 
 - Add SecurityKeyAssertionService: security-key assertion options for a
   password-MFA continuation. A consumer SecurityKeyAssertionContinuationSource
