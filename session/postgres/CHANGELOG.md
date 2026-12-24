@@ -17,9 +17,18 @@
 
 - Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration that
   replaces the installed session record CHECK with
+
+- Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration
+  installed after `OAuthMFAMigrationSource` (and record binding v9). It
+  replaces the OAuth MFA record CHECK with
   `session_record_binding_clock_lead_v1`, the same predicate with
   `identity.MaximumStampLead` added to the MFA proof order and the factor
-  deadline ceiling. Install it last in the record-constraint chain.
+  deadline ceiling, and renames the continuation CHECK to
+  `session_credential_continuation_clock_lead_v1`. It refuses a history
+  without OAuth MFA as the last record source or without v9. No existing
+  record source can be installed after it.
+- `RequireOAuthMFASessionSchema` accepts the clock-lead record and
+  continuation pair.
 - Fix: stored-record expiry derivation, stored reads, revoke-set, revoke,
   update, replay evidence and end-session mappings judge a record at
   `Session.LifetimeAcross(LastActivityAt)`, so an MFA record whose

@@ -14,7 +14,18 @@ import (
 // database-stamped VerifiedAt by lead.
 func clockLeadRecord(t *testing.T, lead time.Duration) (session.Session, error) {
 	t.Helper()
-	_, record := mfaCompletionMappingProfile(t, true, true)
+	return clockLeadRecordMethod(t, "totp", lead)
+}
+
+// clockLeadRecordMethod is clockLeadRecord for a totp, recovery-code or
+// security-key factor.
+func clockLeadRecordMethod(t *testing.T, method string, lead time.Duration) (session.Session, error) {
+	t.Helper()
+	base := method
+	if method == "security-key" {
+		base = "totp"
+	}
+	_, record := mfaCompletionMappingMethod(t, true, true, base)
 	s, err := record.Bindings()
 	if err != nil {
 		return session.Session{}, err
@@ -22,6 +33,9 @@ func clockLeadRecord(t *testing.T, lead time.Duration) (session.Session, error) 
 	m, err := record.MFAAuthentication().Bindings()
 	if err != nil {
 		return session.Session{}, err
+	}
+	if method == "security-key" {
+		m.Method = method
 	}
 	s.Authentication.Proof.IssuedAt = m.VerifiedAt.Add(lead)
 	s.Authentication.Proof.ExpiresAt = m.VerifiedAt.Add(10 * time.Minute)
