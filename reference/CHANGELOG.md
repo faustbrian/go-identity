@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Reference proves over HTTPS that a Magic-link request for an
+  unregistered address answers, throttles and journals exactly like one for
+  a registered address, and that a throttled request keeps the earlier link.
+- SAML provider registration over HTTPS accepts a submitted IdP metadata
+  document, and the Reference proves it stores the imported IdP fields with
+  the document's digest pinned.
 - The confidential and public OIDC profiles support RFC 9068 JWT access:
   set `Protocol.AccessFormat` to `AccessFormatJWT` and `Discovery.JWKSURI` to
   the canonical `/.well-known/jwks.json`. Tokens are signed by the issuer's

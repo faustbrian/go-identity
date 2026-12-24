@@ -391,6 +391,10 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		fixture.prove(t, ctx, f, workers, invoke, receiveLink, flow, browser, request, token, ack.CommandID)
 		return
 	}
+	if fixture := referenceMagicLinkEnumeration(ctx); fixture != nil {
+		fixture.prove(t, ctx, f, workers, invoke, receiveLink, callback, address)
+		return
+	}
 	if fixture := referenceMagicLinkExpiry(ctx); fixture != nil {
 		fixture.prove(t, ctx, f, features, config, invoke, flow, browser, request, token, ack.CommandID)
 		return

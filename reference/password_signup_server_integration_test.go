@@ -550,6 +550,7 @@ type signupGraphExtensions struct {
 	magicLinkErrorLocale           *referenceMagicLinkErrorLocaleFixture
 	magicLinkExpiry                *referenceMagicLinkExpiryFixture
 	magicLinkPolicyRefusal         *referenceMagicLinkPolicyRefusalFixture
+	magicLinkEnumeration           *referenceMagicLinkEnumerationFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	operationHooks                 *referenceOperationHooksFixture
 	methodLastLogin                *referenceLastLoginFixture
@@ -1102,6 +1103,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if fixture := extensions.magicLinkPolicyRefusal; fixture != nil {
 		ctx = context.WithValue(ctx, referenceMagicLinkPolicyRefusalContextKey{}, fixture)
+	}
+	if fixture := extensions.magicLinkEnumeration; fixture != nil {
+		ctx = context.WithValue(ctx, referenceMagicLinkEnumerationContextKey{}, fixture)
 	}
 	if witness := extensions.passwordOTPRotation; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRotationContextKey{}, witness)
