@@ -445,7 +445,7 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				reject(w, r, signinFailure{status: 403, code: "captcha_rejected"})
 				return
 			}
-			if result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.ForbiddenError)) {
+			if _, denied := errors.AsType[otp.SendDeniedError](err); denied && result.Outcome == identity.CommitOutcomeNotCommitted {
 				// The risk policy denied it definitely, before any send effect,
 				// and the refusal is final for its Idempotency-Key.
 				a.out.CommitOutcome = "not_committed"

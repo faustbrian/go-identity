@@ -82,9 +82,9 @@ func TestEmailSigninSendCaptchaRequiresTokenAndNeverFallsBack(t *testing.T) {
 	if definite.Code != http.StatusForbidden || json.Unmarshal(definite.Body.Bytes(), &refused) != nil || refused.Accepted || refused.Error != "captcha_rejected" || refused.CommitOutcome != "not_committed" || native.calls != 2 {
 		t.Fatal("CAPTCHA rejection not reported as a retryable not-committed refusal", definite.Code)
 	}
-	// Another definite refusal (a journaled risk denial) is not a CAPTCHA
-	// rejection: it is the final 403 denied, keeping its outcome.
-	native.err = identity.ForbiddenError{}
+	// A journaled risk denial is not a CAPTCHA rejection: it is the final
+	// 403 denied, keeping its outcome.
+	native.err = otp.SendDeniedError{}
 	other := httptest.NewRecorder()
 	handler.ServeHTTP(other, sendBody(t, r, valid))
 	var otherOut otphttp.SendResponse

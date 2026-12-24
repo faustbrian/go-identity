@@ -256,7 +256,7 @@ func TestEmailSigninSendFeatureActualWire(t *testing.T) {
 }
 
 func TestEmailSigninSendRouterResponsesMatchWire(t *testing.T) {
-	for _, mode := range []string{"success", "unknown", "conflict", "in_progress", "canceled-commit", "canceled-unknown", "canceled-conflict", "canceled-in_progress", "invalid", "plaintext", "origin", "host", "method", "rejected", "denied", "throttled"} {
+	for _, mode := range []string{"success", "unknown", "conflict", "in_progress", "canceled-commit", "canceled-unknown", "canceled-conflict", "canceled-in_progress", "invalid", "plaintext", "origin", "host", "method", "rejected", "denied", "throttled", "forbidden-other"} {
 		t.Run(mode, func(t *testing.T) {
 			c, owner, r := sendFixture(t)
 			want, media := 202, "application/json"
@@ -298,7 +298,10 @@ func TestEmailSigninSendRouterResponsesMatchWire(t *testing.T) {
 				want = http.StatusForbidden
 			case "denied":
 				// A journaled risk denial: definite and final for the key.
-				owner.result.Outcome, owner.err, want = identity.CommitOutcomeNotCommitted, identity.ForbiddenError{}, http.StatusForbidden
+				owner.result.Outcome, owner.err, want = identity.CommitOutcomeNotCommitted, otp.SendDeniedError{}, http.StatusForbidden
+			case "forbidden-other":
+				// Only the owner's typed risk denial is 403 denied.
+				owner.result.Outcome, owner.err, want = identity.CommitOutcomeNotCommitted, identity.ForbiddenError{}, http.StatusServiceUnavailable
 			case "throttled":
 				owner.result.Outcome, owner.err, want = identity.CommitOutcomeNotCommitted, otp.NewSendLimitedError(30*time.Second), http.StatusTooManyRequests
 			}
