@@ -99,6 +99,10 @@ jobs:
           # settings to the environment and removes them afterwards.
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
           "$RUNNER_TEMP/testenv" -services="$SERVICES" -- scripts/check.sh
+      # The query-performance and browser builds need their fixtures to run,
+      # not to compile. Vet this shard's modules with every tag so a type or
+      # import break there fails CI instead of staying hidden.
+      - run: TEST_TAGS="integration queryperformance browser" scripts/check.sh vet
 
   fuzz:
     runs-on: ubuntu-24.04
