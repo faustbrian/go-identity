@@ -219,7 +219,7 @@ func (p *consumePhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Wor
 	if _, err = p.service.request.validateConsumptionScope(p.request, p.flow, p.grant, p.origin, p.selected.recipient, now); err != nil {
 		return err
 	}
-	if err = p.service.request.admitFlow(p.flowInput(), p.flow, now); err != nil {
+	if err = p.service.request.admitFlowAcross(p.flowInput(), p.flow, now); err != nil {
 		return err
 	}
 	p.authenticatedAt = now
@@ -455,7 +455,7 @@ func (p *consumePhase) checkCurrent(ctx context.Context, w kernel.Work, c identi
 	} else if _, err = p.service.request.validateConsumptionScope(p.request, p.flow, p.grant, p.origin, p.selected.recipient, now); err != nil {
 		return err
 	}
-	if err = p.service.request.admitFlow(p.flowInput(), p.flow, now); err != nil {
+	if err = p.service.request.admitFlowAcross(p.flowInput(), p.flow, now); err != nil {
 		return err
 	}
 	record, err := sessionpg.MagicLinkSigninSession(c)

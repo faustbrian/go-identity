@@ -446,6 +446,23 @@ func flowRefusal(err error) error {
 	return err
 }
 
+// admitFlowAcross admits the browser flow on database time. The application
+// clock stamped the flow, so it is judged at identity.DeadlineInstant(database,
+// IssuedAt): a flow up to identity.MaximumStampLead ahead of database time is
+// admitted, one further ahead is refused, and its expiry is decided no earlier
+// than database time. admitFlow stays exact for application-clock callers.
+func (s *RequestService) admitFlowAcross(r magiclink.RequestRequest, flow session.PreAuthTransaction, database time.Time) error {
+	f, e := flow.Bindings()
+	if e != nil {
+		return invalid()
+	}
+	at, e := identity.DeadlineInstant(database, f.Binding.IssuedAt)
+	if e != nil {
+		return identity.ForbiddenError{}
+	}
+	return s.admitFlow(r, flow, at)
+}
+
 func (s *RequestService) admitFlow(r magiclink.RequestRequest, flow session.PreAuthTransaction, now time.Time) error {
 	f, e := flow.Bindings()
 	if e != nil {

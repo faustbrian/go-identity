@@ -357,6 +357,10 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				})
 				return
 			}
+			if mode == "clock-skew" {
+				testMagicLinkFlowAcrossClocks(t, ctx, pool, service, r, flowKey, binding, token)
+				return
+			}
 			if mode == "locales" {
 				testNativeMagicLinkRequestLocales(t, ctx, pool, config, keys, crypto, r, workerHistoryInstalled)
 				workerHistoryInstalled = true
@@ -861,7 +865,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			}
 		})
 	}
-	for _, mode := range []string{"commit", "locales", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled", "risk-denied", "risk-denied-absent", "risk-throttled", "risk-throttled-absent"} {
+	for _, mode := range []string{"commit", "clock-skew", "locales", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled", "risk-denied", "risk-denied-absent", "risk-throttled", "risk-throttled-absent"} {
 		run(mode)
 	}
 	// The absent recipient journals and answers exactly as the known one.
