@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -27,7 +28,29 @@ func TestNativeEmailOTPPasswordResetJourney(t *testing.T) {
 	}
 }
 
-func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture, mode string) {
+// A real email-OTP reset completion that aborts on a wrong code keeps its
+// prepared output unless the coordinator selects aborted preparation
+// erasure, which ends it in the aborted terminal write.
+func TestNativeEmailOTPPasswordResetAbortedPreparation(t *testing.T) {
+	for _, erase := range []bool{false, true} {
+		t.Run(strconv.FormatBool(erase), func(t *testing.T) {
+			withNativeEmailOTPResetErasure(t, erase, func(f *nativeEmailOTPResetFixture) {
+				command := testNativeEmailOTPPasswordReset(t, f, "wrong-code")
+				key, _ := base64.RawURLEncoding.DecodeString(string(command))
+				var state string
+				var started, retained bool
+				if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state,preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, signinTestTenant, key).Scan(&state, &started, &retained); err != nil {
+					t.Fatal(err)
+				}
+				if state != "aborted" || !started || retained == erase {
+					t.Fatal("aborted completion preparation did not follow the coordinator selection", erase, state, started, retained)
+				}
+			})
+		})
+	}
+}
+
+func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture, mode string) identity.CommandID {
 	t.Helper()
 	oldSession, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password "))
 	if err != nil || oldSession.State != auth.SignInStateAuthenticated {
@@ -217,4 +240,5 @@ func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture
 		}
 		testNativeEmailOTPResetErasedRecovery(t, f, sent.CommandID, recoveryRequest)
 	}
+	return result.CommandID
 }

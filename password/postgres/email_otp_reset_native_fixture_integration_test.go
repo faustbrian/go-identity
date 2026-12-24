@@ -55,6 +55,13 @@ type nativeEmailOTPResetFixture struct {
 // every tested reset/delivery/password/session effect uses its real public owner.
 func withNativeEmailOTPReset(t *testing.T, run func(*nativeEmailOTPResetFixture)) {
 	t.Helper()
+	withNativeEmailOTPResetErasure(t, false, run)
+}
+
+// withNativeEmailOTPResetErasure selects the coordinator's aborted password
+// preparation erasure, installing its exemption first when it is on.
+func withNativeEmailOTPResetErasure(t *testing.T, eraseAborted bool, run func(*nativeEmailOTPResetFixture)) {
+	t.Helper()
 	testNativeSigninPhaseIntegration(t, "native signup prepared input", func(t *testing.T, ctx context.Context, pool *database.Pool, _ *SignupService, signup SignupConfig, keys *keyring.Provider, fresh func(string, byte) password.SignupRequest) {
 		signup.AuthorizationNamespace = "users"
 		signup.ConfigurationID = "public-signup-selected-email-reset-fixture"
@@ -88,12 +95,12 @@ func withNativeEmailOTPReset(t *testing.T, run func(*nativeEmailOTPResetFixture)
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.identifiers SET verified=true,verification_state=2,verified_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2`, signinTestTenant, user); err != nil {
 			t.Fatal(err)
 		}
-		f := newNativeEmailOTPResetFixture(t, ctx, pool, signup, identity.UserID(user), canonical)
+		f := newNativeEmailOTPResetFixture(t, ctx, pool, signup, identity.UserID(user), canonical, eraseAborted)
 		run(f)
 	})
 }
 
-func newNativeEmailOTPResetFixture(t *testing.T, ctx context.Context, pool *database.Pool, signup SignupConfig, user identity.UserID, canonical string) *nativeEmailOTPResetFixture {
+func newNativeEmailOTPResetFixture(t *testing.T, ctx context.Context, pool *database.Pool, signup SignupConfig, user identity.UserID, canonical string, eraseAborted bool) *nativeEmailOTPResetFixture {
 	t.Helper()
 	_, selected := emailOTPResetCompositionFixture(t)
 	selected.Issuance.Store.Schema = "email_reset_codes"
@@ -174,6 +181,19 @@ func newNativeEmailOTPResetFixture(t *testing.T, ctx context.Context, pool *data
 	}
 	coordinator := signup.Coordinator
 	coordinator.LeaseDuration = 500 * time.Millisecond
+	if eraseAborted {
+		history, err := (kernel.UserAnonymizeAbortedPasswordPreparationMigrationSource{Version: 9000}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, history[0].UpSQL()); err != nil {
+			t.Fatal("install the aborted password preparation exemption", err)
+		}
+		if err := kernel.RequireAbortedPasswordPreparationErasure(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		coordinator.EraseAbortedPasswordPreparations = true
+	}
 	signing := bytes.Repeat([]byte{0x31}, 32)
 	signer, err := capability.NewHMACSHA256Signer("selected-reset", signing)
 	if err != nil {
