@@ -38,9 +38,12 @@ func (p *OIDCProvider) ReauthenticationAuthorization(ctx context.Context, a Auth
 //
 // Success additionally requires explicit signed auth_time at/after the exact
 // startedAt and not after trusted current time, with original deadline and signed
-// ID-token exp still live. Token iat is not authentication. These purpose checks
-// allow no clock skew: whole-second providers may need the next second to meet
-// a subsecond native start. EvidenceExpiresAt is capped by deadline and original
+// ID-token exp still live. Token iat is not authentication. startedAt comes from
+// another clock, such as database time, so the window is judged at
+// identity.DeadlineInstant(now, startedAt), and auth_time may precede startedAt
+// by at most identity.MaximumStampLead; an earlier auth_time is refused. No other
+// skew is allowed: auth_time after trusted current time is refused, and
+// whole-second providers may still need the next second. EvidenceExpiresAt is capped by deadline and original
 // signed exp; signed ID-token times are never rewritten or renewed.
 //
 // Received tokens are destroyed on every return and never exposed. Native state
@@ -57,7 +60,8 @@ func (p *OIDCProvider) ReauthenticationExchange(ctx context.Context, input ident
 		return ProviderIdentity{}, failure(Unavailable, ctx)
 	}
 	now := p.config.Clock.Now()
-	if now.IsZero() || now.Before(startedAt) || !now.Before(deadline) {
+	at, err := identity.DeadlineInstant(now, startedAt)
+	if err != nil || !at.Before(deadline) {
 		return ProviderIdentity{}, failure(InvalidInput, ctx)
 	}
 	bounded, cancel := context.WithTimeout(ctx, deadline.Sub(now))
@@ -71,9 +75,10 @@ func (p *OIDCProvider) ReauthenticationExchange(ctx context.Context, input ident
 		return ProviderIdentity{}, failure(Unknown, bounded)
 	}
 	now = p.config.Clock.Now()
+	at, err = identity.DeadlineInstant(now, startedAt)
 	authenticatedAt, explicit := result.Identity.AuthenticationTime()
 	expiresAt := result.Identity.IDTokenExpiresAt()
-	if !explicit || now.IsZero() || now.Before(startedAt) || authenticatedAt.Before(startedAt) || authenticatedAt.After(now) || !now.Before(deadline) || expiresAt.IsZero() || !now.Before(expiresAt) {
+	if !explicit || err != nil || reauthenticatedBeforeStart(authenticatedAt, startedAt) || authenticatedAt.After(now) || !at.Before(deadline) || expiresAt.IsZero() || !at.Before(expiresAt) {
 		return ProviderIdentity{}, failure(InvalidProof, bounded)
 	}
 	result.Identity.evidenceExpiresAt = deadline
@@ -81,4 +86,13 @@ func (p *OIDCProvider) ReauthenticationExchange(ctx context.Context, input ident
 		result.Identity.evidenceExpiresAt = expiresAt
 	}
 	return result.Identity, nil
+}
+
+// reauthenticatedBeforeStart reports whether a provider authentication time
+// precedes a reauthentication start by more than identity.MaximumStampLead.
+// The start is stamped on another clock, such as database time, so an
+// auth_time within the lead before it is a fresh reauthentication, and an
+// earlier one is not.
+func reauthenticatedBeforeStart(authenticatedAt, startedAt time.Time) bool {
+	return authenticatedAt.IsZero() || authenticatedAt.Add(identity.MaximumStampLead).Before(startedAt)
 }
