@@ -49,6 +49,14 @@ func (o *phoneMFAOwner) RecoverSignin(context.Context, otp.SigninRecoveryRequest
 
 func phoneMFAResult(t *testing.T, now time.Time, original otp.SigninResult, replayed bool, wire *string) otp.SigninResult {
 	t.Helper()
+	return phoneMFAResultAt(t, now, 2*time.Minute, original, replayed, wire)
+}
+
+// phoneMFAResultAt builds the MFA sign-in result with a continuation issued at
+// issued and valid for lifetime.
+func phoneMFAResultAt(t *testing.T, issued time.Time, lifetime time.Duration, original otp.SigninResult, replayed bool, wire *string) otp.SigninResult {
+	t.Helper()
+	now := issued
 	b, err := original.Recovery.Bindings()
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +67,7 @@ func phoneMFAResult(t *testing.T, now time.Time, original otp.SigninResult, repl
 	}
 	tenant := b.Attempt.TenantID
 	flow, _ := identity.ParsePreAuthTransactionID("bbbbbbbbbbbbbbbbbbbbbg")
-	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: "AAAAAAAAAAAAAAAAAAAAAQ", PrimaryProofID: auth.ProofID(b.Attempt.CommandID), PrimaryProofDigest: [32]byte{1}, PrimaryProofExpiresAt: now.Add(3 * time.Minute), TenantID: tenant, SubjectID: "user", SourcePreAuthID: flow, Origin: "https://tenant.example", AllowedMethods: []string{"totp"}, PolicyVersion: 3, FactorVersion: 7, RememberPolicy: remember, Purpose: "identity.mfa.complete", Audience: "identity", IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1})
+	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: "AAAAAAAAAAAAAAAAAAAAAQ", PrimaryProofID: auth.ProofID(b.Attempt.CommandID), PrimaryProofDigest: [32]byte{1}, PrimaryProofExpiresAt: now.Add(lifetime + time.Minute), TenantID: tenant, SubjectID: "user", SourcePreAuthID: flow, Origin: "https://tenant.example", AllowedMethods: []string{"totp"}, PolicyVersion: 3, FactorVersion: 7, RememberPolicy: remember, Purpose: "identity.mfa.complete", Audience: "identity", IssuedAt: now, ExpiresAt: now.Add(lifetime), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
