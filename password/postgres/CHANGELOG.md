@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `ReadUserAnonymizePasswordCompletion` wraps
+  `ErrUserAnonymizeCompletionPending` while no acknowledgement is recorded,
+  keeping `ErrPasswordAnonymizationCheckpointAbsent` in the chain, and refuses
+  a typed nil transaction as invalid input.
+
 - Add `AnonymizedPasswordCompletion`, the `identity/password` anonymization
   consumer checkpoint, and `UserAnonymizeCompletionMigrationSource`, which
   adds its immutable acknowledgement table. `Complete` seals one Applied

@@ -275,10 +275,11 @@ func (s *AnonymizedPasswordCompletion) Status(ctx context.Context, scope kernel.
 // same-primary completion source. It authenticates the already durable
 // checkpoint inside the borrowed transaction and never signs, erases or closes.
 func (s *AnonymizedPasswordCompletion) ReadUserAnonymizePasswordCompletion(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
-	if s == nil || s.repository == nil || tx == nil || !validPasswordCompletionScope(ctx, scope) {
+	if s == nil || s.repository == nil || nilPasswordCompletionTx(tx) || !validPasswordCompletionScope(ctx, scope) {
 		return identity.LifecycleAcknowledgementV1{}, identity.InvalidInputError{Field: "password_anonymization_completion_scope"}
 	}
-	return s.read(ctx, tx, scope)
+	ack, err := s.read(ctx, tx, scope)
+	return ack, userAnonymizeCompletionPending(err)
 }
 
 func validPasswordCompletionScope(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) bool {
