@@ -665,7 +665,9 @@ identity/apikey/valkey user anonymization consumer. Install
 `UserAnonymizationMigrationSource` after the kernel's anonymization consumer
 history: its `Version` step adds the acknowledgement table and its
 `IndexVersion` step builds the per-key command evidence index concurrently,
-outside a transaction; `CheckSchema` accepts only a valid, ready index. With
+outside a transaction; `CheckSchema` accepts only a valid, ready index. The
+index adds one index write to every command and verification-attempt
+evidence insert. With
 the cascade scope from trusted dispatch, call `Scrub(ctx, scope, cursor)`
 until `Done`. Each call runs two bounded transactions under the kernel
 admission lock. The first revokes up to `BatchSize` of the user's own keys,
