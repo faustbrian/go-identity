@@ -451,6 +451,9 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if s.state.features.composed && slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_mfa_otp" }) != s.state.features.otpFactorStorage {
 		return nil, identity.InvalidInputError{Field: "reference_mfa_factor_profiles"}
 	}
+	if err := requireUserAnonymizationOwnerChainOrder(catalog); err != nil {
+		return nil, err
+	}
 	return catalog, nil
 }
 

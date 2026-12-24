@@ -18,6 +18,45 @@ const UserAnonymizationPasskeyMigrationNamespace = "identity_passkey_user_anonym
 
 const userAnonymizationPasskeyMigrationVersion = 4
 
+// The owner-application chain. Every installation that composes any owner
+// application selects all five histories in this order; the all-consumer
+// widening must stay last.
+const (
+	userAnonymizationApplicationsNamespace      = "identity_user_anonymization_applications"
+	userAnonymizationCacheApplicationNamespace  = "identity_user_anonymization_cache_application"
+	userAnonymizationLocaleApplicationNamespace = "identity_user_anonymization_locale_application"
+	userAnonymizationMFAApplicationNamespace    = "identity_user_anonymization_mfa_application"
+	userAnonymizationConsumerOwnersNamespace    = "identity_user_anonymization_consumer_owners"
+)
+
+// ownerApplicationsComposed reports whether this composition records any
+// consumer's owner application. A consumer lane that composes an owner
+// application adds its own field here and nothing else: the shared chain,
+// the readiness check and the order refusal follow from this predicate.
+func (n *userAnonymizationState) ownerApplicationsComposed() bool {
+	cache := n.sessionCacheCleanup
+	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
+		n.localeOwnerApplicationHistory || n.localeApplication != nil
+}
+
+// requireUserAnonymizationOwnerChainOrder refuses a catalog where any
+// per-consumer application history follows the all-consumer widening: each
+// such source would narrow the allowance back to its own short list.
+func requireUserAnonymizationOwnerChainOrder(catalog []migrationHistory) error {
+	widened := false
+	for _, h := range catalog {
+		switch h.namespace {
+		case userAnonymizationConsumerOwnersNamespace:
+			widened = true
+		case userAnonymizationCacheApplicationNamespace, userAnonymizationLocaleApplicationNamespace, userAnonymizationMFAApplicationNamespace:
+			if widened {
+				return identity.ConflictError{}
+			}
+		}
+	}
+	return nil
+}
+
 func userAnonymizationPasskeyMigrationSource() migrations.Source {
 	return passkeypg.UserAnonymizeAuthorityMigrationSource{Version: userAnonymizationPasskeyMigrationVersion}
 }
@@ -119,7 +158,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return identity.UnavailableError{}
 		}
 	}
-	if n.pendingStatus || n.sessionApplication != nil || n.localeApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
+	if n.ownerApplicationsComposed() {
 		present, err := sessionApplicationStorageGuard().exists(ctx, s.state)
 		if err != nil {
 			return checkFailure(ctx, err)
@@ -149,8 +188,8 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			}
 		}
 	}
-	if n.localeApplication != nil || n.sessionCacheCleanup != nil && n.sessionCacheCleanup.applyToOwner {
-		if err := s.requireUserAnonymizationApplicationConstraint(ctx, n.localeApplication != nil); err != nil {
+	if n.ownerApplicationsComposed() {
+		if err := kernel.RequireUserAnonymizeConsumerOwners(ctx, s.state.pool); err != nil {
 			return err
 		}
 	}
@@ -275,20 +314,6 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	return s.requireMFAOTPInputCleanupStorage(ctx, n.mfaOTPInputCleanup)
 }
 
-func (s StoreSet) requireUserAnonymizationApplicationConstraint(ctx context.Context, requireLocale bool) error {
-	var validated bool
-	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
- WHERE conrelid=to_regclass('identity.user_anonymize_consumer_applications') AND contype='c' AND convalidated
- AND conname='user_anonymize_consumer_applications_supported_owner'
- AND (NOT $1::boolean OR position('identity/i18n' in pg_catalog.pg_get_constraintdef(oid))>0))`, requireLocale).Scan(&validated); err != nil {
-		return checkFailure(ctx, err)
-	}
-	if !validated {
-		return identity.UnavailableError{}
-	}
-	return nil
-}
-
 func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if f := s.state.features; f == nil || f.userAnonymization == nil {
 		return catalog, nil
@@ -356,36 +381,33 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		appendOwned("identity_session_anonymization_completion", "identity/session/postgres", steps, sessionCompletionStorageGuard(n.sessionCompletionSchema))
 	}
 	cache := n.sessionCacheCleanup
-	cacheApplication := cache != nil && cache.applyToOwner
-	if n.pendingStatus || n.sessionApplication != nil || cacheApplication || n.localeOwnerApplicationHistory {
+	if n.ownerApplicationsComposed() {
+		// Every installation that records any owner application carries the
+		// whole chain in this fixed order, ending with the all-consumer
+		// widening, so no consumer lane installs a narrowing source of its own.
+		const ownerTable = "user_anonymize_consumer_applications.user_anonymize_consumer_applications_supported_owner"
 		applySteps, err := (kernel.UserAnonymizeSessionApplicationMigrationSource{Version: 1}).Load(ctx)
 		if err != nil {
 			return nil, err
 		}
-		appendOwned("identity_user_anonymization_applications", "identity/postgres", applySteps, sessionApplicationStorageGuard())
-		if cacheApplication || n.localeOwnerApplicationHistory {
-			// Keep the established session-only history readable when the cache
-			// application is disabled after its optional migration has run.
-			const expand, validate = 1, 2
-			extra, err := (kernel.UserAnonymizeCacheApplicationMigrationSource{Version: expand, ValidationVersion: validate}).Load(ctx)
+		appendOwned(userAnonymizationApplicationsNamespace, "identity/postgres", applySteps, sessionApplicationStorageGuard())
+		const expand, validate = 1, 2
+		for _, link := range []struct {
+			namespace string
+			source    migrations.Source
+			value     string
+		}{
+			{userAnonymizationCacheApplicationNamespace, kernel.UserAnonymizeCacheApplicationMigrationSource{Version: expand, ValidationVersion: validate}, ""},
+			{userAnonymizationLocaleApplicationNamespace, kernel.UserAnonymizeLocaleApplicationMigrationSource{Version: expand, ValidationVersion: validate}, "identity/i18n"},
+			{userAnonymizationMFAApplicationNamespace, kernel.UserAnonymizeMFAApplicationMigrationSource{Version: expand, ValidationVersion: validate}, "'identity/mfa'"},
+			{userAnonymizationConsumerOwnersNamespace, kernel.UserAnonymizeConsumerOwnerMigrationSource{Version: expand, ValidationVersion: validate}, "'identity/email'"},
+		} {
+			extra, err := link.source.Load(ctx)
 			if err != nil {
 				return nil, err
 			}
-			appendOwned("identity_user_anonymization_cache_application", "identity/postgres", extra,
-				migrationGuard{version: expand, schema: "identity",
-					constraints: []string{"user_anonymize_consumer_applications.user_anonymize_consumer_applications_supported_owner"}})
-		}
-		if n.localeOwnerApplicationHistory {
-			// Cache schema precedes locale in every installation so both
-			// histories have the same SQL and preserve already-applied rows.
-			const expand, validate = 1, 2
-			extra, err := (kernel.UserAnonymizeLocaleApplicationMigrationSource{Version: expand, ValidationVersion: validate}).Load(ctx)
-			if err != nil {
-				return nil, err
-			}
-			appendOwned("identity_user_anonymization_locale_application", "identity/postgres", extra,
-				migrationGuard{version: expand, schema: "identity", constraintValue: "identity/i18n",
-					constraints: []string{"user_anonymize_consumer_applications.user_anonymize_consumer_applications_supported_owner"}})
+			appendOwned(link.namespace, "identity/postgres", extra,
+				migrationGuard{version: expand, schema: "identity", constraintValue: link.value, constraints: []string{ownerTable}})
 		}
 	}
 	if cache != nil {

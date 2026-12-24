@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Any composition that records an anonymization owner application now
+  installs the whole owner-application chain in one fixed order: the
+  applications table, the cache, locale and MFA allowances, then the
+  all-consumer widening. Startup and readiness call
+  `RequireUserAnonymizeConsumerOwners`, and the migration catalog refuses a
+  per-consumer application history placed after the widening.
+
 - Add `APIKey.PermissionNarrowing` and `WorkerSet.NarrowAPIKeyPermissions`:
   a scheduled page of the API-key permission narrowing sweep, for user keys
   and, with `OrganizationOwned`, organization keys.

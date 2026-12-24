@@ -2,10 +2,12 @@ package reference
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -172,10 +174,13 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		if err := stores.requireUserAnonymizationLocalePreferenceStorage(bounded); err != nil {
 			return deny("schema_unavailable")
 		}
-		if owner.localeApplication != nil {
-			if err := stores.requireUserAnonymizationApplicationConstraint(bounded, true); err != nil {
-				return deny("schema_unavailable")
-			}
+	}
+	if owner := state.features.userAnonymization; owner != nil && owner.ownerApplicationsComposed() {
+		var narrowed identity.ForbiddenError
+		if err := kernel.RequireUserAnonymizeConsumerOwners(bounded, state.pool); errors.As(err, &narrowed) {
+			return deny("schema_incompatible")
+		} else if err != nil {
+			return deny("schema_unavailable")
 		}
 	}
 	if owner := state.features.userAnonymization; owner != nil && owner.queuedDelivery != nil {
