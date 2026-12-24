@@ -267,7 +267,8 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 	if err != nil {
 		return out, identity.ForbiddenError{}
 	}
-	crypto, err := capability.NewService(s.config().Capability.Crypto)
+	verify := crossClockCapabilityConfig(s.config().Capability.Crypto)
+	crypto, err := capability.NewService(verify)
 	if err != nil {
 		return out, identity.UnavailableError{}
 	}
@@ -288,7 +289,7 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 	digest := sha256.Sum256(frame)
 	clear(frame)
 	payload := grant.Payload()
-	if len(payload.Caveats) != 1 || !payload.IssuedAt.Equal(binding.IssuedAt) || !payload.ExpiresAt.Equal(binding.ExpiresAt) || grant.Authorize(capability.Use{Issuer: s.config().Capability.Crypto.Issuer, Audience: s.config().Capability.Audience, Subject: string(b.UserID), Tenant: string(b.TenantID), Resource: b.RecordID, Operation: "identity.oauth.callback", Caveats: map[string]string{"identity.oauth.rp.binding": base64.RawURLEncoding.EncodeToString(digest[:])}}) != nil {
+	if !crossClockCapabilityCurrent(verify, grant) || len(payload.Caveats) != 1 || !payload.IssuedAt.Equal(binding.IssuedAt) || !payload.ExpiresAt.Equal(binding.ExpiresAt) || grant.Authorize(capability.Use{Issuer: s.config().Capability.Crypto.Issuer, Audience: s.config().Capability.Audience, Subject: string(b.UserID), Tenant: string(b.TenantID), Resource: b.RecordID, Operation: "identity.oauth.callback", Caveats: map[string]string{"identity.oauth.rp.binding": base64.RawURLEncoding.EncodeToString(digest[:])}}) != nil {
 		return out, identity.ForbiddenError{}
 	}
 	plan, err := s.issuer.PrepareOAuthCallbackConsumption(ctx, b, out.stateProof, binding.StateReplayKeyVersion)
