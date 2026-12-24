@@ -103,6 +103,8 @@ github.com/faustbrian/go-identity/postgres v0.0.0-20261224135840-8a5602c51c3b h1
 github.com/faustbrian/go-identity/postgres v0.0.0-20261224135840-8a5602c51c3b/go.mod h1:utlf7KdUQMdiJGp/SfsKmvToB7HxOxpj+B1Ws/rmbpM=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261224151738-70b02030b927 h1:1XeDtGWAeM1lqXKhXx6TxhQ6RZ6zsX+dqCIo0+ziHQU=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261224151738-70b02030b927/go.mod h1:utlf7KdUQMdiJGp/SfsKmvToB7HxOxpj+B1Ws/rmbpM=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261224191408-7c69f15141a9 h1:3d93aGMQdZsfkM3lt6qp9vvz3F2F5g0tQ0pqALR8SSA=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261224191408-7c69f15141a9/go.mod h1:zTkIcEofMM6BEDUIjaRXpsVrJNBzHnQ0CwalmI2aYKs=
 github.com/faustbrian/go-identity/risk v0.0.0-20261224131319-16b1aa73923c h1:ClqwUsJfGQYPfYX3zn6O2Lu37C6ql2o0xobE/O4En2o=
 github.com/faustbrian/go-identity/risk v0.0.0-20261224131319-16b1aa73923c/go.mod h1:C3Nfgat2dL5rIV7iK9BVjf6+suQdoefVUGak+0qRnsc=
 github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848 h1:eDr9pHYeqSKVBYTJ30m1sPlXCEhbWV8arKSZEr/MbRw=
@@ -137,6 +139,7 @@ github.com/faustbrian/go-migrations/v3 v3.2.2 h1:2TR2ExkaaRWQIkuQjK25rUsH4RWmr8o
 github.com/faustbrian/go-migrations/v3 v3.2.2/go.mod h1:h9WNJuNOR77bYc9ni8VPeyFTAyQcmyjCAmT5Bko8w60=
 github.com/faustbrian/go-oauth-server v0.0.0-20261224065725-74ed1a2a98bf h1:XkfCGbbGU7x0vqaVV0oJzV57Nwt7pxOeqxD7R83g8WI=
 github.com/faustbrian/go-oauth-server v0.0.0-20261224065725-74ed1a2a98bf/go.mod h1:6Gqq2lRjHb0rEDN8XbopQvwOaAT8aGuO2hGM5U4dEgk=
+github.com/faustbrian/go-oauth-server v0.0.0-20261224151740-8313d3354017 h1:/DVPrtUXXwGNJth8D3U3mnM5Y9qkREGQ60iH5KNvp6w=
 github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820 h1:/5nveXXAZ0rYYsxG8uJbQDxkC9rse6kIEOeq2yGr2C8=
 github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820/go.mod h1:BpEy2DPz/YR5C9gcBcKAxkG4fO+jo6WLwjNDy075MYY=
 github.com/faustbrian/go-password/v2 v2.1.0 h1:wN8mjojmw9A3Z3GerLJRTRBUKqXzJDTF/CtgxxEeWug=
