@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -167,7 +168,10 @@ ALTER TABLE @schema@.sessions VALIDATE CONSTRAINT session_credential_continuatio
 // sessions: the OAuth-primary record and continuation constraints, or the
 // clock-lead pair that MFAClockLeadMigrationSource derived from them, must be
 // the installed, validated ones. Anything else is schema-incompatible
-// (ForbiddenError); a failed read is UnavailableError. It reads catalog
+// (ForbiddenError). When the clock lead took effect but its checks lost the
+// clock-lead names, as after OAuthMFAMigrationSource ran again, the
+// ForbiddenError is joined with ErrMFAClockLeadReplaced. A failed read is
+// UnavailableError. It reads catalog
 // metadata only, through the borrowed pool within the caller's deadline.
 func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, schema string) error {
 	if ctx == nil || pool == nil || !validSchema(schema) {
@@ -192,8 +196,71 @@ func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, sche
 		}
 		return identity.UnavailableError{}
 	}
+	reverted, err := mfaClockLeadReverted(bounded, pool, schema)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return identity.UnavailableError{}
+	}
+	if reverted {
+		return errors.Join(identity.ForbiddenError{}, ErrMFAClockLeadReplaced)
+	}
 	if !ready {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// ErrMFAClockLeadReplaced reports a session schema where
+// MFAClockLeadMigrationSource took effect but its record and continuation
+// checks no longer carry the clock-lead names, for example because
+// OAuthMFAMigrationSource ran again after it. No supported history reaches
+// this state; restore the clock-lead pair before serving sessions.
+var ErrMFAClockLeadReplaced = errors.New("session/postgres: MFA clock-lead record checks were replaced; OAuthMFAMigrationSource must not run after MFAClockLeadMigrationSource")
+
+// mfaClockLeadReverted reports whether the clock lead's relaxed clauses are
+// installed under any name other than the clock-lead pair, or the clock-lead
+// record check lost its continuation partner. The relaxed clauses are the
+// durable evidence that MFAClockLeadMigrationSource was applied.
+func mfaClockLeadReverted(ctx context.Context, pool *database.Pool, schema string) (bool, error) {
+	rows, err := pool.Raw().Query(ctx, `SELECT c.conname::text, pg_catalog.pg_get_expr(c.conbin,c.conrelid) FROM pg_catalog.pg_constraint c
+ WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c' AND (c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%')`, pgx.Identifier{schema}.Sanitize())
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	names := map[string]string{}
+	for rows.Next() {
+		var name, predicate string
+		if err := rows.Scan(&name, &predicate); err != nil {
+			return false, err
+		}
+		names[name] = predicate
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return mfaClockLeadRevertedIn(names), nil
+}
+
+// mfaClockLeadRevertedIn is mfaClockLeadReverted over installed check names
+// and predicates.
+func mfaClockLeadRevertedIn(checks map[string]string) bool {
+	_, lead := checks[mfaClockLeadConstraint]
+	_, continuation := checks[mfaClockLeadContinuationConstraint]
+	if lead != continuation {
+		return true
+	}
+	for name, predicate := range checks {
+		if name == mfaClockLeadConstraint {
+			continue
+		}
+		for _, clause := range mfaClockLeadClauses(identity.MaximumStampLead) {
+			if strings.Contains(predicate, clause[1]) {
+				return true
+			}
+		}
+	}
+	return false
 }
