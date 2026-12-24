@@ -61,6 +61,23 @@ func (p referenceLegalHoldPolicy) Decide(ctx context.Context, c authorization.De
 	return authorization.Decision{Outcome: outcome, Revision: authorization.Revision(p.revision)}, nil
 }
 
+// referenceDeletionReconciler is the deployment service account that closes
+// admitted deletions. It is never a user and holds no membership.
+const referenceDeletionReconciler = "reference-deletion-reconciler"
+
+type referenceDeletionClosePolicy struct{ revision uint64 }
+
+func (p referenceDeletionClosePolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return authorization.Decision{}, err
+	}
+	outcome := authorization.Deny
+	if string(c.Request.Tenant) == otpTenant && string(c.Request.Subject.ID) == referenceDeletionReconciler && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Action == organizationpg.DeletionCloseAction && c.Request.Resource.Type == "organization" {
+		outcome = authorization.Allow
+	}
+	return authorization.Decision{Outcome: outcome, Revision: authorization.Revision(p.revision)}, nil
+}
+
 func referenceDeletionProfile() organization.DeletionPreparationConfig {
 	profile := organization.DeletionPreparationConfig{Version: 1, ProofAudience: "reference-organization-lifecycle", ConsumerManifestVersion: "reference-deletion-v1"}
 	for _, consumer := range organization.OrganizationDeletionConsumers() {
@@ -77,6 +94,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 		Profile:    referenceDeletionProfile(),
 		CascadeKey: [32]byte{41},
 		Hold:       organization.OrganizationHoldConfig{Profile: organization.OrganizationHoldProfile{Version: 1, TenantID: otpTenant, ActorID: referenceDeletionPrivacyAdmin, AuthorityID: "reference-legal-operator", PolicyVersion: c.Organization.Core.PolicyVersion}, Authorization: referenceLegalHoldPolicy{revision: c.Organization.Core.PolicyVersion}},
+		Closure:    reference.OrganizationDeletionClosureConfiguration{ActorID: referenceDeletionReconciler, Authorization: referenceDeletionClosePolicy{revision: c.Organization.Core.PolicyVersion}},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
 	c.PasswordSignup.Native.SelectUser = func(ctx context.Context) (identity.UserID, error) {
@@ -94,7 +112,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 
 func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
 	t.Helper()
-	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version"} {
+	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization"} {
 		candidate, org := c, *c.Organization
 		candidate.Organization = &org
 		http := *c.HTTPOrganization
@@ -123,6 +141,10 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 			org.Deletion.Profile.Consumers = org.Deletion.Profile.Consumers[1:]
 		case "profile-version":
 			org.Deletion.Profile.Version = 2
+		case "closure-actor":
+			org.Deletion.Closure.ActorID = ""
+		case "closure-authorization":
+			org.Deletion.Closure.Authorization = nil
 		}
 		if graph, err := reference.ComposeStores(candidate, deps); err == nil {
 			bounded, stop := context.WithTimeout(context.Background(), time.Second)
@@ -303,6 +325,7 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT o.state,d.cascade_id FROM organization.organizations o JOIN organization.deletion_cascades d USING(tenant_id,organization_id) WHERE o.tenant_id=$1 AND o.organization_id=$2`, otpTenant, string(org)).Scan(&status, &cascade); err != nil || status != "archived" || cascade != string(fresh.CascadeID) {
 		t.Fatal("the deletion-pending cascade is not durable", status, cascade, err)
 	}
+	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, fresh)
 	proveReferenceOrganizationDeletionEnableLater(t, ctx, f, c, deps)
 }
 
@@ -341,4 +364,73 @@ func proveReferenceOrganizationDeletionEnableLater(t *testing.T, ctx context.Con
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class t ON t.oid=c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='identity_password' AND t.relname='reauthentication_records' AND c.conname='reauthentication_consumption_complete'`).Scan(&check); err != nil || !strings.Contains(check, "identity.organization.delete") {
 		t.Fatal("the live consumption CHECK lost the delete purpose", err)
 	}
+}
+
+var referenceDeletionEvidenceKey = func() identity.LifecycleAcknowledgementEvidenceKey {
+	k, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, [32]byte{43})
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
+
+// The deployment reconciler closes the admitted deletion in Go: it stays
+// pending until every manifest consumer acknowledged, then deletes the
+// organization once, keeping its slug for the tombstone.
+func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, org organization.ID, plan organizationhttp.DeletionPlanResponse) {
+	t.Helper()
+	closer, err := features.OrganizationDeletionClosure()
+	if err != nil || closer == nil {
+		t.Fatal("the selected deletion reconciler is unavailable", err)
+	}
+	request := organizationpg.DeletionCloseRequest{TenantID: otpTenant, OrganizationID: org, CascadeID: plan.CascadeID, Generation: plan.Generation, CorrelationID: "deletion-close"}
+	if got, err := closer.Close(ctx, request); err != nil || got.Status != organization.CascadeDeletionPending {
+		t.Fatal("an unacknowledged deletion closed", got.Status, err)
+	}
+	// Every acknowledgement names the admission's own lifecycle event.
+	profile, event, err := closer.AdmissionEvent(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
+	if err != nil || profile != identity.LifecycleEventKernelLifecycleSHA256V1 || len(event) != 64 {
+		t.Fatal("the admission event is unavailable", profile, err)
+	}
+	for _, consumer := range organization.OrganizationDeletionConsumers() {
+		if consumer == "organization" {
+			continue
+		}
+		ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(plan.CascadeID), Generation: plan.Generation, ConsumerID: consumer, ContractVersion: 1,
+			EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: 3, MutationVersion: 3,
+			Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UnixMicro()}, referenceDeletionEvidenceKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := f.pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = closer.Acknowledge(ctx, tx, otpTenant, org, ack); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal("acknowledge", consumer, err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := closer.Close(ctx, request); err != nil || got.Status != organization.CascadeDeletionPending {
+		t.Fatal("closed before the organization acknowledged itself", got.Status, err)
+	}
+	if err := closer.AcknowledgeOrganization(ctx, otpTenant, org, plan.CascadeID, plan.Generation, referenceDeletionEvidenceKey); err != nil {
+		t.Fatal("the organization did not acknowledge its own authority", err)
+	}
+	got, err := closer.Close(ctx, request)
+	if err != nil || got.Status != organization.CascadeDeleted || got.Receipt.Receipt.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("a fully acknowledged deletion did not close as deleted", got.Status, err)
+	}
+	if again, err := closer.Close(ctx, request); err != nil || again.Status != organization.CascadeDeleted {
+		t.Fatal("a closed deletion did not answer its closure", again.Status, err)
+	}
+	var state, name, slug string
+	var active int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT o.state,o.name,o.slug,(SELECT count(*)::int FROM organization.memberships m WHERE m.tenant_id=o.tenant_id AND m.organization_id=o.organization_id AND m.state='active') FROM organization.organizations o WHERE o.tenant_id=$1 AND o.organization_id=$2`, otpTenant, string(org)).Scan(&state, &name, &slug, &active); err != nil || state != "deleted" || name != "deleted" || slug != "reference-deletion" || active != 0 {
+		t.Fatal("the closed organization is not a tombstone", state, name, slug, active, err)
+	}
+	t.Log("organization deletion closure proof complete")
 }

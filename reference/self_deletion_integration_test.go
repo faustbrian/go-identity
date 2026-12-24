@@ -191,6 +191,19 @@ func proveReferenceSelfDeletionHTTP(t *testing.T, ctx context.Context, f liveSto
 		}
 	}
 	membership(human.user, "active")
+	// The human also solely owned an organization whose deletion closed: a
+	// tombstone with its memberships removed and its counts frozen. It never
+	// makes the human a sole owner; the requests below are decided by
+	// self-archived alone. This graph installs only the organization owner's
+	// base history, without the closure's guard, so the fixture writes the
+	// closure's end state directly; go-organization proves the closure writes
+	// exactly this state.
+	if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO organization.organizations(tenant_id,organization_id,slug,name,state,version,member_count,owner_count) VALUES($1,'self-deleted','self-deleted','deleted','deleted',3,1,1)`, otpTenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO organization.memberships(tenant_id,organization_id,user_id,role,state,version,authorization_version) VALUES($1,'self-deleted',$2,'owner','removed',2,1)`, otpTenant, string(human.user)); err != nil {
+		t.Fatal(err)
+	}
 	untouched := func(why string) {
 		t.Helper()
 		var status, disposition string

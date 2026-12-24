@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Breaking: `OrganizationDeletionConfiguration.Closure` is required. It
+  selects the deployment reconciler (service account and authorization for
+  `organization.deletion.close`) that records consumer acknowledgements and
+  closes admitted deletions through `FeatureSet.OrganizationDeletionClosure`,
+  in Go only. The closure tables append to the `identity_organization_deletion`
+  history as step 6. A closed deletion leaves a final tombstone whose former
+  sole owner can be deleted.
+
 - `SecurityKeyConfiguration.Assertion` and
   `HTTPMFAConfiguration.PasswordSecurityKeyOptions` select security-key
   assertion options for a password-MFA continuation at

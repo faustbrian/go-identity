@@ -6,6 +6,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -21,12 +22,24 @@ import (
 // selects the membership-free, tenant-bound privacy administrator that alone
 // initializes, places and releases a legal hold; it adds no HTTP route.
 // CascadeKey is the nonzero deployment secret the plan route derives cascade
-// IDs with; keep it stable. Terminal closure is not selected.
+// IDs with; keep it stable. Closure selects the deployment reconciler that
+// records consumer acknowledgements and closes admitted deletions; it adds no
+// HTTP route.
 type OrganizationDeletionConfiguration struct {
 	Primary    passwordpg.ActionPrimaryConfig
 	Profile    organization.DeletionPreparationConfig
 	Hold       organization.OrganizationHoldConfig
 	CascadeKey [32]byte
+	Closure    OrganizationDeletionClosureConfiguration
+}
+
+// OrganizationDeletionClosureConfiguration selects the deployment service
+// account that closes admitted deletions. Authorization must allow exactly
+// that account organization.deletion.close on the organization resource. The
+// closure reads the deletion's own consumer manifest, Profile.
+type OrganizationDeletionClosureConfiguration struct {
+	ActorID       identity.ActorID
+	Authorization authorization.Service
 }
 
 // Format redacts retained primary configuration and keys.
@@ -51,6 +64,7 @@ type organizationDeletionState struct {
 	operations *organizationpg.OperationService
 	config     organizationpg.DeletionPlanConfig
 	holds      *organizationpg.OrganizationHoldService
+	closure    *organizationpg.DeletionClosureService
 	cascadeKey [32]byte
 	mu         sync.Mutex
 	plans      *organizationpg.DeletionPlanService
@@ -76,7 +90,11 @@ func composeOrganizationDeletion(n OrganizationConfiguration, proofs *passwordVe
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_legal_hold"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, cascadeKey: d.CascadeKey}, nil
+	closure, err := organizationpg.NewDeletionClosureService(operations, organizationpg.DeletionClosureConfig{ActorID: d.Closure.ActorID, Authorization: d.Closure.Authorization, Profile: d.Profile})
+	if err != nil {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
+	}
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, cascadeKey: d.CascadeKey}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -135,6 +153,19 @@ func (f FeatureSet) OrganizationLegalHolds() (*organizationpg.OrganizationHoldSe
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion"}
 	}
 	return f.state.features.organization.deletion.holds, nil
+}
+
+// OrganizationDeletionClosure returns the native deletion reconciler selected
+// by OrganizationConfiguration.Deletion. It performs no IO. Closure runs in Go
+// or a worker only; no HTTP route acknowledges or closes a deletion.
+func (f FeatureSet) OrganizationDeletionClosure() (*organizationpg.DeletionClosureService, error) {
+	if err := organizationSelected(f.state, false); err != nil {
+		return nil, err
+	}
+	if f.state.features.organization.deletion == nil {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion"}
+	}
+	return f.state.features.organization.deletion.closure, nil
 }
 
 // deletionPorts keeps an unselected deletion owner a nil interface, so the

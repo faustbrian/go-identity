@@ -252,6 +252,22 @@ func proveReferenceAdminUserDeleteHTTP(t *testing.T, ctx context.Context, f live
 		if disposition, cascades := pending(archivist); disposition != "idle" || cascades != 0 {
 			t.Fatal("refused archived-owner deletion wrote", disposition, cascades)
 		}
+		// Once the organization's deletion closes, it is a tombstone: its
+		// name redacted, its memberships removed and its counts frozen. Its
+		// former sole owner is no longer an owner and can be deleted. This
+		// graph cannot compose the organization owner beside the password-MFA
+		// administrator, so the closure's guard is not installed and this
+		// fixture writes the closure's end state directly; go-organization
+		// proves the closure writes exactly this state.
+		if _, err := f.pool.Raw().Exec(ctx, `UPDATE organization.memberships SET state='removed',version=version+1 WHERE tenant_id=$1 AND organization_id='archived-org'`, otpTenant); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Raw().Exec(ctx, `UPDATE organization.organizations SET state='deleted',name='deleted',version=version+1 WHERE tenant_id=$1 AND organization_id='archived-org'`, otpTenant); err != nil {
+			t.Fatal(err)
+		}
+		if status, body := send(versions(archivist), adminCookies, adminCSRF, "deleted-organization-owner"); status != http.StatusOK || body["status"] != "deletion-pending" {
+			t.Fatal("the former sole owner of a deleted organization was not deletable", status, body)
+		}
 	}
 	if !absent {
 		// More active memberships than the check reads is a definite refusal.

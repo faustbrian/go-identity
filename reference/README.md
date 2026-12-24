@@ -76,6 +76,27 @@ so the order they are enabled in matters on an existing database:
   installs the later purpose's migrations against the live constraint.
   Selecting every needed feature before the first migration avoids it.
 
+## Close an admitted organization deletion
+
+`OrganizationDeletionConfiguration.Closure` selects the deployment service
+account that closes admitted deletions; its `Authorization` must allow that
+account `organization.deletion.close` on the organization resource. No HTTP
+route acknowledges or closes a deletion. A worker or Go caller obtains
+`FeatureSet.OrganizationDeletionClosure()` and:
+
+- records each manifest consumer's sealed lifecycle acknowledgement with
+  `Acknowledge`, in the consumer's own transaction, and the organization's own
+  with `AcknowledgeOrganization`;
+- calls `Close`, which answers deletion-pending until every consumer has
+  acknowledged applied or not-applicable at its exact contract version. A held
+  or unknown legal hold closes as archived-held and keeps the data. Otherwise
+  the organization becomes a final tombstone: the slug is kept for the
+  tombstone lifetime, the name becomes `deleted`, and memberships and role
+  bindings are removed, so its former sole owner can be deleted.
+
+The closure tables append to the `identity_organization_deletion` history as
+step 6, so an existing deletion store applies it as one more native step.
+
 ## Select an active team for one browser session
 
 Select `Organization.Core.Teams` and `Organization.ActiveTeamSelection`
