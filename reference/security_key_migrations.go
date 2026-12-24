@@ -169,7 +169,22 @@ func securityKeyPasswordHistory(ctx context.Context, catalog []migrationHistory)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_security_key_password_history"}
 	}
+	// The native source returns the base unchanged followed by exactly the
+	// three allocated steps; any other shape is refused, not composed.
+	if len(steps) != len(passwords)+3 {
+		return nil, identity.InvalidInputError{Field: "reference_security_key_password_history"}
+	}
+	for i, step := range passwords {
+		if steps[i].Version() != step.Version() {
+			return nil, identity.InvalidInputError{Field: "reference_security_key_password_history"}
+		}
+	}
 	steps = steps[len(passwords):]
+	for i, step := range steps {
+		if step.Version() != securityKeyPasswordVersion+migrations.Version(i) {
+			return nil, identity.InvalidInputError{Field: "reference_security_key_password_history"}
+		}
+	}
 	h := migrationHistory{namespace: securityKeyPasswordNamespace, history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
 		guards: []migrationGuard{{version: securityKeyPasswordVersion + 2, schema: "identity_password", constraints: []string{"reauthentication_records.reauthentication_consumption_complete"}, constraintValue: "identity.mfa.security-key-register-options"}}}
 	for _, step := range steps {
