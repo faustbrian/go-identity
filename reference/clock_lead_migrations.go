@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 
+	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -58,6 +59,28 @@ func clockLeadHistory(ctx context.Context, namespace, schema string, stages []cl
 		}
 		h.guards = append(h.guards, migrationGuard{version: steps[0].Version(), schema: schema, constraints: []string{stage.constraint}})
 		h.history = append(h.history, steps...)
+	}
+	return h, nil
+}
+
+// proxyPreviewClockLeadMigrationHistory follows identity_social_oauth, after
+// its preview binding, preview retirement and maintenance stages, and swaps
+// whichever preview shape check they installed. It is its own namespace so
+// that a later maintenance phase still appends to identity_social_oauth's own
+// ledger instead of landing below an applied clock-lead version; preview
+// retirement selected only after this history is applied fails loudly at its
+// expansion, which drops the base check by name. It is allocated above every
+// identity/oauth/postgres version the preview history uses, so schema export
+// orders it after the table.
+func proxyPreviewClockLeadMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
+	steps, err := (oauthpg.ProxyPreviewClockLeadMigrationSource{Schema: schema, Version: clockLeadVersionBase}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	h := migrationHistory{namespace: "identity_social_oauth_preview_clock_lead", history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
+		guards: []migrationGuard{{version: clockLeadVersionBase, schema: schema, constraints: []string{"proxy_preview_bindings.proxy_preview_bindings_clock_lead_shape"}}}}
+	for _, step := range steps {
+		h.owners[step.Version()] = "identity/oauth/postgres"
 	}
 	return h, nil
 }

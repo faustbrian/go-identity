@@ -5,6 +5,7 @@ package reference
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"os"
 	"strconv"
@@ -25,6 +26,49 @@ import (
 func TestRiskClockLeadHistoriesInstallAfterTheirTables(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	db := clockLeadFreshDatabase(t, ctx)
+	stores := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}}}
+	catalog, err := stores.migrationCatalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signup, err := passwordSignupCaptchaMigrationCatalog(ctx, catalog, "captcha_store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Apply only the CAPTCHA schema's own history; the kernel counter
+	// preparation it also selects needs the full feature kernel prefix.
+	for _, history := range signup {
+		if history.namespace == "identity_signup_captcha" {
+			catalog = append(catalog, history)
+		}
+	}
+	captcha, err := captchaClockLeadMigrationHistory(ctx, "captcha_store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog = append(catalog, captcha)
+	applyClockLeadHistories(t, ctx, db, catalog)
+	for _, want := range []struct{ schema, table, constraint, original string }{
+		{"risk_store", "counter_charges", "counter_charges_prepared_at_lead_check", "CHECK ((isfinite(prepared_at) AND (prepared_at <= observed_at)))"},
+		{"risk_store", "velocity_attempts", "velocity_attempts_recorded_at_lead_check", "CHECK ((isfinite(recorded_at) AND (recorded_at >= prepared_at)))"},
+		{"risk_store", "issued_evidence", "issued_evidence_lifetime_lead_check", "CHECK (((expires_at > issued_at) AND ((expires_at - issued_at) <= '00:02:00'::interval)))"},
+		{"captcha_store", "issued_evidence", "issued_evidence_lifetime_lead_check", "CHECK (((expires_at > issued_at) AND ((expires_at - issued_at) <= '00:02:00'::interval)))"},
+		{"captcha_store", "captcha_issued_evidence", "captcha_issued_evidence_lifetime_lead_check", "CHECK (((expires_at > issued_at) AND ((expires_at - issued_at) <= '00:02:00'::interval)))"},
+	} {
+		var lead, original int
+		err := db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE c.conname=$2 AND c.convalidated), count(*) FILTER (WHERE pg_catalog.pg_get_constraintdef(c.oid)=$3)
+ FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1)`, want.schema+"."+want.table, want.constraint, want.original).Scan(&lead, &original)
+		if err != nil || lead != 1 || original != 0 {
+			t.Fatal("clock-lead swap not installed after its table", want.schema, want.table, lead, original, err)
+		}
+	}
+}
+
+// clockLeadFreshDatabase creates an owned database on the disposable primary
+// and drops it when the test ends.
+func clockLeadFreshDatabase(t *testing.T, ctx context.Context) *sql.DB {
+	t.Helper()
 	port, err := strconv.Atoi(os.Getenv("IDENTITY_REFERENCE_POSTGRES_PORT"))
 	if err != nil || port < 1 || port > 65535 {
 		t.Fatal("explicit disposable loopback service port required")
@@ -59,28 +103,12 @@ func TestRiskClockLeadHistoriesInstallAfterTheirTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := stdlib.OpenDB(*config)
-	defer db.Close()
-	stores := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}}}
-	catalog, err := stores.migrationCatalog(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signup, err := passwordSignupCaptchaMigrationCatalog(ctx, catalog, "captcha_store")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Apply only the CAPTCHA schema's own history; the kernel counter
-	// preparation it also selects needs the full feature kernel prefix.
-	for _, history := range signup {
-		if history.namespace == "identity_signup_captcha" {
-			catalog = append(catalog, history)
-		}
-	}
-	captcha, err := captchaClockLeadMigrationHistory(ctx, "captcha_store")
-	if err != nil {
-		t.Fatal(err)
-	}
-	catalog = append(catalog, captcha)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func applyClockLeadHistories(t *testing.T, ctx context.Context, db *sql.DB, catalog []migrationHistory) {
+	t.Helper()
 	for _, history := range catalog {
 		backend, err := migrationdb.New(db)
 		if err != nil {
@@ -99,18 +127,43 @@ func TestRiskClockLeadHistoriesInstallAfterTheirTables(t *testing.T) {
 			t.Fatal("apply history", history.namespace, err)
 		}
 	}
-	for _, want := range []struct{ schema, table, constraint, original string }{
-		{"risk_store", "counter_charges", "counter_charges_prepared_at_lead_check", "CHECK ((isfinite(prepared_at) AND (prepared_at <= observed_at)))"},
-		{"risk_store", "velocity_attempts", "velocity_attempts_recorded_at_lead_check", "CHECK ((isfinite(recorded_at) AND (recorded_at >= prepared_at)))"},
-		{"risk_store", "issued_evidence", "issued_evidence_lifetime_lead_check", "CHECK (((expires_at > issued_at) AND ((expires_at - issued_at) <= '00:02:00'::interval)))"},
-		{"captcha_store", "issued_evidence", "issued_evidence_lifetime_lead_check", "CHECK (((expires_at > issued_at) AND ((expires_at - issued_at) <= '00:02:00'::interval)))"},
-		{"captcha_store", "captcha_issued_evidence", "captcha_issued_evidence_lifetime_lead_check", "CHECK (((expires_at > issued_at) AND ((expires_at - issued_at) <= '00:02:00'::interval)))"},
+}
+
+// TestProxyPreviewClockLeadInstallsAfterThePreviewHistory applies the OAuth
+// preview history, with and without preview retirement, then its clock lead,
+// in catalog order. The lead replaces whichever shape check was installed.
+func TestProxyPreviewClockLeadInstallsAfterThePreviewHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		phase    OAuthProxyMaintenanceSchema
+		original string
+	}{
+		{"base shape", 0, "proxy_preview_bindings_check2"},
+		{"retirement shape", OAuthProxyMaintenanceExpand, "proxy_preview_bindings_retirement_shape"},
 	} {
-		var lead, original int
-		err := db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE c.conname=$2 AND c.convalidated), count(*) FILTER (WHERE pg_catalog.pg_get_constraintdef(c.oid)=$3)
- FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1)`, want.schema+"."+want.table, want.constraint, want.original).Scan(&lead, &original)
-		if err != nil || lead != 1 || original != 0 {
-			t.Fatal("clock-lead swap not installed after its table", want.schema, want.table, lead, original, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := clockLeadFreshDatabase(t, ctx)
+			base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stores := StoreSet{state: &storeState{
+				config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: tc.phase,
+				features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
+			}}
+			catalog, err := stores.socialOAuthMigrationCatalog(ctx, base[:1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			applyClockLeadHistories(t, ctx, db, catalog)
+			var lead, original int
+			err = db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE c.conname='proxy_preview_bindings_clock_lead_shape' AND c.convalidated), count(*) FILTER (WHERE c.conname=$1)
+ FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('preview_oauth.proxy_preview_bindings')`, tc.original).Scan(&lead, &original)
+			if err != nil || lead != 1 || original != 0 {
+				t.Fatal("preview clock lead not installed after the preview history", lead, original, err)
+			}
+		})
 	}
 }
