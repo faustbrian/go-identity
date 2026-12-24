@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `RequireOrganizationActorPasskeySessionFactors`, fencing an
+  organization actor's passkey session known-empty factor generation in
+  native organization membership or invitation Work, and
+  `OrganizationActorFactorScope`, the consumer scope both organization actor
+  factor fences admit.
+
 - RequirePasswordSigninFactorMethods admits "security-key": a password
   sign-in may offer it only when the account has a confirmed security key.
 - A continuation offering security-key is refused unless the account holds
@@ -21,6 +27,7 @@
   logout-start owner (its exact operation, registered contributor, session
   record and single revoked event), so an OAuth MFA session's logout is
   guarded by its recorded factor.
+||||||| parent of 68057e86 (feat(mfa/postgres): fence passkey org actors)
 
 - `RequireTOTPSessionFactor` also admits a session's own active-organization
   selection Work: contributor organization/postgres (organization.membership),

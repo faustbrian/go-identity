@@ -8,6 +8,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
 )
 
 func organizationActorFactorFixture() (identity.CommandBinding, kernel.FeatureRegistration) {
@@ -92,5 +93,27 @@ func TestOrganizationActorTOTPSessionFactorRejectsInvalidInputBeforeWork(t *test
 	cancel()
 	if err := RequireOrganizationActorTOTPSessionFactor(ctx, kernel.Work{}, nil, "owner", "AAAAAAAAAAAAAAAAAAAAAQ", expected); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled context not returned", err)
+	}
+}
+
+func TestOrganizationActorPasskeySessionFactorsRejectInvalidInputBeforeWork(t *testing.T) {
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
+	if err := RequireOrganizationActorPasskeySessionFactors(nil, kernel.Work{}, nil, session.Session{}); err == nil {
+		t.Fatal("nil context admitted")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := RequireOrganizationActorPasskeySessionFactors(ctx, kernel.Work{}, nil, session.Session{}); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled context not returned", err)
+	}
+	if err := RequireOrganizationActorPasskeySessionFactors(context.Background(), kernel.Work{}, nil, session.Session{}); err == nil {
+		t.Fatal("a non-passkey record reached Work")
+	}
+}
+
+func TestOrganizationActorFactorScopeMatchesTheFenceScope(t *testing.T) {
+	binding, registration := organizationActorFactorFixture()
+	if !OrganizationActorFactorScope(binding, registration, "owner") || OrganizationActorFactorScope(binding, registration, "member") {
+		t.Fatal("exported organization actor scope differs from the fence scope")
 	}
 }
