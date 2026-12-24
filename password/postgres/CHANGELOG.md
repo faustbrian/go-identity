@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- SecurityKeyEnrollmentPrimarySource implements the native security-key
+  enrollment owner's primary port (PrepareSecurityKeyEnrollment,
+  RestoreSecurityKeyEnrollment, RestoreSecurityKeyActivation and
+  AuthenticateSecurityKeySession). Retries require the original session to
+  still be current in the session store. Verify checks the bearer session,
+  its CSRF synchronizer and the caller before any proof is read; a revoked
+  family, an expired session, a rotated version or a foreign caller is
+  refused with no metadata.
+
 - The MFA password, trusted-device and verification sign-in primaries
   answer a current identifier authority behind the primary's snapshot with
   `identity.UnavailableError` (an inconsistent or restored read) instead of

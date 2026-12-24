@@ -9,6 +9,7 @@ import (
 	"github.com/faustbrian/go-identity/mfa"
 
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	password "github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -126,6 +127,111 @@ func (s *SecurityKeyEnrollmentPrimarySource) RestoreForActivation(ctx context.Co
 	c.uri = &u
 	return MFAEnableAdmission{custody: func() mfaEnablePrimaryCustody { return c }}, nil
 }
+
+// PrepareSecurityKeyEnrollment adapts Prepare to the native security-key
+// enrollment owner's primary port for a new options command and its pending
+// factor. It authenticates the original bearer, the exact signed proof and
+// the synchronizer; nothing is consumed here.
+func (s *SecurityKeyEnrollmentPrimarySource) PrepareSecurityKeyEnrollment(ctx context.Context, r mfapg.SecurityKeyOptionsRequest, command identity.CommandID, factor string) (mfapg.SecurityKeyEnrollmentPrimary, error) {
+	admission, err := s.Prepare(ctx, securityKeyEnablePrimaryRequest(r, command, factor))
+	if err != nil {
+		return nil, err
+	}
+	return admission, nil
+}
+
+// RestoreSecurityKeyEnrollment adapts Restore for a retry of the original
+// options command: the request's current bearer, proof and synchronizer must
+// still match the retained snapshot.
+func (s *SecurityKeyEnrollmentPrimarySource) RestoreSecurityKeyEnrollment(ctx context.Context, r mfapg.SecurityKeyOptionsRequest, command identity.CommandID, factor string, snapshot []byte) (mfapg.SecurityKeyEnrollmentPrimary, error) {
+	admission, err := s.Restore(ctx, securityKeyEnablePrimaryRequest(r, command, factor), snapshot)
+	if err != nil {
+		return nil, err
+	}
+	// Restore is IO-free; a retry also discloses the original command's
+	// outcome, so the original session must still be current.
+	if err := s.requireCurrentSession(ctx, r.TenantID, r.Session, admission); err != nil {
+		return nil, err
+	}
+	return admission, nil
+}
+
+// AuthenticateSecurityKeySession implements the enrollment owner's verify
+// gate: the bearer must resolve in the session store to the user's current
+// unrevoked session, and the synchronizer must pass that session's CSRF
+// check. It returns the session ID and version for the owner to compare with
+// the original command's.
+func (s *SecurityKeyEnrollmentPrimarySource) AuthenticateSecurityKeySession(ctx context.Context, tenant identity.TenantID, bearer bearerauth.BearerCredential, csrf session.CSRFToken, user identity.UserID) (string, uint64, error) {
+	if s == nil || s.primary == nil || csrf == (session.CSRFToken{}) {
+		return "", 0, password.ErrPasswordWork
+	}
+	bounded, cancel := context.WithTimeout(ctx, s.primary.source.c.Repository.MaximumDuration)
+	defer cancel()
+	current, err := s.primary.source.lookup(bounded, tenant, bearer)
+	if err != nil {
+		return "", 0, err
+	}
+	b, err := current.Bindings()
+	if err != nil || b.TenantID != tenant || b.UserID != user {
+		return "", 0, identity.ForbiddenError{}
+	}
+	state, err := current.CSRFState().Bindings()
+	if err != nil {
+		return "", 0, identity.ForbiddenError{}
+	}
+	var key session.CSRFKey
+	for _, candidate := range s.primary.csrfKeys {
+		if candidate.Version() == state.KeyVersion {
+			key = candidate
+			break
+		}
+	}
+	if key.Version() == 0 || current.CSRFState().Check(session.CSRFBinding{TenantID: b.TenantID, SessionID: b.SessionID, SessionVersion: b.Version}, csrf, key) != nil {
+		return "", 0, identity.ForbiddenError{}
+	}
+	return b.SessionID, b.Version, nil
+}
+
+// requireCurrentSession looks the bearer up in the session store and requires
+// it to be the admission's original session at its original version.
+func (s *SecurityKeyEnrollmentPrimarySource) requireCurrentSession(ctx context.Context, tenant identity.TenantID, bearer bearerauth.BearerCredential, admission MFAEnableAdmission) error {
+	original, err := admission.Original()
+	if err != nil {
+		return err
+	}
+	want, err := original.Bindings()
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	bounded, cancel := context.WithTimeout(ctx, s.primary.source.c.Repository.MaximumDuration)
+	defer cancel()
+	current, err := s.primary.source.lookup(bounded, tenant, bearer)
+	if err != nil {
+		return err
+	}
+	got, err := current.Bindings()
+	if err != nil || got.TenantID != want.TenantID || got.UserID != want.UserID || got.SessionID != want.SessionID || got.Version != want.Version {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// RestoreSecurityKeyActivation adapts RestoreForActivation for the verify
+// command id that confirms the pending factor created by the options command
+// parent, from that command's retained snapshot.
+func (s *SecurityKeyEnrollmentPrimarySource) RestoreSecurityKeyActivation(ctx context.Context, r mfapg.SecurityKeyVerifyRequest, id, parent identity.CommandID, factor string, snapshot []byte) (mfapg.SecurityKeyActivationPrimary, error) {
+	admission, err := s.RestoreForActivation(ctx, SecurityKeyActivationPrimaryRequest{TenantID: r.TenantID, CommandID: id, FactorID: factor, Session: r.Session, CSRFToken: r.CSRFToken, Caller: r.Caller, Origin: r.Origin, Network: r.Network}, parent, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	return admission, nil
+}
+
+func securityKeyEnablePrimaryRequest(r mfapg.SecurityKeyOptionsRequest, command identity.CommandID, factor string) MFAEnablePrimaryRequest {
+	return MFAEnablePrimaryRequest{TenantID: r.TenantID, CommandID: command, FactorID: factor, Session: r.Session, Proof: r.Proof, Caller: r.Caller, CSRFToken: r.CSRFToken}
+}
+
+var _ mfapg.SecurityKeyEnrollmentPrimarySource = (*SecurityKeyEnrollmentPrimarySource)(nil)
 
 // Format prevents diagnostics from traversing source custody.
 func (SecurityKeyEnrollmentPrimarySource) Format(s fmt.State, _ rune) {
