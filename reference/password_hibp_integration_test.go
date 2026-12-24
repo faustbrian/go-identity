@@ -44,7 +44,9 @@ func referenceHIBPScreeningWithCandidates(t *testing.T, policy risk.Policy, pool
 	}
 	type response struct{ suffix, mode string }
 	responses := make(map[string]response)
-	for _, mode := range []string{"breached", "malformed", "outage", "redirect", "audit-unknown", "new"} {
+	// "restored" is the clean password a compromised account's link reset
+	// sets; it is screened at most once, after the six reset cases.
+	for _, mode := range []string{"breached", "malformed", "outage", "redirect", "audit-unknown", "new", "restored"} {
 		// Synthetic fixtures only. Production derivation stays in the owned client.
 		digest := sha1.Sum([]byte("synthetic-reference-" + mode + "-password"))
 		encoded := strings.ToUpper(hex.EncodeToString(digest[:]))
@@ -60,7 +62,7 @@ func referenceHIBPScreeningWithCandidates(t *testing.T, policy risk.Policy, pool
 		responses[encoded[:5]] = response{encoded[5:], "new"}
 		cleanPrefixes[encoded[:5]] = &atomic.Int32{}
 	}
-	var calls atomic.Int32
+	var calls, restored atomic.Int32
 	var lostAcknowledgement atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -83,6 +85,9 @@ func referenceHIBPScreeningWithCandidates(t *testing.T, policy risk.Policy, pool
 				return
 			}
 			observed.Add(1)
+		}
+		if row.mode == "restored" {
+			restored.Add(1)
 		}
 		switch row.mode {
 		case "breached":
@@ -144,7 +149,10 @@ func referenceHIBPScreeningWithCandidates(t *testing.T, policy risk.Policy, pool
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		wantCalls, wantReconciliation := int32(6), int32(1)
+		wantCalls, wantReconciliation := int32(6)+restored.Load(), int32(1)
+		if restored.Load() > 1 {
+			t.Error("the restored password was screened more than once")
+		}
 		if len(expectedCalls) != 0 {
 			maximumCalls := max(int32(1), int32(len(cleanCandidates)))
 			if len(expectedCalls) != 1 || expectedCalls[0] < 0 || expectedCalls[0] > maximumCalls {

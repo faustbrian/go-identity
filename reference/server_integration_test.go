@@ -111,6 +111,9 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 	}
 	if reset {
 		configureReferencePasswordReset(t, &c, origin, f.pool)
+		if len(resetDelivery) == 0 {
+			c.PasswordCompromise = &reference.PasswordCompromiseConfiguration{PolicyID: "incident-response"}
+		}
 		c.HTTPEmailSignin = nil
 		resetMessages = make(chan referenceResetDeliveryMessage, 1)
 		deps.DeliverySender = referenceResetDeliverySender{messages: resetMessages}
@@ -150,7 +153,7 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 	baseOTP.PreAuth = nil
 	base.OTP, base.HTTPPreAuth, base.HTTPRate, base.HTTPEmailSignin = &baseOTP, nil, nil, nil
 	base.PasswordReset, base.HTTPPasswordReset, base.PasswordSignin = nil, nil, nil
-	base.HTTPPasswordSignin = nil
+	base.HTTPPasswordSignin, base.PasswordCompromise = nil, nil
 	baseStores, err := reference.ComposeStores(base, deps)
 	if err != nil {
 		t.Fatal(err)

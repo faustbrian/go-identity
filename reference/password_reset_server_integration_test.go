@@ -128,7 +128,7 @@ func (referenceResetPolicy) Decide(ctx context.Context, c authorization.Decision
 	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Action == "identity.session.preauth-issue" && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
-	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && (c.Request.Action == "identity.password.reset-request" || c.Request.Action == "identity.password.reset-complete" || c.Request.Action == "identity.password.signin" || c.Request.Action == "identity.password.signin.recover") {
+	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && (c.Request.Action == "identity.password.reset-request" || c.Request.Action == "identity.password.reset-complete" || c.Request.Action == "identity.password.signin" || c.Request.Action == "identity.password.signin.recover" || c.Request.Action == "identity.password.mark-compromised" && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw") {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
 	return (otpReferenceSigninPolicy{}).Decide(ctx, c)
@@ -530,6 +530,91 @@ func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveSto
 	}
 	if current, err := validation.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: newCredential}); err != nil || !current.Authenticated {
 		t.Fatal("replacement-password session not usable", err)
+	}
+	if compromise, err := features.PasswordCompromise(); err == nil {
+		proveReferencePasswordCompromiseRestore(t, ctx, f, compromise, workers, client, baseURL, origin, cookies, messages, signin, validation, newCredential, invoke)
+	}
+}
+
+// proveReferencePasswordCompromiseRestore marks the user's password
+// compromised through the selected native owner, then restores the account
+// over HTTPS with the real link reset: ResetRequest, the delivered link and
+// ResetComplete. The compromised password and its sessions stop working, and
+// only the reset password signs in.
+func proveReferencePasswordCompromiseRestore(t *testing.T, ctx context.Context, f liveStores, compromise *reference.PasswordCompromiseService, workers reference.WorkerSet, client *http.Client, baseURL, origin string, cookies []*http.Cookie, messages <-chan referenceResetDeliveryMessage, signin passwordpg.SigninConfig, validation *session.SessionService, prior session.Credential, invoke func(string, string, []byte) ([]byte, int)) {
+	t.Helper()
+	repository, err := passwordpg.NewRepository(f.pool, signin.Repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := identity.UserID("AAAAAAAAAAAAAAAAAAAAAg")
+	material, err := repository.ReadPasswordCredential(ctx, password.CredentialKey{TenantID: otpTenant, SubjectID: user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := material.Authority()
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	operator := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(command), Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.password.mark-compromised", Resource: authorization.Resource{Type: "identity.user"}, Environment: authorization.Environment{Time: time.Now().UTC()}}}
+	marked, err := compromise.MarkCompromised(ctx, passwordpg.PasswordCompromiseRequest{TenantID: otpTenant, UserID: user, CommandID: command, ExpectedUserVersion: a.User.Version, ExpectedCredentialVersion: a.Credential.Version, ExpectedAuthorityVersion: a.AuthorityVersion, Reason: "credential found in a breach corpus", Caller: operator})
+	if err != nil || marked.Outcome != identity.CommitOutcomeCommitted || marked.CredentialVersion != a.Credential.Version+1 || marked.AuthorityVersion != a.AuthorityVersion+1 {
+		t.Fatal("the reference password compromise did not commit", marked.Outcome, err)
+	}
+	if current, err := validation.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: prior}); err == nil && current.Authenticated {
+		t.Fatal("a session of the compromised password stayed usable")
+	}
+	if denied, _ := referencePasswordLogin(t, ctx, f, client, baseURL, origin, cookies, signin, "synthetic-reference-new-password"); denied.SignedIn {
+		t.Fatal("the compromised password signed in over HTTPS")
+	}
+
+	request, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]string{"commandID": string(request), "identifier": "recipient@example.invalid", "callbackURL": origin + "/reset"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, status := invoke("/v1/password/reset-request", "reference-reset-compromised-001", body)
+	var accepted passwordhttp.ResetRequestResponse
+	if status != http.StatusOK || json.Unmarshal(wire, &accepted) != nil || !accepted.Accepted || accepted.CommitOutcome != "committed" {
+		t.Fatal("the reset link was not requested for the compromised password", status, accepted.Error)
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal("deliver the compromised account's reset link", err)
+	}
+	var link string
+	select {
+	case message := <-messages:
+		link = message.body
+	case <-ctx.Done():
+		t.Fatal("the compromised account's reset link was not delivered")
+	}
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Query().Get("token") == "" {
+		t.Fatal("the compromised account's reset link lost its token")
+	}
+	completion, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err = json.Marshal(map[string]string{"commandID": string(completion), "token": parsed.Query().Get("token"), "newPassword": "synthetic-reference-restored-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(body)
+	wire, status = invoke("/v1/password/reset-complete", "", body)
+	var complete passwordhttp.ResetCompleteResponse
+	if status != http.StatusOK || json.Unmarshal(wire, &complete) != nil || !complete.Completed || complete.CommitOutcome != "committed" || complete.CredentialVersion != marked.CredentialVersion+1 {
+		t.Fatal("the link reset did not restore the compromised password", status, complete.Error)
+	}
+	if denied, _ := referencePasswordLogin(t, ctx, f, client, baseURL, origin, cookies, signin, "synthetic-reference-new-password"); denied.SignedIn {
+		t.Fatal("the compromised password signed in after the restore")
+	}
+	if restored, _ := referencePasswordLogin(t, ctx, f, client, baseURL, origin, cookies, signin, "synthetic-reference-restored-password"); !restored.SignedIn || restored.CommitOutcome != "committed" {
+		t.Fatal("the restored password did not sign in over HTTPS")
 	}
 }
 

@@ -179,6 +179,11 @@ type StoreConfiguration struct {
 	// AdminPasswordSet independently selects keyed non-forced administrative
 	// replacement; its nested HTTP option controls only the canonical route.
 	AdminPasswordSet *AdminPasswordSetConfiguration
+	// PasswordCompromise selects the native operator owner of
+	// identity.password.mark-compromised. It requires PasswordSignin and the
+	// canonical link PasswordReset, the journey that restores a compromised
+	// password; it mounts no route.
+	PasswordCompromise *PasswordCompromiseConfiguration
 	// HTTPAccountList independently selects the current browser user's linked accounts.
 	HTTPAccountList *HTTPAccountListConfiguration
 	// HTTPProfileUpdate independently selects protected browser profile updates.

@@ -195,6 +195,7 @@ type featureState struct {
 	adminAuthorization                    *adminAuthorizationState
 	adminSessionRevokeAll                 *adminSessionRevokeAllState
 	adminPasswordSet                      *adminPasswordSetState
+	passwordCompromise                    *passwordCompromiseState
 	passkey                               *passkeyState
 	anonymous                             *anonymousState
 	httpAnonymous                         *anonymousHTTPState
@@ -381,6 +382,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateAdminPasswordSetSelection(c); err != nil {
+		return err
+	}
+	if err := validatePasswordCompromiseSelection(c); err != nil {
 		return err
 	}
 	if err := validateUserAnonymizationSelection(c); err != nil {
@@ -1624,6 +1628,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if adminPasswordSet != nil && adminPasswordSet.http != nil {
 		adminCandidates = append(adminCandidates, adminPasswordSet.http.admin)
 	}
+	passwordCompromise, err := composePasswordCompromise(c, d)
+	if err != nil {
+		return err
+	}
 	apiKeyDeleteExpired, err := composeAPIKeyDeleteExpired(c, d, sessionOwner, organizationOwner, s.policy, evaluator, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -2343,6 +2351,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminAuthorization = adminAuthorization
 	s.features.adminSessionRevokeAll = adminSessionRevokeAll
 	s.features.adminPasswordSet = adminPasswordSet
+	s.features.passwordCompromise = passwordCompromise
 	s.features.adminMFAReset = adminMFAReset
 	s.features.securityKeys = c.SecurityKeys != nil
 	s.features.securityKeyEnrollment = securityKeyEnrollmentOwner
@@ -2601,6 +2610,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.adminPasswordSet != nil {
 		if err := (StoreSet{state: s}).requireAdminPasswordSetMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.passwordCompromise != nil {
+		if err := (StoreSet{state: s}).requirePasswordCompromiseMigrations(w); err != nil {
 			return err
 		}
 	}

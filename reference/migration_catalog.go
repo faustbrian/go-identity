@@ -417,6 +417,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.passwordCompromiseMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.oneTapSignupMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
