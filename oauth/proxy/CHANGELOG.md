@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Judge the production callback binding, which the production database clock
+  issues, at `identity.DeadlineInstant` in the callback, its command owner and
+  preview completion: an issue time up to `identity.MaximumStampLead` ahead of
+  this host's clock is admitted, one further ahead is refused. Requires the
+  go-identity release with `DeadlineInstant`.
+
 - Expose a no-I/O production callback selector for transport admission and
   the original preview flow and immutable cutoff after acknowledged settlement.
 

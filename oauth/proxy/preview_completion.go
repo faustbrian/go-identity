@@ -173,7 +173,9 @@ func (p *PreviewCompletionAdmission) Open(ctx context.Context, original oauth.Pr
 		return PreviewEvidence{}, CompletionDenied
 	}
 	observed := c.Clock.Now()
-	if observed.Before(original.IssuedAt) || !observed.Before(original.ExpiresAt) {
+	// The production database clock issued the original binding; judge it at
+	// the latest of this clock and its issue time.
+	if issued, err := identity.DeadlineInstant(observed, original.IssuedAt); err != nil || !issued.Before(original.ExpiresAt) {
 		return PreviewEvidence{}, CompletionDenied
 	}
 	cookie, verified := completionCookie(token, c.FlowKeys, stored)
