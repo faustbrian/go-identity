@@ -180,7 +180,10 @@ func (b PasskeySigninCaptchaBridge) Validate(baseCommand identity.Command, now t
 		return ErrInvalidEvidenceExecution
 	}
 	p := b.state.prepared
-	if now.Before(p.Use.CheckedAt) || !now.Before(p.Use.ExpiresAt) || !now.Before(p.CeremonyExpiresAt) {
+	// Use.CheckedAt is application time and now is database time: both
+	// deadlines are judged at the later instant.
+	at, ok := judgedAt(now, p.Use.CheckedAt)
+	if !ok || !at.Before(p.Use.ExpiresAt) || !at.Before(p.CeremonyExpiresAt) {
 		return ErrInvalidEvidenceExecution
 	}
 	return b.MatchCommand(baseCommand)

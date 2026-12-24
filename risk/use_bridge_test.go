@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	identity "github.com/faustbrian/go-identity"
 	"strings"
 	"sync"
 	"testing"
@@ -87,7 +88,9 @@ func TestEvidenceUseNativeBridgePreservesScopeWithoutAuthority(t *testing.T) {
 		func(p *PreparedEvidenceUse) { p.ConsumerActor = strings.Repeat("a", 4096) },
 		func(p *PreparedEvidenceUse) { p.EvidenceDigest = [32]byte{} },
 		func(p *PreparedEvidenceUse) { p.ProofDigest = [32]byte{} },
-		func(p *PreparedEvidenceUse) { p.CheckedAt = p.IssuedAt.Add(-time.Nanosecond) },
+		func(p *PreparedEvidenceUse) {
+			p.CheckedAt = p.IssuedAt.Add(-identity.MaximumStampLead - time.Nanosecond)
+		},
 		func(p *PreparedEvidenceUse) { p.CheckedAt = p.ExpiresAt },
 		func(p *PreparedEvidenceUse) { p.CheckedAt = p.CheckedAt.In(time.FixedZone("same-instant", 3600)) },
 		func(p *PreparedEvidenceUse) { p.ExpiresAt = p.IssuedAt.Add(2*time.Minute + time.Microsecond) },
@@ -133,7 +136,7 @@ func TestEvidenceUseNativeBridgePreservesScopeWithoutAuthority(t *testing.T) {
 			t.Fatal("native formatting leaked")
 		}
 	}
-	for _, at := range []time.Time{now.Add(-time.Nanosecond), record.ExpiresAt, record.ExpiresAt.Add(time.Microsecond)} {
+	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Nanosecond), record.ExpiresAt, record.ExpiresAt.Add(time.Microsecond)} {
 		if claim.Validate(at) == nil {
 			t.Fatal("claim expanded freshness")
 		}
@@ -218,7 +221,7 @@ func TestEvidenceUseNativeBridgePreservesScopeWithoutAuthority(t *testing.T) {
 	if _, err := retired.RecheckUse(original, p, now); err == nil {
 		t.Fatal("retired key recheck accepted")
 	}
-	for _, at := range []time.Time{time.Time{}, now.Add(-time.Microsecond), now.Add(time.Nanosecond), now.In(time.FixedZone("same", 0)), p.ExpiresAt, p.ExpiresAt.Add(time.Microsecond)} {
+	for _, at := range []time.Time{time.Time{}, now.Add(-identity.MaximumStampLead - time.Microsecond), now.Add(time.Nanosecond), now.In(time.FixedZone("same", 0)), p.ExpiresAt, p.ExpiresAt.Add(time.Microsecond)} {
 		if bad, err := issuer.RecheckUse(original, p, at); err == nil || bad.Prepared() != (PreparedEvidenceUse{}) {
 			t.Fatal("primary time boundary expanded")
 		}
