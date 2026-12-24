@@ -84,7 +84,7 @@ func captchaRecordAAD(b identity.CommandBinding, r risk.CaptchaEvidenceRecord) (
 	if b.AnonymousFlowID != "" {
 		subject = identity.FeatureSubjectAnonymousFlow
 	}
-	if b.ValidateFor(CaptchaIssueOperation(subject)) != nil || b.RecordID != string(b.CommandID) || r.KeyVersion == 0 || r.IntentDigest == ([32]byte{}) || r.ProofDigest == ([32]byte{}) || r.EvidenceDigest == ([32]byte{}) || !recordTime(r.IssuedAt) || !recordTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > 2*time.Minute || len(r.Hostname) > 253 || !utf8.ValidString(r.Hostname) {
+	if b.ValidateFor(CaptchaIssueOperation(subject)) != nil || b.RecordID != string(b.CommandID) || r.KeyVersion == 0 || r.IntentDigest == ([32]byte{}) || r.ProofDigest == ([32]byte{}) || r.EvidenceDigest == ([32]byte{}) || !recordTime(r.IssuedAt) || !recordTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > evidenceRecordCeiling || len(r.Hostname) > 253 || !utf8.ValidString(r.Hostname) {
 		return secretenvelope.Context{}, risk.ErrInvalidEvidenceExecution
 	}
 	// Canonical hostname/selected-provider policy is authenticated by the native
