@@ -324,6 +324,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.phoneResetSuppressionMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.scimDeletionMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Wire phone password reset `Request.Suppression`. Selecting it requires
+  preparation provenance and the user-anonymization phone reset request-input
+  and historical-input retirement histories; composition refuses it otherwise.
+  The kernel suppression steps install in the native-only
+  `PhonePasswordResetSuppressionMigrationNamespace`, exposed by
+  `StoreSet.PhonePasswordResetSuppressionMigrationSource`, and the risk
+  issued-evidence suppression steps in the Reference plan, each behind its v1
+  guards. Initialize runs the native suppression storage check. Add
+  `HTTPPhonePasswordResetConfiguration.ReportSendLimited`, which answers a
+  send-limited request with 429 and Retry-After; composition refuses it
+  without Suppression, since only registered numbers are limited then. The
+  graph's risk coordinator policies must also admit `identity.risk.evaluate`
+  on `identity.anonymous-flow`.
+
 - `StoreConfiguration.PasswordCompromise` (`PasswordCompromiseConfiguration`)
   selects the native password compromise owner, reached through
   `FeatureSet.PasswordCompromise` and `PasswordCompromiseService`

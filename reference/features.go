@@ -2791,6 +2791,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 				return err
 			}
 		}
+		if s.features.phonePasswordReset.suppression {
+			if err := s.features.phonePasswordReset.request.CheckSuppressionStorage(w); err != nil {
+				return err
+			}
+		}
 		if err := s.features.phonePasswordReset.sms.Initialize(w, s.pool); err != nil {
 			return err
 		}

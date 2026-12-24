@@ -20,6 +20,11 @@ import (
 type HTTPPhonePasswordResetConfiguration struct {
 	ActorID        identity.ActorID
 	PolicyRevision authorization.Revision
+	// ReportSendLimited answers a request the number's send family refused
+	// with 429 and Retry-After. It requires PhonePasswordReset.Request
+	// Suppression: without it only registered numbers are limited, so the 429
+	// would reveal them, and composition refuses it.
+	ReportSendLimited bool
 }
 
 type phonePasswordResetHTTPState struct {
@@ -38,6 +43,9 @@ func composePhonePasswordResetHTTP(c StoreConfiguration, native *phonePasswordRe
 		return nil, invalid
 	}
 	p := *c.HTTPPhonePasswordReset
+	if err := validatePhoneResetReportSendLimited(c); err != nil || p.ReportSendLimited && !native.suppression {
+		return nil, identity.InvalidInputError{Field: "reference_http_phone_password_reset_report_send_limited_requires_suppression"}
+	}
 	pre := native.preauthConfig
 	if p.ActorID == "" || p.PolicyRevision == 0 || c.PasswordSignin.Native.Coordinator.QueryPolicy == nil || uint64(p.PolicyRevision) != c.PasswordSignin.Native.Coordinator.QueryPolicy.PolicyVersion || pre.FlowTTL != 5*time.Minute || pre.Origin != original.deployment.Origin {
 		return nil, invalid
@@ -77,6 +85,19 @@ func (h *phonePasswordResetHTTPState) close() {
 	}
 }
 
+// validatePhoneResetReportSendLimited refuses the HTTP send-limited 429
+// unless the native owner answers numbers with and without an eligible
+// account alike: without Suppression only registered numbers are limited.
+func validatePhoneResetReportSendLimited(c StoreConfiguration) error {
+	if c.HTTPPhonePasswordReset == nil || !c.HTTPPhonePasswordReset.ReportSendLimited {
+		return nil
+	}
+	if c.PhonePasswordReset == nil || !c.PhonePasswordReset.Request.Suppression {
+		return identity.InvalidInputError{Field: "reference_http_phone_password_reset_report_send_limited_requires_suppression"}
+	}
+	return nil
+}
+
 func (s *Server) phonePasswordResetFeature(network identityhttp.NetworkConfig, f FeatureSet) (*identityhttp.Feature, error) {
 	h := s.state.features.httpPhonePasswordReset
 	if h == nil {
@@ -87,7 +108,7 @@ func (s *Server) phonePasswordResetFeature(network identityhttp.NetworkConfig, f
 		return nil, err
 	}
 	native := s.state.features.phonePasswordReset
-	feature, err := phonehttp.NewPasswordResetFeature(phonehttp.PasswordResetConfig{Network: network, Service: owner, Risk: owner, Source: owner, NumberPolicy: native.policy, DeliveryRate: s.state.httpRate.limiter, CompletionRate: h.rate, Cookie: native.preauthConfig.Cookie, Origin: identityhttp.Origin(native.preauthConfig.Origin), Device: *h.original.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout, DeliveryLocales: h.locales})
+	feature, err := phonehttp.NewPasswordResetFeature(phonehttp.PasswordResetConfig{Network: network, Service: owner, Risk: owner, Source: owner, NumberPolicy: native.policy, DeliveryRate: s.state.httpRate.limiter, CompletionRate: h.rate, Cookie: native.preauthConfig.Cookie, Origin: identityhttp.Origin(native.preauthConfig.Origin), Device: *h.original.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: s.state.features.timeout, DeliveryLocales: h.locales, ReportSendLimited: h.config.ReportSendLimited})
 	if err != nil {
 		return nil, err
 	}

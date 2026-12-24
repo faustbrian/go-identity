@@ -64,6 +64,7 @@ type phonePasswordResetState struct {
 	policyID               string
 	policyVersion          uint64
 	preparationProvenance  bool
+	suppression            bool
 }
 
 func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, primary *passwordpg.SigninService, state *storeState) (*phonePasswordResetState, error) {
@@ -89,6 +90,9 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 	}
 	if r.Risk.Coordinator.QueryPolicy == nil || r.Risk.Coordinator.AdmissionPolicy == nil {
 		return nil, invalid
+	}
+	if err := validatePhoneResetSuppressionSelection(c); err != nil {
+		return nil, err
 	}
 	for _, policy := range []struct {
 		version uint64
@@ -163,13 +167,29 @@ func composePhonePasswordReset(c StoreConfiguration, d ReferenceDependencies, ev
 		return nil, err
 	}
 	identifierKey := slices.Clone(n.IdentifierKey)
-	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, preparationProvenance: r.RequestKeys.PhonePasswordResetRequestPreparationProvenance, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phonePasswordResetState{owner: native, request: request, sms: sms, preauth: issuer, policy: &policy, preauthConfig: pre, provider: p.Issuance.ProviderVersion, linkProvider: r.Delivery.ProviderVersion, policyID: n.PolicyID, policyVersion: n.Coordinator.AdmissionPolicy.PolicyVersion, preparationProvenance: r.RequestKeys.PhonePasswordResetRequestPreparationProvenance, suppression: r.Suppression, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, err
 		}
 		return phone.PasswordResetIdentifierBinding(number, tenant, identifierKey)
 	}}, nil
+}
+
+// validatePhoneResetSuppressionSelection requires what request suppression
+// builds on: preparation provenance, whose column carries the suppression
+// marker, and the user-anonymization phone reset request-input and
+// historical-input histories, which install the provenance cutoff and the
+// erasure columns the suppressed historical-input index reads. A compliant
+// deployment installs anonymization anyway; a missing history is refused.
+func validatePhoneResetSuppressionSelection(c StoreConfiguration) error {
+	if c.PhonePasswordReset == nil || !c.PhonePasswordReset.Request.Suppression {
+		return nil
+	}
+	if !c.PhonePasswordReset.Request.RequestKeys.PhonePasswordResetRequestPreparationProvenance || !c.UserAnonymization.phoneResetRequestInputHistorySelected() || !c.UserAnonymization.phoneResetHistoricalInputHistorySelected() {
+		return identity.InvalidInputError{Field: "reference_phone_password_reset_suppression_requires_anonymization_history"}
+	}
+	return nil
 }
 
 // Compare opaque keys through their owning digest, never reflection, exported
