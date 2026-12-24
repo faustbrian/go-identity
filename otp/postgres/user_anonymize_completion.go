@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -130,6 +131,7 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 		return zero, challengeFailure(call)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- release the completion read transaction even after caller cancellation.
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(release)
@@ -245,11 +247,8 @@ func nilOTPCompletionTx(tx pgx.Tx) bool {
 		return true
 	}
 	v := reflect.ValueOf(tx)
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return v.IsNil()
-	}
-	return false
+	nillable := []reflect.Kind{reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice}
+	return slices.Contains(nillable, v.Kind()) && v.IsNil()
 }
 
 func validOTPCompletionScope(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) bool {

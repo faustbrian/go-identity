@@ -73,6 +73,7 @@ func (c *Coordinator) RecoverUserAnonymizeOTPConsumer(ctx context.Context, tx pg
 	closed := false
 	defer func() {
 		if !closed {
+			//glippy:ignore context/no-background -- roll back the owned savepoint even after caller cancellation.
 			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer stop()
 			_ = nested.Rollback(cleanup)
