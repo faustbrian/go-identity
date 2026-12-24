@@ -8,6 +8,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -111,5 +112,37 @@ func TestSigninCallbackAuthenticatesOriginalBrowserAndCanonicalState(t *testing.
 	if got, err := p.service.authenticateSigninCallback(context.Background(), r, stored, p.flow, out.StateProofCiphertext, out.Binding.ExpiresAt); err == nil {
 		got.destroy()
 		t.Fatal("expired state renewed at callback")
+	}
+}
+
+// The callback is judged at one reading of the application or the database
+// clock, while the database stamped the read start and the transaction and
+// the issuer's clock stamped the pre-auth flow. The reading may trail those
+// stamps within identity.MaximumStampLead; the read window and transaction
+// deadlines stay judged no earlier than the reading.
+func TestSigninCallbackWindowToleratesAReadingTrailingTheStamps(t *testing.T) {
+	_, flow, _, flowIssued := signinBrowserFixture(t)
+	spec, err := flow.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := flowIssued.Add(time.Second)
+	issued := read
+	expires := issued.Add(4 * time.Minute)
+	for _, tc := range []struct {
+		name     string
+		now      time.Time
+		admitted bool
+	}{
+		{"reading trails the database stamps", read.Add(-100 * time.Millisecond), true},
+		{"reading trails beyond the maximum lead", read.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"reading just before the read window closes", read.Add(20*time.Second - time.Nanosecond), true},
+		{"reading at the read window deadline", read.Add(20 * time.Second), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := signinCallbackWindowOpen(spec.Binding, tc.now, read, issued, expires); got != tc.admitted {
+				t.Fatalf("admitted=%v, want %v", got, tc.admitted)
+			}
+		})
 	}
 }

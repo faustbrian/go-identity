@@ -132,13 +132,21 @@ func (p *oneTapStartPhase) check(ctx context.Context, w kernel.Work, command ide
 	if err != nil {
 		return err
 	}
-	if now.Before(p.input.ObservedAt) || !now.Before(p.input.ValidUntil) {
+	if !oneTapStartWindowOpen(p.input.ObservedAt, p.input.ValidUntil, now) {
 		return identity.ForbiddenError{}
 	}
 	if p.link != nil {
 		return p.checkLinkSession(ctx, w, command, b, now)
 	}
 	return nil
+}
+
+// oneTapStartWindowOpen judges the start window's deadline on database time.
+// The issuance clock stamped ObservedAt, so its not-before check belongs to
+// that clock; database time admits it only within identity.MaximumStampLead.
+func oneTapStartWindowOpen(observed, until, database time.Time) bool {
+	now, err := identity.DeadlineInstant(database, observed)
+	return err == nil && now.Before(until)
 }
 
 func (p *oneTapStartPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, command identity.Command) error {

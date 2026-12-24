@@ -205,7 +205,12 @@ func (p *oneTapLinkCallbackPhase) AdmitFeaturePreparation(ctx context.Context, w
 	if err != nil {
 		return err
 	}
-	if err := p.checkBrowser(now, p.readStarted); err != nil {
+	// The issuance clock stamped the read start and the browser flow.
+	at, err := preAuthDeadlineInstant(p.browserSpec.Transaction.Binding, now, p.readStarted)
+	if err != nil {
+		return err
+	}
+	if err := p.checkBrowser(at, p.readStarted); err != nil {
 		return err
 	}
 	p.authenticatedAt = now
@@ -448,9 +453,9 @@ func (p *oneTapLinkCallbackPhase) checkCurrent(ctx context.Context, w kernel.Wor
 	}
 	// The browser read and the risk scope were stamped on the application
 	// clock; judge them at the latest of database time and those stamps.
-	at, err := identity.DeadlineInstant(now, p.execution.readStarted, p.execution.admission.Prepared().Scope.Now)
+	at, err := preAuthDeadlineInstant(p.browserSpec.Transaction.Binding, now, p.execution.readStarted, p.execution.admission.Prepared().Scope.Now)
 	if err != nil {
-		return identity.ForbiddenError{}
+		return err
 	}
 	if err := p.checkBrowser(at, p.execution.readStarted); err != nil {
 		return err
