@@ -166,7 +166,8 @@ ALTER TABLE @schema@.sessions VALIDATE CONSTRAINT session_credential_continuatio
 
 // RequireOAuthMFASessionSchema is the startup readiness check for OAuth MFA
 // sessions: the OAuth-primary record and continuation constraints, or the
-// clock-lead pair that MFAClockLeadMigrationSource derived from them, must be
+// clock-lead pair (with its guard) that MFAClockLeadMigrationSource derived
+// from them, must be
 // the installed, validated ones. Anything else is schema-incompatible
 // (ForbiddenError). When the clock lead took effect but its checks lost the
 // clock-lead names, as after OAuthMFAMigrationSource ran again, the
@@ -185,11 +186,14 @@ func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, sche
 	var ready bool
 	// MFAClockLeadMigrationSource replaces the pair with the clock-lead pair,
 	// which keeps the OAuth branch; its marker names the OAuth MFA check.
+	// The clock lead also installs a validated guard check, which is not part
+	// of the pair.
 	err := pool.Raw().QueryRow(bounded, `SELECT (count(*) FILTER (WHERE c.conname IN ($2,$3) AND c.convalidated)=2
   OR count(*) FILTER (WHERE c.conname IN ($4,$5) AND c.convalidated)=2
+  AND bool_or(c.conname=$6 AND c.convalidated)
   AND bool_or(c.conname=$4 AND pg_catalog.obj_description(c.oid,'pg_constraint') LIKE 'identity.mfa-clock-lead.v1:' || $2 || ':%'))
- AND count(*) FILTER (WHERE c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%')=2
- FROM pg_catalog.pg_constraint c WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c'`, pgx.Identifier{schema}.Sanitize(), oauthMFARecordConstraint, oauthMFAContinuationConstraint, mfaClockLeadConstraint, mfaClockLeadContinuationConstraint).Scan(&ready)
+ AND count(*) FILTER (WHERE (c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%') AND c.conname<>$6)=2
+ FROM pg_catalog.pg_constraint c WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c'`, pgx.Identifier{schema}.Sanitize(), oauthMFARecordConstraint, oauthMFAContinuationConstraint, mfaClockLeadConstraint, mfaClockLeadContinuationConstraint, mfaClockLeadGuardConstraint).Scan(&ready)
 	if err != nil {
 		if cause := identity.CallerCause(ctx); cause != nil {
 			return cause
