@@ -11,7 +11,7 @@ import identity "github.com/faustbrian/go-identity"
 // that exact enrolled factor, original primary/browser/child and session.
 // Scalar reconstruction is not a substitute for the protocol owner's custody.
 func (s *SessionIssuer) BindMFASecurityKey(p PreparedIssuance, command identity.Command) (PreparedIssuance, error) {
-	if s == nil || !s.mfa || !s.mfaPassword || p.state == nil || p.state.owner != s || p.state.mfa == nil {
+	if s == nil || !s.mfa || !s.mfaPassword && !s.mfaOAuth || p.state == nil || p.state.owner != s || p.state.mfa == nil {
 		return PreparedIssuance{}, ErrInvalidIssuance
 	}
 	if p.state.request.state != nil {

@@ -14,7 +14,8 @@
   identity/oauth signin that still required a factor is non-final: it never
   reconstructs without its completed factor, keeps its original freshness,
   and is admitted only by the explicit OAuth-MFA issuer. Every supported
-  factor completes it, including a security key.
+  factor completes it, including a security key: `BindMFASecurityKey`
+  accepts the OAuth-MFA issuer as well as the password one.
 
 - Round preauth record times down to the microsecond. `PreAuthIssuer`
   stamped `IssuedAt` and `ExpiresAt` with the nanoseconds a Linux system
