@@ -69,8 +69,9 @@ func legalHoldHandler(t *testing.T) (http.Handler, identityhttp.OpenAPIDocument,
 	return h, doc, n, r
 }
 
-func legalHoldRequest(path, body string, keyed bool) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+func legalHoldRequest(t testing.TB, path, body string, keyed bool) *http.Request {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	r.Host, r.RemoteAddr, r.TLS = "tenant.example", "198.51.100.7:1234", &tls.ConnectionState{}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", "https://tenant.example")
@@ -100,7 +101,7 @@ func TestAuditLegalHoldRoutesPassExactInputAndCommittedProjection(t *testing.T) 
 		{"/v1/audit-retention/legal-hold/update", legalHoldUpdateBody, true, sessionhttp.AuditLegalHoldUpdate, 2},
 		{"/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, false, sessionhttp.AuditLegalHoldRelease, 3},
 	} {
-		w := serveAuditPolicy(t, h, legalHoldRequest(tc.path, tc.body, tc.keyed))
+		w := serveAuditPolicy(t, h, legalHoldRequest(t, tc.path, tc.body, tc.keyed))
 		var got sessionhttp.AuditLegalHoldResult
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.HoldID != "hold-1" || got.HoldVersion != tc.version || got.AuditID != auditPolicyID {
 			t.Fatalf("%s: status=%d body=%s", tc.path, w.Code, w.Body.String())
@@ -117,7 +118,7 @@ func TestAuditLegalHoldRoutesPassExactInputAndCommittedProjection(t *testing.T) 
 		t.Fatalf("native=%d rate=%d", n.calls, r.calls)
 	}
 	n.calls = 0
-	serveAuditPolicy(t, h, legalHoldRequest("/v1/audit-retention/legal-hold/create", legalHoldCreateBody, true))
+	serveAuditPolicy(t, h, legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", legalHoldCreateBody, true))
 	if n.input.RecordedBefore.Format(time.RFC3339Nano) != "2026-02-01T00:00:00.5Z" || len(n.input.Actions) != 1 || n.input.ExpiresAt.Year() != 2030 {
 		t.Fatal("window, actions or expiry changed")
 	}
@@ -129,16 +130,16 @@ func TestAuditLegalHoldRoutesPassExactInputAndCommittedProjection(t *testing.T) 
 func TestAuditLegalHoldRoutesDenyWrongCustodyAndFields(t *testing.T) {
 	h, _, n, _ := legalHoldHandler(t)
 	for name, r := range map[string]*http.Request{
-		"release with key":       legalHoldRequest("/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, true),
-		"create without key":     legalHoldRequest("/v1/audit-retention/legal-hold/create", legalHoldCreateBody, false),
-		"create with version":    legalHoldRequest("/v1/audit-retention/legal-hold/create", strings.Replace(legalHoldCreateBody, `"holdID"`, `"expectedVersion":1,"holdID"`, 1), true),
-		"update without version": legalHoldRequest("/v1/audit-retention/legal-hold/update", strings.Replace(legalHoldUpdateBody, `"expectedVersion":1,`, "", 1), true),
-		"release with scope":     legalHoldRequest("/v1/audit-retention/legal-hold/release", strings.Replace(legalHoldReleaseBody, `"holdID"`, `"recordIDs":["a"],"holdID"`, 1), false),
-		"unknown field":          legalHoldRequest("/v1/audit-retention/legal-hold/update", strings.Replace(legalHoldUpdateBody, `"holdID"`, `"tenantID":"other","holdID"`, 1), true),
-		"invalid hold ID":        legalHoldRequest("/v1/audit-retention/legal-hold/release", strings.Replace(legalHoldReleaseBody, "hold-1", "-hold", 1), false),
-		"float version":          legalHoldRequest("/v1/audit-retention/legal-hold/release", strings.Replace(legalHoldReleaseBody, `"expectedVersion":2`, `"expectedVersion":2.0`, 1), false),
-		"nanosecond instant":     legalHoldRequest("/v1/audit-retention/legal-hold/create", strings.Replace(legalHoldCreateBody, "00.5Z", "00.5000001Z", 1), true),
-		"empty record list":      legalHoldRequest("/v1/audit-retention/legal-hold/update", strings.Replace(legalHoldUpdateBody, `["record-a","record-b"]`, `[]`, 1), true),
+		"release with key":       legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, true),
+		"create without key":     legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", legalHoldCreateBody, false),
+		"create with version":    legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", strings.Replace(legalHoldCreateBody, `"holdID"`, `"expectedVersion":1,"holdID"`, 1), true),
+		"update without version": legalHoldRequest(t, "/v1/audit-retention/legal-hold/update", strings.Replace(legalHoldUpdateBody, `"expectedVersion":1,`, "", 1), true),
+		"release with scope":     legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", strings.Replace(legalHoldReleaseBody, `"holdID"`, `"recordIDs":["a"],"holdID"`, 1), false),
+		"unknown field":          legalHoldRequest(t, "/v1/audit-retention/legal-hold/update", strings.Replace(legalHoldUpdateBody, `"holdID"`, `"tenantID":"other","holdID"`, 1), true),
+		"invalid hold ID":        legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", strings.Replace(legalHoldReleaseBody, "hold-1", "-hold", 1), false),
+		"float version":          legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", strings.Replace(legalHoldReleaseBody, `"expectedVersion":2`, `"expectedVersion":2.0`, 1), false),
+		"nanosecond instant":     legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", strings.Replace(legalHoldCreateBody, "00.5Z", "00.5000001Z", 1), true),
+		"empty record list":      legalHoldRequest(t, "/v1/audit-retention/legal-hold/update", strings.Replace(legalHoldUpdateBody, `["record-a","record-b"]`, `[]`, 1), true),
 	} {
 		w := serveAuditPolicy(t, h, r)
 		if w.Code != http.StatusBadRequest {
@@ -149,7 +150,7 @@ func TestAuditLegalHoldRoutesDenyWrongCustodyAndFields(t *testing.T) {
 		t.Fatal("rejected requests reached native work")
 	}
 	n.err = identity.ConflictError{}
-	if w := serveAuditPolicy(t, h, legalHoldRequest("/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, false)); w.Code != http.StatusConflict {
+	if w := serveAuditPolicy(t, h, legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, false)); w.Code != http.StatusConflict {
 		t.Fatalf("native conflict status=%d", w.Code)
 	}
 }
@@ -180,7 +181,7 @@ func TestAuditLegalHoldRoutesDenyForeignCustody(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _, n, _ := legalHoldHandler(t)
-			r := legalHoldRequest(path, legalHoldUpdateBody, true)
+			r := legalHoldRequest(t, path, legalHoldUpdateBody, true)
 			tc.mutate(r)
 			w := serveAuditPolicy(t, h, r)
 			if w.Code != tc.status || n.calls != 0 {
@@ -195,7 +196,7 @@ func TestAuditLegalHoldRoutesBoundAdmissionAndResult(t *testing.T) {
 	t.Run("rate limited", func(t *testing.T) {
 		h, _, _, r := legalHoldHandler(t)
 		r.retry, r.err = 7*time.Second, identityhttp.ErrRateLimited
-		w := serveAuditPolicy(t, h, legalHoldRequest(path, legalHoldReleaseBody, false))
+		w := serveAuditPolicy(t, h, legalHoldRequest(t, path, legalHoldReleaseBody, false))
 		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "7" {
 			t.Fatalf("status=%d retry=%q", w.Code, w.Header().Get("Retry-After"))
 		}
@@ -215,7 +216,7 @@ func TestAuditLegalHoldRoutesBoundAdmissionAndResult(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _, n, _ := legalHoldHandler(t)
 			tc.native(n)
-			w := serveAuditPolicy(t, h, legalHoldRequest(path, legalHoldReleaseBody, false))
+			w := serveAuditPolicy(t, h, legalHoldRequest(t, path, legalHoldReleaseBody, false))
 			if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "holdVersion") {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
