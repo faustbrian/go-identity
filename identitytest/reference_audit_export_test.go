@@ -57,16 +57,29 @@ func TestReferenceAuditExportLoopback(t *testing.T) {
 	if err != nil || len(queryDigest) != 32 || hex.EncodeToString(queryDigest) != fixture.QueryDigest {
 		t.Fatal("invalid original Reference audit query digest")
 	}
-	policy, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: http.SameSiteStrictMode})
-	if err != nil {
-		t.Fatal("invalid original Reference audit session policy")
-	}
-	attributes, err := policy.DeletionAttributes()
-	if err != nil {
-		t.Fatal("invalid original Reference audit session scope")
-	}
 	original, err := http.ParseSetCookie(fixture.OriginalCookie)
-	if err != nil || !referenceRefreshCookieScope(original, attributes) {
+	if err != nil {
+		t.Fatal("invalid original Reference audit cookie custody")
+	}
+	// The parent exports from its password journey, whose session cookie is
+	// SameSite=Strict, and from its enterprise OIDC journey, which selects
+	// SameSite=Lax so the provider callback can carry it. Accept exactly the
+	// session scope of either Reference policy; any other attribute refuses.
+	var policy session.CookiePolicy
+	for _, mode := range []http.SameSite{http.SameSiteStrictMode, http.SameSiteLaxMode} {
+		candidate, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: mode})
+		if err != nil {
+			t.Fatal("invalid original Reference audit session policy")
+		}
+		attributes, err := candidate.DeletionAttributes()
+		if err != nil {
+			t.Fatal("invalid original Reference audit session scope")
+		}
+		if referenceRefreshCookieScope(original, attributes) {
+			policy = candidate
+		}
+	}
+	if policy == (session.CookiePolicy{}) {
 		t.Fatal("invalid original Reference audit cookie custody")
 	}
 	if _, err := session.ParseToken(original.Value); err != nil {
