@@ -387,7 +387,7 @@ func (p *requestPhase) checkCurrent(ctx context.Context, w kernel.Work, c identi
 	if err = e.admission.CheckAt(ctx, now); err != nil {
 		return false, err
 	}
-	if err = p.service.admitFlow(p.request, p.flow, now); err != nil {
+	if err = p.service.admitFlowAcross(p.request, p.flow, now); err != nil {
 		return false, err
 	}
 	if e.selected.prospective != nil {
@@ -486,7 +486,7 @@ func (p *requestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c 
 	if err = p.execution.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
-	if err = p.service.admitFlow(p.request, p.flow, now); err != nil {
+	if err = p.service.admitFlowAcross(p.request, p.flow, now); err != nil {
 		return err
 	}
 	if p.execution.selected.delivers() && !now.Before(p.execution.selected.expires) {

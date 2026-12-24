@@ -6,6 +6,13 @@
   command exists, including an unknown or foreign flow, returns
   `magiclink.FlowRefusedError`. Forbidden answers after the request key is
   reserved keep `identity.ForbiddenError`.
+
+- Admit the browser flow on database time across clocks in request and
+  consume preparation, commit and MFA checks: a flow stamped up to
+  `identity.MaximumStampLead` ahead of database time is admitted, one
+  further ahead is refused, and its expiry is decided no earlier than
+  database time. Application-clock admissions stay exact.
+
 - A risk Deny or Throttle decision on a request, ordinary or CAPTCHA, is
   journaled before the generation start marker as its `NotCommitted` result,
   identically for known and absent recipients, and replays under the key.
