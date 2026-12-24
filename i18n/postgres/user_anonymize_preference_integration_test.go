@@ -271,6 +271,13 @@ func TestUserAnonymizePreferenceNativeErasesRetainedLocalesAndAcknowledgesOnce(t
 	if err != nil || repeated.State != completed.State || repeated.Acknowledgement.Record() != ack {
 		t.Fatal("exact retry changed original completion", err)
 	}
+	// A hold placed after the acknowledgement never hides it.
+	preferenceExec(t, ctx, pool, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+1 WHERE tenant_id='locale-tenant' AND user_id='locale-user'`)
+	heldRepeat, err := worker.Contribute(ctx, scope, 1)
+	if err != nil || heldRepeat.State != completed.State || heldRepeat.Held || heldRepeat.Acknowledgement.Record() != ack {
+		t.Fatal("a hold after the acknowledgement hid the committed completion", err)
+	}
+	preferenceExec(t, ctx, pool, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id='locale-tenant' AND user_id='locale-user'`)
 	rotated, _ := identity.NewLifecycleAcknowledgementEvidenceKey(6, [32]byte{6})
 	workerConfig.CurrentKeyVersion = 6
 	workerConfig.RetainedKeys[6] = rotated
