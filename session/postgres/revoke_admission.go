@@ -159,6 +159,19 @@ func (r *Repository) revokeRecordAdmission(record session.Session, b identity.Co
 			}
 			return revokeRecordAuthority{directory: directory, credential: &credential, policy: policy, passkey: true}, nil
 		}
+		if record.MFAAuthentication() != (session.MFAAuthentication{}) && s.Authentication.Proof.Method == "oauth" {
+			// An OAuth MFA session revokes only under the explicit OAuth MFA
+			// selection, fenced by its provider credential and its factor.
+			if r.revokeAdmission == nil || r.revokeAdmission.OAuth == nil || !r.revokeAdmission.OAuthMFA {
+				return deny()
+			}
+			directory, credential, policy, err := oauthMFASessionAdmission(*r.revokeAdmission.OAuth, record, b)
+			factor, factorErr := record.MFAAuthentication().Bindings()
+			if err != nil || factorErr != nil {
+				return deny()
+			}
+			return revokeRecordAuthority{directory: directory, credential: &credential, policy: policy, factor: &factor, oauth: true}, nil
+		}
 		if record.MFAAuthentication() != (session.MFAAuthentication{}) {
 			if r.revokeMFAPassword == nil {
 				return deny()
@@ -344,10 +357,14 @@ func (r *Repository) requireRevokeRecordAuthorityFor(ctx context.Context, w kern
 		if err := w.RequireLinkedProviderCredential(ctx, owner, *a.credential); err != nil {
 			return err
 		}
-		if b.OperationID == kernel.OAuthLogoutStartOperation().OperationID {
-			return mfapg.RequireOAuthLogoutStartFactors(ctx, w, owner, record)
+		// A single-factor OAuth session needs known-empty factors; an OAuth MFA
+		// session falls through to its recorded factor fence below.
+		if a.factor == nil {
+			if b.OperationID == kernel.OAuthLogoutStartOperation().OperationID {
+				return mfapg.RequireOAuthLogoutStartFactors(ctx, w, owner, record)
+			}
+			return mfapg.RequireOAuthSessionFactors(ctx, w, owner, record)
 		}
-		return mfapg.RequireOAuthSessionFactors(ctx, w, owner, record)
 	}
 	if a.passkey {
 		return r.revokePasskey.authority.RequirePasskeySession(ctx, w, owner, r.revokePasskey.profile.RPNamespace, record)

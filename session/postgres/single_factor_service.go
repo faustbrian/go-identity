@@ -22,7 +22,12 @@ type SingleFactorSessionAdmissionConfig struct {
 	// OAuth independently selects oauth/provider/identity/oauth alongside the
 	// existing verified profile. Both use AuthenticationVerified; immutable
 	// stored proof provenance selects the owner without admission fallback.
-	OAuth     *IdentifierAdmissionConfig
+	OAuth *IdentifierAdmissionConfig
+	// OAuthMFA additionally reads completed OAuth-primary MFA sessions under
+	// the OAuth profile: the original provider credential (still linked),
+	// directory, policy and the recorded factor enrollment and generation.
+	// It requires OAuth; install OAuthMFAMigrationSource first.
+	OAuthMFA  bool
 	OTP       *OTPAdmissionConfig
 	MagicLink *MagicLinkAdmissionConfig
 }
@@ -72,6 +77,11 @@ func singleFactorAdmission(c SingleFactorSessionAdmissionConfig) ([]session.Auth
 			return nil, "", session.ErrInvalidInput
 		}
 		fields = append(fields, "explicit-oauth", p.AuthenticationMethod, fmt.Sprint(p.CredentialKind), p.CredentialOwner)
+		if c.OAuthMFA {
+			fields = append(fields, "explicit-oauth-mfa")
+		}
+	} else if c.OAuthMFA {
+		return nil, "", session.ErrInvalidInput
 	}
 	if c.OTP != nil && !selectProfile(session.AuthenticationOTP, *c.OTP) {
 		return nil, "", session.ErrInvalidInput
@@ -173,6 +183,17 @@ func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionS
 		copied.GlobalAuthorityID, copied.PolicyNamespace, copied.Audience = clone(p.GlobalAuthorityID), clone(p.PolicyNamespace), clone(p.Audience)
 		copied.AuthenticationMethod, copied.CredentialOwner = clone(p.AuthenticationMethod), clone(p.CredentialOwner)
 		r.oauthReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied}
+		if c.Admission.OAuthMFA {
+			totp, err := mfapg.NewTOTPSessionFactorReader(pool, c.Repository.MaximumDuration)
+			if err != nil {
+				return nil, session.ErrInvalidInput
+			}
+			otp, err := mfapg.NewOTPSessionFactorReader(pool, c.Repository.MaximumDuration)
+			if err != nil {
+				return nil, session.ErrInvalidInput
+			}
+			r.mfaOAuthReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied, mfaOAuth: true, mfaFactors: totp, mfaOTPFactors: otp}
+		}
 	}
 	if p := c.Admission.OTP; p != nil {
 		r.otp = &OTPAdmissionConfig{clone(p.GlobalAuthorityID), clone(p.PolicyNamespace), clone(p.Audience)}

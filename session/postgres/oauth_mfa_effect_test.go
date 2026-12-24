@@ -80,6 +80,25 @@ func TestOAuthMFACompletionEffectCompletesOnlyOAuthOrigins(t *testing.T) {
 }
 
 func TestOAuthMFASessionAdmissionRequiresTheOAuthPrimary(t *testing.T) {
+	record, p, b := oauthMFAAdmittedRecord(t)
+	if _, credential, _, err := oauthMFASessionAdmission(p, record, b); err != nil || credential.Credential.Kind != identity.CredentialProvider || credential.Credential.Owner != "identity/oauth" {
+		t.Fatal("OAuth MFA session admission refused its own record", err)
+	}
+	password := p
+	password.AuthenticationMethod, password.CredentialKind, password.CredentialOwner = "password", identity.CredentialPassword, "identity/password"
+	if _, _, _, err := oauthMFASessionAdmission(password, record, b); err == nil {
+		t.Fatal("password profile admitted an OAuth MFA session")
+	}
+	_, passwordRecord := mfaCompletionMappingProfile(t, false, true)
+	if _, _, _, err := oauthMFASessionAdmission(p, passwordRecord, b); err == nil {
+		t.Fatal("OAuth admission accepted a password MFA session")
+	}
+}
+
+// oauthMFAAdmittedRecord is an OAuth MFA session whose authority dimensions
+// are bound to the OAuth test profile.
+func oauthMFAAdmittedRecord(t *testing.T) (session.Session, IdentifierAdmissionConfig, identity.CommandBinding) {
+	t.Helper()
 	_, record := oauthMFAProjectionFixture(t, false, "totp")
 	s, _ := record.Bindings()
 	m, _ := record.MFAAuthentication().Bindings()
@@ -89,7 +108,6 @@ func TestOAuthMFASessionAdmissionRequiresTheOAuthPrimary(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Factor = session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: key, Version: m.FactorAuthorityVersion}}
-	// Bind every authority dimension to the OAuth profile under test.
 	p := oauthMFAEffectProfile()
 	p.Audience = s.Audience
 	keys, err := kernel.KernelAuthorityKeys(kernel.DirectoryAuthorityQuery{GlobalAuthorityID: p.GlobalAuthorityID, TenantID: s.TenantID}, s.UserID)
@@ -114,18 +132,38 @@ func TestOAuthMFASessionAdmissionRequiresTheOAuthPrimary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := identity.CommandBinding{TenantID: s.TenantID, UserID: s.UserID, ActorID: identity.ActorID(s.UserID), ActorKind: authorization.SubjectUser}
-	if _, credential, _, err := oauthMFASessionAdmission(p, record, b); err != nil || credential.Credential.Kind != identity.CredentialProvider || credential.Credential.Owner != "identity/oauth" {
-		t.Fatal("OAuth MFA session admission refused its own record", err)
+	return record, p, identity.CommandBinding{TenantID: s.TenantID, UserID: s.UserID, ActorID: identity.ActorID(s.UserID), ActorKind: authorization.SubjectUser}
+}
+
+func TestOAuthMFARevocationRequiresTheExplicitSelection(t *testing.T) {
+	record, p, b := oauthMFAAdmittedRecord(t)
+	plain := &Repository{revokeAdmission: &SingleFactorSessionAdmissionConfig{OAuth: &p}}
+	if _, err := plain.revokeRecordAdmission(record, b); err == nil {
+		t.Fatal("single-factor OAuth revocation admitted an OAuth MFA session")
 	}
-	password := p
-	password.AuthenticationMethod, password.CredentialKind, password.CredentialOwner = "password", identity.CredentialPassword, "identity/password"
-	if _, _, _, err := oauthMFASessionAdmission(password, record, b); err == nil {
-		t.Fatal("password profile admitted an OAuth MFA session")
+	selected := &Repository{revokeAdmission: &SingleFactorSessionAdmissionConfig{OAuth: &p, OAuthMFA: true}}
+	a, err := selected.revokeRecordAdmission(record, b)
+	if err != nil || !a.oauth || a.factor == nil || a.credential == nil || a.credential.Credential.Kind != identity.CredentialProvider {
+		t.Fatal("OAuth MFA revocation refused or lost its factor fence", err)
 	}
-	_, passwordRecord := mfaCompletionMappingProfile(t, false, true)
-	if _, _, _, err := oauthMFASessionAdmission(p, passwordRecord, b); err == nil {
-		t.Fatal("OAuth admission accepted a password MFA session")
+	password := &Repository{revokeMFAPassword: &IdentifierAdmissionConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace, Audience: p.Audience, AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}}
+	if _, err := password.revokeRecordAdmission(record, b); err == nil {
+		t.Fatal("password MFA revocation admitted an OAuth MFA session")
+	}
+}
+
+func TestOAuthMFASessionReadingRequiresOAuth(t *testing.T) {
+	p := oauthMFAEffectProfile()
+	if _, _, err := singleFactorAdmission(SingleFactorSessionAdmissionConfig{OAuthMFA: true}); err == nil {
+		t.Fatal("OAuth MFA reading selected without the OAuth profile")
+	}
+	_, plain, err := singleFactorAdmission(SingleFactorSessionAdmissionConfig{OAuth: &p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, withMFA, err := singleFactorAdmission(SingleFactorSessionAdmissionConfig{OAuth: &p, OAuthMFA: true})
+	if err != nil || withMFA == plain {
+		t.Fatal("OAuth MFA reading shares the single-factor cache profile", err)
 	}
 }
 

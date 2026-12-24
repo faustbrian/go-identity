@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `SingleFactorSessionAdmissionConfig.OAuthMFA`, which requires `OAuth`.
+  It reads completed OAuth MFA sessions (still-linked provider credential,
+  directory, policy, the recorded factor enrollment and generation instead of
+  known-empty factors) and admits their revocation under the same fences.
+  Without it, OAuth MFA sessions stay unauthenticated and unrevocable by the
+  single-factor OAuth profile. Rotation keeps refusing them, and the OAuth
+  logout effect still admits only single-factor OAuth sessions.
+
 - Add `NewMFAOAuthTOTPCompletionEffect`, `NewMFAOAuthOTPCompletionEffect`
   and `NewMFAOAuthRecoveryCompletionEffect`. They complete only OAuth-origin
   continuations, and only they do: the factor must be bound to the original

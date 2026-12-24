@@ -114,6 +114,8 @@ type primarySessionReader struct {
 	policy                      *authority.AuthorityStore
 	profile                     IdentifierAdmissionConfig
 	oauthReader                 *primarySessionReader
+	mfaOAuthReader              *primarySessionReader
+	mfaOAuth                    bool
 	clock                       session.IssuerClock
 	otp                         *OTPAdmissionConfig
 	magicLink                   *MagicLinkAdmissionConfig
@@ -226,6 +228,13 @@ func (r *primarySessionReader) ObserveSession(ctx context.Context, lookup sessio
 			}
 			return r.organizationMFAPasswordReader.observeCredential(bounded, stored, start)
 		}
+		// An OAuth primary reaches only the explicit OAuth MFA reader.
+		if spec.Authentication.Kind == session.AuthenticationVerified && spec.Authentication.Proof.Method == "oauth" {
+			if r.mfaOAuthReader == nil {
+				return session.SessionObservation{}, session.ErrUnauthenticated
+			}
+			return r.mfaOAuthReader.observeCredential(bounded, stored, start)
+		}
 		if spec.Authentication.Proof.Method == "passkey" || vector.Passkey.Present {
 			if r.mfaPasskeyReader != nil {
 				return r.mfaPasskeyReader.observeCredential(bounded, stored, start)
@@ -292,6 +301,9 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 	directory, credential, policy, err := sessionAdmissionBindings(r.profile, stored.Session, binding, spec.SessionID, spec.Version)
 	if r.profile.AuthenticationMethod == "oauth" {
 		directory, credential, policy, err = OriginalOAuthSessionAdmission(r.profile, stored.Session, binding)
+		if r.mfaOAuth {
+			directory, credential, policy, err = oauthMFASessionAdmission(r.profile, stored.Session, binding)
+		}
 	}
 	if r.mfaPassword {
 		directory, credential, policy, err = passwordMFASessionAdmission(r.profile, stored.Session, binding, spec.SessionID, spec.Version)
@@ -321,8 +333,12 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 		if err := r.domain.CheckLinkedProviderCredential(bounded, credential); err != nil {
 			return session.SessionObservation{}, observationError(err)
 		}
-		if err := mfapg.ReadOAuthSessionFactors(bounded, r.native.pool, stored.Session, r.native.maximumDuration); err != nil {
-			return session.SessionObservation{}, observationError(err)
+		// A single-factor OAuth session needs known-empty factors; an OAuth MFA
+		// session is fenced by its recorded factor below instead.
+		if !r.mfaOAuth {
+			if err := mfapg.ReadOAuthSessionFactors(bounded, r.native.pool, stored.Session, r.native.maximumDuration); err != nil {
+				return session.SessionObservation{}, observationError(err)
+			}
 		}
 	}
 	if r.ssoOrganization != nil {
@@ -398,7 +414,7 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 			return session.SessionObservation{}, observationError(err)
 		}
 	}
-	if r.mfaPassword || r.mfaPasskey != nil {
+	if r.mfaPassword || r.mfaPasskey != nil || r.mfaOAuth {
 		if r.mfaFactors == nil {
 			return session.SessionObservation{}, session.ErrUnauthenticated
 		}
