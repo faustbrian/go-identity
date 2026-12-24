@@ -47,10 +47,14 @@ func (FormPostCallbackConfig) Format(s fmt.State, _ rune) {
 }
 
 // MarshalJSON rejects implicit runtime composition export.
-func (FormPostCallbackConfig) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
+func (FormPostCallbackConfig) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
 
 // MarshalText rejects implicit runtime composition export.
-func (FormPostCallbackConfig) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
+func (FormPostCallbackConfig) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
 
 type formPostCallbackState struct {
 	facts   identityhttp.NetworkFacts
