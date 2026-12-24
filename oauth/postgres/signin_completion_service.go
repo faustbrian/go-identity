@@ -48,6 +48,7 @@ type SigninCompletionService struct {
 	policy  *authoritypg.AuthorityStore
 	effect  *sessionpg.OAuthSigninEffect
 	signup  *signupState
+	mfa     *signinMFAComposition
 }
 
 // NewSigninCompletionService snapshots the selected native owners without IO,
@@ -229,6 +230,15 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	}
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, original, plan)
 	out.Session = session.IssueResult{CommandID: spec.Binding.CommandID, CommitOutcome: receipt.Outcome, Replayed: receipt.Outcome == identity.CommitOutcomeCommitted, RetryAfter: receipt.RetryAfter}
+	// A verified user with enrolled factors ends the signin with the sealed
+	// mfa-required output through the refusal terminal; its replay ends the
+	// same way. Either continues into that signin's single MFA challenge.
+	var refused identity.ForbiddenError
+	if s.mfa != nil && receipt.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, &refused)) {
+		if challenge, handled, e := s.continueMFA(ctx, p); handled {
+			return challenge, e
+		}
+	}
 	// The journal replayed this exact key and token's terminal refusal. Only
 	// the refusal ("denied") class closes the RP transaction without a
 	// result, in the same transaction as its terminal record (the refusal

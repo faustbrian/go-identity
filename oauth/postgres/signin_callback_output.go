@@ -188,6 +188,9 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 		// enclosing provider exchange deadline.
 		factors, err := mfapg.ReadOAuthSigninFactors(ctx, s.pool, b.TenantID, account.Account.UserID, min(s.config.MaximumDuration, 5*time.Second))
 		if err != nil {
+			if wire, handled, mfaErr := p.mfaRequired(ctx, generation, account.Account.UserID, err); handled {
+				return wire, mfaErr
+			}
 			return p.refuseAccount(ctx, generation, err)
 		}
 		policy, err := p.service.policy.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(b.TenantID), SubjectID: authorization.SubjectID(account.Account.UserID), PolicyNamespace: p.service.config.PolicyNamespace})

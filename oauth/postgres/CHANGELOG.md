@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `SigninCompletionService.WithMFA` and `CheckMFAReadiness`. With MFA
+  selected, an existing-account signin (callback or signin-token) whose
+  verified user has enrolled factors ends with a sealed mfa-required output
+  (user, factor and policy generations; no provider token) instead of an
+  account refusal. The completion then runs the derived, run-once
+  identity.oauth.mfa-challenge command: its ID is derived from the signin,
+  its record is the signin, it re-authenticates that retained output, re-locks
+  the factor and policy generations, consumes the original browser and
+  persists the continuation and its child. A replay converges on the same
+  challenge and returns it without the bearer.
+
 - Document replaying the original keyed request as the recovery route for a
   One Tap sign-in, redirect or link start whose outcome is unknown, and
   prove it for an abandoned start: the replay reports `InProgress` while the

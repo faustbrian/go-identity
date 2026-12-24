@@ -18,10 +18,22 @@ const signupRefusalPrefix = "identity-oauth-signup-refusal-v1\x00"
 // This closed variant retains only the definitive reason. The same output AAD
 // as successful preparation binds original browser/code intent, explicit signup
 // policy, provider and generation; no email or provider token is retained.
+// Only the mfa-required reason carries the verified user and the factor and
+// policy generations the following MFA challenge re-locks; every other reason
+// leaves them zero, so their encodings are unchanged.
 type signupRefusalOutput struct {
-	Schema     uint8
-	Generation uint64
-	Reason     string
+	Schema        uint8
+	Generation    uint64
+	Reason        string
+	User          identity.UserID `json:",omitempty"`
+	FactorVersion uint64          `json:",omitempty"`
+	PolicyVersion uint64          `json:",omitempty"`
+}
+
+// valid reports whether the reason and its user-bearing fields agree.
+func (o signupRefusalOutput) valid() bool {
+	mfa := o.Reason == preparationRefusalMFA
+	return mfa == (o.User != "") && mfa == (o.FactorVersion != 0) && mfa == (o.PolicyVersion != 0)
 }
 
 // The definite refusals this phase seals: an unverified signup mailbox, a
@@ -32,6 +44,10 @@ const (
 	preparationRefusalToken       = "token-refused"
 	preparationRefusalAccount     = "account-refused"
 	preparationRefusalFormPost    = "form-post-refused"
+	// preparationRefusalMFA ends an existing-account signin whose verified
+	// user has enrolled factors. It creates no session; the OAuth MFA
+	// challenge that follows authenticates this sealed output.
+	preparationRefusalMFA = "mfa-required"
 )
 
 func (p *signinCallbackPhase) refusalSelected(reason string) bool {
@@ -47,19 +63,31 @@ func (p *signinCallbackPhase) refusalSelected(reason string) bool {
 		return p.service.signup == nil && p.preview == nil
 	case preparationRefusalFormPost:
 		return p.preview == nil && p.request.Callback.FormPost() && p.flow.binding.Provider.ResponseMode == "form_post"
+	case preparationRefusalMFA:
+		return p.service.mfa != nil && p.service.signup == nil && p.preview == nil
 	}
 	return false
 }
 
 func (p *signinCallbackPhase) sealPreparationRefusal(ctx context.Context, generation uint64, reason string) ([]byte, error) {
-	if !p.refusalSelected(reason) {
+	return p.sealRefusalOutput(ctx, signupRefusalOutput{Schema: 1, Generation: generation, Reason: reason})
+}
+
+// sealMFARequired ends the signin of a verified user with enrolled factors.
+func (p *signinCallbackPhase) sealMFARequired(ctx context.Context, generation uint64, user identity.UserID, factorVersion, policyVersion uint64) ([]byte, error) {
+	return p.sealRefusalOutput(ctx, signupRefusalOutput{Schema: 1, Generation: generation, Reason: preparationRefusalMFA, User: user, FactorVersion: factorVersion, PolicyVersion: policyVersion})
+}
+
+func (p *signinCallbackPhase) sealRefusalOutput(ctx context.Context, output signupRefusalOutput) ([]byte, error) {
+	if !p.refusalSelected(output.Reason) || !output.valid() {
 		return nil, identity.ForbiddenError{}
 	}
+	generation := output.Generation
 	aad, err := p.outputAAD(generation)
 	if err != nil {
 		return nil, err
 	}
-	plain, err := json.Marshal(signupRefusalOutput{Schema: 1, Generation: generation, Reason: reason})
+	plain, err := json.Marshal(output)
 	if err != nil {
 		return nil, err
 	}
@@ -91,17 +119,40 @@ func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.C
 	}
 	defer clear(plain)
 	var output signupRefusalOutput
-	if decodeRPOutput(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || !p.refusalSelected(output.Reason) {
+	if decodeRPOutput(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || !p.refusalSelected(output.Reason) || !output.valid() {
 		return false, identity.ForbiddenError{}
 	}
 	return true, nil
+}
+
+// openRefusalOutput authenticates retained sealed refusal output for this
+// exact original signin and generation and returns it, without IO, exchange or
+// renewal. Output that is not a refusal denies.
+func (p *signinCallbackPhase) openRefusalOutput(ctx context.Context, generation uint64, wire []byte) (signupRefusalOutput, error) {
+	if ctx == nil || p == nil || p.service == nil || !bytes.HasPrefix(wire, []byte(signupRefusalPrefix)) || len(wire) > 8192 {
+		return signupRefusalOutput{}, identity.ForbiddenError{}
+	}
+	aad, err := p.outputAAD(generation)
+	if err != nil {
+		return signupRefusalOutput{}, err
+	}
+	plain, err := p.service.start.open(ctx, aad, wire[len(signupRefusalPrefix):], 4096)
+	if err != nil {
+		return signupRefusalOutput{}, err
+	}
+	defer clear(plain)
+	var output signupRefusalOutput
+	if decodeRPOutput(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || !output.valid() {
+		return signupRefusalOutput{}, identity.ForbiddenError{}
+	}
+	return output, nil
 }
 
 // CleanupOAuthSignupPreparationRefusal erases original state and PKCE custody
 // only in the existing coordinator's fenced refusal transaction. It cannot
 // create an identity, consume preauth, issue a session or close Work.
 func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.Context, w kernel.Work) error {
-	if !p.refusalSelected(preparationRefusalSignupEmail) && !p.refusalSelected(preparationRefusalToken) && !p.refusalSelected(preparationRefusalAccount) && !p.refusalSelected(preparationRefusalFormPost) {
+	if !p.refusalSelected(preparationRefusalSignupEmail) && !p.refusalSelected(preparationRefusalToken) && !p.refusalSelected(preparationRefusalAccount) && !p.refusalSelected(preparationRefusalFormPost) && !p.refusalSelected(preparationRefusalMFA) {
 		return identity.ForbiddenError{}
 	}
 	binding, feature, lifecycle, err := w.FeatureScope(p)
