@@ -338,7 +338,11 @@ func (r OneTapStartResult) RedirectBrowser() (OneTapRedirectBrowserStart, bool) 
 // Start resolves one original keyed request, performs admitted native
 // preparation, and commits flow, capability, sealed callback proof, audit and
 // lifecycle under the same coordinator. It calls no Google endpoint. If
-// commitment is unknown, use only the same original key or authorized recovery.
+// commitment is unknown, recover by replaying the same original keyed request:
+// it reports InProgress while the original attempt's lease is live, then
+// resumes and commits the original command once. Only the invocation that
+// commits delivers the browser context; later replays report the committed
+// original without it.
 func (s *OneTapStartService) Start(ctx context.Context, request onetap.BrowserStartRequest) (out OneTapStartResult, err error) {
 	if s == nil || s.config == nil || s.selected.Mode != session.PreAuthProviderCallback || s.link != nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}
@@ -353,7 +357,8 @@ func (s *OneTapStartService) Start(ctx context.Context, request onetap.BrowserSt
 // StartRedirect admits only an immutable redirect-button request on a service
 // explicitly selected by NewOneTapRedirectStartService. It uses the existing
 // keyed admission, risk, coordinator and atomic staging owners; no provider
-// endpoint is called. Unknown commitment requires the original key or recovery.
+// endpoint is called. Unknown commitment is recovered as in Start, by
+// replaying the same original keyed request.
 func (s *OneTapStartService) StartRedirect(ctx context.Context, request onetap.BrowserRedirectStartRequest) (out OneTapStartResult, err error) {
 	if s == nil || s.config == nil || s.selected.Mode != session.PreAuthProviderRedirect || s.link != nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}

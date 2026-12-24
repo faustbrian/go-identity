@@ -108,7 +108,8 @@ type OneTapLinkStartRequest struct {
 // commits a One Tap flow and its one-use link grant bound to that session's
 // user, with the same keyed admission, risk, audit and lifecycle owners as
 // Start. It links nothing: the link callback does, for the same user only. It
-// calls no provider endpoint. Unknown commitment uses only the original key.
+// calls no provider endpoint. Unknown commitment is recovered as in Start, by
+// replaying the same original keyed request from the same session.
 func (s *OneTapStartService) StartLink(ctx context.Context, r OneTapLinkStartRequest) (out OneTapStartResult, err error) {
 	if s == nil || s.config == nil || s.link == nil || s.selected.Mode != session.PreAuthProviderCallback || s.credentialProfile != oneTapSignedAssertion || ctx == nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_link_start"}

@@ -331,8 +331,13 @@ flow, one-use callback grant, sealed proof, audit and lifecycle together.
 Only a newly committed start from that invocation returns `Browser()`. Use its
 reveal-once token for the supplied blank `__Host-identity_flow` cookie and
 explicitly project the permitted browser fields without logging them. Retry
-unknown results only with the same original key and unchanged input. A
-committed retry returns the original outcome, not another nonce or cookie.
+unknown results only with the same original key and unchanged input; this
+replay is the start's recovery route, and there is no separate recovery call.
+While the original attempt still holds its lease the retry reports
+`InProgress`. After the lease expires it resumes the original command, and if
+that commit is this invocation's, `Browser()` delivers the flow once. A retry
+of an already committed start returns the original outcome, not another nonce
+or cookie. Link starts recover the same way, from the same session.
 This API does not install HTTP or authenticate a One Tap callback.
 
 ### Explicit Google button redirect start

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Document replaying the original keyed request as the recovery route for a
+  One Tap sign-in, redirect or link start whose outcome is unknown, and
+  prove it for an abandoned start: the replay reports `InProgress` while the
+  original lease is live, then resumes and commits the original command once,
+  delivering the browser context only to the invocation that commits.
+
 - A One Tap callback, sign-in or link, completes only while the directory
   authority its start was admitted under is current. A global or tenant
   authority advance, such as a compromise or a global logout, ends every
