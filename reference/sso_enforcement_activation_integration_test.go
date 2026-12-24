@@ -93,7 +93,10 @@ type referenceEnforcementActivationFixture struct {
 	recoveryOwnerSignin bool
 	afterRequired       func()
 	deactivation        bool
-	httpsUpdate         func(context.Context, liveStores, []*http.Cookie, string)
+	// second is a second enabled OIDC provider with its own verified domain,
+	// registered for the deactivation path's multi-domain v1 proof.
+	second      *referenceEnforcementActivationFixture
+	httpsUpdate func(context.Context, liveStores, []*http.Cookie, string)
 }
 
 // Observe the actual selected policy at the genuine primary boundary; no test
@@ -285,12 +288,54 @@ func (f *referenceEnforcementAdminFixture) addEnforcementMember(t *testing.T, ct
 
 func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet) {
 	t.Helper()
+	f.activation.features = features
+	f.activation.domain = "required-sso.example.invalid"
+	f.activation.provider = f.registerEnforcementProvider(t, ctx, stores, features, "activation", nil)
+	if !f.activation.deactivation {
+		return
+	}
+	// Register the second provider now, while the owner's password still
+	// yields the supported single-factor bearer session.
+	organizations, err := organizationpg.NewRepository(stores.pool, f.configuration.Organization.Repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	currentOrganizationVersion := func() uint64 {
+		t.Helper()
+		authority, err := organizations.ObserveCredentialAuthority(ctx, organization.CredentialAuthorityQuery{TenantID: otpTenant, OrganizationID: f.organization})
+		if err != nil {
+			t.Fatal("read the exact native organization version before each domain command", err)
+		}
+		return authority.Version
+	}
+	second := &referenceEnforcementActivationFixture{dependencies: f.activation.dependencies, features: features, domain: "required-sso-second.example.invalid"}
+	secondFixture := *f
+	secondFixture.activation = second
+	second.provider = secondFixture.registerEnforcementProvider(t, ctx, stores, features, "second-activation", currentOrganizationVersion)
+	if second.provider == f.activation.provider {
+		t.Fatal("the second domain did not get its own provider")
+	}
+	f.activation.second = second
+}
+
+// registerEnforcementProvider registers, credentials and enables one OIDC
+// provider of the fixture organization for f.activation.domain, through the
+// genuine owner and the real domain-proof owner. label separates the issuer
+// and idempotency keys of several providers; currentVersion, when set, reads
+// the organization version for a domain proof after earlier commands.
+func (f *referenceEnforcementAdminFixture) registerEnforcementProvider(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet,
+	label string, currentVersion func() uint64,
+) sso.ProviderID {
+	t.Helper()
 	fixture := f.activation
-	fixture.features = features
-	fixture.domain = "required-sso.example.invalid"
 	bearer := f.enforcementProviderBearer(t, ctx, stores, features)
 	policy := referenceEnforcementProvisionPolicy{owner: f.owner, org: f.organization}
-	proof := f.enforcementDomainProof(t, ctx, stores, bearer, policy)
+	var proof organization.DomainProof
+	if currentVersion == nil {
+		proof = f.enforcementDomainProof(t, ctx, stores, bearer, policy)
+	} else {
+		proof = f.enforcementDomainProof(t, ctx, stores, bearer, policy, currentVersion)
+	}
 	c := f.configuration
 	native := c.Session.Native
 	validation := native.Validation
@@ -332,8 +377,9 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := sso.NewOIDCStaticMetadata(sso.OIDCStaticMetadataSpec{Issuer: "https://activation-idp.example",
-		AuthorizationEndpoint: "https://activation-idp.example/authorize", TokenEndpoint: "https://activation-idp.example/token", JWKSURI: "https://activation-idp.example/keys"})
+	issuer := "https://" + label + "-idp.example"
+	metadata, err := sso.NewOIDCStaticMetadata(sso.OIDCStaticMetadataSpec{Issuer: issuer,
+		AuthorizationEndpoint: issuer + "/authorize", TokenEndpoint: issuer + "/token", JWKSURI: issuer + "/keys"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,12 +388,12 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 		t.Fatal(err)
 	}
 	registered, err := setup.ProviderRegisterOidc(ctx, sso.ProviderRegisterOidcRequest{OrganizationID: string(f.organization),
-		CommandID: enterpriseCommand(t), Issuer: "https://activation-idp.example", StaticMetadata: metadata,
-		Mapping: mapping, Domains: []string{fixture.domain}, IdempotencyKey: enterpriseKey(t, "activation-register-provider")})
+		CommandID: enterpriseCommand(t), Issuer: issuer, StaticMetadata: metadata,
+		Mapping: mapping, Domains: []string{fixture.domain}, IdempotencyKey: enterpriseKey(t, label+"-register-provider")})
 	if err != nil || registered.Provider.ID == "" || registered.Provider.Version != 1 || registered.Provider.Enabled {
 		t.Fatal("same-org native provider did not register disabled", err)
 	}
-	fixture.provider = sso.ProviderID(registered.Provider.ID)
+	provider := sso.ProviderID(registered.Provider.ID)
 	setup, err = setup.ForOrganization(string(f.organization))
 	if err != nil {
 		t.Fatal(err)
@@ -359,7 +405,7 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	binding := sso.CredentialReferenceContext{TenantID: otpTenant, OrganizationID: string(f.organization), ProviderID: string(fixture.provider),
+	binding := sso.CredentialReferenceContext{TenantID: otpTenant, OrganizationID: string(f.organization), ProviderID: string(provider),
 		Protocol: "oidc", Purpose: "client-secret", Generation: 1, ProviderVersion: 1, Audience: "identity.sso.provider.credentials-rotate",
 		EnvelopeKeyID: "issue-envelope", IssuedAt: now, ExpiresAt: now.Add(time.Minute)}
 	aad, err := binding.EncryptionContext()
@@ -390,7 +436,7 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 		t.Fatal(err)
 	}
 	rotated, err := credentials.ProviderCredentialsRotate(ctx, sso.ProviderCredentialsRotateRequest{CommandID: enterpriseCommand(t),
-		ProviderID: string(fixture.provider), ExpectedVersion: 1, CredentialReference: credential, OverlapPolicy: sso.NewNoCredentialOverlapPolicy()})
+		ProviderID: string(provider), ExpectedVersion: 1, CredentialReference: credential, OverlapPolicy: sso.NewNoCredentialOverlapPolicy()})
 	if err != nil || rotated.Version != 2 {
 		t.Fatal("same-org native provider credential installation failed", err)
 	}
@@ -398,16 +444,17 @@ func (f *referenceEnforcementAdminFixture) prepareEnforcementProvider(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkpoint, err := setup.ObserveProviderCredentialCheckpoint(ctx, string(fixture.provider), 2)
+	checkpoint, err := setup.ObserveProviderCredentialCheckpoint(ctx, string(provider), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabled, err := setup.ProviderEnable(ctx, sso.ProviderEnableRequest{ProviderID: string(fixture.provider), ExpectedVersion: 2,
+	enabled, err := setup.ProviderEnable(ctx, sso.ProviderEnableRequest{ProviderID: string(provider), ExpectedVersion: 2,
 		DomainProofCheckpoint: sso.DomainProofCheckpoint{Key: organization.DomainProofKey(proof), ProofVersion: proof.ProofVersion},
-		CredentialCheckpoint:  checkpoint, IdempotencyKey: enterpriseKey(t, "activation-enable-provider")})
+		CredentialCheckpoint:  checkpoint, IdempotencyKey: enterpriseKey(t, label+"-enable-provider")})
 	if err != nil || !enabled.Provider.Enabled || enabled.Provider.Version != 3 {
 		t.Fatal("native provider did not enable using current real domain proof and installed credential", err)
 	}
+	return provider
 }
 
 func (f *referenceEnforcementAdminFixture) enforcementDomainProof(t *testing.T, ctx context.Context, stores liveStores, bearer auth.BearerCredential, policy referenceEnforcementProvisionPolicy, currentVersion ...func() uint64) organization.DomainProof {

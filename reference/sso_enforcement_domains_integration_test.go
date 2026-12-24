@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -212,7 +213,9 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementUpdateV1(t *testing.T
 	}
 	f.assertEnforcementPolicy(t, ctx, stores, "3", "disabled")
 
+	started := time.Now()
 	first, err := service.EnforcementUpdate(ctx, admin, activate)
+	t.Logf("one-domain v1 enforcement activation took %s (administration bound 4s)", time.Since(started))
 	if err != nil || first.PolicyVersion != 4 || first.Mode != "required" || !reflect.DeepEqual(first.VerifiedDomains, []string{f.activation.domain}) ||
 		first.Completion.Outcome != identity.CommitOutcomeCommitted || first.Completion.Binding.CommandID != activate.CommandID {
 		t.Fatal("v1 required update did not commit revision 4", err)
@@ -274,4 +277,168 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementUpdateV1(t *testing.T
 		t.Fatal("v1 disable replay did not return the original completion", err)
 	}
 	f.assertEnforcementPolicy(t, ctx, stores, "5", "disabled")
+	f.proveMultiDomainEnforcementUpdateV1(t, ctx, stores, service, admin, factor, key)
+}
+
+// proveMultiDomainEnforcementUpdateV1 uses the second enabled OIDC provider
+// and its own verified domain to require SSO for both domains in one v1
+// update from revision 5: each domain routes to its own provider, the whole
+// set is recorded, and only the exact set disables it again.
+func (f *referenceEnforcementAdminFixture) proveMultiDomainEnforcementUpdateV1(t *testing.T, ctx context.Context, stores liveStores,
+	service *ssopg.EnforcementUpdateKeyedService, admin ssopg.EnforcementAdminRequest, factor session.MFAAuthenticationSpec, key func(string) identity.IdempotencyKey,
+) {
+	t.Helper()
+	if f.activation.second == nil {
+		t.Fatal("the multi-domain proof needs the second provider registered before MFA enrollment")
+	}
+	first, second := f.activation.domain, f.activation.second.domain
+	exclusionAt := func(version uint64) sso.RecoveryExclusion {
+		t.Helper()
+		exclusion, err := sso.NewRecoveryExclusion(sso.RecoveryExclusionSpec{TenantID: otpTenant, OrganizationID: f.organization, UserID: f.owner,
+			PolicyVersion: version, FactorID: identity.CommandID(factor.FactorID), EnrollmentVersion: factor.EnrollmentVersion, FactorAuthorityVersion: factor.FactorAuthorityVersion})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return exclusion
+	}
+	exclusion := exclusionAt(6)
+	required, _ := sso.ParseEnforcementMode("required")
+	disabled, _ := sso.ParseEnforcementMode("disabled")
+	both := []string{first, second}
+	slices.Sort(both)
+
+	// One domain without a route refuses the whole activation before Work.
+	unrouted := sso.EnforcementUpdateRequest{CommandID: commandIDForReference(t), OrganizationID: f.organization, ExpectedVersion: 5,
+		VerifiedDomains: []string{second, "unrouted-enforcement.example.invalid", first}, Mode: required,
+		RecoveryExclusions: []sso.RecoveryExclusion{exclusion}, IdempotencyKey: key("v1-activate-unrouted")}
+	if result, err := service.EnforcementUpdate(ctx, admin, unrouted); err == nil || result.PolicyVersion != 0 || result.Completion.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("v1 activation with an unrouted domain was not refused", err)
+	}
+	f.assertEnforcementPolicy(t, ctx, stores, "5", "disabled")
+	if got := f.recordedEnforcementDomains(t, ctx, stores)["6"]; got != nil {
+		t.Fatal("a refused multi-domain activation recorded domains", got)
+	}
+
+	// Lockout safety per route: while either domain's provider has no current
+	// credential, so no working sign-in path, activating both is refused and
+	// changes nothing.
+	for _, provider := range []sso.ProviderID{f.activation.provider, f.activation.second.provider} {
+		f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET enablement_credential_generation=enablement_credential_generation+100
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(provider))
+		blocked := sso.EnforcementUpdateRequest{CommandID: commandIDForReference(t), OrganizationID: f.organization, ExpectedVersion: 5,
+			VerifiedDomains: []string{first, second}, Mode: required, RecoveryExclusions: []sso.RecoveryExclusion{exclusion}, IdempotencyKey: key("v1-activate-blocked-" + string(provider))}
+		result, err := service.EnforcementUpdate(ctx, admin, blocked)
+		f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET enablement_credential_generation=enablement_credential_generation-100
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(provider))
+		if err == nil || result.PolicyVersion != 0 || result.Completion.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("v1 activation left a declared domain without a working sign-in path", provider, err)
+		}
+		f.assertEnforcementPolicy(t, ctx, stores, "5", "disabled")
+		if got := f.recordedEnforcementDomains(t, ctx, stores)["6"]; got != nil {
+			t.Fatal("a lockout-unsafe activation recorded domains", got)
+		}
+	}
+
+	f.proveLaterRouteFailsInsideWork(t, ctx, stores, service, admin, []string{first, second}, exclusion, key)
+
+	activate := sso.EnforcementUpdateRequest{CommandID: commandIDForReference(t), OrganizationID: f.organization, ExpectedVersion: 5,
+		VerifiedDomains: []string{second, first}, Mode: required, RecoveryExclusions: []sso.RecoveryExclusion{exclusion}, IdempotencyKey: key("v1-activate-both")}
+	started := time.Now()
+	on, err := service.EnforcementUpdate(ctx, admin, activate)
+	t.Logf("two-domain v1 enforcement activation on two providers took %s (administration bound 4s)", time.Since(started))
+	if err != nil || on.PolicyVersion != 6 || on.Mode != "required" || !reflect.DeepEqual(on.VerifiedDomains, both) ||
+		on.Completion.Outcome != identity.CommitOutcomeCommitted || on.Completion.Binding.CommandID != activate.CommandID {
+		t.Fatal("v1 required update for two domains on two providers did not commit revision 6", err)
+	}
+	if got := f.recordedEnforcementDomains(t, ctx, stores)["6"]; !reflect.DeepEqual(got, both) {
+		t.Fatal("v1 activation did not record both routed domains", got)
+	}
+	if replay, err := service.EnforcementUpdate(ctx, admin, activate); err != nil || !reflect.DeepEqual(replay, on) {
+		t.Fatal("same CommandID and key for two domains did not return the original completion", err)
+	}
+	f.assertEnforcementPolicy(t, ctx, stores, "6", "required")
+
+	disable := sso.EnforcementUpdateRequest{CommandID: commandIDForReference(t), OrganizationID: f.organization, ExpectedVersion: 6,
+		VerifiedDomains: both, Mode: disabled, IdempotencyKey: key("v1-disable-both")}
+	for name, declared := range map[string][]string{"subset": {first}, "superset": {first, second, "extra-enforcement.example.invalid"}} {
+		wrong := disable
+		wrong.CommandID = commandIDForReference(t)
+		wrong.VerifiedDomains = declared
+		if _, err := service.EnforcementUpdate(ctx, admin, wrong); !errors.Is(err, sso.ConflictError{}) {
+			t.Fatalf("v1 disable with the %s of the recorded domains did not conflict: %v", name, err)
+		}
+		f.assertEnforcementPolicy(t, ctx, stores, "6", "required")
+	}
+	off, err := service.EnforcementUpdate(ctx, admin, disable)
+	if err != nil || off.PolicyVersion != 7 || off.Mode != "disabled" || !reflect.DeepEqual(off.VerifiedDomains, both) || off.Completion.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("v1 disable with both recorded domains did not commit revision 7", err)
+	}
+	f.assertEnforcementPolicy(t, ctx, stores, "7", "disabled")
+}
+
+// proveLaterRouteFailsInsideWork makes the later route's provider lose its
+// sign-in path while the activation transaction waits for that provider's
+// row: a concurrent writer holds the row, the activation's per-route check
+// blocks on it, and the writer then moves the provider off its credential
+// and commits. Every route was usable when observed, so only the in-Work
+// check refuses; nothing commits and nothing is recorded.
+func (f *referenceEnforcementAdminFixture) proveLaterRouteFailsInsideWork(t *testing.T, ctx context.Context, stores liveStores,
+	service *ssopg.EnforcementUpdateKeyedService, admin ssopg.EnforcementAdminRequest, domains []string, exclusion sso.RecoveryExclusion, key func(string) identity.IdempotencyKey,
+) {
+	t.Helper()
+	required, _ := sso.ParseEnforcementMode("required")
+	sorted := slices.Sorted(slices.Values(domains))
+	later := f.activation.provider
+	if sorted[1] != f.activation.domain {
+		later = f.activation.second.provider
+	}
+	holder, err := stores.pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM sso_providers.providers WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3 FOR UPDATE`,
+		otpTenant, string(f.organization), string(later)); err != nil {
+		t.Fatal("hold the later route's provider row", err)
+	}
+	request := sso.EnforcementUpdateRequest{CommandID: commandIDForReference(t), OrganizationID: f.organization, ExpectedVersion: 5,
+		VerifiedDomains: domains, Mode: required, RecoveryExclusions: []sso.RecoveryExclusion{exclusion}, IdempotencyKey: key("v1-activate-later-route")}
+	type outcome struct {
+		result sso.EnforcementUpdateResult
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := service.EnforcementUpdate(ctx, admin, request)
+		done <- outcome{result, err}
+	}()
+	waiting := false
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if err := stores.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%current_provider%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+	}
+	if !waiting {
+		t.Fatal("the activation never waited on the later route's provider row")
+	}
+	if _, err := holder.Exec(ctx, `UPDATE sso_providers.providers SET enablement_credential_generation=enablement_credential_generation+100
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(later)); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET enablement_credential_generation=enablement_credential_generation-100
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(later))
+	if got.err == nil || got.result.PolicyVersion != 0 || got.result.Completion.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a later route that lost its sign-in path inside Work did not refuse the activation", got.err)
+	}
+	f.assertEnforcementPolicy(t, ctx, stores, "5", "disabled")
+	if recorded := f.recordedEnforcementDomains(t, ctx, stores)["6"]; recorded != nil {
+		t.Fatal("an activation refused inside Work recorded domains", recorded)
+	}
 }
