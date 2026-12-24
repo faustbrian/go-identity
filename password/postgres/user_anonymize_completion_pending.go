@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	kernel "github.com/faustbrian/go-identity/postgres"
 )
@@ -25,9 +26,6 @@ func nilPasswordCompletionTx(tx any) bool {
 		return true
 	}
 	v := reflect.ValueOf(tx)
-	switch v.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		return v.IsNil()
-	}
-	return false
+	nillable := []reflect.Kind{reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice}
+	return slices.Contains(nillable, v.Kind()) && v.IsNil()
 }
