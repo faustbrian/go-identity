@@ -29,8 +29,13 @@ func TestUserAnonymizePasswordKernelResidueSQLFollowsInstalledStorage(t *testing
 				t.Fatal("residue read a marker, progress or a foreign parameter", forbidden, mask)
 			}
 		}
-		if !strings.Contains(sql, "route_id='identity.password.change'") || strings.Count(sql, "SELECT ") < 2 {
-			t.Fatal("unattached password-change outputs or the historical probe are missing", mask)
+		for _, required := range []string{"'identity.password.change'", "'identity.password.set'", "'identity.password.verify'", "identity.credential_replacements"} {
+			if !strings.Contains(sql, required) {
+				t.Fatal("a user-keyed or kernel replacement probe is missing", required, mask)
+			}
+		}
+		if !strings.Contains(sql, "actor_kind='service-account'") {
+			t.Fatal("the historical phone reset probe is missing", mask)
 		}
 	}
 }

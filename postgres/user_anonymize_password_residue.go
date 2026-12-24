@@ -114,6 +114,8 @@ func ObserveUserAnonymizePasswordKernelResidue(ctx context.Context, tx pgx.Tx, s
 	return result, nil
 }
 
+const passwordUserKeyedRoutesSQL = `('identity.password.change','identity.password.set','identity.password.verify')`
+
 // The optional provenance columns only narrow the historical probe; without
 // them every phone reset input stays historical, which cannot clear.
 type passwordResidueStorage struct {
@@ -121,7 +123,7 @@ type passwordResidueStorage struct {
 }
 
 const passwordResidueStorageSQL = `SELECT
- NOT EXISTS (SELECT 1 FROM (VALUES ('identity_password.replacements'),('public.capability_identity_one_use'),
+ NOT EXISTS (SELECT 1 FROM (VALUES ('identity_password.replacements'),('identity.credential_replacements'),('public.capability_identity_one_use'),
   ('identity.request_key_mappings'),('identity.commands')) required(name)
   WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid=pg_catalog.to_regclass(required.name)
    AND c.relkind='r' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity)),
@@ -138,12 +140,25 @@ func (s passwordResidueStorage) residueSQL() string {
 	probes := []string{`EXISTS(SELECT 1 FROM identity_password.replacements r
   JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(r.tenant_id,r.purpose,r.command_id)
   WHERE r.tenant_id=$1 AND r.user_id=$2 AND c.preparation_ciphertext IS NOT NULL)`}
-	// Password-change outputs not yet attached to a replacement (aborted
-	// custody) are linked by the user's own keyed request.
+	// The user's own keyed Password routes: change, first-password set and
+	// the MFA-phase verify. Their outputs and inputs follow the user-actor
+	// mapping whether or not a replacement was ever attached (aborted or
+	// uncertain commands keep their preparation).
 	probes = append(probes, `EXISTS(SELECT 1 FROM identity.request_key_mappings m
   JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(m.tenant_id,m.route_id,m.command_id)
   WHERE m.tenant_id=$1 AND m.actor_kind='user' AND m.actor_id=$2 AND m.method='POST'
-  AND m.route_id='identity.password.change' AND c.preparation_ciphertext IS NOT NULL)`)
+  AND m.route_id IN `+passwordUserKeyedRoutesSQL+` AND c.preparation_ciphertext IS NOT NULL)`,
+		`EXISTS(SELECT 1 FROM identity.request_key_mappings
+  WHERE tenant_id=$1 AND actor_kind='user' AND actor_id=$2 AND method='POST'
+  AND route_id IN `+passwordUserKeyedRoutesSQL+` AND request_preparation_ciphertext IS NOT NULL)`,
+		// Committed replacements recorded by the kernel, including admin
+		// password set, whose keyed input sits under the admin's actor.
+		`EXISTS(SELECT 1 FROM identity.credential_replacements r
+  JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(r.tenant_id,r.operation,r.command_key)
+  WHERE r.tenant_id=$1 AND r.user_id=$2 AND c.preparation_ciphertext IS NOT NULL)`,
+		`EXISTS(SELECT 1 FROM identity.credential_replacements r
+  JOIN identity.request_key_mappings m ON (m.tenant_id,m.route_id,m.command_id)=(r.tenant_id,r.operation,r.command_key)
+  WHERE r.tenant_id=$1 AND r.user_id=$2 AND m.request_preparation_ciphertext IS NOT NULL)`)
 	// Reset request outputs and grant-linked phone reset inputs follow the
 	// grant issued to the user back to its originating command.
 	probes = append(probes, `EXISTS(SELECT 1 FROM public.capability_identity_one_use g
