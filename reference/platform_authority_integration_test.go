@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"testing"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
@@ -203,6 +204,63 @@ func proveReferencePlatformAuthorityHTTP(t *testing.T, ctx context.Context, f li
 	policy.platformAdmin = admin.user
 	if status, body := call("/v1/platform/role/delete", review, ""); status != http.StatusOK || body["phase"] != "draining" || roleIDs(holder) != "[]" {
 		t.Fatal("restored administrator could not continue the drain", status, body)
+	}
+
+	// Statement delete over HTTPS. A stale version is a 409 that starts
+	// nothing. A statement a role still binds retires, but without a role
+	// disposition it is never removed, and the disposition cannot change
+	// mid-delete. With detach_from_roles it retires, then is removed and
+	// detached from the binding role. A repeat reports the same outcome.
+	statementCreate := func(action, key string) string {
+		t.Helper()
+		status, body := call("/v1/platform/permission-statement/create", map[string]any{"statement": statement(action)}, key)
+		id := text(body, "statement", "statement_id")
+		if status != http.StatusOK || id == "" {
+			t.Fatal("platform statement create", status, body)
+		}
+		return id
+	}
+	started := func(id string) int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.platform_deletion_starts WHERE kind='statement' AND item_id=$1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	kept := statementCreate("document.read", "statement-kept")
+	dropped := statementCreate("document.share", "statement-dropped")
+	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": []string{kept, dropped}}, "binder-create"); status != http.StatusOK {
+		t.Fatal("platform role create", status, body)
+	}
+	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": dropped, "expected_version": 2, "detach_from_roles": true}, ""); status != http.StatusConflict || started(dropped) != 0 {
+		t.Fatal("stale statement delete was not a 409 that starts nothing", status, body, started(dropped))
+	}
+	bound := map[string]any{"statement_id": kept, "expected_version": 1, "detach_from_roles": false}
+	if status, body := call("/v1/platform/permission-statement/delete", bound, ""); status != http.StatusOK || body["phase"] != "retiring" {
+		t.Fatal("bound statement did not retire", status, body)
+	}
+	if status, body := call("/v1/platform/permission-statement/delete", bound, ""); status != http.StatusConflict {
+		t.Fatal("bound statement removed without a role disposition", status, body)
+	}
+	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": kept, "expected_version": 1, "detach_from_roles": true}, ""); status != http.StatusConflict {
+		t.Fatal("statement delete changed its role disposition mid-delete", status, body)
+	}
+	detach := map[string]any{"statement_id": dropped, "expected_version": 1, "detach_from_roles": true}
+	if status, body := call("/v1/platform/permission-statement/delete", detach, ""); status != http.StatusOK || body["phase"] != "retiring" {
+		t.Fatal("detaching statement delete did not retire", status, body)
+	}
+	status, removed := call("/v1/platform/permission-statement/delete", detach, "")
+	if detached, _ := removed["detached_roles"].([]any); status != http.StatusOK || removed["phase"] != "deleted" || len(detached) != 1 || detached[0] != "reference.binder" {
+		t.Fatal("statement delete did not remove and detach", status, removed)
+	}
+	var binderVersion int
+	var binderStatements string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT r.version,v.statement_ids::text FROM identity.platform_roles r JOIN identity.platform_role_versions v USING(global_authority_id,role_id,version) WHERE r.role_id='reference.binder'`).Scan(&binderVersion, &binderStatements); err != nil || binderVersion != 2 || binderStatements != `["`+kept+`"]` {
+		t.Fatal("binding role was not detached to a new version", binderVersion, binderStatements, err)
+	}
+	if status, again := call("/v1/platform/permission-statement/delete", detach, ""); status != http.StatusOK || !reflect.DeepEqual(again, removed) {
+		t.Fatal("repeat after statement delete", status, again, removed)
 	}
 
 	// An admission prepared for one request cannot execute another: the
