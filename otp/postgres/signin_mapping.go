@@ -307,7 +307,7 @@ func (c *AttemptCodec) validateSigninSelection(spec identity.FeatureCommandSpec,
 	}
 	remember, err := s.Remember.Bindings()
 	originalRemember, e := b.RememberPolicy.Bindings()
-	if err != nil || e != nil || remember != originalRemember || s.TenantID != spec.Binding.TenantID || s.UserID != recipient.User.ID || s.Version != 1 || s.FamilyVersion != 1 || !s.IssuedAt.Equal(s.LastActivityAt) || !p.AuthenticatedAt.Equal(s.IssuedAt) || s.IssuedAt.Before(issued.IssuedAt) || s.IssuedAt.Before(flow.Binding.IssuedAt) {
+	if err != nil || e != nil || remember != originalRemember || s.TenantID != spec.Binding.TenantID || s.UserID != recipient.User.ID || s.Version != 1 || s.FamilyVersion != 1 || !s.IssuedAt.Equal(s.LastActivityAt) || !p.AuthenticatedAt.Equal(s.IssuedAt) || s.IssuedAt.Before(issued.IssuedAt) || !stampedWithinFlow(s.IssuedAt, flow.Binding.IssuedAt) {
 		return fail()
 	}
 	until := issued.ExpiresAt
