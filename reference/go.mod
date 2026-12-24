@@ -74,7 +74,7 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261224010836-475778208ad4
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261223142828-1a587055dde8
-	github.com/faustbrian/go-identity/session v0.0.0-20261223181503-aa88209e7dec
+	github.com/faustbrian/go-identity/session v0.0.0-20261224065246-4848fdebd9cb
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261223235048-ba1865c4fe79
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261221111633-dd75c3011699
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
