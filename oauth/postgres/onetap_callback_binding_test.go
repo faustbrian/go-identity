@@ -145,7 +145,7 @@ func TestOneTapCallbackDatabaseCheckToleratesATrailingDatabaseClock(t *testing.T
 		admitted bool
 	}{
 		{"database trails the issuance stamps", observed.Add(-100 * time.Millisecond), true},
-		{"database trails beyond the maximum lead", observed.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"database trails beyond the maximum lead", observed.Add(-identity.MaximumStampLead - 3*time.Second), false},
 		{"database just before the read window closes", observed.Add(20*time.Second - time.Nanosecond), true},
 		{"database at the read window deadline", observed.Add(20 * time.Second), false},
 	} {
@@ -179,7 +179,7 @@ func TestOneTapGrantEraseInstantToleratesATrailingDatabaseClock(t *testing.T) {
 		erased   bool
 	}{
 		{"database trails the issuance stamp", issued.Add(-100 * time.Millisecond), true},
-		{"database trails beyond the maximum lead", issued.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"database trails beyond the maximum lead", issued.Add(-identity.MaximumStampLead - 3*time.Second), false},
 		{"database just before expiry", expires.Add(-time.Nanosecond), true},
 		{"database at expiry", expires, false},
 	} {

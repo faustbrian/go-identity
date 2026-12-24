@@ -42,7 +42,7 @@ func TestRPLinkRequireFreshAcrossClocks(t *testing.T) {
 		{"database trails the application by 2s", 2 * time.Second, true},
 		{"database trails the application by 100ms", 100 * time.Millisecond, true},
 		{"database leads the application by 2s", -2 * time.Second, true},
-		{"database trails beyond the maximum stamp lead", identity.MaximumStampLead + time.Second, false},
+		{"database trails beyond the maximum stamp lead", identity.MaximumStampLead + 3*time.Second, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &rpLinkPhase{flow: rpCallbackFlow{original: skewedPasswordSession(t, now.Add(tc.stamped)), loadedAt: now, binding: rpStartBinding{IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)}}}

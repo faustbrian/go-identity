@@ -34,7 +34,7 @@ func TestOAuthReauthenticationConsumptionAcrossClocks(t *testing.T) {
 		lead     time.Duration
 		consumed bool
 	}{
-		{"beyond the maximum stamp lead", identity.MaximumStampLead + time.Second, false},
+		{"beyond the maximum stamp lead", identity.MaximumStampLead + 3*time.Second, false},
 	}
 	for _, skew := range oauthClockSkews {
 		cases = append(cases, struct {

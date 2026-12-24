@@ -22,6 +22,7 @@ func TestReauthenticationStartOrderAdmitsTheStampLead(t *testing.T) {
 		{"2s before the start", started.Add(-2 * time.Second), false},
 		{"at the maximum stamp lead", started.Add(-identity.MaximumStampLead), false},
 		{"just past the maximum stamp lead", started.Add(-identity.MaximumStampLead - time.Nanosecond), true},
+		{"beyond the maximum stamp lead", started.Add(-identity.MaximumStampLead - 3*time.Second), true},
 		{"zero", time.Time{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
