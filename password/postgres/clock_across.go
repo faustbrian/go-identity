@@ -200,3 +200,21 @@ func trustedDevicePrimaryTimeValid(spec session.SessionSpec, scope mfa.Continuat
 	}
 	return at.Before(scope.ExpiresAt) && primary.Validate(auth.ProofUse{Tenant: string(scope.TenantID), Subject: string(scope.SubjectID), Audience: audience, Purpose: session.PasswordMFAPrimaryPurpose, Now: at}) == nil
 }
+
+// verifyDatabaseStampedGrant verifies a capability the database clock
+// stamped on the application clock at now, then authorizes it at
+// grantInstant. Verification tolerates crossClockVerifySkew on payload
+// validity, which also extends its expiry, so authorize is mandatory: it
+// judges the grant's own not-before and exclusive expiry at grantInstant,
+// never before now. A grant past its expiry by less than the skew verifies
+// but is refused here.
+func verifyDatabaseStampedGrant(ctx context.Context, token string, resolver capability.Resolver, issuer string, now time.Time, authorize func(capability.Grant, time.Time) error) (capability.Grant, error) {
+	grant, err := capability.Verify(ctx, token, resolver, capability.VerifyOptions{Issuer: issuer, Now: now, Skew: crossClockVerifySkew, Limits: capability.DefaultLimits()})
+	if err != nil {
+		return capability.Grant{}, err
+	}
+	if err := authorize(grant, grantInstant(now, grant)); err != nil {
+		return capability.Grant{}, err
+	}
+	return grant, nil
+}
