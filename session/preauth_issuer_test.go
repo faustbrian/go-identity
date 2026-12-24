@@ -249,6 +249,8 @@ func TestPreAuthIssuerRejectsInvalidCompositionAndOriginalInput(t *testing.T) {
 		func(c *PreAuthIssuerConfig) { c.Clock = (*preAuthIssuerClock)(nil) },
 		func(c *PreAuthIssuerConfig) { c.FlowTTL = time.Minute - time.Nanosecond },
 		func(c *PreAuthIssuerConfig) { c.FlowTTL = 10*time.Minute + time.Nanosecond },
+		// A sub-microsecond lifetime would stamp an expiry PostgreSQL cannot store.
+		func(c *PreAuthIssuerConfig) { c.FlowTTL = 5*time.Minute + time.Nanosecond },
 		func(c *PreAuthIssuerConfig) { c.ActorID = "" },
 		func(c *PreAuthIssuerConfig) { c.PolicyVersion = 0 },
 		func(c *PreAuthIssuerConfig) { c.Origin = "https://identity.test/path" },

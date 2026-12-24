@@ -23,8 +23,9 @@ func PreAuthIssueOperation() identity.FeatureOperation {
 
 // PreAuthIssuerConfig freezes one trusted service/action/origin/callback/policy
 // profile. Empty callback explicitly disables redirection. Never select these
-// values from client input. FlowTTL is 1..10 minutes (reference: five minutes),
-// independent of the resolved final-session remember choice. LookupKey must be
+// values from client input. FlowTTL is 1..10 minutes in whole microseconds
+// (reference: five minutes), independent of the resolved final-session
+// remember choice. LookupKey must be
 // a dedicated retained pre-auth key; TokenSize is 32..64 bytes. Cookie must be
 // the validated __Host-identity_flow Lax/Strict policy for ordinary flows;
 // explicitly selected frontchannel and OAuth authorization issuers require it
@@ -112,7 +113,7 @@ func newPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, f
 }
 
 func newPreAuthIssuerWithOAuth(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, frontchannel FrontchannelCookiePolicy, provider PreAuthProviderBinding, operation identity.FeatureOperation, oauth OAuthAuthorizationPreAuthScope) (*PreAuthIssuer, error) {
-	if issuerNil(executor) || issuerNil(c.Clock) || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.FlowTTL < time.Minute || c.FlowTTL > 10*time.Minute || c.LookupKey.state == nil || c.TokenSize < 32 || c.TokenSize > 64 {
+	if issuerNil(executor) || issuerNil(c.Clock) || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.FlowTTL < time.Minute || c.FlowTTL > 10*time.Minute || c.FlowTTL%time.Microsecond != 0 || c.LookupKey.state == nil || c.TokenSize < 32 || c.TokenSize > 64 {
 		return nil, ErrInvalidIssuer
 	}
 	c.ActorID = identity.ActorID(strings.Clone(string(c.ActorID)))
