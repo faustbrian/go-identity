@@ -183,6 +183,24 @@ func TestOAuthMFARecordMigrationPostgres(t *testing.T) {
 				return out
 			}
 			_, oauthRecord := oauthMFAProjectionFixture(t, true, "totp")
+			// Control: the same edit harness with no change is accepted, so the
+			// refusals below come from the edited field, not the harness.
+			control := edit(oauthRecord, func(map[string]json.RawMessage) {})
+			tx, err := pool.Raw().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, controlExpiry, err := encodeRecord(oauthRecord)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE oauth_mfa_sessions.sessions SET record=$1::jsonb,expires_at=$2 WHERE tenant_id=$3 AND session_id=$4`, control, controlExpiry, spec.TenantID, spec.SessionID); err != nil {
+				_ = tx.Rollback(ctx)
+				t.Fatal("the unedited OAuth MFA record was refused through the edit harness", err)
+			}
+			if err := tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
 			for name, payload := range map[string][]byte{
 				"oauth record with the password purpose": edit(oauthRecord, func(p map[string]json.RawMessage) {
 					p["Purpose"] = []byte(`"` + string(session.PasswordMFAPrimaryPurpose) + `"`)
