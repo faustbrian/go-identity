@@ -1,0 +1,122 @@
+package postgres
+
+import (
+	"context"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
+)
+
+// OrganizationDeletionSessionConsumerID is the session consumer's ID in an
+// organization deletion manifest.
+const OrganizationDeletionSessionConsumerID = "identity/session"
+
+// OrganizationDeletionScope names one admitted organization deletion and the
+// lifecycle event its acknowledgement must cite. OrganizationCredentialVersion
+// is the organization's credential epoch after archive: every session bound
+// to an earlier epoch of that organization is already refused by the active
+// authority check, and it is the acknowledgement's checkpoint.
+type OrganizationDeletionScope struct {
+	TenantID                      identity.TenantID
+	OrganizationID                string
+	CascadeID                     identity.CascadeID
+	Generation                    uint64
+	ContractVersion               uint32
+	EventProfile                  identity.LifecycleEventProfileV1
+	EventID                       string
+	OrganizationCredentialVersion uint64
+}
+
+// OrganizationDeletionSessionResult reports one bounded pass. Revoked names
+// the sessions this pass revoked, for cache invalidation. Acknowledgement is
+// valid only when Remaining is false.
+type OrganizationDeletionSessionResult struct {
+	Revoked         []string
+	Remaining       bool
+	Acknowledgement identity.LifecycleAcknowledgementV1
+}
+
+// OrganizationDeletionSessionConsumerConfig is trusted composition input.
+// Limit bounds one pass; EvidenceKey seals this consumer's acknowledgements.
+type OrganizationDeletionSessionConsumerConfig struct {
+	Repository  Config
+	EvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	Limit       int
+}
+
+// OrganizationDeletionSessionConsumer revokes the active sessions that selected
+// a deleted organization and acknowledges the deletion once none remain. It
+// runs inside the caller's transaction, which must also record the
+// acknowledgement with the organization owner, so the revocation and the
+// acknowledgement commit together. It owns no goroutine.
+type OrganizationDeletionSessionConsumer struct {
+	repository *Repository
+	key        identity.LifecycleAcknowledgementEvidenceKey
+	limit      int
+	now        func() time.Time
+}
+
+// NewOrganizationDeletionSessionConsumer validates its configuration without IO.
+func NewOrganizationDeletionSessionConsumer(pool *database.Pool, c OrganizationDeletionSessionConsumerConfig) (*OrganizationDeletionSessionConsumer, error) {
+	if c.EvidenceKey == (identity.LifecycleAcknowledgementEvidenceKey{}) || c.Limit < 1 || c.Limit > 1000 {
+		return nil, identity.InvalidInputError{Field: "session_organization_deletion"}
+	}
+	repository, err := NewRepository(pool, c.Repository)
+	if err != nil {
+		return nil, err
+	}
+	return &OrganizationDeletionSessionConsumer{repository: repository, key: c.EvidenceKey, limit: c.Limit, now: time.Now}, nil
+}
+
+// Apply revokes at most Limit active sessions whose active organization is the
+// deleted one. When none remain it seals the applied acknowledgement with the
+// organization credential epoch as its checkpoint; otherwise the caller runs
+// another pass.
+func (c *OrganizationDeletionSessionConsumer) Apply(ctx context.Context, tx pgx.Tx, s OrganizationDeletionScope) (OrganizationDeletionSessionResult, error) {
+	if ctx == nil || c == nil || tx == nil || !scopeID(string(s.TenantID)) || !scopeID(s.OrganizationID) || s.Generation == 0 || s.ContractVersion == 0 || s.OrganizationCredentialVersion == 0 {
+		return OrganizationDeletionSessionResult{}, identity.InvalidInputError{Field: "session_organization_deletion_scope"}
+	}
+	if _, err := identity.ParseCascadeID(string(s.CascadeID)); err != nil {
+		return OrganizationDeletionSessionResult{}, identity.InvalidInputError{Field: "session_organization_deletion_scope"}
+	}
+	schema := c.repository.schema
+	rows, err := tx.Query(ctx, `UPDATE `+schema+`.sessions s SET state='revoked'
+FROM (SELECT tenant_id,session_id FROM `+schema+`.sessions WHERE tenant_id=$1 AND state='active' AND record->'Authority'->>'ActiveOrganizationID'=$2 ORDER BY session_id LIMIT $3 FOR UPDATE) selected
+WHERE s.tenant_id=selected.tenant_id AND s.session_id=selected.session_id RETURNING s.session_id`, string(s.TenantID), s.OrganizationID, c.limit)
+	if err != nil {
+		return OrganizationDeletionSessionResult{}, readError(ctx, err)
+	}
+	var out OrganizationDeletionSessionResult
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return OrganizationDeletionSessionResult{}, readError(ctx, err)
+		}
+		out.Revoked = append(out.Revoked, id)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return OrganizationDeletionSessionResult{}, readError(ctx, err)
+	}
+	if len(out.Revoked) == c.limit {
+		var remaining bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+schema+`.sessions WHERE tenant_id=$1 AND state='active' AND record->'Authority'->>'ActiveOrganizationID'=$2)`, string(s.TenantID), s.OrganizationID).Scan(&remaining); err != nil {
+			return OrganizationDeletionSessionResult{}, readError(ctx, err)
+		}
+		if remaining {
+			out.Remaining = true
+			return out, nil
+		}
+	}
+	ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: s.CascadeID, Generation: s.Generation, ConsumerID: OrganizationDeletionSessionConsumerID, ContractVersion: s.ContractVersion,
+		EventProfile: s.EventProfile, EventID: s.EventID, EventSchemaMajor: 1, CheckpointVersion: s.OrganizationCredentialVersion, MutationVersion: s.OrganizationCredentialVersion,
+		Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: c.now().UnixMicro()}, c.key)
+	if err != nil {
+		return OrganizationDeletionSessionResult{}, identity.InvalidInputError{Field: "session_organization_deletion_acknowledgement"}
+	}
+	out.Acknowledgement = ack
+	return out, nil
+}

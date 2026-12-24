@@ -183,6 +183,7 @@ func testNativeSessionAuthentication(t *testing.T, ctx context.Context, pool *da
 		t.Fatal(err)
 	}
 	t.Run("selected organization owner", func(t *testing.T) { testOrganizationPasswordReader(t, ctx, pool, config, original, request, now) })
+	t.Run("organization deletion revokes selected sessions", func(t *testing.T) { testOrganizationDeletionSessions(t, ctx, pool, config, original) })
 	// Four trusted samples: core call start, native read start, native finish,
 	// core finish. A delayed response must retain the original source window.
 	delayedConfig := config

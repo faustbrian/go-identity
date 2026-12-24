@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `OrganizationDeletionSessionConsumer`, the session consumer of an
+  organization deletion. Inside the caller's transaction it revokes, in
+  bounded passes, the active sessions whose active organization is the
+  deleted one, and once none remain seals an applied acknowledgement whose
+  checkpoint is the organization's credential epoch, which already denies
+  every session bound to that organization. The caller records it with the
+  organization owner in the same transaction.
+
 - Add `Repository.RequireSessionRevoked`, a proof inside the caller's Work
   that one exact session of a user is durably revoked, whatever revoked it,
   holding the row FOR SHARE; a missing or active session is refused. Add
