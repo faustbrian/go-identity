@@ -547,6 +547,37 @@ func TestIssuedEvidenceSameWorkIntegration(t *testing.T) {
 			noSuccessfulEffects(t, b.CommandID)
 		})
 	})
+	// The issuer prepares on the application clock and the executor
+	// materializes at database time: the application clock 2s ahead of
+	// PostgreSQL (the database trailing) and 100ms behind it both issue, and
+	// an application clock beyond identity.MaximumStampLead ahead does not.
+	t.Run("official-issuance-across-clocks", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			ahead  time.Duration
+			issues bool
+		}{
+			{"database 2s behind", 2 * time.Second, true},
+			{"database 100ms ahead", -100 * time.Millisecond, true},
+			{"database beyond the stamp lead behind", identity.MaximumStampLead + time.Second, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				id, err := identity.NewCommandID()
+				if err != nil {
+					t.Fatal(err)
+				}
+				at := time.Now().UTC().Truncate(time.Microsecond).Add(tc.ahead)
+				issuer, request, _ := issuanceFixture(t, risk.PhoneResetInitiation, at, string(id), newExecutor(t, repo, issuanceQueryPolicy{}), false, nil)
+				got, err := issuer.Evaluate(ctx, request)
+				if tc.issues && (err != nil || got.Outcome != risk.EvidenceCommitted || !got.Evidence.ExpiresAt.Equal(at.Add(30*time.Second))) {
+					t.Fatal("issuance across clocks denied", got.Outcome, err)
+				}
+				if !tc.issues && got.Outcome == risk.EvidenceCommitted {
+					t.Fatal("issuance beyond the stamp lead committed")
+				}
+			})
+		}
+	})
 	t.Run("official-executor-original-replay", func(t *testing.T) {
 		for _, phase := range []risk.IssuancePhase{risk.PhoneResetInitiation, risk.PhoneResetCompletion} {
 			id, err := identity.NewCommandID()

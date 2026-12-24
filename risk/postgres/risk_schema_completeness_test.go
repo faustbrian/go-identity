@@ -103,6 +103,8 @@ func riskCompletenessSchemaSources() []migrations.Source {
 		HIBPCacheResetMigrationSource{Schema: s, Version: 1},
 		RiskPolicyMigrationSource{Schema: s, Version: 1},
 		GlobalCompromiseCheckpointMigrationSource{Schema: s, Version: 1},
+		CounterChargeClockLeadMigrationSource{Schema: s, Version: 1},
+		VelocityAttemptClockLeadMigrationSource{Schema: s, Version: 1},
 	}
 }
 
