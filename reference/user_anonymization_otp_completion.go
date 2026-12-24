@@ -24,7 +24,7 @@ type userAnonymizationOTPState struct {
 	completion *otppg.AnonymizedOTPCompletion
 	schema     string
 	selection  kernel.UserAnonymizeConsumerSelection
-	routes     map[string]otppg.UserAnonymizeOTPConsumerRecoverer
+	routes     map[otppg.UserAnonymizeOTPConsumerRoute]otppg.UserAnonymizeOTPConsumerRecoverer
 }
 
 // composeUserAnonymizationOTP selects the identity/otp consumer only when every
@@ -41,7 +41,13 @@ func composeUserAnonymizationOTP(c StoreConfiguration, d ReferenceDependencies, 
 	if c.OTP == nil || f == nil || !ok || d.PostgreSQL == nil {
 		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp"}
 	}
+	// Every composed OTP consuming owner must be recoverable. These have no
+	// recoverer yet; phone enrollment confirmation also shares its operation
+	// with phone signup verification, and the MFA OTP enrollment owner covers
+	// enrollment confirmation, the active step-up and factor replacement.
 	for owner, composed := range map[string]bool{
+		"phone":              f.phone != nil,
+		"mfaOTPEnrollment":   f.mfaOTPEnrollment != nil,
 		"email.otpChange":    f.email != nil && f.email.otpChange != nil,
 		"passwordOTP":        f.passwordOTP != nil,
 		"firstPassword":      f.firstPassword != nil,
@@ -67,18 +73,9 @@ func composeUserAnonymizationOTP(c StoreConfiguration, d ReferenceDependencies, 
 	if f.email != nil && f.email.otpVerification != nil {
 		recoverers = append(recoverers, f.email.otpVerification)
 	}
-	routes := make(map[string]otppg.UserAnonymizeOTPConsumerRecoverer)
-	for _, r := range recoverers {
-		operations := r.UserAnonymizeOTPConsumerOperations()
-		if len(operations) == 0 {
-			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp_recoverer"}
-		}
-		for _, operation := range operations {
-			if _, duplicate := routes[operation]; duplicate {
-				return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp_recoverer"}
-			}
-			routes[operation] = r
-		}
+	routes, err := userAnonymizationOTPRoutes(recoverers)
+	if err != nil {
+		return nil, err
 	}
 	completion, err := otppg.NewAnonymizedOTPCompletion(d.PostgreSQL, otppg.OTPAnonymizationCompletionConfiguration{
 		Schema: c.OTP.Store.Schema, MaximumDuration: min(c.OTP.Timeout, 5*time.Second), LockoutKey: c.OTP.Store.LockoutKey,
@@ -90,6 +87,27 @@ func composeUserAnonymizationOTP(c StoreConfiguration, d ReferenceDependencies, 
 	}
 	return &userAnonymizationOTPState{completion: completion, schema: c.OTP.Store.Schema, routes: routes,
 		selection: kernel.UserAnonymizeConsumerSelection{ID: "identity/otp", Contract: contract, RetentionPolicyVersion: n.RetentionPolicyVersion}}, nil
+}
+
+// Routes key each recoverer's operations on the identity a reserved challenge
+// retains. Two operations with one route, even under different schemas, can't
+// be told apart from storage, so composition refuses them.
+func userAnonymizationOTPRoutes(recoverers []otppg.UserAnonymizeOTPConsumerRecoverer) (map[otppg.UserAnonymizeOTPConsumerRoute]otppg.UserAnonymizeOTPConsumerRecoverer, error) {
+	routes := make(map[otppg.UserAnonymizeOTPConsumerRoute]otppg.UserAnonymizeOTPConsumerRecoverer)
+	for _, r := range recoverers {
+		operations := r.UserAnonymizeOTPConsumerOperations()
+		if len(operations) == 0 {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp_recoverer"}
+		}
+		for _, operation := range operations {
+			route := otppg.UserAnonymizeOTPConsumerRouteOf(operation)
+			if _, duplicate := routes[route]; duplicate {
+				return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp_route_collision"}
+			}
+			routes[route] = r
+		}
+	}
+	return routes, nil
 }
 
 func (n *userAnonymizationOTPState) migration(ctx context.Context) ([]migrations.Migration, error) {
@@ -181,9 +199,9 @@ func (w *UserAnonymizationOTPCompletionWorker) settle(ctx context.Context, n *us
 		return err
 	}
 	for _, consumer := range pending {
-		r, ok := n.routes[consumer.Operation]
+		r, ok := n.routes[consumer.Route]
 		if !ok {
-			return identity.InvalidInputError{Field: "reference_user_anonymization_otp_operation_" + consumer.Operation}
+			return identity.InvalidInputError{Field: "reference_user_anonymization_otp_route_" + consumer.Route.OperationID}
 		}
 		if err := w.recoverOne(ctx, n, r, scope, consumer.CommandID); err != nil {
 			return err

@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 func otpCompletionTestConfig(t *testing.T) (StoreConfiguration, ReferenceDependencies) {
@@ -32,6 +34,8 @@ func otpCompletionTestConfig(t *testing.T) (StoreConfiguration, ReferenceDepende
 func TestUserAnonymizationOTPRefusesUncoveredConsumingOwners(t *testing.T) {
 	c, d := otpCompletionTestConfig(t)
 	for owner, f := range map[string]*featureState{
+		"phone":              {phone: &phoneState{}},
+		"mfaOTPEnrollment":   {mfaOTPEnrollment: &mfaOTPEnrollmentState{}},
 		"email.otpChange":    {email: &emailState{otpChange: &otppg.EmailChangeService{}}},
 		"passwordOTP":        {passwordOTP: &PasswordOTPLoginCompletionService{}},
 		"firstPassword":      {firstPassword: &firstPasswordState{}},
@@ -74,5 +78,49 @@ func TestUserAnonymizationOTPComposition(t *testing.T) {
 	state, err := composeUserAnonymizationOTP(c, d, &featureState{})
 	if err != nil || state == nil || len(state.routes) != 0 || state.selection.ID != "identity/otp" {
 		t.Fatal("an OTP graph without consuming owners did not compose", err)
+	}
+}
+
+type fakeOTPRecoverer struct{ operations []identity.FeatureOperation }
+
+func (r fakeOTPRecoverer) UserAnonymizeOTPConsumerOperations() []identity.FeatureOperation {
+	return r.operations
+}
+
+func (fakeOTPRecoverer) RecoverUserAnonymizeOTPConsumer(context.Context, pgx.Tx, kernel.UserAnonymizeCascadeScope, identity.CommandID, kernel.UserAnonymizeConsumerSelection, kernel.UserAnonymizeOTPConsumerOwner) (kernel.UserAnonymizeOTPConsumerRecoveryResult, error) {
+	return kernel.UserAnonymizeOTPConsumerRecoveryResult{}, nil
+}
+
+// Routes key on the retained identity, not the operation ID: a pending phone
+// enrollment confirmation never reaches the signup verification recoverer,
+// and two operations that differ only by schema are refused.
+func TestUserAnonymizationOTPRoutesByRetainedIdentity(t *testing.T) {
+	signup := kernel.PhoneSignupVerifyRegistration().Operation
+	enrollment := identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.verify", SchemaID: "identity.phone.verify.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	routes, err := userAnonymizationOTPRoutes([]otppg.UserAnonymizeOTPConsumerRecoverer{fakeOTPRecoverer{operations: []identity.FeatureOperation{signup}}})
+	if err != nil || len(routes) != 1 {
+		t.Fatal("the signup verification route was not composed", err)
+	}
+	if _, ok := routes[otppg.UserAnonymizeOTPConsumerRouteOf(enrollment)]; ok {
+		t.Fatal("a phone enrollment confirmation routed to signup verification")
+	}
+	if _, ok := routes[otppg.UserAnonymizeOTPConsumerRouteOf(signup)]; !ok {
+		t.Fatal("signup verification lost its route")
+	}
+	confirm := identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.otp-verify", SchemaID: "mfa-otp-enrollment-confirm", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	stepUp := confirm
+	stepUp.SchemaID = "mfa-otp-step-up"
+	for name, recoverers := range map[string][]otppg.UserAnonymizeOTPConsumerRecoverer{
+		"schema-only pair": {fakeOTPRecoverer{operations: []identity.FeatureOperation{confirm}}, fakeOTPRecoverer{operations: []identity.FeatureOperation{stepUp}}},
+		"same operation":   {fakeOTPRecoverer{operations: []identity.FeatureOperation{signup}}, fakeOTPRecoverer{operations: []identity.FeatureOperation{signup}}},
+	} {
+		var invalid identity.InvalidInputError
+		if _, err := userAnonymizationOTPRoutes(recoverers); !errors.As(err, &invalid) || invalid.Field != "reference_user_anonymization_otp_route_collision" {
+			t.Fatal("an inseparable route collision was composed", name, err)
+		}
+	}
+	var invalid identity.InvalidInputError
+	if _, err := userAnonymizationOTPRoutes([]otppg.UserAnonymizeOTPConsumerRecoverer{fakeOTPRecoverer{}}); !errors.As(err, &invalid) {
+		t.Fatal("a recoverer naming no operation was composed", err)
 	}
 }
