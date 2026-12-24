@@ -175,7 +175,7 @@ func copyPrivacyArchivePlaintext(ctx context.Context, sink io.Writer, source io.
 	n, err := io.Copy(writer, bounded)
 	var digest [32]byte
 	_ = verified.Sum(digest[:0])
-	if err != nil || uint64(n) != expected.Bytes || digest != expected.Digest || ctx.Err() != nil {
+	if err != nil || uint64(n) != expected.Bytes || digest != expected.Digest || ctx.Err() != nil { // #nosec G115 -- io.Copy never returns a negative count.
 		return privacyArchiveCipherFailure(ctx)
 	}
 	return nil
@@ -205,7 +205,7 @@ func (r *privacyArchiveCipherReader) Read(data []byte) (int, error) {
 		}
 	}
 	n, err := r.read(data[:min(uint64(len(data)), r.remaining)])
-	r.remaining -= uint64(n)
+	r.remaining -= uint64(n) // #nosec G115 -- Read never returns a negative count.
 	return n, err
 }
 
@@ -245,7 +245,7 @@ func (w *privacyArchiveCipherWriter) Write(data []byte) (int, error) {
 	if err != nil || n != len(data) {
 		return 0, privacyArchiveCipherFailure(w.ctx)
 	}
-	w.remaining -= uint64(n)
+	w.remaining -= uint64(n) // #nosec G115 -- Write never returns a negative count.
 	return n, nil
 }
 

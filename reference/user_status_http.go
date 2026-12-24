@@ -417,7 +417,7 @@ func (s httpUserStatusOwner) CreateUserWithAdmission(ctx context.Context, input 
 func deriveCreatedUserID(key [32]byte, tenant identity.TenantID, command identity.CommandID) (identity.UserID, error) {
 	var message []byte
 	for _, part := range []string{"identity.user.create/v1", string(tenant), string(command)} {
-		message = binary.BigEndian.AppendUint32(message, uint32(len(part)))
+		message = binary.BigEndian.AppendUint32(message, uint32(len(part))) // #nosec G115 -- the parts are a constant, a tenant of at most 128 bytes and a command ID.
 		message = append(message, part...)
 	}
 	mac := hmac.New(sha256.New, key[:])

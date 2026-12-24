@@ -102,7 +102,7 @@ func (s *Server) guardEnterpriseFeatures(features []identityhttp.Feature) ([]ide
 		if err != nil {
 			return nil, err
 		}
-		features[i] = protected
+		features[i] = protected // #nosec G602 -- i ranges over features itself.
 	}
 	return features, nil
 }

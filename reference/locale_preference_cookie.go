@@ -86,7 +86,7 @@ func (f FeatureSet) IssueLocaleCookie(ctx context.Context, tenant identity.Tenan
 // LocaleCookieDeletion returns host-only expiration attributes. It works after
 // disabling the feature and deletes no durable account preference.
 func LocaleCookieDeletion() http.Cookie {
-	cookie := localeCookieAttributes()
+	cookie := localeCookieAttributes() // #nosec G124 -- localeCookieAttributes sets Secure, HttpOnly and SameSite=Lax.
 	cookie.Expires = time.Unix(1, 0).UTC()
 	cookie.MaxAge = -1
 	return cookie
@@ -124,8 +124,8 @@ func (c *localePreferenceCookie) issue(ctx context.Context, tenant identity.Tena
 	if issued.Unix() <= 0 || expires.Year() > 9999 {
 		return http.Cookie{}, identity.UnavailableError{}
 	}
-	payload := binary.BigEndian.AppendUint64(nil, uint64(issued.Unix()))
-	payload = binary.BigEndian.AppendUint64(payload, uint64(expires.Unix()))
+	payload := binary.BigEndian.AppendUint64(nil, uint64(issued.Unix()))     // #nosec G115 -- issued is the current clock time, after the Unix epoch.
+	payload = binary.BigEndian.AppendUint64(payload, uint64(expires.Unix())) // #nosec G115 -- expires follows issued, after the Unix epoch.
 	payload = append(payload, locale...)
 	defer clear(payload)
 	sealed, err := c.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: payload, KeyReference: c.config.KeyReference, Context: aad})
@@ -140,7 +140,7 @@ func (c *localePreferenceCookie) issue(ctx context.Context, tenant identity.Tena
 	if err := ctx.Err(); err != nil {
 		return http.Cookie{}, err
 	}
-	cookie := localeCookieAttributes()
+	cookie := localeCookieAttributes() // #nosec G124 -- localeCookieAttributes sets Secure, HttpOnly and SameSite=Lax.
 	cookie.Value = base64.RawURLEncoding.EncodeToString(wire)
 	cookie.Expires, cookie.MaxAge = expires, int(c.config.MaximumAge/time.Second)
 	return cookie, nil
@@ -173,6 +173,7 @@ func (c *localePreferenceCookie) read(ctx context.Context, tenant identity.Tenan
 	issued := binary.BigEndian.Uint64(payload[:8])
 	expires := binary.BigEndian.Uint64(payload[8:localeCookieTimestampsSize])
 	now := c.clock.Now().Unix()
+	// #nosec G115 -- now is checked positive first, and MaximumAge is validated positive at construction.
 	if now <= 0 || issued == 0 || expires <= issued || expires-issued > uint64(c.config.MaximumAge/time.Second) || uint64(now) < issued || uint64(now) >= expires {
 		return ""
 	}

@@ -58,7 +58,7 @@ func sealAuditListCursor(key, binding [32]byte, now, anchor time.Time, position 
 	frame[0] = 2
 	binary.BigEndian.PutUint64(frame[1:9], uint64(anchor.UnixMicro()))
 	copy(frame[9:25], position.snapshot[:])
-	binary.BigEndian.PutUint16(frame[25:27], uint16(len(native)))
+	binary.BigEndian.PutUint16(frame[25:27], uint16(len(native))) // #nosec G115 -- native is at most auditListCursorPositionBytes, checked above.
 	copy(frame[auditListCursorHeaderBytes:], native)
 
 	nonce := make([]byte, aead.NonceSize())
@@ -91,7 +91,7 @@ func openAuditListCursor(key, binding [32]byte, now time.Time, token string) (au
 		return auditListPosition{}, time.Time{}, errInvalidAuditListCursor
 	}
 
-	anchor := time.UnixMicro(int64(binary.BigEndian.Uint64(frame[1:9]))).UTC()
+	anchor := time.UnixMicro(int64(binary.BigEndian.Uint64(frame[1:9]))).UTC() // #nosec G115 -- the authenticated anchor is range-checked against now just below.
 	now = now.UTC().Truncate(time.Microsecond)
 	if !validAuditListCursorAnchor(now, anchor) {
 		return auditListPosition{}, time.Time{}, errInvalidAuditListCursor

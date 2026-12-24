@@ -361,8 +361,8 @@ func migrationApplyBindings(p MigrationApplyPolicy, plan, key [32]byte) ([32]byt
 	f := newMigrationDigest("apply-fingerprint")
 	f.digest(plan)
 	f.digest(lookup)
-	f.number(uint64(p.LockTimeout))
-	f.number(uint64(p.CleanupTimeout))
+	f.number(uint64(p.LockTimeout))    // #nosec G115 -- LockTimeout is validated to 1s..5m.
+	f.number(uint64(p.CleanupTimeout)) // #nosec G115 -- CleanupTimeout is validated to 1ns..1m.
 	return lookup, f.sum()
 }
 

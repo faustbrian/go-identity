@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -313,7 +314,7 @@ func (s StoreSet) adminUserDeleteMigrationCatalog(ctx context.Context, catalog [
 	if !fenced || admin && !roles || self && !anonymized {
 		return nil, invalid
 	}
-	slices.SortFunc(base, func(a, b migrations.Migration) int { return int(a.Version()) - int(b.Version()) })
+	slices.SortFunc(base, func(a, b migrations.Migration) int { return cmp.Compare(a.Version(), b.Version()) })
 	var source migrations.Source = kernel.DeletionMigrationSource{Base: fixedMigrationSource(base), Version: userDeletionAdmissionVersion}
 	versions := []migrations.Version{userDeletionAdmissionVersion}
 	if admin {

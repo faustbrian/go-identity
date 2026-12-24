@@ -107,7 +107,7 @@ func (s *privacyExportWorkerSpool) Write(data []byte) (int, error) {
 	if err != nil || n != len(data) || s.ctx.Err() != nil {
 		return 0, s.discard()
 	}
-	s.written += uint64(n)
+	s.written += uint64(n) // #nosec G115 -- Write never returns a negative count.
 	return n, nil
 }
 

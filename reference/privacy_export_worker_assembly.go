@@ -150,6 +150,6 @@ func (t *privacyExportFragmentTarget) Write(b []byte) (int, error) {
 		t.failed = true
 		return 0, errPrivacyArchiveCipher
 	}
-	t.written += uint64(n)
+	t.written += uint64(n) // #nosec G115 -- Write never returns a negative count.
 	return n, nil
 }

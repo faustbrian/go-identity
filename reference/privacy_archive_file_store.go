@@ -205,5 +205,5 @@ func (s *privacyArchiveFileStore) openVerified(ctx context.Context, name string,
 }
 
 func matchesPrivacyArchiveFile(info os.FileInfo, expected privacyArchiveObjectReceipt) bool {
-	return info.Mode().IsRegular() && info.Mode().Perm()&0o077 == 0 && info.Size() > 0 && uint64(info.Size()) == expected.Bytes
+	return info.Mode().IsRegular() && info.Mode().Perm()&0o077 == 0 && info.Size() > 0 && uint64(info.Size()) == expected.Bytes // #nosec G115 -- the size is checked positive first.
 }

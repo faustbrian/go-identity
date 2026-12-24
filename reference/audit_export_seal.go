@@ -92,7 +92,7 @@ func (c auditExportArtifactCipher) sealManifest(plaintext []byte) ([]byte, error
 	if c.manifest == nil || len(plaintext) > auditExportManifestSealedLimit-c.manifest.Overhead() {
 		return nil, errInvalidAuditExportSeal
 	}
-	return c.manifest.Seal(nil, nil, plaintext, c.manifestAAD), nil
+	return c.manifest.Seal(nil, nil, plaintext, c.manifestAAD), nil // #nosec G407 -- NewGCMWithRandomNonce draws a fresh nonce on Seal and requires a nil one.
 }
 
 func (c auditExportArtifactCipher) openManifest(sealed []byte) ([]byte, error) {
@@ -110,7 +110,7 @@ func (c auditExportArtifactCipher) sealChunk(index uint32, plaintext []byte) ([]
 	if c.chunk == nil || index >= auditExportChunkCountLimit || len(plaintext) == 0 || len(plaintext) > auditExportChunkPlaintextLimit {
 		return nil, errInvalidAuditExportSeal
 	}
-	return c.chunk.Seal(nil, nil, plaintext, c.chunkIndexAAD(index)), nil
+	return c.chunk.Seal(nil, nil, plaintext, c.chunkIndexAAD(index)), nil // #nosec G407 -- NewGCMWithRandomNonce draws a fresh nonce on Seal and requires a nil one.
 }
 
 func (c auditExportArtifactCipher) openChunk(index uint32, sealed []byte) ([]byte, error) {

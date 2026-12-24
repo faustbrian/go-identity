@@ -50,7 +50,7 @@ func sealAuditExportOutput(ctx context.Context, key [32]byte, scope auditExportS
 	if len(content) > auditExportMaxBytes || uint64(len(content)) != manifest.Bytes || sha256.Sum256(content) != manifest.Digest {
 		return artifact, nil, identity.UnavailableError{}
 	}
-	chunkCount := uint32((len(content) + auditExportChunkPlaintextLimit - 1) / auditExportChunkPlaintextLimit)
+	chunkCount := uint32((len(content) + auditExportChunkPlaintextLimit - 1) / auditExportChunkPlaintextLimit) // #nosec G115 -- content is at most 64 MiB, checked above.
 	if !manifest.valid(req, chunkCount) {
 		return artifact, nil, identity.UnavailableError{}
 	}
@@ -114,7 +114,7 @@ func readAuditExportOutput(ctx context.Context, reader *auditpg.Store, key [32]b
 	if decoder.Decode(&manifest) != nil || decoder.Decode(new(any)) != io.EOF || !manifest.valid(req, artifact.ChunkCount) {
 		return auditExportManifest{}, nil, identity.UnavailableError{}
 	}
-	output := make([]byte, int(manifest.Bytes)) // manifest.valid bounded the allocation above.
+	output := make([]byte, int(manifest.Bytes)) // #nosec G115 -- manifest.valid bounded Bytes to 64 MiB above.
 	defer func() {
 		if err != nil {
 			clear(output)

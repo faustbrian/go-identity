@@ -142,7 +142,7 @@ func buildMigrationPlan(snapshots []migrationSnapshot, ids []ModuleID) (Migratio
 			ledger.string(r.Name())
 			ledger.string(r.Checksum().String())
 			ledger.string(r.AppliedAt().UTC().Format(time.RFC3339Nano))
-			ledger.number(uint64(r.Duration()))
+			ledger.number(uint64(r.Duration())) // #nosec G115 -- a digest input: the two's-complement bits still bind the exact value.
 			if r.Dirty() {
 				ledger.number(1)
 			} else {

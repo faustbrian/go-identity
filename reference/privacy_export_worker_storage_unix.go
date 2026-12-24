@@ -58,10 +58,10 @@ func (s *privacyArchiveFileStore) completePreparedArchive(ctx context.Context, s
 		return zero, err
 	}
 	info, err := ciphertext.Stat()
-	if err != nil || info.Size() <= 0 || uint64(info.Size()) > binding.MaximumBytes {
+	if err != nil || info.Size() <= 0 || uint64(info.Size()) > binding.MaximumBytes { // #nosec G115 -- the size is checked positive first.
 		return zero, privacyArchiveCipherFailure(ctx)
 	}
-	receipt := privacyArchiveObjectReceipt{Bytes: uint64(info.Size())}
+	receipt := privacyArchiveObjectReceipt{Bytes: uint64(info.Size())} // #nosec G115 -- the size was checked positive above.
 	copy(receipt.Digest[:], digest.Sum(nil))
 	if err := s.putWithErasureFence(ctx, id, ciphertext, receipt); err != nil {
 		return zero, err
@@ -99,11 +99,11 @@ func (s *privacyArchiveFileStore) openRetainedPreparedArchive(ctx context.Contex
 		return nil, 0, errPrivacyArchiveFileStore
 	}
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() <= 0 || uint64(info.Size()) > maximum {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() <= 0 || uint64(info.Size()) > maximum { // #nosec G115 -- the size is checked positive first.
 		_ = file.Close()
 		return nil, 0, errPrivacyArchiveFileStore
 	}
-	return file, uint64(info.Size()), nil
+	return file, uint64(info.Size()), nil // #nosec G115 -- the size was checked positive above.
 }
 
 func (s *privacyArchiveFileStore) recoverPreparedArchive(ctx context.Context, id privacyArchiveObjectID, file *os.File, size uint64,

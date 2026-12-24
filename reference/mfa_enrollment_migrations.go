@@ -83,7 +83,7 @@ func mfaEnrollmentMigrationCatalog(ctx context.Context, catalog []migrationHisto
 		{version: 5, schema: "identity_mfa", columns: []string{"totp_factors.reveal_command_id"}},
 		{version: 6, schema: "identity_mfa", columns: []string{"totp_factors.activation_command_id"}},
 	} {
-		if int(guard.version) > prior {
+		if int(guard.version) > prior { // #nosec G115 -- guard versions are the constants 1..6 listed above.
 			guards = append(guards, guard)
 		}
 	}

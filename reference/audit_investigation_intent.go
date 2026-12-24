@@ -167,7 +167,7 @@ func sealAuditInvestigationIntent(key [32]byte, binding auditInvestigationBindin
 	if len(payload) > auditInvestigationSealedLimit-aead.Overhead() {
 		return nil, errInvalidAuditInvestigationIntent
 	}
-	return aead.Seal(nil, nil, payload, aad), nil
+	return aead.Seal(nil, nil, payload, aad), nil // #nosec G407 -- NewGCMWithRandomNonce draws a fresh nonce on Seal and requires a nil one.
 }
 
 func openAuditInvestigationIntent(key [32]byte, binding auditInvestigationBinding, sealed []byte) (auditInvestigationIntent, error) {
