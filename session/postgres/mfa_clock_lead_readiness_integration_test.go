@@ -71,3 +71,32 @@ func TestMFAClockLeadReadinessReportsAStoppedMigrationPostgres(t *testing.T) {
 		t.Fatal("finished migration refused", err)
 	}
 }
+
+// TestMFAClockLeadReadinessIgnoresCosmeticPredicateTextPostgres replaces the
+// installed clock-lead record check with an equivalent, validated predicate
+// whose deparsed text differs, as a PostgreSQL major upgrade could, and keeps
+// its marker. Readiness must still accept the schema.
+func TestMFAClockLeadReadinessIgnoresCosmeticPredicateTextPostgres(t *testing.T) {
+	ctx, pool, _ := anonymousSessionDatabase(t)
+	installClockLeadHistory(t, ctx, pool, append(clockLeadBase(), clockLeadOAuth(), MFAClockLeadMigrationSource{Schema: clockLeadSchema, Version: 100}))
+	seedClockLeadSession(t, ctx, pool)
+	if _, err := pool.Raw().Exec(ctx, `DO $cosmetic$
+DECLARE predicate text; marker text;
+BEGIN
+ SELECT pg_catalog.pg_get_expr(conbin,conrelid), pg_catalog.obj_description(oid,'pg_constraint') INTO STRICT predicate, marker FROM pg_catalog.pg_constraint
+ WHERE conrelid='clock_lead_sessions.sessions'::regclass AND conname='session_record_binding_clock_lead_v1';
+ ALTER TABLE clock_lead_sessions.sessions DROP CONSTRAINT session_record_binding_clock_lead_v1;
+ EXECUTE pg_catalog.format('ALTER TABLE clock_lead_sessions.sessions ADD CONSTRAINT session_record_binding_clock_lead_v1 CHECK ((%s) AND true) NOT VALID', predicate);
+ ALTER TABLE clock_lead_sessions.sessions VALIDATE CONSTRAINT session_record_binding_clock_lead_v1;
+ EXECUTE pg_catalog.format('COMMENT ON CONSTRAINT session_record_binding_clock_lead_v1 ON clock_lead_sessions.sessions IS %L', marker);
+END
+$cosmetic$`); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireMFAClockLeadSessionSchema(ctx, pool, clockLeadSchema); err != nil {
+		t.Fatal("readiness refused a cosmetically different predicate", err)
+	}
+	if err := RequireOAuthMFASessionSchema(ctx, pool, clockLeadSchema); err != nil {
+		t.Fatal("OAuth MFA readiness refused a cosmetically different predicate", err)
+	}
+}
