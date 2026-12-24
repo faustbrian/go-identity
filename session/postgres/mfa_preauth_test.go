@@ -116,6 +116,45 @@ func TestMFAOTPConsumedPrimaryUsesOriginalExpiryAndClosesRows(t *testing.T) {
 	}
 }
 
+func TestMFASecurityKeyConsumedPrimaryUsesOriginalExpiryAndClosesRows(t *testing.T) {
+	now := time.Now().UTC()
+	s, _ := testPreAuth(t, now).Bindings()
+	s.Binding.Intent.Action = "identity.password.signin"
+	original, err := session.NewPreAuthTransaction(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, _ := encodePreAuth(original)
+	for _, op := range [][2]string{{"identity.mfa.security-key-assert-options", "mfa-security-key-assert-options"}, {"identity.mfa.security-key-assert-verify", "mfa-security-key-assert-verify"}} {
+		b := identity.CommandBinding{CommandID: "AgICAgICAgICAgICAgICAg", TenantID: s.Binding.Intent.TenantID, AnonymousFlowID: string(s.Binding.ID), ActorID: "actor", ActorKind: authorization.SubjectServiceAccount, OperationID: op[0], SchemaID: op[1], SchemaVersion: 1, PolicyID: "policy", PolicyVersion: 1, CorrelationID: "correlation"}
+		for _, expired := range []bool{false, true} {
+			at := now
+			if expired {
+				at = s.Binding.ExpiresAt
+			}
+			rows := &consumedMFAFlowRows{record: wire}
+			clock := &consumedMFAFlowRows{clock: &at}
+			q := &consumedMFAFlowQuery{rows: rows, purpose: s.Binding.Intent.Action, clock: clock}
+			err := RequireMFASecurityKeyConsumedPreAuth(t.Context(), q, b, Config{Schema: "session_store", MaximumDuration: time.Second}, original, "AwMDAwMDAwMDAwMDAwMDAw")
+			if expired != (err != nil) || !rows.closed || !clock.closed {
+				t.Fatal("security-key primary read changed expiry or leaked cursors", op[0], err)
+			}
+		}
+		for name, change := range map[string]func(*identity.CommandBinding){
+			"otp operation": func(b *identity.CommandBinding) { b.OperationID, b.SchemaID = "identity.mfa.otp-verify", "mfa-otp-verify" },
+			"user subject":  func(b *identity.CommandBinding) { b.UserID = "user-a" },
+			"no flow":       func(b *identity.CommandBinding) { b.AnonymousFlowID = "" },
+		} {
+			bad := b
+			change(&bad)
+			q := &consumedMFAFlowQuery{rows: &consumedMFAFlowRows{record: wire}, purpose: s.Binding.Intent.Action}
+			if RequireMFASecurityKeyConsumedPreAuth(t.Context(), q, bad, Config{Schema: "session_store", MaximumDuration: time.Second}, original, "AwMDAwMDAwMDAwMDAwMDAw") == nil || q.rows.read {
+				t.Fatal("foreign binding reached the consumed MFA primary", name)
+			}
+		}
+	}
+}
+
 func TestMFAConsumedPreAuthPasswordAndMagicLinkOrigins(t *testing.T) {
 	now := time.Now().UTC()
 	original := testPreAuth(t, now)

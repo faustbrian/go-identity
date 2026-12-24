@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add RequireMFASecurityKeyConsumedPreAuth, the read-only original-browser
+  fence for security-key assertion options and verify under a password-MFA
+  continuation.
+
 - Add `NewOAuthLogoutEffectWithMFA`, which also logs out completed OAuth
   MFA sessions under the linked provider credential and their recorded factor
   (TOTP or OTP) instead of known-empty factors. `NewOAuthLogoutEffect` keeps

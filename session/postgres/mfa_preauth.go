@@ -167,6 +167,40 @@ func RequireMFAOTPConsumedPreAuth[R SessionRows](ctx context.Context, q SessionQ
 	return requireMFAConsumedPreAuth(ctx, q, clock, b, c, original, primary)
 }
 
+// RequireMFASecurityKeyConsumedPreAuth is the read-only original-browser
+// fence for the native security-key MFA continuation arm: assertion options
+// and assertion verify. Binding and primary must come from authenticated
+// original continuation custody. The security-key owner separately verifies
+// cookie possession, the signed child, factor, policy and shared budget.
+// This reader alone grants no authentication, charge or session permission,
+// and never reactivates, releases or finalizes the consumed primary.
+func RequireMFASecurityKeyConsumedPreAuth[R SessionRows](ctx context.Context, q SessionQueryer[R], b identity.CommandBinding, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
+	op := identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.security-key-assert-options", SchemaID: "mfa-security-key-assert-options", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+	if b.OperationID == "identity.mfa.security-key-assert-verify" {
+		op.OperationID, op.SchemaID = b.OperationID, "mfa-security-key-assert-verify"
+	}
+	if b.ValidateFor(op) != nil || b.UserID != "" || b.AnonymousFlowID == "" {
+		return identity.ForbiddenError{}
+	}
+	clock := func(ctx context.Context) (time.Time, error) {
+		rows, err := q.Query(ctx, `SELECT clock_timestamp()`)
+		if err != nil {
+			return time.Time{}, readError(ctx, err)
+		}
+		if nilSessionHandle(rows) {
+			return time.Time{}, identity.UnavailableError{}
+		}
+		var now time.Time
+		err = readSessionAdmission(rows, &now)
+		rows.Close()
+		if err != nil {
+			return time.Time{}, admissionError(ctx, err)
+		}
+		return now, ctx.Err()
+	}
+	return requireMFAConsumedPreAuth(ctx, q, clock, b, c, original, primary)
+}
+
 // All callers use owned bounded native readers; clock callbacks here remain
 // private and never replace original primary freshness with caller input.
 func requireMFAConsumedPreAuth[R SessionRows](ctx context.Context, q SessionQueryer[R], databaseTime func(context.Context) (time.Time, error), b identity.CommandBinding, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
