@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeOAuthApplication`, the kernel's application of the
+  identity/oauth anonymization acknowledgement. It applies only the
+  consumer's exact applied checkpoint 1, read through a trusted
+  `UserAnonymizeOAuthCompletionSource` such as oauth/postgres
+  `UserAnonymization`, once under the original admission locks. It needs
+  `UserAnonymizeConsumerOwnerMigrationSource` and no migration of its own.
+
 - Add `UserAnonymizePasswordRetainedPreparationIndexMigrationSource`: three
   concurrent partial indexes that keep the Password residue gate's
   tenant-wide unattributed probe within one tenant. Uncommitted commands
