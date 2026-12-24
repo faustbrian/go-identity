@@ -61,7 +61,7 @@ func TestPasswordMFARecordRejectsForeignOrExpandedPrimary(t *testing.T) {
 		"foreign primary":           func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.PrimaryCommandID = "BwcHBwcHBwcHBwcHBwcHBw" },
 		"renewed expiry":            func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.ValidUntil = m.ValidUntil.Add(time.Second) },
 		"factor predates primary": func(s *SessionSpec, m *MFAAuthenticationSpec) {
-			s.Authentication.Proof.IssuedAt = m.VerifiedAt.Add(time.Second)
+			s.Authentication.Proof.IssuedAt = m.VerifiedAt.Add(identity.MaximumStampLead + time.Second)
 		},
 		"wrong method": func(s *SessionSpec, _ *MFAAuthenticationSpec) { s.Authentication.Proof.Method = "oauth" },
 		"fabricated assurance": func(s *SessionSpec, _ *MFAAuthenticationSpec) {

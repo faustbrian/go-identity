@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: a password, passkey or OAuth primary proof may lead a completed
+  factor's VerifiedAt, and the factor's ValidUntil may lie five minutes plus
+  the lead after it, by at most `identity.MaximumStampLead`. A session's
+  shape check judges such a record's authentication time across clocks;
+  single-clock records stay exact. Stored records need
+  `postgres.MFAClockLeadMigrationSource` before they can be written.
+
 - Fix: the stateless session codec orders an OTP or magic-link view's
   database-stamped SessionStart against its application-clock BoundAt and
   read time at `identity.DeadlineInstant`, admitting a stamp up to
