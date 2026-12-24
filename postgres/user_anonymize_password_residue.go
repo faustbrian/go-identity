@@ -82,9 +82,24 @@ func ObserveUserAnonymizePasswordKernelResidue(ctx context.Context, tx pgx.Tx, s
 	default:
 		return zero, identity.UnavailableError{}
 	}
+	signup, err := observeUserAnonymizeSignupMaterial(call, tx, scope, selection)
+	if err != nil {
+		return zero, err
+	}
+	if signup == userAnonymizeSignupMaterialHeld {
+		return UserAnonymizePasswordKernelResidue{Observation: UserAnonymizePasswordKernelHeld}, nil
+	}
+	if signup != userAnonymizeSignupMaterialRemaining && signup != userAnonymizeSignupMaterialClear {
+		return zero, identity.UnavailableError{}
+	}
 	var installed passwordResidueStorage
-	if err := tx.QueryRow(call, passwordResidueStorageSQL).Scan(&installed.replacements, &installed.grants, &installed.registrations, &installed.phoneSubject, &installed.phoneSuppressed); err != nil || call.Err() != nil {
+	var families bool
+	if err := tx.QueryRow(call, passwordResidueStorageSQL).Scan(&families, &installed.phoneSubject, &installed.phoneSuppressed); err != nil || call.Err() != nil {
 		return zero, readFailure(call, err)
+	}
+	if !families {
+		// Absent required storage is unknown, never an empty inventory.
+		return zero, identity.UnavailableError{}
 	}
 	var remaining, historical bool
 	if err := tx.QueryRow(call, installed.residueSQL(), string(scope.TenantID), string(scope.UserID)).Scan(&remaining, &historical); err != nil || call.Err() != nil {
@@ -93,21 +108,23 @@ func ObserveUserAnonymizePasswordKernelResidue(ctx context.Context, tx pgx.Tx, s
 		return zero, readFailure(call, err)
 	}
 	result := UserAnonymizePasswordKernelResidue{Observation: UserAnonymizePasswordKernelClear, Historical: historical}
-	if remaining || change == UserAnonymizePasswordChangeInputObservationRemaining {
+	if remaining || change == UserAnonymizePasswordChangeInputObservationRemaining || signup == userAnonymizeSignupMaterialRemaining {
 		result.Observation = UserAnonymizePasswordKernelRemaining
 	}
 	return result, nil
 }
 
+// The optional provenance columns only narrow the historical probe; without
+// them every phone reset input stays historical, which cannot clear.
 type passwordResidueStorage struct {
-	replacements, grants, registrations bool
-	phoneSubject, phoneSuppressed       bool
+	phoneSubject, phoneSuppressed bool
 }
 
 const passwordResidueStorageSQL = `SELECT
- pg_catalog.to_regclass('identity_password.replacements') IS NOT NULL,
- pg_catalog.to_regclass('public.capability_identity_one_use') IS NOT NULL,
- pg_catalog.to_regclass('identity.registration_bindings') IS NOT NULL,
+ NOT EXISTS (SELECT 1 FROM (VALUES ('identity_password.replacements'),('public.capability_identity_one_use'),
+  ('identity.request_key_mappings'),('identity.commands')) required(name)
+  WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid=pg_catalog.to_regclass(required.name)
+   AND c.relkind='r' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity)),
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='identity.request_key_mappings'::pg_catalog.regclass
   AND a.attname='phone_reset_request_preparation_subject_id' AND a.attnum>0 AND NOT a.attisdropped),
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='identity.request_key_mappings'::pg_catalog.regclass
@@ -117,23 +134,19 @@ const passwordResidueStorageSQL = `SELECT
 // user. Every probe is a live payload: a NULL ciphertext is erased whatever
 // generation erased it, and erasure markers are never read.
 func (s passwordResidueStorage) residueSQL() string {
-	probes := []string{`false`}
-	if s.replacements {
-		// Committed change, reset, phone reset and email-OTP reset outputs.
-		probes = append(probes, `EXISTS(SELECT 1 FROM identity_password.replacements r
+	// Committed change, reset, phone reset and email-OTP reset outputs.
+	probes := []string{`EXISTS(SELECT 1 FROM identity_password.replacements r
   JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(r.tenant_id,r.purpose,r.command_id)
-  WHERE r.tenant_id=$1 AND r.user_id=$2 AND c.preparation_ciphertext IS NOT NULL)`)
-	}
+  WHERE r.tenant_id=$1 AND r.user_id=$2 AND c.preparation_ciphertext IS NOT NULL)`}
 	// Password-change outputs not yet attached to a replacement (aborted
 	// custody) are linked by the user's own keyed request.
 	probes = append(probes, `EXISTS(SELECT 1 FROM identity.request_key_mappings m
   JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(m.tenant_id,m.route_id,m.command_id)
   WHERE m.tenant_id=$1 AND m.actor_kind='user' AND m.actor_id=$2 AND m.method='POST'
   AND m.route_id='identity.password.change' AND c.preparation_ciphertext IS NOT NULL)`)
-	if s.grants {
-		// Reset request outputs and grant-linked phone reset inputs follow the
-		// grant issued to the user back to its originating command.
-		probes = append(probes, `EXISTS(SELECT 1 FROM public.capability_identity_one_use g
+	// Reset request outputs and grant-linked phone reset inputs follow the
+	// grant issued to the user back to its originating command.
+	probes = append(probes, `EXISTS(SELECT 1 FROM public.capability_identity_one_use g
   JOIN identity.commands c ON c.tenant_id=g.tenant_id
    AND c.command_id=decode(translate(g.origin_command_id,'-_','+/')||'==','base64')
   WHERE g.tenant_id=$1 AND g.subject_id=$2 AND g.origin_command_id IS NOT NULL
@@ -141,21 +154,12 @@ func (s passwordResidueStorage) residueSQL() string {
    ('identity.otp.password-reset','identity.otp.send'),
    ('identity.phone.password-reset-complete','identity.phone.password-reset-request'))
   AND c.preparation_ciphertext IS NOT NULL)`,
-			`EXISTS(SELECT 1 FROM public.capability_identity_one_use g
+		`EXISTS(SELECT 1 FROM public.capability_identity_one_use g
   JOIN identity.request_key_mappings m ON m.tenant_id=g.tenant_id
    AND m.command_id=decode(translate(g.origin_command_id,'-_','+/')||'==','base64')
   WHERE g.tenant_id=$1 AND g.subject_id=$2 AND g.origin_command_id IS NOT NULL
   AND g.purpose='identity.phone.password-reset-complete' AND m.route_id='identity.phone.password-reset-request'
   AND m.request_preparation_ciphertext IS NOT NULL)`)
-	}
-	if s.registrations {
-		probes = append(probes, `EXISTS(SELECT 1 FROM identity.registration_bindings b
-  JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(b.tenant_id,b.purpose,b.command_id)
-  WHERE b.tenant_id=$1 AND b.user_id=$2 AND c.preparation_ciphertext IS NOT NULL)`,
-			`EXISTS(SELECT 1 FROM identity.registration_bindings b
-  JOIN identity.request_key_mappings m ON m.tenant_id=b.tenant_id AND m.command_id=b.command_id AND m.route_id=b.purpose
-  WHERE b.tenant_id=$1 AND b.user_id=$2 AND m.request_preparation_ciphertext IS NOT NULL)`)
-	}
 	if s.phoneSubject {
 		probes = append(probes, `EXISTS(SELECT 1 FROM identity.request_key_mappings
   WHERE tenant_id=$1 AND actor_kind='service-account' AND method='POST' AND route_id='identity.phone.password-reset-request'

@@ -9,15 +9,16 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
-// Each probe exists exactly when its storage does, reads only live payload
+// Required families are always probed; optional provenance only narrows the
+// historical probe. Probes read only live payload
 // columns and never an erasure marker or worker progress.
 func TestUserAnonymizePasswordKernelResidueSQLFollowsInstalledStorage(t *testing.T) {
-	for mask := range 32 {
-		s := passwordResidueStorage{replacements: mask&1 != 0, grants: mask&2 != 0, registrations: mask&4 != 0, phoneSubject: mask&8 != 0, phoneSuppressed: mask&16 != 0}
+	for mask := range 4 {
+		s := passwordResidueStorage{phoneSubject: mask&1 != 0, phoneSuppressed: mask&2 != 0}
 		sql := s.residueSQL()
-		for table, present := range map[string]bool{"identity_password.replacements": s.replacements, "public.capability_identity_one_use": s.grants, "identity.registration_bindings": s.registrations} {
-			if strings.Contains(sql, table) != present {
-				t.Fatal("probe does not follow installed storage", table, mask)
+		for _, table := range []string{"identity_password.replacements", "public.capability_identity_one_use"} {
+			if !strings.Contains(sql, table) {
+				t.Fatal("required family probe is missing", table, mask)
 			}
 		}
 		if strings.Contains(sql, "phone_reset_request_preparation_subject_id") != s.phoneSubject || strings.Contains(sql, "phone_reset_request_preparation_suppressed") != s.phoneSuppressed {
