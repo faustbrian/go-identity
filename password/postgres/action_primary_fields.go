@@ -1,6 +1,8 @@
 package passwordpostgres
 
 import (
+	"crypto/ed25519"
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,9 +19,7 @@ const actionPrimaryRecordPrefix = "password.action-primary.record."
 // RFC3339Nano text preserves signed proof instants that predate the command's
 // microsecond-only time scalar, without truncating their signature inputs.
 func actionPrimaryRecordFields(record auth.SignedReauthenticationRecord) ([]identity.FeatureField, error) {
-	wire, err := encodeReauthenticationRecord(record)
-	clear(wire)
-	if err != nil {
+	if err := validActionPrimaryRecord(record); err != nil {
 		return nil, err
 	}
 	text := func(name, value string) identity.FeatureField {
@@ -87,4 +87,28 @@ func actionPrimaryRecord(fields []identity.FeatureField) (auth.SignedReauthentic
 		}
 	}
 	return record, nil
+}
+
+// validActionPrimaryRecord accepts a password-owned record, or a TOTP owner
+// profile's factor-owned record (method totp, multi-factor). Which profile a
+// command may use, and the record's signature and current state, are checked
+// by its source when it restores and consumes the record.
+func validActionPrimaryRecord(record auth.SignedReauthenticationRecord) error {
+	if record.Proof.Proof.Method != "totp" {
+		wire, err := encodeReauthenticationRecord(record)
+		clear(wire)
+		return err
+	}
+	if !validReauthenticationID(record.Proof.Proof.ID) || record.Proof.Proof.Assurance != auth.AssuranceMultiFactor || len(record.Signature) != ed25519.SignatureSize {
+		return password.ErrPasswordWork
+	}
+	if _, err := record.SigningBytes(); err != nil {
+		return password.ErrPasswordWork
+	}
+	wire, err := json.Marshal(record)
+	clear(wire)
+	if err != nil || len(wire) > maximumReauthenticationRecordBytes {
+		return password.ErrPasswordWork
+	}
+	return nil
 }

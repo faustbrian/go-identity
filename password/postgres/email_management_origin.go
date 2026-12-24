@@ -255,11 +255,12 @@ func (s *EmailManagementService) managedVerificationIntent(stored emailManagemen
 
 func restoreEmailFactor(ctx context.Context, source *EmailPrimarySource, tenant identity.TenantID, user identity.UserID, original session.Session, values map[string]identity.FeatureValue) (mfapg.EmailChangeFactorAdmission, error) {
 	b, err := original.Bindings()
-	id, digest, age := values["email.primary.proof.id"], values["email.primary.proof.digest"], values["email.primary.maximum-age-nanos"]
+	prefix := source.fieldPrefix()
+	id, digest, age := values[prefix+"proof.id"], values[prefix+"proof.digest"], values[prefix+"maximum-age-nanos"]
 	if err != nil || source == nil || source.factor == nil || b.TenantID != tenant || b.UserID != user || id.Kind != identity.FeatureText || digest.Kind != identity.FeatureBytes || len(digest.Bytes) != 32 || age.Kind != identity.FeatureUint64 || age.Uint64 != uint64(source.config.MaximumAge) {
 		return mfapg.EmailChangeFactorAdmission{}, password.ErrPasswordWork
 	}
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(tenant), Subject: string(user), Purpose: "identity.email.change-request", Audience: source.config.Audience}, SessionID: b.SessionID, SessionVersion: b.Version, Action: source.config.Action, MaximumAge: source.config.MaximumAge}
+	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(tenant), Subject: string(user), Purpose: auth.Purpose(source.factor.Action()), Audience: source.config.Audience}, SessionID: b.SessionID, SessionVersion: b.Version, Action: source.config.Action, MaximumAge: source.config.MaximumAge}
 	var d [32]byte
 	copy(d[:], digest.Bytes)
 	return source.factor.Restore(ctx, auth.ProofID(id.Text), d, use, original)

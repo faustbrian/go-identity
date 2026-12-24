@@ -351,7 +351,7 @@ func restoreEmailPrimary(ctx context.Context, source *EmailPrimarySource, reques
 	state := emailPrimaryCustody{source: source, request: request, original: original, record: record, use: auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(request.TenantID), Subject: string(user), Purpose: "identity.password.verify", Audience: source.config.Audience}, SessionID: spec.SessionID, SessionVersion: spec.Version, Action: source.config.Action, MaximumAge: source.config.MaximumAge}, fields: retainedFields}
 	if source.factor != nil {
 		state.factor = factor
-		state.use.ProofUse.Purpose = "identity.email.change-request"
+		state.use.ProofUse.Purpose = auth.Purpose(source.factor.Action())
 	}
 	if source.config.Transport == session.CredentialCookie {
 		csrf, err := original.CSRFState().Bindings()

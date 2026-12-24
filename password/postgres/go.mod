@@ -20,8 +20,8 @@ require (
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261130095311-3747b08ccf1d
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261212071913-c71d8782cc7a
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261205082907-133b39edc2dd
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261224031806-1830a10b12ac
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261224044218-c35c93abc6f3
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261224044218-c35c93abc6f3
 	github.com/faustbrian/go-identity/otp v0.0.0-20261224011947-dced486ff867
 	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261224012135-11dd7ce76f0a
 	github.com/faustbrian/go-identity/password v0.0.0-20261222073154-0fc235c54d2f

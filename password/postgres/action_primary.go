@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -25,7 +27,8 @@ import (
 // MaximumAge is positive and at most
 // fifteen minutes. Transport explicitly selects bearer or cookie; cookies need
 // retained CSRF keys. The source's exact issuance target must already be allowed.
-// This selected profile supports original single-factor password sessions only.
+// NewActionPrimarySource supports original single-factor password sessions
+// only; NewActionTOTPPrimarySource selects a TOTP-enrolled owner's profile.
 type ActionPrimaryConfig struct {
 	Action, Audience string
 	MaximumAge       time.Duration
@@ -74,6 +77,39 @@ func NewActionPrimarySource(source *ReauthenticationService, c ActionPrimaryConf
 		return nil, err
 	}
 	return &ActionPrimarySource{primary: p}, nil
+}
+
+// NewActionTOTPPrimarySource selects the fresh credential-specific profile of
+// a TOTP-enrolled owner for one organization action (archive, restore, delete
+// or owner transfer): a completed password/TOTP session plus a one-use TOTP
+// step-up proof bound to that exact action, session and actor, supplied by
+// factor (mfapostgres.NewOrganizationActionFactorSource for the same action).
+// The password source supplies session, CSRF and authorization owners, not
+// proof authority. No fallback to a password proof or known-empty MFA exists;
+// the native owner must also fence the actor's session factor in canonical
+// order (mfapostgres.RequireActionPrimaryTOTPFactors). Construction is IO-free.
+func NewActionTOTPPrimarySource(source *ReauthenticationService, factor *mfapg.EmailChangeFactorSource, c ActionPrimaryConfig) (*ActionPrimarySource, error) {
+	if factor == nil || factor.Action() != c.Action || actionPrimaryOperation(c.Action).Owner != "organization" {
+		return nil, password.ErrPasswordWork
+	}
+	p, err := newPrimarySource(source, factor, EmailPrimaryConfig{Action: c.Action, Audience: c.Audience, MaximumAge: c.MaximumAge, Transport: c.Transport, CSRFKeys: c.CSRFKeys, AdministrativeTargets: c.Action == "identity.organization.owner-transfer"}, true)
+	if err != nil {
+		return nil, err
+	}
+	return &ActionPrimarySource{primary: p}, nil
+}
+
+// TOTP reports whether the source is a TOTP-enrolled owner's profile.
+func (s *ActionPrimarySource) TOTP() bool {
+	return s != nil && s.primary != nil && s.primary.factor != nil
+}
+
+// proofPurpose is the purpose of the source's one-use proof.
+func (s *ActionPrimarySource) proofPurpose() auth.Purpose {
+	if s.TOTP() {
+		return auth.Purpose(s.primary.factor.Action())
+	}
+	return "identity.password.verify"
 }
 
 // Matches reports startup selection only; it performs no IO or authorization.
@@ -213,7 +249,7 @@ func (s *ActionPrimarySource) Restore(ctx context.Context, r ActionPrimaryReques
 	}
 	record, err := actionPrimaryRecord(fields)
 	proof := record.Proof
-	if err != nil || proof != r.Proof || proof.Action != s.primary.config.Action || proof.Proof.Purpose != "identity.password.verify" || proof.Proof.Audience != s.primary.config.Audience {
+	if err != nil || proof != r.Proof || proof.Action != s.primary.config.Action || proof.Proof.Purpose != s.proofPurpose() || proof.Proof.Audience != s.primary.config.Audience {
 		return ActionPrimaryAdmission{}, identity.ForbiddenError{}
 	}
 	if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil {
@@ -225,7 +261,12 @@ func (s *ActionPrimarySource) Restore(ctx context.Context, r ActionPrimaryReques
 	if err := ctx.Err(); err != nil {
 		return ActionPrimaryAdmission{}, err
 	}
+	// A TOTP profile's record is the factor owner's signed frame, compared by
+	// its canonical JSON; restoration rereads and authenticates it.
 	wire, err := encodeReauthenticationRecord(record)
+	if s.TOTP() {
+		wire, err = json.Marshal(record)
+	}
 	if err != nil {
 		return ActionPrimaryAdmission{}, err
 	}
@@ -321,6 +362,10 @@ func (s *ActionPrimarySource) Recover(ctx context.Context, w kernel.RecoveryWork
 	b, f, _, err := w.FeatureScope(owner)
 	if err != nil || f.Contributor != s.primary.descriptor() || f.Operation != s.primary.operation() || b.ActorKind != authorization.SubjectUser || b.ActorID == "" {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
+	}
+	if s.TOTP() {
+		// The factor owner's one-use marker is the TOTP profile's evidence.
+		return mfapg.RecoverOrganizationActionFactorUse(ctx, w, owner)
 	}
 	id, err := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
 	if err != nil {

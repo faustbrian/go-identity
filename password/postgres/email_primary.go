@@ -88,6 +88,11 @@ func (s *EmailPrimarySource) originalAdmission(original session.Session, binding
 	if s.factor != nil && original.MFAAuthentication() != (session.MFAAuthentication{}) {
 		return sessionpg.OriginalMFAPasswordSessionAdmission(s.source.c.Profile, original, binding)
 	}
+	if s.factor != nil && s.action {
+		// An owner action's TOTP profile admits completed password/TOTP
+		// sessions only, so a command's profile follows its session.
+		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
+	}
 	return sessionpg.OriginalSessionAdmission(s.source.c.Profile, original, binding)
 }
 
@@ -158,7 +163,7 @@ func newSelectedPrimarySource(source *ReauthenticationService, factor *mfapg.Ema
 	}
 	config.CSRFKeys = slices.Clone(config.CSRFKeys)
 	if factor != nil {
-		return &EmailPrimarySource{source: source, config: config, factor: factor}, nil
+		return &EmailPrimarySource{source: source, config: config, factor: factor, action: action}, nil
 	}
 	keys := make([]auth.AuthorityKey, 0, len(source.c.VerificationKeys))
 	for id, key := range source.c.VerificationKeys {
@@ -247,7 +252,7 @@ func (s *EmailPrimarySource) prepareProof(ctx context.Context, request EmailPrim
 	}
 	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: s.config.Action, Audience: s.config.Audience}
 	if s.factor != nil {
-		target.Purpose = "identity.email.change-request"
+		target.Purpose = auth.Purpose(s.factor.Action())
 	}
 	binding := identity.CommandBinding{CommandID: request.CommandID, TenantID: request.TenantID, UserID: subject, ActorID: identity.ActorID(bindings.UserID), ActorKind: authorization.SubjectUser, RecordID: string(request.AddressID), OperationID: target.Action}
 	method, profile, count := "password", "single-factor", int64(1)

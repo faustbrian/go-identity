@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `NewActionTOTPPrimarySource`: the organization archive, restore,
+  delete and owner-transfer action primary for a TOTP-enrolled owner, which
+  admits a completed password/TOTP session with an action-bound TOTP step-up
+  proof and never falls back to a password proof.
+
 - SecurityKeyEnrollmentPrimarySource implements the native security-key
   enrollment owner's primary port (PrepareSecurityKeyEnrollment,
   RestoreSecurityKeyEnrollment, RestoreSecurityKeyActivation and
