@@ -35,6 +35,9 @@ import (
 // session of the caller. It proves no password, session or CSRF check; the
 // production adapter has its own PostgreSQL tests.
 type securityKeyServicePrimary struct {
+	// rotated reports the caller's current session one version past the
+	// original, with a synchronizer the gate accepts.
+	rotated         bool
 	enrollment      *securityKeyPrimaryFixture
 	activation      *securityKeyActivationPrimaryFixture
 	session         session.Session
@@ -163,6 +166,9 @@ func (p *securityKeyServicePrimary) AuthenticateSecurityKeySession(_ context.Con
 	spec, err := p.session.Bindings()
 	if err != nil || spec.UserID != user {
 		return "", 0, identity.ForbiddenError{}
+	}
+	if p.rotated {
+		return spec.SessionID, spec.Version + 1, nil
 	}
 	return spec.SessionID, spec.Version, nil
 }
@@ -584,5 +590,32 @@ func TestSecurityKeyEnrollmentServiceNegativesPostgres(t *testing.T) {
 	}
 	if _, err := service.VerifyEnrollment(f.ctx, securityKeyServiceVerifyRequest(t, "negative-confirmed", string(winner.CommandID), []byte(`{}`))); !refused(err) {
 		t.Fatalf("a confirmed ceremony was not refused: %T %v", err, err)
+	}
+}
+
+// A session rotated after options, presenting a synchronizer valid for its
+// new version, is still not the options command's session: verify is
+// forbidden before admission, with an empty result and no request-key row.
+//
+// A stand-in gate reports the rotation because a real one cannot be produced
+// in the password harness: native rotation (session/postgres RotationExecutor)
+// needs an aged, refresh-eligible record re-encoded by session/postgres
+// internals plus a full issue-executor composition, and editing the record by
+// SQL leaves a session the store cannot decode. The real password gate's
+// version and CSRF refusal is proven in password/postgres.
+func TestSecurityKeyEnrollmentServiceRotatedSessionPostgres(t *testing.T) {
+	f, service, primary := newSecurityKeyEnrollmentServiceFixture(t)
+	options, err := service.BeginEnrollment(f.ctx, securityKeyServiceOptionsRequest(t, "rotated-options"))
+	if err != nil || options.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("options unavailable", err)
+	}
+	primary.rotated = true
+	out, err := service.VerifyEnrollment(f.ctx, securityKeyServiceVerifyRequest(t, "rotated-verify", string(options.CommandID), []byte(`{}`)))
+	if !errors.Is(err, identity.ForbiddenError{}) || out != (SecurityKeyVerifyResult{}) {
+		t.Fatalf("a rotated session's verify was not forbidden with an empty result: %T %v %+v", err, err, out)
+	}
+	var mappings int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity.request_key_mappings WHERE route_id='identity.mfa.security-key-register-verify'`).Scan(&mappings); err != nil || mappings != 0 {
+		t.Fatal("a refused verify wrote an admission row", err, mappings)
 	}
 }

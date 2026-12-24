@@ -439,6 +439,14 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 		return SecurityKeyVerifyResult{}, err
 	}
 	p := &securityKeyActivationPhase{state: state, request: r, user: user, parent: parent}
+	// The options command's original session must still be the caller's, at
+	// the same version; a rotated or foreign session writes nothing.
+	if err := p.loadOptions(ctx, false); err != nil {
+		return SecurityKeyVerifyResult{}, err
+	}
+	if sessionID != p.loaded.SessionID || sessionVersion != p.loaded.SessionVersion {
+		return SecurityKeyVerifyResult{}, identity.ForbiddenError{}
+	}
 	defer p.destroy()
 	coordinator, contributors, err := state.coordinator(p)
 	if err != nil {
@@ -489,7 +497,7 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	}
 	// An admitted command that never reached its reservation re-reads the
 	// original pending factor; it must still match the sealed intent.
-	if p.snapshot == nil {
+	if !p.pendingLoaded {
 		if err := p.loadPending(ctx); err != nil {
 			return out, err
 		}
@@ -1031,21 +1039,22 @@ type securityKeyActivationInput struct {
 
 // securityKeyActivationPhase is one verify invocation's registered participant.
 type securityKeyActivationPhase struct {
-	state        *securityKeyEnrollmentState
-	request      SecurityKeyVerifyRequest
-	user         identity.UserID
-	parent       identity.CommandID
-	input        *securityKeyActivationInput
-	loaded       securityKeyActivationInput
-	snapshot     []byte
-	primary      SecurityKeyActivationPrimary
-	coordinator  *kernel.Coordinator
-	contributors []kernel.ContributorDescriptor
-	write        *SecurityKeyActivationWrite
-	command      identity.Command
-	counters     kernel.CommandCounterPlan
-	risk         *risk.ProtectedProviderAdmission
-	result       identity.CommandResult
+	state         *securityKeyEnrollmentState
+	request       SecurityKeyVerifyRequest
+	user          identity.UserID
+	parent        identity.CommandID
+	input         *securityKeyActivationInput
+	loaded        securityKeyActivationInput
+	pendingLoaded bool
+	snapshot      []byte
+	primary       SecurityKeyActivationPrimary
+	coordinator   *kernel.Coordinator
+	contributors  []kernel.ContributorDescriptor
+	write         *SecurityKeyActivationWrite
+	command       identity.Command
+	counters      kernel.CommandCounterPlan
+	risk          *risk.ProtectedProviderAdmission
+	result        identity.CommandResult
 	// runErr is the kernel's own error for this command; the protocol owner
 	// redacts callback errors, so the service returns this one instead.
 	runErr error
@@ -1169,6 +1178,14 @@ func (p *securityKeyActivationPhase) restoreInput(ctx context.Context, k kernel.
 // options ceremony, its current factor generation and the options command's
 // retained input from its request-key preparation.
 func (p *securityKeyActivationPhase) loadPending(ctx context.Context) error {
+	return p.loadOptions(ctx, true)
+}
+
+// loadOptions reads the options command's retained input. With pending set
+// it requires the factor to be the caller's unconfirmed pending key and the
+// account to have no active factor; without it, it only identifies the
+// options command's original session for the pre-admission session check.
+func (p *securityKeyActivationPhase) loadOptions(ctx context.Context, pending bool) error {
 	parent, err := base64.RawURLEncoding.Strict().DecodeString(string(p.parent))
 	if err != nil {
 		return identity.ForbiddenError{}
@@ -1185,9 +1202,9 @@ FROM identity_mfa.security_key_enrollments e JOIN identity_mfa.factor_authoritie
 JOIN identity.request_key_mappings k ON k.command_id=e.created_command_id AND k.tenant_id=e.tenant_id
 JOIN identity.commands c ON c.command_id=e.created_command_id AND c.tenant_id=e.tenant_id AND c.purpose=e.created_purpose
 WHERE e.tenant_id=$1 AND e.user_id=$2 AND e.created_command_id=$3 AND e.created_purpose=$4 AND c.state='committed'
-AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id)
+AND ($7 OR NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id))
 AND k.namespace=$5 AND k.actor_id=e.user_id AND k.actor_kind='user' AND k.method='POST' AND k.route_id=e.created_purpose`,
-		string(p.request.TenantID), string(p.user), parent, op.OperationID, s.config.RequestKeys.Namespace, maximumEnrollmentCustody).Scan(&factor, &authority, &active, &fingerprint, &keyVersion, &wire)
+		string(p.request.TenantID), string(p.user), parent, op.OperationID, s.config.RequestKeys.Namespace, maximumEnrollmentCustody, !pending).Scan(&factor, &authority, &active, &fingerprint, &keyVersion, &wire)
 	defer clear(wire)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.ForbiddenError{}
@@ -1197,7 +1214,7 @@ AND k.namespace=$5 AND k.actor_id=e.user_id AND k.actor_kind='user' AND k.method
 	}
 	current, err := strconv.ParseUint(authority, 10, 64)
 	// One security key per account: a confirmed factor refuses activation.
-	if err != nil || current == 0 || active != 0 || len(fingerprint) != 32 || keyVersion < 1 || keyVersion > 4294967295 || len(wire) == 0 {
+	if err != nil || current == 0 || pending && active != 0 || len(fingerprint) != 32 || keyVersion < 1 || keyVersion > 4294967295 || len(wire) == 0 {
 		return identity.ForbiddenError{}
 	}
 	k := kernel.RequestKeyPreparationBinding{Namespace: s.config.RequestKeys.Namespace,
@@ -1222,6 +1239,7 @@ AND k.namespace=$5 AND k.actor_id=e.user_id AND k.actor_kind='user' AND k.method
 	clear(p.snapshot)
 	p.snapshot = input.Primary
 	p.loaded = securityKeyActivationInput{Schema: 1, Parent: p.parent, FactorID: factor, AuthorityVersion: current, SessionID: input.SessionID, SessionVersion: input.SessionVersion}
+	p.pendingLoaded = pending
 	return nil
 }
 
