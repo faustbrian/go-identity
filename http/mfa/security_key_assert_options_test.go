@@ -226,3 +226,31 @@ func TestSecurityKeyAssertOptionsHTTPRejectsHostileInputBeforeOwner(t *testing.T
 		})
 	}
 }
+
+func TestSecurityKeyAssertVerifyHTTPRequiresNativeOwner(t *testing.T) {
+	if handler, err := NewSecurityKeyAssertVerifyHandler(SecurityKeyAssertVerifyConfig{}); err == nil || handler != nil {
+		t.Fatal("unconfigured security-key verification acquired authority")
+	}
+}
+
+func TestSecurityKeyAssertVerifyWireNamesTheAssertion(t *testing.T) {
+	wire := securityKeyAssertVerifyWire(SecurityKeyAssertVerifyConfig{CallbackURL: "https://login.example.com/cb", Origin: "https://login.example.com"})
+	var definition struct {
+		OperationID string `json:"operationId"`
+		RequestBody struct {
+			Content map[string]struct {
+				Schema struct {
+					Required   []string                   `json:"required"`
+					Properties map[string]json.RawMessage `json:"properties"`
+				} `json:"schema"`
+			} `json:"content"`
+		} `json:"requestBody"`
+	}
+	if json.Unmarshal(wire.Definition, &definition) != nil || definition.OperationID != securityKeyAssertVerifyOperation {
+		t.Fatal("verify wire operation", string(wire.Definition))
+	}
+	schema := definition.RequestBody.Content["application/json"].Schema
+	if strings.Join(schema.Required, ",") != "commandID,preAuthID,continuationID,token,ceremonyID,credential,callbackURL" || len(schema.Properties) != len(schema.Required) {
+		t.Fatal("verify wire body", schema.Required, len(schema.Properties))
+	}
+}

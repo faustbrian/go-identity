@@ -62,7 +62,7 @@ func TestTOTPHTTPTrustedDeviceRequiresExplicitPasswordSelection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if h, err := newNativeCompletionHandler(c, recovery, otp, nil); err == nil || h != nil {
+			if h, err := newNativeCompletionHandler(c, recovery, otp, nil, nil); err == nil || h != nil {
 				t.Fatal("unsupported primary or cookie scope acquired trusted-device delivery")
 			}
 		})

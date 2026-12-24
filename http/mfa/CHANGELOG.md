@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add NewSecurityKeyAssertVerifyHandler and
+  FeatureConfig.SecurityKeyAssertVerify: POST
+  /v1/mfa/security-key-assert-verify completes a password-origin MFA
+  continuation with a WebAuthn assertion under rate.verify and delivers the
+  session cookie and CSRF token only for a fresh commit.
+
 - Add POST /v1/mfa/security-key-assert-options through
   FeatureConfig.SecurityKeyAssertOptions: the original MFA continuation
   token, flow and device cookies, exact Origin and Idempotency-Key. Options

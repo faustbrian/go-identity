@@ -103,6 +103,7 @@ type input struct {
 	request  mfa.TotpVerifyRequest
 	recovery mfa.RecoveryUseRequest
 	otp      mfa.OtpVerifyRequest
+	key      mfa.SecurityKeyAssertVerifyRequest
 	facts    identityhttp.NetworkFacts
 	rate     identityhttp.ChallengeVerificationRateRequest
 	wire     string
@@ -134,12 +135,13 @@ func NewTOTPVerifyHandlerWithMiddleware(c TOTPVerifyConfig, middleware []identit
 }
 
 func newCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseService, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	return newNativeCompletionHandler(c, recoveryService, nil, middleware)
+	return newNativeCompletionHandler(c, recoveryService, nil, nil, middleware)
 }
 
-func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseService, otpService OTPVerifyService, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseService, otpService OTPVerifyService, keyService SecurityKeyVerifyService, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
 	recovery := recoveryService != nil
 	otp := otpService != nil
+	key := keyService != nil
 	if c.PasskeyPrimary && (c.PasswordPrimary || recovery || otp) || c.PhoneOTPPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.TrustedDevice || recovery || otp) {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -158,6 +160,13 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 		}
 		service = otpService
 		operation, path = "identity.mfa.otp-verify", "/v1/mfa/otp-verify"
+	}
+	if key {
+		if recovery || otp || !c.PasswordPrimary || c.TrustedDevice {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		service = keyService
+		operation, path = "identity.mfa.security-key-assert-verify", "/v1/mfa/security-key-assert-verify"
 	}
 	if service == nil || reflect.ValueOf(service).Kind() == reflect.Pointer && reflect.ValueOf(service).IsNil() || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || len(c.Audience) == 0 || len(c.Audience) > 256 {
 		return nil, identityhttp.ErrInvalidInput
@@ -270,7 +279,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			fields := 8
 			if recovery {
 				fields = 6
-			} else if otp {
+			} else if otp || key {
 				fields = 7
 			}
 			if err != nil || len(body) != fields {
@@ -287,6 +296,9 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				members = map[string]*string{"commandID": &command, "preAuthID": &flow, "continuationID": &child, "token": &wire, "recoveryCode": &code, "callbackURL": &callback}
 			} else if otp {
 				members = map[string]*string{"commandID": &command, "preAuthID": &flow, "continuationID": &child, "token": &wire, "code": &code, "callbackURL": &callback}
+			} else if key {
+				// code carries the ceremony ID; the assertion is the credential object.
+				members = map[string]*string{"commandID": &command, "preAuthID": &flow, "continuationID": &child, "token": &wire, "ceremonyID": &code, "callbackURL": &callback}
 			}
 			for name, dst := range members {
 				raw, ok := body[name]
@@ -295,7 +307,14 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				}
 			}
 			var trust bool
-			if !recovery {
+			var assertion []byte
+			if key {
+				raw, ok := body["credential"]
+				if !ok || len(raw) < 2 || raw[0] != '{' {
+					return s, identityhttp.ErrInvalidInput
+				}
+				assertion = append([]byte(nil), raw...)
+			} else if !recovery {
 				raw, ok := body["trustDevice"]
 				if !ok || string(raw) == "null" || json.Unmarshal(raw, &trust) != nil {
 					return s, identityhttp.ErrInvalidInput
@@ -318,14 +337,16 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			if _, err := identity.ParseCommandID(child); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			if _, err := identity.ParseCommandID(factor); !recovery && !otp && err != nil {
+			if _, err := identity.ParseCommandID(factor); !recovery && !otp && !key && err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if len(wire) < 32 || len(wire) > 4096 {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.facts, s.wire = facts, wire
-			if recovery {
+			if key {
+				s.key = mfa.SecurityKeyAssertVerifyRequest{TenantID: facts.TenantID(), CommandID: id, PreAuthID: preauth, ContinuationID: mfa.ContinuationID(child), CeremonyID: code, ExpectedVersion: 1, Response: assertion, Cookie: browser, Origin: string(c.Origin), Callback: callback, Network: facts.ClientIP().String(), Device: device.DeviceID(), Caller: caller(facts.TenantID(), child)}
+			} else if recovery {
 				opaque, err := auth.NewRecoveryCode(code)
 				if err != nil {
 					return s, identityhttp.ErrInvalidInput
@@ -357,7 +378,13 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			var user identity.UserID
 			var child string
 			var lifetime time.Duration
-			if recovery {
+			if key {
+				s.key.Proof = proof
+				if s.key.Validate() != nil {
+					return s, identityhttp.ErrInvalidInput
+				}
+				user, child, lifetime, err = keyService.SecurityKeyVerificationRateSource(r.Context(), s.key)
+			} else if recovery {
 				s.recovery.Proof = proof
 				if s.recovery.Validate() != nil {
 					return s, identityhttp.ErrInvalidInput
@@ -396,6 +423,8 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				commandID = s.recovery.CommandID
 			} else if otp {
 				commandID = s.otp.CommandID
+			} else if key {
+				commandID = s.key.CommandID
 			}
 			a.out.CommandID = commandID
 			a.out.CommitOutcome = "unknown"
@@ -404,6 +433,10 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			if recovery {
 				completed, completionErr := recoveryService.RecoveryUse(r.Context(), s.recovery)
 				result = completionResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken, recoveryRequired: completed.RecoveryRequired}
+				err = completionErr
+			} else if key {
+				completed, completionErr := keyService.AssertVerify(r.Context(), s.key)
+				result = completionResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken}
 				err = completionErr
 			} else if otp {
 				completed, completionErr := otpService.OtpVerify(r.Context(), s.otp)
