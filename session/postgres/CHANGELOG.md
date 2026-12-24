@@ -31,6 +31,17 @@
 - Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration that
   replaces the installed session record CHECK with
 
+- `MFAClockLeadMigrationSource` may also follow record binding v9,
+  `passkey_mfa_v1` or `trusted_device_v1` as the last record source when
+  OAuth MFA is not installed, and still requires v9; any other predecessor
+  refuses with SQLSTATE 55000. It now also installs the guard
+  `session_record_binding_clock_lead_guard_v1` (`CHECK (true)`), so an
+  `OAuthMFAMigrationSource` installed after the clock lead fails closed with
+  its existing "missing, ambiguous or already expanded" error.
+- Add `RequireMFAClockLeadSessionSchema`, the startup readiness check for a
+  schema that installs the clock lead, with or without OAuth MFA.
+  `RequireOAuthMFASessionSchema` ignores the guard when it counts the pair.
+
 - Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration
   installed after `OAuthMFAMigrationSource` (and record binding v9). It
   replaces the OAuth MFA record CHECK with
