@@ -67,7 +67,16 @@ func (p *oneTapCallbackPhase) CleanupOneTapSignupPreparationRefusal(ctx context.
 	if err != nil || len(original) != 16 {
 		return identity.ForbiddenError{}
 	}
-	n, err := w.Exec(ctx, oneTapCallbackGrantEraseSQL(start.config().Schema), string(binding.TenantID), flow, original, p.grant.Original.OperationID, p.grant.IssuedAt, p.grant.Grant.ExpiresAt, p.grant.CiphertextDigest[:])
+	database, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	// The issuance clock stamped issued_at; erase at the judged instant.
+	at, err := oneTapGrantEraseInstant(database, p.grant.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	n, err := w.Exec(ctx, oneTapCallbackGrantEraseSQL(start.config().Schema), string(binding.TenantID), flow, original, p.grant.Original.OperationID, p.grant.IssuedAt, p.grant.Grant.ExpiresAt, p.grant.CiphertextDigest[:], at)
 	if err != nil {
 		return err
 	}
