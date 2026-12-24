@@ -135,11 +135,12 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 			return PasswordCompromiseRequest{TenantID: signinTestTenant, UserID: f.user, CommandID: command, ExpectedUserVersion: a.User.Version,
 				ExpectedCredentialVersion: a.Credential.Version, ExpectedAuthorityVersion: a.AuthorityVersion, Reason: "credential found in a breach corpus", Caller: compromiseCaller()}
 		}
-		effects := func() (compromises, events, audits int) {
+		effects := func() (compromises, cascades, events, audits int) {
 			t.Helper()
-			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity.credential_compromises c JOIN identity.status_cascades s ON s.command_id=c.command_id AND s.cascade_kind='lifecycle.cascade.password_compromise' AND (SELECT count(*) FROM identity.status_consumers WHERE cascade_id=s.cascade_id AND state='pending')=9),
+			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity.credential_compromises),
+ (SELECT count(*) FROM identity.status_cascades s WHERE s.cascade_kind='lifecycle.cascade.password_compromise' AND (SELECT count(*) FROM identity.status_consumers c WHERE c.tenant_id=s.tenant_id AND c.cascade_id=s.cascade_id AND c.state='pending')=9),
  (SELECT count(*) FROM public.outbox_messages WHERE topic='password.compromised.v1'),
- (SELECT count(*) FROM audit.records WHERE action='identity.password.mark_compromised')`).Scan(&compromises, &events, &audits); err != nil {
+ (SELECT count(*) FROM audit.records WHERE action='identity.password.mark_compromised')`).Scan(&compromises, &cascades, &events, &audits); err != nil {
 				t.Fatal(err)
 			}
 			return
@@ -151,8 +152,8 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		if _, err := service.MarkCompromised(f.ctx, stale); !errors.As(err, &forbidden) {
 			t.Fatal("a stale credential version was not refused", err)
 		}
-		if c, e, au := effects(); c != 0 || e != 0 || au != 0 {
-			t.Fatal("a refused compromise left effects", c, e, au)
+		if c, k, e, au := effects(); c != 0 || k != 0 || e != 0 || au != 0 {
+			t.Fatal("a refused compromise left effects", c, k, e, au)
 		}
 
 		absent := request(t)
@@ -180,8 +181,8 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		if _, err := denied.MarkCompromised(f.ctx, request(t)); !errors.As(err, &forbidden) {
 			t.Fatal("a denied operator compromised a password", err)
 		}
-		if c, e, au := effects(); c != 0 || e != 0 || au != 0 {
-			t.Fatal("a refused compromise left effects", c, e, au)
+		if c, k, e, au := effects(); c != 0 || k != 0 || e != 0 || au != 0 {
+			t.Fatal("a refused compromise left effects", c, k, e, au)
 		}
 
 		r := request(t)
@@ -198,8 +199,8 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		if b.Enabled || b.Credential.Version != a.Credential.Version+1 || b.AuthorityVersion != a.AuthorityVersion+1 || b.User.Version != a.User.Version+1 {
 			t.Fatal("the compromise did not disable and version the password and advance the user", b.Enabled, b.Credential.Version, b.AuthorityVersion)
 		}
-		if c, e, au := effects(); c != 1 || e != 1 || au != 1 {
-			t.Fatal("the compromise did not commit one evidence row, event and audit record", c, e, au)
+		if c, k, e, au := effects(); c != 1 || k != 1 || e != 1 || au != 1 {
+			t.Fatal("the compromise did not commit one evidence row, cascade with nine pending consumers, event and audit record", c, k, e, au)
 		}
 		if denied, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password ")); err == nil && denied.State == auth.SignInStateAuthenticated {
 			t.Fatal("a compromised password still signed in")
@@ -217,8 +218,8 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		if err != nil || recovered != result {
 			t.Fatal("the committed compromise was not recovered", recovered.Outcome, err)
 		}
-		if c, e, au := effects(); c != 1 || e != 1 || au != 1 {
-			t.Fatal("a repeated compromise changed its effects", c, e, au)
+		if c, k, e, au := effects(); c != 1 || k != 1 || e != 1 || au != 1 {
+			t.Fatal("a repeated compromise changed its effects", c, k, e, au)
 		}
 		again := request(t)
 		again.ExpectedUserVersion, again.ExpectedCredentialVersion, again.ExpectedAuthorityVersion = b.User.Version, b.Credential.Version, b.AuthorityVersion

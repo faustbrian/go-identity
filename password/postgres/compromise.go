@@ -284,8 +284,13 @@ func (s *PasswordCompromiseService) MarkCompromised(ctx context.Context, r Passw
 		receipt, err = coordinator.Abort(w, err)
 	}
 	out.Outcome = receipt.Outcome
-	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil || receipt.Cascade == nil {
+	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
 		return out, err
+	}
+	if receipt.Cascade == nil {
+		// A committed compromise always admits its cascade; one without it is
+		// not a usable success.
+		return out, identity.UnavailableError{}
 	}
 	out.CascadeID = receipt.Cascade.CascadeID
 	out.CredentialVersion, out.AuthorityVersion, err = s.committedVersions(ctx, keyedFirstPasswordQuery(b))
@@ -340,8 +345,11 @@ func (s *PasswordCompromiseService) Recover(ctx context.Context, q identity.Reco
 	caller.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(q.UserID)}
 	receipt, err := coordinator.RecoverFeatureCommand(ctx, q, caller)
 	out.CommandID, out.Outcome = q.CommandID, receipt.Outcome
-	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil || receipt.Cascade == nil {
+	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
 		return out, err
+	}
+	if receipt.Cascade == nil {
+		return out, identity.UnavailableError{}
 	}
 	out.CascadeID = receipt.Cascade.CascadeID
 	out.CredentialVersion, out.AuthorityVersion, err = s.committedVersions(ctx, q)
