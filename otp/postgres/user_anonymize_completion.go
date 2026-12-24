@@ -1,0 +1,296 @@
+package postgres
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"strconv"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
+)
+
+const otpAnonymizationConsumerID = "identity/otp"
+
+// ErrOTPAnonymizationCompletionOutcomeUnknown means the primary did not
+// acknowledge the commit. Read the completion or retry the exact scope.
+var ErrOTPAnonymizationCompletionOutcomeUnknown = errors.New("otp/postgres: anonymization completion outcome unknown")
+
+// ErrOTPAnonymizationCompletionAbsent means no checkpoint exists for the exact
+// scope. It proves neither absent OTP data nor completion.
+var ErrOTPAnonymizationCompletionAbsent = errors.New("otp/postgres: anonymization completion absent")
+
+// OTPAnonymizationCompletionState describes this consumer only.
+type OTPAnonymizationCompletionState string
+
+const (
+	// OTPAnonymizationApplied carries the committed sealed checkpoint.
+	OTPAnonymizationApplied OTPAnonymizationCompletionState = "applied"
+	// OTPAnonymizationHeld leaves the generation pending and erases nothing.
+	OTPAnonymizationHeld OTPAnonymizationCompletionState = "retained-under-hold"
+)
+
+// OTPAnonymizationCompletionResult is not authority to terminalize a user.
+type OTPAnonymizationCompletionResult struct {
+	State           OTPAnonymizationCompletionState
+	Acknowledgement identity.LifecycleAcknowledgementV1
+}
+
+// OTPAnonymizationCompletionConfiguration is trusted composition input.
+// LockoutKey must be the deployment's ContributorConfig.LockoutKey, so the
+// erased subject lockout is exactly the row issuance created. RetainedKeys
+// holds this consumer's own evidence keys; keep earlier versions while their
+// acknowledgements are readable.
+type OTPAnonymizationCompletionConfiguration struct {
+	Schema                 string
+	MaximumDuration        time.Duration
+	LockoutKey             [32]byte
+	ConsumerContract       kernel.StatusConsumerContract
+	RetentionPolicyVersion uint64
+	CurrentKeyVersion      uint32
+	RetainedKeys           map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+}
+
+// Format redacts the lockout and evidence keys.
+func (OTPAnonymizationCompletionConfiguration) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("otp.postgres.OTPAnonymizationCompletionConfiguration(redacted)"))
+}
+
+// AnonymizedOTPCompletion erases one anonymized user's OTP custody and records
+// the identity/otp acknowledgement. It borrows one configured primary, starts
+// no background work and serializes on the kernel's original user lock.
+type AnonymizedOTPCompletion struct {
+	pool              *database.Pool
+	schema            string
+	maximumDuration   time.Duration
+	lockout           lockoutProfile
+	selection         kernel.UserAnonymizeConsumerSelection
+	currentKeyVersion uint32
+	keys              map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+}
+
+// NewAnonymizedOTPCompletion copies the trusted configuration without I/O.
+// Install UserAnonymizeErasureMigrationSource before use.
+func NewAnonymizedOTPCompletion(pool *database.Pool, config OTPAnonymizationCompletionConfiguration) (*AnonymizedOTPCompletion, error) {
+	invalid := identity.InvalidInputError{Field: "otp_anonymization_completion"}
+	if pool == nil || !validSchema(config.Schema) || config.MaximumDuration < time.Millisecond || config.MaximumDuration > 5*time.Second ||
+		config.ConsumerContract.Version == 0 || config.ConsumerContract.Fingerprint == ([32]byte{}) || config.RetentionPolicyVersion == 0 ||
+		config.CurrentKeyVersion == 0 || len(config.RetainedKeys) == 0 || len(config.RetainedKeys) > 64 {
+		return nil, invalid
+	}
+	lockout, err := newLockoutProfile(config.LockoutKey)
+	if err != nil {
+		return nil, invalid
+	}
+	keys := make(map[uint32]identity.LifecycleAcknowledgementEvidenceKey, len(config.RetainedKeys))
+	for version, key := range config.RetainedKeys {
+		if version == 0 || key == (identity.LifecycleAcknowledgementEvidenceKey{}) {
+			return nil, invalid
+		}
+		keys[version] = key
+	}
+	if _, ok := keys[config.CurrentKeyVersion]; !ok {
+		return nil, invalid
+	}
+	return &AnonymizedOTPCompletion{pool: pool, schema: pgx.Identifier{config.Schema}.Sanitize(), maximumDuration: config.MaximumDuration, lockout: lockout,
+		currentKeyVersion: config.CurrentKeyVersion, keys: keys,
+		selection: kernel.UserAnonymizeConsumerSelection{ID: otpAnonymizationConsumerID, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion}}, nil
+}
+
+// Complete, for an exact admitted generation, revokes the user's live
+// challenges, crypto-erases the code, scope and send-family digests of every
+// one of the user's challenges, deletes the user's subject-scope lockout and
+// records the identity/otp acknowledgement, all in one transaction under the
+// kernel admission lock. A user with no OTP rows acknowledges not-applicable.
+// A hold erases nothing. A repeat returns the original acknowledgement.
+// Destination lockouts and send families are retained abuse state.
+func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (OTPAnonymizationCompletionResult, error) {
+	var zero OTPAnonymizationCompletionResult
+	if s == nil || s.pool == nil || !validOTPCompletionScope(ctx, scope) {
+		return zero, identity.InvalidInputError{Field: "otp_anonymization_completion_scope"}
+	}
+	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
+	defer cancel()
+	tx, err := s.pool.Raw().BeginTx(call, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return zero, challengeFailure(call)
+	}
+	defer func() {
+		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer stop()
+		_ = tx.Rollback(release)
+	}()
+	admission, err := kernel.LockUserAnonymizeConsumerAdmission(call, tx, scope, s.selection)
+	if err != nil {
+		return zero, err
+	}
+	if admission.Held {
+		if err := call.Err(); err != nil {
+			return zero, err
+		}
+		return OTPAnonymizationCompletionResult{State: OTPAnonymizationHeld}, nil
+	}
+	prior, err := s.read(call, tx, scope)
+	if err == nil {
+		return OTPAnonymizationCompletionResult{State: OTPAnonymizationApplied, Acknowledgement: prior}, nil
+	}
+	if !errors.Is(err, ErrOTPAnonymizationCompletionAbsent) {
+		return zero, err
+	}
+	tenant, user := string(scope.TenantID), string(scope.UserID)
+	subject := s.lockout.derive(tenant, "subject", "", user)
+	if _, err := tx.Exec(call, `INSERT INTO `+s.schema+`.user_anonymize_erasures(tenant_id,cascade_id,generation,subject_id,subject_lockout_digest)
+ VALUES($1,$2,$3::text::numeric,$4,$5)`, tenant, string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), user, subject.digest[:]); err != nil {
+		return zero, challengeFailure(call)
+	}
+	revoked, err := tx.Exec(call, `UPDATE `+s.schema+`.challenges SET state='revoked',version=version+1,
+ terminal_at=GREATEST(pg_catalog.clock_timestamp(),issued_at,COALESCE(reserved_at,issued_at))
+ WHERE tenant_id=$1 AND subject_id=$2 AND state IN('issued','reserved')`, tenant, user)
+	if err != nil {
+		return zero, challengeFailure(call)
+	}
+	erased, err := tx.Exec(call, `UPDATE `+s.schema+`.challenges SET version=version+1,send_family_digest=NULL,anonymized_at=pg_catalog.clock_timestamp(),
+ code_digest=pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.gen_random_uuid()::text||'code','UTF8')),
+ scope_digest=pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.gen_random_uuid()::text||'scope','UTF8'))
+ WHERE tenant_id=$1 AND subject_id=$2 AND anonymized_at IS NULL`, tenant, user)
+	if err != nil {
+		return zero, challengeFailure(call)
+	}
+	lockouts, err := tx.Exec(call, `DELETE FROM `+s.schema+`.lockouts WHERE tenant_id=$1 AND kind='subject' AND scope_digest=$2`, tenant, subject.digest[:])
+	if err != nil {
+		return zero, challengeFailure(call)
+	}
+	var remaining bool
+	if err := tx.QueryRow(call, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.challenges WHERE tenant_id=$1 AND subject_id=$2 AND anonymized_at IS NULL)
+ OR EXISTS(SELECT 1 FROM `+s.schema+`.lockouts WHERE tenant_id=$1 AND kind='subject' AND scope_digest=$3)`, tenant, user, subject.digest[:]).Scan(&remaining); err != nil || remaining {
+		return zero, challengeFailure(call)
+	}
+	status := identity.LifecycleAcknowledgementApplied
+	if revoked.RowsAffected() == 0 && erased.RowsAffected() == 0 && lockouts.RowsAffected() == 0 {
+		status = identity.LifecycleAcknowledgementNotApplicable
+	}
+	var now time.Time
+	if err := tx.QueryRow(call, `SELECT pg_catalog.clock_timestamp()`).Scan(&now); err != nil {
+		return zero, challengeFailure(call)
+	}
+	now = now.UTC().Truncate(time.Microsecond)
+	ack, err := s.seal(scope, admission, status, now)
+	if err != nil {
+		return zero, err
+	}
+	wire, err := ack.MarshalBinary()
+	if err != nil {
+		return zero, ErrUnavailable
+	}
+	tag, err := tx.Exec(call, `INSERT INTO `+s.schema+`.user_anonymize_acknowledgements(tenant_id,cascade_id,generation,occurred_at,key_version,acknowledgement)
+ VALUES($1,$2,$3::text::numeric,$4,$5,$6)`, tenant, string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), now, int64(s.currentKeyVersion), wire)
+	if err != nil || tag.RowsAffected() != 1 || call.Err() != nil {
+		return zero, challengeFailure(call)
+	}
+	if err := tx.Commit(call); err != nil || call.Err() != nil {
+		return zero, ErrOTPAnonymizationCompletionOutcomeUnknown
+	}
+	return OTPAnonymizationCompletionResult{State: OTPAnonymizationApplied, Acknowledgement: ack}, nil
+}
+
+// ReadUserAnonymizeOTPCompletion authenticates the recorded identity/otp
+// acknowledgement for the exact scope inside the caller's transaction. The
+// trusted identity owner must use the same primary, hold the original pending
+// admission lock and own the transaction; this method never begins, commits,
+// rolls back or retains it, erases nothing and signs nothing.
+// ErrOTPAnonymizationCompletionAbsent proves neither absence nor completion.
+func (s *AnonymizedOTPCompletion) ReadUserAnonymizeOTPCompletion(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
+	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) {
+		return identity.LifecycleAcknowledgementV1{}, identity.InvalidInputError{Field: "otp_anonymization_completion"}
+	}
+	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
+	defer cancel()
+	return s.read(call, tx, scope)
+}
+
+func nilOTPCompletionTx(tx pgx.Tx) bool {
+	if tx == nil {
+		return true
+	}
+	v := reflect.ValueOf(tx)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	}
+	return false
+}
+
+func validOTPCompletionScope(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) bool {
+	user := identity.User{TenantID: scope.TenantID, ID: scope.UserID, Status: identity.StatusActive, Version: 1}
+	_, err := identity.ParseCascadeID(string(scope.CascadeID))
+	return ctx != nil && scope.Generation != 0 && err == nil && user.Validate(scope.TenantID) == nil
+}
+
+func (s *AnonymizedOTPCompletion) seal(scope kernel.UserAnonymizeCascadeScope, admission kernel.UserAnonymizeConsumerAdmission, status identity.LifecycleAcknowledgementStatus, now time.Time) (identity.LifecycleAcknowledgementV1, error) {
+	var zero identity.LifecycleAcknowledgementV1
+	if admission.Held || admission.EventSchemaVersion != 1 || now.IsZero() {
+		return zero, ErrUnavailable
+	}
+	ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{
+		CascadeID: scope.CascadeID, Generation: scope.Generation, ConsumerID: otpAnonymizationConsumerID,
+		ContractVersion: s.selection.Contract.Version, EventProfile: identity.LifecycleEventKernelLifecycleSHA256V1,
+		EventID: admission.EventID, EventSchemaMajor: admission.EventSchemaVersion, CheckpointVersion: 1, MutationVersion: 1,
+		Status: status, OccurredAtMicroseconds: now.UnixMicro(),
+	}, s.keys[s.currentKeyVersion])
+	if err != nil || ack.Record().EvidenceKeyVersion != s.currentKeyVersion {
+		return zero, ErrUnavailable
+	}
+	return ack, nil
+}
+
+func (s *AnonymizedOTPCompletion) read(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
+	var zero identity.LifecycleAcknowledgementV1
+	var wire, fingerprint []byte
+	var occurred time.Time
+	var keyVersion, contractVersion int64
+	var event string
+	var eventSchema int32
+	err := tx.QueryRow(ctx, `SELECT a.acknowledgement,a.occurred_at,a.key_version,c.trigger_event_id,c.trigger_schema_version,m.contract_version,m.contract_fingerprint
+ FROM `+s.schema+`.user_anonymize_acknowledgements a
+ JOIN identity.user_anonymize_consumers m USING(tenant_id,cascade_id,generation,consumer_id)
+ JOIN identity.user_anonymize_cascades c USING(tenant_id,cascade_id,generation)
+ WHERE a.tenant_id=$1 AND a.cascade_id=$2 AND a.generation=$3::text::numeric AND c.user_id=$4 AND c.retention_policy_version=$5::text::numeric`,
+		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10)).Scan(
+		&wire, &occurred, &keyVersion, &event, &eventSchema, &contractVersion, &fingerprint)
+	if ctx.Err() != nil {
+		return zero, ctx.Err()
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return zero, ErrOTPAnonymizationCompletionAbsent
+	}
+	if err != nil {
+		return zero, ErrUnavailable
+	}
+	if keyVersion <= 0 || keyVersion > math.MaxUint32 || eventSchema != 1 || contractVersion != int64(s.selection.Contract.Version) ||
+		subtle.ConstantTimeCompare(fingerprint, s.selection.Contract.Fingerprint[:]) != 1 || occurred.IsZero() {
+		return zero, ErrUnavailable
+	}
+	key, ok := s.keys[uint32(keyVersion)] // #nosec G115 -- keyVersion is checked to lie in 1..MaxUint32 above.
+	if !ok {
+		return zero, ErrUnavailable
+	}
+	ack, err := identity.ParseLifecycleAcknowledgementV1(wire, key)
+	if err != nil {
+		return zero, ErrUnavailable
+	}
+	r := ack.Record()
+	if r.CascadeID != scope.CascadeID || r.Generation != scope.Generation || r.ConsumerID != otpAnonymizationConsumerID ||
+		r.ContractVersion != s.selection.Contract.Version || r.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 ||
+		r.EventID != event || r.EventSchemaMajor != 1 || r.EventSchemaMinor != 0 || r.CheckpointVersion != 1 || r.MutationVersion != 1 ||
+		(r.Status != identity.LifecycleAcknowledgementApplied && r.Status != identity.LifecycleAcknowledgementNotApplicable) ||
+		r.LimitationCode != "" || r.EvidenceKeyVersion != uint32(keyVersion) || r.OccurredAtMicroseconds != occurred.UnixMicro() { // #nosec G115 -- checked above.
+		return zero, ErrUnavailable
+	}
+	return ack, nil
+}

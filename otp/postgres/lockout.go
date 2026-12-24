@@ -65,22 +65,25 @@ func (p lockoutProfile) identities(scope otp.DigestScopeSpec) ([]lockoutIdentity
 	if _, err := otp.NewDigestScope(scope); err != nil {
 		return nil, ErrInvalidCommand
 	}
-	derive := func(kind, channel, value string) lockoutIdentity {
-		data := []byte("identity-otp-shared-lockout-v1\x00")
-		for _, s := range []string{scope.TenantID, kind, channel, value} {
-			data = binary.BigEndian.AppendUint16(data, uint16(len(s)))
-			data = append(data, s...)
-		}
-		defer clear(data)
-		m := hmac.New(sha256.New, p.key[:])
-		_, _ = m.Write(data)
-		return lockoutIdentity{kind: kind, digest: [32]byte(m.Sum(nil))}
-	}
-	ids := []lockoutIdentity{derive("destination", string(scope.Channel), scope.Destination.Value())}
+	ids := []lockoutIdentity{p.derive(scope.TenantID, "destination", string(scope.Channel), scope.Destination.Value())}
 	if scope.SubjectID != "" {
-		ids = append(ids, derive("subject", "", scope.SubjectID))
+		ids = append(ids, p.derive(scope.TenantID, "subject", "", scope.SubjectID))
 	}
 	return ids, nil
+}
+
+// derive is the one lockout identity derivation; anonymization uses it to
+// name exactly the subject-scope row issuance created.
+func (p lockoutProfile) derive(tenant, kind, channel, value string) lockoutIdentity {
+	data := []byte("identity-otp-shared-lockout-v1\x00")
+	for _, s := range []string{tenant, kind, channel, value} {
+		data = binary.BigEndian.AppendUint16(data, uint16(len(s)))
+		data = append(data, s...)
+	}
+	defer clear(data)
+	m := hmac.New(sha256.New, p.key[:])
+	_, _ = m.Write(data)
+	return lockoutIdentity{kind: kind, digest: [32]byte(m.Sum(nil))}
 }
 
 func (p lockoutProfile) requireKey(ctx context.Context, query challengeQuery, schema string) error {
