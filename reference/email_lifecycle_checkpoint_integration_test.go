@@ -261,6 +261,17 @@ func proveReferenceEmailLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	if err != nil || replay.Command != command || replay.ContentDigest != first.ContentDigest || replay.RetiredCount != 2 || replay.Acknowledgement.Record() != first.Acknowledgement.Record() {
 		t.Fatal("exact retry lost original email result", err)
 	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+1 WHERE tenant_id=$1 AND user_id=$2`, string(command.TenantID), string(command.SubjectID)); err != nil {
+		t.Fatal(err)
+	}
+	// The native hold writer advances privacy on placement; the admission cut
+	// accepts exactly that step.
+	if heldRepeat, err := owner.ContributeLifecycle(ctx, command); err != nil || heldRepeat.Held || heldRepeat.Outcome != first.Outcome || heldRepeat.ContentDigest != first.ContentDigest || heldRepeat.Acknowledgement.Record() != first.Acknowledgement.Record() {
+		t.Fatal("a hold placed after the checkpoint hid the recorded acknowledgement", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, string(command.TenantID), string(command.SubjectID)); err != nil {
+		t.Fatal(err)
+	}
 	reopened, err := features.EmailLifecycleCheckpoints(config)
 	if err != nil {
 		t.Fatal(err)

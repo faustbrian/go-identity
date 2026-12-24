@@ -27,7 +27,7 @@ require (
 	github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261220061606-fdb9220d183d
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261223093258-dffa3adac69d
-	github.com/faustbrian/go-identity/email v0.0.0-20261221095732-e917ae3d20e3
+	github.com/faustbrian/go-identity/email v0.0.0-20261224193109-133a33742684
 	github.com/faustbrian/go-identity/http v0.0.0-20261224141529-7d1e472c7325
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261221065325-c5ad41298e03
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7

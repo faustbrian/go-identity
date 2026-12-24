@@ -177,6 +177,15 @@ func (*referenceEmailLifecycleDeletionFixture) prove(t *testing.T, ctx context.C
 	if err != nil || replay.Acknowledgement.Record() != first.Acknowledgement.Record() || replay.ContentDigest != first.ContentDigest {
 		t.Fatal("deletion restart lost original checkpoint", err)
 	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+		t.Fatal(err)
+	}
+	if heldRepeat, err := reopened.ContributeLifecycle(ctx, command); err != nil || heldRepeat.Held || heldRepeat.Outcome != first.Outcome || heldRepeat.ContentDigest != first.ContentDigest || heldRepeat.Acknowledgement.Record() != first.Acknowledgement.Record() {
+		t.Fatal("a hold placed after the checkpoint hid the recorded acknowledgement", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+		t.Fatal(err)
+	}
 	deny()
 	if before != controls() {
 		t.Fatal("email deletion changed phone or neighbor identifiers")
