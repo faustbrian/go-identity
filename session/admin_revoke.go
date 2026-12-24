@@ -70,7 +70,15 @@ func (s *SessionService) prepareAdminRevocation(caller GetResult, binding identi
 }
 
 func validateAdminSessionCaller(s *SessionService, caller GetResult, binding identity.CommandBinding, now time.Time) error {
-	if s == nil || caller.validity == nil || caller.validity.owner != s || caller.validity.transport != CredentialCookie || caller.ValidateAt(now) != nil {
+	if s == nil || caller.validity == nil || caller.validity.owner != s || caller.validity.transport != CredentialCookie {
+		return ErrUnauthenticated
+	}
+	// The admission stays exact on the clock that accepted caller. now may be
+	// another clock, such as database time trailing it: there the acceptance
+	// stamp may lead now by identity.MaximumStampLead, and the admission
+	// deadline is still judged no earlier than now.
+	accepted, err := identity.DeadlineInstant(now, caller.validity.acceptedAt)
+	if err != nil || caller.Validate() != nil || caller.ValidateAt(accepted) != nil {
 		return ErrUnauthenticated
 	}
 	source, err := caller.Session.Bindings()
