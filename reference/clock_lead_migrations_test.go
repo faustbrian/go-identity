@@ -35,3 +35,32 @@ func TestRiskClockLeadHistoryFollowsSharedTables(t *testing.T) {
 		t.Fatal("captcha clock lead history", err)
 	}
 }
+
+// The OAuth preview clock lead directly follows identity_social_oauth in its
+// own namespace, above every identity/oauth/postgres version that history
+// uses, including the activated maintenance suffix.
+func TestProxyPreviewClockLeadFollowsThePreviewHistory(t *testing.T) {
+	for _, phase := range []OAuthProxyMaintenanceSchema{0, OAuthProxyMaintenanceActivate} {
+		stores := StoreSet{state: &storeState{
+			config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: phase,
+			features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
+		}}
+		base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalog, err := stores.socialOAuthMigrationCatalog(t.Context(), base[:1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth" })
+		if preview < 0 || preview+1 >= len(catalog) || catalog[preview+1].namespace != "identity_social_oauth_preview_clock_lead" {
+			t.Fatal("preview clock lead does not directly follow the preview history", phase)
+		}
+		lead := catalog[preview+1]
+		highest := catalog[preview].history[len(catalog[preview].history)-1].Version()
+		if len(lead.history) != 3 || lead.history[0].Version() <= highest || len(lead.guards) != 1 {
+			t.Fatal("preview clock lead not allocated above the preview history", phase, highest)
+		}
+	}
+}
