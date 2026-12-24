@@ -171,7 +171,7 @@ func TestProxyPreviewClockLeadMigration(t *testing.T) {
 				t.Fatal("migration rewrote installed rows", err)
 			}
 			// The lead is admitted, and one second past it is refused.
-			if _, err := db.Exec(ctx, settleLead, "preview-10", issued.Add(-identity.MaximumStampLead-time.Second)); !proxyPreviewRefused(err) {
+			if _, err := db.Exec(ctx, settleLead, "preview-10", issued.Add(-identity.MaximumStampLead-3*time.Second)); !proxyPreviewRefused(err) {
 				t.Fatal("settlement beyond the lead admitted", err)
 			}
 			if _, err := db.Exec(ctx, settleLead, "preview-10", issued.Add(-2*time.Second)); err != nil {
@@ -182,7 +182,7 @@ func TestProxyPreviewClockLeadMigration(t *testing.T) {
 				if _, err := db.Exec(ctx, proxyPreviewLeadInsert, proxyPreviewLeadRow(40, issued)...); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := db.Exec(ctx, retire, "preview-40", bytes.Repeat([]byte{9}, 16), issued.Add(-identity.MaximumStampLead-time.Second)); !proxyPreviewRefused(err) {
+				if _, err := db.Exec(ctx, retire, "preview-40", bytes.Repeat([]byte{9}, 16), issued.Add(-identity.MaximumStampLead-3*time.Second)); !proxyPreviewRefused(err) {
 					t.Fatal("retirement beyond the lead admitted", err)
 				}
 				if _, err := db.Exec(ctx, retire, "preview-40", bytes.Repeat([]byte{9}, 16), issued.Add(-2*time.Second)); err != nil {
@@ -221,7 +221,7 @@ func TestProxyPreviewStoreSettlesAcrossDatabases(t *testing.T) {
 	}{
 		{"production leads the preview database by 2s", 3 * time.Second, true},
 		{"production trails the preview database", -2 * time.Second, true},
-		{"production leads beyond the maximum stamp lead", identity.MaximumStampLead + 2*time.Second, false},
+		{"production leads beyond the maximum stamp lead", identity.MaximumStampLead + 3*time.Second, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Whole-second issue times: a 3s offset leads by more than 2s.

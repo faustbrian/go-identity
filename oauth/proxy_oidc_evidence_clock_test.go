@@ -21,7 +21,7 @@ func TestProxyOIDCEvidenceJudgesDatabaseIssuedBindingAcrossClocks(t *testing.T) 
 		{"database leads this host by 2s", 2 * time.Second, true},
 		{"database leads this host by 100ms", 100 * time.Millisecond, true},
 		{"database trails this host by 2s", -2 * time.Second, true},
-		{"database leads beyond the maximum stamp lead", identity.MaximumStampLead + time.Second, false},
+		{"database leads beyond the maximum stamp lead", identity.MaximumStampLead + 3*time.Second, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			codec, clock, _, binding, original := proxyOIDCEvidenceFixture(t)

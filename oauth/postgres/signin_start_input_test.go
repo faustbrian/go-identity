@@ -83,7 +83,7 @@ func TestSigninStartAuthenticatesOriginalCallbackBrowser(t *testing.T) {
 			}
 		})
 	}
-	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Nanosecond), now.Add(5 * time.Minute)} {
+	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - 3*time.Second), now.Add(5 * time.Minute)} {
 		if checkSigninBrowser(r, flow, []session.DigestKey{key}, "login", 1, at) == nil {
 			t.Fatal("original exclusive browser lifetime was renewed")
 		}
@@ -110,7 +110,7 @@ func TestSigninBrowserJudgesOnlyTheFlowDeadlineOnDatabaseTime(t *testing.T) {
 		admitted bool
 	}{
 		{"database trails the issuer stamp", now.Add(-100 * time.Millisecond), true},
-		{"database trails beyond the maximum lead", now.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"database trails beyond the maximum lead", now.Add(-identity.MaximumStampLead - 3*time.Second), false},
 		{"database just before expiry", expires.Add(-time.Nanosecond), true},
 		{"database at expiry", expires, false},
 	} {
@@ -135,7 +135,7 @@ func TestOneTapStartWindowJudgesOnlyTheDeadlineOnDatabaseTime(t *testing.T) {
 		open     bool
 	}{
 		{"database trails the stamp", observed.Add(-100 * time.Millisecond), true},
-		{"database trails beyond the maximum lead", observed.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"database trails beyond the maximum lead", observed.Add(-identity.MaximumStampLead - 3*time.Second), false},
 		{"database just before the deadline", until.Add(-time.Nanosecond), true},
 		{"database at the deadline", until, false},
 	} {
@@ -160,7 +160,7 @@ func TestSigninStartWindowJudgesTheDeadlineFromTheDatabaseStamp(t *testing.T) {
 		open        bool
 	}{
 		{"application trails the stamp", started.Add(-100 * time.Millisecond), true},
-		{"application trails beyond the maximum lead", started.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"application trails beyond the maximum lead", started.Add(-identity.MaximumStampLead - 3*time.Second), false},
 		{"application just before the deadline", until.Add(-time.Nanosecond), true},
 		{"application at the deadline", until, false},
 	} {

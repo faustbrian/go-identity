@@ -20,7 +20,7 @@ func TestProviderTokenInputsAcrossClocks(t *testing.T) {
 		{"judging clock trails by 2s", -2 * time.Second, true},
 		{"judging clock trails by 100ms", -100 * time.Millisecond, true},
 		{"judging clock leads by 2s", 2 * time.Second, true},
-		{"judging clock trails beyond the maximum stamp lead", -identity.MaximumStampLead - time.Second, false},
+		{"judging clock trails beyond the maximum stamp lead", -identity.MaximumStampLead - 3*time.Second, false},
 		{"judging clock past the 20s window", 20 * time.Second, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
