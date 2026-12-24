@@ -30,5 +30,6 @@ func (s *UserAnonymizePreferenceContributor) ReadUserAnonymizePreferenceCompleti
 	if err := call.Err(); err != nil {
 		return identity.LifecycleAcknowledgementV1{}, err
 	}
-	return s.read(call, tx, scope)
+	ack, err := s.read(call, tx, scope)
+	return ack, userAnonymizeCompletionPending(err)
 }

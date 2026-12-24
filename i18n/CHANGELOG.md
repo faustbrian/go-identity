@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ReadUserAnonymizePreferenceCompletion` wraps
+  `ErrUserAnonymizeCompletionPending` while no acknowledgement is recorded,
+  keeping `ErrPreferenceAnonymizationCheckpointAbsent` in the chain.
+
 - Locale deletion now returns a recorded acknowledgement even when a hold
   was placed after it; a hold blocks only a first erasure.
 
