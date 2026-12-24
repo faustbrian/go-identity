@@ -166,6 +166,12 @@ func mfaCompletionRecord(record session.Session, method string) bool {
 			if method != "totp" || !a.Passkey.Present || s.Authentication.Proof.Purpose != session.PasskeyMFAPrimaryPurpose {
 				return false
 			}
+		} else if s.Authentication.Proof.Method == "oauth" {
+			// An OAuth signin that required an enrolled factor; every
+			// supported factor completes it.
+			if a.Passkey.Present || s.Authentication.Proof.Purpose != session.OAuthMFAPrimaryPurpose {
+				return false
+			}
 		} else if s.Authentication.Proof.Method != "password" || a.Passkey.Present {
 			return false
 		}

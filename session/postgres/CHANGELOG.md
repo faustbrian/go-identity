@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Store and read OAuth-primary MFA sessions (`OAuthMFAPrimaryPurpose` with a
+  totp, recovery-code, otp or security-key factor): the record reader, the
+  CSRF and MFA completion projections, and `OAuthMFAMigrationSource`, which
+  extends the sole installed session record and credential-continuation
+  constraints under new names. Install it after every other session record
+  expansion; the older expansions then fail instead of dropping the branch,
+  and `RequireOAuthMFASessionSchema` refuses startup without it.
+
 - Add selection of an organization for password/TOTP bearer sessions:
   `OrganizationMFAPasswordRecordMigrationSource` (install last in the record
   chain), `OriginalOrganizationMFAPasswordSessionAdmission`,

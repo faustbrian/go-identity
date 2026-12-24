@@ -417,6 +417,10 @@ func decodeRecord(b []byte) (session.Session, error) {
 			result, err = session.NewSessionWithPasskeyMFAAndCSRF(spec, factor, state)
 		} else if spec.Authentication.Proof.Method == "passkey" {
 			result, err = session.NewSessionWithPasskeyMFA(spec, factor)
+		} else if spec.Authentication.Proof.Method == "oauth" && hasCSRF {
+			result, err = session.NewSessionWithOAuthMFAAndCSRF(spec, factor, state)
+		} else if spec.Authentication.Proof.Method == "oauth" {
+			result, err = session.NewSessionWithOAuthMFA(spec, factor)
 		} else if hasCSRF {
 			result, err = session.NewSessionWithPasswordMFAAndCSRF(spec, factor, state)
 		} else {

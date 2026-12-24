@@ -80,6 +80,9 @@ func sessionFromCSRFFieldsWithMFA(values map[string]identity.FeatureValue, prefi
 			if base.Authentication.Proof.Method == "passkey" {
 				return session.NewSessionWithPasskeyMFA(base, factor)
 			}
+			if base.Authentication.Proof.Method == "oauth" {
+				return session.NewSessionWithOAuthMFA(base, factor)
+			}
 			return session.NewSessionWithPasswordMFA(base, factor)
 		}
 		return session.NewSession(base)
@@ -111,6 +114,9 @@ func sessionFromCSRFFieldsWithMFA(values map[string]identity.FeatureValue, prefi
 	if hasFactor {
 		if base.Authentication.Proof.Method == "passkey" {
 			return session.NewSessionWithPasskeyMFAAndCSRF(base, factor, state)
+		}
+		if base.Authentication.Proof.Method == "oauth" {
+			return session.NewSessionWithOAuthMFAAndCSRF(base, factor, state)
 		}
 		return session.NewSessionWithPasswordMFAAndCSRF(base, factor, state)
 	}
