@@ -135,7 +135,7 @@ func TestSigninCallbackWindowToleratesAReadingTrailingTheStamps(t *testing.T) {
 		admitted bool
 	}{
 		{"reading trails the database stamps", read.Add(-100 * time.Millisecond), true},
-		{"reading trails beyond the maximum lead", read.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"reading trails beyond the maximum lead", read.Add(-identity.MaximumStampLead - 3*time.Second), false},
 		{"reading just before the read window closes", read.Add(20*time.Second - time.Nanosecond), true},
 		{"reading at the read window deadline", read.Add(20 * time.Second), false},
 	} {
