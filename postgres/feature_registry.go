@@ -112,6 +112,24 @@ func (s *contributorRegistryState) registerFeatures(index int) error {
 	return nil
 }
 
+// reservedRecordFeatures are the record features whose operation ID and
+// schema no other subject, owner or contract may claim.
+func reservedRecordFeatures() []FeatureRegistration {
+	return []FeatureRegistration{RiskPolicyChangeRegistration(), HIBPConfigurationChangeRegistration(), HIBPCacheResetRegistration(),
+		CaptchaSiteSecretRotateRegistration(), CaptchaSiteConfigurationChangeRegistration(), CaptchaSiteDisableRegistration()}
+}
+
+// reservedRecordFeature returns the reserved registration whose operation ID
+// or schema op claims.
+func reservedRecordFeature(op identity.FeatureOperation) (FeatureRegistration, bool) {
+	for _, r := range reservedRecordFeatures() {
+		if op.OperationID == r.Operation.OperationID || op.SchemaID == r.Operation.SchemaID {
+			return r, true
+		}
+	}
+	return FeatureRegistration{}, false
+}
+
 func oauthSessionTokenOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "oauth-server/oidc", OperationID: "identity.oauth-server.session-token", SchemaID: "identity.oauth-server.session-token.native-session-access-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
@@ -165,6 +183,11 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	// subject, owner or contract can claim them as an ordinary feature.
 	if closure := OrganizationDeletionCloseRegistration(); op.OperationID == closure.Operation.OperationID || op.SchemaID == closure.Operation.SchemaID {
 		return op == closure.Operation && d == closure.Contributor
+	}
+	// The risk policy, HIBP and captcha site record features are reserved
+	// the same way: their IDs and schemas belong to their exact registration.
+	if reserved, claimed := reservedRecordFeature(op); claimed {
+		return op == reserved.Operation && d == reserved.Contributor
 	}
 	if op.SubjectRequirement == identity.FeatureSubjectRecord {
 		return recordFeatureEvent(FeatureRegistration{Operation: op, Contributor: d}) != ""
