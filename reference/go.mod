@@ -16,7 +16,7 @@ require (
 	github.com/faustbrian/go-cache/v4 v4.3.2-0.20261217040109-1511de1fda0a
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261224102629-efcd66b6a601
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220090830-f3d12263605d
-	github.com/faustbrian/go-clock v1.2.1
+	github.com/faustbrian/go-clock v1.2.2-0.20261224190513-46845b8840a5
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261224162049-43ee8e851e74
