@@ -135,6 +135,10 @@ func (c *authenticationSendClock) Advance(d time.Duration) {
 	c.instant = c.instant.Add(d)
 }
 
+// authenticationSendFixtureCount is the velocity every fixture counter
+// reports; a test above the Authentication limit (10) sees a Throttle.
+var authenticationSendFixtureCount uint64 = 1
+
 func authenticationSendFixture(t *testing.T, contributors ...kernel.ContributorDescriptor) (*authenticationSendContributor, identity.Command, risk.AuthenticationAdmissionCustodyConfig, *authenticationSendClock, *risk.SignalState, *int) {
 	t.Helper()
 	p, original, binding := canonicalAuthenticationSendFixture(t, contributors...)
@@ -169,7 +173,7 @@ func authenticationSendFixture(t *testing.T, contributors ...kernel.ContributorD
 			}
 			var snapshot []risk.Counter
 			for _, target := range b.Targets {
-				snapshot = append(snapshot, risk.Counter{Kind: string(target.Dimension), Value: 1, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt.Add(-time.Second), WindowExpiresAt: b.PreparedAt.Add(b.Window - time.Second)})
+				snapshot = append(snapshot, risk.Counter{Kind: string(target.Dimension), Value: authenticationSendFixtureCount, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt.Add(-time.Second), WindowExpiresAt: b.PreparedAt.Add(b.Window - time.Second)})
 			}
 			return risk.NewCounterResult(command, risk.CounterCommitted, snapshot)
 		})})
@@ -219,7 +223,10 @@ func TestAuthenticationSendRequiresRiskBeforeGeneration(t *testing.T) {
 	p, command, _, _, state, calls := authenticationSendFixture(t)
 	*state = risk.SignalDeny
 	admission, err := p.PrepareFeatureAdmission(context.Background(), command)
-	if !errors.Is(err, risk.ErrInvalidAuthenticationAdmission) || admission != nil {
+	// A Deny decision is the policy's own definite refusal, which the kernel
+	// journals; it is never custody to generate under.
+	var denied kernel.PreparationDeniedError
+	if !errors.As(err, &denied) || denied.Throttled() || admission != nil {
 		t.Fatal("restrictive risk admitted generation", err)
 	}
 	if *calls != 3 {

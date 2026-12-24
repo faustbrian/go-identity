@@ -290,6 +290,9 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 		if err != nil {
 			return nil, err
 		}
+		if refusal := sendRiskRefusal(result.Decision); refusal != nil {
+			return nil, refusal
+		}
 		admission, err = p.custody.Prepare(ctx, result, request.Context, request.Subject)
 		if err != nil {
 			return nil, err

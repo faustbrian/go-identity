@@ -208,18 +208,27 @@ func (a *authenticationSendAdmission) admitCaptcha(ctx context.Context) error {
 	}
 	request := sendCaptchaRiskRequest(a.original, a.dimensions, attempt)
 	var use risk.CaptchaEvidenceUse
+	read := false
 	result, err := p.evaluation.EvaluateOTPSendWithCaptcha(ctx, request, flow, b.CommandID, func(call context.Context, c risk.Context) (risk.CaptchaEvidenceUse, error) {
 		if c.Tenant != request.Context.Tenant || c.Operation != request.Context.Operation || c.Attempt != request.Context.Attempt {
 			return risk.CaptchaEvidenceUse{}, ErrInvalidCommand
 		}
 		var e error
 		use, e = p.issueSendCaptcha(call, b, attempt, input, flow, verdict)
+		read = e == nil
 		return use, e
 	})
 	if ctx.Err() != nil {
 		verdict.outage = true
 	}
 	var admission risk.AuthenticationAdmission
+	if err == nil && read && *verdict == (sendCaptchaVerdict{}) {
+		// The response verified and was issued, so a Deny or Throttle is
+		// the risk policy's own definite refusal, not a CAPTCHA failure.
+		if refusal := sendRiskRefusal(result.Decision); refusal != nil {
+			return refusal
+		}
+	}
 	if err == nil {
 		// A failed read evaluates to a denial, so Prepare refuses it here.
 		admission, err = p.custody.Prepare(ctx, result, request.Context, request.Subject)

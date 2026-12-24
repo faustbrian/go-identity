@@ -358,6 +358,17 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 		result.Outcome = identity.CommitOutcomeNotCommitted
 		return result, otp.NewSendLimitedError(retry)
 	}
+	var denied kernel.PreparationDeniedError
+	if outcome.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, &denied) {
+		// The risk policy refused it before the start marker, definitely, and
+		// the journal replays that refusal under the key. A throttle names
+		// the wait still remaining, also on a replay.
+		result.Outcome = identity.CommitOutcomeNotCommitted
+		if denied.Throttled() {
+			return result, otp.NewSendLimitedError(denied.RetryAfter)
+		}
+		return result, denied
+	}
 	var refused kernel.PreparationRefusedError
 	if s.owner.store.sendCaptcha != nil && outcome.Outcome == 0 && errors.As(err, &refused) {
 		// The kernel released this refused CAPTCHA attempt before the start

@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"strings"
@@ -26,7 +27,7 @@ import (
 // External risk boundaries remain explicit doubles, not durable-counter or
 // provider interoperability evidence and not the unfinished public Send API.
 func TestAuthenticationSendNativeAtomicity(t *testing.T) {
-	for _, mode := range []string{"committed", "restrictive", "final-wait-expired"} {
+	for _, mode := range []string{"committed", "restrictive", "throttled", "final-wait-expired"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, db, peer := otpDatabase(t)
 			directory := kernel.DirectoryAuthorityMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 12}, Version: 13}, Version: 14, GlobalAuthorityID: "deployment", TenantIDs: []identity.TenantID{"AAAAAAAAAAAAAAAAAAAAAQ"}}
@@ -150,6 +151,10 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 			if mode == "restrictive" {
 				*state = risk.SignalDeny
 			}
+			if mode == "throttled" {
+				authenticationSendFixtureCount = 11
+				t.Cleanup(func() { authenticationSendFixtureCount = 1 })
+			}
 			var result identity.CommandResult
 			if mode == "final-wait-expired" {
 				tx, beginErr := peer.Begin(ctx)
@@ -198,6 +203,24 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 				}
 			} else if err == nil {
 				t.Fatal("native denial committed")
+			}
+			if mode == "restrictive" || mode == "throttled" {
+				// The risk refusal is the key's journaled definite result.
+				var denied kernel.PreparationDeniedError
+				if !errors.As(err, &denied) || result.Outcome != identity.CommitOutcomeNotCommitted || denied.Throttled() != (mode == "throttled") || mode == "throttled" && (denied.RetryAfter < time.Second || denied.RetryAfter > time.Hour) {
+					t.Fatal("risk refusal was not journaled as a definite refusal", result.Outcome, err)
+				}
+				var state, class string
+				var started, output bool
+				if err := db.QueryRow(ctx, `SELECT state::text,terminal_class,preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE purpose='identity.otp.send'`).Scan(&state, &class, &started, &output); err != nil || state != "aborted" || class != "denied" || started || output {
+					t.Fatal("risk refusal journal", state, class, started, output, err)
+				}
+				before := *calls
+				replay, e := coordinator.ExecutePreparedFeature(ctx, command, declaration)
+				var again kernel.PreparationDeniedError
+				if !errors.As(e, &again) || replay.Outcome != identity.CommitOutcomeNotCommitted || again.Throttled() != denied.Throttled() || again.RetryAfter > denied.RetryAfter || *calls != before {
+					t.Fatal("same-key retry did not replay the journaled refusal", replay.Outcome, e, *calls-before)
+				}
 			}
 			var challenges, sends, deliveries, events int
 			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT coalesce(sum(cardinality(sent_at)),0) FROM otp_store.send_families),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM public.native_otp_lifecycle)`).Scan(&challenges, &sends, &deliveries, &events); err != nil {
