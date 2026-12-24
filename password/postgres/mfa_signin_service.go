@@ -93,7 +93,9 @@ func NewUsernameMFASigninService(pool *database.Pool, c SigninConfig, m MFAChall
 }
 
 func newMFASigninService(pool *database.Pool, c SigninConfig, m MFAChallengeConfig) (*SigninService, error) {
-	if c.Transport != password.CookieSignin {
+	// BearerSignin is admitted under the single-factor bearer restrictions
+	// NewSigninService enforces: no username or phone, no CSRF or cookie.
+	if c.Transport != password.CookieSignin && c.Transport != password.BearerSignin {
 		return nil, password.ErrPasswordWork
 	}
 	methods, methodErr := freezeMFACompletionMethods(m.AllowedMethods)

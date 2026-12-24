@@ -80,11 +80,26 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 	if err != nil {
 		t.Fatal("native MFA composition denied", err)
 	}
-	t.Run("unsupported-bearer", func(t *testing.T) {
+	t.Run("bearer", func(t *testing.T) {
 		bearer := c
 		bearer.Transport, bearer.CSRFKey, bearer.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
-		if got, err := NewMFASigninService(pool, bearer, mc); err == nil || got != nil {
-			t.Fatal("otherwise-valid MFA composition accepted unsupported bearer transport")
+		if got, err := NewMFASigninService(pool, bearer, mc); err != nil || got == nil {
+			t.Fatal("bearer MFA composition under the single-factor bearer restrictions denied", err)
+		}
+		for name, mutate := range map[string]func(*SigninConfig){
+			"CSRF key":      func(b *SigninConfig) { b.CSRFKey = c.CSRFKey },
+			"cookie policy": func(b *SigninConfig) { b.Issuance.Cookie = c.Issuance.Cookie },
+		} {
+			candidate := bearer
+			mutate(&candidate)
+			if got, err := NewMFASigninService(pool, candidate, mc); err == nil || got != nil {
+				t.Fatal("bearer MFA composition accepted cookie state", name)
+			}
+		}
+		candidate := bearer
+		candidate.Transport = password.SigninTransport(99)
+		if got, err := NewMFASigninService(pool, candidate, mc); err == nil || got != nil {
+			t.Fatal("MFA composition accepted an unknown transport")
 		}
 	})
 	usernameConfig := c

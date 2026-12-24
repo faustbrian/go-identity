@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `NewMFASigninService` accepts BearerSignin under the single-factor bearer
+  restrictions: no username or phone, CSRF key or cookie policy. Bearer
+  completion has no HTTP form.
+
 - An email-code password reset for a disabled (compromised) password is
   suppressed: it sends no code, leaves nothing pending and answers exactly
   like an absent address, with the same result, charged send limit and
