@@ -167,9 +167,17 @@ func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.
 	}
 	// A wrong original synchronizer is the owner's definite refusal: nothing
 	// is created and the proof stays unspent.
+	claims := func() int64 {
+		return rows(`SELECT (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1 AND actor_id=$2 AND route_id=$3)+(SELECT count(*) FROM identity.identity_command_id_claims WHERE tenant_id=$1 AND purpose=$3)`, otpTenant, string(user), referenceSecurityKeyOptionsAction)
+	}
 	status, denied := request(strings.Repeat("A", 43), "reference-security-key-options-denied")
 	if status != http.StatusForbidden || denied.Error != "denied" || len(denied.Options) != 0 || pending() != 0 || consumed() != 0 {
 		t.Fatal("wrong synchronizer response", status, denied.Error, denied.CommitOutcome)
+	}
+	// The refused request reserves nothing: no request-key mapping and no
+	// command claim, so the key cannot later replay a refusal.
+	if claims() != 0 {
+		t.Fatal("a refused options request wrote a request-key or command claim row")
 	}
 	status, fresh := request(csrfWire, "reference-security-key-options")
 	if status != http.StatusOK || fresh.CommitOutcome != "committed" || fresh.Replayed || fresh.FactorID == "" || fresh.ExpiresAt.IsZero() || len(fresh.Options) == 0 {
@@ -190,8 +198,8 @@ func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.
 	if json.Unmarshal(fresh.Options, &creation) != nil || creation.PublicKey.Challenge == "" || creation.PublicKey.RP.ID != host.Hostname() || creation.PublicKey.AuthenticatorSelection.UserVerification != "required" {
 		t.Fatal("register-options are not bound creation options")
 	}
-	if pending() != 1 || consumed() != 1 {
-		t.Fatal("fresh options did not durably create one pending key from one proof use")
+	if pending() != 1 || consumed() != 1 || claims() != 2 {
+		t.Fatal("fresh options did not durably create one pending key from one proof use and one command")
 	}
 	status, replay := request(csrfWire, "reference-security-key-options")
 	if status != http.StatusOK || !replay.Replayed || replay.CommandID != fresh.CommandID || replay.FactorID != fresh.FactorID || len(replay.Options) != 0 {

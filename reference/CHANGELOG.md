@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- RetainSecurityKeyEnrollmentHistory keeps the security-key enrollment
+  password history after SecurityKeys.Enrollment is deselected. It requires
+  SecurityKeys.
+
 - HTTPSecurityKeyEnrollmentConfiguration also selects
   POST /v1/mfa/security-key-register-verify on its own verification rate
   budget (VerifyRateNamespace, VerifyRateKey). The security-key factor

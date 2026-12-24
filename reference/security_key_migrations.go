@@ -136,7 +136,9 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 		return nil, err
 	}
 	catalog = append(catalog, factors)
-	if s.state.features.securityKeyEnrollment == nil {
+	// Selected enrollment, or a retained history after deselection, keeps
+	// the security-key password purpose the database installed.
+	if !s.state.features.retainSecurityKeyEnrollmentHistory {
 		return catalog, nil
 	}
 	return securityKeyPasswordHistory(ctx, catalog)

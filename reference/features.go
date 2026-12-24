@@ -259,6 +259,7 @@ type featureState struct {
 	email                                 *emailState
 	mfaEnrollment                         *mfaEnrollmentState
 	securityKeyEnrollment                 *securityKeyEnrollmentState
+	retainSecurityKeyEnrollmentHistory    bool
 	mfaOTPEnrollment                      *mfaOTPEnrollmentState
 	mfaListing                            *mfa.ListService
 	passwordChange                        *passwordChangeState
@@ -1825,6 +1826,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if c.RetainSecurityKeyEnrollmentHistory && c.SecurityKeys == nil {
+		return identity.InvalidInputError{Field: "reference_security_key_enrollment_history"}
+	}
 	securityKeyEnrollmentOwner, err := composeSecurityKeyEnrollment(c, d, passwordVerificationOwner, evaluator, s.httpRate)
 	if err != nil {
 		return err
@@ -2309,6 +2313,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminMFAReset = adminMFAReset
 	s.features.securityKeys = c.SecurityKeys != nil
 	s.features.securityKeyEnrollment = securityKeyEnrollmentOwner
+	s.features.retainSecurityKeyEnrollmentHistory = c.RetainSecurityKeyEnrollmentHistory || securityKeyEnrollmentOwner != nil
 	s.features.otpFactorStorage = c.installsOTPFactorStorage()
 	s.features.adminMFARecoveryIssue = adminMFARecoveryIssue
 	s.features.httpAdminMFARecoveryIssue = httpAdminMFARecoveryIssue

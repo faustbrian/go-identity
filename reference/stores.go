@@ -64,6 +64,11 @@ type StoreConfiguration struct {
 	AdminMFAReset *AdminMFAResetConfiguration
 	// RetainAdminMFAResetHistory keeps reset storage without selecting reset.
 	RetainAdminMFAResetHistory bool
+	// RetainSecurityKeyEnrollmentHistory keeps the security-key enrollment
+	// password purpose history (identity_security_key_password) without
+	// selecting SecurityKeys.Enrollment. Keep it when disabling enrollment on
+	// a database that installed it. It requires SecurityKeys.
+	RetainSecurityKeyEnrollmentHistory bool
 	// CanonicalLifecycleOutboxHistory selects the upstream canonical identity
 	// outbox history for native lifecycle owners composed outside the graph,
 	// such as the managed HIBP lifecycle. Its steps are native-only: run
