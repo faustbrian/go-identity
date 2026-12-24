@@ -352,7 +352,9 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 		_ = json.Unmarshal(refusedWire, &denied)
 		// The loopback provider accepts the response again, as no real one
 		// would; the single-use evidence store then refuses the reuse at
-		// issuance, after that one provider call, with no session.
+		// issuance, after that one provider call, with no session. A queued
+		// follow-up checks single use before Verify, making this a 403
+		// without the provider call.
 		if refused.StatusCode != http.StatusServiceUnavailable || denied.Error != "unavailable" || denied.SignedIn || len(refused.Cookies()) != 0 || j.verifies.Load() != before+1 {
 			t.Fatal("the send's consumed provider response was not refused without a session", refused.StatusCode, denied.Error, len(refused.Cookies()), j.verifies.Load()-before)
 		}
