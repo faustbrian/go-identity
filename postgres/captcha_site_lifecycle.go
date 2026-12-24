@@ -25,7 +25,7 @@ type CanonicalCaptchaSiteLifecycleContributor interface {
 }
 
 func recordFeatureEvent(reg FeatureRegistration) string {
-	for _, r := range recordFeatures() {
+	for _, r := range recordFeatureTable {
 		if r.registration == reg {
 			return r.event
 		}
@@ -33,50 +33,36 @@ func recordFeatureEvent(reg FeatureRegistration) string {
 	return ""
 }
 
-// recordFeature is one record-subject feature registration and its
-// lifecycle event.
+// recordFeature is one record-subject feature registration with its
+// lifecycle event and audit subject type.
 type recordFeature struct {
-	registration FeatureRegistration
-	event        string
+	registration   FeatureRegistration
+	event, subject string
 }
 
-// recordFeatures is every record-subject feature. recordFeatureEvent and the
-// registry's reservation of record-feature IDs and schemas both read it, so
-// a record feature added here is reserved with it.
-func recordFeatures() []recordFeature {
-	return []recordFeature{
-		{RiskPolicyChangeRegistration(), string(identity.LifecycleRiskPolicyChangedV1)},
-		{HIBPConfigurationChangeRegistration(), string(identity.LifecycleHIBPConfigurationChangedV1)},
-		{HIBPCacheResetRegistration(), string(identity.LifecycleHIBPCacheResetV1)},
-		{CaptchaSiteSecretRotateRegistration(), string(identity.LifecycleCaptchaSecretRotatedV1)},
-		{CaptchaSiteConfigurationChangeRegistration(), string(identity.LifecycleCaptchaConfigurationChangedV1)},
-		{CaptchaSiteDisableRegistration(), string(identity.LifecycleCaptchaSiteDisabledV1)},
-		{TenantDisableRegistration(), tenantLifecycleRecordEvent(TenantDisableRegistration())},
-		{TenantRestoreRegistration(), tenantLifecycleRecordEvent(TenantRestoreRegistration())},
-		{OrganizationDeletionCloseRegistration(), organizationDeletionCloseRecordEvent(OrganizationDeletionCloseRegistration())},
-		{SSODirectorySyncSourcePassFinishRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassFinishRegistration())},
-		{SSODirectorySyncSourcePassAdvanceRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassAdvanceRegistration())},
-	}
+// recordFeatureTable is every record-subject feature. recordFeatureEvent,
+// recordFeatureSubject and the registry's reservation of record-feature IDs
+// and schemas all read it, so a record feature added here is reserved with
+// it. It is built once, since it is read for every command.
+var recordFeatureTable = []recordFeature{
+	{RiskPolicyChangeRegistration(), string(identity.LifecycleRiskPolicyChangedV1), "risk_policy"},
+	{HIBPConfigurationChangeRegistration(), string(identity.LifecycleHIBPConfigurationChangedV1), "hibp_configuration"},
+	{HIBPCacheResetRegistration(), string(identity.LifecycleHIBPCacheResetV1), "hibp_configuration"},
+	{CaptchaSiteSecretRotateRegistration(), string(identity.LifecycleCaptchaSecretRotatedV1), "captcha_site"},
+	{CaptchaSiteConfigurationChangeRegistration(), string(identity.LifecycleCaptchaConfigurationChangedV1), "captcha_site"},
+	{CaptchaSiteDisableRegistration(), string(identity.LifecycleCaptchaSiteDisabledV1), "captcha_site"},
+	{TenantDisableRegistration(), tenantLifecycleRecordEvent(TenantDisableRegistration()), tenantLifecycleSubject},
+	{TenantRestoreRegistration(), tenantLifecycleRecordEvent(TenantRestoreRegistration()), tenantLifecycleSubject},
+	{OrganizationDeletionCloseRegistration(), organizationDeletionCloseRecordEvent(OrganizationDeletionCloseRegistration()), organizationDeletionCloseSubject},
+	{SSODirectorySyncSourcePassFinishRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassFinishRegistration()), ssoDirectorySyncGenerationSubject},
+	{SSODirectorySyncSourcePassAdvanceRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassAdvanceRegistration()), ssoDirectorySyncGenerationSubject},
 }
 
 func recordFeatureSubject(reg FeatureRegistration) string {
-	if reg == RiskPolicyChangeRegistration() {
-		return "risk_policy"
-	}
-	if reg == HIBPCacheResetRegistration() || reg == HIBPConfigurationChangeRegistration() {
-		return "hibp_configuration"
-	}
-	if canonicalCaptchaSiteRegistration(reg) {
-		return "captcha_site"
-	}
-	if ssoDirectorySyncRecordEvent(reg) != "" {
-		return ssoDirectorySyncGenerationSubject
-	}
-	if tenantLifecycleRecordEvent(reg) != "" {
-		return tenantLifecycleSubject
-	}
-	if organizationDeletionCloseRecordEvent(reg) != "" {
-		return organizationDeletionCloseSubject
+	for _, r := range recordFeatureTable {
+		if r.registration == reg {
+			return r.subject
+		}
 	}
 	return ""
 }

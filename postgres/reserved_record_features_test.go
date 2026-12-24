@@ -11,7 +11,21 @@ import (
 // same-owner rule would otherwise admit, are refused, as are the other
 // subject, owner, contract and policy aliases.
 func TestReservedRecordFeaturesRefuseAliases(t *testing.T) {
-	features := recordFeatures()
+	// The subjects recordFeatureSubject answered before it read the table.
+	wantSubjects := map[string]string{
+		RiskPolicyChangeRegistration().Operation.OperationID:                  "risk_policy",
+		HIBPConfigurationChangeRegistration().Operation.OperationID:           "hibp_configuration",
+		HIBPCacheResetRegistration().Operation.OperationID:                    "hibp_configuration",
+		CaptchaSiteSecretRotateRegistration().Operation.OperationID:           "captcha_site",
+		CaptchaSiteConfigurationChangeRegistration().Operation.OperationID:    "captcha_site",
+		CaptchaSiteDisableRegistration().Operation.OperationID:                "captcha_site",
+		TenantDisableRegistration().Operation.OperationID:                     tenantLifecycleSubject,
+		TenantRestoreRegistration().Operation.OperationID:                     tenantLifecycleSubject,
+		OrganizationDeletionCloseRegistration().Operation.OperationID:         organizationDeletionCloseSubject,
+		SSODirectorySyncSourcePassFinishRegistration().Operation.OperationID:  ssoDirectorySyncGenerationSubject,
+		SSODirectorySyncSourcePassAdvanceRegistration().Operation.OperationID: ssoDirectorySyncGenerationSubject,
+	}
+	features := recordFeatureTable
 	if len(features) != 11 {
 		t.Fatal("record feature table changed size; reserve the new registration", len(features))
 	}
@@ -19,6 +33,9 @@ func TestReservedRecordFeaturesRefuseAliases(t *testing.T) {
 		reg := f.registration
 		if reg.Operation.SubjectRequirement != identity.FeatureSubjectRecord || f.event == "" || recordFeatureEvent(reg) != f.event || !featureContributorOwns(reg.Contributor, reg.Operation) {
 			t.Fatal(reg.Operation.OperationID, "exact record registration not owned with its event")
+		}
+		if f.subject == "" || recordFeatureSubject(reg) != f.subject || recordFeatureSubject(reg) != wantSubjects[reg.Operation.OperationID] {
+			t.Fatal(reg.Operation.OperationID, "record feature subject", recordFeatureSubject(reg), wantSubjects[reg.Operation.OperationID])
 		}
 		// genericOwner is the contributor the generic same-owner rule admits.
 		genericOwner := func(r *FeatureRegistration) {

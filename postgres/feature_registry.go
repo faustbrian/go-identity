@@ -115,7 +115,7 @@ func (s *contributorRegistryState) registerFeatures(index int) error {
 // reservedRecordFeature returns the record feature registration whose
 // operation ID or schema op claims.
 func reservedRecordFeature(op identity.FeatureOperation) (FeatureRegistration, bool) {
-	for _, r := range recordFeatures() {
+	for _, r := range recordFeatureTable {
 		if op.OperationID == r.registration.Operation.OperationID || op.SchemaID == r.registration.Operation.SchemaID {
 			return r.registration, true
 		}
