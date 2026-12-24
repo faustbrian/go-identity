@@ -65,7 +65,7 @@ func (s *ReauthenticationService) ConsumeFirstPasswordProof(ctx context.Context,
 func (s *ReauthenticationService) checkFirstPasswordSource(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, cookie bearerauth.BearerCredential, csrf session.CSRFToken, record auth.SignedReauthenticationRecord, retained reauthenticationBinding, observedAt time.Time, maximumAge time.Duration) (time.Time, error) {
 	credential := retained.Input.Account.Credential.Credential
 	proof := record.Proof
-	if retained.CallbackCommandID != identity.CommandID(proof.Proof.ID) || record.CredentialID != string(credential.ID) || record.CredentialVersion != credential.Version || proof.Proof.IssuedAt.Before(retained.Input.Started) || proof.Proof.ExpiresAt.After(retained.ExpiresAt) {
+	if retained.CallbackCommandID != identity.CommandID(proof.Proof.ID) || record.CredentialID != string(credential.ID) || record.CredentialVersion != credential.Version || reauthenticatedBeforeStart(proof.Proof.IssuedAt, retained.Input.Started) || proof.Proof.ExpiresAt.After(retained.ExpiresAt) {
 		return time.Time{}, identity.ForbiddenError{}
 	}
 	original, err := s.checkOriginalSessionAuthority(ctx, w, owner, retained.Input, cookie, csrf)

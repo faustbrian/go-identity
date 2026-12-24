@@ -66,6 +66,14 @@
   erased token set. `ReadUserAnonymizeOAuthCompletion` is the completion
   source for the kernel application.
 
+- The reauthentication phase, its restore and the first-password use and
+  lookup accept a proof issued up to `identity.MaximumStampLead` before the
+  database start, matching `ReauthenticationExchange`.
+- The link, sign-in and reauthentication callbacks verify their state
+  capability, which start stamps on database time, with a payload skew of
+  `identity.MaximumStampLead`, then judge its expiry on the verifying clock at
+  `identity.DeadlineInstant`, so the skew never extends it.
+
 - Judge the sign-in and One Tap callbacks, the sign-in and One Tap starts and
   the original pre-auth browser check across clocks: the read start, the
   transaction, the pre-auth flow's `IssuedAt` and One Tap's `ObservedAt` are
