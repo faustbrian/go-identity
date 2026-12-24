@@ -67,58 +67,10 @@ func (s StoreSet) adminMFAResetMigrationCatalog(ctx context.Context, catalog []m
 		}
 		catalog = append(catalog, expiry)
 	}
-	catalog, err = emailRemovalMigrationCatalog(ctx, catalog)
+	catalog, err = nativeCascadeStorageCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}
-	// Select the complete native cascade storage prefix once, independently of
-	// phone runtime selection. Otherwise native reset v5400 would have different
-	// bytes when phone removal/replacement is later enabled or disabled. These
-	// native sources only widen stored-row CHECKs; they create no phone owner,
-	// credential, proof, acknowledgement or HTTP operation.
-	base := slices.Clone(catalog[0].history)
-	for _, h := range catalog {
-		switch h.namespace {
-		case "identity_identifier_removal", "identity_phone_removal_kernel", "identity_phone_change_kernel":
-			base = append(base, h.history...)
-		}
-	}
-	slices.SortFunc(base, func(a, b migrations.Migration) int {
-		if a.Version() < b.Version() {
-			return -1
-		}
-		if a.Version() > b.Version() {
-			return 1
-		}
-		return 0
-	})
-	if !slices.ContainsFunc(base, func(step migrations.Migration) bool { return step.Name() == "identity_phone_removal_cascade" }) {
-		steps, err := (kernel.PhoneRemovalCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 1900}).Load(ctx)
-		if err != nil {
-			return nil, err
-		}
-		step := steps[len(steps)-1]
-		catalog = append(catalog, migrationHistory{namespace: "identity_phone_removal_kernel", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{1900: "identity/postgres"}, guards: []migrationGuard{{version: 1900, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "identity.phone.remove"}}})
-		base = steps
-	}
-	if !slices.ContainsFunc(base, func(step migrations.Migration) bool { return step.Name() == "identity_phone_change_cascade" }) {
-		steps, err := (kernel.PhoneChangeCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 1901}).Load(ctx)
-		if err != nil {
-			return nil, err
-		}
-		step := steps[len(steps)-1]
-		catalog = append(catalog, migrationHistory{namespace: "identity_phone_change_kernel", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{1901: "identity/postgres"}, guards: []migrationGuard{{version: 1901, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "identity.phone.update"}}})
-		base = steps
-	}
-	history, err := (kernel.FactorResetCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 5400, ValidationVersion: 5401}).Load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	catalog = append(catalog, migrationHistory{
-		namespace: adminMFAResetKernelHistory, history: history[len(base):],
-		owners: map[migrations.Version]ModuleID{5400: "identity/postgres", 5401: "identity/postgres"},
-		guards: []migrationGuard{{version: 5400, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "lifecycle.cascade.factor_reset"}},
-	})
 	approval, err := (mfapg.AdminMFAResetApprovalMigrationSource{Version: 1}).Load(ctx)
 	if err != nil {
 		return nil, err
@@ -240,5 +192,70 @@ func adminMFAResetFactorStorageCatalog(ctx context.Context, catalog []migrationH
 		h.guards = append(h.guards, migrationGuard{version: 18, schema: "identity_mfa", tables: []string{"otp_factor_update_effects"}, columns: []string{"otp_factors.label"}})
 	}
 	catalog[otpIndex] = h
+	return catalog, nil
+}
+
+// nativeCascadeStorageCatalog selects the complete native status cascade
+// storage prefix once: identifier removal, phone removal 1900, phone change
+// 1901 and factor reset 5400/5401. These native sources only widen
+// stored-row checks; they select no phone or factor owner. The administrative
+// MFA reset and the password compromise cascade both select it, so its bytes
+// are identical whichever is enabled first.
+func nativeCascadeStorageCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	catalog, err := emailRemovalMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	// Select the complete native cascade storage prefix once, independently of
+	// phone runtime selection. Otherwise native reset v5400 would have different
+	// bytes when phone removal/replacement is later enabled or disabled. These
+	// native sources only widen stored-row CHECKs; they create no phone owner,
+	// credential, proof, acknowledgement or HTTP operation.
+	base := slices.Clone(catalog[0].history)
+	for _, h := range catalog {
+		switch h.namespace {
+		case "identity_identifier_removal", "identity_phone_removal_kernel", "identity_phone_change_kernel":
+			base = append(base, h.history...)
+		}
+	}
+	slices.SortFunc(base, func(a, b migrations.Migration) int {
+		if a.Version() < b.Version() {
+			return -1
+		}
+		if a.Version() > b.Version() {
+			return 1
+		}
+		return 0
+	})
+	if !slices.ContainsFunc(base, func(step migrations.Migration) bool { return step.Name() == "identity_phone_removal_cascade" }) {
+		steps, err := (kernel.PhoneRemovalCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 1900}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		step := steps[len(steps)-1]
+		catalog = append(catalog, migrationHistory{namespace: "identity_phone_removal_kernel", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{1900: "identity/postgres"}, guards: []migrationGuard{{version: 1900, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "identity.phone.remove"}}})
+		base = steps
+	}
+	if !slices.ContainsFunc(base, func(step migrations.Migration) bool { return step.Name() == "identity_phone_change_cascade" }) {
+		steps, err := (kernel.PhoneChangeCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 1901}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		step := steps[len(steps)-1]
+		catalog = append(catalog, migrationHistory{namespace: "identity_phone_change_kernel", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{1901: "identity/postgres"}, guards: []migrationGuard{{version: 1901, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "identity.phone.update"}}})
+		base = steps
+	}
+	if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == adminMFAResetKernelHistory }) {
+		return catalog, nil
+	}
+	history, err := (kernel.FactorResetCascadeMigrationSource{Base: fixedMigrationSource(base), Version: 5400, ValidationVersion: 5401}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog = append(catalog, migrationHistory{
+		namespace: adminMFAResetKernelHistory, history: history[len(base):],
+		owners: map[migrations.Version]ModuleID{5400: "identity/postgres", 5401: "identity/postgres"},
+		guards: []migrationGuard{{version: 5400, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "lifecycle.cascade.factor_reset"}},
+	})
 	return catalog, nil
 }
