@@ -61,7 +61,7 @@ func (p Policy) Binding() PolicyBinding {
 		{"anonymous-signin-captcha", s.anonymousSigninCaptcha}, {"password-signin-captcha", s.passwordSigninCaptcha},
 		{"phone-password-signin-captcha", s.phonePasswordSigninCaptcha}, {"username-password-signin-captcha", s.usernamePasswordSigninCaptcha},
 		{"passkey-signin-captcha", s.passkeySigninCaptcha}, {"otp-signin-captcha", s.otpSigninCaptcha},
-		{"otp-send-captcha", s.otpSendCaptcha},
+		{"otp-send-captcha", s.otpSendCaptcha}, {"phone-otp-signin-captcha", s.phoneOTPSigninCaptcha},
 	} {
 		if selection.enabled {
 			definition.Selections = append(definition.Selections, selection.name)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `MapCaptchaUsePhoneOTPSignin`, binding one signed CAPTCHA use to the
+  `identity.phone.signin` command and refusing every other operation.
+
 - With `Config.SuppressedInitiation`, `PrepareEvidenceUse`,
   `ValidateRiskEvidenceCommand` and the reservation, check and finalize
   participants also accept the kernel's

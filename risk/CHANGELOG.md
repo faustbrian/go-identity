@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `Policy.WithPhoneOTPSigninCaptcha` and
+  `Evaluator.EvaluatePhoneOTPSigninWithCaptcha`: one-use CAPTCHA for exactly
+  `identity.phone.signin`, the SMS-code signin, with its own selection and
+  custody label. Email OTP signin, phone password signin and every other
+  action are unchanged.
+
 - Add `EvidenceIntent.RecoveryFlow`, the pre-auth transaction an evaluated
   request bound (empty for a natively restored intent), so a suppressed
   issuance journal can require its anonymous subject to be that flow.

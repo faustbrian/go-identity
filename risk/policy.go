@@ -165,6 +165,7 @@ type policyState struct {
 	usernamePasswordSigninCaptcha bool
 	passkeySigninCaptcha          bool
 	otpSigninCaptcha              bool
+	phoneOTPSigninCaptcha         bool
 	otpSendCaptcha                bool
 }
 
@@ -224,6 +225,7 @@ const (
 	usernamePasswordSigninCaptchaAction Action = "identity.username.signin"
 	passkeySigninCaptchaAction          Action = "identity.passkey.signin-verify"
 	otpSigninCaptchaAction              Action = "identity.otp.signin"
+	phoneOTPSigninCaptchaAction         Action = "identity.phone.signin"
 	otpSendCaptchaAction                Action = "identity.otp.send"
 )
 
@@ -353,6 +355,17 @@ func (p Policy) WithOTPSigninCaptcha() (Policy, error) {
 	return p.withAnonymousCaptcha(otpSigninCaptchaAction)
 }
 
+// WithPhoneOTPSigninCaptcha requires authenticated one-use CAPTCHA for exactly
+// identity.phone.signin, the SMS-code signin. Use the same returned immutable
+// policy for counters and evaluation, and call
+// EvaluatePhoneOTPSigninWithCaptcha with the original pre-auth flow. Email OTP
+// signin, OTP send, phone send-verification and phone password signin remain
+// unchanged. This selects abuse admission only, not OTP proof or session
+// authority.
+func (p Policy) WithPhoneOTPSigninCaptcha() (Policy, error) {
+	return p.withAnonymousCaptcha(phoneOTPSigninCaptchaAction)
+}
+
 // WithOTPSendCaptcha explicitly selects one-use CAPTCHA evidence for
 // anonymous pre-auth identity.otp.send. Ordinary evaluation of that action
 // then fails closed; use EvaluateOTPSendWithCaptcha. Other actions, their
@@ -395,6 +408,8 @@ func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 		selected.passkeySigninCaptcha = true
 	case otpSigninCaptchaAction:
 		selected.otpSigninCaptcha = true
+	case phoneOTPSigninCaptchaAction:
+		selected.phoneOTPSigninCaptcha = true
 	case otpSendCaptchaAction:
 		selected.otpSendCaptcha = true
 	default:
@@ -414,6 +429,7 @@ func (p *policyState) ownsAnonymousCaptcha(action Action) bool {
 		action == usernamePasswordSigninCaptchaAction && p.usernamePasswordSigninCaptcha ||
 		action == passkeySigninCaptchaAction && p.passkeySigninCaptcha ||
 		action == otpSigninCaptchaAction && p.otpSigninCaptcha ||
+		action == phoneOTPSigninCaptchaAction && p.phoneOTPSigninCaptcha ||
 		action == otpSendCaptchaAction && p.otpSendCaptcha
 }
 

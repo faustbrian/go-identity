@@ -302,6 +302,10 @@ func (s *authenticationCustody) authenticationConfiguration(k EvidenceKey, opera
 		// custody after selecting this stricter OTP signin profile.
 		return evidenceMAC(k.digest, "identity-risk-otp-signin-captcha-configuration-v1", []string{string(configuration[:])})
 	}
+	if operation == phoneOTPSigninCaptchaAction && s.evaluation.state.policy.state.phoneOTPSigninCaptcha {
+		// The same stricter original-flow custody, for the SMS-code signin.
+		return evidenceMAC(k.digest, "identity-risk-phone-otp-signin-captcha-configuration-v1", []string{string(configuration[:])})
+	}
 	if operation == otpSendCaptchaAction && s.evaluation.state.policy.state.otpSendCaptcha {
 		// The same stricter original-flow custody, for the selected OTP send.
 		return evidenceMAC(k.digest, "identity-risk-otp-send-captcha-configuration-v1", []string{string(configuration[:])})
