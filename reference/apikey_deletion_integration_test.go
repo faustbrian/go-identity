@@ -524,6 +524,22 @@ func (fixture *referenceAPIKeyUserDeletionFixture) prove(t *testing.T, ctx conte
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.deletion_consumers WHERE tenant_id=$1 AND cascade_id=$2 AND acknowledgement_digest IS NOT NULL),state FROM identity.deletion_cascades WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(scope.CascadeID)).Scan(&acknowledged, &state); err != nil || acknowledged != 1 || state != "pending" {
 		t.Fatal("key checkpoint touched another consumer or terminalized identity", err)
 	}
+	// Once the final batch's evidence is purged past its retry horizon, its
+	// exact retry reports the horizon and starts no command; completion reads
+	// the deletion checkpoint, not that evidence.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM identity_api_keys.command_effects WHERE tenant_id=$1 AND command_id=$2`, otpTenant, string(second.CommandID)); err != nil {
+		t.Fatal(err)
+	}
+	var commandsBefore, commandsAfter int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands`).Scan(&commandsBefore); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := worker.ContributeDeletionKeys(ctx, second); !errors.Is(err, apikeypg.ErrRetryHorizonExpired) || out.Acknowledgement.Valid() {
+		t.Fatal("purged deletion batch retry did not report the retry horizon", err)
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands`).Scan(&commandsAfter); err != nil || commandsAfter != commandsBefore {
+		t.Fatal("purged deletion batch retry started a command", commandsBefore, commandsAfter, err)
+	}
 	if err := stores.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
