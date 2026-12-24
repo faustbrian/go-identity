@@ -94,7 +94,7 @@ func (p *reauthenticationPhase) GenerateFeaturePreparation(ctx context.Context, 
 	// identity evidence; no token vault or provider credential is created here.
 	authenticated, present := verified.AuthenticationTime()
 	account := v.Input.Account
-	if !present || verified.ProviderID() != account.Account.Provider || verified.Issuer() != account.Account.Issuer || verified.Subject() != account.Account.Subject || authenticated.Before(v.Input.Started) || !verified.EvidenceExpiresAt().After(authenticated) {
+	if !present || verified.ProviderID() != account.Account.Provider || verified.Issuer() != account.Account.Issuer || verified.Subject() != account.Account.Subject || reauthenticatedBeforeStart(authenticated, v.Input.Started) || !verified.EvidenceExpiresAt().After(authenticated) {
 		return nil, identity.ForbiddenError{}
 	}
 	until := v.ExpiresAt
@@ -152,7 +152,7 @@ func (p *reauthenticationPhase) RestoreFeaturePreparation(ctx context.Context, c
 	session, _ := original.Bindings()
 	r := execution.Record
 	credential := p.flow.binding.Input.Account.Credential.Credential
-	if execution.Generation != generation || execution.Input != digest || r.Issuer != p.service.config.Issuer || r.Environment != p.service.config.Environment || r.CredentialID != string(credential.ID) || r.CredentialVersion != credential.Version || r.Proof.Proof.ID != auth.ProofID(spec.Binding.CommandID) || r.Proof.Proof.Tenant != string(spec.Binding.TenantID) || r.Proof.Proof.Subject != string(spec.Binding.UserID) || r.Proof.Proof.Audience != p.service.config.Audience || r.Proof.SessionID != session.SessionID || r.Proof.SessionVersion != session.Version || r.Proof.Proof.IssuedAt.Before(p.flow.binding.Input.Started) || r.Proof.Proof.ExpiresAt.After(p.flow.binding.ExpiresAt) || execution.ReadStarted.Before(p.flow.binding.Input.Started) {
+	if execution.Generation != generation || execution.Input != digest || r.Issuer != p.service.config.Issuer || r.Environment != p.service.config.Environment || r.CredentialID != string(credential.ID) || r.CredentialVersion != credential.Version || r.Proof.Proof.ID != auth.ProofID(spec.Binding.CommandID) || r.Proof.Proof.Tenant != string(spec.Binding.TenantID) || r.Proof.Proof.Subject != string(spec.Binding.UserID) || r.Proof.Proof.Audience != p.service.config.Audience || r.Proof.SessionID != session.SessionID || r.Proof.SessionVersion != session.Version || reauthenticatedBeforeStart(r.Proof.Proof.IssuedAt, p.flow.binding.Input.Started) || r.Proof.Proof.ExpiresAt.After(p.flow.binding.ExpiresAt) || execution.ReadStarted.Before(p.flow.binding.Input.Started) {
 		return identity.Command{}, kernel.CommandPlan{}, identity.ForbiddenError{}
 	}
 	if err := p.service.verifyRecord(r); err != nil {
@@ -317,4 +317,13 @@ func (s *ReauthenticationService) Recover(ctx context.Context, q identity.Recove
 	}
 	result.Proof = record.Proof
 	return result, nil
+}
+
+// reauthenticatedBeforeStart reports whether a provider authentication time
+// precedes the reauthentication start by more than identity.MaximumStampLead.
+// Started is database time and the provider stamps auth_time on its own clock,
+// so an auth_time within the lead before Started is a fresh reauthentication,
+// matching oauth.OIDCProvider.ReauthenticationExchange; an earlier one is not.
+func reauthenticatedBeforeStart(authenticated, started time.Time) bool {
+	return authenticated.IsZero() || authenticated.Add(identity.MaximumStampLead).Before(started)
 }
