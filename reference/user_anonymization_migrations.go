@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.oauthApplication != nil
 }
 
 // requireUserAnonymizationOwnerChainOrder refuses a catalog where any
@@ -450,6 +450,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			guards: []migrationGuard{{version: 1, schema: issuanceSchema, tables: []string{"session_issuances_subject_order"}}}})
 	}
 	catalog, err = s.userAnonymizationLocalePreferenceMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.socialOAuthUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

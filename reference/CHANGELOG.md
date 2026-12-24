@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `UserAnonymization.OAuth` and `FeatureSet.UserAnonymizationOAuth`,
+  the trusted identity/oauth erasure worker: Complete crypto-erases the
+  user's provider custody and records its signed acknowledgement, and
+  ApplyToOwner records it with the identity owner through the shared
+  all-consumer owner chain. User anonymization with `SocialOAuth` now
+  requires it, and it requires `SocialOAuth` with unlink revocation
+  history. It installs the oauth/postgres anonymization history after the
+  kernel cascade and adds no routes or automatic dispatch.
+
 - Any composition that records an anonymization owner application now
   installs the whole owner-application chain in one fixed order: the
   applications table, the cache, locale and MFA allowances, then the

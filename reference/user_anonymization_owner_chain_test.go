@@ -1,10 +1,13 @@
 package reference
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
 func TestUserAnonymizationOwnerChainOrderRefusesNarrowingAfterWidening(t *testing.T) {
@@ -46,9 +49,63 @@ func TestUserAnonymizationOwnerApplicationsComposed(t *testing.T) {
 		{"locale history", userAnonymizationState{localeOwnerApplicationHistory: true}, true},
 		{"cache cleanup without owner application", userAnonymizationState{sessionCacheCleanup: &userAnonymizationSessionCacheState{}}, false},
 		{"cache owner application", userAnonymizationState{sessionCacheCleanup: &userAnonymizationSessionCacheState{applyToOwner: true}}, true},
+		{"oauth erasure without owner application", userAnonymizationState{oauth: &oauthpg.UserAnonymization{}}, false},
+		{"oauth owner application", userAnonymizationState{oauthApplication: &kernel.UserAnonymizeOAuthApplication{}}, true},
 	} {
 		if got := test.state.ownerApplicationsComposed(); got != test.want {
 			t.Fatal(test.name, got)
+		}
+	}
+}
+
+// The OAuth anonymization history follows the kernel cascade it references,
+// in its own namespace, only when the consumer is composed.
+func TestSocialOAuthUserAnonymizationMigrationCatalog(t *testing.T) {
+	base := []migrationHistory{{namespace: "identity"}}
+	for _, state := range []*userAnonymizationState{nil, {}} {
+		stores := StoreSet{state: &storeState{features: &featureState{userAnonymization: state}}}
+		got, err := stores.socialOAuthUserAnonymizationMigrationCatalog(context.Background(), base)
+		if err != nil || len(got) != 1 {
+			t.Fatal("an uncomposed consumer added history", err)
+		}
+	}
+	stores := StoreSet{state: &storeState{features: &featureState{userAnonymization: &userAnonymizationState{oauthSchema: "oauth_rp", oauth: &oauthpg.UserAnonymization{}}}}}
+	got, err := stores.socialOAuthUserAnonymizationMigrationCatalog(context.Background(), base)
+	if err != nil || len(got) != 2 {
+		t.Fatal("the composed consumer did not add its history", err)
+	}
+	h := got[1]
+	if h.namespace != "identity_social_user_anonymization" || len(h.history) != 2 || h.owners[1] != "identity/oauth/postgres" || h.owners[2] != "identity/oauth/postgres" ||
+		len(h.guards) != 1 || h.guards[0].schema != "oauth_rp" || h.guards[0].tables[0] != "user_anonymize_acknowledgements" {
+		t.Fatal("unexpected OAuth anonymization history", h.namespace, len(h.history), h.owners, h.guards)
+	}
+}
+
+// User anonymization with SocialOAuth must compose the OAuth worker, and the
+// worker needs SocialOAuth with unlink revocation history.
+func TestUserAnonymizationOAuthCompleteness(t *testing.T) {
+	social := func(revocationHistory bool) *SocialOAuthConfiguration {
+		return &SocialOAuthConfiguration{RetainUnlinkRevocationHistory: revocationHistory}
+	}
+	oauth := &UserAnonymizationOAuthConfig{CurrentKeyVersion: 1}
+	for name, test := range map[string]struct {
+		social *SocialOAuthConfiguration
+		oauth  *UserAnonymizationOAuthConfig
+		valid  bool
+	}{
+		"neither":                           {nil, nil, true},
+		"both with revocation history":      {social(true), oauth, true},
+		"social without the worker":         {social(true), nil, false},
+		"worker without social":             {nil, oauth, false},
+		"worker without revocation history": {social(false), oauth, false},
+	} {
+		err := validateUserAnonymizationSelection(StoreConfiguration{SocialOAuth: test.social, UserAnonymization: &UserAnonymizationConfiguration{OAuth: test.oauth}})
+		// The rule runs first, so the rest of this minimal graph may still be
+		// refused after it; only the OAuth completeness rule is under test.
+		var invalid identity.InvalidInputError
+		refused := errors.As(err, &invalid) && invalid.Field == "reference_user_anonymization_oauth"
+		if refused == test.valid {
+			t.Fatal(name, err)
 		}
 	}
 }

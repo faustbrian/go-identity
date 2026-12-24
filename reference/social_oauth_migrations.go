@@ -260,3 +260,23 @@ func sessionIssuancePredecessor(catalog []migrationHistory, schema string) strin
 	}
 	return previous
 }
+
+// socialOAuthUserAnonymizationMigrationCatalog appends the identity/oauth
+// anonymization history after the kernel cascade it references. The
+// expansion guard belongs to the step that adds the acknowledgement table.
+func (s StoreSet) socialOAuthUserAnonymizationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	n := s.state.features.userAnonymization
+	if n == nil || n.oauth == nil {
+		return catalog, nil
+	}
+	const version = 1
+	steps, err := (oauthpg.UserAnonymizeMigrationSource{Schema: n.oauthSchema, Version: version}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{
+		namespace: "identity_social_user_anonymization", history: steps,
+		owners: map[migrations.Version]ModuleID{version: "identity/oauth/postgres", version + 1: "identity/oauth/postgres"},
+		guards: []migrationGuard{{version: version, schema: n.oauthSchema, tables: []string{"user_anonymize_acknowledgements"}}},
+	}), nil
+}

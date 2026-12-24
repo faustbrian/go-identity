@@ -14,6 +14,7 @@ import (
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -87,6 +88,11 @@ type UserAnonymizationConfiguration struct {
 	// LocalePreferences selects the trusted native locale cleanup worker and
 	// its history. It adds no routes or automatic dispatch.
 	LocalePreferences *UserAnonymizationLocalePreferenceConfig
+	// OAuth selects the trusted identity/oauth custody erasure worker, its
+	// owner application and its history. It is required whenever SocialOAuth
+	// is composed, needs unlink revocation history, and adds no routes or
+	// automatic dispatch.
+	OAuth *UserAnonymizationOAuthConfig
 	// RetainQueuedDeliveryHistory keeps the native migrations selected
 	// without making the queued delivery worker available.
 	RetainQueuedDeliveryHistory bool
@@ -349,6 +355,9 @@ type userAnonymizationState struct {
 	localePreferences                     *i18npg.UserAnonymizePreferenceContributor
 	localeOwnerApplicationHistory         bool
 	localeApplication                     *kernel.UserAnonymizeLocaleApplication
+	oauthSchema                           string
+	oauth                                 *oauthpg.UserAnonymization
+	oauthApplication                      *kernel.UserAnonymizeOAuthApplication
 	queuedDeliveryHistory                 bool
 	queuedDelivery                        *deliverypg.UserAnonymizePayloadCleaner
 	signupDeliveryEnabled                 bool
@@ -442,6 +451,12 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	}
 	if c.UserAnonymization == nil {
 		return nil
+	}
+	// A composed SocialOAuth stores provider custody, so anonymization must
+	// erase it: the OAuth worker is required, never silently absent.
+	if (c.SocialOAuth != nil) != (c.UserAnonymization.OAuth != nil) || c.SocialOAuth != nil &&
+		!c.SocialOAuth.RetainUnlinkRevocationHistory && (c.SocialOAuth.Unlink == nil || c.SocialOAuth.Unlink.ProviderRevocation == nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_oauth"}
 	}
 	if c.UserAnonymization.TOTPUnattachedEnrollmentOutputs != nil && c.MFAEnrollment == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_totp_unattached_enrollment_output"}
@@ -723,6 +738,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			}
 		}
 	}
+	oauthSchema, oauth, oauthApplication, err := composeUserAnonymizationOAuth(c, d, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	queuedDelivery, err := composeUserAnonymizationQueuedDelivery(c, d.PostgreSQL, crypto, config.MaximumDuration)
 	if err != nil {
 		return nil, err
@@ -858,6 +877,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
+		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
 		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery,
 		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
