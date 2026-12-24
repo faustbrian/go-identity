@@ -115,9 +115,39 @@ func proveReferenceEmailOTPVerification(t *testing.T, ctx context.Context, f liv
 	if _, err := service.EmailVerificationSendDestination(ctx, foreignSource); err == nil {
 		t.Fatal("transport source disclosed another user's pending destination")
 	}
+	probe := func(r otp.EmailVerificationSendRequest) bool {
+		t.Helper()
+		replayed, err := service.KeyedEmailVerificationSendReplay(ctx, r)
+		if replayed && err != nil {
+			t.Fatal("replay probe returned true with an error", err)
+		}
+		return replayed
+	}
+	if probe(request) {
+		t.Fatal("replay probe true before any send")
+	}
 	sent, err := service.SendEmailVerification(ctx, request)
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("actual pending-address OTP issuance", err)
+	}
+	// The committed key probes true only for the exact request, user and
+	// original session bearer.
+	if !probe(request) {
+		t.Fatal("replay probe false for a committed send")
+	}
+	for name, change := range map[string]func(*otp.EmailVerificationSendRequest){
+		"address version": func(r *otp.EmailVerificationSendRequest) { r.AddressVersion++ },
+		"device":          func(r *otp.EmailVerificationSendRequest) { r.Device = "another-device" },
+		"session bearer":  func(r *otp.EmailVerificationSendRequest) { r.Flow = wrongFlow },
+		"user": func(r *otp.EmailVerificationSendRequest) {
+			r.UserID, r.Caller = foreignSource.UserID, foreignSource.Caller
+		},
+	} {
+		changed := request
+		change(&changed)
+		if probe(changed) {
+			t.Fatal("replay probe true for a changed", name)
+		}
 	}
 	again, err := service.SendEmailVerification(ctx, request)
 	if err != nil || again.CommandID != sent.CommandID || again.Outcome != sent.Outcome {
@@ -358,6 +388,11 @@ func proveReferenceEmailOTPVerification(t *testing.T, ctx context.Context, f liv
 	}
 	if readSession(cookies) {
 		t.Fatal("old session escaped identifier-authority change")
+	}
+	// After verification the committed send still probes true, so its
+	// replay never pays the destination budget again.
+	if !probe(request) {
+		t.Fatal("replay probe lost the committed send after verification")
 	}
 	again, err = service.SendEmailVerification(ctx, request)
 	if err != nil || again.CommandID != sent.CommandID || again.Outcome != sent.Outcome {

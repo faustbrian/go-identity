@@ -25,6 +25,10 @@ type HTTPEmailOTPVerificationConfiguration struct {
 	PolicyRevision authorization.Revision
 }
 
+// The email verification owner exposes the native replay probe, so the send
+// route skips only its destination and subject buckets for committed replays.
+var _ otphttp.KeyedEmailVerificationSendReplayer = (*EmailOTPVerificationService)(nil)
+
 func (HTTPEmailOTPVerificationConfiguration) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("reference.HTTPEmailOTPVerificationConfiguration(redacted)"))
 }

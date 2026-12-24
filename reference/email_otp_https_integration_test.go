@@ -241,6 +241,22 @@ func proveReferenceEmailOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if status != 202 || replay.CommandID != sent.CommandID || !replay.Accepted || replay.Verified {
 		t.Fatal("HTTP send retry retargeted mutable address", status)
 	}
+	// The composed owner exposes the committed-replay probe: same-key replays
+	// skip the destination (five per hour) and subject buckets and pay only
+	// the IP bucket (ten per hour), so ten pass and the eleventh is refused.
+	// Start and end from fresh test-owned budget.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
+	}
+	for i := range 11 {
+		status, out := invoke("/v1/otp/send", sendBody, "http-original-send", nil)
+		if i < 10 && (status != 202 || out.CommandID != sent.CommandID) || i == 10 && status != 429 {
+			t.Fatal("committed same-key replay budget", i, status)
+		}
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
+	}
 	var used, failed int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&used, &failed); err != nil || used != 2 || failed != 1 {
 		t.Fatal("HTTP/recovery repeated or omitted code charges", err)

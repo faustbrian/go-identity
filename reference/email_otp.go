@@ -90,6 +90,18 @@ func (s *EmailOTPVerificationService) SendEmailVerification(ctx context.Context,
 	return owner.SendEmailVerification(w, r)
 }
 
+// KeyedEmailVerificationSendReplay forwards the native read-only
+// committed-replay probe, so the HTTP send route skips only its destination
+// and subject buckets for an exact replay of the caller's committed send.
+func (s *EmailOTPVerificationService) KeyedEmailVerificationSendReplay(ctx context.Context, r otp.EmailVerificationSendRequest) (bool, error) {
+	w, owner, done, err := s.enter(ctx, r.TenantID)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	return owner.KeyedEmailVerificationSendReplay(w, r)
+}
+
 // EmailVerify preserves native atomic code use and pending-address verification.
 func (s *EmailOTPVerificationService) EmailVerify(ctx context.Context, r otp.EmailVerifyRequest) (otp.EmailVerifyResult, error) {
 	w, owner, done, err := s.enter(ctx, r.TenantID)

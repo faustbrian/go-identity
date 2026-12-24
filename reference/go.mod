@@ -28,7 +28,7 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261223093258-dffa3adac69d
 	github.com/faustbrian/go-identity/email v0.0.0-20261221095732-e917ae3d20e3
-	github.com/faustbrian/go-identity/http v0.0.0-20261223231446-7b1fd7096d27
+	github.com/faustbrian/go-identity/http v0.0.0-20261224002759-4fa95ae06609
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261221065325-c5ad41298e03
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7
 	github.com/faustbrian/go-identity/http/authorization v0.0.0-20261223181503-aa88209e7dec
@@ -39,7 +39,7 @@ require (
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261223234713-f1c6a953265c
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261223231548-2b94f4053ec8
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261223212539-67c314acfa5d
-	github.com/faustbrian/go-identity/http/otp v0.0.0-20261223230637-cea06e647831
+	github.com/faustbrian/go-identity/http/otp v0.0.0-20261224002759-4fa95ae06609
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261223104506-e464e6b1ae26
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261223125135-70ba4e385f09
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261223183920-b7af48d9087c
@@ -60,7 +60,7 @@ require (
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261220065924-0c3a68526b66
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d
-	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261223230637-cea06e647831
+	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261224002759-4fa95ae06609
 	github.com/faustbrian/go-identity/password v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261223234314-f2291baac0f6
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
