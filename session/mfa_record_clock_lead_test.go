@@ -50,3 +50,29 @@ func TestPasswordMFARecordAdmitsApplicationStampsLeadingTheFactor(t *testing.T) 
 		}
 	}
 }
+
+// An expired MFA record whose primary proof leads its database-stamped
+// activity is listed at Session.LifetimeAcross(LastActivityAt).
+func TestSessionListProjectsExpiredMFARecordsAcrossClocks(t *testing.T) {
+	spec, factor := passwordMFARecordFixture(t)
+	p, _ := factor.Bindings()
+	spec.Authentication.Proof.IssuedAt = p.VerifiedAt.Add(2 * time.Second)
+	spec.Authentication.Proof.ExpiresAt = p.VerifiedAt.Add(10 * time.Minute)
+	p.ValidUntil = p.VerifiedAt.Add(5 * time.Minute)
+	metadata, err := NewMFAAuthentication(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := NewSessionWithPasswordMFA(spec, metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := SessionPageQuery{TenantID: spec.TenantID, UserID: spec.UserID, Audience: spec.Audience, Limit: 10}
+	actor := spec
+	actor.SessionID = "another-session"
+	page := SessionPage{Entries: []SessionListEntry{{Session: record, Label: "laptop"}}}
+	devices, _, err := projectSessionPage(page, query, Session{}, actor, spec.LastActivityAt.Add(48*time.Hour), true)
+	if err != nil || len(devices) != 1 || !devices[0].Inactive {
+		t.Fatal("expired MFA record not listed", err, devices)
+	}
+}
