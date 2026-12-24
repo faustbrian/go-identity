@@ -94,7 +94,7 @@ func (s *EmailOTPResetService) hiddenProof(ctx context.Context, source *resetReq
 		return bad(identity.ForbiddenError{})
 	}
 	grant, original, replayVersion, err := s.base.issuer.ReadIssuanceOrigin(ctx, s.base.pool, proof, capability.Purpose(identity.OTPPasswordResetOperation().OperationID))
-	if err != nil || original != spec.Binding.CommandID || s.profile.Authorize(grant, selected.origin, time.Now().UTC()) != nil {
+	if err != nil || original != spec.Binding.CommandID || s.profile.Authorize(grant, selected.origin, grantInstant(time.Now().UTC(), grant)) != nil {
 		//glippy:ignore context/no-background -- proof erasure must survive caller cancellation; this synchronous no-op performs no I/O.
 		_ = proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 		return bad(identity.ForbiddenError{})

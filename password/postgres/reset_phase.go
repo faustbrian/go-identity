@@ -160,7 +160,7 @@ func (a *resetCompletionAdmission) Check(ctx context.Context) error {
 	if err := a.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
-	return p.authorize(now)
+	return p.authorize(grantInstant(now, p.grant))
 }
 func (a *resetCompletionAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {
 	if err := a.Check(ctx); err != nil {
@@ -217,7 +217,7 @@ func (p *resetCompletionPhase) RestoreFeaturePreparation(ctx context.Context, c 
 	if err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, readerFailure(ctx)
 	}
-	if _, _, err := p.originalMaterial(command, time.Now().UTC()); err != nil {
+	if _, _, err := p.originalMaterial(command, grantInstant(time.Now().UTC(), p.grant)); err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, err
 	}
 	p.generated, p.admission, p.facts = command, admission, facts
@@ -253,13 +253,18 @@ func (p *resetCompletionPhase) checkTime(ctx context.Context, w kernel.Work) err
 	if err := p.authorize(now); err != nil {
 		return identity.ForbiddenError{}
 	}
-	if err := p.admission.CheckAt(ctx, now); err != nil {
+	scope := p.admission.Prepared().Scope
+	at, err := admissionInstant(now, scope, p.facts)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	if err := p.admission.CheckAt(ctx, at); err != nil {
 		return err
 	}
 	if p.emailOTP() != nil {
-		return checkAuthenticationScreening(ctx, p.screening.Policy, p.admission.Prepared().Scope, p.facts, now, "identity.otp.password-reset")
+		return checkAuthenticationScreening(ctx, p.screening.Policy, scope, p.facts, at, "identity.otp.password-reset")
 	}
-	return p.repository.checkResetScreening(ctx, p.screening.Policy, p.admission.Prepared().Scope, p.facts, now)
+	return p.repository.checkResetScreening(ctx, p.screening.Policy, scope, p.facts, at)
 }
 func (p *resetCompletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if p == nil || p.sessions == nil || c != p.generated {

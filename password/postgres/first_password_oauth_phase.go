@@ -184,14 +184,16 @@ func (p *oauthFirstPasswordPhase) current(ctx context.Context, w kernel.Work, c 
 	if p.until.IsZero() || !now.Before(p.until) {
 		return identity.ForbiddenError{}
 	}
-	if _, err := p.original.Lifetime(now); err != nil {
+	if _, err := p.original.LifetimeAcross(now); err != nil {
 		return identity.ForbiddenError{}
 	}
 	if oauthFirstPasswordProof(p.record.Proof, spec.Binding.TenantID, spec.Binding.UserID, p.service.c.Session.Profile.Audience, p.service.c.MaximumAge, now) != nil {
 		return identity.ForbiddenError{}
 	}
-	scope := p.scope
-	scope.Now = now
+	scope, err := assessmentScope(p.scope, now, p.facts)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	assessment, err := p.service.c.Screening.Policy.AssessProtectedProviders(ctx, scope, p.facts)
 	if err != nil {
 		return err

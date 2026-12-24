@@ -435,12 +435,16 @@ func (s *EmailPrimarySource) descriptor() kernel.ContributorDescriptor {
 }
 
 func (s emailPrimaryCustody) checkTime(now time.Time) error {
+	at, err := reauthenticationInstant(now, s.record.Proof.Proof.IssuedAt, s.original)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	use := s.use
-	use.ProofUse.Now = now
+	use.ProofUse.Now = at
 	if s.record.Proof.Validate(use) != nil {
 		return identity.ForbiddenError{}
 	}
-	if _, err := s.original.Lifetime(now); err != nil {
+	if _, err := s.original.Lifetime(at); err != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

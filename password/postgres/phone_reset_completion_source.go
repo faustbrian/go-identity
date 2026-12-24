@@ -121,7 +121,7 @@ func (s *phoneResetRequestService) restoreIssuedRequest(ctx context.Context, ori
 	if err = s.primary.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return nil, readerFailure(ctx)
 	}
-	if !matched || current.Check(now.UTC(), originalFlow.Binding, originalFlow.Cookie) != nil || !now.Before(origin.ExpiresAt) {
+	if !matched || current.Check(flowInstant(now.UTC(), current), originalFlow.Binding, originalFlow.Cookie) != nil || !now.Before(origin.ExpiresAt) {
 		return nil, identity.ForbiddenError{}
 	}
 	// SMS issuance used its known-user recipient query. Borrow that same query

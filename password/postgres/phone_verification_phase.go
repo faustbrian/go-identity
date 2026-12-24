@@ -294,7 +294,7 @@ func (p *phoneEnrollmentPhase) check(ctx context.Context, w kernel.Work, c ident
 	if err != nil {
 		return err
 	}
-	return p.admission.CheckAt(ctx, now)
+	return checkAuthenticationAcross(ctx, p.admission, now)
 }
 func (p *phoneEnrollmentPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if err := w.RequireFeatureCommand(ctx, p, c); err != nil {

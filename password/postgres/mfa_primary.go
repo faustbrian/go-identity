@@ -228,14 +228,18 @@ func (s *MFAEnablePrimarySource) prepare(ctx context.Context, r MFAEnablePrimary
 }
 
 func (s mfaEnablePrimaryCustody) checkTime(now time.Time) error {
+	at, err := reauthenticationInstant(now, s.record.Proof.Proof.IssuedAt, s.original)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	use := s.use
-	use.ProofUse.Now = now
+	use.ProofUse.Now = at
 	if s.record.Proof.Validate(use) != nil {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := s.original.Lifetime(now)
+	lifetime, err := s.original.Lifetime(at)
 	bindings, bindingErr := s.original.Bindings()
-	if err != nil || bindingErr != nil || !lifetime.Fresh || !now.Before(bindings.Authentication.Proof.IssuedAt.Add(s.source.config.PrimaryFreshFor)) {
+	if err != nil || bindingErr != nil || !lifetime.Fresh || !at.Before(bindings.Authentication.Proof.IssuedAt.Add(s.source.config.PrimaryFreshFor)) {
 		return identity.ForbiddenError{}
 	}
 	return nil

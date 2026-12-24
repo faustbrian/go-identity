@@ -466,10 +466,12 @@ func (p *managedEmailConfirmationPhase) check(ctx context.Context, w kernel.Work
 	if err != nil {
 		return err
 	}
-	if p.service.policy.Authorize(p.grant, p.spec, now) != nil {
+	// The application clock stamped the grant at the reauthentication proof.
+	at, err := identity.DeadlineInstant(now, p.spec.IssuedAt)
+	if err != nil || p.service.policy.Authorize(p.grant, p.spec, at) != nil {
 		return identity.ForbiddenError{}
 	}
-	return p.providers.CheckAt(ctx, now)
+	return checkProtectedAcross(ctx, p.providers, now)
 }
 func (p *managedEmailConfirmationPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if err := w.RequireFeatureCommand(ctx, p, c); err != nil {
