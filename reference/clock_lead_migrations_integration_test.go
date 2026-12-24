@@ -165,7 +165,7 @@ func TestMFAClockLeadInstallsAfterTheRecordHistories(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `ALTER TABLE session_store.sessions DROP CONSTRAINT session_record_binding_clock_lead_guard_v1`); err != nil {
 		t.Fatal(err)
 	}
-	if reason, ok := requireMFAClockLeadSessionSchema(ctx, state, catalog); ok || reason == "" {
+	if reason, ok := requireMFAClockLeadSessionSchema(ctx, state, catalog); ok || reason != "schema_incompatible" {
 		t.Fatal("readiness admitted a clock-lead schema missing its guard", reason)
 	}
 }
