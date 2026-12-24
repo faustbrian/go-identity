@@ -41,37 +41,15 @@ func composeUserAnonymizationOTP(c StoreConfiguration, d ReferenceDependencies, 
 	if c.OTP == nil || f == nil || !ok || d.PostgreSQL == nil {
 		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp"}
 	}
-	// Every composed OTP consuming owner must be recoverable. These have no
-	// recoverer yet; phone enrollment confirmation also shares its operation
-	// with phone signup verification, and the MFA OTP enrollment owner covers
-	// enrollment confirmation, the active step-up and factor replacement.
-	for owner, composed := range map[string]bool{
-		"phone":              f.phone != nil,
-		"mfaOTPEnrollment":   f.mfaOTPEnrollment != nil,
-		"email.otpChange":    f.email != nil && f.email.otpChange != nil,
-		"passwordOTP":        f.passwordOTP != nil,
-		"firstPassword":      f.firstPassword != nil,
-		"oauthFirstPassword": f.oauthFirstPassword != nil,
-		"phoneChange":        f.phoneChange != nil,
-		"emailOTPReset":      f.emailOTPReset != nil,
-		"phonePasswordReset": f.phonePasswordReset != nil,
-	} {
-		if composed {
-			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp_recoverer_" + owner}
-		}
-	}
+	// Every composed OTP consuming owner registered itself as it entered the
+	// graph; one without a recoverer refuses the consumer, so a new owner
+	// fails closed until it gains one.
 	var recoverers []otppg.UserAnonymizeOTPConsumerRecoverer
-	if f.signin != nil {
-		recoverers = append(recoverers, f.signin)
-	}
-	if f.phoneOTPSignin != nil && f.phoneOTPSignin.owner != nil {
-		recoverers = append(recoverers, f.phoneOTPSignin.owner)
-	}
-	if f.phoneSignup != nil && f.phoneSignup.verify != nil {
-		recoverers = append(recoverers, f.phoneSignup.verify)
-	}
-	if f.email != nil && f.email.otpVerification != nil {
-		recoverers = append(recoverers, f.email.otpVerification)
+	for _, owner := range f.otpConsumers {
+		if owner.recoverer == nil {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_otp_recoverer_" + owner.name}
+		}
+		recoverers = append(recoverers, owner.recoverer)
 	}
 	routes, err := userAnonymizationOTPRoutes(recoverers)
 	if err != nil {
@@ -108,6 +86,19 @@ func userAnonymizationOTPRoutes(recoverers []otppg.UserAnonymizeOTPConsumerRecov
 		}
 	}
 	return routes, nil
+}
+
+type otpConsumerRegistration struct {
+	name      string
+	recoverer otppg.UserAnonymizeOTPConsumerRecoverer
+}
+
+// registerOTPConsumer records a composed OTP consuming owner and its
+// anonymization recoverer, nil when it has none.
+func (f *featureState) registerOTPConsumer(name string, composed bool, recoverer otppg.UserAnonymizeOTPConsumerRecoverer) {
+	if composed {
+		f.otpConsumers = append(f.otpConsumers, otpConsumerRegistration{name: name, recoverer: recoverer})
+	}
 }
 
 func (n *userAnonymizationOTPState) migration(ctx context.Context) ([]migrations.Migration, error) {

@@ -3,7 +3,6 @@ package reference
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,26 +28,28 @@ func otpCompletionTestConfig(t *testing.T) (StoreConfiguration, ReferenceDepende
 	return c, ReferenceDependencies{PostgreSQL: &database.Pool{}}
 }
 
-// Startup refuses the OTP consumer while any composed OTP consuming owner has
-// no recoverer, naming that owner.
+// Startup refuses the OTP consumer while any registered OTP consuming owner
+// has no recoverer, naming that owner; a future owner that registers without
+// one, like the dummy, fails closed by default.
 func TestUserAnonymizationOTPRefusesUncoveredConsumingOwners(t *testing.T) {
 	c, d := otpCompletionTestConfig(t)
-	for owner, f := range map[string]*featureState{
-		"phone":              {phone: &phoneState{}},
-		"mfaOTPEnrollment":   {mfaOTPEnrollment: &mfaOTPEnrollmentState{}},
-		"email.otpChange":    {email: &emailState{otpChange: &otppg.EmailChangeService{}}},
-		"passwordOTP":        {passwordOTP: &PasswordOTPLoginCompletionService{}},
-		"firstPassword":      {firstPassword: &firstPasswordState{}},
-		"oauthFirstPassword": {oauthFirstPassword: &oauthFirstPasswordState{}},
-		"phoneChange":        {phoneChange: &phoneChangeState{}},
-		"emailOTPReset":      {emailOTPReset: &emailOTPResetState{}},
-		"phonePasswordReset": {phonePasswordReset: &phonePasswordResetState{}},
-	} {
+	signup := fakeOTPRecoverer{operations: []identity.FeatureOperation{kernel.PhoneSignupVerifyRegistration().Operation}}
+	for _, owner := range []string{"phone", "mfaOTPEnrollment", "email.otpChange", "passwordOTP", "firstPassword", "oauthFirstPassword", "phoneChange", "emailOTPReset", "phonePasswordReset", "dummyFutureOwner"} {
+		f := &featureState{}
+		f.registerOTPConsumer("phoneSignup.verify", true, signup)
+		f.registerOTPConsumer(owner, true, nil)
 		state, err := composeUserAnonymizationOTP(c, d, f)
 		var invalid identity.InvalidInputError
-		if state != nil || !errors.As(err, &invalid) || !strings.HasSuffix(invalid.Field, owner) {
+		if state != nil || !errors.As(err, &invalid) || invalid.Field != "reference_user_anonymization_otp_recoverer_"+owner {
 			t.Fatal("an uncovered OTP consuming owner was composed", owner, err)
 		}
+	}
+	f := &featureState{}
+	f.registerOTPConsumer("absent", false, nil)
+	f.registerOTPConsumer("phoneSignup.verify", true, signup)
+	state, err := composeUserAnonymizationOTP(c, d, f)
+	if err != nil || state == nil || len(state.routes) != 1 || len(f.otpConsumers) != 1 {
+		t.Fatal("registered recoverable owners did not compose, or an uncomposed owner registered", err)
 	}
 }
 

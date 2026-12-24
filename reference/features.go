@@ -260,6 +260,9 @@ type featureState struct {
 	passwordVerification                  *passwordVerificationState
 	userAnonymization                     *userAnonymizationState
 	userAnonymizationOTP                  *userAnonymizationOTPState
+	// otpConsumers lists every composed OTP consuming owner as it enters the
+	// graph, with its anonymization recoverer or nil.
+	otpConsumers []otpConsumerRegistration
 	selfDeletion                          *selfDeletionState
 	email                                 *emailState
 	mfaEnrollment                         *mfaEnrollmentState
@@ -2247,14 +2250,22 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		}
 	}()
 	s.features = &featureState{migrations: migrationConfig, otp: otpOwner, signin: signinOwner, reset: resetOwner, passwordSignin: passwordSigninOwner, passwordPreauth: passwordPreauthOwner, preauth: preauthOwner, delivery: deliveryOwner, sender: d.DeliverySender, timeout: o.Timeout, provider: o.ProviderVersion, deliverySlots: make(chan struct{}, int(capacity)), authorize: o.RequestKeys.Policy.Authorization, httpPreAuth: httpPreAuth, httpEmailSignin: httpEmailSignin, httpPasswordReset: httpPasswordReset, httpPasswordSignin: httpPasswordSignin}
+	if signinOwner != nil {
+		s.features.registerOTPConsumer("signin", true, signinOwner)
+	}
 	s.features.passwordSignup = passwordSignupOwner
 	s.features.firstPassword = firstPasswordOwner
+	s.features.registerOTPConsumer("firstPassword", firstPasswordOwner != nil, nil)
 	s.features.username = usernameOwner
 	s.features.phone = phoneOwner
+	s.features.registerOTPConsumer("phone", phoneOwner != nil, nil)
 	s.features.phoneRemoval = phoneRemovalOwner
 	s.features.phoneChange = phoneChangeOwner
+	s.features.registerOTPConsumer("phoneChange", phoneChangeOwner != nil, nil)
 	s.features.phonePasswordReset = phonePasswordResetOwner
+	s.features.registerOTPConsumer("phonePasswordReset", phonePasswordResetOwner != nil, nil)
 	s.features.emailOTPReset = emailOTPReset
+	s.features.registerOTPConsumer("emailOTPReset", emailOTPReset != nil, nil)
 	s.features.httpEmailOTPReset = httpEmailOTPReset
 	s.features.resetCaptcha = resetCaptcha != nil
 	s.features.signinCaptcha = signinCaptcha != nil
@@ -2266,6 +2277,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpPhoneChange = httpPhoneChange
 	s.features.phoneSignin = phoneSigninOwner
 	s.features.phoneOTPSignin = phoneOTPSigninOwner
+	if phoneOTPSigninOwner != nil && phoneOTPSigninOwner.owner != nil {
+		s.features.registerOTPConsumer("phoneOTPSignin", true, phoneOTPSigninOwner.owner)
+	}
 	s.features.httpPhoneOTPSignin = httpPhoneOTPSignin
 	s.features.httpPhoneSignin = httpPhoneSignin
 	s.features.httpUsername = httpUsername
@@ -2292,6 +2306,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.oauthOrganizationAPIKeyHistorySchema = oauthOrganizationAPIKeySchema
 	s.features.socialOAuth = socialOAuthOwner
 	s.features.oauthFirstPassword = oauthFirstPassword
+	s.features.registerOTPConsumer("oauthFirstPassword", oauthFirstPassword != nil, nil)
 	s.features.httpAccountList = httpAccountList
 	s.features.httpProfileUpdate = httpProfileUpdate
 	s.features.oauthProxyPreview = oauthProxyPreview
@@ -2396,9 +2411,14 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.anonymous = anonymousOwner
 	s.features.httpAnonymous = httpAnonymous
 	s.features.email = emailOwner
+	if emailOwner != nil && emailOwner.otpVerification != nil {
+		s.features.registerOTPConsumer("email.otpVerification", true, emailOwner.otpVerification)
+	}
+	s.features.registerOTPConsumer("email.otpChange", emailOwner != nil && emailOwner.otpChange != nil, nil)
 	s.features.passwordChange = passwordChangeOwner
 	s.features.mfaEnrollment = mfaEnrollmentOwner
 	s.features.mfaOTPEnrollment = mfaOTPEnrollmentOwner
+	s.features.registerOTPConsumer("mfaOTPEnrollment", mfaOTPEnrollmentOwner != nil, nil)
 	s.features.passkey = passkeyOwner
 	s.features.mfaListing = mfaListingOwner
 	s.features.httpPasswordVerification = httpPasswordVerification
@@ -2415,6 +2435,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.passwordTrustedDeviceUse = passwordTrustedDeviceUse
 	s.features.passwordRecovery = passwordRecovery
 	s.features.passwordOTP = passwordOTP
+	s.features.registerOTPConsumer("passwordOTP", passwordOTP != nil, nil)
 	s.features.httpMFA = httpMFA
 	s.features.httpMFAEnrollment = httpMFAEnrollment
 	s.features.httpMFAActiveStepUp = httpMFAActiveStepUp
@@ -2429,6 +2450,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpEmailOTPVerification = httpEmailOTPVerification
 	s.features.httpPhoneVerification = httpPhoneVerification
 	s.features.phoneSignup, s.features.httpPhoneSignup = phoneSignup, httpPhoneSignup
+	if phoneSignup != nil && phoneSignup.verify != nil {
+		s.features.registerOTPConsumer("phoneSignup.verify", true, phoneSignup.verify)
+	}
 	s.features.httpEmailOTPChange = httpEmailOTPChange
 	userAnonymizationOTP, err := composeUserAnonymizationOTP(c, d, s.features)
 	if err != nil {
