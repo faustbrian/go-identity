@@ -100,26 +100,58 @@ func withAuditAttributes(t *testing.T, record audit.Record, extra map[string]str
 	return rebuilt
 }
 
-// A declared attribute stages only when it equals the original command's
-// field; an undeclared key, a mismatch, a value outside its syntax or a
-// missing Required attribute poisons the Work. A feature that declares
-// nothing keeps its records byte for byte.
-func TestFeatureAuditAttributeValuesEqualTheOriginalCommand(t *testing.T) {
+// The kernel copies declared attributes from the original command: a
+// present field must hold its kind, a Required field must be present, and an
+// absent optional field is simply omitted. Undeclared operations get nil.
+func TestFeatureAuditAttributeValuesCopyTheOriginalCommand(t *testing.T) {
 	const planCommand = "AQEBAQEBAQEBAQEBAQEBAQ"
-	declared := []FeatureAuditAttribute{{Key: "invitation.source_command", Field: "invitation.source-command", Kind: FeatureAuditCommandID, Required: true}}
-	stage := func(t *testing.T, fieldValue string, attrs []FeatureAuditAttribute, extra map[string]string) error {
+	w, _ := invitationInvocationFixture(t, 9)
+	feature := w.state.feature
+	command := func(value string) identity.Command {
+		spec, _ := w.state.featureApplyCommand.Feature()
+		if value != "" {
+			spec.Fields = append(spec.Fields, identity.FeatureField{Name: "invitation.source-command", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: value}})
+		}
+		return featureCodecCommand(t, spec)
+	}
+	registry := func(attrs ...FeatureAuditAttribute) *contributorRegistryState {
+		return &contributorRegistryState{featureAuditAttributes: map[featureOperationKey][]FeatureAuditAttribute{featureKey(feature.Operation): attrs}}
+	}
+	required := FeatureAuditAttribute{Key: "invitation.source_command", Field: "invitation.source-command", Kind: FeatureAuditCommandID, Required: true}
+	optional := required
+	optional.Required = false
+	if got, err := declaredFeatureAuditValues(registry(required), feature, command(planCommand)); err != nil || len(got) != 1 || got["invitation.source_command"] != planCommand {
+		t.Fatal("declared value not copied", got, err)
+	}
+	if got, err := declaredFeatureAuditValues(registry(optional), feature, command("")); err != nil || len(got) != 0 {
+		t.Fatal("absent optional field not omitted", got, err)
+	}
+	if got, err := declaredFeatureAuditValues(&contributorRegistryState{}, feature, command(planCommand)); err != nil || got != nil {
+		t.Fatal("undeclared operation got values", got, err)
+	}
+	for name, c := range map[string]struct {
+		attr  FeatureAuditAttribute
+		value string
+	}{
+		"required field missing": {required, ""},
+		"outside its syntax":     {required, "not-a-command"},
+		"free text as safe id":   {FeatureAuditAttribute{Key: "invitation.note", Field: "invitation.source-command", Kind: FeatureAuditSafeID}, "two words"},
+	} {
+		if _, err := declaredFeatureAuditValues(registry(c.attr), feature, command(c.value)); err == nil {
+			t.Fatal(name, "copied")
+		}
+	}
+}
+
+// A success record stages only with exactly the declared attributes the
+// kernel composed; outside success staging no declared key is admitted. A
+// feature that declares nothing keeps its records byte for byte.
+func TestFeatureAuditAttributeStagingRequiresTheComposedValues(t *testing.T) {
+	const planCommand = "AQEBAQEBAQEBAQEBAQEBAQ"
+	stage := func(t *testing.T, composed map[string]string, extra map[string]string) error {
 		t.Helper()
 		w, _ := invitationInvocationFixture(t, 9)
-		spec, _ := w.state.featureApplyCommand.Feature()
-		if fieldValue != "" {
-			spec.Fields = append(spec.Fields, identity.FeatureField{Name: "invitation.source-command", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: fieldValue}})
-			command := featureCodecCommand(t, spec)
-			w.state.featureApplyCommand = &command
-		}
-		w.state.registry = &contributorRegistryState{featureAuditAttributes: map[featureOperationKey][]FeatureAuditAttribute{}}
-		if len(attrs) != 0 {
-			w.state.registry.featureAuditAttributes[featureKey(w.state.feature.Operation)] = attrs
-		}
+		w.state.featureAuditValues = composed
 		p := w.state.execution.reservation.plan
 		_, declaration := organizationInvitationPlanFixture(t)
 		p.audits = declaration.Audits
@@ -146,33 +178,20 @@ func TestFeatureAuditAttributeValuesEqualTheOriginalCommand(t *testing.T) {
 		}
 		return w.StageAudit(0, record)
 	}
-	if err := stage(t, planCommand, declared, map[string]string{"invitation.source_command": planCommand}); err != nil {
-		t.Fatal("exact declared attribute refused", err)
+	composed := map[string]string{"invitation.source_command": planCommand}
+	if err := stage(t, composed, composed); err != nil {
+		t.Fatal("composed attribute refused", err)
 	}
-	if err := stage(t, "", nil, nil); err != nil {
-		t.Fatal("undeclared feature record refused", err)
+	if err := stage(t, nil, nil); err != nil {
+		t.Fatal("undeclared record refused", err)
 	}
-	if err := stage(t, "", declared, nil); err != nil {
-		t.Fatal("absent field with absent attribute refused", err)
-	}
-	optional := []FeatureAuditAttribute{{Key: "invitation.source_command", Field: "invitation.source-command", Kind: FeatureAuditCommandID}}
-	if err := stage(t, planCommand, optional, nil); err != nil {
-		t.Fatal("optional attribute omitted refused", err)
-	}
-	for name, c := range map[string]struct {
-		field string
-		attrs []FeatureAuditAttribute
-		extra map[string]string
-	}{
-		"undeclared key":         {planCommand, nil, map[string]string{"invitation.source_command": planCommand}},
-		"other undeclared key":   {planCommand, declared, map[string]string{"invitation.source_command": planCommand, "invitation.other": "x"}},
-		"mismatch":               {planCommand, declared, map[string]string{"invitation.source_command": "AgICAgICAgICAgICAgICAg"}},
-		"missing required":       {planCommand, declared, nil},
-		"present without field":  {"", declared, map[string]string{"invitation.source_command": planCommand}},
-		"outside its syntax":     {"not-a-command", declared, map[string]string{"invitation.source_command": "not-a-command"}},
-		"safe id with free text": {"two words", []FeatureAuditAttribute{{Key: "invitation.note", Field: "invitation.source-command", Kind: FeatureAuditSafeID}}, map[string]string{"invitation.note": "two words"}},
+	for name, c := range map[string]struct{ composed, extra map[string]string }{
+		"declared key outside success": {nil, composed},
+		"extra undeclared key":         {composed, map[string]string{"invitation.source_command": planCommand, "invitation.other": "x"}},
+		"mismatch":                     {composed, map[string]string{"invitation.source_command": "AgICAgICAgICAgICAgICAg"}},
+		"composed value missing":       {composed, nil},
 	} {
-		if err := stage(t, c.field, c.attrs, c.extra); err == nil {
+		if err := stage(t, c.composed, c.extra); err == nil {
 			t.Fatal(name, "staged")
 		}
 	}
@@ -211,25 +230,44 @@ func TestFeatureAuditAttributeReservedNamespacesCoverTheFixedSwitch(t *testing.T
 	}
 }
 
-// Kernel-composed abort and denial audits of a declaring operation carry no
-// declared attribute and stay valid under the fixed attribute set: the
-// declaration binds only the records the contributor stages.
-func TestFeatureAuditAttributeLeavesKernelDenialAuditsUnchanged(t *testing.T) {
-	w, _ := invitationInvocationFixture(t, 9)
-	declared := []FeatureAuditAttribute{{Key: "invitation.source_command", Field: "invitation.source-command", Kind: FeatureAuditCommandID, Required: true}}
-	p := w.state.execution.reservation.plan
-	_, declaration := organizationInvitationPlanFixture(t)
-	p.audits, p.subjectType = declaration.Audits, "invitation"
-	p.registry = &contributorRegistryState{featureAuditAttributes: map[featureOperationKey][]FeatureAuditAttribute{featureKey(p.feature.Operation): declared}}
+// A declaring operation's success records carry the copied attributes and
+// stage; its abort and denial audits carry none and stage in a Work outside
+// success, as the kernel's abort path stages them. Declared values are never
+// put on non-success records.
+func TestFeatureAuditAttributeComposesSuccessOnly(t *testing.T) {
+	const planCommand = "AQEBAQEBAQEBAQEBAQEBAQ"
+	declared := map[string]string{"invitation.source_command": planCommand}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	for _, class := range []string{"denied", "conflict", "dependency-failure"} {
-		records, err := featureMutationAudits(t.Context(), p, now, class)
-		if err != nil || len(records) != len(p.audits) {
-			t.Fatal(class, "kernel denial audit not composed for a declaring operation", err)
+	for _, class := range []string{"committed", "denied", "conflict", "dependency-failure"} {
+		w, _ := invitationInvocationFixture(t, 9)
+		p := w.state.execution.reservation.plan
+		_, declaration := organizationInvitationPlanFixture(t)
+		p.audits, p.subjectType = declaration.Audits, "invitation"
+		values := map[string]string(nil)
+		if class == "committed" {
+			values = declared
 		}
-		for _, r := range records {
-			if _, present := r.Attributes()["invitation.source_command"]; present || !validSecurityAuditRecord(r, "invitation") {
-				t.Fatal(class, "kernel denial audit changed by the declaration")
+		records, err := featureMutationAuditsWith(t.Context(), p, now, class, values)
+		if err != nil || len(records) != len(p.audits) {
+			t.Fatal(class, "audit not composed", err)
+		}
+		if got := records[0].Attributes()["invitation.source_command"]; got != values["invitation.source_command"] {
+			t.Fatal(class, "declared attribute composition", got)
+		}
+		w.state.featureAuditValues = values
+		p.audits[0].BindingDigest, err = FeatureAuditBindingDigest(w.state.binding, p.feature.Operation, "invitation", records[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := bindAuditPlans(w, p.audits); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.StageAudit(0, records[0]); err != nil {
+			t.Fatal(class, "composed audit did not stage", err)
+		}
+		if class != "committed" {
+			if _, err := featureMutationAuditsWith(t.Context(), p, now, class, declared); err == nil {
+				t.Fatal(class, "declared attributes put on a non-success audit")
 			}
 		}
 	}

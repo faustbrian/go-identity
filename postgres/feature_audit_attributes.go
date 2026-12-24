@@ -17,16 +17,16 @@ const (
 	FeatureAuditCommandID
 )
 
-// FeatureAuditAttribute declares one extra attribute a feature operation's
-// own audit records may carry. Key is a dotted pair of lower-case audit names
-// outside the kernel's reserved namespaces. Field names a text FeatureField
-// of the operation's original command: the attribute's value must equal that
-// field exactly, so it says nothing the journaled command intent did not
-// already commit to. Field must name a non-secret identifier field; never a
-// credential, code, token or contact value. Required makes it mandatory on
-// the records the contributor stages whenever the command carries the field;
-// kernel-composed abort and denial audits may omit it. A declaration grants
-// no authority.
+// FeatureAuditAttribute declares one extra attribute on a feature
+// operation's success audit. Key is a dotted pair of lower-case audit names
+// outside the kernel's reserved namespaces. Field names a text FeatureField of
+// the operation's original command; the kernel copies its value onto the
+// success records it composes, so the attribute says nothing the journaled
+// command intent did not already commit to. Field must name a non-secret
+// identifier field; never a credential, code, token or contact value.
+// Required makes the field mandatory: a command without it cannot succeed.
+// Abort and denial audits never carry declared attributes. A declaration
+// grants no authority.
 type FeatureAuditAttribute struct {
 	Key, Field string
 	Kind       FeatureAuditAttributeKind
@@ -34,7 +34,7 @@ type FeatureAuditAttribute struct {
 }
 
 // FeatureAuditAttributeContributor is a feature contributor that declares
-// extra audit attributes per registered operation. The registry asks once,
+// extra success-audit attributes per registered operation. The registry asks once,
 // at composition, for each operation the contributor registers, and freezes
 // the answer. Operations that declare nothing keep the fixed attribute set.
 type FeatureAuditAttributeContributor interface {
@@ -74,60 +74,63 @@ func validFeatureAuditAttributes(attrs []FeatureAuditAttribute) bool {
 	return true
 }
 
-// featureAuditAttributes returns the frozen declaration of the Work's feature.
-func (w Work) featureAuditAttributes() []FeatureAuditAttribute {
-	if w.state == nil || w.state.feature == nil || w.state.registry == nil {
-		return nil
+// declaredFeatureAuditValues copies the feature's declared audit attributes
+// from its original command for the records the kernel composes on success.
+// A declared field present in the command must hold a value of its kind; a
+// Required attribute's field must be present. Nil means nothing is declared.
+func declaredFeatureAuditValues(registry *contributorRegistryState, feature *FeatureRegistration, command identity.Command) (map[string]string, error) {
+	if registry == nil || feature == nil {
+		return nil, nil
 	}
-	return w.state.registry.featureAuditAttributes[featureKey(w.state.feature.Operation)]
-}
-
-// validFeatureAuditAttributeValues checks a contributor-staged record's
-// declared attributes against the Work's original feature command: each
-// present attribute equals its field, an attribute whose field is absent is
-// absent, and a Required attribute is present whenever its field is.
-func validFeatureAuditAttributeValues(w Work, attrs map[string]string) bool {
-	declared := w.featureAuditAttributes()
+	declared := registry.featureAuditAttributes[featureKey(feature.Operation)]
 	if len(declared) == 0 {
-		return true
+		return nil, nil
 	}
-	if w.state.featureApplyCommand == nil {
-		return false
+	spec, ok := command.Feature()
+	if !ok || spec.Operation != feature.Operation {
+		return nil, invalidAudit()
 	}
-	spec, ok := w.state.featureApplyCommand.Feature()
-	if !ok || spec.Binding != w.state.binding {
-		return false
-	}
+	values := make(map[string]string, len(declared))
 	for _, a := range declared {
-		value, present := attrs[a.Key]
-		field, found := featureTextField(spec.Fields, a.Field)
-		switch {
-		case !found && present:
-			return false
-		case !found:
-			continue
-		case !present:
+		value, found := featureTextField(spec.Fields, a.Field)
+		if !found {
 			if a.Required {
-				return false
+				return nil, invalidAudit()
 			}
 			continue
 		}
-		if value != field || !validFeatureAuditValue(a.Kind, value) {
+		if !validFeatureAuditValue(a.Kind, value) {
+			return nil, invalidAudit()
+		}
+		values[a.Key] = value
+	}
+	return values, nil
+}
+
+// declaredFeatureAuditKey reports whether key is a declared audit attribute
+// the kernel put on the records being staged, for the fixed attribute switch.
+// Outside success staging no declared key is admitted.
+func declaredFeatureAuditKey(w Work, key string) bool {
+	if w.state == nil {
+		return false
+	}
+	_, present := w.state.featureAuditValues[key]
+	return present
+}
+
+// validFeatureAuditAttributeValues requires a staged record to carry each
+// declared attribute the kernel composed, with exactly its copied value.
+// Records staged outside success carry none.
+func validFeatureAuditAttributeValues(w Work, attrs map[string]string) bool {
+	if w.state == nil {
+		return false
+	}
+	for key, value := range w.state.featureAuditValues {
+		if attrs[key] != value {
 			return false
 		}
 	}
 	return true
-}
-
-// declaredFeatureAuditKey reports whether key is declared for the Work's
-// feature, for the fixed attribute switch.
-func declaredFeatureAuditKey(w Work, key string) bool {
-	for _, a := range w.featureAuditAttributes() {
-		if a.Key == key {
-			return true
-		}
-	}
-	return false
 }
 
 func featureTextField(fields []identity.FeatureField, name string) (string, bool) {

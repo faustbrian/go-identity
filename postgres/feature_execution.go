@@ -1543,7 +1543,12 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			var selected bool
 			success, selected, e = adminPasswordSetSuccessAudit(ctx, p, command, now)
 			if !selected {
-				success, e = featureMutationAudits(ctx, p, now, "committed")
+				var declared map[string]string
+				declared, e = declaredFeatureAuditValues(p.registry, p.feature, command)
+				if e == nil {
+					success, e = featureMutationAuditsWith(ctx, p, now, "committed", declared)
+					w.state.featureAuditValues = declared
+				}
 			}
 		}
 		if e != nil {
@@ -1723,6 +1728,16 @@ func invokeFeature(p FeatureExecutionContributor, ctx context.Context, w Work, c
 }
 
 func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.Time, class string) ([]audit.Record, error) {
+	return featureMutationAuditsWith(ctx, p, now, class, nil)
+}
+
+// featureMutationAuditsWith is featureMutationAudits that also puts the
+// feature's declared audit attributes, already copied from its original
+// command, on committed records. Other classes never carry them.
+func featureMutationAuditsWith(ctx context.Context, p *admittedKernelPlan, now time.Time, class string, declared map[string]string) ([]audit.Record, error) {
+	if class != "committed" && len(declared) != 0 {
+		return nil, invalidAudit()
+	}
 	if auditExportSelected(p.feature) {
 		record, err := auditExportFailureRecord(ctx, p.binding, now, class)
 		if err != nil {
@@ -1799,7 +1814,7 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 		} else if !breakGlassAuditOnlySelected(p.feature) && !privacyDownloadAuditOnlySelected(p.feature) && !privacyExportCancellationSelected(p.feature) && (p.scimBulkDenial == 0 || class == "committed") {
 			return nil, invalidPlan()
 		}
-		record, err := securityMutationAudit(ctx, p.binding, before, after, now, class, a.EventType, kind, target, a.RetentionClass, true)
+		record, err := securityMutationAuditCausationWith(ctx, p.binding, before, after, now, class, a.EventType, kind, target, a.RetentionClass, true, "", declared)
 		if err != nil {
 			return nil, err
 		}

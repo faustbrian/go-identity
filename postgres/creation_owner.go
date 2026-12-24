@@ -336,6 +336,12 @@ func securityMutationAudit(ctx context.Context, b identity.CommandBinding, befor
 }
 
 func securityMutationAuditCausation(ctx context.Context, b identity.CommandBinding, before, afterVersion uint64, now time.Time, class, action, kind, target, retention string, feature bool, causation string) (audit.Record, error) {
+	return securityMutationAuditCausationWith(ctx, b, before, afterVersion, now, class, action, kind, target, retention, feature, causation, nil)
+}
+
+// securityMutationAuditCausationWith also carries a feature's declared
+// audit attributes, which the redactor then keeps.
+func securityMutationAuditCausationWith(ctx context.Context, b identity.CommandBinding, before, afterVersion uint64, now time.Time, class, action, kind, target, retention string, feature bool, causation string, declared map[string]string) (audit.Record, error) {
 	actorKind := audit.ActorHuman
 	switch b.ActorKind {
 	case authorization.SubjectUser:
@@ -346,6 +352,9 @@ func securityMutationAuditCausation(ctx context.Context, b identity.CommandBindi
 			return audit.Record{}, identity.InvalidInputError{Field: "creation_actor"}
 		}
 		actorKind = audit.ActorService
+	case authorization.SubjectGroup:
+		// A group is never a command actor.
+		return audit.Record{}, identity.InvalidInputError{Field: "creation_actor"}
 	default:
 		return audit.Record{}, identity.InvalidInputError{Field: "creation_actor"}
 	}
@@ -382,11 +391,19 @@ func securityMutationAuditCausation(ctx context.Context, b identity.CommandBindi
 	if feature && b.OperationID == "identity.otp.email-change-confirm" && b.SchemaID == "identity.otp.email-change-confirm.managed-v1" && b.SchemaVersion == 1 {
 		attributes["authentication.recovery_path"] = "email_change_otp"
 	}
+	allowed := []string{"identity.profile", "command.id", "retention.class", "aggregate.type", "aggregate.id", "aggregate.before_version", "aggregate.after_version", "authentication.recovery_path"}
+	for key, value := range declared {
+		if _, fixed := attributes[key]; fixed || !feature {
+			return audit.Record{}, invalidAudit()
+		}
+		attributes[key] = value
+		allowed = append(allowed, key)
+	}
 	record, e := builder.Build(audit.RecordInput{OccurredAt: now, Action: action, Outcome: outcome, ReasonCode: reason, Actor: audit.ActorInput{Kind: actorKind, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: kind, ID: target}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID, CausationID: causation}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: changes, Attributes: attributes})
 	if e != nil {
 		return audit.Record{}, invalidAudit()
 	}
-	redactor, e := audit.NewRedactor(audit.RedactionRules{DropDescription: true, DropNetworkOrigin: true, DropUserAgent: true, AllowedAttributes: []string{"identity.profile", "command.id", "retention.class", "aggregate.type", "aggregate.id", "aggregate.before_version", "aggregate.after_version", "authentication.recovery_path"}})
+	redactor, e := audit.NewRedactor(audit.RedactionRules{DropDescription: true, DropNetworkOrigin: true, DropUserAgent: true, AllowedAttributes: allowed})
 	if e != nil {
 		return audit.Record{}, invalidAudit()
 	}

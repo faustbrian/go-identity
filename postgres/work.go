@@ -106,6 +106,7 @@ type workState struct {
 	featureFailure                     FeatureFailureCode
 	scimBulkChildStarted               bool
 	featureApplyCommand                *identity.Command
+	featureAuditValues                 map[string]string // declared success-audit attributes, see feature_audit_attributes.go
 	featurePreparationCommand          *identity.Command
 	featurePreparationPlan             *admittedKernelPlan
 	adminMFARecoveryIssuePreparation   *Coordinator

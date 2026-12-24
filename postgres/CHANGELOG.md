@@ -6,13 +6,13 @@
   `FeatureAuditAttributeContributor` declares, per registered operation, up
   to eight `FeatureAuditAttribute`s (a dotted key outside the kernel's
   reserved namespaces, the text `FeatureField` it copies, a `SafeID` or
-  `CommandID` value syntax, and whether it is required); the registry
-  validates and freezes them at composition. `StageAudit` admits a declared
-  key only when its value equals the original command's field exactly, so
-  an attribute carries nothing the journaled command intent did not commit
-  to; an undeclared key, a mismatch or a missing required attribute
-  poisons the Work. Operations that declare nothing keep their records and
-  binding digests byte for byte.
+  `CommandID` value syntax, and whether that field is required); the
+  registry validates and freezes them at composition. The kernel copies
+  each declared field present in the original command onto the success
+  audits it composes for the operation, and `StageAudit` admits exactly
+  those values there; abort and denial audits never carry them, and a
+  command missing a required field cannot succeed. Operations that declare
+  nothing keep their records and binding digests byte for byte.
 
 - Add `Coordinator.TerminalReplayError`: the error an aborted terminal
   command's original attempt returned, read from its journaled class
