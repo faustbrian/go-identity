@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `LogoutServiceConfig.OAuthMFA`. When selected, RP-Initiated Logout
+  also reads and revokes completed OAuth-primary MFA sessions, fencing the
+  session's recorded TOTP or OTP factor at its original generation, and still
+  logs out single-factor OAuth sessions. It requires the session
+  `OAuthMFAMigrationSource` and the mfa/postgres factor history.
+
 - Add `SigninCompletionService.WithMFA` and `CheckMFAReadiness`. With MFA
   selected, an existing-account signin (callback or signin-token) whose
   verified user has enrolled factors ends with a sealed mfa-required output

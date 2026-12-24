@@ -35,6 +35,11 @@ import (
 // ProviderAuthority is optional. When set, a provider whose current primary
 // record is disabled or selects another profile version starts local-only
 // logout. When nil, the configured provider set is the enablement.
+//
+// OAuthMFA additionally reads and logs out completed OAuth-primary MFA
+// sessions, fencing the session's recorded TOTP or OTP factor at its original
+// generation. Select it only with the session OAuthMFAMigrationSource and the
+// mfa/postgres factor history installed; false keeps single-factor logout.
 type LogoutServiceConfig struct {
 	Schema, ConfigurationID, PolicyID, Origin, CallbackURI string
 	FinalRedirectAllowlist                                 []string
@@ -51,6 +56,7 @@ type LogoutServiceConfig struct {
 	StateKeys                                              map[uint32][32]byte
 	CurrentEnvelopeKey                                     string
 	EnvelopeKeys                                           map[string][]byte
+	OAuthMFA                                               bool
 }
 
 // LogoutStartRequest selects the provider of the current OAuth session and one
@@ -258,7 +264,7 @@ func NewLogoutService(pool *database.Pool, c LogoutServiceConfig) (*LogoutServic
 	}
 	reader, err := sessionpg.NewSelectedSessionService(pool, sessionpg.SelectedSessionServiceConfig{
 		Repository: c.Session.Repository, Validation: c.Session.Validation,
-		Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: sessionpg.SingleFactorSessionAdmissionConfig{OAuth: &c.Session.Profile}},
+		Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: sessionpg.SingleFactorSessionAdmissionConfig{OAuth: &c.Session.Profile, OAuthMFA: c.OAuthMFA}},
 	})
 	if err != nil {
 		return nil, invalid
@@ -267,7 +273,11 @@ func NewLogoutService(pool *database.Pool, c LogoutServiceConfig) (*LogoutServic
 	if err != nil {
 		return nil, invalid
 	}
-	effect, err := sessionpg.NewOAuthLogoutEffect(c.Session.Repository, c.Session.Profile)
+	newEffect := sessionpg.NewOAuthLogoutEffect
+	if c.OAuthMFA {
+		newEffect = sessionpg.NewOAuthLogoutEffectWithMFA
+	}
+	effect, err := newEffect(c.Session.Repository, c.Session.Profile)
 	if err != nil {
 		return nil, invalid
 	}

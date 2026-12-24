@@ -39,6 +39,7 @@ type logoutFixture struct {
 type logoutFixtureOptions struct {
 	endpoint bool
 	version  uint64 // provider profile version; the session was issued by 7
+	oauthMFA bool
 }
 
 // newLogoutFixture signs in through the native generic OIDC flow, then
@@ -96,7 +97,7 @@ func newLogoutFixtureWith(t *testing.T, o logoutFixtureOptions) *logoutFixture {
 		Origin: oneTapStartOrigin, CallbackURI: logoutTestCallback, FinalRedirectAllowlist: []string{logoutTestFinal}, Providers: []oauth.Provider{provider, other},
 		ProviderAuthority: authority, Session: f.config.Session, CSRFKeys: f.config.CSRFKeys, Coordinator: f.config.Coordinator, ActorID: oneTapStartActor,
 		MaximumDuration: fixtureServiceDeadline, StateLifetime: 5 * time.Minute, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{131},
-		CurrentStateKeyVersion: 1, StateKeys: map[uint32][32]byte{1: {132}}, CurrentEnvelopeKey: f.config.CurrentEnvelopeKey, EnvelopeKeys: f.config.EnvelopeKeys}
+		CurrentStateKeyVersion: 1, StateKeys: map[uint32][32]byte{1: {132}}, CurrentEnvelopeKey: f.config.CurrentEnvelopeKey, EnvelopeKeys: f.config.EnvelopeKeys, OAuthMFA: o.oauthMFA}
 	service, err := NewLogoutService(f.pool, selection)
 	if err != nil {
 		t.Fatal("logout owner", err)
@@ -324,6 +325,27 @@ func TestLogoutWithoutProviderLogoutIsLocalOnly(t *testing.T) {
 	}
 	if total, _ := f.rows(t); total != 0 || f.authenticated(t) {
 		t.Fatal("local-only logout wrote custody or kept the session")
+	}
+}
+
+// The OAuth MFA selection widens the reader and the revoke admission; it must
+// still log out an ordinary single-factor OAuth session through the provider.
+func TestLogoutWithOAuthMFASelectionStillRevokesSingleFactorSessions(t *testing.T) {
+	f := newLogoutFixtureWith(t, logoutFixtureOptions{endpoint: true, version: 7, oauthMFA: true})
+	if !f.authenticated(t) {
+		t.Fatal("the OAuth MFA reader refused the single-factor session")
+	}
+	result, err := f.start(t, "logout-mfa-selection", logoutTestFinal, f.csrf)
+	if err != nil {
+		t.Fatal("logout start", err)
+	}
+	state := logoutState(t, result)
+	if total, completed := f.rows(t); total != 1 || completed != 0 || f.authenticated(t) {
+		t.Fatal("logout start kept the session or wrote the wrong custody")
+	}
+	done, err := f.complete(oneTapStartOrigin, "state="+url.QueryEscape(state))
+	if err != nil || done.Outcome != LogoutRedirect || done.Redirect() != logoutTestFinal {
+		t.Fatalf("logout completion: outcome=%d err=%v", done.Outcome, err)
 	}
 }
 
