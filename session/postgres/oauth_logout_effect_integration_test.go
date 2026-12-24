@@ -5,6 +5,7 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -407,7 +408,7 @@ func mustLoad(t *testing.T, source migrations.Source) []migrations.Migration {
 // single-factor effect refuses it, and a factor generation that moves before
 // the final check aborts the logout without effects.
 func TestOAuthLogoutEffectRevokesOAuthMFASessions(t *testing.T) {
-	for _, mode := range []string{"commit", "single-factor-effect", "late-factor-generation", "unlinked-account"} {
+	for _, mode := range []string{"commit", "single-factor-effect", "late-factor-generation", "unlinked-account", "factor-before-apply", "unlink-at-check"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newOAuthMFASessionFixture(t)
 			history, err := (OAuthLogoutMigrationSource{Schema: f.repository.Schema, Version: 100, ValidationVersion: 101, PreviousConstraint: "session_revocations_purpose_check"}).Load(f.ctx)
@@ -451,8 +452,15 @@ func TestOAuthLogoutEffectRevokesOAuthMFASessions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if mode == "factor-before-apply" {
+				// The session was read under the original epoch; an active
+				// factor moves before the logout Work applies.
+				if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id='guest-tenant' AND user_id='social-user' AND active_factors>0`); err != nil {
+					t.Fatal(err)
+				}
+			}
 			profile := enterpriseLogoutSessionTestProfile{method: "oauth", auditAction: "identity.oauth.start_logout", operation: op, descriptor: kernel.OAuthLogoutStartDescriptor(), fields: OAuthLogoutFields}
-			p := &enterpriseLogoutEffectTestOwner{effect: effect, profile: profile, command: command, csrf: f.csrf, key: f.csrfKey, source: observed.Session, advanceEnrolledMFA: mode == "late-factor-generation"}
+			p := &enterpriseLogoutEffectTestOwner{effect: effect, profile: profile, command: command, csrf: f.csrf, key: f.csrfKey, source: observed.Session, advanceEnrolledMFA: mode == "late-factor-generation", unlinkProvider: mode == "unlink-at-check"}
 			coordinator, plan := prepareEnterpriseLogoutEffectTest(t, f, p, b, op, s.Version)
 			reservation, _, err := coordinator.ReserveCommand(f.ctx, b, command, plan)
 			if err != nil {
@@ -474,6 +482,13 @@ func TestOAuthLogoutEffectRevokesOAuthMFASessions(t *testing.T) {
 			committed := mode == "commit"
 			if (terminal.Outcome == identity.CommitOutcomeCommitted) != committed || committed && err != nil {
 				t.Fatal("OAuth MFA logout outcome wrong", mode, terminal.Outcome, applyErr, err)
+			}
+			if !committed {
+				// Every refusal is a definite authority denial, never an
+				// unknown or unavailable outcome.
+				if terminal.Outcome != identity.CommitOutcomeNotCommitted || !errors.As(err, new(identity.ForbiddenError)) {
+					t.Fatal("OAuth MFA logout refusal was not Forbidden", mode, terminal.Outcome, applyErr, err)
+				}
 			}
 			var revocations int
 			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM session_store.session_revocations WHERE tenant_id=$1 AND session_id=$2 AND purpose=$3`, string(s.TenantID), s.SessionID, op.OperationID).Scan(&revocations); err != nil {

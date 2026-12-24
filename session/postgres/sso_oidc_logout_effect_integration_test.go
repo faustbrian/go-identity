@@ -42,9 +42,12 @@ type enterpriseLogoutEffectTestOwner struct {
 	// advanceEnrolledMFA moves an active factor generation, as an enrolment
 	// elsewhere or an admin reset does, before the final check.
 	advanceEnrolledMFA bool
-	applied            bool
-	recovered          int
-	vote               kernel.RecoveryStatus
+	// unlinkProvider unlinks the OAuth provider account before the final
+	// check, after Apply already fenced it.
+	unlinkProvider bool
+	applied        bool
+	recovered      int
+	vote           kernel.RecoveryStatus
 }
 
 func (p *enterpriseLogoutEffectTestOwner) Descriptor() kernel.ContributorDescriptor {
@@ -79,6 +82,11 @@ func (p *enterpriseLogoutEffectTestOwner) CheckFeatureCommit(ctx context.Context
 		// A later generation can still be empty. It cannot replace the one
 		// originally authenticated by the session.
 		if n, err := w.Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=0`, string(s.TenantID), string(s.UserID)); err != nil || n != 1 {
+			return identity.UnavailableError{}
+		}
+	}
+	if p.unlinkProvider {
+		if n, err := w.Exec(ctx, `UPDATE identity.accounts SET linked=false WHERE tenant_id=$1 AND user_id=$2 AND linked`, string(s.TenantID), string(s.UserID)); err != nil || n != 1 {
 			return identity.UnavailableError{}
 		}
 	}
