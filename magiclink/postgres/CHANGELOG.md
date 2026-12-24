@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A risk Deny or Throttle decision on a request, ordinary or CAPTCHA, is
+  journaled before the generation start marker as its `NotCommitted` result,
+  identically for known and absent recipients, and replays under the key.
+  `RequestService.RiskRefusal` reports it and a throttle's remaining wait.
+  With CAPTCHA selected this applies only after the response verified.
+
 - Selected CAPTCHA requests verify the provider response during admission,
   before the generation start marker, under a fresh issuance and velocity
   attempt. A provider rejection is a definite refusal (`NotCommitted`) whose

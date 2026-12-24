@@ -246,6 +246,9 @@ func (p *requestPhase) evaluateAdmission(ctx context.Context) (risk.Authenticati
 	if err != nil {
 		return risk.AuthenticationAdmission{}, identity.UnavailableError{}
 	}
+	if refusal := requestRiskRefusal(evaluation.Decision); refusal != nil {
+		return risk.AuthenticationAdmission{}, refusal
+	}
 	return p.service.custody.Prepare(ctx, evaluation, scope, p.subject)
 }
 
@@ -265,18 +268,27 @@ func (a *requestAdmission) admitCaptcha(ctx context.Context) error {
 	request := risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(attempt)}}
 	verdict := &requestCaptchaVerdict{}
 	var use risk.CaptchaEvidenceUse
+	read := false
 	evaluation, err := p.service.config().Risk.Evaluation.EvaluateMagicLinkRequestWithCaptcha(ctx, request, b.CommandID, func(call context.Context, c risk.Context) (risk.CaptchaEvidenceUse, error) {
 		if c.Tenant != scope.Tenant || c.Operation != scope.Operation || c.Attempt != scope.Attempt {
 			return risk.CaptchaEvidenceUse{}, invalid()
 		}
 		var e error
 		use, e = p.issueCaptchaUse(call, attempt, verdict)
+		read = e == nil
 		return use, e
 	})
 	if ctx.Err() != nil {
 		verdict.outage = true
 	}
 	var admission risk.AuthenticationAdmission
+	if err == nil && read && *verdict == (requestCaptchaVerdict{}) {
+		// The response verified and was issued, so a Deny or Throttle is
+		// the risk policy's own definite refusal, not a CAPTCHA failure.
+		if refusal := requestRiskRefusal(evaluation.Decision); refusal != nil {
+			return refusal
+		}
+	}
 	if err == nil {
 		// A failed read evaluates to a denial, so Prepare refuses it here.
 		admission, err = p.service.custody.Prepare(ctx, evaluation, scope, p.subject)

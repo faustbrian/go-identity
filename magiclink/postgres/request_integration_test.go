@@ -70,11 +70,19 @@ func (requestTestPolicy) Decide(_ context.Context, c authorization.DecisionConte
 
 type requestTestSignals struct{}
 
+// The native request fixture's risk: every counter reports requestTestCount
+// (above the Authentication limit of 10 it throttles) and the status source
+// reports requestTestState.
+var (
+	requestTestCount uint64 = 1
+	requestTestState        = risk.SignalClean
+)
+
 func (requestTestSignals) Mutate(_ context.Context, c risk.CounterCommand) (risk.CounterResult, error) {
 	b := c.Bindings()
 	var counters []risk.Counter
 	for _, target := range b.Targets {
-		counters = append(counters, risk.Counter{Kind: string(target.Dimension), Value: 1, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt, WindowExpiresAt: b.PreparedAt.Add(b.Window)})
+		counters = append(counters, risk.Counter{Kind: string(target.Dimension), Value: requestTestCount, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt, WindowExpiresAt: b.PreparedAt.Add(b.Window)})
 	}
 	return risk.NewCounterResult(c, risk.CounterCommitted, counters)
 }
@@ -114,7 +122,7 @@ func requestTestRisk(t *testing.T) risk.AuthenticationAdmissionCustodyConfig {
 	}
 	policyID, _ := identity.NewCommandID()
 	e, err := risk.NewEvaluator(risk.EvaluatorConfig{Policy: p, Clock: time.Now, Timeout: time.Second, Counters: &counters, Sources: []risk.Source{{Name: "status", Version: "magic-test-v1", Timeout: time.Second, Read: func(_ context.Context, c risk.Context) (risk.Signal, error) {
-		return risk.Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: "status", State: risk.SignalClean, Trust: risk.ServerVerified, ObservedAt: c.Now, ExpiresAt: c.Now.Add(30 * time.Second)}, nil
+		return risk.Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: "status", State: requestTestState, Trust: risk.ServerVerified, ObservedAt: c.Now, ExpiresAt: c.Now.Add(30 * time.Second)}, nil
 	}}}, DecisionAudit: &risk.DecisionAuditConfig{PolicyID: string(policyID), Timeout: time.Second, Delivery: audit.RecorderConfig{Sink: requestTestSignals{}, Mode: audit.DeliveryFailClosed}, OnLoss: func(context.Context, risk.DecisionDelivery) error { return nil }}})
 	if err != nil {
 		t.Fatal(err)
@@ -279,6 +287,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 	}
 	var public magiclink.RequestService = service
 	workerHistoryInstalled := false
+	refusals := map[string]nativeRiskRefusalResult{}
 	run := func(mode string) {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "mfa-enabled" {
@@ -291,12 +300,15 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				public = native
 				defer func() { public = service }()
 			}
-			if mode != "queued-delivery-erasure" {
+			// A risk refusal ends before any factor state is read, so it keeps
+			// the factor fixture of the previous journey.
+			risky := strings.HasPrefix(mode, "risk-")
+			if mode != "queued-delivery-erasure" && !risky {
 				if _, e := pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, requestTestTenant, requestTestUser); e != nil {
 					t.Fatal(e)
 				}
 			}
-			if mode != "missing-factor" && mode != "queued-delivery-erasure" {
+			if mode != "missing-factor" && mode != "queued-delivery-erasure" && !risky {
 				active := 0
 				if mode == "enrolled-factor" || mode == "mfa-enabled" {
 					active = 1
@@ -346,8 +358,12 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				workerHistoryInstalled = true
 				return
 			}
-			if mode == "absent" {
+			if mode == "absent" || strings.HasSuffix(mode, "-absent") {
 				r.Email = "absent@example.test"
+			}
+			if strings.HasPrefix(mode, "risk-") {
+				refusals[mode] = nativeRiskRefusal(t, ctx, pool, public, service, r, strings.Contains(mode, "throttled"))
+				return
 			}
 			if mode == "foreign-cookie" {
 				r.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{102}, 32)))
@@ -800,8 +816,15 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			}
 		})
 	}
-	for _, mode := range []string{"commit", "locales", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled"} {
+	for _, mode := range []string{"commit", "locales", "absent", "missing-factor", "enrolled-factor", "foreign-cookie", "audit-failure", "mfa-enabled", "risk-denied", "risk-denied-absent", "risk-throttled", "risk-throttled-absent"} {
 		run(mode)
+	}
+	// The absent recipient journals and answers exactly as the known one.
+	for _, kind := range []string{"risk-denied", "risk-throttled"} {
+		known, absent := refusals[kind], refusals[kind+"-absent"]
+		if known.outcome != identity.CommitOutcomeNotCommitted || known.outcome != absent.outcome || known.class != absent.class || known.throttled != absent.throttled || known.journal != absent.journal {
+			t.Fatal("absent recipient refusal differs from the known recipient's", kind, known, absent)
+		}
 	}
 	t.Run("prospective-native-preparation", func(t *testing.T) {
 		exerciseProspectiveRequestGeneration(t, ctx, pool, config, keys, flowKey, normalization)
@@ -905,4 +928,50 @@ func newMagicLinkDeliveryWorkerService(t *testing.T, ctx context.Context, pool *
 		t.Fatal("worker composition", err)
 	}
 	return s
+}
+
+type nativeRiskRefusalResult struct {
+	outcome   identity.CommitOutcome
+	class     string
+	throttled bool
+	journal   string
+}
+
+// nativeRiskRefusal requests under a Deny or a Throttle decision, then retries
+// the same key: both are the journaled NotCommitted refusal, with no delivery,
+// and the retry evaluates no risk again.
+func nativeRiskRefusal(t *testing.T, ctx context.Context, pool *database.Pool, public magiclink.RequestService, service *RequestService, r magiclink.RequestRequest, throttled bool) nativeRiskRefusalResult {
+	t.Helper()
+	if throttled {
+		requestTestCount = 11
+	} else {
+		requestTestState = risk.SignalDeny
+	}
+	defer func() { requestTestCount, requestTestState = 1, risk.SignalClean }()
+	var deliveries int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents`).Scan(&deliveries); err != nil {
+		t.Fatal(err)
+	}
+	result, err := public.Request(ctx, r)
+	wait, refused := service.RiskRefusal(err)
+	if !refused || result.Outcome != identity.CommitOutcomeNotCommitted || result.Accepted || (wait > 0) != throttled || throttled && (wait < time.Second || wait > time.Hour) {
+		t.Fatal("risk refusal was not a journaled definite refusal", result.Outcome, err)
+	}
+	var state, class string
+	var started bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT state::text,terminal_class,preparation_started_generation IS NOT NULL FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, requestTestTenant, mustCommandBytes(t, result.CommandID)).Scan(&state, &class, &started); err != nil || state != "aborted" || class != "denied" || started {
+		t.Fatal("risk refusal journal", state, class, started, err)
+	}
+	// The policy now allows it, yet the same key replays the refusal.
+	requestTestCount, requestTestState = 1, risk.SignalClean
+	replay, again := public.Request(ctx, r)
+	replayWait, replayRefused := service.RiskRefusal(again)
+	if !replayRefused || replay.Outcome != identity.CommitOutcomeNotCommitted || replay.CommandID != result.CommandID || (replayWait > 0) != throttled || replayWait > wait {
+		t.Fatal("same-key retry did not replay the journaled refusal", replay.Outcome, again)
+	}
+	var after int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents`).Scan(&after); err != nil || after != deliveries {
+		t.Fatal("risk refusal delivered", after-deliveries, err)
+	}
+	return nativeRiskRefusalResult{outcome: result.Outcome, class: class, throttled: wait > 0, journal: state}
 }

@@ -22,7 +22,7 @@ require (
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261221084129-76f5a44abc6b
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261223100226-1d5fd3f66f10
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261224010447-055969b572a0
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261224012316-14ccfc599cd9
 	github.com/faustbrian/go-identity/risk v0.0.0-20261224010447-055969b572a0
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261214032958-984ada2b1e24
 	github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540

@@ -392,6 +392,11 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 		return out, err
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
+	if denied := (kernel.PreparationDeniedError{}); result.Outcome != identity.CommitOutcomeNotCommitted && errors.As(err, &denied) {
+		// Only a journaled refusal is definite; any other leaves the lease
+		// to expire and the outcome unknown.
+		err = identity.UnavailableError{}
+	}
 	var refused kernel.PreparationRefusedError
 	if s.captcha != nil && result.Outcome == 0 && errors.As(err, &refused) {
 		// The kernel released this refused CAPTCHA attempt before the start
