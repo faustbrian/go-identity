@@ -122,7 +122,14 @@ func readProxyPreviewRow(ctx context.Context, db proxyLookupQueryer, schema stri
 	row.locator.CallbackCommand = identity.CommandID(base64.RawURLEncoding.EncodeToString(callback))
 	row.locator.IssuedAt, row.locator.ExpiresAt = row.locator.IssuedAt.UTC(), row.locator.ExpiresAt.UTC()
 	row.observed = row.observed.UTC()
-	if !validProxyPreviewRow(row) || !proxyBindingSQLTime(row.observed) || row.observed.Before(row.locator.IssuedAt) || !row.observed.Before(row.locator.ExpiresAt) {
+	if !validProxyPreviewRow(row) || !proxyBindingSQLTime(row.observed) {
+		return row, identity.ForbiddenError{}
+	}
+	// The production database issued the locator and the preview database
+	// observed it, so the issue time may lead the observation by up to
+	// identity.MaximumStampLead; expiry is judged no earlier than the reading.
+	at, err := identity.DeadlineInstant(row.observed, row.locator.IssuedAt)
+	if err != nil || !at.Before(row.locator.ExpiresAt) {
 		return row, identity.ForbiddenError{}
 	}
 	return row, nil
