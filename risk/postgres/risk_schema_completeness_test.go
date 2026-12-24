@@ -105,6 +105,8 @@ func riskCompletenessSchemaSources() []migrations.Source {
 		GlobalCompromiseCheckpointMigrationSource{Schema: s, Version: 1},
 		CounterChargeClockLeadMigrationSource{Schema: s, Version: 1},
 		VelocityAttemptClockLeadMigrationSource{Schema: s, Version: 1},
+		IssuedEvidenceClockLeadMigrationSource{Schema: s, Version: 1},
+		CaptchaIssuedEvidenceClockLeadMigrationSource{Schema: s, Version: 1},
 	}
 }
 

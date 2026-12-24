@@ -5,6 +5,20 @@
 - A failure at the caller's deadline is reported as a deadline even when the
   driver cancels before the context's timer fires, through
   `identity.CallerCause`; it was reported as unavailable.
+- Add IssuedEvidenceClockLeadMigrationSource and
+  CaptchaIssuedEvidenceClockLeadMigrationSource. They replace the two-minute
+  lifetime CHECK on issued_evidence and captcha_issued_evidence with one that
+  allows two minutes plus identity.MaximumStampLead. issued_at is database
+  time, while the expiry derives from the application clock, so evidence at
+  its full lifetime was refused with SQLSTATE 23514 whenever the database
+  trailed. Install each source (Version..Version+2) after MigrationSource or
+  CaptchaMigrationSource; see the README for the stage order and lock levels.
+  The encrypted journal checks admit the same 2m5s lifetime.
+- The clock-lead swap stages, including those of
+  CounterChargeClockLeadMigrationSource and
+  VelocityAttemptClockLeadMigrationSource, are now safe to rerun. Cutover
+  refuses to drop the original CHECK before the replacement is validated.
+
 - Add CounterChargeClockLeadMigrationSource and
   VelocityAttemptClockLeadMigrationSource. They replace the
   prepared_at<=observed_at check on counter_charges and the
