@@ -341,6 +341,14 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 					reject(w, r, failure{status: http.StatusForbidden, code: "signup_disabled"})
 					return
 				}
+				// An unknown, foreign or mismatched browser flow is refused
+				// before any command exists. It can never succeed on retry, so
+				// it is a definite refusal, not an outage.
+				if _, forbidden := errors.AsType[identity.ForbiddenError](e); result == (magiclink.RequestResult{}) && forbidden && r.Context().Err() == nil {
+					a.out.CommitOutcome = "none"
+					reject(w, r, failure{status: http.StatusForbidden, code: "denied"})
+					return
+				}
 				if _, conflict := errors.AsType[identity.ConflictError](e); (deliveryLocale != nil || captcha != nil) && conflict && r.Context().Err() == nil {
 					a.out.CommitOutcome = "conflict"
 					reject(w, r, failure{status: http.StatusConflict, code: "conflict"})
