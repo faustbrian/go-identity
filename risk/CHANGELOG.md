@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Velocity recovery replays a journal row whose application-clock
+  prepared_at leads its database recorded_at by up to
+  `identity.MaximumStampLead`, the rows `VelocityAttemptClockLeadMigrationSource`
+  admits, instead of refusing them after a Valkey restart. A row leading by
+  more is still refused.
+
 - A phone evidence use declaration bounds the issued record's lifetime by
   the evidence record ceiling (two minutes plus `identity.MaximumStampLead`),
   as the issued record does, so a record issued while the database trailed
