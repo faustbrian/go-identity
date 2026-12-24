@@ -53,7 +53,11 @@ func (s UserAnonymizeAbortedPasswordPreparationMigrationSource) Load(ctx context
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
-	exemption, err := migrations.NewMigration(s.ExemptionVersion, "identity_aborted_password_preparation_exemption", migrations.TransactionModeDefault, abortedPasswordPreparationExemptionSQL(), "")
+	exemptionSQL, built := abortedPasswordPreparationExemptionSQL()
+	if !built {
+		return nil, identity.UnavailableError{}
+	}
+	exemption, err := migrations.NewMigration(s.ExemptionVersion, "identity_aborted_password_preparation_exemption", migrations.TransactionModeDefault, exemptionSQL, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
@@ -64,7 +68,11 @@ func (s UserAnonymizeAbortedPasswordPreparationMigrationSource) Load(ctx context
 // appends its call to the live guard predicate, which keeps the first step's
 // inline exemption: both admit exactly the same transition. It refuses unless
 // the first step is installed.
-func abortedPasswordPreparationExemptionSQL() string {
+func abortedPasswordPreparationExemptionSQL() (string, bool) {
+	carry, _, found := strings.Cut(abortedPasswordPreparationTriggerSQL, " EXECUTE header || ' WHEN ((' || predicate || ') AND NOT (")
+	if !found {
+		return "", false
+	}
 	return `SET LOCAL lock_timeout='2s';
 SET LOCAL search_path=pg_catalog;
 DO $prior$
@@ -79,10 +87,10 @@ END
 $prior$;
 CREATE FUNCTION identity.aborted_password_preparation_exempt(o identity.commands, n identity.commands) RETURNS boolean
  LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $exempt$` + abortedPasswordPreparationExemptSource() + `$exempt$;
-` + abortedPasswordPreparationTriggerSQL[:strings.Index(abortedPasswordPreparationTriggerSQL, " EXECUTE header || ' WHEN ((' || predicate || ') AND NOT (")] + ` EXECUTE header || ' WHEN ((' || predicate || ') AND NOT identity.aborted_password_preparation_exempt(OLD, NEW))' || execution_clause;
+` + carry + ` EXECUTE header || ' WHEN ((' || predicate || ') AND NOT identity.aborted_password_preparation_exempt(OLD, NEW))' || execution_clause;
 END
 $preparation$;
-`
+`, true
 }
 
 // abortedPasswordPreparationPriorFragment is how pg_get_triggerdef renders
