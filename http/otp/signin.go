@@ -458,7 +458,10 @@ func deliverSigninChallenge(ctx context.Context, a *signinAttempt, result otp.Si
 	}
 	scope, err := continuation.Bindings()
 	now := clock()
-	if err != nil || scope.TenantID != tenant || !slices.Equal(scope.AllowedMethods, []string{"totp"}) || now.IsZero() || !now.Before(scope.ExpiresAt) || scope.ExpiresAt.After(now.Add(5*time.Minute)) {
+	// The database stamped the challenge expiry, at most five minutes after
+	// its own issue time, which may lead this host by identity.MaximumStampLead.
+	// The ceiling admits that lead; the expiry itself is judged on this host.
+	if err != nil || scope.TenantID != tenant || !slices.Equal(scope.AllowedMethods, []string{"totp"}) || now.IsZero() || !now.Before(scope.ExpiresAt) || scope.ExpiresAt.After(now.Add(5*time.Minute+identity.MaximumStampLead)) {
 		return identityhttp.ErrUnavailable
 	}
 	if err := proof.Transfer(ctx, func(_ context.Context, wire []byte) error {
