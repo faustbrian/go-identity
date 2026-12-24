@@ -368,14 +368,24 @@ FROM identity.users u WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user
 		}
 		unchanged("factor-store-outage", out)
 		if r.TargetSubjectID == "" {
-			// A stale identifier authority since sign-in is retryable state, not a denial.
+			// A proof minted against an older identifier authority can never
+			// succeed again: a definite stale proof (403), never a retryable outage.
 			exec(`UPDATE identity.users SET identifier_version=identifier_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
 			out, denied := removeAs("stale-identifier-authority")
 			exec(`UPDATE identity.users SET identifier_version=identifier_version-1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
-			if !errors.As(denied, new(identity.UnavailableError)) || errors.As(denied, new(identity.ProofDeniedError)) {
-				t.Fatal("stale identifier authority was not retryable", denied)
+			if !errors.As(denied, new(identity.ProofDeniedError)) || errors.As(denied, new(identity.UnavailableError)) {
+				t.Fatal("stale identifier authority was not a definite stale proof", denied)
 			}
 			unchanged("stale-identifier-authority", out)
+			// A proof ahead of the current authority is an inconsistent read:
+			// unavailable, never a denial.
+			exec(`UPDATE identity.users SET identifier_version=identifier_version-1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
+			out, denied = removeAs("ahead-identifier-authority")
+			exec(`UPDATE identity.users SET identifier_version=identifier_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
+			if !errors.As(denied, new(identity.UnavailableError)) || errors.As(denied, new(identity.ProofDeniedError)) {
+				t.Fatal("identifier authority behind the proof was not unavailable", denied)
+			}
+			unchanged("ahead-identifier-authority", out)
 		} else {
 			// A target without its password credential is current state, not a denial.
 			exec(`CREATE TABLE public.removal_saved_credential AS SELECT * FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
