@@ -89,7 +89,7 @@ func NewAuthRateLimiter(c AuthRateConfig) (*AuthRateLimiter, error) {
 		if row.Rate == "rate.signup" || row.Rate == "rate.signin" || row.Rate == "rate.delivery" || row.Rate == "rate.provider" || row.Rate == "rate.provider-callback" {
 			operations[id] = row.Rate
 		}
-		if row.Rate == "rate.auth" && (id == "identity.passkey.register-options" || id == "identity.passkey.signin-options") {
+		if row.Rate == "rate.auth" && (id == "identity.passkey.register-options" || id == "identity.passkey.signin-options" || id == "identity.mfa.security-key-assert-options") {
 			operations[id] = row.Rate
 		}
 	}
@@ -273,6 +273,15 @@ func (l *AuthRateLimiter) AdmitSigninIdentifier(ctx context.Context, facts Netwo
 // not authentication or reusable permission; outages and ambiguity deny.
 func (l *AuthRateLimiter) AdmitPasskeyOptionsIP(ctx context.Context, facts NetworkFacts, operationID string) (AuthRateResult, error) {
 	return l.admitAuthDimension(ctx, facts, operationID, "", false, "rate.auth")
+}
+
+// AdmitSecurityKeyAssertOptionsIP debits only rate.auth's tenant/IP bucket for
+// security-key assertion options under an MFA continuation, before native
+// custody. The continuation's own attempt budget charges each options round
+// natively; this is rate admission, not authentication or reusable
+// permission. Outages and ambiguity deny.
+func (l *AuthRateLimiter) AdmitSecurityKeyAssertOptionsIP(ctx context.Context, facts NetworkFacts) (AuthRateResult, error) {
+	return l.admitAuthDimension(ctx, facts, "identity.mfa.security-key-assert-options", "", false, "rate.auth")
 }
 
 // AdmitPasskeyOptionsIdentifier debits only rate.auth's tenant/identifier10/10m

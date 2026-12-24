@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- AuthRateLimiter.AdmitSecurityKeyAssertOptionsIP admits security-key
+  assertion options on rate.auth's original IP bucket.
+
 - Register the native `identity.sso.enforcement.recovery-exclusion` row
   from `http/sso_enforcement_recovery_exclusion_contracts.json`: POST
   `/v1/sso/enforcement/recovery-exclusion`, fresh `org:sso-enforce`, CSRF,
