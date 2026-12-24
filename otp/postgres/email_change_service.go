@@ -189,8 +189,16 @@ func originalChangeExpiry(o email.ChangeOrigin) (time.Time, error) {
 	return expires, nil
 }
 
+// validAt judges the change origin, which the application clock stamped, on
+// database time now: the origin may lead now by identity.MaximumStampLead and
+// its expiry is decided at the judging instant.
 func (p *emailChangeSendProfile) validAt(now time.Time) bool {
-	return p != nil && !now.Before(p.origin.Spec.IssuedAt) && now.Before(p.expiresAt)
+	return p != nil && emailChangeOriginCurrent(p.origin.Spec.IssuedAt, p.expiresAt, now)
+}
+
+func emailChangeOriginCurrent(issuedAt, expiresAt, now time.Time) bool {
+	at, err := identity.DeadlineInstant(now, issuedAt)
+	return err == nil && at.Before(expiresAt)
 }
 
 func newEmailChangeSendProfile(p *Contributor, original email.ChangeOrigin) (*emailChangeSendProfile, error) {

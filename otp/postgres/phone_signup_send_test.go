@@ -131,9 +131,9 @@ func TestPhoneSignupSendOriginalRejectsMismatchedPreAuthBeforeDependentWork(t *t
 		"changed policy":             func(f *phoneSignupOriginalFixture) { f.binding.PolicyVersion++ },
 		"existing subject":           func(f *phoneSignupOriginalFixture) { f.binding.UserID = "user"; f.binding.AnonymousFlowID = "" },
 		"enrollment schema":          func(f *phoneSignupOriginalFixture) { f.binding.SchemaID = "identity.phone.send-verification.native-v1" },
-		"before original issue": func(f *phoneSignupOriginalFixture) {
+		"before original issue beyond the maximum stamp lead": func(f *phoneSignupOriginalFixture) {
 			flow, _ := f.original.Bindings()
-			f.at = flow.Binding.IssuedAt.Add(-time.Second).UTC().Truncate(time.Microsecond)
+			f.at = flow.Binding.IssuedAt.Add(-identity.MaximumStampLead - time.Second).UTC().Truncate(time.Microsecond)
 		},
 		"original expired": func(f *phoneSignupOriginalFixture) {
 			flow, _ := f.original.Bindings()

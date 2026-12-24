@@ -30,8 +30,15 @@ import (
 // The protected email and audit/outbox effects are existing deliberate SQL
 // seams. Session/credential authority, OTP and coordinator execution are real.
 func TestNativeSessionOTPPrimaryComposition(t *testing.T) {
-	for _, mode := range []string{"csrf-current", "csrf-changed", "csrf-stripped", "metered-correct", "metered-wrong", "metered-cap", "metered-concurrent-first", "metered-concurrent-replay", "metered-final-correct", "metered-final-wrong", "metered-disabled", "metered-audit-failure", "consume", "wrong-denial", "takeover", "rollback", "recovery-revoked", "recovery-unknown", "session-revoked", "family-revoked", "user-blocked", "credential-disabled", "stale-authorization", "stale-directory", "user-epoch", "identifier-epoch", "credential-epoch", "credential-version", "session-expired", "freshness-expired", "freshness-lock-expiry", "credential-lock-expiry", "initiation", "initiation-revoked", "initiation-expired", "initiation-near-expiry"} {
+	for _, mode := range []string{"csrf-current", "csrf-changed", "csrf-stripped", "metered-correct", "metered-wrong", "metered-cap", "metered-concurrent-first", "metered-concurrent-replay", "metered-final-correct", "metered-final-wrong", "metered-disabled", "metered-audit-failure", "consume", "wrong-denial", "takeover", "rollback", "recovery-revoked", "recovery-unknown", "session-revoked", "family-revoked", "user-blocked", "credential-disabled", "stale-authorization", "stale-directory", "user-epoch", "identifier-epoch", "credential-epoch", "credential-version", "session-expired", "freshness-expired", "freshness-lock-expiry", "credential-lock-expiry", "initiation", "initiation-revoked", "initiation-expired", "initiation-near-expiry", "initiation-application-2s-ahead", "initiation-application-100ms-behind", "initiation-application-beyond-maximum-lead"} {
 		t.Run(mode, func(t *testing.T) {
+			// The skew modes stamp the original session as an application clock
+			// ahead of or behind PostgreSQL would; within the maximum stamp lead
+			// they run "initiation", beyond it the initiation is refused.
+			sessionAge, skewed := map[string]time.Duration{"initiation-application-2s-ahead": -2 * time.Second, "initiation-application-100ms-behind": 100 * time.Millisecond, "initiation-application-beyond-maximum-lead": -identity.MaximumStampLead - time.Second}[mode]
+			if skewed && mode != "initiation-application-beyond-maximum-lead" {
+				mode = "initiation"
+			}
 			ctx, db, peer := otpDatabase(t)
 			directory := kernel.DirectoryAuthorityMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 12}, Version: 13}, Version: 14, GlobalAuthorityID: "deployment", TenantIDs: []identity.TenantID{"tenant"}}
 			for i, source := range []migrations.Source{directory, MigrationSource{Schema: "otp_store", Version: 100}, LockoutMigrationSource{Schema: "otp_store", Version: 101}, ConsumingMigrationSource{Schema: "otp_store", Version: 102}, sessionpg.MigrationSource{Schema: "session_store", Version: 200}} {
@@ -67,6 +74,9 @@ func TestNativeSessionOTPPrimaryComposition(t *testing.T) {
 				t.Fatal(err)
 			}
 			config, command, attempt, original := nativeSessionFixture(t)
+			if skewed {
+				config, command, attempt, original = nativeSessionFixture(t, sessionAge)
+			}
 			if mode == "session-expired" || mode == "initiation-expired" {
 				config, command, attempt, original = nativeSessionFixture(t, 2*time.Hour)
 			}
