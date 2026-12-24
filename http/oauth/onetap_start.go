@@ -306,8 +306,8 @@ func newOneTapStartHandler(c OneTapStartConfig, redirect *oneTapRedirectStartBin
 // writeOneTapStartPending answers an in-progress or unknown native start 202
 // with its original command ID, and Retry-After when the native hint is known.
 // Such a start is neither a denial nor proof that nothing was committed, so it
-// never takes the 503 path; it releases no browser state. It reports whether it
-// answered.
+// does not take the 503 path unless its command ID is missing or malformed; it
+// releases no browser state. It reports whether it answered.
 func writeOneTapStartPending(w http.ResponseWriter, command identity.CommandID, outcome identity.CommitOutcome, retry time.Duration, err error) bool {
 	var busy identity.InProgressError
 	var unknown identity.UnknownCommitError
@@ -330,11 +330,11 @@ func writeOneTapStartPending(w http.ResponseWriter, command identity.CommandID, 
 	default:
 		return false
 	}
-	body := map[string]string{"commitOutcome": state}
-	if _, err := identity.ParseCommandID(string(command)); err == nil {
-		body["commandID"] = string(command)
+	// Without its command a client cannot follow the outcome up: fail closed.
+	if _, err := identity.ParseCommandID(string(command)); err != nil {
+		return false
 	}
-	wire, err := json.Marshal(body)
+	wire, err := json.Marshal(map[string]string{"commitOutcome": state, "commandID": string(command)})
 	if err != nil {
 		return false
 	}

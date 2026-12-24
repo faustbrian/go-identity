@@ -620,3 +620,32 @@ func TestOneTapStartAnswersInProgressAndUnknownAsAccepted(t *testing.T) {
 		})
 	}
 }
+
+// An unfinished start without a well-formed command ID cannot be followed up,
+// so it fails closed with 503 instead of a 202.
+func TestOneTapStartFailsClosedOnUnfinishedStartWithoutCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		arrange func(*oneTapStartProbe)
+	}{
+		{"in-progress without command", func(p *oneTapStartProbe) {
+			p.result.Outcome, p.result.CommandID, p.result.RetryAfter = identity.CommitOutcomeInProgress, "", time.Second
+		}},
+		{"unknown with malformed command", func(p *oneTapStartProbe) {
+			p.result.Outcome, p.result.CommandID = identity.CommitOutcomeUnknown, "not-a-command"
+		}},
+		{"in-progress error without command", func(p *oneTapStartProbe) {
+			p.result.Outcome, p.result.CommandID = identity.CommitOutcomeInProgress, ""
+			p.err = identity.InProgressError{RetryAfter: time.Second}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, p, _, device, _ := oneTapStartFixture(t)
+			tc.arrange(p)
+			w := serveOneTapStart(t, c, oneTapStartRequest(oneTapPromptBody, device))
+			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "" || w.Header().Get("Set-Cookie") != "" || strings.Contains(w.Body.String(), "commandID") {
+				t.Fatal("an unfinished start without its command was not refused 503", w.Code, w.Body.String())
+			}
+		})
+	}
+}
