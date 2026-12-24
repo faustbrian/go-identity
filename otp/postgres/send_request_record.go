@@ -69,7 +69,7 @@ func (s sendRequestRecord) validate(binding identity.CommandBinding) error {
 			return ErrInvalidCommand
 		}
 		original, _ := flow.mfaOriginal.Bindings()
-		if s.issuedAt.Before(original.Binding.IssuedAt) || s.expiresAt.After(original.Binding.ExpiresAt) {
+		if !stampedWithinFlow(s.issuedAt, original.Binding.IssuedAt) || s.expiresAt.After(original.Binding.ExpiresAt) {
 			return ErrInvalidCommand
 		}
 		return nil
