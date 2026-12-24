@@ -2310,6 +2310,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.oauthOrganizationAPIKeyHistorySchema = oauthOrganizationAPIKeySchema
 	s.features.socialOAuth = socialOAuthOwner
 	s.features.oauthFirstPassword = oauthFirstPassword
+	// Not an OTP consumer: its plan validation rejects any OTP
+	// (password/postgres first_password_oauth_phase.go ValidateFeatureCommand).
 	s.features.httpAccountList = httpAccountList
 	s.features.httpProfileUpdate = httpProfileUpdate
 	s.features.oauthProxyPreview = oauthProxyPreview
