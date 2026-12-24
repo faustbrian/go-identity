@@ -168,6 +168,7 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if out.packages == 0 {
+		printLoadErrors(stderr, out.info.Errors)
 		_, _ = fmt.Fprintln(stderr, "gosecpkg: no package was scanned for", strings.Join(patterns, " "))
 		return 2
 	}
@@ -182,4 +183,19 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// printLoadErrors writes every collected error, sorted by file, so a run
+// that scanned nothing still says why.
+func printLoadErrors(w io.Writer, errs map[string][]gosec.Error) {
+	files := make([]string, 0, len(errs))
+	for file := range errs {
+		files = append(files, file)
+	}
+	sort.Strings(files)
+	for _, file := range files {
+		for _, e := range errs[file] {
+			_, _ = fmt.Fprintf(w, "gosecpkg: %s: %s\n", file, e.Err)
+		}
+	}
 }

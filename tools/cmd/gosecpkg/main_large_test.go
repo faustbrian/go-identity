@@ -125,3 +125,39 @@ func TestScanReportsARealLoadFailure(t *testing.T) {
 		t.Fatalf("exit %d, want 1", code)
 	}
 }
+
+// TestScanCountsAPackageThatFailsToLoad names one missing and one valid
+// package; the missing one loads with no name and its error must count.
+func TestScanCountsAPackageThatFailsToLoad(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"go.mod":       "module example.com/partial\n\ngo 1.27.0\n",
+		"fine/fine.go": "package fine\n\nfunc F() int { return 1 }\n",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := scan(dir, []string{"./absent", "./fine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.packages != 1 || got.errors == 0 {
+		t.Fatalf("packages=%d errors=%d %v", got.packages, got.errors, got.info.Errors)
+	}
+	absent := false
+	for key := range got.info.Errors {
+		absent = absent || strings.Contains(key, "absent")
+	}
+	if !absent {
+		t.Fatalf("the nameless package's error was not recorded: %v", got.info.Errors)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"./absent"}, dir, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "absent") || !strings.Contains(errOut.String(), "no package was scanned") {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+}
