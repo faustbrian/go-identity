@@ -170,7 +170,10 @@ func (p *passwordOTPSendPhase) browser(now time.Time) error {
 	if f.Binding.Intent.Origin != p.input.Origin || f.Binding.Intent.CallbackURL != p.input.Callback || f.Binding.ID != p.request.PreAuthID {
 		return identity.ForbiddenError{}
 	}
-	if now.Before(p.input.ChildIssuedAt) || !now.Before(p.input.ChildExpiresAt) || now.Before(p.native.IssuedAt) || !now.Before(p.native.ExpiresAt) || p.observedUntil.IsZero() || !time.Now().Before(p.observedUntil) {
+	// ChildIssuedAt is stamped by the application clock and the native send
+	// IssuedAt by the database clock; now is database time in kernel work and
+	// application time in the admission check.
+	if _, ok := continuationInstant(now, p.input.ChildIssuedAt, p.input.ChildExpiresAt, p.native.ExpiresAt, p.native.IssuedAt); !ok || p.observedUntil.IsZero() || !time.Now().Before(p.observedUntil) {
 		return identity.ForbiddenError{}
 	}
 	return nil
