@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Define the security-key second-factor enrollment port:
+  SecurityKeyEnrollmentService with its options and verify requests and
+  results. Requests redact their session, proof, CSRF and browser response
+  custody. The port grants no authority; native composition owns the
+  ceremony, risk and the original session.
+
 - An authenticated TOTP step-up may prove the organization owner actions
   `identity.organization.archive`, `restore`, `delete` and `owner-transfer`.
 
