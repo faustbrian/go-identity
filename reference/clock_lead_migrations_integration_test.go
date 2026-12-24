@@ -7,12 +7,16 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	database "github.com/faustbrian/go-postgres"
@@ -161,6 +165,39 @@ func TestMFAClockLeadInstallsAfterTheRecordHistories(t *testing.T) {
 	state := &storeState{pool: pool}
 	if reason, ok := requireMFAClockLeadSessionSchema(ctx, state, catalog); !ok {
 		t.Fatal("readiness refused the installed MFA clock lead", reason)
+	}
+	// The applied clock lead stays in the catalog from its installed CHECK
+	// even when the current selection would not choose it.
+	installed := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, pool: pool}}
+	kept, err := installed.mfaClockLeadMigrationCatalog(ctx, nil)
+	if err != nil || mfaClockLeadCatalogSchema(kept) != "session_store" {
+		t.Fatal("applied MFA clock lead dropped from the catalog", err)
+	}
+	// Enabling passkey MFA after the clock lead is refused before any SQL
+	// runs, and the session schema is unchanged.
+	snapshot := func() string {
+		var defs string
+		if err := db.QueryRowContext(ctx, `SELECT coalesce(string_agg(c.conname||'='||pg_catalog.pg_get_constraintdef(c.oid),';' ORDER BY c.conname),'') FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('session_store.sessions')`).Scan(&defs); err != nil {
+			t.Fatal(err)
+		}
+		return defs
+	}
+	before := snapshot()
+	passkey, err := (sessionpg.PasskeyMFAMigrationSource{Schema: "session_store", Version: 1, PreviousConstraint: "session_record_binding_v9"}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := append(slices.Clone(catalog[:len(catalog)-1]), migrationHistory{namespace: "identity_passkey_mfa_session", history: passkey, owners: map[migrations.Version]ModuleID{1: "identity/session/postgres"},
+		guards: []migrationGuard{{version: 1, schema: "session_store", constraints: []string{"sessions.session_record_binding_passkey_mfa_v1", "sessions.session_credential_continuation_passkey_mfa_v1"}}}})
+	var invalid identity.InvalidInputError
+	if _, err := installed.mfaClockLeadMigrationCatalog(ctx, enabled); !errors.As(err, &invalid) || invalid.Field != "reference_mfa_clock_lead_frozen" {
+		t.Fatal("passkey MFA enabled after the clock lead was not refused", err)
+	}
+	if _, err := installed.mfaClockLeadMigrationCatalog(ctx, catalog[:len(catalog)-1]); err != nil {
+		t.Fatal("unchanged applied lineage refused", err)
+	}
+	if snapshot() != before {
+		t.Fatal("refused selection changed the session schema")
 	}
 	if _, err := db.ExecContext(ctx, `ALTER TABLE session_store.sessions DROP CONSTRAINT session_record_binding_clock_lead_guard_v1`); err != nil {
 		t.Fatal(err)
