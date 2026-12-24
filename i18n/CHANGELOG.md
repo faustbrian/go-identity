@@ -12,6 +12,11 @@
 - Locale anonymization now returns a recorded acknowledgement even when a
   hold was placed after it; a hold blocks only a first erasure.
 
+- The PostgreSQL preference command checks the accepted session's
+  acceptance window on the accepting service's clock and judges the session
+  across clocks on database time, instead of revalidating the Get result on
+  database time. Requires the session release with `GetResult.Validate`.
+
 - Add the storage-neutral preference lifecycle contributor with exact typed export and erase-all binding through the existing native owners.
 
 - Add the opt-in native M37 locale deletion consumer. Erase retained locale
