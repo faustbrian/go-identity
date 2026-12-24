@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Report a journaled risk denial of a send as 403 `denied` and a risk
+  throttle as 429 `rate_limited` with `Retry-After`, both `not_committed` and
+  final for their Idempotency-Key. Localized sends require
+  `identity.otp.send.denied`.
+
 - Localized email-signin Send requires `identity.otp.send.captcha_rejected` when
   `Captcha` is selected.
 

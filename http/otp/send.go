@@ -139,10 +139,11 @@ func (SendState) LogValue() slog.Value { return slog.StringValue("otphttp.SendSt
 // existing device custody are mandatory. No fallback creates a replacement.
 // Email owns normalization; trusted IP and scoped device feed native admission.
 // Shared rate.delivery precedes one Send, with no automatic retries. Responses
-// are no-store/nosniff JSON: 202 accepted, 400 input, 403 origin, 404 path,
-// 405 method, 421 host, 429 rate, 409 conflict/in-progress, 503 unavailable.
-// A 429 for the send family's resend interval or hourly limit is final for
-// its Idempotency-Key; a later send needs a new key.
+// are no-store/nosniff JSON: 202 accepted, 400 input, 403 origin or risk
+// denial, 404 path, 405 method, 421 host, 429 rate, 409 conflict/in-progress,
+// 503 unavailable. A 429 for the send family's resend interval or hourly
+// limit or a risk throttle, and a 403 risk denial, are final for their
+// Idempotency-Key; a later send needs a new key.
 // Errors preserve safe original outcome without claiming rollback or delivery.
 // This constructor selects no feature metadata or full OTP/reference journey.
 func NewEmailSigninSendHandler(c EmailSigninSendConfig) (http.Handler, error) {
@@ -442,6 +443,13 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				// the key is usable again at once: retry it with a new token.
 				// Every other refusal keeps its own outcome.
 				reject(w, r, signinFailure{status: 403, code: "captcha_rejected"})
+				return
+			}
+			if result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.ForbiddenError)) {
+				// The risk policy denied it definitely, before any send effect,
+				// and the refusal is final for its Idempotency-Key.
+				a.out.CommitOutcome = "not_committed"
+				reject(w, r, signinFailure{status: 403, code: "denied"})
 				return
 			}
 			if err != nil || r.Context().Err() != nil || result.CommandID == "" || result.Outcome != identity.CommitOutcomeCommitted {

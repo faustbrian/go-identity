@@ -256,7 +256,7 @@ func TestEmailSigninSendFeatureActualWire(t *testing.T) {
 }
 
 func TestEmailSigninSendRouterResponsesMatchWire(t *testing.T) {
-	for _, mode := range []string{"success", "unknown", "conflict", "in_progress", "canceled-commit", "canceled-unknown", "canceled-conflict", "canceled-in_progress", "invalid", "plaintext", "origin", "host", "method", "rejected"} {
+	for _, mode := range []string{"success", "unknown", "conflict", "in_progress", "canceled-commit", "canceled-unknown", "canceled-conflict", "canceled-in_progress", "invalid", "plaintext", "origin", "host", "method", "rejected", "denied", "throttled"} {
 		t.Run(mode, func(t *testing.T) {
 			c, owner, r := sendFixture(t)
 			want, media := 202, "application/json"
@@ -296,6 +296,11 @@ func TestEmailSigninSendRouterResponsesMatchWire(t *testing.T) {
 				owner.result = otp.SendResult{}
 				owner.err = identity.HookRejectedError{Reasons: []identity.PolicyReason{"private-operator-reason"}}
 				want = http.StatusForbidden
+			case "denied":
+				// A journaled risk denial: definite and final for the key.
+				owner.result.Outcome, owner.err, want = identity.CommitOutcomeNotCommitted, identity.ForbiddenError{}, http.StatusForbidden
+			case "throttled":
+				owner.result.Outcome, owner.err, want = identity.CommitOutcomeNotCommitted, otp.NewSendLimitedError(30*time.Second), http.StatusTooManyRequests
 			}
 			f, err := otphttp.NewEmailSigninSendFeature(c)
 			if err != nil {
@@ -316,6 +321,16 @@ func TestEmailSigninSendRouterResponsesMatchWire(t *testing.T) {
 			}
 			if len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" || (mode == "in_progress" && w.Header().Get("Retry-After") != "2") {
 				t.Fatal("unsafe response custody or retry")
+			}
+			if mode == "denied" || mode == "throttled" {
+				var out otphttp.SendResponse
+				code, retry := "denied", ""
+				if mode == "throttled" {
+					code, retry = "rate_limited", "30"
+				}
+				if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != code || out.CommitOutcome != "not_committed" || out.Accepted || w.Header().Get("Retry-After") != retry {
+					t.Fatal("risk refusal not a final not-committed refusal", w.Body.String())
+				}
 			}
 			if strings.HasPrefix(mode, "canceled-") {
 				var out otphttp.SendResponse

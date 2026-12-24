@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -83,11 +82,13 @@ func TestEmailSigninSendCaptchaRequiresTokenAndNeverFallsBack(t *testing.T) {
 	if definite.Code != http.StatusForbidden || json.Unmarshal(definite.Body.Bytes(), &refused) != nil || refused.Accepted || refused.Error != "captcha_rejected" || refused.CommitOutcome != "not_committed" || native.calls != 2 {
 		t.Fatal("CAPTCHA rejection not reported as a retryable not-committed refusal", definite.Code)
 	}
-	// Another definite refusal is not a CAPTCHA rejection and keeps its outcome.
+	// Another definite refusal (a journaled risk denial) is not a CAPTCHA
+	// rejection: it is the final 403 denied, keeping its outcome.
 	native.err = identity.ForbiddenError{}
 	other := httptest.NewRecorder()
 	handler.ServeHTTP(other, sendBody(t, r, valid))
-	if other.Code == http.StatusForbidden || strings.Contains(other.Body.String(), "captcha_rejected") || native.calls != 3 {
+	var otherOut otphttp.SendResponse
+	if other.Code != http.StatusForbidden || json.Unmarshal(other.Body.Bytes(), &otherOut) != nil || otherOut.Error != "denied" || otherOut.CommitOutcome != "not_committed" || native.calls != 3 {
 		t.Fatal("non-CAPTCHA refusal reported as a CAPTCHA rejection", other.Code)
 	}
 	native.err, native.result = errors.New("synthetic denial"), otp.SendResult{}
@@ -155,7 +156,7 @@ func TestEmailSigninSendCaptchaLocalizesDefiniteRefusal(t *testing.T) {
 	config := otphttp.SendLocalizationConfig{DefaultLocale: "en"}
 	for _, locale := range []string{"en", "fi"} {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected", "captcha_rejected"} {
+		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected", "denied", "captcha_rejected"} {
 			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.otp.send." + code), Template: locale + ": " + code})
 		}
 		catalog, err := i18n.NewCatalog(locale, messages)

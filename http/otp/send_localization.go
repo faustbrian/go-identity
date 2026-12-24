@@ -38,7 +38,7 @@ func (SendLocalizationConfig) MarshalText() ([]byte, error) {
 	return nil, identityhttp.ErrInvalidInput
 }
 
-var sendPublicErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected"}
+var sendPublicErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected", "denied"}
 
 // Only the already-public classification enters the registry. Native errors,
 // destination, flow and command custody never become interpolation inputs.
