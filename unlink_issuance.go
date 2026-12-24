@@ -38,7 +38,7 @@ func BuildAccountUnlinkProofPayload(s AccountUnlinkProofSpec) (capability.Payloa
 		return capability.Payload{}, invalid
 	}
 	parent := original.Primary.Proof
-	if issued.Before(parent.IssuedAt) || expires.After(parent.ExpiresAt) {
+	if !unlinkProofFollowsParent(issued, parent.IssuedAt) || expires.After(parent.ExpiresAt) {
 		return capability.Payload{}, invalid
 	}
 	intent := AccountUnlinkCommand{
@@ -51,4 +51,14 @@ func BuildAccountUnlinkProofPayload(s AccountUnlinkProofSpec) (capability.Payloa
 		Resource: string(intent.Change.AccountID), Operation: intent.Binding.OperationID,
 		MaxUses: 1, IssuedAt: issued, NotBefore: issued, ExpiresAt: expires, Caveats: unlinkCaveats(intent),
 	}, nil
+}
+
+// unlinkProofFollowsParent orders the unlink proof's issue time after its
+// parent password proof's. The parent is stamped on the clock that verified
+// the password, usually the application clock, while the unlink proof is
+// stamped on database time truncated to the second, so the parent may lead
+// it by up to MaximumStampLead.
+func unlinkProofFollowsParent(issued, parent time.Time) bool {
+	_, err := DeadlineInstant(issued, parent)
+	return err == nil
 }
