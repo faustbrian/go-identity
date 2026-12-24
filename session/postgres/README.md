@@ -853,29 +853,47 @@ application-clock stamps. The Go owners admit those up to
 replaces the installed record CHECK with the identical predicate in which
 `Proof.IssuedAt <= MFA.VerifiedAt` becomes `<= VerifiedAt + 5 seconds` and
 `MFA.ValidUntil <= VerifiedAt + 5 minutes` becomes `+ 5 minutes 5 seconds`.
+The security-key branches compare those pairs as nanosecond text; the
+replacement compares them as timestamptz, so PostgreSQL may admit up to one
+microsecond past the Go bound, and the Go owners stay the exact authority.
 Until it is installed, such a record fails its INSERT or UPDATE with SQLSTATE
 23514.
 
-Install it last in the record-constraint chain, after every other record
-source the history uses (password MFA, passkey MFA, trusted-device, security
-key, phone OTP, organization MFA password and OAuth MFA). Set
-`PreviousConstraint` to the record CHECK installed at that point, from
-`session_record_binding_v7` through `session_record_binding_oauth_mfa_v1`,
-and allocate three consecutive permanent versions:
+Install order, enforced when the expansion runs:
+
+1. The record history through `MFAOTPRecordMigrationSource` (binding v9).
+2. Any of the passkey-MFA, trusted-device, password-MFA, security-key, phone
+   OTP and organization MFA password record sources the deployment uses, in
+   the order their own notes require.
+3. `OAuthMFAMigrationSource`, as the last record source.
+4. `MFAClockLeadMigrationSource` at three consecutive permanent versions.
+
+The expansion refuses with SQLSTATE 55000 unless the installed record and
+continuation CHECKs are exactly the validated OAuth MFA pair and the record
+CHECK contains the v9 branch. It then runs in three stages:
 
 1. **Expand** adds `session_record_binding_clock_lead_v1` NOT VALID beside the
-   predecessor. It holds ACCESS EXCLUSIVE only to add the constraint and scans
-   no rows.
+   OAuth MFA check. It holds ACCESS EXCLUSIVE only to add the constraint and
+   scans no rows.
 2. **Validate** scans existing rows under SHARE UPDATE EXCLUSIVE, so ordinary
    reads and writes continue.
-3. **Cutover** drops the predecessor under a brief ACCESS EXCLUSIVE lock.
+3. **Cutover** drops the OAuth MFA record check and renames
+   `session_credential_continuation_oauth_mfa_v1` to
+   `session_credential_continuation_clock_lead_v1`, under a brief ACCESS
+   EXCLUSIVE lock.
 
-Each stage waits at most two seconds for its lock and is safe to rerun. The
-credential-continuation CHECK and stored rows are unchanged, and there is no
-down migration. Earlier record sources are not changed and do not accept
-`session_record_binding_clock_lead_v1`, so no older record source can follow
-it. A record-CHECK source written later must accept it as its predecessor; it
-is the only new predecessor such a source needs to recognise.
+Each stage waits at most two seconds for its lock and is safe to rerun.
+Stored rows and the continuation predicate are unchanged, and there is no
+down migration. `RequireOAuthMFASessionSchema` accepts the clock-lead pair.
+
+No existing record source can follow the clock lead: each names a
+predecessor check that the clock lead drops or renames, so it fails closed.
+A record source written later must accept
+`session_record_binding_clock_lead_v1` and
+`session_credential_continuation_clock_lead_v1` as its predecessors and keep
+both names: add its replacements NOT VALID under temporary names, validate
+them, then drop the predecessors and rename the replacements back. These are
+the only predecessors such a source needs to recognise.
 
 ## Atomic magic-link session effects
 

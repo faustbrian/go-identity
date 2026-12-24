@@ -164,8 +164,9 @@ ALTER TABLE @schema@.sessions VALIDATE CONSTRAINT session_credential_continuatio
 `
 
 // RequireOAuthMFASessionSchema is the startup readiness check for OAuth MFA
-// sessions: the OAuth-primary record and continuation constraints must be the
-// installed, validated ones. Anything else is schema-incompatible
+// sessions: the OAuth-primary record and continuation constraints, or the
+// clock-lead pair that MFAClockLeadMigrationSource derived from them, must be
+// the installed, validated ones. Anything else is schema-incompatible
 // (ForbiddenError); a failed read is UnavailableError. It reads catalog
 // metadata only, through the borrowed pool within the caller's deadline.
 func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, schema string) error {
@@ -178,9 +179,13 @@ func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, sche
 	bounded, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	var ready bool
-	err := pool.Raw().QueryRow(bounded, `SELECT count(*) FILTER (WHERE c.conname IN ($2,$3) AND c.convalidated)=2
+	// MFAClockLeadMigrationSource replaces the pair with the clock-lead pair,
+	// which keeps the OAuth branch; its marker names the OAuth MFA check.
+	err := pool.Raw().QueryRow(bounded, `SELECT (count(*) FILTER (WHERE c.conname IN ($2,$3) AND c.convalidated)=2
+  OR count(*) FILTER (WHERE c.conname IN ($4,$5) AND c.convalidated)=2
+  AND bool_or(c.conname=$4 AND pg_catalog.obj_description(c.oid,'pg_constraint') LIKE 'identity.mfa-clock-lead.v1:' || $2 || ':%'))
  AND count(*) FILTER (WHERE c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%')=2
- FROM pg_catalog.pg_constraint c WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c'`, pgx.Identifier{schema}.Sanitize(), oauthMFARecordConstraint, oauthMFAContinuationConstraint).Scan(&ready)
+ FROM pg_catalog.pg_constraint c WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c'`, pgx.Identifier{schema}.Sanitize(), oauthMFARecordConstraint, oauthMFAContinuationConstraint, mfaClockLeadConstraint, mfaClockLeadContinuationConstraint).Scan(&ready)
 	if err != nil {
 		if cause := identity.CallerCause(ctx); cause != nil {
 			return cause
