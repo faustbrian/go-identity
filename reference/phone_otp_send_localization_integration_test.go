@@ -56,7 +56,7 @@ type referencePhoneOTPSendLocalizationFixture struct {
 
 // referenceOTPSendErrorCodes is every public OTP Send error code a selected
 // localization catalog must cover (http/otp sendPublicErrorCodes).
-var referenceOTPSendErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected"}
+var referenceOTPSendErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected", "denied"}
 
 func (f *referencePhoneOTPSendLocalizationFixture) configure(t *testing.T, c *reference.StoreConfiguration) {
 	t.Helper()

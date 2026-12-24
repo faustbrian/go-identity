@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- OTP send and Magic-link request report a journaled risk denial as 403
+  `denied` and a risk throttle as 429 `rate_limited` with `Retry-After`; a
+  same-key retry returns the same refusal. Localized OTP send catalogs need
+  `identity.otp.send.denied`.
+
 - The selected Magic-link CAPTCHA request reports a provider rejection as 403
   `captcha_rejected`; the same key then succeeds with a new token.
 

@@ -16,6 +16,7 @@ import (
 type MagicLinkRequestService interface {
 	magiclink.RequestService
 	magichttp.RequestService
+	magichttp.RequestRiskRefuser
 }
 
 // MagicLinkCaptchaRequestService adds the selected native request port to the
@@ -103,6 +104,16 @@ func (f composedMagicCaptchaRequest) CaptchaRejected(err error) bool {
 	f.state.mu.Lock()
 	defer f.state.mu.Unlock()
 	return f.state.features != nil && f.state.features.magicLinkCaptcha && f.state.features.magicRequest != nil && f.state.features.magicRequest.CaptchaRejected(err)
+}
+
+// RiskRefusal classifies only the native owner's journaled risk refusal.
+func (f composedMagicRequest) RiskRefusal(err error) (time.Duration, bool) {
+	f.state.mu.Lock()
+	defer f.state.mu.Unlock()
+	if f.state.features == nil || f.state.features.magicRequest == nil {
+		return 0, false
+	}
+	return f.state.features.magicRequest.RiskRefusal(err)
 }
 
 func (f composedMagicRequest) Request(ctx context.Context, r magiclink.RequestRequest) (magiclink.RequestResult, error) {
