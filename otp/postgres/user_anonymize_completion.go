@@ -377,3 +377,6 @@ func (s *AnonymizedOTPCompletion) LockUserAnonymizeOTPConsumer(ctx context.Conte
 	}
 	return challenge, nil
 }
+
+// The completion is the owner the kernel recovery confirms challenges with.
+var _ kernel.UserAnonymizeOTPConsumerOwner = (*AnonymizedOTPCompletion)(nil)
