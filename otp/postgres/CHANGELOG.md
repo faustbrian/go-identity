@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- OTP signin no longer refuses an MFA-enrolled recipient, or one whose factor
+  authority is missing or changed, before the attempt. The attempt is charged
+  and answered exactly like a wrong code, recovery included, so the response
+  and the budgets it spends reveal nothing about the account's MFA state.
 - `ReadUserAnonymizeOTPCompletion` returns an absent checkpoint as
   `postgres.ErrUserAnonymizeCompletionPending` wrapping
   `ErrOTPAnonymizationCompletionAbsent`, so the kernel retries it; every

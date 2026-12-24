@@ -55,6 +55,26 @@ func (p *Contributor) signinFactors(command identity.Command, plan kernel.OTPAtt
 	return recipient.User.ID, version, false, nil
 }
 
+// countedSigninFactors is signinFactors for the counted attempt only. A
+// native-factor signin whose custody froze no known-empty generation was
+// refused by the recipient's factor state before the attempt was prepared;
+// it is charged as a denial, exactly like a wrong code, instead of being
+// refused, so the refusal reveals nothing about the account's MFA state.
+// Reservation and protected apply keep signinFactors' strict refusal.
+func (p *Contributor) countedSigninFactors(command identity.Command, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, bool, error) {
+	f, ok := command.Feature()
+	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) || !p.signin.knownEmptyFactors ||
+		p.signin.phoneMFA && p.codec.phoneMFASigninCommand(f, plan) {
+		user, version, phoneMFA, err := p.signinFactors(command, plan)
+		return user, version, phoneMFA, false, err
+	}
+	_, recipient, version, err := p.codec.restoreSigninWithFactors(command, plan)
+	if err != nil {
+		return "", 0, false, false, ErrInvalidCommand
+	}
+	return recipient.User.ID, version, false, version == 0, nil
+}
+
 func (p *Contributor) signinFactorsFromSpec(spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, error) {
 	if p == nil || p.signin == nil || spec.Operation != p.signin.operation(spec.Operation.SubjectRequirement) {
 		return "", 0, false, nil

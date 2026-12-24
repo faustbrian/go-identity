@@ -230,7 +230,7 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 	}
 	// Observe the selected user's epoch BEFORE evaluation. A later protected
 	// comparison rejects a policy change rather than adopting a newer epoch.
-	factorVersion, enrolled, err := s.readSigninFactors(ctx, *custody.recipient)
+	factorVersion, enrolled, err := s.readSigninFactorsForAttempt(ctx, *custody.recipient)
 	if err != nil {
 		return result, err
 	}
@@ -342,6 +342,20 @@ func (s *SigninService) readSigninFactors(ctx context.Context, recipient kernel.
 		return 0, false, err
 	}
 	return state.Version(), false, nil
+}
+
+// readSigninFactorsForAttempt is readSigninFactors for a public attempt. A
+// definite refusal of the recipient's factor state (enrolled, missing or
+// unreadable as known-empty) does not end the request early: the attempt goes
+// on with no frozen generation, and the native owner charges it as a denial
+// exactly like a wrong code. Only that ForbiddenError is absorbed.
+func (s *SigninService) readSigninFactorsForAttempt(ctx context.Context, recipient kernel.RecipientRecord) (uint64, bool, error) {
+	version, enrolled, err := s.readSigninFactors(ctx, recipient)
+	var forbidden identity.ForbiddenError
+	if errors.As(err, &forbidden) {
+		return 0, false, nil
+	}
+	return version, enrolled, err
 }
 
 // authorizeRecipient uses the existing policy engine, not a new MFA flag or

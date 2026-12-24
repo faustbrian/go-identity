@@ -51,7 +51,7 @@ func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSou
 	if err := s.source.requireCurrent(ctx, spec.Binding, custody.authority, flow); err != nil {
 		return result, err
 	}
-	factorVersion, enrolled, err := s.readSigninFactors(ctx, *custody.recipient)
+	factorVersion, enrolled, err := s.readSigninFactorsForAttempt(ctx, *custody.recipient)
 	if err != nil {
 		return result, err
 	}
@@ -76,7 +76,7 @@ func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSou
 	if err := s.source.requireCurrent(ctx, spec.Binding, custody.authority, flow); err != nil {
 		return result, err
 	}
-	currentFactorVersion, currentEnrolled, err := s.readSigninFactors(ctx, *custody.recipient)
+	currentFactorVersion, currentEnrolled, err := s.readSigninFactorsForAttempt(ctx, *custody.recipient)
 	if err != nil {
 		return result, err
 	}

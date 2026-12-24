@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
@@ -227,7 +228,7 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 	if err != nil {
 		return 0, err
 	}
-	user, factorVersion, phoneMFA, err := p.signinFactors(command, b.Plan)
+	user, factorVersion, phoneMFA, signinDenied, err := p.countedSigninFactors(command, b.Plan)
 	if err != nil {
 		return 0, err
 	}
@@ -257,8 +258,15 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 			return 0, err
 		}
 	} else if factorVersion != 0 {
+		// A definite refusal of the frozen known-empty generation, because the
+		// user enrolled a factor or the generation changed or vanished, is
+		// charged as a denial like a wrong code. Other errors still abort.
 		if err := mfapg.RequireOTPSigninAttemptFactors(ctx, w, p, user, factorVersion); err != nil {
-			return 0, err
+			var forbidden identity.ForbiddenError
+			if !errors.As(err, &forbidden) {
+				return 0, err
+			}
+			signinDenied = true
 		}
 	}
 	if err = requireNativeFlow(ctx, w, p, flow, nil); err != nil {
@@ -324,9 +332,12 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 		}
 	}
 	var d otp.AttemptDecision
-	if factorDenied {
+	switch {
+	case factorDenied:
 		d, err = p.codec.verifier.EvaluatePhoneRecoveryDenial(row.challenge, a, now)
-	} else {
+	case signinDenied:
+		d, err = p.codec.verifier.EvaluateSigninDenial(row.challenge, a, now)
+	default:
 		d, err = p.codec.verifier.EvaluateAttempt(row.challenge, a, now)
 	}
 	if err != nil {
