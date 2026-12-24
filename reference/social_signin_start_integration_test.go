@@ -321,6 +321,10 @@ func proveNativeSocialSessionCompletion(t *testing.T, ctx context.Context, c ref
 		proveNativeSocialSigninToken(t, ctx, c, d, owner, service, r, start, f)
 		return
 	}
+	if f.mode == "token-mfa" {
+		proveNativeSocialSigninTokenMFA(t, ctx, c, d, owner, service, r, f)
+		return
+	}
 	if f.mode == "popup" {
 		proveNativeSocialSigninPopup(t, ctx, c, d, owner, service, r, start, f)
 		return
