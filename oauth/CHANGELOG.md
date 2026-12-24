@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Judge a proxy OIDC evidence binding, which the production database clock
+  issues, at `identity.DeadlineInstant` when sealing and opening: an issue
+  time up to `identity.MaximumStampLead` ahead of this host's clock is
+  admitted, one further ahead is refused. Requires the go-identity release
+  with `DeadlineInstant`.
+
 - Add `SigninMFAChallenge` and `SigninCallbackResult.MFA`: the outcome of a
   signin whose verified user has enrolled factors, with no session. It
   carries the continuation ID, the selectable methods, its expiry, the
