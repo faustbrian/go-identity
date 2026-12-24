@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	goidentity "github.com/faustbrian/go-identity"
 	oauth "github.com/faustbrian/go-identity/oauth"
 )
 
@@ -68,9 +69,13 @@ func TestOIDCReauthenticationExchangeRequiresOriginalSignedFreshness(t *testing.
 	}{
 		{"fresh", testNow.Unix(), testNow.Add(-time.Second), testNow, testNow.Add(time.Minute), testNow.Add(30 * time.Second), true},
 		{"missing auth_time", nil, testNow.Add(-time.Second), testNow, testNow.Add(time.Minute), testNow.Add(30 * time.Second), false},
-		{"before original start", testNow.Add(-2 * time.Second).Unix(), testNow.Add(-time.Second), testNow, testNow.Add(time.Minute), testNow.Add(30 * time.Second), false},
+		// The start is database time, so auth_time may precede it by up to
+		// goidentity.MaximumStampLead; one second further is refused.
+		{"before original start within the lead", testNow.Add(-2 * time.Second).Unix(), testNow.Add(-time.Second), testNow, testNow.Add(time.Minute), testNow.Add(30 * time.Second), true},
+		{"before original start just past the lead", testNow.Add(-goidentity.MaximumStampLead - 2*time.Second).Unix(), testNow.Add(-time.Second), testNow, testNow.Add(time.Minute), testNow.Add(30 * time.Second), false},
+		{"database start leads this clock by 2s", testNow.Add(-time.Second).Unix(), testNow.Add(2 * time.Second), testNow, testNow.Add(time.Minute), testNow.Add(30 * time.Second), true},
 		{"future auth_time", testNow.Add(time.Second).Unix(), testNow.Add(-time.Second), testNow, testNow.Add(time.Minute), testNow.Add(30 * time.Second), false},
-		{"same second before subsecond start", testNow.Unix(), testNow.Add(250 * time.Millisecond), testNow.Add(900 * time.Millisecond), testNow.Add(time.Minute), testNow.Add(30 * time.Second), false},
+		{"same second before subsecond start", testNow.Unix(), testNow.Add(250 * time.Millisecond), testNow.Add(900 * time.Millisecond), testNow.Add(time.Minute), testNow.Add(30 * time.Second), true},
 		{"next provider second", testNow.Add(time.Second).Unix(), testNow.Add(250 * time.Millisecond), testNow.Add(2 * time.Second), testNow.Add(time.Minute), testNow.Add(30 * time.Second), true},
 		{"signed proof expiry caps evidence", testNow.Unix(), testNow.Add(-time.Second), testNow, testNow.Add(10 * time.Second), testNow.Add(30 * time.Second), true},
 		{"expired signed proof inside ordinary skew", testNow.Add(-2 * time.Second).Unix(), testNow.Add(-3 * time.Second), testNow, testNow.Add(-time.Second), testNow.Add(30 * time.Second), false},
@@ -122,7 +127,7 @@ func TestOIDCReauthenticationExchangeRequiresOriginalSignedFreshness(t *testing.
 				t.Fatal("genuine signed fresh response did not return verified identity", err)
 			}
 			authTime, present := identity.AuthenticationTime()
-			if !present || authTime.Before(test.start) || authTime.After(test.now) || identity.IDTokenExpiresAt() != test.signedExpiry || identity.EvidenceExpiresAt() != minTimeForReauthenticationTest(test.signedExpiry, test.deadline) {
+			if !present || authTime.Add(goidentity.MaximumStampLead).Before(test.start) || authTime.After(test.now) || identity.IDTokenExpiresAt() != test.signedExpiry || identity.EvidenceExpiresAt() != minTimeForReauthenticationTest(test.signedExpiry, test.deadline) {
 				t.Fatal("fresh identity changed signed times or original evidence deadline")
 			}
 			if strings.Contains(string(mustJSONReauthenticationIdentity(t, identity)), "synthetic-") {
@@ -145,7 +150,7 @@ func TestOIDCReauthenticationExpiredOriginalStopsBeforeProviderIO(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(provider.Close)
-	for _, window := range [][2]time.Time{{{}, testNow.Add(time.Minute)}, {testNow, {}}, {testNow, testNow}, {testNow.Add(-time.Minute), testNow}, {testNow.Add(time.Second), testNow.Add(time.Minute)}} {
+	for _, window := range [][2]time.Time{{{}, testNow.Add(time.Minute)}, {testNow, {}}, {testNow, testNow}, {testNow.Add(-time.Minute), testNow}, {testNow.Add(goidentity.MaximumStampLead + time.Second), testNow.Add(time.Minute)}} {
 		identity, err := provider.ReauthenticationExchange(t.Context(), callback(t), verifier(t), testNonce, window[0], window[1])
 		requireReauthenticationError(t, err, oauth.InvalidInput)
 		if identity.Subject() != "" {
