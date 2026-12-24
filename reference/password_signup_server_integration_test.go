@@ -392,7 +392,9 @@ type signupGraphExtensions struct {
 	securityKeyEnrollment *referenceSecurityKeyEnrollmentFixture
 	// securityKeyAssertion selects security-key assertion options for a
 	// password-MFA continuation, proved after a genuine password sign-in.
-	securityKeyAssertion                           *referenceSecurityKeyAssertionFixture
+	securityKeyAssertion *referenceSecurityKeyAssertionFixture
+	// mfaSelfRevoke proves self revoke-one from a password/TOTP session.
+	mfaSelfRevoke                                  *referenceMFASelfRevokeFixture
 	emailOTPReset                                  *referenceEmailOTPResetFixture
 	socialOIDCSignup                               string
 	identitytestTOTPEnrollment                     bool
@@ -2004,13 +2006,20 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection || extensions.oauthPairwiseAccountSelection {
 		configureReferenceAccountSets(t, &c, origin)
 	}
-	if extensions.sessionSelfDeviceList {
+	// MFA self revoke-one journeys select the route without the ordinary
+	// single-factor inventory and revoke proofs.
+	mfaSelfRevokeRoute := extensions.mfaSelfRevoke != nil || extensions.securityKeyAssertion != nil
+	if extensions.sessionSelfDeviceList || mfaSelfRevokeRoute {
 		c.Session.DeviceHistory = true
 		c.HTTPSession.SelfDeviceInventory = true
 	}
-	if extensions.sessionSelfRevoke {
+	if extensions.sessionSelfRevoke || mfaSelfRevokeRoute {
 		c.HTTPSession.SelfRevoke = true
 		c.HTTPRate.AtomicAdmission = true
+	}
+	if mfaSelfRevokeRoute {
+		c.Session.RevokeSetHistory = true
+		c.HTTPSession.SelfRevokeSet = &reference.HTTPSessionRevokeSetConfiguration{RevokeOther: true, RevokeAll: true, MaximumSessions: 64}
 	}
 	if witness := extensions.canonicalSessionLifecycle; witness != nil {
 		witness.configure(t, &c)
@@ -4584,23 +4593,24 @@ END $$`); err != nil {
 	if seen["identity.session.select-active"] != (extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection || extensions.oauthPairwiseAccountSelection) {
 		t.Fatal("account-set selector OpenAPI selection differs from configured HTTP")
 	}
-	if seen["identity.session.list"] != extensions.sessionSelfDeviceList {
+	mfaSelfRevokeRoutes := extensions.mfaSelfRevoke != nil || extensions.securityKeyAssertion != nil
+	if seen["identity.session.list"] != (extensions.sessionSelfDeviceList || mfaSelfRevokeRoutes) {
 		t.Fatal("self-device inventory OpenAPI selection differs from configured HTTP")
 	}
-	if extensions.sessionSelfDeviceList {
+	if extensions.sessionSelfDeviceList || mfaSelfRevokeRoutes {
 		wantOperations++
 	}
-	if seen["identity.session.revoke-one"] != extensions.sessionSelfRevoke {
+	if seen["identity.session.revoke-one"] != (extensions.sessionSelfRevoke || mfaSelfRevokeRoutes) {
 		t.Fatal("self revoke operation does not match opt-in selection")
 	}
-	if extensions.sessionSelfRevoke {
+	if extensions.sessionSelfRevoke || mfaSelfRevokeRoutes {
 		wantOperations++
 	}
 	for _, operation := range []string{"identity.session.revoke-other", "identity.session.revoke-all"} {
-		if seen[operation] != extensions.sessionSelfRevokeSet {
+		if seen[operation] != (extensions.sessionSelfRevokeSet || mfaSelfRevokeRoutes) {
 			t.Fatal("self revoke-set operation does not match opt-in selection", operation)
 		}
-		if extensions.sessionSelfRevokeSet {
+		if extensions.sessionSelfRevokeSet || mfaSelfRevokeRoutes {
 			wantOperations++
 		}
 	}
@@ -6080,7 +6090,16 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if fixture := extensions.securityKeyAssertion; fixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
-			fixture.prove(t, ctx, f, c, client, network.URL, origin, user, readSession)
+			fixture.prove(t, ctx, f, c, features, workers, messages, client, network.URL, origin, user, readSession)
+		}
+	}
+	if fixture := extensions.mfaSelfRevoke; fixture != nil {
+		previous := f.afterPasswordTOTP
+		f.afterPasswordTOTP = func(factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrf string) {
+			if previous != nil {
+				previous(factor, secret, cookies, csrf)
+			}
+			fixture.proveTOTP(t, ctx, client, network.URL, origin, features, workers, messages, factor, secret, cookies, csrf)
 		}
 	}
 	if witness := extensions.emailOTPReset; witness != nil {

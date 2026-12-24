@@ -27,6 +27,10 @@ type sessionSelfRevokeState struct {
 	duration           time.Duration
 	rate               *identityhttp.KeyedSecretRateLimiter
 	canonicalLifecycle bool
+	// mfa admits password MFA sessions (TOTP, OTP, recovery-code and
+	// security-key) as callers and targets; the native revoke-one owner
+	// fences each session's own factor.
+	mfa bool
 }
 
 func composeSessionSelfRevoke(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, executor *sessionpg.CookieRevokeOneExecutor) (*sessionSelfRevokeState, error) {
@@ -38,7 +42,9 @@ func composeSessionSelfRevoke(c StoreConfiguration, d ReferenceDependencies, rea
 	}
 	invalid := identity.InvalidInputError{Field: "reference_session_self_revoke"}
 	p, h := c.PasswordSignin, c.HTTPSession
-	if c.Session == nil || p == nil || p.Native.Transport != password.CookieSignin || p.MFA != nil || p.TOTP != nil || p.Recovery != nil || p.OTP != nil || p.TrustedDevice != nil || p.TrustedDeviceUse != nil ||
+	// Trusted-device sessions stay outside this route: their own device
+	// authority is not fenced by the self-revoke selection.
+	if c.Session == nil || p == nil || p.Native.Transport != password.CookieSignin || p.TrustedDevice != nil || p.TrustedDeviceUse != nil ||
 		h.Transport != session.CredentialCookie || !h.SelfDeviceInventory || h.AccountSessions || c.Session.Stateless != nil || executor == nil || reader == nil || len(c.Session.CSRFKeys) == 0 || c.HTTPRate == nil || !c.HTTPRate.AtomicAdmission {
 		return nil, invalid
 	}
@@ -47,7 +53,7 @@ func composeSessionSelfRevoke(c StoreConfiguration, d ReferenceDependencies, rea
 	if err != nil {
 		return nil, err
 	}
-	return &sessionSelfRevokeState{reader: reader, targets: targets, executor: executor, keys: append([]session.CSRFKey(nil), c.Session.CSRFKeys...), authorize: e.Authorization, policyID: e.PolicyID, policyVersion: e.PolicyVersion, now: e.Clock.Now, duration: c.Session.Native.MaximumDuration, canonicalLifecycle: h.CanonicalSelfRevokeLifecycle}, nil
+	return &sessionSelfRevokeState{mfa: p.MFA != nil, reader: reader, targets: targets, executor: executor, keys: append([]session.CSRFKey(nil), c.Session.CSRFKeys...), authorize: e.Authorization, policyID: e.PolicyID, policyVersion: e.PolicyVersion, now: e.Clock.Now, duration: c.Session.Native.MaximumDuration, canonicalLifecycle: h.CanonicalSelfRevokeLifecycle}, nil
 }
 
 // Compose this once before publishing the graph, from its existing shared
@@ -82,6 +88,32 @@ func (s *sessionSelfRevokeState) operation(network identityhttp.NetworkConfig, c
 	}
 	config.Native = s
 	return sessionhttp.NewSelfRevokeOperation(config)
+}
+
+// revocableSession admits an ordinary password session, or with MFA
+// selected a password-primary MFA session of a selected method.
+func (s *sessionSelfRevokeState) revocableSession(record session.Session) bool {
+	if ordinaryPasswordRevokeSession(record) {
+		return true
+	}
+	return s.mfa && passwordMFARevokeSession(record)
+}
+
+// passwordMFARevokeSession is a password-primary session completed with
+// TOTP, OTP, a recovery code or a security key, without organization,
+// passkey or trusted-device authority.
+func passwordMFARevokeSession(record session.Session) bool {
+	spec, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	m, err := record.MFAAuthentication().Bindings()
+	if err != nil {
+		return false
+	}
+	vector, err := spec.Authority.Bindings()
+	method := m.Method == "totp" || m.Method == "otp" || m.Method == "recovery-code" || m.Method == "security-key"
+	return err == nil && method && spec.Authentication.Kind == session.AuthenticationVerified && spec.Authentication.Proof.Method == "password" && vector.Factor.Present && !vector.Organization.Present && !vector.Passkey.Present && record.TrustedDeviceAuthentication() == (session.TrustedDeviceAuthentication{})
 }
 
 func ordinaryPasswordRevokeSession(record session.Session) bool {
@@ -130,7 +162,7 @@ func (s *sessionSelfRevokeState) revokeAdmitted(ctx context.Context, in sessionh
 	if err != nil {
 		return out, session.ErrUnavailable
 	}
-	if !caller.Authenticated || !ordinaryPasswordRevokeSession(caller.Session) {
+	if !caller.Authenticated || !s.revocableSession(caller.Session) {
 		return out, session.ErrUnauthenticated
 	}
 	source, _ := caller.Session.Bindings()
@@ -167,7 +199,7 @@ func (s *sessionSelfRevokeState) revokeAdmitted(ctx context.Context, in sessionh
 		return out, session.ErrUnavailable
 	}
 	destination, err := target.Session.Bindings()
-	if err != nil || destination.TenantID != source.TenantID || destination.UserID != source.UserID || destination.Audience != source.Audience || !ordinaryPasswordRevokeSession(target.Session) {
+	if err != nil || destination.TenantID != source.TenantID || destination.UserID != source.UserID || destination.Audience != source.Audience || !s.revocableSession(target.Session) {
 		return out, identity.ForbiddenError{}
 	}
 	if destination.Version != in.ExpectedVersion {

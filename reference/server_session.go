@@ -70,7 +70,11 @@ type HTTPSessionConfiguration struct {
 	// cookie. It requires Session.DeviceHistory and cannot select ambient
 	// ordinary credentials alongside AccountSessions.
 	SelfDeviceInventory bool
-	SelfRevoke          bool
+	// SelfRevoke selects POST /v1/session/revoke-one for a sibling session of
+	// the same user. Password sign-in with MFA admits TOTP, OTP, recovery-code
+	// and security-key sessions as callers and targets; trusted-device
+	// sign-in is refused.
+	SelfRevoke bool
 	// CanonicalSelfRevokeLifecycle selects original-event publication only for
 	// the existing ordinary-cookie sibling revoke-one route. It requires
 	// SelfRevoke and Session.CanonicalLifecycleHistory. False preserves legacy

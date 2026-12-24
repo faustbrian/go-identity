@@ -32,6 +32,9 @@ type sessionSelfRevokeSetState struct {
 	policyVersion uint64
 	now           func() time.Time
 	duration      time.Duration
+	// mfa admits password MFA callers; the native set owner fences each
+	// caller's recorded factor.
+	mfa bool
 }
 
 func composeSessionSelfRevokeSet(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService) (*sessionSelfRevokeSetState, error) {
@@ -50,14 +53,21 @@ func composeSessionSelfRevokeSet(c StoreConfiguration, d ReferenceDependencies, 
 	if h.Transport != session.CredentialCookie || h.AccountSessions || p == nil || p.Native.Transport != password.CookieSignin {
 		return nil, invalid
 	}
-	if p.MFA != nil || p.TOTP != nil || p.Recovery != nil || p.OTP != nil || p.TrustedDevice != nil || p.TrustedDeviceUse != nil {
+	// Trusted-device sessions stay outside the set routes: their device
+	// authority is not fenced by this selection.
+	if p.TrustedDevice != nil || p.TrustedDeviceUse != nil {
 		return nil, invalid
+	}
+	var mfaPassword *sessionpg.IdentifierAdmissionConfig
+	if p.MFA != nil {
+		profile := p.Native.Profile
+		mfaPassword = &profile
 	}
 	if p.Native.Issuance.Cookie != native.Native.Cookie {
 		return nil, invalid
 	}
 	execution := native.Native.Execution
-	executor, err := sessionpg.NewCookieRevokeSetExecutor(d.PostgreSQL, sessionpg.RevokeSetExecutorConfig{Execution: execution, Sessions: reader}, native.CSRFKeys)
+	executor, err := sessionpg.NewCookieRevokeSetExecutor(d.PostgreSQL, sessionpg.RevokeSetExecutorConfig{Execution: execution, Sessions: reader, MFAPassword: mfaPassword}, native.CSRFKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +83,7 @@ func composeSessionSelfRevokeSet(c StoreConfiguration, d ReferenceDependencies, 
 		return nil, err
 	}
 	return &sessionSelfRevokeSetState{
-		config: profile, reader: reader, owner: owner, keys: append([]session.CSRFKey(nil), native.CSRFKeys...),
+		mfa: mfaPassword != nil, config: profile, reader: reader, owner: owner, keys: append([]session.CSRFKey(nil), native.CSRFKeys...),
 		authorize: execution.Authorization, policyID: execution.PolicyID, policyVersion: execution.PolicyVersion,
 		now: execution.Clock.Now, duration: native.Native.MaximumDuration,
 	}, nil
@@ -126,7 +136,7 @@ func (s *sessionSelfRevokeSetState) RevokeSetWithAdmission(ctx context.Context, 
 		return session.RevokeSetResult{}, session.ErrUnavailable
 	}
 	now := s.now()
-	if !caller.Authenticated || caller.ValidateAt(now) != nil || !ordinaryPasswordRevokeSession(caller.Session) {
+	if !caller.Authenticated || caller.ValidateAt(now) != nil || !ordinaryPasswordRevokeSession(caller.Session) && !(s.mfa && passwordMFARevokeSession(caller.Session)) {
 		return session.RevokeSetResult{}, session.ErrUnauthenticated
 	}
 	source, err := caller.Session.Bindings()
