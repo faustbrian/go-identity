@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -66,7 +67,7 @@ func TestOrganizationDeletionAPIKeyConsumerAcknowledgesAfterTheDrain(t *testing.
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(x.native.ctx)) }()
-	if _, err := consumer.Apply(x.native.ctx, tx, other); err == nil {
+	if _, err := consumer.Apply(x.native.ctx, tx, other); !errors.Is(err, apikey.ErrInvalid) {
 		t.Fatal("the consumer acknowledged another tenant's organization")
 	}
 }

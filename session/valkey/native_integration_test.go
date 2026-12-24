@@ -492,8 +492,29 @@ func TestNativeTLSValkey(t *testing.T) {
 		}
 		foreignCache.Close()
 	}
-	if err = c.Invalidate(ctx, "tenant-a", "session-a"); err != nil {
+	// The organization deletion cache consumer invalidates exactly the
+	// revoked sessions it is given, then acknowledges applied.
+	deletionKey, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, [32]byte{67})
+	if err != nil {
 		t.Fatal(err)
+	}
+	deletion, err := cache.NewOrganizationDeletionCacheConsumer(c, deletionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deletionCascade, err := identity.NewCascadeID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionAck, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: deletionCascade, Generation: 1, ConsumerID: "identity/session", ContractVersion: 1, EventProfile: identity.LifecycleEventKernelLifecycleSHA256V1, EventID: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", EventSchemaMajor: 1, CheckpointVersion: 2, MutationVersion: 2, Status: identity.LifecycleAcknowledgementApplied}, deletionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := [][]string{{"session-a"}, nil}
+	ack, err := deletion.Apply(ctx, cache.OrganizationDeletionCacheScope{TenantID: "tenant-a", ContractVersion: 1, SessionAcknowledgement: sessionAck},
+		func(context.Context, string) ([]string, error) { page := pages[0]; pages = pages[1:]; return page, nil })
+	if err != nil || !ack.Valid() || ack.Record().ConsumerID != cache.OrganizationDeletionCacheConsumerID {
+		t.Fatal("the organization deletion cache consumer did not invalidate and acknowledge", err)
 	}
 	if filled, e := c.Fill(ctx, checkpoint, positive); e != nil || filled {
 		t.Fatal("stale first-fill won exact invalidation", e)

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -14,19 +15,15 @@ import (
 const OrganizationDeletionSessionConsumerID = "identity/session"
 
 // OrganizationDeletionScope names one admitted organization deletion and the
-// lifecycle event its acknowledgement must cite. OrganizationCredentialVersion
-// is the organization's credential epoch after archive: every session bound
-// to an earlier epoch of that organization is already refused by the active
-// authority check, and it is the acknowledgement's checkpoint.
+// lifecycle event its acknowledgement must cite.
 type OrganizationDeletionScope struct {
-	TenantID                      identity.TenantID
-	OrganizationID                string
-	CascadeID                     identity.CascadeID
-	Generation                    uint64
-	ContractVersion               uint32
-	EventProfile                  identity.LifecycleEventProfileV1
-	EventID                       string
-	OrganizationCredentialVersion uint64
+	TenantID        identity.TenantID
+	OrganizationID  string
+	CascadeID       identity.CascadeID
+	Generation      uint64
+	ContractVersion uint32
+	EventProfile    identity.LifecycleEventProfileV1
+	EventID         string
 }
 
 // OrganizationDeletionSessionResult reports one bounded pass. Revoked names
@@ -72,10 +69,15 @@ func NewOrganizationDeletionSessionConsumer(pool *database.Pool, c OrganizationD
 
 // Apply revokes at most Limit active sessions whose active organization is the
 // deleted one. When none remain it seals the applied acknowledgement with the
-// organization credential epoch as its checkpoint; otherwise the caller runs
-// another pass.
+// organization's credential epoch as its checkpoint, read and share-locked in
+// the same transaction from the organization owner's table in this database:
+// archive and deletion each advance it, so every session bound to an earlier
+// epoch is already refused by the active authority check. Otherwise the
+// caller runs another pass. A session refresh rotates the same, still active
+// session after its authority is revalidated, so a revoked session cannot
+// refresh into a new one.
 func (c *OrganizationDeletionSessionConsumer) Apply(ctx context.Context, tx pgx.Tx, s OrganizationDeletionScope) (OrganizationDeletionSessionResult, error) {
-	if ctx == nil || c == nil || tx == nil || !scopeID(string(s.TenantID)) || !scopeID(s.OrganizationID) || s.Generation == 0 || s.ContractVersion == 0 || s.OrganizationCredentialVersion == 0 {
+	if ctx == nil || c == nil || tx == nil || !scopeID(string(s.TenantID)) || !scopeID(s.OrganizationID) || s.Generation == 0 || s.ContractVersion == 0 {
 		return OrganizationDeletionSessionResult{}, identity.InvalidInputError{Field: "session_organization_deletion_scope"}
 	}
 	if _, err := identity.ParseCascadeID(string(s.CascadeID)); err != nil {
@@ -111,8 +113,17 @@ WHERE s.tenant_id=selected.tenant_id AND s.session_id=selected.session_id RETURN
 			return out, nil
 		}
 	}
+	var epoch string
+	err = tx.QueryRow(ctx, `SELECT credential_version::text FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2 AND state IN('archived','deleted') FOR SHARE`, string(s.TenantID), s.OrganizationID).Scan(&epoch)
+	if err != nil {
+		return OrganizationDeletionSessionResult{}, readError(ctx, err)
+	}
+	checkpoint, err := strconv.ParseUint(epoch, 10, 64)
+	if err != nil || checkpoint < 2 || strconv.FormatUint(checkpoint, 10) != epoch {
+		return OrganizationDeletionSessionResult{}, identity.UnavailableError{}
+	}
 	ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: s.CascadeID, Generation: s.Generation, ConsumerID: OrganizationDeletionSessionConsumerID, ContractVersion: s.ContractVersion,
-		EventProfile: s.EventProfile, EventID: s.EventID, EventSchemaMajor: 1, CheckpointVersion: s.OrganizationCredentialVersion, MutationVersion: s.OrganizationCredentialVersion,
+		EventProfile: s.EventProfile, EventID: s.EventID, EventSchemaMajor: 1, CheckpointVersion: checkpoint, MutationVersion: checkpoint,
 		Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: c.now().UnixMicro()}, c.key)
 	if err != nil {
 		return OrganizationDeletionSessionResult{}, identity.InvalidInputError{Field: "session_organization_deletion_acknowledgement"}

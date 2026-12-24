@@ -10,16 +10,14 @@ import (
 // organization deletion manifest.
 const OrganizationDeletionCacheConsumerID = "identity/apikey/valkey"
 
-// OrganizationDeletionCacheScope names one admitted organization deletion, the
-// lifecycle event its acknowledgement cites, and the organization credential
-// epoch that is its checkpoint.
+// OrganizationDeletionCacheScope names one admitted organization deletion.
+// APIKeyAcknowledgement is the API-key consumer's applied acknowledgement of
+// it: the cache consumer cites the same cascade, generation and event, and
+// takes its checkpoint, the organization credential epoch the API-key
+// consumer observed, rather than trusting a caller's value.
 type OrganizationDeletionCacheScope struct {
-	CascadeID                     identity.CascadeID
-	Generation                    uint64
-	ContractVersion               uint32
-	EventProfile                  identity.LifecycleEventProfileV1
-	EventID                       string
-	OrganizationCredentialVersion uint64
+	ContractVersion       uint32
+	APIKeyAcknowledgement identity.LifecycleAcknowledgementV1
 }
 
 // AcknowledgeOrganizationDeletion seals the API-key cache's applied
@@ -28,17 +26,18 @@ type OrganizationDeletionCacheScope struct {
 // credential version (OrganizationPositiveProjectionLookup), and archive and
 // deletion each advance the credential version, so no projection made before
 // the deletion can be looked up again; the cache holds no organization index
-// to sweep. Record the acknowledgement with the organization owner after the
-// API-key consumer has acknowledged.
+// to sweep. Record the acknowledgement with the organization owner beside the
+// API-key consumer's.
 func AcknowledgeOrganizationDeletion(s OrganizationDeletionCacheScope, key identity.LifecycleAcknowledgementEvidenceKey, now time.Time) (identity.LifecycleAcknowledgementV1, error) {
-	if key == (identity.LifecycleAcknowledgementEvidenceKey{}) || s.Generation == 0 || s.ContractVersion == 0 || s.OrganizationCredentialVersion < 2 || now.IsZero() {
+	if key == (identity.LifecycleAcknowledgementEvidenceKey{}) || s.ContractVersion == 0 || !s.APIKeyAcknowledgement.Valid() || now.IsZero() {
 		return identity.LifecycleAcknowledgementV1{}, ErrInvalidInput
 	}
-	if _, err := identity.ParseCascadeID(string(s.CascadeID)); err != nil {
+	upstream := s.APIKeyAcknowledgement.Record()
+	if upstream.ConsumerID != "identity/apikey" || upstream.Status != identity.LifecycleAcknowledgementApplied || upstream.CheckpointVersion < 2 {
 		return identity.LifecycleAcknowledgementV1{}, ErrInvalidInput
 	}
-	ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: s.CascadeID, Generation: s.Generation, ConsumerID: OrganizationDeletionCacheConsumerID, ContractVersion: s.ContractVersion,
-		EventProfile: s.EventProfile, EventID: s.EventID, EventSchemaMajor: 1, CheckpointVersion: s.OrganizationCredentialVersion, MutationVersion: s.OrganizationCredentialVersion,
+	ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: upstream.CascadeID, Generation: upstream.Generation, ConsumerID: OrganizationDeletionCacheConsumerID, ContractVersion: s.ContractVersion,
+		EventProfile: upstream.EventProfile, EventID: upstream.EventID, EventSchemaMajor: upstream.EventSchemaMajor, EventSchemaMinor: upstream.EventSchemaMinor, CheckpointVersion: upstream.CheckpointVersion, MutationVersion: upstream.CheckpointVersion,
 		Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: now.UnixMicro()}, key)
 	if err != nil {
 		return identity.LifecycleAcknowledgementV1{}, ErrInvalidInput

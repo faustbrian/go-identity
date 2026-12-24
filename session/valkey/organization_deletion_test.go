@@ -8,6 +8,27 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
+func sessionAcknowledgement(t *testing.T, consumer string, status identity.LifecycleAcknowledgementStatus, checkpoint uint64) identity.LifecycleAcknowledgementV1 {
+	t.Helper()
+	key, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, [32]byte{58})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cascade, err := identity.NewCascadeID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := identity.LifecycleAcknowledgementSpecV1{CascadeID: cascade, Generation: 1, ConsumerID: consumer, ContractVersion: 1, EventProfile: identity.LifecycleEventKernelLifecycleSHA256V1, EventID: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", EventSchemaMajor: 1, CheckpointVersion: checkpoint, MutationVersion: checkpoint, Status: status}
+	if status == identity.LifecycleAcknowledgementPending {
+		spec.CheckpointVersion, spec.MutationVersion, spec.LimitationCode = 0, 0, identity.LifecycleLimitationDependencyUnavailable
+	}
+	ack, err := identity.SealLifecycleAcknowledgementV1(spec, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ack
+}
+
 func TestOrganizationDeletionCacheConsumerAcknowledgesOnlyAnExhaustedIteration(t *testing.T) {
 	key, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, [32]byte{59})
 	if err != nil {
@@ -20,15 +41,13 @@ func TestOrganizationDeletionCacheConsumerAcknowledgesOnlyAnExhaustedIteration(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	cascade, err := identity.NewCascadeID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	scope := OrganizationDeletionCacheScope{TenantID: "tenant-a", CascadeID: cascade, Generation: 1, ContractVersion: 1, EventProfile: identity.LifecycleEventKernelLifecycleSHA256V1, EventID: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", OrganizationCredentialVersion: 3}
-	ack, err := c.Apply(context.Background(), scope, func(context.Context, string) ([]string, error) { return nil, nil })
-	r := ack.Record()
-	if err != nil || !ack.Valid() || r.ConsumerID != OrganizationDeletionCacheConsumerID || r.Status != identity.LifecycleAcknowledgementApplied || r.CheckpointVersion != 3 {
-		t.Fatal("an exhausted iteration did not acknowledge applied", err, r)
+	upstream := sessionAcknowledgement(t, "identity/session", identity.LifecycleAcknowledgementApplied, 3)
+	scope := OrganizationDeletionCacheScope{TenantID: "tenant-a", ContractVersion: 1, SessionAcknowledgement: upstream}
+	empty := func(context.Context, string) ([]string, error) { return nil, nil }
+	ack, err := c.Apply(context.Background(), scope, empty)
+	r, u := ack.Record(), upstream.Record()
+	if err != nil || !ack.Valid() || r.ConsumerID != OrganizationDeletionCacheConsumerID || r.Status != identity.LifecycleAcknowledgementApplied || r.CheckpointVersion != 3 || r.CascadeID != u.CascadeID || r.EventID != u.EventID {
+		t.Fatal("an exhausted iteration did not acknowledge applied from the session acknowledgement", err, r)
 	}
 	failure := errors.New("primary unavailable")
 	if ack, err := c.Apply(context.Background(), scope, func(context.Context, string) ([]string, error) { return nil, failure }); !errors.Is(err, failure) || ack.Valid() {
@@ -37,9 +56,15 @@ func TestOrganizationDeletionCacheConsumerAcknowledgesOnlyAnExhaustedIteration(t
 	if ack, err := c.Apply(context.Background(), scope, func(context.Context, string) ([]string, error) { return []string{""}, nil }); !errors.Is(err, ErrInvalidInput) || ack.Valid() {
 		t.Fatal("a non-advancing page acknowledged", err)
 	}
-	invalid := scope
-	invalid.OrganizationCredentialVersion = 0
-	if _, err := c.Apply(context.Background(), invalid, func(context.Context, string) ([]string, error) { return nil, nil }); !errors.Is(err, ErrInvalidInput) {
-		t.Fatal("a scope without the credential epoch acknowledged", err)
+	for name, ack := range map[string]identity.LifecycleAcknowledgementV1{
+		"another consumer": sessionAcknowledgement(t, "identity/apikey", identity.LifecycleAcknowledgementApplied, 3),
+		"pending session":  sessionAcknowledgement(t, "identity/session", identity.LifecycleAcknowledgementPending, 0),
+		"missing":          {},
+	} {
+		invalid := scope
+		invalid.SessionAcknowledgement = ack
+		if _, err := c.Apply(context.Background(), invalid, empty); !errors.Is(err, ErrInvalidInput) {
+			t.Fatal(name, "was accepted as the session acknowledgement", err)
+		}
 	}
 }

@@ -9,7 +9,11 @@
   checkpoint is the organization's credential epoch, which already denies
   every session bound to that organization. The caller records it with the
   organization owner in the same transaction. `RevokedSessions` pages the
-  revoked sessions for cache invalidation.
+  revoked sessions for cache invalidation. The consumer reads the
+  organization's credential epoch under a share lock from the organization
+  owner's table in the same database, and
+  `OrganizationDeletionSessionIndexMigrationSource` adds the concurrent
+  partial index both reads use.
 
 - Add `Repository.RequireSessionRevoked`, a proof inside the caller's Work
   that one exact session of a user is durably revoked, whatever revoked it,
