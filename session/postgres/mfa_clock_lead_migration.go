@@ -296,11 +296,13 @@ $identity_mfa_clock_lead_cutover$;
 // session schema that installs MFAClockLeadMigrationSource, with or without
 // OAuth MFA: the validated clock-lead record and continuation checks and the
 // guard must be the only record-binding and continuation checks installed,
-// and the record check must still be the one the clock lead installed (its
-// comment digest matches). Anything else is schema-incompatible
-// (ForbiddenError); when the clock-lead clauses are installed under another
-// name or the clock-lead pair is incomplete, the ForbiddenError is joined
-// with ErrMFAClockLeadReplaced. A failed read is UnavailableError. It reads
+// all three validated. Expression text and the marker digest are not
+// compared, so a PostgreSQL major upgrade that deparses the predicate
+// differently stays ready. Anything else is schema-incompatible
+// (ForbiddenError). A clock lead stopped before its cutover is joined with
+// ErrMFAClockLeadIncomplete; clock-lead clauses installed under another name
+// or an incomplete clock-lead pair are joined with ErrMFAClockLeadReplaced.
+// A failed read is UnavailableError. It reads
 // catalog metadata only, through the borrowed pool within the caller's
 // deadline. A schema that also installs OAuth MFA calls
 // RequireOAuthMFASessionSchema as well.
@@ -314,11 +316,10 @@ func RequireMFAClockLeadSessionSchema(ctx context.Context, pool *database.Pool, 
 	bounded, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	var ready bool
-	err := pool.Raw().QueryRow(bounded, `SELECT count(*) FILTER (WHERE c.conname IN ($2,$3,$4) AND c.convalidated)=3
- AND count(*) FILTER (WHERE c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%')=3
- AND coalesce(bool_or(c.conname=$2 AND pg_catalog.split_part(pg_catalog.obj_description(c.oid,'pg_constraint'),':',1)='identity.mfa-clock-lead.v1'
-  AND pg_catalog.split_part(pg_catalog.obj_description(c.oid,'pg_constraint'),':',5)=pg_catalog.md5(pg_catalog.pg_get_expr(c.conbin,c.conrelid))),false)
- FROM pg_catalog.pg_constraint c WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c'`, pgx.Identifier{schema}.Sanitize(), mfaClockLeadConstraint, mfaClockLeadContinuationConstraint, mfaClockLeadGuardConstraint).Scan(&ready)
+	// Only names and validation are checked here. The predicate digest in the
+	// marker is checked by the migration stages; deparsed expression text can
+	// change across PostgreSQL major versions, so readiness never compares it.
+	err := pool.Raw().QueryRow(bounded, mfaClockLeadReadinessSQL, pgx.Identifier{schema}.Sanitize(), mfaClockLeadConstraint, mfaClockLeadContinuationConstraint, mfaClockLeadGuardConstraint).Scan(&ready)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -333,3 +334,10 @@ func RequireMFAClockLeadSessionSchema(ctx context.Context, pool *database.Pool, 
 	}
 	return nil
 }
+
+// mfaClockLeadReadinessSQL requires exactly the validated clock-lead record,
+// continuation and guard checks among the record-binding and continuation
+// checks. It reads names and validation only.
+const mfaClockLeadReadinessSQL = `SELECT count(*) FILTER (WHERE c.conname IN ($2,$3,$4) AND c.convalidated)=3
+ AND count(*) FILTER (WHERE c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%')=3
+ FROM pg_catalog.pg_constraint c WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c'`
