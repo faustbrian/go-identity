@@ -84,10 +84,10 @@ require (
 	github.com/faustbrian/go-json-schema/v2 v2.0.2 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
 	github.com/faustbrian/go-migrations/v3 v3.2.2 // indirect
-	github.com/faustbrian/go-oauth-server v0.0.0-20261224065725-74ed1a2a98bf // indirect
-	github.com/faustbrian/go-oauth-server/device v0.0.0-20261224065725-74ed1a2a98bf // indirect
-	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261224065725-74ed1a2a98bf // indirect
-	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261224065725-74ed1a2a98bf // indirect
+	github.com/faustbrian/go-oauth-server v0.0.0-20261224151740-8313d3354017 // indirect
+	github.com/faustbrian/go-oauth-server/device v0.0.0-20261224151740-8313d3354017 // indirect
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261224151740-8313d3354017 // indirect
+	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261224151740-8313d3354017 // indirect
 	github.com/faustbrian/go-openapi/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-organization v0.0.0-20261221022016-c000548ea573 // indirect
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261221023109-a1d1212ad3c3 // indirect

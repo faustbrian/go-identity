@@ -30,7 +30,7 @@ require (
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d // indirect
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
-	github.com/faustbrian/go-oauth-server v0.0.0-20261224065725-74ed1a2a98bf // indirect
+	github.com/faustbrian/go-oauth-server v0.0.0-20261224151740-8313d3354017 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
