@@ -68,6 +68,9 @@ type TOTPVerifyConfig struct {
 	Audience        string
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// securityKey is set only by NewSecurityKeyAssertVerifyHandler; it is
+	// never selected through exported configuration.
+	securityKey SecurityKeyVerifyService
 }
 
 // TOTPVerifyResponse is no-store outcome metadata. SignedIn means this response
@@ -135,12 +138,14 @@ func NewTOTPVerifyHandlerWithMiddleware(c TOTPVerifyConfig, middleware []identit
 }
 
 func newCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseService, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	return newNativeCompletionHandler(c, recoveryService, nil, nil, middleware)
+	return newNativeCompletionHandler(c, recoveryService, nil, middleware)
 }
 
-func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseService, otpService OTPVerifyService, keyService SecurityKeyVerifyService, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseService, otpService OTPVerifyService, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
 	recovery := recoveryService != nil
 	otp := otpService != nil
+	// The security-key variant is selected only by its own constructor.
+	keyService := c.securityKey
 	key := keyService != nil
 	if c.PasskeyPrimary && (c.PasswordPrimary || recovery || otp) || c.PhoneOTPPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.TrustedDevice || recovery || otp) {
 		return nil, identityhttp.ErrInvalidInput

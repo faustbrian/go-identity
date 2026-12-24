@@ -10,10 +10,12 @@ const securityKeyAssertVerifyOperation = "identity.mfa.security-key-assert-verif
 
 // securityKeyAssertVerifyWire is the closed contract of the security-key
 // login completion route; it shares the password MFA completion responses.
-func securityKeyAssertVerifyWire(c SecurityKeyAssertVerifyConfig) *identityhttp.WireOperation {
+func securityKeyAssertVerifyWire(c SecurityKeyAssertVerifyConfig) (*identityhttp.WireOperation, error) {
 	wire := totpWire(TOTPVerifyConfig{CallbackURL: c.CallbackURL, Origin: c.Origin})
 	var definition map[string]any
-	_ = json.Unmarshal(wire.Definition, &definition)
+	if err := json.Unmarshal(wire.Definition, &definition); err != nil || definition == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	definition["operationId"] = securityKeyAssertVerifyOperation
 	definition["description"] = "Password-origin security-key login completion. Exact original continuation, flow/device cookies, HTTPS, Origin and callback are required. The native owner verifies the assertion against the account's one confirmed security key."
 	body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
@@ -25,6 +27,10 @@ func securityKeyAssertVerifyWire(c SecurityKeyAssertVerifyConfig) *identityhttp.
 		delete(properties, name)
 	}
 	body["required"] = []string{"commandID", "preAuthID", "continuationID", "token", "ceremonyID", "credential", "callbackURL"}
-	wire.Definition, _ = json.Marshal(definition)
-	return wire
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		return nil, err
+	}
+	wire.Definition = encoded
+	return wire, nil
 }

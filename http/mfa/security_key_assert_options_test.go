@@ -234,7 +234,10 @@ func TestSecurityKeyAssertVerifyHTTPRequiresNativeOwner(t *testing.T) {
 }
 
 func TestSecurityKeyAssertVerifyWireNamesTheAssertion(t *testing.T) {
-	wire := securityKeyAssertVerifyWire(SecurityKeyAssertVerifyConfig{CallbackURL: "https://login.example.com/cb", Origin: "https://login.example.com"})
+	wire, err := securityKeyAssertVerifyWire(SecurityKeyAssertVerifyConfig{CallbackURL: "https://login.example.com/cb", Origin: "https://login.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var definition struct {
 		OperationID string `json:"operationId"`
 		RequestBody struct {

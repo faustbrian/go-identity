@@ -368,7 +368,10 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = securityKeyAssertVerifyWire(*c.SecurityKeyAssertVerify)
+		op.Wire, err = securityKeyAssertVerifyWire(*c.SecurityKeyAssertVerify)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
 		operations = append(operations, op)
 	}
 	if c.URI != nil {
