@@ -66,6 +66,14 @@ func TestIdentitytestOrganizationDeleteRefusesInvalidInputBeforeTheDeleter(t *te
 			_, err := identitytest.IdentitytestOrganizationDelete(t, t.Context(), d, identitytest.OrganizationDeleteRequest{OrganizationID: "org fixture"})
 			return err
 		},
+		"control character in id": func(d *recordingOrganizationDeleter) error {
+			_, err := identitytest.IdentitytestOrganizationDelete(t, t.Context(), d, identitytest.OrganizationDeleteRequest{OrganizationID: "org\x7ffixture"})
+			return err
+		},
+		"invalid utf-8 id": func(d *recordingOrganizationDeleter) error {
+			_, err := identitytest.IdentitytestOrganizationDelete(t, t.Context(), d, identitytest.OrganizationDeleteRequest{OrganizationID: "org\xff"})
+			return err
+		},
 		"oversized id": func(d *recordingOrganizationDeleter) error {
 			_, err := identitytest.IdentitytestOrganizationDelete(t, t.Context(), d, identitytest.OrganizationDeleteRequest{OrganizationID: strings.Repeat("a", 129)})
 			return err
@@ -76,6 +84,16 @@ func TestIdentitytestOrganizationDeleteRefusesInvalidInputBeforeTheDeleter(t *te
 		if err := call(d); !errors.As(err, &invalid) || d.calls != 0 {
 			t.Fatal("invalid input reached the deleter or was not refused", name, err)
 		}
+	}
+}
+
+func TestIdentitytestOrganizationDeleteHonorsADoneContextBeforeTheDeleter(t *testing.T) {
+	d := &recordingOrganizationDeleter{result: identitytest.OrganizationDeleteResult{Outcome: identitytest.OrganizationDeleteCompleted}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	got, err := identitytest.IdentitytestOrganizationDelete(t, ctx, d, identitytest.OrganizationDeleteRequest{OrganizationID: "org"})
+	if !errors.Is(err, context.Canceled) || got.Outcome != 0 || d.calls != 0 {
+		t.Fatal("a cancelled context reached the deleter", got, err, d.calls)
 	}
 }
 

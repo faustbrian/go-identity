@@ -91,6 +91,9 @@ func IdentitytestOrganizationDelete(owner testing.TB, ctx context.Context, delet
 	if ctx == nil {
 		return OrganizationDeleteResult{}, identity.InvalidInputError{Field: "context"}
 	}
+	if err := ctx.Err(); err != nil {
+		return OrganizationDeleteResult{}, err
+	}
 	if !validOrganizationUpdateID(req.OrganizationID) {
 		return OrganizationDeleteResult{}, identity.InvalidInputError{Field: "organization_id"}
 	}
