@@ -10,6 +10,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/session"
 	webauthn "github.com/faustbrian/go-webauthn"
 )
 
@@ -74,6 +75,45 @@ func (SecurityKeyAssertVerifyRequest) MarshalText() ([]byte, error) {
 // LogValue emits only a constant redaction marker.
 func (SecurityKeyAssertVerifyRequest) LogValue() slog.Value {
 	return slog.StringValue("mfa.SecurityKeyAssertVerifyRequest(redacted)")
+}
+
+// SecurityKeyAssertVerifyResult separates the durable outcome from one-time
+// credential delivery. Only a fresh, error-free commit carries the session
+// token and CSRF token; replay, unknown outcomes and recovery carry neither.
+type SecurityKeyAssertVerifyResult struct {
+	Outcome   identity.CommitOutcome
+	Session   session.IssueResult
+	CSRFToken session.CSRFToken
+}
+
+// Format redacts credential delivery and correlated result metadata.
+func (SecurityKeyAssertVerifyResult) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("mfa.SecurityKeyAssertVerifyResult(redacted)"))
+}
+
+// MarshalJSON rejects implicit export of a reveal-once result.
+func (SecurityKeyAssertVerifyResult) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+
+// MarshalText rejects implicit text or map-key disclosure.
+func (SecurityKeyAssertVerifyResult) MarshalText() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+
+// LogValue redacts result and credential custody.
+func (SecurityKeyAssertVerifyResult) LogValue() slog.Value {
+	return slog.StringValue("mfa.SecurityKeyAssertVerifyResult(redacted)")
+}
+
+// SecurityKeyCompletionService completes a password-MFA continuation with a
+// verified security-key assertion and issues the session. Recovery takes only
+// the exact command correlation: it verifies nothing and never redelivers a
+// credential. Native composition owns verification, the continuation, the
+// browser, the session and ambiguity reconciliation.
+type SecurityKeyCompletionService interface {
+	AssertVerify(context.Context, SecurityKeyAssertVerifyRequest) (SecurityKeyAssertVerifyResult, error)
+	RecoverAssertVerify(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (SecurityKeyAssertVerifyResult, error)
 }
 
 // SecurityKeyAssertOptionsRequest borrows an original password-MFA

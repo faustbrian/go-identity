@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add SecurityKeyAssertVerifyResult and SecurityKeyCompletionService, the
+  port that completes a password-MFA continuation with a verified
+  security-key assertion and issues the session. Recovery takes only the
+  command correlation and never redelivers a credential.
+
 - Define the security-key second-factor sign-in options port:
   SecurityKeyAssertionService with SecurityKeyAssertOptionsRequest and its
   result. The request borrows the original password-MFA continuation and

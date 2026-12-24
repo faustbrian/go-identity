@@ -108,3 +108,16 @@ func TestSecurityKeyAssertOptionsInputPreservesContinuationCustody(t *testing.T)
 		t.Fatal("borrowed options input text-serialized")
 	}
 }
+
+func TestSecurityKeyAssertVerifyResultRedactsDelivery(t *testing.T) {
+	result := mfa.SecurityKeyAssertVerifyResult{Outcome: identity.CommitOutcomeCommitted}
+	if _, err := json.Marshal(result); err == nil {
+		t.Fatal("verify result serialized")
+	}
+	if _, err := result.MarshalText(); err == nil {
+		t.Fatal("verify result text-encoded")
+	}
+	if got := fmt.Sprint(result); got != "mfa.SecurityKeyAssertVerifyResult(redacted)" {
+		t.Fatal("verify result formatted", got)
+	}
+}
