@@ -22,6 +22,8 @@ github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 h1:9
 github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0/go.mod h1:Js70Ed9P2OFoP6fWMgJvzPb29O+sauJo687HIMK/ApU=
 github.com/faustbrian/go-identity v0.0.0-20261222073154-0fc235c54d2f h1:CDU/+Syiq9TiAa+yzD5CJniw+rP7vn7SP3b2gzu8u0U=
 github.com/faustbrian/go-identity v0.0.0-20261222073154-0fc235c54d2f/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
+github.com/faustbrian/go-identity v0.0.0-20261223102525-023a920c6877 h1:AHndti+cxsovxv7oaqduUiEdl/M+zlbJjxX9Gnu/Lh8=
+github.com/faustbrian/go-identity v0.0.0-20261223102525-023a920c6877/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 h1:XFlSTdRmnTbUMrVY1nRcwFUCtNR19cqP9XUoKqreHd0=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/http v0.0.0-20261224141529-7d1e472c7325 h1:VGZTNG0gFQUbAi7ERlWABt3OwGnS8A3OR21pCdLgecg=
@@ -32,6 +34,8 @@ github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d h1:1Q2K
 github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d/go.mod h1:IWUTgp7ZoGe9BJTfK9ayzV9NGbvkmk5DLan+zfDcea8=
 github.com/faustbrian/go-identity/session v0.0.0-20261223080450-337aff85c13d h1:fghpUNV/TONTk3JFHcOaF/DyZJfuqsvN3Q3A4OyVp2Y=
 github.com/faustbrian/go-identity/session v0.0.0-20261223080450-337aff85c13d/go.mod h1:HDkYtRpyIU+57ungSaYDhHYm8FE24tJWt76N8irN1Io=
+github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540 h1:W6pEGA5UwAK6xnf1RJyEftxCGg+CE7MIPwmpum4wMn0=
+github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540/go.mod h1:FpaoKs7b/Ug8XDMcHI/L3aNUI/N8lIBacpuD8Aa8yz8=
 github.com/faustbrian/go-json-schema/v2 v2.0.0 h1:88kzwDCcP8Xo3SaDyUzc6oWtl83id9P6uY/gjgyQ/74=
 github.com/faustbrian/go-json-schema/v2 v2.0.0/go.mod h1:ikxluAloOz0MuH7up4K9tIpKVGO/Y8z72wQ/hpvwHn4=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=
