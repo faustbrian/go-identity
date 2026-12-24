@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `Repository.RequireSessionRevoked`, a proof inside the caller's Work
+  that one exact session of a user is durably revoked, whatever revoked it,
+  holding the row FOR SHARE; a missing or active session is refused. Add
+  `SessionRevocationFinalMigrationSource`, a trigger that refuses moving a
+  session from revoked back to active, so the proof cannot be undone.
+
 - The session and session-cache anonymization completion sources wrap
   `ErrUserAnonymizeCompletionPending` while no acknowledgement is recorded,
   keeping `ErrRecordAbsent` in the chain.

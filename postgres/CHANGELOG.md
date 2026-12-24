@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `SSOSAMLLogoutSubjectRevokedRetirementOperation` and
+  `SSOSAMLLogoutSubjectExpiredRetirementOperation`, two more bases for
+  retiring an original SAML logout subject after provider deletion: its
+  session durably revoked by any revocation, or past its absolute expiry.
+  They share the logout basis's descriptor and lifecycle.
+
 - Add `ErrUserAnonymizeCompletionPending`, the one retryable error class a
   user anonymization completion source wraps when its native store holds no
   acknowledgement yet. Owner applications return it unchanged from Apply, so

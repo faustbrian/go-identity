@@ -16,6 +16,24 @@ func SSOSAMLLogoutSubjectRetirementOperation() identity.FeatureOperation {
 		SchemaID: "sso-saml-logout-subject-retirement-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
+// SSOSAMLLogoutSubjectRevokedRetirementOperation identifies retirement of an
+// original SAML logout subject whose session the session owner proves durably
+// revoked, by any revocation, inside the retirement Work. The RecordID is its
+// issuance. It shares the descriptor and lifecycle of the logout basis.
+func SSOSAMLLogoutSubjectRevokedRetirementOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "sso", OperationID: "identity.sso.saml-logout-subject.retire-revoked",
+		SchemaID: "sso-saml-logout-subject-revoked-retirement-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
+// SSOSAMLLogoutSubjectExpiredRetirementOperation identifies retirement of an
+// original SAML logout subject past its session's absolute expiry on the
+// database clock, which the custody owner proves in its write. The RecordID
+// is its issuance. It shares the descriptor and lifecycle of the logout basis.
+func SSOSAMLLogoutSubjectExpiredRetirementOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "sso", OperationID: "identity.sso.saml-logout-subject.retire-expired",
+		SchemaID: "sso-saml-logout-subject-expired-retirement-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
 // SSOSAMLLogoutSubjectRetirementDescriptor identifies the native custody owner.
 func SSOSAMLLogoutSubjectRetirementDescriptor() ContributorDescriptor {
 	return ContributorDescriptor{Owner: "sso/postgres", ContractID: "sso.saml-logout-subject-retirement", Version: 1}
