@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `ObserveUserAnonymizePasswordKernelResidue`, the kernel-owned half of
+  the `identity/password` anonymization residue gate. Under the caller's
+  locked admission it reports whether any password-change input, generated
+  change, reset, email-OTP reset, phone reset or signup output, signup input
+  or attributed phone reset input for the user still holds a live payload,
+  and separately whether the tenant holds phone reset inputs that only the
+  native owner can attribute. A hold returns Held before any storage read;
+  families without installed storage are skipped.
+
 - Admit the password compromise lifecycle cascade in the compromise's own
   commit. `PasswordCompromiseCascadeMigrationSource` extends the status cascade
   scope (expansion then validation, after every other scope rebuild; factor
