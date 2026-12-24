@@ -266,6 +266,13 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 			if r.generate && ctx.Err() == nil && releasableRefusal(phase, original, err) && c.releaseRefusedPreparation(ctx, q, r.journal, owner) == nil {
 				return identity.CommandResult{}, PreparationRefusedError{}
 			}
+			// A journaled risk refusal is the key's definite terminal result;
+			// a refusal that fails to journal is plain and its lease expires.
+			if denied, ok := deniableRefusal(phase, original, err); ok && r.generate && ctx.Err() == nil {
+				if result, journalErr := c.denyUnstartedPreparation(ctx, q, admitted, r.journal, owner, denied); journalErr == nil {
+					return result, denied
+				}
+			}
 			return identity.CommandResult{}, preparationAdmissionError(ctx, err)
 		}
 		if err := checkPreparationAdmission(ctx, r.admission); err != nil {
@@ -894,7 +901,7 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 		return preparationReservation{}, result, err
 	} else if disposed {
 		// The authenticated terminal denial cannot refreeze disposed input.
-		return r, *r.journal.result, featureFailureError(r.journal.failureCode)
+		return r, *r.journal.result, journalFailureError(ctx, tx, r.journal)
 	}
 	if retainsDeclaration && !newActiveTOTPSubject {
 		var firstSubject identity.UserID
@@ -911,7 +918,7 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 		if r.journal.result != nil {
 			result = *r.journal.result
 		}
-		return r, result, featureFailureError(r.journal.failureCode)
+		return r, result, journalFailureError(ctx, tx, r.journal)
 	}
 	if r.generate {
 		r.mfaOTPLoginUser = subject

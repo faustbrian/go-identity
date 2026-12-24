@@ -33,7 +33,7 @@ func terminalizeJournal(ctx context.Context, tx pgx.Tx, q claimRequest, r journa
 			return identity.InvalidInputError{Field: "command_terminal"}
 		}
 	}
-	body, e := encodeJournalResultFailure(q, result, r.failureCode, class)
+	body, e := encodeJournalResultRetry(q, result, r.failureCode, class, r.retryAt)
 	if e != nil {
 		return e
 	}

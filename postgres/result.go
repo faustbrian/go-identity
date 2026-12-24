@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 )
@@ -22,9 +23,20 @@ func encodeJournalResult(q claimRequest, r identity.CommandResult) ([]byte, erro
 type journalResultWire struct {
 	identity.CommandResult
 	FeatureFailure FeatureFailureCode `json:",omitempty"`
+	// RetryAt is set only with FeatureFailurePreparationThrottled.
+	RetryAt *time.Time `json:",omitempty"`
 }
 
 func encodeJournalResultFailure(q claimRequest, r identity.CommandResult, code FeatureFailureCode, class string) ([]byte, error) {
+	return encodeJournalResultRetry(q, r, code, class, time.Time{})
+}
+
+// encodeJournalResultRetry is encodeJournalResultFailure that also retains
+// a pre-start throttle's end instant, which it requires exactly then.
+func encodeJournalResultRetry(q claimRequest, r identity.CommandResult, code FeatureFailureCode, class string, retryAt time.Time) ([]byte, error) {
+	if (code == FeatureFailurePreparationThrottled) != !retryAt.IsZero() || !retryAt.IsZero() && (!postgresExactTime(retryAt) || retryAt.Location() != time.UTC) {
+		return nil, identity.InvalidInputError{Field: "feature_failure"}
+	}
 	if r.UserAnonymize != nil {
 		receipt := *r.UserAnonymize
 		r.UserAnonymize = &receipt
@@ -51,7 +63,11 @@ func encodeJournalResultFailure(q claimRequest, r identity.CommandResult, code F
 		}
 		r.Profile = &profile
 	}
-	b, e := json.Marshal(journalResultWire{CommandResult: r, FeatureFailure: code})
+	wire := journalResultWire{CommandResult: r, FeatureFailure: code}
+	if !retryAt.IsZero() {
+		wire.RetryAt = &retryAt
+	}
+	b, e := json.Marshal(wire)
 	if e != nil || len(b) > maxJournalResultBytes {
 		return nil, identity.UnavailableError{}
 	}
@@ -131,20 +147,29 @@ func decodeJournalResult(q claimRequest, b []byte) (identity.CommandResult, erro
 }
 
 func decodeJournalResultFailure(q claimRequest, b []byte, class string) (identity.CommandResult, FeatureFailureCode, error) {
+	r, code, _, err := decodeJournalResultRetry(q, b, class)
+	return r, code, err
+}
+
+func decodeJournalResultRetry(q claimRequest, b []byte, class string) (identity.CommandResult, FeatureFailureCode, time.Time, error) {
 	if len(b) == 0 || len(b) > maxJournalResultBytes {
-		return identity.CommandResult{}, 0, identity.UnavailableError{}
+		return identity.CommandResult{}, 0, time.Time{}, identity.UnavailableError{}
 	}
 	var wire journalResultWire
 	decoder := json.NewDecoder(bytes.NewReader(b))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&wire) != nil {
-		return identity.CommandResult{}, 0, identity.UnavailableError{}
+		return identity.CommandResult{}, 0, time.Time{}, identity.UnavailableError{}
 	}
-	canonical, e := encodeJournalResultFailure(q, wire.CommandResult, wire.FeatureFailure, class)
+	var retryAt time.Time
+	if wire.RetryAt != nil {
+		retryAt = wire.RetryAt.UTC()
+	}
+	canonical, e := encodeJournalResultRetry(q, wire.CommandResult, wire.FeatureFailure, class, retryAt)
 	// Require the owned representation exactly: duplicate keys, trailing values,
 	// unknown fields, lossy JSON numbers and alternate spellings fail closed.
 	if e != nil || !bytes.Equal(b, canonical) {
-		return identity.CommandResult{}, 0, identity.UnavailableError{}
+		return identity.CommandResult{}, 0, time.Time{}, identity.UnavailableError{}
 	}
-	return wire.CommandResult, wire.FeatureFailure, nil
+	return wire.CommandResult, wire.FeatureFailure, retryAt, nil
 }

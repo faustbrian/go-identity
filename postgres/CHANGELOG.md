@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `PreparationDeniedError` and the opt-in
+  `FeatureAdmissionDenialContributor`. An allowlisted request (the
+  `identity.otp.send` issued and suppressed sends and the
+  `identity.magic-link.request` operations) whose gated admission returns a
+  risk denial or throttle before the generation start marker is journaled
+  as its terminal `NotCommitted` result with its failure audit, under the new
+  `FeatureFailurePreparationDenied` and `FeatureFailurePreparationThrottled`
+  codes. The call and every same-key replay return the refusal; a throttle
+  names the wait still remaining. A refusal that fails to journal stays a
+  plain `ForbiddenError` and its lease expires.
+
 - Add `PhonePasswordResetRequestSuppressionMigrationSource`. It adds the
   immutable `phone_reset_request_preparation_suppressed` marker to
   `identity.request_key_mappings`, lets the phone provenance cutoff admit a

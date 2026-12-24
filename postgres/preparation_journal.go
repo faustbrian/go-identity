@@ -83,7 +83,9 @@ FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR U
 	if err != nil {
 		return preparationReservation{}, readFailure(ctx, err)
 	}
-	deniedBeforeGeneration := expectedProfile >= 3 && state == "aborted" && started == nil
+	// A journaled pre-start risk refusal of an allowlisted request froze only
+	// its declared plan, so its non-retained profile replays it as well.
+	deniedBeforeGeneration := (expectedProfile >= 3 || expectedProfile == 2 && q.feature != nil && deniableOperation(*q.feature)) && state == "aborted" && started == nil
 	// Terminal RP starts and prepared root account changes erase temporary
 	// encrypted secrets while preserving the original start/declaration/plan.
 	// reserveJournal below still validates the exact original persisted receipt;

@@ -131,6 +131,13 @@ const (
 	// user's organization ownership exceeds what the sole-owner check reads
 	// in one bound. Only the deletion owner stages it.
 	FeatureFailureDeletionOwnershipUnbounded
+	// FeatureFailurePreparationDenied retains a risk denial journaled before
+	// the generation start marker of an allowlisted request (HTTP 403).
+	FeatureFailurePreparationDenied
+	// FeatureFailurePreparationThrottled retains a risk throttle journaled
+	// before the generation start marker of an allowlisted request (HTTP
+	// 429). Its journal result also carries the instant the wait ends.
+	FeatureFailurePreparationThrottled
 )
 
 func (c FeatureFailureCode) valid() bool {
@@ -208,6 +215,11 @@ func featureFailureError(code FeatureFailureCode) error {
 	if code == 0 {
 		return nil
 	}
+	if preparationDenialCode(code) {
+		// Only a preparation journal holds a pre-start refusal, read through
+		// journalFailureError; any other reader fails closed.
+		return identity.UnavailableError{}
+	}
 	return TypedFeatureFailureError{Code: code}
 }
 
@@ -237,6 +249,9 @@ func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailure
 	}
 	if code == FeatureFailureOTPSendLimited {
 		return otpIssuanceOperation(op)
+	}
+	if preparationDenialCode(code) {
+		return deniableOperation(op)
 	}
 	if adminDeleteFailureCode(code) || op == adminUserDeleteOperation() {
 		return adminDeleteFailureCode(code) && op == adminUserDeleteOperation()
@@ -316,6 +331,9 @@ func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code Fe
 		op := r.Binding.OperationID
 		return class == "conflict" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature == nil && r.Feature == nil &&
 			(op == identity.DeletionRequestOperation || op == identity.DeletionConfirmOperation) && r.Binding.ActorKind == authorization.SubjectUser
+	}
+	if preparationDenialCode(code) {
+		return class == "denied" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature != nil && featureFailureCodeAllowed(*q.feature, code) && r.Feature != nil && r.Feature.Operation == *q.feature
 	}
 	if code == FeatureFailureOTPSendLimited {
 		return class == "conflict" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature != nil && featureFailureCodeAllowed(*q.feature, code) && otpSendLimitedActor(*q.feature, r.Binding) && r.Feature != nil && r.Feature.Operation == *q.feature

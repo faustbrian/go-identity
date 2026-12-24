@@ -27,6 +27,8 @@ type journalReservation struct {
 	retryAfter                              time.Duration
 	result                                  *identity.CommandResult
 	failureCode                             FeatureFailureCode
+	// retryAt is when a journaled pre-start throttle's wait ends.
+	retryAt time.Time
 }
 
 // reserveJournal runs only after the global claim has been locked and matched.
@@ -71,11 +73,11 @@ WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3 FOR UPDATE`, id, string(q.te
 		if resultVersion == nil || *resultVersion != 1 || class == nil {
 			return journalReservation{}, identity.UnavailableError{}
 		}
-		r, code, err := decodeJournalResultFailure(q, result, *class)
+		r, code, retryAt, err := decodeJournalResultRetry(q, result, *class)
 		if err != nil || (*state == "committed") != (r.Outcome == identity.CommitOutcomeCommitted) {
 			return journalReservation{}, identity.UnavailableError{}
 		}
-		return journalReservation{disposition: journalTerminal, generation: gen, attempt: tries, result: &r, failureCode: code}, nil
+		return journalReservation{disposition: journalTerminal, generation: gen, attempt: tries, result: &r, failureCode: code, retryAt: retryAt}, nil
 	}
 	if *state != "pending" || resultVersion != nil || result != nil || class != nil {
 		return journalReservation{}, identity.UnavailableError{}
