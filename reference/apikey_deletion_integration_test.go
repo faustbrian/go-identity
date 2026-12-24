@@ -540,6 +540,9 @@ func (fixture *referenceAPIKeyUserDeletionFixture) prove(t *testing.T, ctx conte
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands`).Scan(&commandsAfter); err != nil || commandsAfter != commandsBefore {
 		t.Fatal("purged deletion batch retry started a command", commandsBefore, commandsAfter, err)
 	}
+	if reapplied, err := application.Apply(ctx, scope); err != nil || reapplied != final.Acknowledgement.Record() {
+		t.Fatal("purging batch evidence changed the committed acknowledgement", err)
+	}
 	if err := stores.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
