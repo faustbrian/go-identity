@@ -128,7 +128,7 @@ func previewRetirementQuery(table string) string {
 }
 
 func previewRetiredCustodyQuery(table string) string {
-	return previewRetirementLookup(table) + ` AND version=3 AND proof_ciphertext IS NULL AND ` + proxyRetiredProvenance
+	return previewRetirementLookup(table) + ` AND version=3 AND proof_ciphertext IS NULL AND ` + proxyRetiredPreviewProvenance
 }
 
 func previewRetirementLookup(table string) string {
