@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"crypto/sha256"
 	"strconv"
 	"testing"
 	"time"
@@ -78,3 +79,29 @@ func TestStoredMFARecordLifetimeJudgesTheProofAcrossClocks(t *testing.T) {
 }
 
 func uintText(v uint64) string { return strconv.FormatUint(v, 10) }
+
+// Replay evidence judges a retired MFA record whose primary proof leads its
+// database-stamped activity at Session.LifetimeAcross(LastActivityAt).
+func TestReplayEvidenceJudgesMFARecordsAcrossClocks(t *testing.T) {
+	record, err := clockLeadRecord(t, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := record.Bindings()
+	wire, _, err := encodeRecord(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(wire)
+	life, err := record.LifetimeAcross(spec.LastActivityAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := uintText(spec.Version)
+	row := retainedReplayRow{record: wire, hash: sum[:], command: make([]byte, 16), user: string(spec.UserID), id: spec.SessionID, family: spec.FamilyID, before: before,
+		expires: life.AbsoluteExpiresAt.UTC().Format(storedTimeLayout), rotationUser: string(spec.UserID), rotationID: spec.SessionID, rotationFamily: spec.FamilyID, rotationBefore: before, retired: true}
+	row.command[15] = 1
+	if _, err := row.intactEvidence(spec.TenantID, spec.Lookup); err != nil {
+		t.Fatal("replay evidence refused a record within the lead", err)
+	}
+}
