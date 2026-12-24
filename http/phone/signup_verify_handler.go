@@ -178,7 +178,10 @@ func newSignupVerifyHandler(c signupVerifyHandlerConfig) (http.Handler, error) {
 
 func signupVerifySourceCurrent(original phone.SignupVerifySourceBindings, now time.Time) bool {
 	lifetime := original.ExpiresAt.Sub(original.IssuedAt)
-	return !now.IsZero() && !now.Before(original.IssuedAt) && now.Before(original.ExpiresAt) && lifetime >= time.Second && lifetime <= 24*time.Hour && lifetime%time.Microsecond == 0
+	// The database clock stamped the OTP challenge and the application clock
+	// reads now, so the challenge may lead now by identity.MaximumStampLead.
+	at, err := identity.DeadlineInstant(now, original.IssuedAt)
+	return err == nil && at.Before(original.ExpiresAt) && lifetime >= time.Second && lifetime <= 24*time.Hour && lifetime%time.Microsecond == 0
 }
 
 func signupVerifyAttemptFor(r *http.Request) *signupVerifyAttempt {
