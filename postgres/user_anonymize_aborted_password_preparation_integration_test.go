@@ -116,6 +116,27 @@ INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,atte
 		strings.Join(retained, ",") != "identity.account.unlink,"+phoneResetCompletionOutputPurpose {
 		t.Fatal("retirement cleared the wrong rows", retained, err)
 	}
+	// A later verbatim-carry extension of the guard keeps the printed
+	// exemption call and its dependency.
+	if _, err := pool.Raw().Exec(ctx, `DO $carry$
+DECLARE definition text; header text; predicate text; when_at integer;
+ execution_clause constant text := ' EXECUTE FUNCTION identity.guard_command_preparation()';
+BEGIN
+ SELECT pg_catalog.pg_get_triggerdef(t.oid) INTO definition FROM pg_catalog.pg_trigger t
+  WHERE t.tgrelid='identity.commands'::pg_catalog.regclass AND t.tgname='identity_command_preparation_immutable';
+ header := left(definition,length(definition)-length(execution_clause));
+ when_at := strpos(header,' WHEN (');
+ predicate := substring(header FROM when_at+7 FOR length(header)-when_at-7);
+ header := left(header,when_at-1);
+ EXECUTE 'DROP TRIGGER identity_command_preparation_immutable ON identity.commands';
+ EXECUTE header || ' WHEN ((' || predicate || ') AND NOT (OLD.purpose=''identity.test.carried''))' || execution_clause;
+END
+$carry$`); err != nil {
+		t.Fatal("carry the guard predicate verbatim", err)
+	}
+	if err := RequireAbortedPasswordPreparationErasure(ctx, pool); err != nil {
+		t.Fatal("a verbatim carry lost the exemption", err)
+	}
 	// A later migration that replaces the guard without the exemption is
 	// caught at composition even though the marker function remains.
 	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER identity_command_preparation_immutable ON identity.commands; `+before); err != nil {
@@ -123,6 +144,16 @@ INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,atte
 	}
 	if err := RequireAbortedPasswordPreparationErasure(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
 		t.Fatal("the composition check accepted a guard that lost the exemption", err)
+	}
+	sweep, cancelSweep := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelSweep()
+	swept, err := pool.Raw().Begin(sweep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = swept.Rollback(ctx) }()
+	if _, err := RetireAbortedPasswordPreparations(sweep, swept, "aborted-prep", 10); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("the sweep ran without a live exemption", err)
 	}
 	_ = rows
 }

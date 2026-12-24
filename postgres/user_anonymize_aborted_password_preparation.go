@@ -14,8 +14,6 @@ func abortedPasswordPreparationPurpose(purpose string) bool {
 	return slices.Contains(abortedPasswordPreparationPurposes(), purpose)
 }
 
-const abortedPasswordPreparationEnabledSQL = `SELECT pg_catalog.to_regprocedure('identity.aborted_password_preparation_erasure()') IS NOT NULL`
-
 // RequireAbortedPasswordPreparationErasure refuses a composition that sets
 // CoordinatorConfig.EraseAbortedPasswordPreparations while
 // UserAnonymizeAbortedPasswordPreparationMigrationSource's exemption is not
@@ -54,7 +52,8 @@ SELECT COALESCE((SELECT prosrc=$1 FROM f),false),
 // UserAnonymizeAbortedPasswordPreparationMigrationSource were installed.
 // It changes nothing else and returns how many rows it cleared; repeat
 // until it returns fewer than limit. The caller owns a finite primary
-// transaction and commits it; every error requires rollback.
+// transaction and commits it; every error requires rollback. A missing or
+// replaced exemption is a ForbiddenError, as at composition.
 func RetireAbortedPasswordPreparations(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, limit int) (int, error) {
 	if ctx == nil || tx == nil || tenant == "" || limit < 1 || limit > 1000 {
 		return 0, identity.InvalidInputError{Field: "aborted_password_preparation_retirement"}
@@ -64,12 +63,12 @@ func RetireAbortedPasswordPreparations(ctx context.Context, tx pgx.Tx, tenant id
 	}
 	call, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var enabled bool
-	if err := tx.QueryRow(call, abortedPasswordPreparationEnabledSQL).Scan(&enabled); err != nil || call.Err() != nil {
+	var source, called bool
+	if err := tx.QueryRow(call, abortedPasswordPreparationLiveSQL, abortedPasswordPreparationExemptSource()).Scan(&source, &called); err != nil || call.Err() != nil {
 		return 0, readFailure(call, err)
 	}
-	if !enabled {
-		return 0, identity.UnavailableError{}
+	if !source || !called {
+		return 0, identity.ForbiddenError{}
 	}
 	tag, err := tx.Exec(call, retireAbortedPasswordPreparationsSQL, string(tenant), abortedPasswordPreparationPurposes(), limit)
 	if err != nil || call.Err() != nil {
