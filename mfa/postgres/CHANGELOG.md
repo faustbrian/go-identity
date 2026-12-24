@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- SecurityKeyCompletionFactor and SecurityKeyFactorMetadata carry the
+  confirmed factor's EnrollmentVersion; SecurityKeyFactorMetadata also
+  carries the protocol credential's current CredentialVersion.
+
 - Add `RequireOrganizationActorPasskeySessionFactors`, fencing an
   organization actor's passkey session known-empty factor generation in
   native organization membership or invitation Work, and

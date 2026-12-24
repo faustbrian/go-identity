@@ -24,10 +24,12 @@ import (
 // factor generation the original continuation was issued against. It is not
 // reusable proof or session authority.
 type SecurityKeyCompletionFactor struct {
-	TenantID               identity.TenantID
-	UserID                 identity.UserID
-	FactorID               string
-	CredentialID           []byte
+	TenantID     identity.TenantID
+	UserID       identity.UserID
+	FactorID     string
+	CredentialID []byte
+	// EnrollmentVersion is the confirmed factor row's version.
+	EnrollmentVersion      uint64
 	FactorAuthorityVersion uint64
 }
 
@@ -99,7 +101,7 @@ func (c LockedSecurityKeyCompletion) live(ctx context.Context, w kernel.Work, ow
 // that credential must carry its own security-key registration provenance (a
 // non-resident MFA register-verify effect matching the current key), so a
 // primary passkey can never pass as a security-key factor.
-const securityKeyCompletionFactorSQL = `SELECT f.factor_id FROM identity_mfa.security_key_factors f
+const securityKeyCompletionFactorSQL = `SELECT f.factor_id,f.row_version::text FROM identity_mfa.security_key_factors f
 JOIN identity_mfa.factor_references r ON r.tenant_id=f.tenant_id AND r.user_id=f.user_id AND r.factor_id=f.factor_id AND r.method='security-key'
 JOIN webauthn.credentials c ON c.tenant_id=f.tenant_id AND c.user_id=f.user_id AND c.credential_id=f.credential_id AND COALESCE(c.record->>'PublicKey','')<>''
 WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND f.credential_id=$4 AND f.row_version=2
@@ -155,17 +157,18 @@ func LockSecurityKeyCompletion(ctx context.Context, w kernel.Work, owner kernel.
 	if err != nil {
 		return LockedSecurityKeyCompletion{}, err
 	}
-	var locked string
-	if err := store2.query(ctx, securityKeyCompletionFactorSQL, []any{string(b.Command.TenantID), string(plan.UserID), factorID, credentialID, base64.StdEncoding.EncodeToString(credentialID)}, &locked); err != nil {
+	var locked, enrollment string
+	if err := store2.query(ctx, securityKeyCompletionFactorSQL, []any{string(b.Command.TenantID), string(plan.UserID), factorID, credentialID, base64.StdEncoding.EncodeToString(credentialID)}, &locked, &enrollment); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return LockedSecurityKeyCompletion{}, identity.ForbiddenError{}
 		}
 		return LockedSecurityKeyCompletion{}, attemptStoreError(ctx, err)
 	}
-	if locked != factorID {
+	version, err := strconv.ParseUint(enrollment, 10, 64)
+	if locked != factorID || err != nil || version == 0 {
 		return LockedSecurityKeyCompletion{}, identity.ForbiddenError{}
 	}
-	factor := SecurityKeyCompletionFactor{TenantID: b.Command.TenantID, UserID: plan.UserID, FactorID: factorID, CredentialID: credentialID, FactorAuthorityVersion: plan.FactorVersion}
+	factor := SecurityKeyCompletionFactor{TenantID: b.Command.TenantID, UserID: plan.UserID, FactorID: factorID, CredentialID: credentialID, EnrollmentVersion: version, FactorAuthorityVersion: plan.FactorVersion}
 	p := &lockedSecurityKeyCompletion{work: w, owner: owner, command: command, binding: b, plan: plan, factor: factor, continuation: c}
 	return LockedSecurityKeyCompletion{custody: func() *lockedSecurityKeyCompletion { return p }}, nil
 }

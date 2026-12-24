@@ -20,12 +20,16 @@ import (
 // credential, the account factor generation and the original child scope in
 // protected Work.
 type SecurityKeyFactorMetadata struct {
-	TenantID               identity.TenantID
-	UserID                 identity.UserID
-	FactorID               string
-	CredentialID           []byte
-	RPID                   string
-	UserHandle             []byte
+	TenantID     identity.TenantID
+	UserID       identity.UserID
+	FactorID     string
+	CredentialID []byte
+	RPID         string
+	UserHandle   []byte
+	// EnrollmentVersion is the confirmed factor row's version and
+	// CredentialVersion the protocol credential's current version.
+	EnrollmentVersion      uint64
+	CredentialVersion      uint64
 	FactorAuthorityVersion uint64
 	ContinuationID         mfa.ContinuationID
 	ContinuationVersion    uint64
@@ -94,9 +98,10 @@ func (r *SecurityKeyFactorReader) ReadAssertion(ctx context.Context, grant capab
 	defer rows.Close()
 	out := SecurityKeyFactorMetadata{TenantID: s.TenantID, UserID: identity.UserID(s.SubjectID), FactorAuthorityVersion: s.FactorVersion, ContinuationID: s.ID, ContinuationVersion: s.Version, ScopeDigest: digest}
 	found := 0
+	var enrollment, credential string
 	for rows.Next() {
 		found++
-		if found > 1 || rows.Scan(&out.FactorID, &out.CredentialID, &out.RPID, &out.UserHandle) != nil {
+		if found > 1 || rows.Scan(&out.FactorID, &out.CredentialID, &out.RPID, &out.UserHandle, &enrollment, &credential) != nil {
 			return SecurityKeyFactorMetadata{}, identity.ForbiddenError{}
 		}
 	}
@@ -104,6 +109,12 @@ func (r *SecurityKeyFactorReader) ReadAssertion(ctx context.Context, grant capab
 		return SecurityKeyFactorMetadata{}, securityKeyReadError(ctx)
 	}
 	if _, err := identity.ParseCommandID(out.FactorID); found != 1 || err != nil || len(out.CredentialID) == 0 || len(out.CredentialID) > 1023 || out.RPID == "" || len(out.UserHandle) != 32 {
+		return SecurityKeyFactorMetadata{}, identity.ForbiddenError{}
+	}
+	if out.EnrollmentVersion, err = strconv.ParseUint(enrollment, 10, 64); err != nil || out.EnrollmentVersion == 0 {
+		return SecurityKeyFactorMetadata{}, identity.ForbiddenError{}
+	}
+	if out.CredentialVersion, err = strconv.ParseUint(credential, 10, 64); err != nil || out.CredentialVersion == 0 {
 		return SecurityKeyFactorMetadata{}, identity.ForbiddenError{}
 	}
 	out.CredentialID, out.UserHandle = bytes.Clone(out.CredentialID), bytes.Clone(out.UserHandle)
@@ -120,9 +131,10 @@ func securityKeyReadError(ctx context.Context) error {
 // The account's confirmed key, its enrollment protocol scope, the current
 // factor generation and the live child it is read under. At most two rows
 // are read so an ambiguous account is refused rather than truncated.
-const securityKeyAssertionFactorSQL = `SELECT f.factor_id,f.credential_id,e.rp_id,e.user_handle
+const securityKeyAssertionFactorSQL = `SELECT f.factor_id,f.credential_id,e.rp_id,e.user_handle,f.row_version::text,w.version::text
 FROM identity_mfa.security_key_factors f
 JOIN identity_mfa.security_key_enrollments e ON e.tenant_id=f.tenant_id AND e.user_id=f.user_id AND e.factor_id=f.factor_id
+JOIN webauthn.credentials w ON w.tenant_id=f.tenant_id AND w.user_id=f.user_id AND w.credential_id=f.credential_id AND w.rp_id=e.rp_id
 JOIN identity_mfa.factor_authorities a ON a.tenant_id=f.tenant_id AND a.user_id=f.user_id
 JOIN identity_mfa.continuations c ON c.tenant_id=f.tenant_id AND c.user_id=f.user_id
 JOIN identity.users u ON u.tenant_id=f.tenant_id AND u.user_id=f.user_id
