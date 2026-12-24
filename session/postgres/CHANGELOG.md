@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `NewOAuthLogoutEffectWithMFA`, which also logs out completed OAuth
+  MFA sessions under the linked provider credential and their recorded factor
+  (TOTP or OTP) instead of known-empty factors. `NewOAuthLogoutEffect` keeps
+  refusing them.
+
 - Add `SingleFactorSessionAdmissionConfig.OAuthMFA`, which requires `OAuth`.
   It reads completed OAuth MFA sessions (still-linked provider credential,
   directory, policy, the recorded factor enrollment and generation instead of

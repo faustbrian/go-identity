@@ -401,3 +401,87 @@ func mustLoad(t *testing.T, source migrations.Source) []migrations.Migration {
 	}
 	return history
 }
+
+// An OAuth MFA session logs out only through the explicit MFA selection,
+// guarded by its linked provider credential and recorded factor: the
+// single-factor effect refuses it, and a factor generation that moves before
+// the final check aborts the logout without effects.
+func TestOAuthLogoutEffectRevokesOAuthMFASessions(t *testing.T) {
+	for _, mode := range []string{"commit", "single-factor-effect", "late-factor-generation", "unlinked-account"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newOAuthMFASessionFixture(t)
+			history, err := (OAuthLogoutMigrationSource{Schema: f.repository.Schema, Version: 100, ValidationVersion: 101, PreviousConstraint: "session_revocations_purpose_check"}).Load(f.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range history {
+				if _, err := f.pool.Raw().Exec(f.ctx, step.UpSQL()); err != nil {
+					t.Fatal("install the oauth logout purpose", err)
+				}
+			}
+			observed, err := f.reader.Get(f.ctx, f.request)
+			if err != nil || !observed.Authenticated {
+				t.Fatal("admit the actual OAuth MFA session", err)
+			}
+			s, _ := observed.Session.Bindings()
+			fields, err := OAuthLogoutFields(observed.Session, observed.ValidUntil().Truncate(time.Microsecond))
+			if err != nil {
+				t.Fatal("freeze the OAuth MFA session and cutoff", err)
+			}
+			op := kernel.OAuthLogoutStartOperation()
+			b := revokeBinding()
+			if b.CommandID, err = identity.NewCommandID(); err != nil {
+				t.Fatal(err)
+			}
+			b.TenantID, b.UserID, b.ActorID, b.RecordID = s.TenantID, s.UserID, identity.ActorID(s.UserID), s.SessionID
+			b.ActorKind, b.OperationID, b.SchemaID, b.SchemaVersion = authorization.SubjectUser, op.OperationID, op.SchemaID, op.SchemaVersion
+			command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
+			if err != nil {
+				t.Fatal(err)
+			}
+			effect, err := NewOAuthLogoutEffectWithMFA(f.repository, f.profile)
+			if mode == "single-factor-effect" {
+				effect, err = NewOAuthLogoutEffect(f.repository, f.profile)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "unlinked-account" {
+				if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.accounts SET linked=false WHERE tenant_id='guest-tenant' AND account_id='social-account'`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			profile := enterpriseLogoutSessionTestProfile{method: "oauth", auditAction: "identity.oauth.start_logout", operation: op, descriptor: kernel.OAuthLogoutStartDescriptor(), fields: OAuthLogoutFields}
+			p := &enterpriseLogoutEffectTestOwner{effect: effect, profile: profile, command: command, csrf: f.csrf, key: f.csrfKey, source: observed.Session, advanceEnrolledMFA: mode == "late-factor-generation"}
+			coordinator, plan := prepareEnterpriseLogoutEffectTest(t, f, p, b, op, s.Version)
+			reservation, _, err := coordinator.ReserveCommand(f.ctx, b, command, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, err := coordinator.Begin(f.ctx, reservation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			//glippy:ignore discarded-error -- safety net for early returns; after Commit it only reports closed Work.
+			defer coordinator.Abort(w, identity.UnavailableError{})
+			candidate, applyErr := coordinator.ApplyFeature(f.ctx, w, command)
+			var terminal identity.CommandResult
+			if applyErr != nil {
+				terminal, err = coordinator.Abort(w, applyErr)
+			} else {
+				terminal, err = coordinator.Commit(w, candidate)
+			}
+			committed := mode == "commit"
+			if (terminal.Outcome == identity.CommitOutcomeCommitted) != committed || committed && err != nil {
+				t.Fatal("OAuth MFA logout outcome wrong", mode, terminal.Outcome, applyErr, err)
+			}
+			var revocations int
+			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM session_store.session_revocations WHERE tenant_id=$1 AND session_id=$2 AND purpose=$3`, string(s.TenantID), s.SessionID, op.OperationID).Scan(&revocations); err != nil {
+				t.Fatal(err)
+			}
+			if want := map[bool]int{true: 1, false: 0}[committed]; revocations != want {
+				t.Fatal("unexpected revocation effects", mode, revocations)
+			}
+		})
+	}
+}

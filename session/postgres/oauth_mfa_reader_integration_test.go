@@ -21,7 +21,12 @@ import (
 // under the linked provider credential and its recorded factor; any later
 // factor epoch bump (another enrolment, recovery regeneration, an admin
 // reset) makes it unauthenticated, as for every other MFA primary.
-func TestOAuthMFAReaderFollowsTheFactorEpoch(t *testing.T) {
+// newOAuthMFASessionFixture installs the session record chain with the
+// OAuth MFA expansion and the self-logout history, an enrolled TOTP factor,
+// a linked provider account and one CSRF-bearing OAuth MFA session. Its
+// reader selects OAuthMFA.
+func newOAuthMFASessionFixture(t *testing.T) ssoSessionAccessFixture {
+	t.Helper()
 	ctx, pool, _ := anonymousSessionDatabase(t)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -57,6 +62,11 @@ func TestOAuthMFAReaderFollowsTheFactorEpoch(t *testing.T) {
 	} {
 		install(source, 0)
 	}
+	revocation, err := (RevokeOneMigrationSource{Base: RevocationMigrationSource{Base: MigrationSource{Schema: schema, Version: 20}, Version: 21}, Version: 48}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(revocation[len(revocation)-1].UpSQL())
 	if err := RequireOAuthMFASessionSchema(ctx, pool, schema); err != nil {
 		t.Fatal("OAuth MFA session schema not ready", err)
 	}
@@ -126,7 +136,19 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := session.NewSessionWithOAuthMFA(spec, factor)
+	csrfKey, err := session.NewCSRFKey(7, bytes.Repeat([]byte{84}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	csrf, err := session.NewCSRFToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	csrfState, err := csrf.Digest(csrfKey, session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := session.NewSessionWithOAuthMFAAndCSRF(spec, factor, csrfState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,17 +164,36 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := session.GetRequest{TenantID: spec.TenantID, Credential: credential}
+	social := profile
+	reader, err := NewSelectedSessionService(pool, SelectedSessionServiceConfig{Repository: config, Validation: validation, Admission: SelectedSessionAdmissionConfig{SingleFactor: SingleFactorSessionAdmissionConfig{OAuth: &social, OAuthMFA: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ssoSessionAccessFixture{ctx: ctx, pool: pool, profile: profile, repository: config, validation: validation, reader: reader, csrfKey: csrfKey, request: session.GetRequest{TenantID: spec.TenantID, Credential: credential}, csrf: csrf, record: record}
+}
+
+// Reading an OAuth MFA session: the explicit OAuthMFA selection admits it
+// under the linked provider credential and its recorded factor; any later
+// factor epoch bump (another enrolment, recovery regeneration, an admin
+// reset) makes it unauthenticated, as for every other MFA primary.
+func TestOAuthMFAReaderFollowsTheFactorEpoch(t *testing.T) {
+	f := newOAuthMFASessionFixture(t)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := f.pool.Raw().Exec(f.ctx, sql); err != nil {
+			t.Fatal(sql, err)
+		}
+	}
 	read := func(selection SingleFactorSessionAdmissionConfig) bool {
 		t.Helper()
-		reader, err := NewSelectedSessionService(pool, SelectedSessionServiceConfig{Repository: config, Validation: validation, Admission: SelectedSessionAdmissionConfig{SingleFactor: selection}})
+		reader, err := NewSelectedSessionService(f.pool, SelectedSessionServiceConfig{Repository: f.repository, Validation: f.validation, Admission: SelectedSessionAdmissionConfig{SingleFactor: selection}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		caller, err := reader.Get(ctx, request)
+		caller, err := reader.Get(f.ctx, f.request)
 		return err == nil && caller.Authenticated
 	}
-	social := profile
+	social := f.profile
 	if read(SingleFactorSessionAdmissionConfig{OAuth: &social}) {
 		t.Fatal("the single-factor OAuth profile authenticated an OAuth MFA session")
 	}
@@ -165,11 +206,11 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	if read(selected) {
 		t.Fatal("an OAuth MFA session stayed authenticated after its factor epoch moved")
 	}
-	// A provider credential change: unlinking the account also denies.
 	exec(`UPDATE identity_mfa.factor_authorities SET version=1 WHERE tenant_id='guest-tenant' AND user_id='social-user'`)
 	if !read(selected) {
 		t.Fatal("restored factor epoch did not authenticate")
 	}
+	// A provider credential change: unlinking the account also denies.
 	exec(`UPDATE identity.accounts SET linked=false WHERE tenant_id='guest-tenant' AND account_id='social-account'`)
 	if read(selected) {
 		t.Fatal("an OAuth MFA session stayed authenticated after its provider account was unlinked")

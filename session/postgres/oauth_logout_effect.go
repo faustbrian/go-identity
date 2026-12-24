@@ -17,17 +17,25 @@ import (
 // data cannot choose another protocol, contributor or session proof.
 const oauthLogoutFieldPrefix = "oauth.logout.session."
 
-// oauthLogoutOriginalSpec admits only a single-factor session issued by an
-// identity/oauth sign-in, with CSRF state and no continuation, MFA,
-// organization or passkey authority.
+// oauthLogoutOriginalSpec admits a session issued by an identity/oauth
+// sign-in with CSRF state and no continuation, organization or passkey
+// authority: single-factor (session-issue, no factor) or completed OAuth MFA
+// (OAuthMFAPrimaryPurpose with its factor). Whether an OAuth MFA session may
+// log out is the effect's explicit selection, enforced by its revocation
+// admission and the recorded factor fence.
 func oauthLogoutOriginalSpec(source session.Session) (session.SessionSpec, error) {
 	deny := session.ErrInvalidSessionCommand
 	s, err := source.Bindings()
-	if err != nil || s.Version == ^uint64(0) || s.Authentication.Kind != session.AuthenticationVerified || source.MFAAuthentication() != (session.MFAAuthentication{}) {
+	if err != nil || s.Version == ^uint64(0) || s.Authentication.Kind != session.AuthenticationVerified {
 		return session.SessionSpec{}, deny
 	}
 	proof := s.Authentication.Proof
-	if proof.Method != "oauth" || proof.Purpose != "session-issue" || proof.Assurance != auth.AssuranceSingleFactor {
+	mfa := source.MFAAuthentication() != (session.MFAAuthentication{})
+	purpose := auth.Purpose("session-issue")
+	if mfa {
+		purpose = session.OAuthMFAPrimaryPurpose
+	}
+	if proof.Method != "oauth" || proof.Purpose != purpose || proof.Assurance != auth.AssuranceSingleFactor {
 		return session.SessionSpec{}, deny
 	}
 	if _, continued := source.CredentialContinuation(); continued {
@@ -69,10 +77,9 @@ func OAuthLogoutFields(source session.Session, until time.Time) ([]identity.Feat
 // and exposes no cookie, redirect or authority to write other sessions. The
 // revocation commits whether or not the provider offers logout.
 //
-// It admits single-factor oauth sessions only, which is every oauth session
-// the platform issues: OAuth sign-in requires a known-empty MFA generation and
-// has no MFA continuation. When an OAuth-primary MFA continuation is added,
-// this effect must admit it with that factor's guard.
+// NewOAuthLogoutEffect admits single-factor OAuth sessions only;
+// NewOAuthLogoutEffectWithMFA also admits completed OAuth MFA sessions,
+// guarded by the provider credential and the recorded factor.
 type OAuthLogoutEffect struct {
 	native Repository
 }
@@ -88,6 +95,20 @@ func NewOAuthLogoutEffect(c Config, profile IdentifierAdmissionConfig) (*OAuthLo
 	}
 	admission := SingleFactorSessionAdmissionConfig{OAuth: &profile}
 	return &OAuthLogoutEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration, revokeAdmission: &admission}}, nil
+}
+
+// NewOAuthLogoutEffectWithMFA also admits completed OAuth MFA sessions. Their
+// revocation keeps the linked provider credential fence and replaces the
+// known-empty factor check with the session's recorded factor (TOTP or OTP)
+// at its original enrollment and authority generation. Install the OAuth MFA
+// session record expansion first. Construction performs no IO.
+func NewOAuthLogoutEffectWithMFA(c Config, profile IdentifierAdmissionConfig) (*OAuthLogoutEffect, error) {
+	e, err := NewOAuthLogoutEffect(c, profile)
+	if err != nil {
+		return nil, err
+	}
+	e.native.revokeAdmission.OAuthMFA = true
+	return e, nil
 }
 
 func oauthLogoutFieldsFromCommand(c identity.Command, b identity.CommandBinding) (session.Session, time.Time, error) {

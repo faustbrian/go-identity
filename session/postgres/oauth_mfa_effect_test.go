@@ -210,3 +210,30 @@ func TestOAuthMFAReaderDispatch(t *testing.T) {
 		t.Fatal("a password MFA session was routed to the OAuth MFA reader")
 	}
 }
+
+func TestOAuthLogoutSpecAdmitsOnlyMatchingPurposes(t *testing.T) {
+	_, record := oauthMFAProjectionFixture(t, true, "totp")
+	if _, err := oauthLogoutOriginalSpec(record); err != nil {
+		t.Fatal("an OAuth MFA session with CSRF was refused by the logout spec", err)
+	}
+	s, _ := record.Bindings()
+	s.Authentication.Proof.Purpose = "session-issue"
+	if relabeled, err := session.NewSessionWithOAuthMFAAndCSRF(s, record.MFAAuthentication(), record.CSRFState()); err == nil {
+		if _, err := oauthLogoutOriginalSpec(relabeled); err == nil {
+			t.Fatal("an MFA session with the single-factor purpose was admitted")
+		}
+	}
+	_, password := mfaCompletionMappingProfile(t, true, true)
+	if _, err := oauthLogoutOriginalSpec(password); err == nil {
+		t.Fatal("a password MFA session was admitted to OAuth logout")
+	}
+	c := Config{Schema: "sessions", MaximumDuration: time.Second}
+	plain, err := NewOAuthLogoutEffect(c, oauthMFAEffectProfile())
+	if err != nil || plain.native.revokeAdmission.OAuthMFA {
+		t.Fatal("the single-factor logout effect selected OAuth MFA", err)
+	}
+	withMFA, err := NewOAuthLogoutEffectWithMFA(c, oauthMFAEffectProfile())
+	if err != nil || !withMFA.native.revokeAdmission.OAuthMFA || withMFA.native.revokeAdmission.OAuth == nil {
+		t.Fatal("the MFA logout effect did not select OAuth MFA", err)
+	}
+}
