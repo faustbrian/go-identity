@@ -77,8 +77,12 @@ func newRequestLocalization(config RequestLocalizationConfig) (*requestLocalizat
 	}
 	// This deployment-policy refusal reuses the established parameter-free
 	// denial text so existing configured catalogs remain valid and unchanged.
-	if err := registry.Register(requestPublicError("signup_disabled").ErrorIdentity(), i18n.MessageID(requestPublicError("denied").ErrorIdentity()), i18n.ParameterSchema{}); err != nil {
-		return nil, identityhttp.ErrInvalidInput
+	// The selected CAPTCHA wire's rejection reuses the same denial text, so a
+	// CAPTCHA selection needs no catalog change and is never left unlocalized.
+	for _, code := range []string{"signup_disabled", "captcha_rejected"} {
+		if err := registry.Register(requestPublicError(code).ErrorIdentity(), i18n.MessageID(requestPublicError("denied").ErrorIdentity()), i18n.ParameterSchema{}); err != nil {
+			return nil, identityhttp.ErrInvalidInput
+		}
 	}
 	catalogs, err := i18n.NewCatalogStore(config.Catalogs)
 	if err != nil {

@@ -315,3 +315,27 @@ func TestRequestCaptchaWireAndExplicitLegacySelection(t *testing.T) {
 		})
 	}
 }
+
+// A localized CAPTCHA wire renders its rejection with the configured denial
+// text, so selecting CAPTCHA needs no catalog change.
+func TestRequestCaptchaRejectionIsLocalized(t *testing.T) {
+	c, native := requestCaptchaFixture(t)
+	localization := requestErrorLocalization(t)
+	c.Localization = &localization
+	native.outcome = identity.CommitOutcomeNotCommitted
+	native.rejected = errors.New("synthetic provider rejection")
+	native.failure = native.rejected
+	handler, _ := requestCaptchaDocument(t, c, true)
+	r := request(requestCaptchaBody(`,"captchaToken":"synthetic-token"`))
+	r.Header.Set("Accept-Language", "fi")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, r)
+	document := requestErrorDocument(t, response)
+	var code, message string
+	_ = json.Unmarshal(document["error"], &code)
+	_ = json.Unmarshal(document["message"], &message)
+	if response.Code != http.StatusForbidden || code != "captcha_rejected" || message != "Pyyntöä ei voitu käsitellä: denied" || response.Header().Get("Content-Language") != "fi" {
+		t.Fatal("CAPTCHA rejection was not localized", response.Code, response.Body.String())
+	}
+	assertRequestErrorCustody(t, response)
+}

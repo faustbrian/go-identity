@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A localized CAPTCHA request renders `captcha_rejected` with the configured
+  `denied` text, so selecting CAPTCHA needs no catalog change.
+
 - `NewFeatureWithRequestCaptcha` requires the owner to implement
   `RequestCaptchaRejecter`, and reports a provider rejection as 403
   `captcha_rejected` with `not_committed`, so clients retry the same key with
