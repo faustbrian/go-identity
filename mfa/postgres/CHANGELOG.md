@@ -89,7 +89,6 @@
   logout-start owner (its exact operation, registered contributor, session
   record and single revoked event), so an OAuth MFA session's logout is
   guarded by its recorded factor.
-||||||| parent of 68057e86 (feat(mfa/postgres): fence passkey org actors)
 
 - `RequireTOTPSessionFactor` also admits a session's own active-organization
   selection Work: contributor organization/postgres (organization.membership),
@@ -143,7 +142,6 @@
   refuses startup when the installed constraint does not admit it.
 - The OAuth continuation's origin must be the challenge's required record,
   the sealed signin command.
-||||||| parent of 70e69a61 (feat(mfa/postgres): fence enrolled transfer targets)
 
 - Add `TOTPActiveStepUpConfig.OrganizationActions`,
   `NewOrganizationActionFactorSource`, `OrganizationActionFactorMigrationSource`,
