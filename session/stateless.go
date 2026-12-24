@@ -335,9 +335,20 @@ func (r statelessRecord) validAt(tenant identity.TenantID, now time.Time, maximu
 	default:
 		return false
 	}
-	return validTime(r.BoundAt) && validTime(v.AuthenticatedAt) && validTime(v.SessionStart) && validTime(v.ExpiresAt) &&
-		!v.AuthenticatedAt.After(v.SessionStart) && !v.SessionStart.After(r.BoundAt) && !r.BoundAt.After(now) &&
-		now.Before(v.ExpiresAt) && !v.ExpiresAt.After(r.BoundAt.Add(maximumAge))
+	if !validTime(r.BoundAt) || !validTime(v.AuthenticatedAt) || !validTime(v.SessionStart) || !validTime(v.ExpiresAt) ||
+		v.AuthenticatedAt.After(v.SessionStart) || r.BoundAt.After(now) || v.ExpiresAt.After(r.BoundAt.Add(maximumAge)) {
+		return false
+	}
+	// SessionStart is IssuedAt, which OTP and magic-link sign-ins stamp on the
+	// database clock, while BoundAt and now are this application clock. The
+	// view is ordered against them at identity.DeadlineInstant, so a stamp up
+	// to identity.MaximumStampLead ahead is admitted and expiry is judged no
+	// earlier than now.
+	if _, err := identity.DeadlineInstant(r.BoundAt, v.SessionStart); err != nil {
+		return false
+	}
+	at, err := identity.DeadlineInstant(now, v.SessionStart)
+	return err == nil && at.Before(v.ExpiresAt)
 }
 
 func (c *StatelessSessionCodec) context(tenant identity.TenantID, id string) (envelope.Context, error) {
