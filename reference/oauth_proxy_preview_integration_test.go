@@ -64,8 +64,13 @@ type referenceOAuthProxyPreviewProof struct {
 	maintenance       bool
 	remote            bool
 	globalCompromise  bool
-	readerRole        string
-	epoch             uint64
+	// toolkit lets the external identitytest consumer own the browser. Only
+	// the harness's default single-handoff proof sets it: consumers serve a
+	// port-qualified origin and may prove more than once, which the
+	// toolkit's original anonymous loopback graph does not admit.
+	toolkit    bool
+	readerRole string
+	epoch      uint64
 }
 
 func (p *referenceOAuthProxyPreviewProof) prepareRetirementAuthority(t *testing.T) {
@@ -422,7 +427,7 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 	browser := newBrowser()
 	observed := readSession(browser, false)
 	var toolkit *referenceOAuthProxyPreviewToolkit
-	if p.authority == nil && p.retirement == nil && !p.maintenance {
+	if p.toolkit && p.authority == nil && p.retirement == nil && !p.maintenance {
 		toolkit = startReferenceOAuthProxyPreviewToolkit(t, ctx, base, origin, observed)
 	}
 	issueFlow := func(client *http.Client) (identity.PreAuthTransactionID, []*http.Cookie) {

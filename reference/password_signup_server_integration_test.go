@@ -6676,6 +6676,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if consumer := extensions.oauthProxyPreviewConsumer; consumer != nil {
 					consumer(t, ctx, proxyPreview, c, features, network, origin, user)
 				} else {
+					proxyPreview.toolkit = true
 					proxyPreview.prove(t, ctx, c, features, client, network.URL, origin, user)
 				}
 			}
