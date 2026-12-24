@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `SigninResult.Validate` admits a ChallengeRequired result under
+  BearerSignin as well as CookieSignin. It still carries no session, token,
+  cookie or CSRF token.
+
 - Add the catalog's `ChangeResult.SessionRevocation` (original completed or
   unknown invalidation with the successor authority version) and the applied
   `SessionDisposition`, both only for the original command.

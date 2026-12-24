@@ -127,7 +127,8 @@ const (
 // Rejected means no authenticated outcome is returned, not that credentials
 // were wrong or that an Unknown command rolled back. Inspect CommitOutcome.
 // ChallengeRequired describes committed partial authentication, never session
-// authority. Its challenge cannot accompany a session, cookie or synchronizer.
+// authority, under either transport. Its challenge cannot accompany a session,
+// token, cookie or synchronizer.
 // Fresh bearer exists only for original error-free uncancelled commit; the
 // default CookieSignin additionally requires synchronizer delivery. Explicit
 // BearerSignin omits all cookie metadata and CSRF state. Replay/recovery/errors
@@ -192,7 +193,7 @@ func (r SigninResult) Validate() error {
 	}
 	if r.State == authproof.SignInStateChallengeRequired {
 		c := r.Challenge
-		if _, err := identity.ParseCommandID(string(c.ID)); err != nil || r.Transport != CookieSignin || i.CommitOutcome != identity.CommitOutcomeCommitted || r.SessionID != "" || i.Session != (session.Session{}) || hasToken || hasCSRF || !emptySigninCookie(i.Cookie) || c.Method != "totp" || c.ExpiresAt.IsZero() || !c.ExpiresAt.After(time.Unix(0, 0)) || c.ExpiresAt.Nanosecond() != 0 || i.Replayed && c.Proof != (capability.Proof{}) {
+		if _, err := identity.ParseCommandID(string(c.ID)); err != nil || i.CommitOutcome != identity.CommitOutcomeCommitted || r.SessionID != "" || i.Session != (session.Session{}) || hasToken || hasCSRF || !emptySigninCookie(i.Cookie) || c.Method != "totp" || c.ExpiresAt.IsZero() || !c.ExpiresAt.After(time.Unix(0, 0)) || c.ExpiresAt.Nanosecond() != 0 || i.Replayed && c.Proof != (capability.Proof{}) {
 			return ErrPasswordWork
 		}
 		return nil

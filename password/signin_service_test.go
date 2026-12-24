@@ -311,8 +311,32 @@ func TestSigninResultBearerTransport(t *testing.T) {
 	challenge.Transport, challenge.State, challenge.SessionID = password.BearerSignin, authproof.SignInStateChallengeRequired, ""
 	challenge.Issuance.Session = session.Session{}
 	challenge.Challenge = password.MFAChallengeResult{ID: challenge.Issuance.CommandID, Method: "totp", ExpiresAt: time.Date(2026, 10, 10, 6, 0, 0, 0, time.UTC)}
-	if challenge.Validate() == nil {
-		t.Fatal("unsupported bearer MFA continuation accepted")
+	if err := challenge.Validate(); err != nil {
+		t.Fatal("credential-free bearer MFA continuation denied", err)
+	}
+	token, err := session.NewToken(32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carrying := signinResult(t, identity.CommitOutcomeCommitted)
+	extraCSRF, csrfErr := session.NewCSRFToken()
+	if csrfErr != nil {
+		t.Fatal(csrfErr)
+	}
+	for name, mutate := range map[string]func(*password.SigninResult){
+		"session token":  func(r *password.SigninResult) { r.Issuance.Token = token },
+		"session":        func(r *password.SigninResult) { r.Issuance.Session = carrying.Issuance.Session },
+		"session ID":     func(r *password.SigninResult) { r.SessionID = "session-a" },
+		"CSRF token":     func(r *password.SigninResult) { r.CSRFToken = extraCSRF },
+		"cookie":         func(r *password.SigninResult) { r.Issuance.Cookie.Name = "__Host-identity_session" },
+		"not committed":  func(r *password.SigninResult) { r.Issuance.CommitOutcome = identity.CommitOutcomeNotCommitted },
+		"another method": func(r *password.SigninResult) { r.Challenge.Method = "otp" },
+	} {
+		bad := challenge
+		mutate(&bad)
+		if bad.Validate() == nil {
+			t.Fatal("bearer MFA continuation carrying a credential accepted", name)
+		}
 	}
 }
 
