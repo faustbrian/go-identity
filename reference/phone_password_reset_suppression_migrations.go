@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -85,7 +86,7 @@ func (s StoreSet) phoneResetSuppressionMigrationCatalog(ctx context.Context, cat
 	if !cutoff || len(base) != 3 {
 		return nil, invalid
 	}
-	slices.SortFunc(base, func(a, b migrations.Migration) int { return int(a.Version()) - int(b.Version()) })
+	slices.SortFunc(base, func(a, b migrations.Migration) int { return cmp.Compare(a.Version(), b.Version()) })
 	full, err := (kernel.PhonePasswordResetRequestSuppressionMigrationSource{Base: fixedMigrationSource(base), Version: phoneResetSuppressionVersion, ValidationVersion: phoneResetSuppressionVersion + 1, IndexVersion: phoneResetSuppressionVersion + 2}).Load(ctx)
 	if err != nil {
 		return nil, err

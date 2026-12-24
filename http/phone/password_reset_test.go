@@ -415,12 +415,12 @@ func TestPasswordResetRequestReportsSendLimitedOnlyWhenOptedIn(t *testing.T) {
 		var out map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		if !report {
-			if w.Code != 202 || w.Header().Get("Retry-After") != "" || out["accepted"] != true {
+			if w.Code != http.StatusAccepted || w.Header().Get("Retry-After") != "" || out["accepted"] != true {
 				t.Fatal("send-limited refusal escaped the public acknowledgment", w.Code)
 			}
 			continue
 		}
-		if w.Code != 429 || w.Header().Get("Retry-After") != "29" || out["error"] != "rate_limited" || out["commitOutcome"] != "not_committed" || out["accepted"] != nil || w.Header().Get("Cache-Control") != "no-store" {
+		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "29" || out["error"] != "rate_limited" || out["commitOutcome"] != "not_committed" || out["accepted"] != nil || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("opted-in send-limited refusal was not 429 with Retry-After", w.Code, w.Header().Get("Retry-After"), out)
 		}
 	}
@@ -436,7 +436,7 @@ func TestPasswordResetRequestReportsSendLimitedOnlyWhenOptedIn(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != 202 || w.Header().Get("Retry-After") != "" {
+		if w.Code != http.StatusAccepted || w.Header().Get("Retry-After") != "" {
 			t.Fatal("opt-in exposed a native result", name, w.Code)
 		}
 	}
@@ -454,7 +454,7 @@ func TestPasswordResetRequestReportsSendLimitedOnlyWhenOptedIn(t *testing.T) {
 		replay.Body = io.NopCloser(strings.NewReader(`{"commandID":"AgICAgICAgICAgICAgICAg","riskIssuanceCommandID":"AwMDAwMDAwMDAwMDAwMDAw","flowID":"BAQEBAQEBAQEBAQEBAQEBA","number":"+12025550123"}`))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, replay)
-		if w.Code != 429 || w.Header().Get("Retry-After") != "29" || i == 1 && w.Body.String() != first {
+		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "29" || i == 1 && w.Body.String() != first {
 			t.Fatal("same-key replay of the 429 changed", i, w.Code)
 		}
 		first = w.Body.String()
