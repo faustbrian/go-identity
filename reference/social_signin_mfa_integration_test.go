@@ -179,6 +179,8 @@ func proveNativeSocialSigninTokenMFA(t *testing.T, ctx context.Context, c refere
 		return n
 	}
 	var fresh *oauth.SigninMFAChallenge
+	var consumed oauth.SigninCallbackResult
+	var consumedErr error
 	withChallengeHook(`PERFORM pg_sleep(1)`, func() {
 		ended := before()
 		var winner oauth.SigninCallbackResult
@@ -192,8 +194,17 @@ func proveNativeSocialSigninTokenMFA(t *testing.T, ctx context.Context, c refere
 		for before() == ended && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
 		}
+		// Another signin on the same browser seals its own mfa-required
+		// output while the first challenge still holds the browser; its own
+		// challenge then finds the browser consumed.
+		other := make(chan struct{})
+		go func() {
+			defer close(other)
+			consumed, consumedErr = present("oauth-mfa-second-key", second, "stable-provider-subject")
+		}()
 		duplicate, duplicateErr := present("oauth-mfa-first-key", first, "stable-provider-subject")
 		<-done
+		<-other
 		if winnerErr != nil || winner.MFA == nil || winner.MFA.Replayed || winner.MFA.Proof == (capability.Proof{}) || !noSession(winner) {
 			t.Fatal("the first invocation did not commit its challenge with the bearer", winnerErr)
 		}
@@ -239,11 +250,16 @@ func proveNativeSocialSigninTokenMFA(t *testing.T, ctx context.Context, c refere
 		t.Fatal("replays created another continuation")
 	}
 
-	// Consumed browser: the first challenge consumed it, so another signin's
-	// challenge is refused without a continuation.
-	consumed, err := present("oauth-mfa-second-key", second, "stable-provider-subject")
-	if err == nil || consumed.MFA != nil || !noSession(consumed) || consumed.Session.CommandID == "" || continuations(consumed.Session.CommandID) != 0 {
+	// Consumed browser: the first challenge consumed it, so the other
+	// signin's challenge is refused without a continuation.
+	err = consumedErr
+	if !errors.As(err, new(identity.ForbiddenError)) || consumed.MFA != nil || !noSession(consumed) || consumed.Session.CommandID == "" || continuations(consumed.Session.CommandID) != 0 {
 		t.Fatal("challenge reused a consumed browser", err)
+	}
+	// The signin itself reached the sealed mfa-required output, so the
+	// refusal came from the challenge's browser reservation.
+	if reason(consumed.Session.CommandID) != "step_up_required" {
+		t.Fatal("consumed-browser refusal happened before the challenge")
 	}
 }
 
