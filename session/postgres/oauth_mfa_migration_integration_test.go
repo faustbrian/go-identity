@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -156,12 +157,42 @@ func TestOAuthMFARecordMigrationPostgres(t *testing.T) {
 			if err := RequireOAuthMFASessionSchema(ctx, pool, schema); err != nil {
 				t.Fatal("readiness refused the installed OAuth MFA sessions", err)
 			}
-			// An ordinary OAuth signin purpose is not an MFA primary.
-			_, foreign := oauthMFAProjectionFixture(t, true, "totp")
-			fs, _ := foreign.Bindings()
-			fs.Authentication.Proof.Purpose = session.PasswordMFAPrimaryPurpose
-			if relabeled, err := session.NewSessionWithOAuthMFAAndCSRF(fs, foreign.MFAAuthentication(), foreign.CSRFState()); err == nil {
-				probe("oauth with password purpose", relabeled, false)
+			// Hand-edited JSONB: neither primary can borrow the other's purpose
+			// or method, even when the public constructors are bypassed.
+			edit := func(record session.Session, change func(proof map[string]json.RawMessage)) []byte {
+				t.Helper()
+				payload, _, err := encodeRecord(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var root, authentication, proof map[string]json.RawMessage
+				if json.Unmarshal(payload, &root) != nil || json.Unmarshal(root["Authentication"], &authentication) != nil || json.Unmarshal(authentication["Proof"], &proof) != nil {
+					t.Fatal("record JSON shape changed")
+				}
+				change(proof)
+				if authentication["Proof"], err = json.Marshal(proof); err != nil {
+					t.Fatal(err)
+				}
+				if root["Authentication"], err = json.Marshal(authentication); err != nil {
+					t.Fatal(err)
+				}
+				out, err := json.Marshal(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out
+			}
+			_, oauthRecord := oauthMFAProjectionFixture(t, true, "totp")
+			for name, payload := range map[string][]byte{
+				"oauth record with the password purpose": edit(oauthRecord, func(p map[string]json.RawMessage) {
+					p["Purpose"] = []byte(`"` + string(session.PasswordMFAPrimaryPurpose) + `"`)
+				}),
+				"password record with method oauth": edit(original, func(p map[string]json.RawMessage) { p["Method"] = []byte(`"oauth"`) }),
+			} {
+				_, err := pool.Raw().Exec(ctx, `UPDATE oauth_mfa_sessions.sessions SET record=$1::jsonb WHERE tenant_id=$2 AND session_id=$3`, payload, spec.TenantID, spec.SessionID)
+				if denied, ok := errors.AsType[*pgconn.PgError](err); !ok || denied.Code != "23514" {
+					t.Fatal(name, "was not refused by the record constraint", err)
+				}
 			}
 			if _, err := pool.Raw().Exec(ctx, history[0].UpSQL()); err == nil {
 				t.Fatal("a repeated expansion was accepted")
