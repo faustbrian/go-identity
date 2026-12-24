@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"sort"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/faustbrian/go-identity/apikey"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-organization/postgres/credentialauthority"
+	"github.com/jackc/pgx/v5"
 )
 
 const organizationArchiveAudit = "identity.api_key.organization_archive_revoke"
@@ -411,6 +413,11 @@ func (p *organizationArchivePhase) result(ctx context.Context, receipt identity.
 		err := p.owner.primary.pool.Raw().QueryRow(ctx, sql, args...).Scan(&bound, &wire)
 		return bound, wire, err
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Effects commit with their batch, so a committed batch without one
+		// was purged after its retry horizon.
+		return OrganizationArchiveResult{Receipt: receipt}, ErrRetryHorizonExpired
+	}
 	if err != nil {
 		out.State = OrganizationArchiveOutcomeUnknown
 		return out, ErrOrganizationArchiveOutcomeUnknown

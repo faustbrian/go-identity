@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,9 +20,9 @@ type evidenceFixture struct {
 	s *apikeypg.Service
 }
 
-func setupCommandEvidence(t *testing.T) evidenceFixture {
+// installCommandEvidence runs CommandEvidenceMigrationSource on f's database.
+func installCommandEvidence(t *testing.T, f nativeConsumerFixture) {
 	t.Helper()
-	f := setupNativeConsumer(t)
 	backend, err := migrationpg.New(f.db)
 	if err != nil {
 		t.Fatal(err)
@@ -29,13 +30,48 @@ func setupCommandEvidence(t *testing.T) evidenceFixture {
 	if backend, err = backend.ForNamespace("identity_api_keys_command_evidence"); err != nil {
 		t.Fatal(err)
 	}
-	runner, err := migrations.NewRunner(apikeypg.CommandEvidenceMigrationSource{Version: 1}, backend)
+	runner, err := migrations.NewRunner(apikeypg.CommandEvidenceMigrationSource{Version: 1, IndexVersion: 2}, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runner.Up(f.ctx); err != nil {
 		t.Fatal("command evidence migration", err)
 	}
+}
+
+// purgeAgedEvidence ages every evidence row past the minimum horizon and
+// purges all of them through s, returning the purged count.
+func purgeAgedEvidence(t *testing.T, f nativeConsumerFixture, s *apikeypg.Service) int64 {
+	t.Helper()
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_api_keys.command_effects SET committed_at=committed_at - interval '25 hours'`); err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for {
+		n, err := s.PurgeCommandEvidence(f.ctx, apikeypg.MinimumRetryHorizon, 1024)
+		if err != nil {
+			t.Fatal("purge", err)
+		}
+		total += n
+		if n < 1024 {
+			return total
+		}
+	}
+}
+
+func journalCommands(t *testing.T, f nativeConsumerFixture) int {
+	t.Helper()
+	var n int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity.commands`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func setupCommandEvidence(t *testing.T) evidenceFixture {
+	t.Helper()
+	f := setupNativeConsumer(t)
+	installCommandEvidence(t, f)
 	s, err := apikeypg.NewService(f.pool, f.config)
 	if err != nil {
 		t.Fatal(err)
@@ -94,11 +130,7 @@ func (x evidenceFixture) evidence(t *testing.T) int {
 
 func (x evidenceFixture) commands(t *testing.T) int {
 	t.Helper()
-	var n int
-	if err := x.f.pool.Raw().QueryRow(x.f.ctx, `SELECT count(*) FROM identity.commands`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
+	return journalCommands(t, x.f)
 }
 
 // An exact retry of a purged create, verification attempt or revoke never
@@ -155,7 +187,7 @@ func TestCommandEvidencePurgeHorizonAndBound(t *testing.T) {
 	for _, bad := range []struct {
 		horizon time.Duration
 		limit   int
-	}{{apikeypg.MinimumRetryHorizon - time.Second, 1}, {apikeypg.MinimumRetryHorizon, 0}, {apikeypg.MinimumRetryHorizon, 1025}} {
+	}{{apikeypg.MinimumRetryHorizon - time.Second, 1}, {apikeypg.MaximumRetryHorizon + time.Second, 1}, {time.Duration(1<<63 - 1), 1}, {apikeypg.MinimumRetryHorizon, 0}, {apikeypg.MinimumRetryHorizon, 1025}} {
 		if _, err := x.s.PurgeCommandEvidence(x.f.ctx, bad.horizon, bad.limit); !errors.Is(err, apikey.ErrInvalid) {
 			t.Fatal("out-of-range purge accepted", bad.horizon, bad.limit, err)
 		}
@@ -180,4 +212,114 @@ func TestCommandEvidencePurgeHorizonAndBound(t *testing.T) {
 	if out, err := x.s.Create(x.f.ctx, recent); err != nil || out.DeliveryOutcome() == apikey.IssuanceCommittedAndRevealed {
 		t.Fatal("in-horizon create retry", err)
 	}
+}
+
+// expectHorizon asserts a purged exact retry reports the horizon and starts no
+// command.
+func expectHorizon(t *testing.T, f nativeConsumerFixture, name string, before int, err error) {
+	t.Helper()
+	if !errors.Is(err, apikeypg.ErrRetryHorizonExpired) {
+		t.Errorf("purged %s retry: %v", name, err)
+	}
+	if after := journalCommands(t, f); after != before {
+		t.Errorf("purged %s retry started a command: %d -> %d", name, before, after)
+	}
+}
+
+func TestCommandEvidencePurgedRotateRetry(t *testing.T) {
+	x := setupCommandEvidence(t)
+	_, record, _ := x.create(t, "rotate")
+	key, _ := identity.NewIdempotencyKey([]byte("evidence-rotate-original"))
+	rotation := apikey.Rotation{Authentication: x.f.caller, IdempotencyKey: key, KeyID: record.ID, ExpectedVersion: record.Version, CorrelationID: "evidence-rotate", Network: "192.0.2.1"}
+	if _, err := x.s.Rotate(x.f.ctx, rotation); err != nil {
+		t.Fatal("original rotation", err)
+	}
+	purgeAgedEvidence(t, x.f, x.s)
+	before := x.commands(t)
+	out, err := x.s.Rotate(x.f.ctx, rotation)
+	expectHorizon(t, x.f, "rotate", before, err)
+	if out.DeliveryOutcome() == apikey.IssuanceCommittedAndRevealed {
+		t.Error("purged rotation retry revealed a secret")
+	}
+}
+
+func TestCommandEvidencePurgedQuotaUpdateRetry(t *testing.T) {
+	f := setupNativeConsumer(t)
+	installQuota(t, f)
+	installCommandEvidence(t, f)
+	c := quotaConfiguration(t, f.config, apikey.TokenBucketPolicy{Capacity: 5, RefillAmount: 1, RefillInterval: time.Hour})
+	s, record, _ := quotaKey(t, f, c)
+	request := apikey.UpdateRequest{Authentication: f.caller, IdempotencyKey: updateKey(t, "evidence-quota-original"), KeyID: record.ID, ExpectedVersion: record.Version, Name: record.Name, Permissions: slices.Clone(record.Grant), QuotaCapacity: new(uint64(2)), Network: "192.0.2.44"}
+	if _, err := s.Update(f.ctx, request); err != nil {
+		t.Fatal("original quota update", err)
+	}
+	purgeAgedEvidence(t, f, s)
+	before := journalCommands(t, f)
+	out, err := s.Update(f.ctx, request)
+	expectHorizon(t, f, "quota update", before, err)
+	if out.Record != nil || out.Quota != nil {
+		t.Error("purged quota update retry disclosed a result")
+	}
+}
+
+// Legacy import provenance survives the purge: a legacy_imports row keeps its
+// evidence, so the batch commits and re-importing still replays the original.
+// A purged DeleteExpired page reports the horizon.
+func TestCommandEvidenceKeepsImportProvenanceAndPurgesDeleteExpired(t *testing.T) {
+	f := setupNativeConsumer(t)
+	installCommandEvidence(t, f)
+	service, c := expiryLegacyService(t, f)
+	expiryImport(t, f, service, c, f.caller, f.user, "01ARZ3NDEKTSV4RRFFQ69G5FAV", time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond), false)
+	request := apikey.DeleteExpiredRequest{Authentication: f.caller, IdempotencyKey: expiryKey(t, "evidence-delete-expired"), Limit: 8}
+	if out, err := service.DeleteExpired(f.ctx, request); err != nil || out.Deleted != 1 {
+		t.Fatal("original delete-expired page", err)
+	}
+	if n := purgeAgedEvidence(t, f, service); n == 0 {
+		t.Fatal("nothing purged")
+	}
+	var imports, provenance int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*), count(e.command_id) FROM identity_api_keys.legacy_imports l LEFT JOIN identity_api_keys.command_effects e ON e.command_id=l.command_id`).Scan(&imports, &provenance); err != nil || imports == 0 || provenance != imports {
+		t.Fatal("import provenance was purged", imports, provenance, err)
+	}
+	before := journalCommands(t, f)
+	out, err := service.DeleteExpired(f.ctx, request)
+	expectHorizon(t, f, "delete-expired", before, err)
+	if out.Deleted != 0 {
+		t.Error("purged delete-expired retry disclosed a count")
+	}
+	expiryImport(t, f, service, c, f.caller, f.user, "01ARZ3NDEKTSV4RRFFQ69G5FAW", time.Now().UTC().Add(48*time.Hour).Truncate(time.Microsecond), false)
+}
+
+func TestCommandEvidencePurgedPermissionReductionRetry(t *testing.T) {
+	f, c, store, decision, _ := setupReductionConsumer(t, nil)
+	installCommandEvidence(t, f)
+	if out, err := store.ApplyPermissionReduction(f.ctx, decision); err != nil || out.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("original reduction", err)
+	}
+	s, err := apikeypg.NewService(f.pool, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	purgeAgedEvidence(t, f, s)
+	before := journalCommands(t, f)
+	out, err := store.ApplyPermissionReduction(f.ctx, decision)
+	expectHorizon(t, f, "permission reduction", before, err)
+	if out.Record != nil {
+		t.Error("purged reduction retry disclosed a record")
+	}
+}
+
+func TestCommandEvidencePurgedOrganizationArchiveRetry(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	installCommandEvidence(t, x.native)
+	x.issue(t, "evidence-archive")
+	x.setState(t, "archived")
+	command := commandID(t)
+	if out, err := x.revoke(t, command, 0); err != nil || out.State != apikeypg.OrganizationArchiveComplete {
+		t.Fatal("original archive batch", err)
+	}
+	purgeAgedEvidence(t, x.native, x.primary)
+	before := journalCommands(t, x.native)
+	_, err := x.revoke(t, command, 0)
+	expectHorizon(t, x.native, "organization archive", before, err)
 }

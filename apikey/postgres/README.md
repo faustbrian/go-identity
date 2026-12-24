@@ -185,13 +185,19 @@ throughput claim. Quota rows are private state, never a cache authority.
 
 Every create, rotate, update, delete and verification attempt keeps one
 evidence row that lets an exact retry return its original result. Install
-`CommandEvidenceMigrationSource` to age those rows (existing rows age from
-the install), then run `PurgeCommandEvidence(ctx, horizon, limit)` from a
-trusted maintenance job. It deletes, oldest first, at most `limit` (1..1024)
-rows committed more than `horizon` (at least `MinimumRetryHorizon`, 24h) ago
-by database time, across every tenant, and returns the count to log or meter.
-It is not journaled, audited, authorized or routed. Call it until it returns
-less than `limit`; `CheckCommandEvidenceSchema` checks the install.
+`CommandEvidenceMigrationSource` to age those rows. Its `Version` step adds
+the commit time under a 2s lock timeout without a table rewrite (existing rows
+age from the install); its `IndexVersion` step builds the age index
+concurrently and must run outside a transaction, so drop an invalid build
+before retrying it. `CheckCommandEvidenceSchema` accepts only a valid, ready
+index. Then run `PurgeCommandEvidence(ctx, horizon, limit)` from a trusted
+maintenance job. It deletes, oldest first, at most `limit` (1..1024) rows
+committed more than `horizon` (`MinimumRetryHorizon`, 24h, up to
+`MaximumRetryHorizon`, 100 years) ago by database time, across every tenant,
+and returns the count to log or meter. It is not journaled, audited,
+authorized or routed. Call it until it returns less than `limit`. Legacy
+import provenance is permanent: evidence a `legacy_imports` row references is
+never purged.
 
 An exact retry of a purged command or attempt never runs again, because the
 coordinator's command claim outlives the evidence: it returns
