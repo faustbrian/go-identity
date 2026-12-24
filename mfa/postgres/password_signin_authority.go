@@ -71,15 +71,15 @@ func RequirePasswordSigninFactors(ctx context.Context, w kernel.Work, owner kern
 // slice must not be mutated during this call. No method, proof or session is
 // issued here; completion repeats its own current authority and budget fences.
 func RequirePasswordSigninFactorMethods(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, user identity.UserID, version uint64, methods []string) error {
-	if len(methods) == 0 || len(methods) > 3 {
+	if len(methods) == 0 || len(methods) > 4 {
 		return invalidAuthority()
 	}
 	for i, method := range methods {
-		if method != "totp" && method != "otp" && method != "recovery-code" || slices.Contains(methods[:i], method) {
+		if method != "totp" && method != "otp" && method != "recovery-code" && method != "security-key" || slices.Contains(methods[:i], method) {
 			return invalidAuthority()
 		}
 	}
-	if !slices.Contains(methods, "totp") && !slices.Contains(methods, "otp") {
+	if !slices.Contains(methods, "totp") && !slices.Contains(methods, "otp") && !slices.Contains(methods, "security-key") {
 		return invalidAuthority()
 	}
 	return requirePasswordSigninFactors(ctx, w, owner, command, user, version, true, methods)
@@ -124,11 +124,16 @@ func requirePasswordSigninFactors(ctx context.Context, w kernel.Work, owner kern
 		return identity.ForbiddenError{}
 	}
 	found := false
-	for _, method := range []string{"totp", "otp"} {
+	for _, method := range []string{"totp", "otp", "security-key"} {
 		if !slices.Contains(methods, method) {
 			continue
 		}
 		query := `SELECT factor_id FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=2 AND confirmed_at IS NOT NULL AND encrypted_secret IS NOT NULL LIMIT 1`
+		if method == "security-key" {
+			// Offered only with security-key storage installed; a confirmed
+			// key is the account's one security-key factor.
+			query = `SELECT factor_id FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 LIMIT 1 FOR SHARE`
+		}
 		if method == "otp" {
 			query = `SELECT f.factor_id FROM identity_mfa.otp_factors f
 JOIN identity.identifiers i ON i.tenant_id=f.tenant_id AND i.user_id=f.user_id AND i.identifier_id=f.identifier_id

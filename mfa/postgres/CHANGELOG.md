@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RequirePasswordSigninFactorMethods admits "security-key": a password
+  sign-in may offer it only when the account has a confirmed security key.
+
 - Add SecurityKeyAssertionService: security-key assertion options for a
   password-MFA continuation. A consumer SecurityKeyAssertionContinuationSource
   authenticates the original continuation, flow, primary and authority; the
