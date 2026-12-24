@@ -246,3 +246,11 @@ func (DeletionRequestCommandSpec) Format(s fmt.State, _ rune) {
 func (DeletionConfirmCommandSpec) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "identity.DeletionConfirmCommandSpec(redacted)")
 }
+
+// SoleOrganizationOwnerError refuses deleting a user who is the only owner of
+// an organization in any state: nobody would remain able to manage or delete
+// it. It is definite, journaled and replayed as itself, and is neither a
+// ForbiddenError nor a ConflictError; transports map it explicitly.
+type SoleOrganizationOwnerError struct{}
+
+func (SoleOrganizationOwnerError) Error() string { return "identity: sole organization owner" }

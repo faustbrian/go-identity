@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `SoleOrganizationOwnerError`, the definite refusal of self-service
+  account deletion for the only owner of an organization in any state.
+
 - Add `AdminUserDeleteOwnershipUnbounded`, the admin user deletion refusal
   for a target owning more organizations than the sole-owner check reads.
 

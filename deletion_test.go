@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -63,5 +64,20 @@ func TestDeletionPendingReceiptCannotClaimCompletion(t *testing.T) {
 	r.Deletion.Status = RevocationCompleted
 	if err := r.Validate(); err == nil {
 		t.Fatal("admission falsely reported deletion completion")
+	}
+}
+
+// The sole-owner refusal is its own type: a transport cannot reach it through
+// the generic forbidden or conflict mappings.
+func TestSoleOrganizationOwnerErrorIsDistinct(t *testing.T) {
+	var err error = SoleOrganizationOwnerError{}
+	if err.Error() != "identity: sole organization owner" {
+		t.Fatal("unexpected text", err)
+	}
+	if errors.As(err, new(ForbiddenError)) {
+		t.Fatal("sole owner is a ForbiddenError")
+	}
+	if errors.As(err, new(ConflictError)) {
+		t.Fatal("sole owner is a ConflictError")
 	}
 }
