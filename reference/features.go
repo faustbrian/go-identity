@@ -179,6 +179,8 @@ type featureState struct {
 	userStatusAdministration              *userStatusAdministrationState
 	auditRetentionPolicyAdmin             *sessionpg.AuditRetentionPolicyAdministrator
 	auditPolicyHTTP                       *auditRetentionPolicyHTTPState
+	auditLegalHoldAdmin                   *sessionpg.AuditLegalHoldAdministrator
+	auditLegalHoldHTTP                    *auditLegalHoldHTTPState
 	auditGetHTTP                          *auditReadHTTPState
 	auditListHTTP                         *auditReadHTTPState
 	auditSearchHTTP                       *auditReadHTTPState
@@ -334,6 +336,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateAuditRetentionPolicyHTTPSelection(c); err != nil {
+		return err
+	}
+	if err := validateAuditLegalHoldAdministrationSelection(c); err != nil {
+		return err
+	}
+	if err := validateAuditLegalHoldHTTPSelection(c); err != nil {
 		return err
 	}
 	if c.HTTPAuditGet != nil && (c.AuditInvestigation == nil || c.Session == nil || c.HTTPRate == nil) {
@@ -1210,6 +1218,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	auditLegalHoldAdmin, err := composeAuditLegalHoldAdministration(c, d)
+	if err != nil {
+		return err
+	}
 	privacyArchiveHold, err := composePrivacyArchiveHoldAdministration(c, d)
 	if err != nil {
 		return err
@@ -1658,6 +1670,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}()
 	if httpAuditRetentionPolicyUpdate != nil {
 		adminCandidates = append(adminCandidates, httpAuditRetentionPolicyUpdate.admin)
+	}
+	httpAuditLegalHold, err := composeAuditLegalHoldHTTP(c, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpAuditLegalHold.close()
+		}
+	}()
+	if httpAuditLegalHold != nil {
+		adminCandidates = append(adminCandidates, httpAuditLegalHold.admin)
 	}
 	httpAuditGet, err := composeAuditGetHTTP(c, s.httpRate, adminCandidates)
 	if err != nil {
@@ -2295,6 +2319,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.userStatusAdministration = userStatusOwner
 	s.features.auditRetentionPolicyAdmin = auditRetentionPolicyAdmin
 	s.features.auditPolicyHTTP = httpAuditRetentionPolicyUpdate
+	s.features.auditLegalHoldAdmin = auditLegalHoldAdmin
+	s.features.auditLegalHoldHTTP = httpAuditLegalHold
 	s.features.auditGetHTTP = httpAuditGet
 	s.features.auditListHTTP = httpAuditList
 	s.features.auditSearchHTTP = httpAuditSearch

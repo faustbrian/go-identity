@@ -131,6 +131,12 @@ type StoreConfiguration struct {
 	// HTTPAuditRetentionPolicyUpdate separately enables the selected direct
 	// operator's canonical HTTPS route with shared administrative admission.
 	HTTPAuditRetentionPolicyUpdate *HTTPAuditRetentionPolicyUpdateConfiguration
+	// AuditLegalHoldAdministration opts in to the direct Go legal-hold
+	// operator. It mounts no HTTP route and prunes nothing.
+	AuditLegalHoldAdministration *AuditLegalHoldAdministrationConfiguration
+	// HTTPAuditLegalHold separately enables the selected operator's three
+	// canonical HTTPS routes with shared administrative admission.
+	HTTPAuditLegalHold *HTTPAuditLegalHoldConfiguration
 	// PrivacyArchiveHoldAdministration selects the direct native privacy
 	// administrator over a private local archive. It mounts no HTTP routes.
 	PrivacyArchiveHoldAdministration *PrivacyArchiveHoldAdministrationConfiguration
@@ -1285,6 +1291,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.auditListHTTP.close()
 		state.features.auditGetHTTP.close()
 		state.features.auditPolicyHTTP.close()
+		state.features.auditLegalHoldHTTP.close()
 		state.features.httpAdminMFARecoveryIssue.close()
 		state.features.httpAdminMFAReset.close()
 		state.features.adminSessionList.close()

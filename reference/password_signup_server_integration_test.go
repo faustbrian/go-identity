@@ -867,6 +867,7 @@ type signupGraphExtensions struct {
 	phoneHistoryPrivacyExport            *referencePhoneHistoryPrivacyExportFixture
 	auditRetentionPolicyAdmin            bool
 	auditRetentionPolicyHTTP             bool
+	auditLegalHoldHTTP                   bool
 	auditGet                             bool
 	auditGetHTTP                         bool
 	auditList                            bool
@@ -3534,6 +3535,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.auditRetentionPolicyHTTP {
 		configureReferenceAuditRetentionPolicyHTTP(t, &c, origin)
 	}
+	var auditLegalHold *referenceAuditLegalHoldPolicy
+	if extensions.auditLegalHoldHTTP {
+		auditLegalHold = configureReferenceAuditLegalHoldHTTP(t, &c, origin)
+	}
 	var auditGetPolicy *referenceAuditGetPolicy
 	if extensions.auditGet || extensions.auditList || extensions.auditSearch {
 		auditGetPolicy = configureReferenceAuditGet(t, ctx, f, &c, &deps)
@@ -4588,6 +4593,14 @@ END $$`); err != nil {
 	}
 	if extensions.auditRetentionPolicyHTTP {
 		wantOperations++
+	}
+	for _, operation := range []string{"identity.audit-retention.legal-hold.create", "identity.audit-retention.legal-hold.update", "identity.audit-retention.legal-hold.release"} {
+		if seen[operation] != extensions.auditLegalHoldHTTP {
+			t.Fatal("audit legal-hold OpenAPI differs from explicit HTTPS selection", operation)
+		}
+		if extensions.auditLegalHoldHTTP {
+			wantOperations++
+		}
 	}
 	for _, operation := range []string{"identity.privacy-export.hold-place", "identity.privacy-export.hold-release"} {
 		if seen[operation] != extensions.privacyArchiveHoldHTTP {
@@ -7885,6 +7898,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			return
 		}
 		proveReferencePrivacyArchiveHoldAdministration(t, ctx, f, features, workers, c, config, deps, workerConfigs, privacyArchiveHoldPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.auditLegalHoldHTTP {
+		proveReferenceAuditLegalHoldHTTPS(t, ctx, f, features, workers, c, auditLegalHold, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.auditRetentionPolicyHTTP && !extensions.auditGet {

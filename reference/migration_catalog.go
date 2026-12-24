@@ -507,7 +507,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 				f.ssoEnforcementUpdate != nil && f.ssoEnforcementUpdate.admin != nil ||
 				f.ssoBreakGlassIssue != nil && f.ssoBreakGlassIssue.admin != nil ||
 				f.httpSSOBreakGlassConsume != nil && f.httpSSOBreakGlassConsume.admin != nil ||
-				f.auditPolicyHTTP != nil || f.auditGetHTTP != nil || f.auditListHTTP != nil || f.auditSearchHTTP != nil || f.archiveHoldHTTP != nil ||
+				f.auditPolicyHTTP != nil || f.auditLegalHoldHTTP != nil || f.auditGetHTTP != nil || f.auditListHTTP != nil || f.auditSearchHTTP != nil || f.archiveHoldHTTP != nil ||
 				f.httpMFAActiveStepUp != nil || f.httpMFATrustedDeviceRevoke != nil || f.httpAdminMFARecoveryIssue != nil || f.httpAdminMFAReset != nil ||
 				f.httpPhoneSignup != nil ||
 				f.httpFirstPassword != nil && f.httpFirstPassword.oauth ||

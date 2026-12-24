@@ -121,6 +121,13 @@ func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identity
 		}
 		ops = append(ops, op)
 	}
+	if hold := s.state.features.auditLegalHoldHTTP; hold != nil {
+		holdOps, err := s.auditLegalHoldOperations(hold, network)
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, holdOps...)
+	}
 	holds, err := s.privacyArchiveHoldOperations(network)
 	if err != nil {
 		return nil, err
