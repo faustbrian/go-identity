@@ -8,25 +8,46 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
-// UserAnonymizationMigrationSource adds the signed anonymization
+// UserAnonymizationMigrationSource adds, after the native key history and the
+// kernel's user anonymization consumer history, the signed anonymization
 // acknowledgements of the identity/apikey and identity/apikey/valkey
-// consumers, after the native key history and the kernel's user
-// anonymization consumer history. Rows are written once and never changed.
-type UserAnonymizationMigrationSource struct{ Version migrations.Version }
+// consumers (Version; rows are written once and never changed or truncated)
+// and a per-key command evidence index (IndexVersion, above Version), built
+// concurrently outside a transaction so a key's evidence is found without a
+// table scan. Drop an invalid concurrent build before retrying it;
+// UserAnonymization.CheckSchema accepts only a valid, ready index.
+type UserAnonymizationMigrationSource struct {
+	Version      migrations.Version
+	IndexVersion migrations.Version
+}
 
 func (s UserAnonymizationMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
+	if ctx == nil || s.Version == 0 || s.IndexVersion <= s.Version || s.IndexVersion > migrations.Version(math.MaxInt64) {
 		return nil, apikey.ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	step, err := migrations.NewMigration(s.Version, "identity_api_keys_user_anonymize_acknowledgements", migrations.TransactionModeDefault, userAnonymizationSQL, "")
+	table, err := migrations.NewMigration(s.Version, "identity_api_keys_user_anonymize_acknowledgements", migrations.TransactionModeDefault, userAnonymizationSQL, "")
 	if err != nil {
 		return nil, apikey.ErrInvalid
 	}
-	return []migrations.Migration{step}, nil
+	index, err := migrations.NewMigration(s.IndexVersion, "identity_api_keys_command_effects_key", migrations.TransactionModeNone, userAnonymizationIndexSQL, "")
+	if err != nil {
+		return nil, apikey.ErrInvalid
+	}
+	return []migrations.Migration{table, index}, nil
 }
+
+const userAnonymizationIndexSQL = `CREATE INDEX CONCURRENTLY identity_api_keys_command_effects_key
+ ON identity_api_keys.command_effects(tenant_id,key_id);`
+
+const userAnonymizationSchemaReadySQL = `SELECT pg_catalog.to_regclass('identity_api_keys.user_anonymize_acknowledgements') IS NOT NULL AND EXISTS (
+ SELECT 1 FROM pg_catalog.pg_index i
+ WHERE i.indexrelid=pg_catalog.to_regclass('identity_api_keys.identity_api_keys_command_effects_key')
+ AND i.indrelid=pg_catalog.to_regclass('identity_api_keys.command_effects')
+ AND i.indisvalid AND i.indisready AND i.indislive
+)`
 
 const userAnonymizationSQL = `CREATE TABLE identity_api_keys.user_anonymize_acknowledgements (
  tenant_id identity.directory_id NOT NULL,
@@ -46,4 +67,6 @@ BEGIN
 END
 $guard$;
 CREATE TRIGGER keep_user_anonymize_acknowledgement BEFORE UPDATE OR DELETE ON identity_api_keys.user_anonymize_acknowledgements
- FOR EACH ROW EXECUTE FUNCTION identity_api_keys.keep_user_anonymize_acknowledgement();`
+ FOR EACH ROW EXECUTE FUNCTION identity_api_keys.keep_user_anonymize_acknowledgement();
+CREATE TRIGGER keep_user_anonymize_acknowledgements BEFORE TRUNCATE ON identity_api_keys.user_anonymize_acknowledgements
+ FOR EACH STATEMENT EXECUTE FUNCTION identity_api_keys.keep_user_anonymize_acknowledgement();`

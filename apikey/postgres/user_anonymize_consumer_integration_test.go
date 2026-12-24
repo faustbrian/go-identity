@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,12 +56,14 @@ func installAnonymizationSchema(t *testing.T, f nativeConsumerFixture) {
 			}
 		}
 	}
-	steps, err := (apikeypg.UserAnonymizationMigrationSource{Version: 1}).Load(f.ctx)
+	steps, err := (apikeypg.UserAnonymizationMigrationSource{Version: 1, IndexVersion: 2}).Load(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.pool.Raw().Exec(f.ctx, steps[0].UpSQL()); err != nil {
-		t.Fatal("API-key anonymization acknowledgement table", err)
+	for _, step := range steps {
+		if _, err := f.pool.Raw().Exec(f.ctx, step.UpSQL()); err != nil {
+			t.Fatal("API-key anonymization history", step.Name(), err)
+		}
 	}
 }
 
@@ -104,6 +107,11 @@ func admitAnonymizationOf(t *testing.T, f nativeConsumerFixture, user identity.U
 
 func setupAnonymization(t *testing.T, keys int, held bool) (anonymizationFixture, []apikey.Record, apikey.Record) {
 	t.Helper()
+	return setupAnonymizationWith(t, keys, held, 64)
+}
+
+func setupAnonymizationWith(t *testing.T, keys int, held bool, evidenceBatch uint16) (anonymizationFixture, []apikey.Record, apikey.Record) {
+	t.Helper()
 	f := setupNativeConsumer(t)
 	installAnonymizationSchema(t, f)
 	s, err := apikeypg.NewService(f.pool, f.config)
@@ -134,9 +142,12 @@ func setupAnonymization(t *testing.T, keys int, held bool) (anonymizationFixture
 	if err != nil {
 		t.Fatal("setup evidence key", err)
 	}
-	worker, err := apikeypg.NewUserAnonymization(s, apikeypg.UserAnonymizationConfig{ConsumerContract: anonymizeContract, CacheConsumerContract: anonymizeCacheContract, RetentionPolicyVersion: 7, BatchSize: 1, CurrentKeyVersion: 1, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: evidence}})
+	worker, err := apikeypg.NewUserAnonymization(s, apikeypg.UserAnonymizationConfig{ConsumerContract: anonymizeContract, CacheConsumerContract: anonymizeCacheContract, RetentionPolicyVersion: 7, BatchSize: 1, EvidenceBatchSize: evidenceBatch, CurrentKeyVersion: 1, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: evidence}})
 	if err != nil {
 		t.Fatal("anonymization composition", err)
+	}
+	if err := worker.CheckSchema(f.ctx); err != nil {
+		t.Fatal("anonymization schema", err)
 	}
 	return anonymizationFixture{f: f, s: s, worker: worker, scope: scope, evidKey: evidence}, owned, neighbor
 }
@@ -319,7 +330,7 @@ func TestUserAnonymizationBlanksImportProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := apikeypg.NewUserAnonymization(service, apikeypg.UserAnonymizationConfig{ConsumerContract: anonymizeContract, CacheConsumerContract: anonymizeCacheContract, RetentionPolicyVersion: 7, BatchSize: 4, CurrentKeyVersion: 1, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: evidence}})
+	worker, err := apikeypg.NewUserAnonymization(service, apikeypg.UserAnonymizationConfig{ConsumerContract: anonymizeContract, CacheConsumerContract: anonymizeCacheContract, RetentionPolicyVersion: 7, BatchSize: 4, EvidenceBatchSize: 64, CurrentKeyVersion: 1, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: evidence}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,5 +383,68 @@ func TestUserAnonymizationBlanksImportProvenance(t *testing.T) {
 	}
 	if after := journalCommands(t, f); after != commands {
 		t.Fatal("re-import started a command", commands, after)
+	}
+}
+
+// A key with thousands of evidence rows drains over several bounded calls,
+// found through the per-key evidence index, and Done waits for the last
+// evidence row; the key page itself never holds that work.
+func TestUserAnonymizationDrainsManyEvidenceRowsInBoundedCalls(t *testing.T) {
+	x, owned, _ := setupAnonymizationWith(t, 1, false, 500)
+	const extra = 2400
+	if _, err := x.f.pool.Raw().Exec(x.f.ctx, `INSERT INTO identity_api_keys.command_effects
+ SELECT (jsonb_populate_record(e, jsonb_build_object('command_id', substr(md5(g::text)||md5((g+7)::text),1,22)))).*
+ FROM identity_api_keys.command_effects e CROSS JOIN generate_series(1,$3) g
+ WHERE e.tenant_id=$1 AND e.key_id=$2`, string(baselineTenant), string(owned[0].ID), extra); err != nil {
+		t.Fatal("synthetic evidence rows", err)
+	}
+	// Other keys' evidence makes one key's rows a small, selective share.
+	if _, err := x.f.pool.Raw().Exec(x.f.ctx, `INSERT INTO identity_api_keys.command_effects
+ SELECT (jsonb_populate_record(e, jsonb_build_object('command_id', substr(md5('noise'||g::text)||md5(g::text),1,22), 'tenant_id', 'noise-tenant', 'key_id', 'noise-key-'||(g%997)::text))).*
+ FROM identity_api_keys.command_effects e CROSS JOIN generate_series(1,100000) g
+ WHERE e.command_id=(SELECT min(command_id) FROM identity_api_keys.command_effects WHERE tenant_id=$1 AND key_id=$2)`, string(baselineTenant), string(owned[0].ID)); err != nil {
+		t.Fatal("noise evidence rows", err)
+	}
+	if _, err := x.f.pool.Raw().Exec(x.f.ctx, `ANALYZE identity_api_keys.command_effects`); err != nil {
+		t.Fatal(err)
+	}
+	var plan string
+	if err := x.f.pool.Raw().QueryRow(x.f.ctx, `EXPLAIN (FORMAT TEXT) SELECT command_id FROM identity_api_keys.command_effects WHERE tenant_id='`+string(baselineTenant)+`' AND key_id='`+string(owned[0].ID)+`'`).Scan(&plan); err != nil || !strings.Contains(plan, "identity_api_keys_command_effects_key") {
+		t.Fatalf("per-key evidence lookup does not use the evidence index: %q err=%v", plan, err)
+	}
+	total := x.evidence(t, owned[0].ID)
+	if total < extra {
+		t.Fatalf("only %d evidence rows", total)
+	}
+	var cursor apikeypg.UserAnonymizationCursor
+	var calls int
+	var removed int64
+	for {
+		started := time.Now()
+		page, err := x.worker.Scrub(x.f.ctx, x.scope, cursor)
+		if err != nil || page.Held {
+			t.Fatalf("scrub call %d: %+v err=%v", calls, page, err)
+		}
+		if elapsed := time.Since(started); elapsed > x.f.config.MaximumDuration {
+			t.Fatalf("scrub call %d took %s, over MaximumDuration", calls, elapsed)
+		}
+		if page.Evidence > 500 {
+			t.Fatalf("scrub call %d removed %d evidence rows, over the batch", calls, page.Evidence)
+		}
+		calls++
+		removed += page.Evidence
+		cursor = page.Next
+		if page.Done {
+			break
+		}
+		if calls > 32 {
+			t.Fatal("evidence did not drain")
+		}
+	}
+	if calls < total/500 || removed != int64(total) || x.evidence(t, owned[0].ID) != 0 {
+		t.Fatalf("drain: calls=%d removed=%d total=%d left=%d", calls, removed, total, x.evidence(t, owned[0].ID))
+	}
+	if result, err := x.worker.Complete(x.f.ctx, x.scope); err != nil || result.State != apikeypg.UserAnonymizationApplied {
+		t.Fatalf("completion after drain: %+v err=%v", result, err)
 	}
 }

@@ -22,6 +22,7 @@ const (
 	userAnonymizationConsumerID      = "identity/apikey"
 	userAnonymizationCacheConsumerID = "identity/apikey/valkey"
 	maximumUserAnonymizationBatch    = 64
+	maximumUserAnonymizationEvidence = 1024
 )
 
 // ErrUserAnonymizationOutcomeUnknown means the primary did not confirm a
@@ -37,6 +38,7 @@ type UserAnonymizationConfig struct {
 	CacheConsumerContract  kernel.StatusConsumerContract
 	RetentionPolicyVersion uint64
 	BatchSize              uint16
+	EvidenceBatchSize      uint16
 	CurrentKeyVersion      uint32
 	RetainedKeys           map[uint32]identity.LifecycleAcknowledgementEvidenceKey
 }
@@ -57,6 +59,10 @@ func (UserAnonymizationConfig) MarshalJSON() ([]byte, error) { return nil, apike
 // from Name or Metadata, and is unchanged. Organization-owned keys are organization data and stay
 // unchanged. It borrows one user-key primary, starts no background work and
 // runs each step as one bounded transaction under the kernel admission lock.
+// The revocations are recorded by the kernel's anonymization cascade, with its
+// audit, and by these signed acknowledgements, not by a coordinator command,
+// audit or lifecycle event per key. A key under a configuration this primary
+// does not serve makes Scrub fail closed rather than skip it.
 type UserAnonymization struct {
 	primary   *Service
 	config    UserAnonymizationConfig
@@ -71,7 +77,7 @@ type UserAnonymization struct {
 func NewUserAnonymization(primary *Service, c UserAnonymizationConfig) (*UserAnonymization, error) {
 	if primary == nil || primary.config == nil || primary.pool == nil || primary.pool.Raw() == nil || primary.organization != nil || primary.organizationID != "" || primary.config().RetainedRevision != nil ||
 		c.ConsumerContract.Version == 0 || c.ConsumerContract.Fingerprint == ([32]byte{}) || c.CacheConsumerContract.Version == 0 || c.CacheConsumerContract.Fingerprint == ([32]byte{}) ||
-		c.RetentionPolicyVersion == 0 || c.BatchSize < 1 || c.BatchSize > maximumUserAnonymizationBatch || c.CurrentKeyVersion == 0 || len(c.RetainedKeys) == 0 || len(c.RetainedKeys) > 64 {
+		c.RetentionPolicyVersion == 0 || c.BatchSize < 1 || c.BatchSize > maximumUserAnonymizationBatch || c.EvidenceBatchSize < 1 || c.EvidenceBatchSize > maximumUserAnonymizationEvidence || c.CurrentKeyVersion == 0 || len(c.RetainedKeys) == 0 || len(c.RetainedKeys) > 64 {
 		return nil, apikey.ErrInvalid
 	}
 	keys := make(map[uint32]identity.LifecycleAcknowledgementEvidenceKey, len(c.RetainedKeys))
@@ -108,6 +114,8 @@ type UserAnonymizationPage struct {
 	Done     bool
 	Held     bool
 	Scrubbed uint64
+	// Evidence counts the command evidence rows this call removed or blanked.
+	Evidence int64
 }
 
 // UserAnonymizationState describes this consumer only.
@@ -146,14 +154,32 @@ func (s *UserAnonymization) begin(ctx context.Context) (context.Context, pgx.Tx,
 	}, nil
 }
 
-// Scrub anonymizes one page of at most BatchSize of the user's own keys after
-// the cursor: it revokes each, blanks Name and Metadata, and removes or
-// blanks their command evidence. Pass each Next back until Done, then call
-// Complete. A hold stops the page without changes.
+// Scrub runs two bounded transactions. The first anonymizes at most BatchSize
+// of the user's own keys after the cursor: it revokes each, blanks Name and
+// Metadata and bumps the configuration authority, holding the configuration
+// rows only for that. After it commits, the second removes or blanks at most
+// EvidenceBatchSize of the user's keys' command evidence rows, without any
+// configuration lock. Pass each Next back until Done, which needs both the
+// keys and their evidence drained, then call Complete. A hold stops either
+// step without changes.
 func (s *UserAnonymization) Scrub(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after UserAnonymizationCursor) (UserAnonymizationPage, error) {
 	if s == nil || !validUserAnonymizationScope(ctx, scope) || !validAnonymizationCursor(after) {
 		return UserAnonymizationPage{}, apikey.ErrInvalid
 	}
+	page, err := s.scrubKeys(ctx, scope, after)
+	if err != nil || page.Held {
+		return page, err
+	}
+	evidence, drained, held, err := s.scrubEvidence(ctx, scope)
+	if err != nil {
+		return UserAnonymizationPage{}, err
+	}
+	page.Evidence, page.Held = evidence, held
+	page.Done = page.Done && drained && !held
+	return page, nil
+}
+
+func (s *UserAnonymization) scrubKeys(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, after UserAnonymizationCursor) (UserAnonymizationPage, error) {
 	call, tx, done, err := s.begin(ctx)
 	if err != nil {
 		return UserAnonymizationPage{}, err
@@ -192,10 +218,6 @@ func (s *UserAnonymization) Scrub(ctx context.Context, scope kernel.UserAnonymiz
 	if readErr != nil {
 		return UserAnonymizationPage{}, nativeError(call, readErr)
 	}
-	provenance, err := legacyProvenanceInstalled(call, tx)
-	if err != nil {
-		return UserAnonymizationPage{}, err
-	}
 	page := UserAnonymizationPage{Next: after, Done: len(entries) < int(s.config.BatchSize)}
 	changed := map[string]bool{}
 	for _, e := range entries {
@@ -221,9 +243,6 @@ func (s *UserAnonymization) Scrub(ctx context.Context, scope kernel.UserAnonymiz
 			}
 			changed[e.configuration] = true
 			page.Scrubbed++
-		}
-		if err := s.scrubEvidence(call, tx, scope.TenantID, e.key, config, provenance); err != nil {
-			return UserAnonymizationPage{}, err
 		}
 		page.Next = UserAnonymizationCursor{ConfigurationID: e.configuration, KeyID: apikey.KeyID(e.key)}
 	}
@@ -313,87 +332,149 @@ func legacyProvenanceInstalled(ctx context.Context, tx pgx.Tx) (bool, error) {
 	return present, nil
 }
 
-// scrubEvidence deletes one key's command evidence, except legacy import
-// provenance, which the deferred foreign key keeps permanent: its record copy
-// is blanked in place and its source fingerprint, a hash over the full
-// record, recomputed from the blanked record and the unchanged source binding
-// in the same transaction, so no hash of the old text remains. A re-import of
-// the original record under a new request key then fails its fingerprint
-// check with a conflict; the exact original request still replays only its
-// committed status. Neither re-executes.
-func (s *UserAnonymization) scrubEvidence(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, key string, c apikey.Configuration, provenance bool) error {
+// scrubEvidence removes, in its own transaction under the admission lock and
+// with no configuration lock, at most EvidenceBatchSize of the user's keys'
+// command evidence rows, found through the per-key evidence index. Legacy
+// import provenance, which the deferred foreign key keeps permanent, has its
+// record copy blanked in place and its source fingerprint, a hash over the
+// full record, recomputed from the blanked record and the unchanged source
+// binding, so no hash of the old text remains. A re-import of the original
+// record under a new request key then fails its fingerprint check with a
+// conflict; the exact original request still replays only its committed
+// status. Neither re-executes. It reports whether the evidence is drained.
+func (s *UserAnonymization) scrubEvidence(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (int64, bool, bool, error) {
+	call, tx, done, err := s.begin(ctx)
+	if err != nil {
+		return 0, false, false, err
+	}
+	defer done()
+	admission, err := kernel.LockUserAnonymizeConsumerAdmission(call, tx, scope, s.selection)
+	if err != nil {
+		return 0, false, false, err
+	}
+	if admission.Held {
+		return 0, false, true, nil
+	}
+	provenance, err := legacyProvenanceInstalled(call, tx)
+	if err != nil {
+		return 0, false, false, err
+	}
+	var changed int64
 	keep := ""
 	if provenance {
 		keep = ` AND NOT EXISTS(SELECT 1 FROM identity_api_keys.legacy_imports l WHERE l.command_id=e.command_id)`
-		rows, err := tx.Query(ctx, `SELECT e.command_id,e.record,l.configuration_id,l.source_id,l.source_version::text,k.lookup_digest
+		blanked, err := s.blankProvenance(call, tx, scope)
+		if err != nil {
+			return 0, false, false, err
+		}
+		changed += blanked
+	}
+	tag, err := tx.Exec(call, `DELETE FROM identity_api_keys.command_effects WHERE command_id IN (
+ SELECT e.command_id FROM identity_api_keys.command_effects e
+ WHERE e.tenant_id=$1 AND e.key_id IN (SELECT k.key_id FROM identity_api_keys.keys k WHERE k.tenant_id=$1 AND k.user_id=$2)`+keep+`
+ LIMIT $3)`, string(scope.TenantID), string(scope.UserID), int64(s.config.EvidenceBatchSize))
+	if err != nil {
+		return 0, false, false, nativeError(call, err)
+	}
+	deleted := tag.RowsAffected()
+	if err := tx.Commit(call); err != nil || call.Err() != nil {
+		return 0, false, false, ErrUserAnonymizationOutcomeUnknown
+	}
+	return changed + deleted, deleted < int64(s.config.EvidenceBatchSize), false, nil
+}
+
+// blankProvenance blanks every legacy import provenance copy of the user's
+// keys that still carries Name or Metadata, and recomputes its fingerprint.
+func (s *UserAnonymization) blankProvenance(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (int64, error) {
+	rows, err := tx.Query(ctx, `SELECT e.command_id,e.record,l.configuration_id,l.source_id,l.source_version::text,k.lookup_digest
  FROM identity_api_keys.command_effects e
  JOIN identity_api_keys.legacy_imports l ON l.command_id=e.command_id
  JOIN identity_api_keys.keys k ON k.tenant_id=l.tenant_id AND k.configuration_id=l.configuration_id AND k.key_id=l.key_id
- WHERE e.tenant_id=$1 AND e.key_id=$2 FOR UPDATE OF e,l`, string(tenant), key)
-		if err != nil {
-			return nativeError(ctx, err)
-		}
-		type kept struct {
-			command, configuration, source, version string
-			wire, lookup                           []byte
-		}
-		var imports []kept
-		for rows.Next() {
-			var k kept
-			if err := rows.Scan(&k.command, &k.wire, &k.configuration, &k.source, &k.version, &k.lookup); err != nil {
-				rows.Close()
-				return nativeError(ctx, err)
-			}
-			imports = append(imports, k)
-		}
-		readErr := rows.Err()
-		rows.Close()
-		if readErr != nil {
-			return nativeError(ctx, readErr)
-		}
-		for _, k := range imports {
-			record, err := decodeRecord(k.wire, c)
-			if err != nil {
-				return identity.UnavailableError{}
-			}
-			if record.Name == "" && record.Metadata == (apikey.Metadata{}) {
-				continue
-			}
-			version, err := positive(k.version)
-			if err != nil || len(k.lookup) != 32 {
-				return identity.UnavailableError{}
-			}
-			digest, err := apikey.NewLegacyDigest([32]byte(k.lookup))
-			if err != nil {
-				return identity.UnavailableError{}
-			}
-			record.Name, record.Metadata = "", apikey.Metadata{}
-			wire, err := encodeRecord(record, c)
-			if err != nil {
-				return err
-			}
-			fingerprint, err := importFingerprint(apikey.ImportRequest{Record: record, SourceID: k.source, SourceVersion: version, Digest: digest}, c)
-			if err != nil {
-				return err
-			}
-			tag, err := tx.Exec(ctx, `UPDATE identity_api_keys.command_effects SET record=$3 WHERE command_id=$1 AND tenant_id=$2 AND record=$4`, k.command, string(tenant), wire, k.wire)
-			if err != nil {
-				return nativeError(ctx, err)
-			}
-			if tag.RowsAffected() != 1 {
-				return identity.ConflictError{}
-			}
-			tag, err = tx.Exec(ctx, `UPDATE identity_api_keys.legacy_imports SET source_fingerprint=$4 WHERE tenant_id=$1 AND configuration_id=$2 AND command_id=$3`, string(tenant), k.configuration, k.command, fingerprint[:])
-			if err != nil {
-				return nativeError(ctx, err)
-			}
-			if tag.RowsAffected() != 1 {
-				return identity.ConflictError{}
-			}
-		}
+ WHERE e.tenant_id=$1 AND k.user_id=$2 FOR UPDATE OF e,l`, string(scope.TenantID), string(scope.UserID))
+	if err != nil {
+		return 0, nativeError(ctx, err)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM identity_api_keys.command_effects e WHERE e.tenant_id=$1 AND e.key_id=$2`+keep, string(tenant), key); err != nil {
-		return nativeError(ctx, err)
+	type kept struct {
+		command, configuration, source, version string
+		wire, lookup                           []byte
+	}
+	var imports []kept
+	for rows.Next() {
+		var k kept
+		if err := rows.Scan(&k.command, &k.wire, &k.configuration, &k.source, &k.version, &k.lookup); err != nil {
+			rows.Close()
+			return 0, nativeError(ctx, err)
+		}
+		imports = append(imports, k)
+	}
+	readErr := rows.Err()
+	rows.Close()
+	if readErr != nil {
+		return 0, nativeError(ctx, readErr)
+	}
+	var blanked int64
+	for _, k := range imports {
+		c, err := s.primary.selectedConfiguration(k.configuration, 0)
+		if err != nil {
+			return 0, err
+		}
+		record, err := decodeRecord(k.wire, c)
+		if err != nil {
+			return 0, identity.UnavailableError{}
+		}
+		if record.Name == "" && record.Metadata == (apikey.Metadata{}) {
+			continue
+		}
+		version, err := positive(k.version)
+		if err != nil || len(k.lookup) != 32 {
+			return 0, identity.UnavailableError{}
+		}
+		digest, err := apikey.NewLegacyDigest([32]byte(k.lookup))
+		if err != nil {
+			return 0, identity.UnavailableError{}
+		}
+		record.Name, record.Metadata = "", apikey.Metadata{}
+		wire, err := encodeRecord(record, c)
+		if err != nil {
+			return 0, err
+		}
+		fingerprint, err := importFingerprint(apikey.ImportRequest{Record: record, SourceID: k.source, SourceVersion: version, Digest: digest}, c)
+		if err != nil {
+			return 0, err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE identity_api_keys.command_effects SET record=$3 WHERE command_id=$1 AND tenant_id=$2 AND record=$4`, k.command, string(scope.TenantID), wire, k.wire)
+		if err != nil {
+			return 0, nativeError(ctx, err)
+		}
+		if tag.RowsAffected() != 1 {
+			return 0, identity.ConflictError{}
+		}
+		tag, err = tx.Exec(ctx, `UPDATE identity_api_keys.legacy_imports SET source_fingerprint=$4 WHERE tenant_id=$1 AND configuration_id=$2 AND command_id=$3`, string(scope.TenantID), k.configuration, k.command, fingerprint[:])
+		if err != nil {
+			return 0, nativeError(ctx, err)
+		}
+		if tag.RowsAffected() != 1 {
+			return 0, identity.ConflictError{}
+		}
+		blanked++
+	}
+	return blanked, nil
+}
+
+// CheckSchema reports whether UserAnonymizationMigrationSource is installed
+// with a valid, ready evidence index; it never provisions or repairs.
+func (s *UserAnonymization) CheckSchema(ctx context.Context) error {
+	if s == nil || ctx == nil {
+		return apikey.ErrInvalid
+	}
+	call, cancel := context.WithTimeout(ctx, s.primary.config().MaximumDuration)
+	defer cancel()
+	var ready bool
+	if err := s.primary.pool.Raw().QueryRow(call, userAnonymizationSchemaReadySQL).Scan(&ready); err != nil {
+		return nativeError(call, err)
+	}
+	if !ready {
+		return apikey.ErrDenied
 	}
 	return nil
 }

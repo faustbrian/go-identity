@@ -663,12 +663,21 @@ one interval times the number of pages.
 `NewUserAnonymization(primary, config)` is the identity/apikey and
 identity/apikey/valkey user anonymization consumer. Install
 `UserAnonymizationMigrationSource` after the kernel's anonymization consumer
-history. With the cascade scope from trusted dispatch, call
-`Scrub(ctx, scope, cursor)` until `Done`. Each page, one bounded transaction
-under the kernel admission lock, revokes up to `BatchSize` of the user's own
-keys, blanks their Name and Metadata, bumps the configuration authority
-version (the verification and cache fence), and deletes the keys' command
-evidence, so their retries report `ErrRetryHorizonExpired`. Legacy import
+history: its `Version` step adds the acknowledgement table and its
+`IndexVersion` step builds the per-key command evidence index concurrently,
+outside a transaction; `CheckSchema` accepts only a valid, ready index. With
+the cascade scope from trusted dispatch, call `Scrub(ctx, scope, cursor)`
+until `Done`. Each call runs two bounded transactions under the kernel
+admission lock. The first revokes up to `BatchSize` of the user's own keys,
+blanks their Name and Metadata and bumps the configuration authority version
+(the verification and cache fence), holding the configuration rows only for
+that. After it commits, the second deletes up to `EvidenceBatchSize` of those
+keys' command evidence rows, without a configuration lock, so their retries
+report `ErrRetryHorizonExpired`; `Done` waits for the last row. The
+revocations are recorded by the kernel's anonymization cascade, with its
+audit, and by these acknowledgements, not by per-key coordinator commands.
+A key under a configuration this primary does not serve makes `Scrub` fail
+closed. Legacy import
 provenance is permanent: its record copy is blanked in place and its source
 fingerprint recomputed, so no hash of the old text remains; afterwards a
 re-import of the original record under a new request key conflicts, and the
