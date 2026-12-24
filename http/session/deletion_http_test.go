@@ -275,6 +275,8 @@ func TestDeletionMapsOwnerFailures(t *testing.T) {
 	}{
 		"forbidden":   {identity.ForbiddenError{}, 403, "error", "forbidden"},
 		"conflict":    {identity.ConflictError{}, 409, "error", "conflict"},
+		"sole owner":  {identity.SoleOrganizationOwnerError{}, 409, "error", "sole_owner"},
+		"unbounded":   {identity.OrganizationOwnershipUnboundedError{}, 409, "error", "ownership_unbounded"},
 		"unavailable": {identity.UnavailableError{}, 503, "error", "unavailable"},
 		"cancelled":   {identity.CancelledError{}, 503, "error", "unavailable"},
 		"unknown":     {identity.UnknownCommitError{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ"}, 202, "commandID", "AQEBAQEBAQEBAQEBAQEBAQ"},

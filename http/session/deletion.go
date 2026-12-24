@@ -514,7 +514,7 @@ func writeDeletionUnknown(w http.ResponseWriter, command identity.CommandID) {
 // definite not-committed outcomes keep their status; anything else came after
 // the owner may have committed and answers 202 unknown.
 func writeDeletionOwnerFailure(w http.ResponseWriter, err error) {
-	known := errors.As(err, new(identity.UnknownCommitError)) || errors.As(err, new(identity.ConflictError)) || errors.As(err, new(identity.ForbiddenError)) ||
+	known := errors.As(err, new(identity.UnknownCommitError)) || errors.As(err, new(identity.SoleOrganizationOwnerError)) || errors.As(err, new(identity.OrganizationOwnershipUnboundedError)) || errors.As(err, new(identity.ConflictError)) || errors.As(err, new(identity.ForbiddenError)) ||
 		errors.Is(err, session.ErrUnauthenticated) || errors.As(err, new(identity.UnauthenticatedError)) || errors.As(err, new(identity.InvalidInputError)) ||
 		errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.CancelledError)) || errors.As(err, new(identity.DeadlineExceededError)) || errors.Is(err, identityhttp.ErrUnavailable)
 	if !known {
@@ -532,6 +532,10 @@ func writeDeletionFailure(w http.ResponseWriter, err error) {
 	case errors.As(err, &unknown):
 		writeDeletionUnknown(w, unknown.CommandID)
 		return
+	case errors.As(err, new(identity.SoleOrganizationOwnerError)):
+		failure = getFailure{status: http.StatusConflict, code: "sole_owner"}
+	case errors.As(err, new(identity.OrganizationOwnershipUnboundedError)):
+		failure = getFailure{status: http.StatusConflict, code: "ownership_unbounded"}
 	case errors.As(err, new(identity.ConflictError)):
 		failure = getFailure{status: http.StatusConflict, code: "conflict"}
 	case errors.As(err, new(identity.ForbiddenError)):

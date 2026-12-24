@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The deletion request and confirm routes answer
+  `identity.SoleOrganizationOwnerError` with 409 `{"error":"sole_owner"}`
+  (the user is the only owner of an organization in some state) and
+  `identity.OrganizationOwnershipUnboundedError` with 409
+  `{"error":"ownership_unbounded"}`; nothing changed. The 409 descriptions
+  name every error code. A same-key request replays it; a refused confirmation is spent.
+
 - The deletion request route's 503 now says to retry with a new
   Idempotency-Key. The confirm route has its own 503 (only before the
   confirmation is reserved; retry it), 202 (the confirmation stays reserved;
