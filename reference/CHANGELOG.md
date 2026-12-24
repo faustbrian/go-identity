@@ -90,6 +90,12 @@
   PasswordSignin MFA may offer "security-key" only with SecurityKeys
   selected.
 
+- Judge the administrator status freshness of a password+TOTP session at
+  the latest of the service clock, the session's stamps and the factor's
+  `VerifiedAt`, and audit freshness with `Session.LifetimeAcross`, so a
+  session the database stamped up to `identity.MaximumStampLead` ahead is
+  admitted.
+
 - Wire phone password reset `Request.Suppression`. Selecting it requires
   preparation provenance and the user-anonymization phone reset request-input
   and historical-input retirement histories; composition refuses it otherwise.

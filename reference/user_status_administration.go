@@ -466,10 +466,22 @@ func checkAdminStatusFreshness(observation session.GetResult, now time.Time) err
 		return identity.ForbiddenError{}
 	}
 	factor, err := observation.Session.MFAAuthentication().Bindings()
-	if err != nil || factor.Method != "totp" || now.Before(factor.VerifiedAt) || now.Sub(factor.VerifiedAt) >= adminStatusFreshness {
+	if err != nil || factor.Method != "totp" {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := observation.Session.Lifetime(now)
+	// TOTP completion stamps the factor and the session on database time,
+	// while now is the administrator service's clock: judge both at the
+	// latest of now, the session's stamps and VerifiedAt, each within
+	// identity.MaximumStampLead of now.
+	sessionAt, err := observation.Session.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	at, err := identity.DeadlineInstant(now, sessionAt, factor.VerifiedAt)
+	if err != nil || at.Sub(factor.VerifiedAt) >= adminStatusFreshness {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := observation.Session.Lifetime(at)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
