@@ -32,7 +32,7 @@ func (s *AnonymizedSessionCacheCompletion) ReadUserAnonymizeSessionCacheCompleti
 	}
 	ack, err := s.read(call, tx, scope)
 	if err != nil {
-		return zero, err
+		return zero, userAnonymizeCompletionPending(err)
 	}
 	if err := checkSessionCacheProjection(call, s.invalidator.cache, s.invalidator.projection); err != nil {
 		return zero, err

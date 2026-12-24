@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The session and session-cache anonymization completion sources wrap
+  `ErrUserAnonymizeCompletionPending` while no acknowledgement is recorded,
+  keeping `ErrRecordAbsent` in the chain.
+
 - Session anonymization completion now returns a recorded acknowledgement
   even when a hold was placed after it; a hold blocks only a first erasure.
 

@@ -28,5 +28,6 @@ func (s *AnonymizedSessionCompletion) ReadUserAnonymizeSessionCompletion(ctx con
 	if err := call.Err(); err != nil {
 		return identity.LifecycleAcknowledgementV1{}, readError(call, err)
 	}
-	return s.read(call, tx, scope)
+	ack, err := s.read(call, tx, scope)
+	return ack, userAnonymizeCompletionPending(err)
 }
