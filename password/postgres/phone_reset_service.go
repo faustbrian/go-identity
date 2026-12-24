@@ -11,6 +11,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
@@ -204,17 +205,17 @@ func (s *phoneResetRequestService) requestIntent(r phone.PasswordResetRequestReq
 		return identity.RequestIntent{}, err
 	}
 	type requestInput struct {
-		Profile                                           [32]byte
-		Tenant                                            identity.TenantID
-		Command, Issuance                                 identity.CommandID
-		Number                                            phone.NumberRecord
-		FlowKind                                          uint8
-		FlowID, Cookie, Evidence, Origin, Network, Device string
-		Actor                                             identity.ActorID
-		ActorKind                                         authorization.SubjectKind
-		Policy                                            authorization.Revision
+		Profile                                 [32]byte
+		Tenant                                  identity.TenantID
+		Command, Issuance                       identity.CommandID
+		Number                                  phone.NumberRecord
+		FlowKind                                uint8
+		FlowID, Cookie, Origin, Network, Device string
+		Actor                                   identity.ActorID
+		ActorKind                               authorization.SubjectKind
+		Policy                                  authorization.Revision
 	}
-	frame := requestInput{s.profile, r.TenantID, r.CommandID, r.RiskIssuanceCommandID, number, uint8(kind), id, cookie.Token(), r.RiskEvidence.Reveal(), r.Origin, r.Network, r.Device, identity.ActorID(r.Caller.Request.Subject.ID), r.Caller.Request.Subject.Kind, r.Caller.PolicyRevision}
+	frame := requestInput{s.profile, r.TenantID, r.CommandID, r.RiskIssuanceCommandID, number, uint8(kind), id, cookie.Token(), r.Origin, r.Network, r.Device, identity.ActorID(r.Caller.Request.Subject.ID), r.Caller.Request.Subject.Kind, r.Caller.PolicyRevision}
 	var wire []byte
 	if s.c.Delivery.RequestLocales {
 		wire, err = json.Marshal(struct {
@@ -229,7 +230,9 @@ func (s *phoneResetRequestService) requestIntent(r phone.PasswordResetRequestReq
 		return identity.RequestIntent{}, password.ErrPasswordWork
 	}
 	mac := hmac.New(sha256.New, s.c.IntentKey[:])
-	mac.Write([]byte("identity-phone-password-reset-request-v1\x00"))
+	// v2 leaves the risk evidence reference out: the issuance command ID
+	// already fixes it, and the HTTP replay probe runs before evaluation.
+	mac.Write([]byte("identity-phone-password-reset-request-v2\x00"))
 	mac.Write(wire)
 	return identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(s.profile[:])}}, {Name: "intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}})
 }
@@ -339,6 +342,47 @@ func (s *PhonePasswordResetRequestService) RequestPasswordReset(ctx context.Cont
 	}
 	result, err := phase.execute(ctx)
 	return native.phoneResetReceipt(ctx, r, b.CommandID, result, err)
+}
+
+// KeyedPasswordResetRequestReplay reports whether key already holds this
+// exact request's committed original, so a transport may skip its
+// destination budget for a replay. It reads only the request-key mapping:
+// no account, risk or provider work, the same reads for a number with and
+// without an account. A different body under the same key is not a replay.
+// It performs no execution and returns no receipt.
+func (s *PhonePasswordResetRequestService) KeyedPasswordResetRequestReplay(ctx context.Context, request phone.PasswordResetInitiationRiskRequest, key identity.IdempotencyKey, locales []string) (bool, error) {
+	if ctx == nil || s == nil || s.read == nil {
+		return false, password.ErrPasswordWork
+	}
+	r, err := request.Bindings()
+	if err != nil {
+		return false, err
+	}
+	native := s.read()
+	ctx, cancel := context.WithTimeout(ctx, native.primary.c.Repository.MaximumDuration)
+	defer cancel()
+	// The v2 intent omits the evidence reference, which the probe precedes;
+	// a syntactically valid placeholder satisfies the shared validation.
+	placeholder, err := risk.ParseRiskEvidenceRef("re1.1." + strings.Repeat("A", 43) + "." + strings.Repeat("A", 43))
+	if err != nil {
+		return false, password.ErrPasswordWork
+	}
+	spec := phone.PasswordResetRequestRequestSpec{TenantID: r.TenantID, CommandID: r.CommandID, Number: r.Number, Flow: r.Flow, RiskEvidence: placeholder, RiskIssuanceCommandID: r.IssuanceCommandID, IdempotencyKey: key, Caller: r.Caller, Origin: r.Origin, Network: r.Network, Device: r.Device, DeliveryLocales: locales}
+	intent, err := native.requestIntent(spec)
+	if err != nil {
+		return false, err
+	}
+	p := &phoneResetKeyPhase{service: native, request: spec}
+	coordinator, err := native.coordinator(p, nil)
+	if err != nil {
+		return false, err
+	}
+	op := phoneResetRequestOperation()
+	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(r.Caller.Request.Subject.ID), ActorKind: r.Caller.Request.Subject.Kind, Method: "POST", RouteID: op.OperationID}
+	caller := r.Caller.Clone()
+	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(op.OperationID)}
+	// A suppressed request journals its own record-free operation.
+	return coordinator.ReadCommittedPreparedRequestKey(ctx, scope, key, intent, caller, kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, p, op, kernel.PhonePasswordResetSuppressedRequestOperation())
 }
 
 func phoneResetRequestQuery(b identity.CommandBinding) identity.RecoveryQuery {

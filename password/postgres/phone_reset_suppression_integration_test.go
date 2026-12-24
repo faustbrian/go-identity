@@ -383,6 +383,32 @@ func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *d
 		t.Fatal("suppressed request sent, granted or named a subject", err, messages, grants)
 	}
 
+	// The transport's replay probe sees each committed original under its own
+	// key and body, for both numbers, and never a different body or key.
+	probe := func(input phone.PasswordResetRequestRequestSpec) (bool, error) {
+		t.Helper()
+		riskRequest, err := phone.NewPasswordResetInitiationRiskRequest(phone.PasswordResetInitiationRiskRequestSpec{TenantID: input.TenantID, CommandID: input.CommandID, IssuanceCommandID: input.RiskIssuanceCommandID, Number: input.Number, Flow: input.Flow, Caller: input.Caller, Origin: input.Origin, Network: input.Network, Device: input.Device})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fresh().KeyedPasswordResetRequestReplay(ctx, riskRequest, input.IdempotencyKey, input.DeliveryLocales)
+	}
+	for name, input := range map[string]phone.PasswordResetRequestRequestSpec{"eligible": registeredInput, "absent": absentInput} {
+		if replay, err := probe(input); err != nil || !replay {
+			t.Fatal(name, "committed original was not a replay", err)
+		}
+		changed := input
+		changed.Device = "different-browser"
+		if replay, _ := probe(changed); replay {
+			t.Fatal(name, "a different body under the same key was a replay")
+		}
+		unused := input
+		unused.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("never-used-" + name))
+		if replay, err := probe(unused); err != nil || replay {
+			t.Fatal(name, "an unused key was a replay", err)
+		}
+	}
+
 	// A resend inside the number's interval is refused alike, with a wait.
 	limited := func(input phone.PasswordResetRequestRequestSpec) (phone.PasswordResetRequestResult, time.Duration) {
 		t.Helper()
@@ -402,6 +428,9 @@ func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *d
 	absentRefused, absentWait := limited(absentAgain)
 	if d := eligibleWait - absentWait; d > 2*time.Second || d < -2*time.Second {
 		t.Fatal("send-limited waits differ", eligibleWait, absentWait)
+	}
+	if replay, err := probe(absentAgain); err != nil || replay {
+		t.Fatal("a refused original was a replay", err)
 	}
 	replayed, replayWait := limited(absentAgain)
 	if replayed.CommandID == "" || replayed.CommandID != absentRefused.CommandID {

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add `PhonePasswordResetRequestService.KeyedPasswordResetRequestReplay`,
+  a read-only probe reporting whether a key already holds this exact phone
+  reset request's committed original, eligible or suppressed, so a transport
+  can skip its destination budget for a replay. It reads only the request-key
+  mapping and does the same reads for every number; a different body, an
+  unused key or a refused original is not a replay. The request intent is
+  now `identity-phone-password-reset-request-v2`, which leaves out the risk
+  evidence reference (the issuance command ID already fixes it). Deploy
+  transition: a same-key retry of a request sent before the deploy no longer
+  matches its original and is refused as a conflict instead of replayed;
+  the HTTP request route answers it with its usual 202.
+
 - Signin stamps its proof and session times at microseconds. On Linux the
   system clock reads nanoseconds, which PostgreSQL cannot store, so a
   consumer comparing the stored proof refused it as unavailable.

@@ -54,26 +54,26 @@ func TestPhoneResetDeliveryLocalesPreserveLegacyIntentAndBindEffectiveChain(t *t
 	number, _ := r.Number.Record()
 	kind, id, cookie, _ := r.Flow.Bindings()
 	legacy, err := json.Marshal(struct {
-		Profile                                           [32]byte
-		Tenant                                            identity.TenantID
-		Command, Issuance                                 identity.CommandID
-		Number                                            phone.NumberRecord
-		FlowKind                                          uint8
-		FlowID, Cookie, Evidence, Origin, Network, Device string
-		Actor                                             identity.ActorID
-		ActorKind                                         authorization.SubjectKind
-		Policy                                            authorization.Revision
-	}{s.profile, r.TenantID, r.CommandID, r.RiskIssuanceCommandID, number, uint8(kind), id, cookie.Token(), r.RiskEvidence.Reveal(), r.Origin, r.Network, r.Device, identity.ActorID(r.Caller.Request.Subject.ID), r.Caller.Request.Subject.Kind, r.Caller.PolicyRevision})
+		Profile                                 [32]byte
+		Tenant                                  identity.TenantID
+		Command, Issuance                       identity.CommandID
+		Number                                  phone.NumberRecord
+		FlowKind                                uint8
+		FlowID, Cookie, Origin, Network, Device string
+		Actor                                   identity.ActorID
+		ActorKind                               authorization.SubjectKind
+		Policy                                  authorization.Revision
+	}{s.profile, r.TenantID, r.CommandID, r.RiskIssuanceCommandID, number, uint8(kind), id, cookie.Token(), r.Origin, r.Network, r.Device, identity.ActorID(r.Caller.Request.Subject.ID), r.Caller.Request.Subject.Kind, r.Caller.PolicyRevision})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mac := hmac.New(sha256.New, s.c.IntentKey[:])
-	_, _ = mac.Write([]byte("identity-phone-password-reset-request-v1\x00"))
+	_, _ = mac.Write([]byte("identity-phone-password-reset-request-v2\x00"))
 	_, _ = mac.Write(legacy)
 	want := []identity.FeatureField{{Name: "intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}, {Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(s.profile[:])}}}
 	got, _ := intent.Fields()
 	if !reflect.DeepEqual(got, want) {
-		t.Fatal("disabled policy changed historical HMAC framing")
+		t.Fatal("disabled policy changed the v2 HMAC framing")
 	}
 	r.DeliveryLocales = []string{"fi"}
 	if _, err := s.requestIntent(r); err == nil {
