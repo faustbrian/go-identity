@@ -168,15 +168,16 @@ func (s *DeletionPreferenceContributor) stageLifecycle(ctx context.Context, tx p
 	if err := validatePreferenceLifecycleAdmission(binding, admission.CommandID, "identity-lifecycle-consumers-v1", admission.PrivacyEpoch); err != nil {
 		return zero, err
 	}
-	if admission.Held {
-		return PreferenceDeletionResult{State: PreferenceDeletionPending, Held: true}, nil
-	}
+	// A hold blocks a first erasure but never hides a committed one.
 	prior, err := s.readLifecycle(ctx, tx, scope, binding)
 	if err == nil {
 		return preferenceDeletionCompletedResult(prior), nil
 	}
 	if !errors.Is(err, ErrPreferenceDeletionCheckpointAbsent) {
 		return zero, err
+	}
+	if admission.Held {
+		return PreferenceDeletionResult{State: PreferenceDeletionPending, Held: true}, nil
 	}
 	progress, err := s.lockProgress(ctx, tx, scope, admission)
 	if err != nil {

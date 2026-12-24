@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Locale deletion now returns a recorded acknowledgement even when a hold
+  was placed after it; a hold blocks only a first erasure.
+
 - Locale anonymization now returns a recorded acknowledgement even when a
   hold was placed after it; a hold blocks only a first erasure.
 
