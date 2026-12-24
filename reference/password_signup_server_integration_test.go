@@ -116,6 +116,8 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 		switch c.Request.Action {
 		case "identity.mfa.otp-send", "identity.mfa.otp-verify", "identity.mfa.otp-send.recover", "identity.mfa.otp-verify.recover":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		case "identity.mfa.security-key-assert-options", "identity.mfa.security-key-assert-verify", "identity.mfa.security-key-assert-options.recover", "identity.mfa.security-key-assert-verify.recover":
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		case "identity.otp.check":
 			// The deployment explicitly grants the selected non-consuming check.
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
@@ -387,7 +389,10 @@ type signupGraphExtensions struct {
 	securityKeys bool
 	// securityKeyEnrollment selects native security-key enrollment and its
 	// register-options route, proved after a genuine password sign-in.
-	securityKeyEnrollment                          *referenceSecurityKeyEnrollmentFixture
+	securityKeyEnrollment *referenceSecurityKeyEnrollmentFixture
+	// securityKeyAssertion selects security-key assertion options for a
+	// password-MFA continuation, proved after a genuine password sign-in.
+	securityKeyAssertion                           *referenceSecurityKeyAssertionFixture
 	emailOTPReset                                  *referenceEmailOTPResetFixture
 	socialOIDCSignup                               string
 	identitytestTOTPEnrollment                     bool
@@ -1284,7 +1289,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	network := httptest.NewUnstartedServer(nil)
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
@@ -2570,6 +2575,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.securityKeyEnrollment != nil {
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
+	}
+	if extensions.securityKeyAssertion != nil {
+		configureReferenceSecurityKeyAssertion(t, &c, origin)
 	}
 	if extensions.adminMFARecoveryIssueHTTP {
 		configureReferenceAdminMFARecoveryIssueHTTPS(t, &c, origin)
@@ -4314,7 +4322,7 @@ END $$`); err != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
 	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit || extensions.passkeyRemovalToolkit || extensions.passkeyLoginToolkit {
@@ -4912,6 +4920,13 @@ END $$`); err != nil {
 	if seen["identity.mfa.security-key-register-options"] != securityKeyRoutes || seen["identity.mfa.security-key-register-verify"] != securityKeyRoutes {
 		t.Fatal("security-key registration route selection differs from the Reference document")
 	}
+	securityKeyAssertion := c.HTTPMFA != nil && c.HTTPMFA.PasswordSecurityKeyOptions
+	if securityKeyAssertion {
+		wantOperations++
+	}
+	if seen["identity.mfa.security-key-assert-options"] != securityKeyAssertion {
+		t.Fatal("security-key assertion route selection differs from the Reference document")
+	}
 	if c.HTTPMFAEnrollment != nil {
 		wantOperations++
 		if !seen["identity.mfa.enable"] {
@@ -5336,7 +5351,7 @@ END $$`); err != nil {
 		t.Cleanup(target.Close)
 		bearerTarget = referenceBearerHTTPSEndpoint{client: target.Client(), base: target.URL, origin: referenceBearerTargetOrigin}
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
 		if extensions.oauthProxyPreviewConsumer != nil {
 			client.Transport = referenceOAuthProxyPreviewConsumerTransport{next: client.Transport, host: strings.TrimPrefix(origin, "https://")}
 		} else {
@@ -5974,6 +5989,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if fixture := extensions.securityKeyEnrollment; fixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, user, cookies, csrf)
+		}
+	}
+	if fixture := extensions.securityKeyAssertion; fixture != nil {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			fixture.prove(t, ctx, f, client, network.URL, origin, user)
 		}
 	}
 	if witness := extensions.emailOTPReset; witness != nil {

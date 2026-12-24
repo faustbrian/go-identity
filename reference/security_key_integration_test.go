@@ -161,9 +161,16 @@ WHERE (tenant_id,user_id,factor_id) IN (SELECT tenant_id,user_id,factor_id FROM 
 }
 
 // seedReferenceConfirmedSecurityKey stores one activated security key for the
-// user, as security-key activation leaves it, and counts it as active. It
+// user, as security-key activation leaves it: the factor generation advances
+// and the key counts as active. It
 // returns the key's credential ID.
 func seedReferenceConfirmedSecurityKey(t *testing.T, ctx context.Context, f liveStores, user identity.UserID) []byte {
+	t.Helper()
+	return seedReferenceConfirmedSecurityKeyFor(t, ctx, f, user, "example.com", "https://login.example.com")
+}
+
+// seedReferenceConfirmedSecurityKeyFor seeds the confirmed key under rpID.
+func seedReferenceConfirmedSecurityKeyFor(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, rpID, origin string) []byte {
 	t.Helper()
 	command := func(purpose string) (identity.CommandID, []byte) {
 		t.Helper()
@@ -193,11 +200,11 @@ func seedReferenceConfirmedSecurityKey(t *testing.T, ctx context.Context, f live
 	handle := bytes.Repeat([]byte{9}, 32)
 	copy(handle, []byte(user))
 	credentialID := []byte("reference-security-key-" + factor[:8])
-	record, err := json.Marshal(webauthn.Credential{TenantID: otpTenant, UserID: user, RPID: "example.com", ID: credentialID, UserHandle: handle, PublicKey: []byte{0xa5, 0x01, 0x02, 0x03, 0x26}, Algorithm: -7, Counter: 1, Version: 1})
+	record, err := json.Marshal(webauthn.Credential{TenantID: otpTenant, UserID: user, RPID: rpID, ID: credentialID, UserHandle: handle, PublicKey: []byte{0xa5, 0x01, 0x02, 0x03, 0x26}, Algorithm: -7, Counter: 1, Version: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ceremony, err := json.Marshal(map[string]any{"Intent": map[string]any{"Kind": "create", "RPID": "example.com"}})
+	ceremony, err := json.Marshal(map[string]any{"Intent": map[string]any{"Kind": "create", "RPID": rpID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,13 +212,13 @@ func seedReferenceConfirmedSecurityKey(t *testing.T, ctx context.Context, f live
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO webauthn.relying_parties(rp_id,tenant_id) VALUES('example.com',$1) ON CONFLICT DO NOTHING`, []any{otpTenant}},
-		{`INSERT INTO webauthn.user_handles(rp_id,user_handle,tenant_id,user_id) VALUES('example.com',$1,$2,$3)`, []any{handle, otpTenant, string(user)}},
-		{`INSERT INTO webauthn.credentials(rp_id,credential_id,tenant_id,user_id,user_handle,version,record) VALUES('example.com',$1,$2,$3,$4,1,$5::jsonb)`, []any{credentialID, otpTenant, string(user), handle, string(record)}},
+		{`INSERT INTO webauthn.relying_parties(rp_id,tenant_id) VALUES($2,$1) ON CONFLICT DO NOTHING`, []any{otpTenant, rpID}},
+		{`INSERT INTO webauthn.user_handles(rp_id,user_handle,tenant_id,user_id) VALUES($4,$1,$2,$3)`, []any{handle, otpTenant, string(user), rpID}},
+		{`INSERT INTO webauthn.credentials(rp_id,credential_id,tenant_id,user_id,user_handle,version,record) VALUES($6,$1,$2,$3,$4,1,$5::jsonb)`, []any{credentialID, otpTenant, string(user), handle, string(record), rpID}},
 		{`INSERT INTO webauthn.effects(command_id,tenant_id,user_id,actor_id,purpose,record_id,fingerprint,ceremony_id,ceremony,before_credential,after_credential) VALUES($1,$2,$3,$3,'identity.mfa.security-key-register-verify',$4,decode(repeat('02',32),'hex'),$5,$6::jsonb,NULL,$7::jsonb)`, []any{string(activated), otpTenant, string(user), factor, string(created), string(ceremony), string(record)}},
-		{`INSERT INTO identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id,row_version,authority_version,rp_id,origin,rp_version,user_handle,created_command_id,created_purpose,created_at,expires_at) SELECT $1::text,$2::text,$3::text,1,a.version,'example.com','https://login.example.com',1,$4,$5,'identity.mfa.security-key-register-options',clock_timestamp()-interval '10 minutes',clock_timestamp()-interval '6 minutes' FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2`, []any{otpTenant, string(user), factor, handle, createdRaw}},
+		{`INSERT INTO identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id,row_version,authority_version,rp_id,origin,rp_version,user_handle,created_command_id,created_purpose,created_at,expires_at) SELECT $1::text,$2::text,$3::text,1,a.version,$6,$7,1,$4,$5,'identity.mfa.security-key-register-options',clock_timestamp()-interval '10 minutes',clock_timestamp()-interval '6 minutes' FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2`, []any{otpTenant, string(user), factor, handle, createdRaw, rpID, origin}},
 		{`INSERT INTO identity_mfa.security_key_factors(tenant_id,user_id,factor_id,row_version,credential_id,authority_before,activation_command_id,activation_purpose,confirmed_at) SELECT $1::text,$2::text,$3::text,2,$4,a.version,$5,'identity.mfa.security-key-register-verify',clock_timestamp()-interval '7 minutes' FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2`, []any{otpTenant, string(user), factor, credentialID, activatedRaw}},
-		{`UPDATE identity_mfa.factor_authorities SET active_factors=active_factors+1 WHERE tenant_id=$1 AND user_id=$2`, []any{otpTenant, string(user)}},
+		{`UPDATE identity_mfa.factor_authorities SET version=version+1,active_factors=active_factors+1 WHERE tenant_id=$1 AND user_id=$2`, []any{otpTenant, string(user)}},
 	} {
 		if tag, err := f.pool.Raw().Exec(ctx, step.sql, step.args...); err != nil || tag.RowsAffected() > 1 {
 			t.Fatal("seed confirmed security key", err)

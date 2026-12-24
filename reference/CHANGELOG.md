@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `SecurityKeyConfiguration.Assertion` and
+  `HTTPMFAConfiguration.PasswordSecurityKeyOptions` select security-key
+  assertion options for a password-MFA continuation at
+  `POST /v1/mfa/security-key-assert-options`. The Reference authenticates the
+  continuation, flow cookie, primary, directory and policy authority, as for
+  an OTP send, and requires PasswordSignin MFA to allow "security-key".
+  `FeatureSet.MFASecurityKeyAssertion` exposes the composed service.
+
 - Wire phone password reset `Request.Suppression`. Selecting it requires
   preparation provenance and the user-anonymization phone reset request-input
   and historical-input retirement histories; composition refuses it otherwise.

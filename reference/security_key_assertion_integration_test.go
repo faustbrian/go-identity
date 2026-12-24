@@ -1,0 +1,186 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/reference"
+	webauthn "github.com/faustbrian/go-webauthn"
+)
+
+// A real password sign-in of an account with a confirmed security key ends
+// in a continuation that allows security-key. Assertion options over HTTPS
+// bind the key's credential and spend one continuation attempt; a same-key
+// retry returns metadata only, and the last attempt is never spent.
+func TestReferenceSecurityKeyAssertOptionsHTTPS(t *testing.T) {
+	p := &referenceSecurityKeyAssertionFixture{}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p}, true)
+	if !p.proven {
+		t.Fatal("security-key assert-options journey was not reached")
+	}
+}
+
+type referenceSecurityKeyAssertionFixture struct{ proven bool }
+
+func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
+	t.Helper()
+	configureReferencePasswordMFA(t, c, origin)
+	c.PasswordSignin.MFA.AllowedMethods = []string{"security-key"}
+	c.PasswordSignin.TOTP = nil
+	c.HTTPMFA.PasswordTOTPVerify, c.HTTPMFA.PasswordSecurityKeyOptions = false, true
+	host, err := url.Parse(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestKeys, err := kernel.NewRequestKeyConfig("reference-security-key-assertion", [32]byte{194}, c.OTP.RequestKeys.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{195}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SecurityKeys.Assertion = &reference.SecurityKeyAssertionConfiguration{Native: mfapg.SecurityKeyAssertionConfig{
+		ConfigurationID: "reference-security-key-assertion-v1", PolicyID: "reference-security-key-assertion", PolicyVersion: c.PasswordSignin.Native.Coordinator.QueryPolicy.PolicyVersion,
+		MaximumDuration: 3 * time.Second, Coordinator: c.PasswordSignin.Native.Coordinator, RequestKeys: requestKeys, IntentKey: [32]byte{196},
+		Protocol: webauthn.Config{TenantID: otpTenant, RelyingParty: webauthn.RelyingParty{ID: host.Hostname(), Name: "Example", Origins: []string{origin}, Version: 1}, ChallengeKey: challenge, MaximumDuration: 3 * time.Second},
+	}}
+}
+
+func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.Context, f liveStores, client *http.Client, base, origin string, user identity.UserID) {
+	t.Helper()
+	host, _ := url.Parse(origin)
+	invoke := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("assertion browser transport", err)
+		}
+		data, err := io.ReadAll(io.LimitReader(response.Body, 300001))
+		closed := response.Body.Close()
+		if err != nil || closed != nil || len(data) > 300000 || response.Header.Get("Cache-Control") != "no-store" || strings.HasPrefix(path, "/v1/mfa/") && response.Header.Get("Set-Cookie") != "" {
+			t.Fatal("assertion response bounds, cache or cookie leak")
+		}
+		return response, data
+	}
+	signin := func() (sessionhttp.PreAuthResponse, []*http.Cookie, *http.Response, passwordhttp.SigninResponse) {
+		t.Helper()
+		response, data := invoke("/v1/session/preauth-issue", map[string]any{"method": "password"}, "", nil)
+		var flow sessionhttp.PreAuthResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(data, &flow) != nil || !flow.Issued {
+			t.Fatal("password flow unavailable", response.StatusCode)
+		}
+		cookies := response.Cookies()
+		response, data = invoke("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", cookies)
+		var primary passwordhttp.SigninResponse
+		if json.Unmarshal(data, &primary) != nil {
+			t.Fatal("password sign-in response malformed", response.StatusCode)
+		}
+		return flow, cookies, response, primary
+	}
+	continuations := func() int {
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.continuations WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// An account that needs MFA but holds no confirmed security key is never
+	// offered security-key: the sign-in is refused before any continuation.
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1,active_factors=1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, response, primary := signin(); primary.ChallengeRequired || primary.SignedIn || response.Header.Get("X-MFA-Token") != "" || continuations() != 0 {
+		t.Fatal("an account without a security key was offered security-key", response.StatusCode)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1,active_factors=0 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+		t.Fatal(err)
+	}
+	credential := seedReferenceConfirmedSecurityKeyFor(t, ctx, f, user, host.Hostname(), origin)
+	flow, cookies, response, primary := signin()
+	callback := origin + "/reset"
+	if response.StatusCode != http.StatusOK || !primary.ChallengeRequired || primary.SignedIn || response.Header.Get("X-MFA-Token") == "" {
+		t.Fatal("password sign-in did not require the security key", response.StatusCode, primary.Error)
+	}
+	token := response.Header.Get("X-MFA-Token")
+	attempts := func() int64 {
+		var n int64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT attempts_remaining FROM identity_mfa.continuations WHERE tenant_id=$1 AND user_id=$2 AND continuation_id=$3`, otpTenant, string(user), primary.ChallengeID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := attempts()
+	request := map[string]any{"preAuthID": flow.FlowID, "continuationID": primary.ChallengeID, "token": token, "callbackURL": callback}
+	options := func(key string) (int, map[string]json.RawMessage) {
+		response, data := invoke("/v1/mfa/security-key-assert-options", request, key, cookies)
+		var out map[string]json.RawMessage
+		if json.Unmarshal(data, &out) != nil {
+			t.Fatal("assert-options response malformed", response.StatusCode)
+		}
+		return response.StatusCode, out
+	}
+	status, fresh := options("reference-security-key-assert-a")
+	if status != http.StatusOK || string(fresh["commitOutcome"]) != `"committed"` || string(fresh["replayed"]) != "false" || len(fresh["options"]) == 0 {
+		t.Fatal("fresh assertion options not delivered", status, string(fresh["error"]))
+	}
+	var requested struct {
+		PublicKey struct {
+			Challenge        string `json:"challenge"`
+			RPID             string `json:"rpId"`
+			AllowCredentials []struct {
+				ID string `json:"id"`
+			} `json:"allowCredentials"`
+		} `json:"publicKey"`
+	}
+	if json.Unmarshal(fresh["options"], &requested) != nil || requested.PublicKey.Challenge == "" || requested.PublicKey.RPID != host.Hostname() || len(requested.PublicKey.AllowCredentials) != 1 || requested.PublicKey.AllowCredentials[0].ID != base64.RawURLEncoding.EncodeToString(credential) {
+		t.Fatal("assertion options do not bind the account's confirmed key")
+	}
+	if attempts() != before-1 {
+		t.Fatal("assertion options did not spend exactly one continuation attempt", before, attempts())
+	}
+	status, replay := options("reference-security-key-assert-a")
+	if status != http.StatusOK || string(replay["replayed"]) != "true" || len(replay["options"]) != 0 || string(replay["commandID"]) != string(fresh["commandID"]) || attempts() != before-1 {
+		t.Fatal("assertion retry redelivered options or spent another attempt", status)
+	}
+	// MaxAttempts is 3: one more round is allowed, and the last attempt is
+	// kept for completion, so the round after it is refused.
+	if status, second := options("reference-security-key-assert-b"); status != http.StatusOK || len(second["options"]) == 0 || attempts() != before-2 {
+		t.Fatal("second assertion round unavailable", status, string(second["error"]))
+	}
+	if status, spent := options("reference-security-key-assert-c"); status != http.StatusForbidden || len(spent["options"]) != 0 || attempts() != before-2 {
+		t.Fatal("the last continuation attempt was spent on options", status, string(spent["error"]))
+	}
+	p.proven = true
+}

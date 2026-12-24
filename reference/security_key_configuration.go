@@ -22,6 +22,9 @@ type SecurityKeyConfiguration struct {
 	PolicyID      string
 	PolicyVersion uint64
 	Enrollment    *SecurityKeyEnrollmentConfiguration
+	// Assertion selects security-key assertion options for password-MFA
+	// continuations; see SecurityKeyAssertionConfiguration.
+	Assertion *SecurityKeyAssertionConfiguration
 }
 
 // Format prevents accidental configuration disclosure.

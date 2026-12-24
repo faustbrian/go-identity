@@ -44,11 +44,15 @@ type HTTPMFAConfiguration struct {
 	// It selects no enrollment, active step-up or alternate-method fallback.
 	PasswordOTPVerify bool
 	// PasswordOTPSend independently selects native keyed OTP login sending.
-	PasswordOTPSend       bool
-	ActorID               identity.ActorID
-	PolicyRevision        authorization.Revision
-	VerificationNamespace string
-	VerificationKey       [32]byte
+	PasswordOTPSend bool
+	// PasswordSecurityKeyOptions independently selects security-key assertion
+	// options for password-MFA continuations. It requires
+	// SecurityKeys.Assertion and shares the delivery IP budget's limiter.
+	PasswordSecurityKeyOptions bool
+	ActorID                    identity.ActorID
+	PolicyRevision             authorization.Revision
+	VerificationNamespace      string
+	VerificationKey            [32]byte
 }
 
 type mfaHTTPState struct {
@@ -67,6 +71,7 @@ type mfaHTTPState struct {
 	otp          *passwordTOTPHTTPProfile
 	send         *passwordTOTPHTTPProfile
 	delivery     *identityhttp.AuthRateLimiter
+	securityKey  *passwordTOTPHTTPProfile
 }
 
 type passwordTOTPHTTPProfile struct {
@@ -81,7 +86,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_mfa"}
-	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
+	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend && !c.HTTPMFA.PasswordSecurityKeyOptions) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
 		return nil, invalid
 	}
 	h := *c.HTTPMFA
@@ -169,6 +174,16 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		if h.PasswordOTPSend {
 			out.send, out.delivery = profile, rate.limiter
 		}
+	}
+	if h.PasswordSecurityKeyOptions {
+		if c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil || c.PasswordSignin.MFA == nil || c.SecurityKeys == nil || c.SecurityKeys.Assertion == nil {
+			return nil, invalid
+		}
+		n, p := c.PasswordSignin.Native, *c.PasswordSignin.PreAuth
+		if p.Origin != base.deployment.Origin || p.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion {
+			return nil, invalid
+		}
+		out.securityKey, out.delivery = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.SecurityKeys.Assertion.Native.MaximumDuration}, rate.limiter
 	}
 	if (authorization.DecisionContext{PolicyRevision: h.PolicyRevision, Request: authorization.Request{Tenant: "configuration", Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(h.ActorID)}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: "configuration"}}}).Validate() != nil {
 		return nil, invalid
@@ -352,6 +367,14 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 		p := h.send
 		selection := mfahttp.OTPSendConfig{Network: network, Service: native, Rate: h.delivery, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: p.timeout}
 		config.OTPSend = &selection
+	}
+	if h != nil && h.securityKey != nil {
+		owner, err := f.MFASecurityKeyAssertion()
+		if err != nil {
+			return nil, err
+		}
+		p := h.securityKey
+		config.SecurityKeyAssertOptions = &mfahttp.SecurityKeyAssertOptionsConfig{Network: network, Service: owner, Rate: h.delivery, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: p.timeout}
 	}
 	feature, err := mfahttp.NewFeature(config)
 	if err != nil {
