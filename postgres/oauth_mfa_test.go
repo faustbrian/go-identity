@@ -16,10 +16,13 @@ import (
 // oauthMFAPlanFixture is the challenge that follows an OAuth signin's sealed
 // mfa-required output: the original anonymous browser flow, no selected user
 // on the binding, and only the continuation and its child.
+const oauthMFASigninID identity.CommandID = "BAQEBAQEBAQEBAQEBAQEBA"
+
 func oauthMFAPlanFixture(t testing.TB) (identity.CommandBinding, CommandPlan) {
 	t.Helper()
 	b := codecBinding()
-	b.UserID, b.RecordID = "", ""
+	// The record is the sealed signin command this challenge follows.
+	b.UserID, b.RecordID = "", string(oauthMFASigninID)
 	if b.AnonymousFlowID == "" {
 		b.AnonymousFlowID = "AwMDAwMDAwMDAwMDAwMDAw"
 	}
@@ -31,7 +34,7 @@ func oauthMFAPlanFixture(t testing.TB) (identity.CommandBinding, CommandPlan) {
 		Feature:            &FeatureRegistration{Contributor: owner, Operation: op},
 		Contributors:       []ContributorDescriptor{(&Repository{}).Descriptor(), {Owner: "audit/postgres", ContractID: "audit.records", Version: 1}, {Owner: "outbox/postgres", ContractID: "identity.lifecycle", Version: 1}, owner},
 		SubjectType:        "authentication_attempt",
-		Lifecycle:          &LifecyclePlan{EventType: "mfa.challenge.created.v1"},
+		Lifecycle:          &LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1},
 		Audits:             []AuditPlan{{EventType: "identity.oauth.mfa_challenge", SchemaVersion: 1, BindingDigest: [32]byte{1}, RetentionClass: "protected", RetentionPolicyVersion: 1, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}},
 		MFAContinuation:    &MFAContinuationPlan{ID: "AQEBAQEBAQEBAQEBAQEBAQ", UserID: "factor-user", ScopeDigest: [32]byte{7}, PolicyVersion: 2, FactorVersion: 3, IssuedAt: expires.Add(-time.Minute), ExpiresAt: expires},
 		CapabilityIssuance: issuanceTestPlan(),
@@ -104,7 +107,8 @@ func TestOAuthMFAPlanRejectsForeignOrSessionProducingScope(t *testing.T) {
 		"selected user on binding":     func(b *identity.CommandBinding, _ *CommandPlan) { b.UserID = "factor-user" },
 		"no browser flow":              func(b *identity.CommandBinding, _ *CommandPlan) { b.AnonymousFlowID = "" },
 		"premature session":            func(_ *identity.CommandBinding, p *CommandPlan) { p.Lifecycle.EventType = "session.created.v1" },
-		"versioned lifecycle":          func(_ *identity.CommandBinding, p *CommandPlan) { p.Lifecycle.AfterVersion = 1 },
+		"versioned lifecycle":          func(_ *identity.CommandBinding, p *CommandPlan) { p.Lifecycle.AfterVersion = 2 },
+		"unversioned lifecycle":        func(_ *identity.CommandBinding, p *CommandPlan) { p.Lifecycle.AfterVersion = 0 },
 		"synthetic primary capability": func(_ *identity.CommandBinding, p *CommandPlan) { p.Capability = &CapabilityPlan{} },
 		"foreign child": func(_ *identity.CommandBinding, p *CommandPlan) {
 			p.CapabilityIssuance.MFAContinuationUserID = "foreign-user"
@@ -115,7 +119,13 @@ func TestOAuthMFAPlanRejectsForeignOrSessionProducingScope(t *testing.T) {
 			p.MFAContinuation.IssuedAt = p.MFAContinuation.ExpiresAt.Add(-6 * time.Minute)
 		},
 		"continuation is cmd": func(b *identity.CommandBinding, p *CommandPlan) { p.MFAContinuation.ID = b.CommandID },
-		"foreign owner":       func(_ *identity.CommandBinding, p *CommandPlan) { p.Feature.Contributor.Owner = "foreign/postgres" },
+		"no signin record":    func(b *identity.CommandBinding, _ *CommandPlan) { b.RecordID = "" },
+		"malformed record":    func(b *identity.CommandBinding, _ *CommandPlan) { b.RecordID = "signin" },
+		"record is challenge": func(b *identity.CommandBinding, _ *CommandPlan) { b.RecordID = string(b.CommandID) },
+		"record is continuation": func(b *identity.CommandBinding, p *CommandPlan) {
+			b.RecordID = string(p.MFAContinuation.ID)
+		},
+		"foreign owner": func(_ *identity.CommandBinding, p *CommandPlan) { p.Feature.Contributor.Owner = "foreign/postgres" },
 		"signin contract": func(_ *identity.CommandBinding, p *CommandPlan) {
 			p.Feature.Contributor.ContractID = "identity.oauth.signin"
 		},
@@ -245,11 +255,11 @@ func TestOAuthMFAChallengeRequiresExactProtectedInvocation(t *testing.T) {
 				t.Fatal("original OAuth scope lost", err)
 			}
 			w.state.issuance = &workIssuance{plan: cloneCapabilityIssuancePlan(p.CapabilityIssuance)}
-			payload := capability.Payload{ID: string(got.ID), Subject: string(got.UserID), Tenant: string(b.TenantID), Operation: "identity.mfa.complete", Resource: "mfa/continuations/" + string(got.ID), CorrelationID: "BAQEBAQEBAQEBAQEBAQEBA", IssuedAt: got.IssuedAt, NotBefore: got.IssuedAt, ExpiresAt: got.ExpiresAt, Caveats: map[string]string{"mfa.profile": "identity-mfa-continuation-v1", "mfa.scope": hex.EncodeToString(got.ScopeDigest[:])}}
+			payload := capability.Payload{ID: string(got.ID), Subject: string(got.UserID), Tenant: string(b.TenantID), Operation: "identity.mfa.complete", Resource: "mfa/continuations/" + string(got.ID), CorrelationID: string(oauthMFASigninID), IssuedAt: got.IssuedAt, NotBefore: got.IssuedAt, ExpiresAt: got.ExpiresAt, Caveats: map[string]string{"mfa.profile": "identity-mfa-continuation-v1", "mfa.scope": hex.EncodeToString(got.ScopeDigest[:])}}
 			if subject, err := magicLinkMFAIssuanceSubject(w, payload); err != nil || subject != got.UserID {
 				t.Fatal("OAuth child cannot be staged", err)
 			}
-			for _, correlation := range []string{string(b.CommandID), "", "malformed"} {
+			for _, correlation := range []string{string(b.CommandID), "", "malformed", "AgICAgICAgICAgICAgICAg"} {
 				payload.CorrelationID = correlation
 				if subject, err := magicLinkMFAIssuanceSubject(w, payload); err == nil || subject != "" {
 					t.Fatal("child staged without its original signin correlation", correlation)

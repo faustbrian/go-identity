@@ -17,6 +17,9 @@
   original OAuth browser flow after a signin that ended with a sealed
   mfa-required output, and creates only the continuation and its
   `identity.mfa.complete` child: no session, no primary capability.
+  Its required record is the sealed signin command (never the challenge
+  command itself), which the journal scope and plan fingerprint bind and
+  which the child carries as its correlation.
 
 - Add feature-declared extra audit attributes. A
   `FeatureAuditAttributeContributor` declares, per registered operation, up

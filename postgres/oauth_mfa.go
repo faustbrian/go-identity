@@ -13,10 +13,13 @@ const oauthMFAChallengePurpose = "identity.oauth.mfa-challenge"
 // command (identity.oauth.callback) ends with a sealed mfa-required output
 // and creates no session; this second command, under the same original
 // browser flow, creates only the continuation and its identity.mfa.complete
-// child. It never consumes provider state or creates a session.
+// child. It never consumes provider state or creates a session. Its record is
+// the sealed signin command, so the journal scope, plan fingerprint and
+// recovery bind the origin; a callback replay derives the same challenge
+// command ID, and the continuation's unique origin admits one per signin.
 func OAuthMFAChallengeOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/oauth", OperationID: oauthMFAChallengePurpose, SchemaID: "oauth-mfa-challenge-v1", SchemaVersion: 1,
-		RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 }
 
 // OAuthMFAChallengeDescriptor identifies the native OAuth MFA challenge owner.
@@ -87,18 +90,21 @@ func (w RecoveryWork) OAuthMFAChallenge(owner OAuthMFAChallengeContributor) (MFA
 // consumed here, because the signin command already consumed provider state.
 func validOAuthMFAPlanMode(b identity.CommandBinding, p CommandPlan, allowUngenerated bool) bool {
 	m, i := p.MFAContinuation, p.CapabilityIssuance
+	if _, err := identity.ParseCommandID(b.RecordID); err != nil || b.RecordID == string(b.CommandID) {
+		return false
+	}
 	if m == nil || !oauthMFAOperation(p) || b.ValidateFor(OAuthMFAChallengeOperation()) != nil || b.UserID != "" || b.AnonymousFlowID == "" ||
 		p.SubjectType != "authentication_attempt" || p.MFACompletion != nil || p.PasskeyRegistration != nil || p.OrganizationInvitationOrigin != nil ||
 		p.MagicLinkRegistration != nil || p.MagicLinkRequestAcceptance || p.SignupAcceptance || p.Delivery != nil || p.RiskEvidence != nil || p.OTP != nil ||
 		p.CaptchaEvidence != nil || p.CaptchaReplayReservation || p.IdentifierAdmission != nil || p.Capability != nil ||
-		p.Lifecycle == nil || *p.Lifecycle != (LifecyclePlan{EventType: "mfa.challenge.created.v1"}) || len(p.Contributors) == 0 ||
+		p.Lifecycle == nil || *p.Lifecycle != (LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1}) || len(p.Contributors) == 0 ||
 		(identity.User{ID: m.UserID, TenantID: b.TenantID, Status: identity.StatusActive, Version: 1}).Validate(b.TenantID) != nil || m.PolicyVersion == 0 || m.FactorVersion == 0 {
 		return false
 	}
 	if allowUngenerated && ungeneratedMFAContinuation(m) {
 		return i == nil && p.CommandCounters == nil
 	}
-	if _, err := identity.ParseCommandID(string(m.ID)); err != nil || m.ID == b.CommandID {
+	if _, err := identity.ParseCommandID(string(m.ID)); err != nil || m.ID == b.CommandID || string(m.ID) == b.RecordID {
 		return false
 	}
 	if m.ScopeDigest == ([32]byte{}) || !postgresExactTime(m.IssuedAt) || !postgresExactTime(m.ExpiresAt) || m.IssuedAt.Nanosecond() != 0 || m.ExpiresAt.Nanosecond() != 0 ||
