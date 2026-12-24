@@ -30,6 +30,21 @@ import (
 // enrollment-options action. Allocate three permanent versions after the
 // native password history and any purpose-baked history already applied;
 // enable the purpose's writer only after the cutover. No down migration.
+//
+// Ordering: a native consumption history that replaces the guard with a
+// fixed purpose list, such as ActionReauthenticationMigrationSource, must
+// never be applied after a runtime purpose: it would drop that purpose while
+// the purpose's history stays recorded as applied. Composition must refuse
+// such an order, and readiness must call RequireConsumptionPurposes with every
+// runtime purpose so a guard that lost one is caught before its writer runs.
+//
+// Recovery: when the cutover fails because the live guard changed after the
+// add step, the cutover step is not recorded and the validated staged guard
+// reauthentication_consumption_p_<label> remains beside the unchanged live
+// guard. Drop that staged constraint, then apply the purpose again as a new
+// history under a fresh namespace, so its add step stages again from the
+// current live guard. Rerunning the original namespace runs only its cutover,
+// which refuses because the purpose is neither staged nor admitted.
 type ConsumptionPurposeMigrationSource struct {
 	Purpose                                     string
 	AddVersion, ValidateVersion, CutoverVersion migrations.Version
@@ -99,7 +114,8 @@ DECLARE
   'NULL, ''identity.password.change'', ''2026-01-01 00:00:00+00''',
   'decode(''000102030405060708090a0b0c0d0e'',''hex''), ''identity.password.change'', ''2026-01-01 00:00:00+00''',
   'decode(''000102030405060708090a0b0c0d0e0f'',''hex''), ''identity.password.change'', ''infinity''',
-  'decode(''000102030405060708090a0b0c0d0e0f'',''hex''), NULL, ''2026-01-01 00:00:00+00'''];
+  'decode(''000102030405060708090a0b0c0d0e0f'',''hex''), NULL, ''2026-01-01 00:00:00+00''',
+  'decode(''000102030405060708090a0b0c0d0e0f'',''hex''), ''identity.consumption.unlisted-probe'', ''2026-01-01 00:00:00+00'''];
  tuple text;
  ok boolean;
 BEGIN
@@ -192,19 +208,26 @@ $identity_password_consumption_purpose_validate$;
 // change to the live guard fails closed instead of dropping a purpose.
 const consumptionPurposeCutoverSQL = `SET LOCAL lock_timeout='2s';
 LOCK TABLE identity_password.reauthentication_records IN ACCESS EXCLUSIVE MODE;
-DO $identity_password_consumption_purpose_cutover$
+` + consumptionPurposeProbeSQL + `DO $identity_password_consumption_purpose_cutover$
 DECLARE
  live text;
  staged text;
  validated boolean;
+ probe record;
 BEGIN
  SELECT pg_catalog.pg_get_expr(c.conbin,c.conrelid), c.convalidated INTO staged, validated
  FROM pg_catalog.pg_constraint c
  WHERE c.conrelid='identity_password.reauthentication_records'::pg_catalog.regclass
- AND c.conname='reauthentication_consumption_p_@label@' AND c.contype='c';
+ AND c.conname='reauthentication_consumption_p_@label@' AND c.contype='c';` + consumptionPurposeLiveSQL + `
  IF staged IS NULL THEN
+  -- Nothing staged is complete only when the add step found the purpose
+  -- already admitted; otherwise a dropped or lost staging must not pass.
+  probe := pg_temp.identity_password_consumption_probe(live, '@purpose@');
+  IF NOT probe.shaped OR NOT probe.admitted THEN
+   RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='password consumption purpose neither staged nor admitted';
+  END IF;
   RETURN;
- END IF;` + consumptionPurposeLiveSQL + `
+ END IF;
  IF NOT validated THEN
   RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='password consumption purpose staged guard not validated';
  END IF;
@@ -221,4 +244,6 @@ BEGIN
  ALTER TABLE identity_password.reauthentication_records RENAME CONSTRAINT reauthentication_consumption_p_@label@ TO reauthentication_consumption_complete;
 END
 $identity_password_consumption_purpose_cutover$;
+DROP FUNCTION pg_temp.identity_password_consumption_probe(text, text);
+DROP FUNCTION pg_temp.identity_password_consumption_probe_admits(text);
 `

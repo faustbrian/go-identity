@@ -5,6 +5,7 @@ package passwordpostgres_test
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
+	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -49,6 +51,69 @@ func TestConsumptionPurposeMigrationIsOrderIndependent(t *testing.T) {
 			assertConsumptionPurposes(t, ctx, conn, consumptionPurposeOrder)
 		})
 	}
+	t.Run("native after runtime is caught at readiness", func(t *testing.T) {
+		ctx, conn, owned, next := consumptionPurposeDatabase(t, nil)
+		runtime := consumptionPurposeOrder[:2]
+		for _, purpose := range runtime {
+			applyConsumptionPurpose(t, ctx, owned, purpose, next)
+		}
+		pool, err := database.Connect(ctx, database.Config{DSN: conn.Config().ConnString(), MaxConns: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pool.Close(context.Background()) })
+		if err := passworddb.RequireConsumptionPurposes(ctx, pool, "identity_password", runtime); err != nil {
+			t.Fatal("installed runtime purposes not admitted", err)
+		}
+		if err := passworddb.RequireConsumptionPurposes(ctx, pool, "identity_password", consumptionPurposeOrder); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("a purpose never installed passed readiness", err)
+		}
+		// A native fixed-list replacement appended after the runtime purposes
+		// drops them while their histories stay applied; readiness refuses.
+		native := passworddb.ActionReauthenticationMigrationSource{Base: passworddb.MigrationSource{}, Version: 900}
+		runner, err := migrations.NewRunner(native, owned)
+		if err != nil {
+			t.Fatal("native replacement rejected", err)
+		}
+		if _, err := runner.Up(ctx); err != nil {
+			t.Fatal("native replacement install failed", err)
+		}
+		if err := passworddb.RequireConsumptionPurposes(ctx, pool, "identity_password", runtime); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("readiness missed runtime purposes a native replacement dropped", err)
+		}
+	})
+	t.Run("dropped staging cannot complete; a fresh namespace recovers", func(t *testing.T) {
+		ctx, conn, owned, next := consumptionPurposeDatabase(t, nil)
+		purpose := consumptionPurposeOrder[2]
+		source := passworddb.ConsumptionPurposeMigrationSource{Purpose: purpose, AddVersion: 1, ValidateVersion: 2, CutoverVersion: 3}
+		history, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		namespace, err := owned.ForNamespace("identity_password_purpose_" + passworddb.ConsumptionPurposeLabel(purpose) + "_" + fmt.Sprint(next()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		staged, err := migrations.NewRunner(fixedConsumptionHistory(history[:2]), namespace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := staged.Up(ctx); err != nil {
+			t.Fatal("add and validate failed", err)
+		}
+		if _, err := conn.Exec(ctx, `ALTER TABLE identity_password.reauthentication_records DROP CONSTRAINT reauthentication_consumption_p_`+passworddb.ConsumptionPurposeLabel(purpose)); err != nil {
+			t.Fatal("drop staged guard", err)
+		}
+		complete, err := migrations.NewRunner(source, namespace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := complete.Up(ctx); err == nil {
+			t.Fatal("cutover completed a purpose that was neither staged nor admitted")
+		}
+		applyConsumptionPurpose(t, ctx, owned, purpose, next)
+		assertConsumptionPurposes(t, ctx, conn, []string{purpose})
+	})
 	t.Run("after baked anonymize history", func(t *testing.T) {
 		baked := func(base migrations.Source) migrations.Source {
 			return passworddb.UserAnonymizeConsumptionMigrationSource{Base: base, AddVersion: 40, ValidateVersion: 41, CutoverVersion: 42}
@@ -231,4 +296,11 @@ func assertConsumptionPurposes(t *testing.T, ctx context.Context, conn *pgx.Conn
 	if admits(id, "identity.mfa.disable", "2026-01-01T00:00:00Z") || admits(id, nil, "2026-01-01T00:00:00Z") || admits(id[:30], "identity.user.anonymize", "2026-01-01T00:00:00Z") || admits(id, "identity.user.anonymize", "infinity") {
 		t.Fatal("guard admitted an unlisted purpose or a malformed tuple", guard)
 	}
+}
+
+// fixedConsumptionHistory replays a prefix of a loaded history.
+type fixedConsumptionHistory []migrations.Migration
+
+func (h fixedConsumptionHistory) Load(context.Context) ([]migrations.Migration, error) {
+	return append([]migrations.Migration(nil), h...), nil
 }
