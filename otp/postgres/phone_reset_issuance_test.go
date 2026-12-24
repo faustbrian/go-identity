@@ -185,3 +185,65 @@ func TestPhonePasswordResetSuppressedRequiresCanonicalE164(t *testing.T) {
 		}
 	}
 }
+
+type suppressedPhoneOwnerStub struct {
+	kernel.FeatureExecutionContributor
+}
+
+func (suppressedPhoneOwnerStub) Descriptor() kernel.ContributorDescriptor {
+	return kernel.ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}
+}
+
+// ChargeSuppressed refuses a foreign number form or flow intent before it
+// touches the Work; the request's own flow reaches the Work.
+func TestPhonePasswordResetChargeSuppressedFailsClosed(t *testing.T) {
+	issuer, err := NewPhonePasswordResetIssuer(phoneResetLocaleConfig(t, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := phoneRecoveryPreAuthSeed(t).Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed.Binding.Intent.Action = "identity.phone.password-reset-request"
+	flow := func(change func(*session.PreAuthIntent)) session.PreAuthTransaction {
+		t.Helper()
+		b := seed.Binding
+		change(&b.Intent)
+		f, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: b, Cookie: seed.Cookie, Version: seed.Version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	op := kernel.PhonePasswordResetSuppressedRequestOperation()
+	id, _ := identity.NewCommandID()
+	i := seed.Binding.Intent
+	root, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Operation: op, Binding: identity.CommandBinding{CommandID: id, TenantID: i.TenantID, AnonymousFlowID: string(seed.Binding.ID), ActorID: "phone-service", ActorKind: "service-account", OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: i.PolicyID, PolicyVersion: i.PolicyVersion, CorrelationID: string(id)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	charge := func(f session.PreAuthTransaction, number string) error {
+		return issuer.ChargeSuppressed(t.Context(), kernel.Work{}, suppressedPhoneOwnerStub{}, root, f, number, func() error { return nil })
+	}
+	own := flow(func(*session.PreAuthIntent) {})
+	if err := charge(own, "+358401234567"); err == nil || err == ErrInvalidCommand {
+		t.Fatal("the request's own flow and number were refused before the Work")
+	}
+	// The pre-auth constructor already refuses another purpose, action or a
+	// zero identifier binding; these are the intents it admits.
+	for name, f := range map[string]session.PreAuthTransaction{
+		"tenant":  flow(func(i *session.PreAuthIntent) { i.TenantID = "other-tenant" }),
+		"policy":  flow(func(i *session.PreAuthIntent) { i.PolicyID += "-other" }),
+		"version": flow(func(i *session.PreAuthIntent) { i.PolicyVersion++ }),
+	} {
+		if err := charge(f, "+358401234567"); err != ErrInvalidCommand {
+			t.Error(name, "intent was not refused", err)
+		}
+	}
+	for _, number := range []string{"358401234567", "+0401234567", "+35840 1234567"} {
+		if err := charge(own, number); err != ErrInvalidCommand {
+			t.Error(number, "was not refused", err)
+		}
+	}
+}

@@ -193,9 +193,6 @@ func (s *PhonePasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	if ctx == nil || p == nil || p.store == nil || p.store.send == nil || owner == nil || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) || recheck == nil {
 		return ErrInvalidCommand
 	}
-	if err := w.RequireFeatureCommand(ctx, owner, root); err != nil {
-		return err
-	}
 	spec, ok := root.Feature()
 	f, err := original.Bindings()
 	if !ok || err != nil || spec.Operation != kernel.PhonePasswordResetSuppressedRequestOperation() || spec.Binding.UserID != "" || spec.Binding.AnonymousFlowID != string(f.Binding.ID) || !canonicalE164(canonical) {
@@ -204,6 +201,9 @@ func (s *PhonePasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	// The same recovery flow intent a real send's continuation requires.
 	if i := f.Binding.Intent; i.Purpose != session.PreAuthPhonePasswordRecovery || i.Action != spec.Binding.OperationID || i.TenantID != spec.Binding.TenantID || i.PolicyID != spec.Binding.PolicyID || i.PolicyVersion != spec.Binding.PolicyVersion || i.IdentifierBinding == ([32]byte{}) || i.Remember != (session.RememberPolicy{}) {
 		return ErrInvalidCommand
+	}
+	if err := w.RequireFeatureCommand(ctx, owner, root); err != nil {
+		return err
 	}
 	flow, err := otp.NewBoundPreAuthAuthorization(original)
 	if err != nil {
