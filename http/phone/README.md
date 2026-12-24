@@ -46,6 +46,10 @@ cookie and the deployment-signed `__Host-identity_device` cookie. Authorization,
 or duplicate JSON members deny. Initiate a separately selected target-bound
 `PreAuthPhonePasswordRecovery` browser first; it carries no remember policy.
 Retain every original command, risk-issuance ID, cookie and input across retries.
+A retry with the same `Idempotency-Key` replays the original request's answer,
+including a send-limited refusal. To request another SMS later (a resend), start
+a fresh recovery browser and send a new request with a fresh `Idempotency-Key`,
+command ID and risk-issuance ID.
 Each risk-issuance command is distinct from its consuming command. Use distinct
 initiation and completion risk artifacts; never submit raw carrier facts/verdicts.
 
