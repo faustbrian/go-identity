@@ -246,6 +246,7 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 		}
 		write(w, r, f.status, f.code)
 	}
+	replay, _ := c.Service.(KeyedEmailVerificationSendReplayer)
 	asSend := func(s emailVerificationHTTPState) otp.EmailVerificationSendRequest {
 		return otp.EmailVerificationSendRequest{TenantID: s.facts.TenantID(), UserID: s.user, AddressID: s.address, AddressVersion: s.version, Caller: s.caller, Flow: s.flow, Network: s.facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: s.key}
 	}
@@ -438,11 +439,27 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 				if request.Validate() != nil {
 					return identityhttp.ErrInvalidInput
 				}
+				// Every send pays the IP bucket before the destination
+				// lookup, the replay probe and Send, so replays stay
+				// throttled and an IP flood reaches none of them; only the
+				// session read in Authenticate runs first. An exact keyed
+				// replay of a committed send only returns its immutable
+				// receipt, so it skips the destination and subject buckets.
+				// A probe error or any other answer pays them as a new send
+				// does.
+				if err := signinRateError(c.DeliveryRate.AdmitDeliveryIP(r.Context(), s.facts, "identity.otp.send")); err != nil {
+					return err
+				}
 				destination, err := c.Source.EmailVerificationSendDestination(r.Context(), request)
 				if err != nil {
 					return err
 				}
-				return signinRateError(c.DeliveryRate.Admit(r.Context(), s.facts, identityhttp.AuthRateRequest{OperationID: "identity.otp.send", Identifier: destination.Value(), UserID: s.user}))
+				if replay != nil {
+					if replayed, err := replay.KeyedEmailVerificationSendReplay(r.Context(), request); err == nil && replayed {
+						return nil
+					}
+				}
+				return signinRateError(c.DeliveryRate.AdmitDeliveryDestination(r.Context(), s.facts, identityhttp.AuthRateRequest{OperationID: "identity.otp.send", Identifier: destination.Value(), UserID: s.user}))
 			}
 			if mode == 2 {
 				if change != nil {
@@ -557,4 +574,15 @@ func (p *emailVerificationPipeline) ServeHTTP(w http.ResponseWriter, r *http.Req
 		r = r.WithContext(context.WithValue(r.Context(), emailVerificationResponseKey{}, &EmailVerificationResponse{CommitOutcome: "none"}))
 	}
 	(&signinPipeline{pipeline: p.pipeline}).ServeHTTP(w, r)
+}
+
+// KeyedEmailVerificationSendReplayer is the optional read-only probe of a
+// native email verification Send owner. It reports true only when the
+// request's idempotency key maps, under the same intent, user and original
+// session flow, to a committed send whose replay can never issue anything
+// new. The handler charges the IP bucket first, then skips only the
+// destination and subject buckets for that exact replay; Send still replays
+// and authenticates the original request itself.
+type KeyedEmailVerificationSendReplayer interface {
+	KeyedEmailVerificationSendReplay(context.Context, otp.EmailVerificationSendRequest) (bool, error)
 }
