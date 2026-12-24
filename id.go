@@ -1,6 +1,51 @@
 // Package identity owns identity-domain values and workflows. Persistence and
 // authentication ceremonies are composed through separate adapters. Identifiers
 // identify records or attempts; possession does not confer authority.
+//
+// # Clock policy
+//
+// go-identity, its adapters and the modules built on it (go-sso among them)
+// read two kinds of clock: an application clock (time.Now or an injected
+// clock) and the database clock (PostgreSQL clock_timestamp() or
+// statement_timestamp(), usually through a Work's DatabaseTime). One record
+// often carries stamps from both, because one step of a flow runs in the
+// application and the next inside a database transaction. Every check that
+// judges a record follows these rules, whichever clock it reads:
+//
+//   - A stamp is a time the record was written at, such as IssuedAt,
+//     LastActivityAt, VerifiedAt, CheckedAt or ObservedAt. A not-before check
+//     (a stamp must not lie after now) judges the record at
+//     DeadlineInstant(now, stamps...): the latest of now and the stamps.
+//     A stamp may lead the judging clock by at most MaximumStampLead (5s);
+//     one further ahead fails with ErrStampAhead, and a zero now or stamp
+//     fails with ErrInvalidDeadlineTime. Sessions use
+//     session.Session.LifetimeAcross, which applies the same rule to the
+//     session's own stamps.
+//   - A deadline is a time a record stops being valid, such as ExpiresAt,
+//     ValidUntil or a lease. It is judged on the clock the check reads, never
+//     before now: DeadlineInstant never returns an instant earlier than now.
+//     A deadline derived from another clock is therefore decided early or
+//     late by the skew between the two clocks, which only shortens or extends
+//     a validity window by that skew; no tolerance is added for it.
+//   - A ceiling that bounds a deadline by a maximum duration from now, such
+//     as "expires no more than 15 minutes from now", is a not-before check on
+//     the issue time it implies and admits the same MaximumStampLead.
+//   - Two stamps of one record are ordered against each other only when the
+//     same clock wrote both. A stored order between stamps from different
+//     clocks (a CHECK or a Go comparison) admits MaximumStampLead, or the
+//     later stamp is written as the latest of its own clock and the earlier
+//     stamp.
+//   - An exact comparison without the lead, such as Lifetime(now), is
+//     reserved for a check that reads the very clock that stamped every time
+//     it compares.
+//
+// MaximumStampLead is the single bound for ordering stamps across clocks. It
+// is fixed, not configurable, so a change to it changes every importer's
+// behavior and is a breaking change. The configurable ClockUncertainty
+// budgets of session.ServiceConfig and apikey.ConfigurationSpec are a
+// different bound: how long an observation read on one clock stays usable on
+// another (the session budget is capped at 5s, the API-key budget at 10s
+// together with its decision race budget). They do not order stamps.
 package identity
 
 import (
