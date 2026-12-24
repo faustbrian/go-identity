@@ -524,6 +524,21 @@ func (fixture *referenceAPIKeyUserDeletionFixture) prove(t *testing.T, ctx conte
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.deletion_consumers WHERE tenant_id=$1 AND cascade_id=$2 AND acknowledgement_digest IS NOT NULL),state FROM identity.deletion_cascades WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(scope.CascadeID)).Scan(&acknowledged, &state); err != nil || acknowledged != 1 || state != "pending" {
 		t.Fatal("key checkpoint touched another consumer or terminalized identity", err)
 	}
+	// A hold after the committed completion never hides it: the exact final
+	// retry returns the identical acknowledgement, marked held, and the
+	// application still reads the same record.
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(scope.UserID)); err != nil {
+		t.Fatal("hold after completion", err)
+	}
+	if held, err := worker.ContributeDeletionKeys(ctx, second); err != nil || !held.Held || held.State != apikey.DeletionKeysApplied || held.Acknowledgement.Record() != final.Acknowledgement.Record() {
+		t.Fatalf("held repeat hid the committed completion: %+v err=%v", held, err)
+	}
+	if reapplied, err := application.Apply(ctx, scope); err != nil || reapplied != final.Acknowledgement.Record() {
+		t.Fatal("held repeat changed the applied acknowledgement", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(scope.UserID)); err != nil {
+		t.Fatal("release hold", err)
+	}
 	// Once the final batch's evidence is purged past its retry horizon, its
 	// exact retry reports the horizon and starts no command; completion reads
 	// the deletion checkpoint, not that evidence.
