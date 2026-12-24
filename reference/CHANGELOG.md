@@ -48,6 +48,18 @@
   service owning its operation, then erases the user's OTP custody and records
   the acknowledgement. Startup refuses it while a composed OTP consuming owner
   has no recoverer.
+
+- Freeze a session schema's MFA record lineage once its clock lead is
+  applied, and keep the applied clock lead in the catalog from its installed
+  CHECK. Enabling a session record feature afterwards (passkey MFA, trusted
+  device, security key, phone OTP MFA, organization MFA password) is refused
+  before any SQL runs with `reference_mfa_clock_lead_frozen`. There is no
+  down migration, and rolling code back past the cutover is an outage; select
+  every record feature before the clock lead is first applied. Readiness
+  reports any missing, wrong or replaced clock-lead pair as
+  `schema_incompatible`. See the README section on the MFA session record
+  clock lead for recovery.
+
 - Add `APIKey.PermissionNarrowing` and `WorkerSet.NarrowAPIKeyPermissions`:
   a scheduled page of the API-key permission narrowing sweep, for user keys
   and, with `OrganizationOwned`, organization keys.
