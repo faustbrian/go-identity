@@ -13,10 +13,10 @@ import (
 // UserAnonymizeErasureMigrationSource installs the identity/otp anonymization
 // erasure: the kernel-authorized erasure ledger, the consumer's signed
 // acknowledgement checkpoint, and the one narrow transition each existing
-// guard gains. Allocate Version after the challenge, lockout and issuance
-// migrations of this schema and the identity user-anonymization cascade
-// migration. The step refuses to run unless guard_challenge, guard_lockout and
-// guard_issuance_family still hold exactly their original definitions, so a
+// guard gains. Allocate Version after the challenge, lockout, issuance and
+// consuming migrations of this schema and the identity user-anonymization cascade
+// migration. The step refuses to run unless guard_challenge, guard_lockout,
+// guard_issuance_family and guard_original_custody still hold exactly their original definitions, so a
 // different or reordered history fails instead of being overwritten; after it,
 // VerifyUserAnonymizeErasureSchema accepts only the replaced definitions.
 //
@@ -67,8 +67,8 @@ func guardBody(history, function string) (string, error) {
 
 // otpGuardDefinitions holds the original and replaced bodies, unquoted.
 type otpGuardDefinitions struct {
-	challenge, lockout, family          string
-	newChallenge, newLockout, newFamily string
+	challenge, lockout, family, custody             string
+	newChallenge, newLockout, newFamily, newCustody string
 }
 
 func userAnonymizeErasureGuards() (otpGuardDefinitions, error) {
@@ -83,6 +83,14 @@ func userAnonymizeErasureGuards() (otpGuardDefinitions, error) {
 	if d.family, err = guardBody(issuanceSchemaSQL, "guard_issuance_family"); err != nil {
 		return d, err
 	}
+	if d.custody, err = guardBody(consumingSchemaSQL, "guard_original_custody"); err != nil {
+		return d, err
+	}
+	custodyChange := "\n  IF OLD.state<>'issued' OR NEW.state<>'reserved' OR OLD.consumer_envelope IS NOT NULL OR NEW.consumer_envelope IS NULL THEN\n"
+	if strings.Count(d.custody, custodyChange) != 1 {
+		return d, identity.UnavailableError{}
+	}
+	d.newCustody = strings.Replace(d.custody, custodyChange, "\n  IF NOT (OLD.anonymized_at IS NULL AND NEW.anonymized_at IS NOT NULL AND NEW.consumer_envelope IS NULL AND NEW.consumer_owner IS NULL\n   AND NEW.consumer_record_requirement IS NULL AND NEW.consumer_subject_requirement IS NULL)\n  AND (OLD.state<>'issued' OR NEW.state<>'reserved' OR OLD.consumer_envelope IS NOT NULL OR NEW.consumer_envelope IS NULL) THEN\n", 1)
 	deleteLine := "\n IF TG_OP='DELETE' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='OTP custody retention required'; END IF;\n"
 	if strings.Count(d.challenge, deleteLine) != 1 {
 		return d, identity.UnavailableError{}
@@ -114,8 +122,9 @@ const userAnonymizeChallengeGuardSQL = ` IF TG_OP='INSERT' AND NEW.anonymized_at
  IF TG_OP='UPDATE' AND NEW.anonymized_at IS NOT NULL THEN
   IF OLD.state IN('issued','reserved') OR NEW.state IS DISTINCT FROM OLD.state OR NEW.version<>OLD.version+1
    OR NEW.code_digest=OLD.code_digest OR NEW.scope_digest=OLD.scope_digest OR NEW.send_family_digest IS NOT NULL
-   OR (pg_catalog.to_jsonb(NEW) OPERATOR(pg_catalog.-) ARRAY['code_digest','scope_digest','send_family_digest','version','anonymized_at'])
-      IS DISTINCT FROM (pg_catalog.to_jsonb(OLD) OPERATOR(pg_catalog.-) ARRAY['code_digest','scope_digest','send_family_digest','version','anonymized_at'])
+   OR NEW.consumer_envelope IS NOT NULL OR NEW.consumer_owner IS NOT NULL OR NEW.consumer_record_requirement IS NOT NULL OR NEW.consumer_subject_requirement IS NOT NULL
+   OR (pg_catalog.to_jsonb(NEW) OPERATOR(pg_catalog.-) ARRAY['code_digest','scope_digest','send_family_digest','version','anonymized_at','consumer_envelope','consumer_owner','consumer_record_requirement','consumer_subject_requirement'])
+      IS DISTINCT FROM (pg_catalog.to_jsonb(OLD) OPERATOR(pg_catalog.-) ARRAY['code_digest','scope_digest','send_family_digest','version','anonymized_at','consumer_envelope','consumer_owner','consumer_record_requirement','consumer_subject_requirement'])
    OR NOT EXISTS(SELECT 1 FROM @schema@.user_anonymize_erasures e WHERE e.tenant_id=NEW.tenant_id AND e.subject_id=NEW.subject_id) THEN
    RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='OTP anonymization transition conflict';
   END IF;
@@ -147,13 +156,13 @@ func userAnonymizeErasureSQL(quoted string) (string, error) {
 	// Refuse any history whose guards are not exactly the originals.
 	b.WriteString("DO $check$ BEGIN\n IF ")
 	checks := []string{}
-	for _, f := range []struct{ name, body string }{{"guard_challenge", d.challenge}, {"guard_lockout", d.lockout}, {"guard_issuance_family", d.family}} {
+	for _, f := range []struct{ name, body string }{{"guard_challenge", d.challenge}, {"guard_lockout", d.lockout}, {"guard_issuance_family", d.family}, {"guard_original_custody", d.custody}} {
 		checks = append(checks, "NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid=pg_catalog.to_regprocedure('"+strings.ReplaceAll(quoted, "'", "''")+"."+f.name+"()') AND p.prosrc=$body$"+q(f.body)+"$body$)")
 	}
 	b.WriteString(strings.Join(checks, "\n OR "))
 	b.WriteString(" THEN\n  RAISE EXCEPTION 'otp guards are not the original definitions' USING ERRCODE='55000';\n END IF;\nEND $check$;\n")
 	b.WriteString(q(userAnonymizeErasureTablesSQL))
-	for _, f := range []struct{ name, body string }{{"guard_challenge", d.newChallenge}, {"guard_lockout", d.newLockout}, {"guard_issuance_family", d.newFamily}} {
+	for _, f := range []struct{ name, body string }{{"guard_challenge", d.newChallenge}, {"guard_lockout", d.newLockout}, {"guard_issuance_family", d.newFamily}, {"guard_original_custody", d.newCustody}} {
 		b.WriteString("CREATE OR REPLACE FUNCTION " + quoted + "." + f.name + "() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $guard$" + q(f.body) + "$guard$;\n")
 	}
 	return b.String(), nil
@@ -231,11 +240,12 @@ func VerifyUserAnonymizeErasureSchema(ctx context.Context, q interface {
 	quoted := pgx.Identifier{schema}.Sanitize()
 	expand := func(s string) string { return strings.ReplaceAll(s, "@schema@", quoted) }
 	var ok bool
-	err = q.QueryRow(ctx, `SELECT count(*)=3 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+	err = q.QueryRow(ctx, `SELECT count(*)=4 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid=p.prolang
  WHERE l.lanname='plpgsql' AND NOT p.prosecdef AND p.proconfig=ARRAY['search_path=pg_catalog']
- AND ((p.oid=pg_catalog.to_regprocedure($1) AND p.prosrc=$4) OR (p.oid=pg_catalog.to_regprocedure($2) AND p.prosrc=$5) OR (p.oid=pg_catalog.to_regprocedure($3) AND p.prosrc=$6))`,
-		quoted+".guard_challenge()", quoted+".guard_lockout()", quoted+".guard_issuance_family()",
-		expand(d.newChallenge), expand(d.newLockout), expand(d.newFamily)).Scan(&ok)
+ AND ((p.oid=pg_catalog.to_regprocedure($1) AND p.prosrc=$5) OR (p.oid=pg_catalog.to_regprocedure($2) AND p.prosrc=$6)
+  OR (p.oid=pg_catalog.to_regprocedure($3) AND p.prosrc=$7) OR (p.oid=pg_catalog.to_regprocedure($4) AND p.prosrc=$8))`,
+		quoted+".guard_challenge()", quoted+".guard_lockout()", quoted+".guard_issuance_family()", quoted+".guard_original_custody()",
+		expand(d.newChallenge), expand(d.newLockout), expand(d.newFamily), expand(d.newCustody)).Scan(&ok)
 	if err != nil {
 		return challengeFailure(ctx)
 	}

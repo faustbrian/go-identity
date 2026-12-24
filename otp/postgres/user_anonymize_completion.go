@@ -104,8 +104,9 @@ func NewAnonymizedOTPCompletion(pool *database.Pool, config OTPAnonymizationComp
 }
 
 // Complete, for an exact admitted generation, revokes the user's live
-// challenges, crypto-erases the code, scope and send-family digests of every
-// one of the user's challenges, deletes the user's subject-scope lockout and
+// challenges, crypto-erases the code, scope and send-family digests and the
+// sealed attempt custody, which holds the destination, of every one of the
+// user's challenges, deletes the user's subject-scope lockout and
 // records the identity/otp acknowledgement, all in one transaction under the
 // kernel admission lock. A user with no OTP rows acknowledges not-applicable.
 // A hold erases nothing. A repeat returns the original acknowledgement.
@@ -156,6 +157,7 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 		return zero, challengeFailure(call)
 	}
 	erased, err := tx.Exec(call, `UPDATE `+s.schema+`.challenges SET version=version+1,send_family_digest=NULL,anonymized_at=pg_catalog.clock_timestamp(),
+ consumer_envelope=NULL,consumer_owner=NULL,consumer_record_requirement=NULL,consumer_subject_requirement=NULL,
  code_digest=pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.gen_random_uuid()::text||'code','UTF8')),
  scope_digest=pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.gen_random_uuid()::text||'scope','UTF8'))
  WHERE tenant_id=$1 AND subject_id=$2 AND anonymized_at IS NULL`, tenant, user)

@@ -73,15 +73,17 @@ func TestNewAnonymizedOTPCompletionRejectsUnsafeConfiguration(t *testing.T) {
 		ConsumerContract: kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{2}}, RetentionPolicyVersion: 1,
 		CurrentKeyVersion: 1, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: key}}
 	for name, mutate := range map[string]func(*OTPAnonymizationCompletionConfiguration){
-		"schema":         func(c *OTPAnonymizationCompletionConfiguration) { c.Schema = "public" },
-		"duration":       func(c *OTPAnonymizationCompletionConfiguration) { c.MaximumDuration = 0 },
-		"lockout key":    func(c *OTPAnonymizationCompletionConfiguration) { c.LockoutKey = [32]byte{} },
-		"contract":       func(c *OTPAnonymizationCompletionConfiguration) { c.ConsumerContract.Version = 0 },
-		"fingerprint":    func(c *OTPAnonymizationCompletionConfiguration) { c.ConsumerContract.Fingerprint = [32]byte{} },
-		"retention":      func(c *OTPAnonymizationCompletionConfiguration) { c.RetentionPolicyVersion = 0 },
-		"current key":    func(c *OTPAnonymizationCompletionConfiguration) { c.CurrentKeyVersion = 2 },
-		"no keys":        func(c *OTPAnonymizationCompletionConfiguration) { c.RetainedKeys = nil },
-		"zero key value": func(c *OTPAnonymizationCompletionConfiguration) { c.RetainedKeys = map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: {}} },
+		"schema":      func(c *OTPAnonymizationCompletionConfiguration) { c.Schema = "public" },
+		"duration":    func(c *OTPAnonymizationCompletionConfiguration) { c.MaximumDuration = 0 },
+		"lockout key": func(c *OTPAnonymizationCompletionConfiguration) { c.LockoutKey = [32]byte{} },
+		"contract":    func(c *OTPAnonymizationCompletionConfiguration) { c.ConsumerContract.Version = 0 },
+		"fingerprint": func(c *OTPAnonymizationCompletionConfiguration) { c.ConsumerContract.Fingerprint = [32]byte{} },
+		"retention":   func(c *OTPAnonymizationCompletionConfiguration) { c.RetentionPolicyVersion = 0 },
+		"current key": func(c *OTPAnonymizationCompletionConfiguration) { c.CurrentKeyVersion = 2 },
+		"no keys":     func(c *OTPAnonymizationCompletionConfiguration) { c.RetainedKeys = nil },
+		"zero key value": func(c *OTPAnonymizationCompletionConfiguration) {
+			c.RetainedKeys = map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: {}}
+		},
 	} {
 		c := valid
 		mutate(&c)

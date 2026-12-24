@@ -45,6 +45,22 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 			}
 		}
 	}
+	// The erasure step follows the consuming custody migration.
+	var consuming bool
+	if err := db.QueryRow(ctx, `SELECT pg_catalog.to_regprocedure('otp_store.guard_original_custody()') IS NOT NULL`).Scan(&consuming); err != nil {
+		t.Fatal(err)
+	}
+	if !consuming {
+		custody, err := (ConsumingMigrationSource{Schema: "otp_store", Version: 104}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range custody {
+			if _, err := db.Exec(ctx, m.UpSQL()); err != nil {
+				t.Fatal("consuming custody migration", err)
+			}
+		}
+	}
 	erasure, err := (UserAnonymizeErasureMigrationSource{Schema: "otp_store", Version: 105}).Load(ctx)
 	if err != nil || len(erasure) != 1 {
 		t.Fatal(err)
@@ -79,6 +95,16 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 		return id
 	}
 	live, terminal, foreign := clone(user, 91, false), clone(user, 92, true), clone(other, 93, false)
+	// A reserved challenge carries sealed attempt custody, which holds the
+	// destination; anonymization must revoke it and erase that custody.
+	reserved := clone(user, 94, false)
+	consumer := otpCommand(t, ctx, db, tenant, 95)
+	if _, err := db.Exec(ctx, `UPDATE otp_store.challenges SET state='reserved',version=version+1,used_attempts=1,consumer_command_id=$2,consumer_purpose='identity.otp.send',
+ consumer_fingerprint=pg_catalog.sha256($2),consumer_generation=1,consumer_attempt_id='AQEBAQEBAQEBAQEBAQEBAQ',consumer_attempt_fingerprint=pg_catalog.sha256('attempt'),
+ consumer_issuer_version=1,reserved_at=pg_catalog.clock_timestamp(),consumer_envelope='\x01',consumer_owner='identity/otp',consumer_record_requirement=1,consumer_subject_requirement=0
+ WHERE challenge_id=$1`, reserved, consumer); err != nil {
+		t.Fatal("reserve a native challenge with sealed custody", err)
+	}
 	if _, err := db.Exec(ctx, `UPDATE otp_store.challenges SET state='expired',terminal_at=pg_catalog.clock_timestamp(),version=version+1 WHERE challenge_id=$1`, terminal); err != nil {
 		t.Fatal(err)
 	}
@@ -189,12 +215,18 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 		seen = append(seen, id+":"+state)
 	}
 	rows.Close()
-	if len(seen) != 2 || snapshot(live) == liveBefore {
+	if len(seen) != 3 || snapshot(live) == liveBefore {
 		t.Fatal("not every challenge of the anonymized user was erased", seen)
 	}
 	var liveState string
 	if err := db.QueryRow(ctx, `SELECT state FROM otp_store.challenges WHERE challenge_id=$1`, live).Scan(&liveState); err != nil || liveState != "revoked" {
 		t.Fatal("the live challenge was not revoked", liveState, err)
+	}
+	var reservedState string
+	var custodyErased bool
+	if err := db.QueryRow(ctx, `SELECT state,consumer_envelope IS NULL AND consumer_owner IS NULL AND consumer_record_requirement IS NULL AND consumer_subject_requirement IS NULL AND consumer_command_id IS NOT NULL
+ FROM otp_store.challenges WHERE challenge_id=$1`, reserved).Scan(&reservedState, &custodyErased); err != nil || reservedState != "revoked" || !custodyErased {
+		t.Fatal("the reserved challenge kept its sealed custody or was not revoked", reservedState, custodyErased, err)
 	}
 	var oldCode, newCode []byte
 	if err := db.QueryRow(ctx, `SELECT code_digest FROM otp_store.challenges WHERE challenge_id=$1`, terminal).Scan(&newCode); err != nil {

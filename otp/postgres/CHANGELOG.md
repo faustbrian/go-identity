@@ -7,8 +7,8 @@
   acknowledgement checkpoint, and narrow guard transitions;
   `VerifyUserAnonymizeErasureSchema` checks the replaced guards for readiness.
   `AnonymizedOTPCompletion.Complete` revokes the user's live challenges,
-  crypto-erases the code, scope and send-family digests of all the user's
-  challenges, deletes the user's subject lockout and records the
+  crypto-erases the code, scope and send-family digests and the sealed
+  attempt custody (which holds the destination) of all the user's challenges, deletes the user's subject lockout and records the
   acknowledgement; `ReadUserAnonymizeOTPCompletion` is its completion source.
   Destination lockouts and send families are retained abuse state.
 - Key a phone password reset's send family on the number alone, and add
