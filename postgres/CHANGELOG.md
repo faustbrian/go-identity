@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeConsumerOwnerMigrationSource`, one forward widening of
+  the anonymization owner-application allowance to every frozen consumer, so
+  each consumer's application service needs no widening of its own. Apply it
+  after `UserAnonymizeMFAApplicationMigrationSource`; it refuses any other
+  predecessor, and no per-consumer application source may follow it.
+  `RequireUserAnonymizeConsumerOwners` checks at startup that the live
+  allowance admits every frozen consumer and nothing else. Session
+  application reads now refuse an unknown consumer as invalid input.
+
 - Add `StageUserAnonymizePasswordFirstSetInputErasure` and
   `UserAnonymizePasswordFirstSetInputMigrationSource`. They erase the sealed
   request input of one committed first password set (OTP or OAuth), which
@@ -16,6 +25,7 @@
   existing journal recovery for one consuming command. A live lease answers
   InProgress; an expired lease rolls back through the contributor's own
   recovery and ends the journal aborted.
+
 - Add `ObserveUserAnonymizePasswordKernelResidue`, the kernel-owned half of
   the `identity/password` anonymization residue gate. Under the caller's
   locked admission it reports whether any password-change input, generated

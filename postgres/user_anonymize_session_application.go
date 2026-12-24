@@ -124,6 +124,8 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 	case userAnonymizeAppliedMFAConsumer:
 		insert = insertUserAnonymizeMFAApplicationSQL
 		accepted = validUserAnonymizeMFAApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	default:
+		return zero, identity.InvalidInputError{Field: "user_anonymize_application_consumer"}
 	}
 	if !accepted {
 		return zero, identity.ConflictError{}
@@ -194,16 +196,11 @@ func (s *UserAnonymizeSessionApplication) read(ctx context.Context, reader sessi
 	var result AppliedUserAnonymizeSession
 	var digest []byte
 	var version int64
-	query := readUserAnonymizeSessionApplicationSQL
-	switch s.selection.ID {
-	case userAnonymizeAppliedSessionCacheConsumer:
-		query = readUserAnonymizeSessionCacheApplicationSQL
-	case userAnonymizeAppliedLocaleConsumer:
-		query = readUserAnonymizeLocaleApplicationSQL
-	case userAnonymizeAppliedMFAConsumer:
-		query = readUserAnonymizeMFAApplicationSQL
+	query, err := userAnonymizeApplicationReadSQL(s.selection.ID)
+	if err != nil {
+		return AppliedUserAnonymizeSession{}, err
 	}
-	err := reader.QueryRow(ctx, query, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
+	err = reader.QueryRow(ctx, query, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
 		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10), int64(s.selection.Contract.Version), s.selection.Contract.Fingerprint[:]).Scan(&digest, &version, &result.AppliedAt)
 	if ctx.Err() == nil && errors.Is(err, pgx.ErrNoRows) {
 		return AppliedUserAnonymizeSession{}, ErrUserAnonymizeSessionApplicationAbsent
@@ -247,4 +244,20 @@ func matchingUserAnonymizeApplicationAcknowledgement(ack identity.LifecycleAckno
 		r.ContractVersion == contractVersion && r.EventProfile == identity.LifecycleEventKernelLifecycleSHA256V1 && r.EventID == admission.EventID &&
 		r.EventSchemaMajor == admission.EventSchemaVersion && r.EventSchemaMinor == 0 &&
 		r.LimitationCode == "" && r.EvidenceKeyVersion != 0 && r.Digest != ([32]byte{})
+}
+
+// userAnonymizeApplicationReadSQL selects the owner-application read of one
+// wired consumer. Any other consumer is refused, never read as the session.
+func userAnonymizeApplicationReadSQL(consumer string) (string, error) {
+	switch consumer {
+	case userAnonymizeAppliedSessionConsumer:
+		return readUserAnonymizeSessionApplicationSQL, nil
+	case userAnonymizeAppliedSessionCacheConsumer:
+		return readUserAnonymizeSessionCacheApplicationSQL, nil
+	case userAnonymizeAppliedLocaleConsumer:
+		return readUserAnonymizeLocaleApplicationSQL, nil
+	case userAnonymizeAppliedMFAConsumer:
+		return readUserAnonymizeMFAApplicationSQL, nil
+	}
+	return "", identity.InvalidInputError{Field: "user_anonymize_application_consumer"}
 }

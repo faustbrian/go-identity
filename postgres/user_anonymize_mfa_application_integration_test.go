@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,18 @@ func proveUserAnonymizeMFAApplication(t *testing.T, ctx context.Context, pool *d
 		return snapshot
 	}
 	before := incumbents()
+	// The all-consumer widening refuses any predecessor but the validated MFA
+	// allowance: here the locale history is still the live one.
+	early, err := (UserAnonymizeConsumerOwnerMigrationSource{Version: 24, ValidationVersion: 25}).Load(ctx)
+	if err != nil || len(early) != 2 {
+		t.Fatal("load the all-consumer owner expansion", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, early[0].UpSQL()); err == nil || !strings.Contains(err.Error(), "not the validated MFA predecessor") {
+		t.Fatal("owner widening accepted a predecessor other than the MFA allowance", err)
+	}
+	if incumbents() != before {
+		t.Fatal("refused owner widening changed an incumbent application")
+	}
 	steps, err := (UserAnonymizeMFAApplicationMigrationSource{Version: 22, ValidationVersion: 23}).Load(ctx)
 	if err != nil || len(steps) != 2 {
 		t.Fatal("load the additive MFA owner expansion", err)
@@ -66,6 +79,34 @@ func proveUserAnonymizeMFAApplication(t *testing.T, ctx context.Context, pool *d
 		if incumbents() != before {
 			t.Fatal("forward migration changed an incumbent application")
 		}
+	}
+	// The one all-consumer widening replaces the MFA allowance in place.
+	owners, err := (UserAnonymizeConsumerOwnerMigrationSource{Version: 24, ValidationVersion: 25}).Load(ctx)
+	if err != nil || len(owners) != 2 {
+		t.Fatal("load the all-consumer owner expansion", err)
+	}
+	for i, step := range owners {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("expand the owner allowance to every frozen consumer", err)
+		}
+		var validated bool
+		var definition string
+		if err := pool.Raw().QueryRow(ctx, `SELECT convalidated,pg_catalog.pg_get_constraintdef(oid) FROM pg_catalog.pg_constraint
+ WHERE conrelid='identity.user_anonymize_consumer_applications'::regclass
+ AND conname='user_anonymize_consumer_applications_supported_owner'`).Scan(&validated, &definition); err != nil || validated != (i == 1) {
+			t.Fatal("all-consumer owner allowance must expand and validate in separate phases", err)
+		}
+		for _, consumer := range identity.UserAnonymizeConsumers() {
+			if !strings.Contains(definition, "'"+consumer+"'") {
+				t.Fatal("owner allowance omits a frozen consumer", consumer)
+			}
+		}
+		if incumbents() != before {
+			t.Fatal("owner widening changed an incumbent application")
+		}
+	}
+	if err := RequireUserAnonymizeConsumerOwners(ctx, pool); err != nil {
+		t.Fatal("widened allowance did not pass readiness", err)
 	}
 	config := UserAnonymizeMFAApplicationConfig{
 		ConsumerContract: contract, RetentionPolicyVersion: result.UserAnonymize.RetentionPolicyVersion,
@@ -242,5 +283,21 @@ func proveUserAnonymizeMFAApplication(t *testing.T, ctx context.Context, pool *d
 				t.Fatal(err)
 			}
 		}
+	}
+	// A per-consumer source applied after the widening narrows the allowance
+	// back to its own list. The MFA source validates against the four applied
+	// rows, so the narrowing installs and readiness must catch it.
+	late, err := (UserAnonymizeMFAApplicationMigrationSource{Version: 28, ValidationVersion: 29}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range late {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("apply a late MFA application source", err)
+		}
+	}
+	var narrowed identity.ForbiddenError
+	if err := RequireUserAnonymizeConsumerOwners(ctx, pool); !errors.As(err, &narrowed) {
+		t.Fatal("readiness missed an allowance narrowed by a late MFA source", err)
 	}
 }
