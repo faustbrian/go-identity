@@ -215,7 +215,7 @@ func (p *emailVerificationPhase) require(ctx context.Context, w kernel.Work, com
 	}
 	if p.service.change != nil {
 		expiry, err := originalChangeExpiry(*p.service.change)
-		if err != nil || now.Before(p.service.change.Spec.IssuedAt) || !now.Before(expiry) {
+		if err != nil || !emailChangeOriginCurrent(p.service.change.Spec.IssuedAt, expiry, now) {
 			return identity.ForbiddenError{}
 		}
 	}

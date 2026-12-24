@@ -128,8 +128,15 @@ func (p *Contributor) sessionTime(original session.Session, now time.Time) error
 	if err != nil {
 		return ErrInvalidCommand
 	}
-	lifetime, err := original.Lifetime(now)
-	if err != nil || !lifetime.Fresh || !now.Before(s.Authentication.Proof.IssuedAt.Add(p.session.freshness)) {
+	// The session may be stamped on another clock than now (a password session
+	// on the application clock, judged on database time), so it is judged at
+	// its deadline instant; the freshness deadline is decided there too.
+	at, err := original.DeadlineInstant(now)
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	lifetime, err := original.Lifetime(at)
+	if err != nil || !lifetime.Fresh || !at.Before(s.Authentication.Proof.IssuedAt.Add(p.session.freshness)) {
 		return ErrInvalidCommand
 	}
 	return nil

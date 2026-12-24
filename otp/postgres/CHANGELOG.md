@@ -23,6 +23,17 @@
   attempt custody (which holds the destination) of all the user's challenges, deletes the user's subject lockout and records the
   acknowledgement; `ReadUserAnonymizeOTPCompletion` is its completion source.
   Destination lockouts and send families are retained abuse state.
+
+- Judge application-stamped originals on database time across clocks. A
+  browser pre-auth flow, an authenticated or first-password session, and an
+  email-change origin may lead database time by up to
+  `identity.MaximumStampLead`; one further ahead is still refused, and every
+  expiry and freshness deadline is decided no earlier than database time.
+  Phone signup and phone password reset sends no longer order their
+  database-stamped challenge after the application-stamped flow exactly.
+  This fixes refusals of OTP sends, checks and confirmations whenever the
+  database clock trailed the application clock.
+
 - Key a phone password reset's send family on the number alone, and add
   `PhonePasswordResetIssuer.ChargeSuppressed`, which charges that family for
   a reset request whose number has no eligible account, under the kernel's

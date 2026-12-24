@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
 )
 
@@ -36,7 +37,12 @@ func TestEmailChangeConservesInitiatingSessionExpiry(t *testing.T) {
 				t.Fatal("original validity lost exclusive expiry")
 			}
 		}
-		if p.validAt(o.Spec.IssuedAt.Add(-time.Nanosecond)) {
+		// Database time may trail the application-stamped origin by up to
+		// identity.MaximumStampLead; an origin further ahead stays invalid.
+		if !p.validAt(o.Spec.IssuedAt.Add(-time.Second)) {
+			t.Fatal("original change within the maximum stamp lead refused")
+		}
+		if p.validAt(o.Spec.IssuedAt.Add(-identity.MaximumStampLead - time.Nanosecond)) {
 			t.Fatal("future original change became valid")
 		}
 	}

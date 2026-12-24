@@ -195,8 +195,7 @@ func (p *Contributor) flowTime(flow nativeFlow, now time.Time) error {
 	if flow.mfaOriginal != (session.PreAuthTransaction{}) {
 		original = flow.mfaOriginal
 	}
-	s, err := original.Bindings()
-	if err != nil || original.Check(now, s.Binding, s.Cookie) != nil {
+	if !preAuthFlowTimeValid(original, now) {
 		return ErrInvalidCommand
 	}
 	return nil

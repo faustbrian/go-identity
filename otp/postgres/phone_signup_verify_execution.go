@@ -140,7 +140,7 @@ func (e *phoneSignupVerifyExecution) checkOriginal(ctx context.Context, w kernel
 	if err != nil {
 		return err
 	}
-	if original.Check(now, flow.Binding, flow.Cookie) != nil || now.Before(e.original.IssuedAt) || !now.Before(e.original.ExpiresAt) {
+	if !preAuthFlowTimeValid(original, now) || now.Before(e.original.IssuedAt) || !now.Before(e.original.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return nil

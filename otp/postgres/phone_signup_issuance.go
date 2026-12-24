@@ -55,7 +55,7 @@ func phoneSignupSendFlow(binding identity.CommandBinding, c otp.Continuation, is
 	return err == nil && binding.AnonymousFlowID == string(flow.Binding.ID) &&
 		b.Scope.ChallengeID == string(binding.CommandID) && b.Scope.Generation == 1 &&
 		b.Scope.TenantID == string(binding.TenantID) && b.Scope.PolicyVersion == binding.PolicyVersion &&
-		!issuedAt.Before(flow.Binding.IssuedAt) && expiresAt.After(issuedAt) &&
+		stampedWithinFlow(issuedAt, flow.Binding.IssuedAt) && expiresAt.After(issuedAt) &&
 		!expiresAt.After(flow.Binding.ExpiresAt)
 }
 

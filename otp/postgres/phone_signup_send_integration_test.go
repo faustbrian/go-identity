@@ -38,8 +38,15 @@ import (
 // The existing external risk counter boundary remains an explicit test double;
 // this does not certify Valkey/provider durability or account verification.
 func TestPhoneSignupSendPostgresNeutralAndOriginalReplay(t *testing.T) {
-	for _, mode := range []string{"available", "occupied", "retired", "occupied-after-preparation"} {
+	// The skew modes stamp the original browser flow as an application clock
+	// ahead of or behind PostgreSQL would, and otherwise run "available".
+	skews := map[string]time.Duration{"skew-application-2s-ahead": 2 * time.Second, "skew-application-100ms-behind": -100 * time.Millisecond, "skew-application-beyond-maximum-lead": identity.MaximumStampLead + time.Second}
+	for _, mode := range []string{"available", "occupied", "retired", "occupied-after-preparation", "skew-application-2s-ahead", "skew-application-100ms-behind", "skew-application-beyond-maximum-lead"} {
 		t.Run(mode, func(t *testing.T) {
+			skew, skewed := skews[mode]
+			if skewed {
+				mode = "available"
+			}
 			ctx, db, pool, config, crypto := phoneSignupSendDatabaseFixture(t)
 			numbers, err := phone.NewNumberPolicy(phone.NumberPolicySpec{Profile: phone.CurrentNumberProfile(), MaximumInputBytes: 128})
 			if err != nil {
@@ -102,7 +109,7 @@ decode('2a94575b9c612b4a2e6a26b3197e55697aca346e6e08aeb2faa813bcde79a715','hex')
 			original := session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: flowID,
 				Intent: session.PreAuthIntent{TenantID: "AAAAAAAAAAAAAAAAAAAAAQ", Action: "identity.phone.verify", Origin: "https://identity.test", Nonce: [32]byte{1},
 					Remember: rememberPolicyForNativeSignup(t), PolicyID: config.PolicyID, PolicyVersion: config.PolicyVersion},
-				IssuedAt: now.UTC().Truncate(time.Microsecond), ExpiresAt: now.UTC().Truncate(time.Microsecond).Add(5 * time.Minute)},
+				IssuedAt: now.Add(skew).UTC().Truncate(time.Microsecond), ExpiresAt: now.Add(skew).UTC().Truncate(time.Microsecond).Add(5 * time.Minute)},
 				Cookie: session.TokenDigest{KeyVersion: 3}, Version: 1}
 			original.Binding.Intent.IdentifierBinding, err = phone.SignupIdentifierBinding(number, "AAAAAAAAAAAAAAAAAAAAAQ", config.IdentifierKey[:])
 			if err != nil {
@@ -133,8 +140,18 @@ decode('2a94575b9c612b4a2e6a26b3197e55697aca346e6e08aeb2faa813bcde79a715','hex')
 				t.Fatal("mismatched original number reached native risk/generation", err)
 			}
 			result, err := service.Send(ctx, request)
+			if skew > identity.MaximumStampLead {
+				var challenges int
+				if qerr := db.QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges`).Scan(&challenges); qerr != nil {
+					t.Fatal(qerr)
+				}
+				if err == nil || result.Outcome == identity.CommitOutcomeCommitted || challenges != 0 {
+					t.Fatal("flow stamped beyond the maximum stamp lead was accepted", err)
+				}
+				return
+			}
 			if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CommandID == "" {
-				t.Fatal("public phone signup did not return neutral native acceptance", err)
+				t.Fatal("public phone signup did not return neutral native acceptance", skew, err)
 			}
 			var challenges, deliveries, users, identifiers int
 			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents),

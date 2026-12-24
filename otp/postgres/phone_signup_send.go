@@ -132,7 +132,7 @@ func (p *phoneSignupSendProfile) checkOriginalTarget(ctx context.Context, tenant
 	if err != nil || !nativeTime(at) || flow.Binding.ID != id || flow.Binding.Intent.TenantID != tenant ||
 		flow.Binding.Intent.Purpose != session.PreAuthSessionIssuance || flow.Binding.Intent.Action != "identity.phone.verify" ||
 		flow.Binding.Intent.PolicyVersion != policyVersion || flow.Binding.Intent.IdentifierBinding == ([32]byte{}) ||
-		original.Check(at, flow.Binding, flow.Cookie) != nil {
+		!preAuthFlowTimeValid(original, at) {
 		return deny()
 	}
 	state := p.read()

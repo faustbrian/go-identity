@@ -222,7 +222,7 @@ func (s *PhoneEnrollmentIssuer) captureInput(ctx context.Context, b identity.Com
 		return PhoneEnrollmentSendInput{}, ErrInvalidCommand
 	}
 	profile, _, _ := p.store.send.policy.Bindings()
-	lifetime, err := original.Lifetime(at)
+	lifetime, err := original.LifetimeAcross(at)
 	if err != nil {
 		return PhoneEnrollmentSendInput{}, ErrInvalidCommand
 	}
