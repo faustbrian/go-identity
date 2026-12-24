@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the opt-in `identity.organization.deletion-plan` and
+  `identity.organization.delete` routes with the `DeletionPlanner` and
+  `Deleter` ports. The plan route derives the cascade key from the request
+  key and returns the plan digest; delete cites it by organization, version
+  and digest and returns the deletion-pending cascade. An uninitialized
+  legal hold maps to 409 `hold_uninitialized`.
+
 - Admit `identity.admin.mfa-reset` on the shared administrative quota
   through `AdminRateLimiter.AdmitMFAReset`.
 

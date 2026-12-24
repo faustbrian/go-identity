@@ -234,6 +234,34 @@ page. Disabled selections expose neither routes nor metadata. Membership flags
 do not implicitly enable the separately selected team CRUD routes; dynamic-role
 and active-team APIs remain unselected.
 
+Organization deletion is opt-in through `DeletionPlan` and `Delete`, each with
+its native port (`DeletionPlanner`, `Deleter`), `LifecycleProofs` and
+`LifecycleAudience`, sessions and shared AdminRate. Both strict-bearer HTTPS
+POST routes need one unchanged `Idempotency-Key` and a native password proof for
+the `identity.organization.delete` action.
+`/v1/organization/deletion-plan` takes closed `organizationID`,
+`organizationVersion` and `proofID` JSON and does not consume the proof. The
+cascade ID is derived from the tenant, organization and request key, with
+generation 1, so a keyed retry returns the retained plan. It returns the
+plan's `planDigest` (unpadded base64url), `cascadeID`, `generation`,
+`archivedAt` and `restoreEligibleAt`. `/v1/organization/delete` takes
+`organizationID`, `organizationVersion`, `planDigest`, `reason` and `proofID`,
+as v1's delete request does; any current owner may cite a retained plan with
+their own fresh proof, which admission consumes. A committed admission returns
+the cascade as `deletion-pending`; terminal deletion is a separate closure. A
+placed hold is `forbidden`, an uninitialized hold is `hold_uninitialized`
+(409) until the privacy administrator initializes it, and a stale or unknown
+plan is `conflict`.
+The plan route requires `DeletionCascadeKey`, a nonzero deployment secret: the
+cascade ID is an HMAC-derived digest of the request key, so a returned or
+journaled cascade ID cannot be used to recover the request key. Keep the secret
+stable, or a keyed plan retry derives another cascade. The plan and delete
+routes have separate native request-key scopes, so one `Idempotency-Key` may
+serve both. Two deliberate differences from v1's delete request: `reason` is a
+1..64 printable-ASCII reason code, as for archive and restore, rather than
+free text; and the fresh `org:delete` requirement is carried by `proofID`, a
+native password reauthentication for the delete action.
+
 Archive and restore are independently opt-in through `Archive` and `Restore`.
 Supply only the matching native `Archiver`/`Restorer`, the original password
 `LifecycleProofs`, its exact `LifecycleAudience`, sessions and shared AdminRate.

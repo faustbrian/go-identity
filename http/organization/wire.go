@@ -26,7 +26,7 @@ func operationWireWithFields(op organization.Operation, fields *OrganizationFiel
 	}
 	id := text(1, 128)
 	command := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
-	errorCode := map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "last_owner", "conflict", "limit_exceeded", "unavailable", "in_progress", "rate_limited", "not_found", "method_not_allowed", "misdirected_request", "https_required"}}
+	errorCode := map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "last_owner", "conflict", "limit_exceeded", "hold_uninitialized", "unavailable", "in_progress", "rate_limited", "not_found", "method_not_allowed", "misdirected_request", "https_required"}}
 	member := object([]string{"userID", "role", "version"}, map[string]any{"userID": id, "role": map[string]any{"enum": []string{"owner", "administrator", "member"}, "type": "string"}, "version": version(1)})
 	org := object([]string{"id", "name", "slug", "version"}, map[string]any{"id": id, "name": text(1, 256), "slug": text(1, 63), "version": version(1)})
 	readFields := map[string]any{"organization": org, "membership": member}
@@ -78,6 +78,10 @@ func operationWireWithFields(op organization.Operation, fields *OrganizationFiel
 		}
 		mutationFields["state"] = map[string]any{"type": "string", "const": state}
 		mutationRequired = []string{"commandID", "organizationID", "invitationID", "beforeVersion", "afterVersion", "recovery", "state"}
+	}
+	if op == organization.Delete {
+		mutationFields["cascade"] = object([]string{"cascadeID", "generation", "status"}, map[string]any{"cascadeID": command, "generation": version(1), "status": map[string]any{"type": "string", "const": "deletion-pending"}})
+		mutationRequired = append(mutationRequired, "beforeVersion", "cascade")
 	}
 	mutation := object([]string{"committed", "commitOutcome"}, mutationFields)
 	errorSchema := object([]string{"error"}, map[string]any{"error": errorCode})
@@ -157,7 +161,7 @@ func operationWireWithFields(op organization.Operation, fields *OrganizationFiel
 	}
 	parameters := []any{}
 	definition := map[string]any{"operationId": string(op), "security": []any{map[string]any{"OrganizationBearer": []string{}}}, "responses": responses}
-	if op == organization.ActiveSet || op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
+	if op == organization.ActiveSet || op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || deletionOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
 		description += "Exactly one unchanged Idempotency-Key header is required. Owner-allocated command identity and original keyed recovery never rebuild authority, renew deadlines or resubmit unknown work. "
 		parameters = append(parameters, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!#$%&'*+.^_`|~A-Za-z0-9-]+$", "writeOnly": true}})
 	} else {
@@ -220,6 +224,10 @@ func operationWireWithFields(op organization.Operation, fields *OrganizationFiel
 			required = []string{"organizationID", "organizationVersion", "reason", "proofID"}
 			fields = map[string]any{"organizationID": id, "organizationVersion": requestVersion(1), "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[!-~]+$"}, "proofID": map[string]any{"type": "string", "minLength": 22, "maxLength": 128, "pattern": "^[!-~]+$", "writeOnly": true}}
 			description += "Current owner and native signed password reauthentication for this exact archive or restore action are required for fresh execution. ProofID selects an original retained record, never a submitted proof projection. Original-key retries recover only original history under current authority and may use a fresh session without renewing the proof. Archive atomically denies local organization authority and cancels pending invitations; fresh restore admits surviving local rights without reviving terminal grants. The receipt proves only local command outcome, not asynchronous external cascade completion, application write disablement or hard deletion. External SSO/SCIM/integration links are not selected by this profile. No automatic retry, HTTP recovery route or post-transition active-organization read is added. "
+		} else if op == organization.Delete {
+			required = []string{"organizationID", "organizationVersion", "planDigest", "reason", "proofID"}
+			fields = map[string]any{"organizationID": id, "organizationVersion": requestVersion(1), "planDigest": planDigestSchema(), "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[!-~]+$"}, "proofID": map[string]any{"type": "string", "minLength": 22, "maxLength": 128, "pattern": "^[!-~]+$", "writeOnly": true}}
+			description += "Current owner and a fresh native signed password reauthentication for identity.organization.delete are required. PlanDigest cites a plan retained by identity.organization.deletion-plan for this archived organization at this exact version; any current owner may cite it. Admission requires the elapsed restoration window, no pending deletion and an initialized, unplaced legal hold, and atomically consumes the proof, advances the organization version and admits the generation-bound cascade as deletion-pending. A placed hold is forbidden; an uninitialized hold is hold_uninitialized until the privacy administrator initializes it; a stale or unknown plan is a conflict. The organization stays archived; terminal deletion is a separate closure. Original-key retries return the original outcome. "
 		} else if op == organization.InvitationSend {
 			required = []string{"organizationID", "organizationVersion", "recipientUserID", "recipientIdentifierID"}
 			fields = map[string]any{"organizationID": id, "organizationVersion": version(1), "recipientUserID": id, "recipientIdentifierID": id}
@@ -303,6 +311,44 @@ func operationWireWithFields(op organization.Operation, fields *OrganizationFiel
 	}
 	if teamFields != nil {
 		teamFieldsWireDefinition(definition, op, teamFields.Profile)
+	}
+	wire, _ := json.Marshal(definition)
+	return &identityhttp.WireOperation{Definition: wire}
+}
+
+func planDigestSchema() map[string]any {
+	return map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$", "description": "Unpadded base64url of the 32-byte cascade plan digest returned by identity.organization.deletion-plan."}
+}
+
+// deletionPlanWire describes identity.organization.deletion-plan.
+func deletionPlanWire() *identityhttp.WireOperation {
+	object := func(required []string, properties map[string]any) any {
+		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
+	}
+	id := map[string]any{"type": "string", "minLength": 1, "maxLength": 128}
+	cascade := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$"}
+	version := map[string]any{"type": "integer", "minimum": 1, "maximum": ^uint64(0)}
+	instant := map[string]any{"type": "string", "format": "date-time"}
+	errorCode := map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "conflict", "unavailable", "rate_limited", "not_found", "method_not_allowed", "misdirected_request", "https_required"}}
+	failure := object([]string{"error"}, map[string]any{"error": errorCode})
+	success := object([]string{"organizationID", "organizationVersion", "cascadeID", "generation", "planDigest", "archivedAt", "restoreEligibleAt"}, map[string]any{"organizationID": id, "organizationVersion": version, "cascadeID": cascade, "generation": map[string]any{"type": "integer", "const": 1}, "planDigest": planDigestSchema(), "archivedAt": instant, "restoreEligibleAt": instant})
+	responses := map[string]any{}
+	for _, status := range []string{"200", "400", "403", "404", "405", "409", "421", "429", "503"} {
+		schema := failure
+		if status == "200" {
+			schema = success
+		}
+		responses[status] = map[string]any{"description": "Bounded no-store JSON. Retained plan metadata grants no authority; no credentials or redirects are issued.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+	}
+	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded ceiling seconds for a known audited rate rejection; no automatic retry.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	request := object([]string{"organizationID", "organizationVersion", "proofID"}, map[string]any{"organizationID": id, "organizationVersion": map[string]any{"type": "integer", "minimum": 1, "maximum": ^uint64(0) - 1}, "proofID": map[string]any{"type": "string", "minLength": 22, "maxLength": 128, "pattern": "^[!-~]+$", "writeOnly": true}})
+	definition := map[string]any{
+		"operationId": string(DeletionPlan),
+		"security":    []any{map[string]any{"OrganizationBearer": []string{}}},
+		"description": "Explicit bearer-only retention of the generation-bound deletion cascade plan of an archived organization at its exact version, under the current owner, delete policy and a native signed password reauthentication for identity.organization.delete, which this route does not consume. Canonical rate.admin applies. Exactly one unchanged Idempotency-Key header is required: the cascade ID is derived from the tenant, organization and key, with generation 1, and a keyed retry returns the retained plan. The plan digest is what identity.organization.delete cites. Retention changes no organization state, reads no legal hold and admits no deletion; the restore-eligible time is when the restoration window ends. ",
+		"parameters":  []any{map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!#$%&'*+.^_`|~A-Za-z0-9-]+$", "writeOnly": true}}},
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": request}}},
+		"responses":   responses,
 	}
 	wire, _ := json.Marshal(definition)
 	return &identityhttp.WireOperation{Definition: wire}

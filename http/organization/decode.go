@@ -45,6 +45,7 @@ type requestInput struct {
 	sourceVersion                 uint64
 	expireReason                  identity.PolicyReason
 	lifecycleReason               string
+	planDigest                    organization.DeletionPlanDigest
 	team                          organization.ID
 	teamVersion, orgMemberVersion uint64
 	teamCursor                    string
@@ -108,6 +109,10 @@ func operationPath(op organization.Operation) (string, string) {
 		return "/v1/organization/archive", http.MethodPost
 	case organization.Restore:
 		return "/v1/organization/restore", http.MethodPost
+	case DeletionPlan:
+		return "/v1/organization/deletion-plan", http.MethodPost
+	case organization.Delete:
+		return "/v1/organization/delete", http.MethodPost
 	case organization.AddTeamMember:
 		return "/v1/organization/team/member-add", http.MethodPost
 	case organization.CreateTeam:
@@ -190,6 +195,9 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 	if lifecycleOperation(op) {
 		missingOwner = nilService(c.LifecycleProofs) || !canonicalProofText(c.LifecycleAudience, 1, 128) || op == organization.Archive && nilService(c.Archiver) || op == organization.Restore && nilService(c.Restorer)
 	}
+	if deletionOperation(op) {
+		missingOwner = nilService(c.LifecycleProofs) || !canonicalProofText(c.LifecycleAudience, 1, 128) || op == DeletionPlan && (nilService(c.DeletionPlanner) || c.DeletionCascadeKey == [32]byte{}) || op == organization.Delete && nilService(c.Deleter)
+	}
 	if op == organization.InvitationSend {
 		missingOwner = nilService(c.InvitationSender) || nilService(c.Invitations)
 	}
@@ -250,7 +258,7 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 			return zero, requestFailure{status: 405, code: "method_not_allowed", allow: method}
 		}
 		requirement := identityhttp.HeaderForbidden
-		if op == organization.ActiveSet || op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
+		if op == organization.ActiveSet || op == organization.Create || op == organization.Update || op == organization.AddMember || op == organization.UpdateMember || op == organization.InvitationSend || op == organization.InvitationResend || op == organization.OwnerTransfer || lifecycleOperation(op) || deletionOperation(op) || op == organization.AddTeamMember || teamCRUDKeyed(op) || roleCRUDKeyed(op) {
 			requirement = identityhttp.HeaderRequired
 		}
 		key, _, err := decoder.IdempotencyKey(r, requirement)
@@ -417,6 +425,10 @@ func decodeMutation(in *requestInput, body map[string]json.RawMessage) error {
 		names = []string{"organizationID", "targetUserID", "organizationVersion", "sourceVersion", "targetVersion", "proofID"}
 	} else if lifecycleOperation(in.op) {
 		names = []string{"organizationID", "organizationVersion", "reason", "proofID"}
+	} else if in.op == DeletionPlan {
+		names = []string{"organizationID", "organizationVersion", "proofID"}
+	} else if in.op == organization.Delete {
+		names = []string{"organizationID", "organizationVersion", "planDigest", "reason", "proofID"}
 	} else if in.op == organization.InvitationSend {
 		names = []string{"organizationID", "organizationVersion", "recipientUserID", "recipientIdentifierID"}
 	} else if in.op == organization.InvitationExpire {
@@ -470,6 +482,19 @@ func decodeMutation(in *requestInput, body map[string]json.RawMessage) error {
 		}
 	} else if lifecycleOperation(in.op) {
 		if !decode("organizationID", &in.org) || !decode("organizationVersion", &in.orgVersion) || !decode("reason", &in.lifecycleReason) || !decode("proofID", &in.transferProofID) {
+			return identityhttp.ErrInvalidInput
+		}
+	} else if in.op == DeletionPlan {
+		if !decode("organizationID", &in.org) || !decode("organizationVersion", &in.orgVersion) || !decode("proofID", &in.transferProofID) {
+			return identityhttp.ErrInvalidInput
+		}
+	} else if in.op == organization.Delete {
+		var digest string
+		if !decode("organizationID", &in.org) || !decode("organizationVersion", &in.orgVersion) || !decode("planDigest", &digest) || !decode("reason", &in.lifecycleReason) || !decode("proofID", &in.transferProofID) {
+			return identityhttp.ErrInvalidInput
+		}
+		var ok bool
+		if in.planDigest, ok = decodePlanDigest(digest); !ok {
 			return identityhttp.ErrInvalidInput
 		}
 	} else if in.op == organization.InvitationSend {
@@ -529,6 +554,16 @@ func (in *requestInput) validate() error {
 		return in.leave().Validate()
 	case organization.OwnerTransfer:
 		if !boundedID(string(in.org)) || !boundedID(string(in.user)) || !canonicalProofText(string(in.transferProofID), 22, 128) || in.orgVersion == 0 || in.orgVersion == ^uint64(0) || in.sourceVersion == 0 || in.sourceVersion == ^uint64(0) || in.memberVersion == 0 || in.memberVersion == ^uint64(0) {
+			return identityhttp.ErrInvalidInput
+		}
+		return nil
+	case DeletionPlan:
+		if !boundedID(string(in.org)) || in.orgVersion == 0 || in.orgVersion == ^uint64(0) || !canonicalProofText(string(in.transferProofID), 22, 128) {
+			return identityhttp.ErrInvalidInput
+		}
+		return nil
+	case organization.Delete:
+		if !boundedID(string(in.org)) || in.orgVersion == 0 || in.orgVersion == ^uint64(0) || !canonicalProofText(string(in.transferProofID), 22, 128) || !canonicalProofText(in.lifecycleReason, 1, 64) || in.planDigest == (organization.DeletionPlanDigest{}) {
 			return identityhttp.ErrInvalidInput
 		}
 		return nil

@@ -123,8 +123,23 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			if op == DeletionPlan {
+				response, err := retainDeletionPlan(r.Context(), c, in)
+				if err != nil {
+					status, code := domainFailure(err)
+					reject(w, r, requestFailure{status: status, code: code})
+					return
+				}
+				if r.Context().Err() != nil || in.observed.ValidateAt(c.Now()) != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				writeJSON(w, http.StatusOK, response)
+				return
+			}
 			if selectedMutation(op) {
 				var out organization.StoreResult
+				var cascade *organization.LifecycleCascadeResult
 				var resend organization.InvitationResendOperationResult
 				var err error
 				switch op {
@@ -188,6 +203,8 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 					out, err = dispatchOwnerTransfer(r.Context(), c, in)
 				case organization.Archive, organization.Restore:
 					out, err = dispatchLifecycle(r.Context(), c, in)
+				case organization.Delete:
+					out, cascade, err = dispatchDeletion(r.Context(), c, in)
 				case organization.InvitationSend:
 					out, err = c.InvitationSender.Send(r.Context(), in.send(), in.facts.ClientIP().String())
 				case organization.InvitationResend:
@@ -259,6 +276,16 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 					return
 				}
 				status, response := mutationResponse(in, out, err)
+				if op == organization.Delete {
+					view, ok := deletionCascadeView(response.Committed, cascade)
+					if !ok {
+						// The receipt is real but its cascade is not: keep the
+						// original recovery scope and report the outcome unknown.
+						status, response.Committed, response.CommitOutcome, response.Error = 503, false, "unknown", "unavailable"
+						response.BeforeVersion, response.AfterVersion = 0, 0
+					}
+					response.Cascade = view
+				}
 				// A post-dispatch deadline is not rollback. Preserve known safe
 				// original outcome, but do not claim timely successful delivery.
 				if r.Context().Err() != nil || in.observed.ValidateAt(c.Now()) != nil {

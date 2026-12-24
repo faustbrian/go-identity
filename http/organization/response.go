@@ -40,7 +40,9 @@ type MutationResponse struct {
 	BeforeVersion  uint64             `json:"beforeVersion,omitempty"`
 	AfterVersion   uint64             `json:"afterVersion,omitempty"`
 	Recovery       *CommandScope      `json:"recovery,omitempty"`
-	Error          string             `json:"error,omitempty"`
+	// Cascade is set only for a committed identity.organization.delete.
+	Cascade *CascadeView `json:"cascade,omitempty"`
+	Error   string       `json:"error,omitempty"`
 }
 
 // SlugAvailableResponse is advisory tenant-local occupancy, not a reservation.
@@ -146,7 +148,7 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		return status, out
 	}
 	target := in.user
-	if in.op == organization.ActiveSet || in.op == organization.Create || in.op == organization.Update || in.op == organization.LeaveMember || in.op == organization.InvitationCancel || in.op == organization.InvitationReject || in.op == organization.InvitationExpire || lifecycleOperation(in.op) || teamCRUDMutation(in.op) || roleCRUDMutation(in.op) {
+	if in.op == organization.ActiveSet || in.op == organization.Create || in.op == organization.Update || in.op == organization.LeaveMember || in.op == organization.InvitationCancel || in.op == organization.InvitationReject || in.op == organization.InvitationExpire || lifecycleOperation(in.op) || in.op == organization.Delete || teamCRUDMutation(in.op) || roleCRUDMutation(in.op) {
 		target = in.actor
 	}
 	if in.op == organization.InvitationResend {
@@ -177,7 +179,7 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 	// for another epoch cannot establish this request's original correlation;
 	// reject it before exporting metadata. Genuine unknown receipts have no
 	// committed versions and retain their validated binding for reconciliation.
-	if (in.op == organization.LeaveMember || in.op == organization.OwnerTransfer || lifecycleOperation(in.op) || teamMembershipMutation(in.op) || teamCRUDMutation(in.op) || roleCRUDMutation(in.op)) && r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.BeforeVersion != in.orgVersion || r.Feature.AfterVersion != in.orgVersion+1) {
+	if (in.op == organization.LeaveMember || in.op == organization.OwnerTransfer || lifecycleOperation(in.op) || in.op == organization.Delete || teamMembershipMutation(in.op) || teamCRUDMutation(in.op) || roleCRUDMutation(in.op)) && r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.BeforeVersion != in.orgVersion || r.Feature.AfterVersion != in.orgVersion+1) {
 		return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
 	}
 	// Native expiry receipts advance the invitation epoch, not the organization
@@ -252,6 +254,8 @@ func domainFailure(err error) (int, string) {
 	switch {
 	case errors.Is(err, organization.ErrInvalidInput):
 		return 400, "invalid_request"
+	case errors.Is(err, organization.ErrHoldUninitialized):
+		return 409, "hold_uninitialized"
 	case errors.Is(err, organization.ErrForbidden):
 		return 403, "forbidden"
 	case errors.Is(err, organization.ErrLastOwner):
