@@ -97,13 +97,13 @@ func (h *passkeyHTTPState) close() {
 		return
 	}
 	if h.verification != nil {
-		h.verification.Close()
+		_ = h.verification.Close()
 	}
 	if h.secret != nil {
-		h.secret.Close()
+		_ = h.secret.Close()
 	}
 	if h.ownedSafe && h.safe != nil {
-		h.safe.Close()
+		_ = h.safe.Close()
 	}
 }
 

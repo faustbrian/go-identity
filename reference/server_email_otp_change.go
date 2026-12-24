@@ -36,7 +36,10 @@ type emailOTPChangeHTTPState struct {
 	request   *identityhttp.KeyedSecretRateLimiter
 }
 
-func (h *emailOTPChangeHTTPState) close() { h.transport.rate.Close(); h.request.Close() }
+func (h *emailOTPChangeHTTPState) close() {
+	_ = h.transport.rate.Close()
+	_ = h.request.Close()
+}
 
 func composeEmailOTPChangeHTTP(c StoreConfiguration, owner *emailState, sessions *sessionState, shared *httpRateState) (*emailOTPChangeHTTPState, error) {
 	if c.HTTPEmailOTPChange == nil {
@@ -52,7 +55,7 @@ func composeEmailOTPChangeHTTP(c StoreConfiguration, owner *emailState, sessions
 	}
 	request, err := identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: shared.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: h.now, MaximumDuration: c.HTTPRate.MaximumDuration})
 	if err != nil {
-		h.rate.Close()
+		_ = h.rate.Close()
 		return nil, invalid
 	}
 	return &emailOTPChangeHTTPState{transport: h, request: request}, nil

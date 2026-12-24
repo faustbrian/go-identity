@@ -55,7 +55,7 @@ type httpSSOBreakGlassConsumeState struct {
 
 func (s *httpSSOBreakGlassConsumeState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

@@ -71,10 +71,10 @@ type apiKeyHTTPState struct {
 
 func (s *apiKeyHTTPState) close() {
 	if s != nil && s.limiter != nil {
-		s.limiter.Close()
+		_ = s.limiter.Close()
 	}
 	if s != nil && s.ownedSafe && s.safe != nil {
-		s.safe.Close()
+		_ = s.safe.Close()
 	}
 }
 func composeAPIKeyHTTP(c StoreConfiguration, owner *apiKeyState, shared *httpRateState, sessions *sessionHTTPState, mfa *mfaListHTTPState, addresses *emailAddressesHTTPState, passkeys *passkeyHTTPState) (_ *apiKeyHTTPState, err error) {
@@ -237,14 +237,14 @@ func (s *Server) apiKeyManagementFeature(network identityhttp.NetworkConfig) (*i
 	return &feature, err
 }
 func (HTTPAPIKeyConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.HTTPAPIKeyConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.HTTPAPIKeyConfiguration(redacted)")
 }
 func (HTTPAPIKeyConfiguration) MarshalJSON() ([]byte, error) { return nil, apikey.ErrDisclosure }
 func (HTTPAPIKeyConfiguration) MarshalText() ([]byte, error) { return nil, apikey.ErrDisclosure }
 
 // Format redacts deployment policy and callbacks.
 func (APIKeyMetadataRateConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.APIKeyMetadataRateConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.APIKeyMetadataRateConfiguration(redacted)")
 }
 
 // MarshalJSON rejects implicit callback/policy export.

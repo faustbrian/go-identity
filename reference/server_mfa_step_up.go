@@ -29,7 +29,7 @@ type HTTPMFAActiveStepUpConfiguration struct {
 
 // Format redacts rate keys and deployment policy.
 func (HTTPMFAActiveStepUpConfiguration) Format(s fmt.State, _ rune) {
-	s.Write([]byte("reference.HTTPMFAActiveStepUpConfiguration(redacted)"))
+	_, _ = s.Write([]byte("reference.HTTPMFAActiveStepUpConfiguration(redacted)"))
 }
 
 // MarshalJSON rejects implicit key/configuration export.

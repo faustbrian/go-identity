@@ -73,7 +73,7 @@ type ssoProviderUpdateState struct {
 
 func (s *ssoProviderUpdateState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

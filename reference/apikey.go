@@ -212,7 +212,7 @@ func (a *APIKeyService) ReconcileVerifyAndConsume(ctx context.Context, r apikey.
 	return verifier.ReconcileVerifyAndConsume(w, r)
 }
 func (APIKeyService) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.APIKeyService(redacted)")
+	_, _ = io.WriteString(s, "reference.APIKeyService(redacted)")
 }
 func (APIKeyService) MarshalJSON() ([]byte, error) { return nil, apikey.ErrDisclosure }
 func (APIKeyService) MarshalText() ([]byte, error) { return nil, apikey.ErrDisclosure }

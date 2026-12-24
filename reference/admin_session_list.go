@@ -110,7 +110,7 @@ func composeAdminSessionList(c StoreConfiguration, d ReferenceDependencies, rate
 
 func (s *adminSessionListState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

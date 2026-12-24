@@ -41,7 +41,7 @@ type auditReadHTTPState struct {
 
 func (h *auditReadHTTPState) close() {
 	if h != nil && h.ownsAdmin {
-		h.admin.Close()
+		_ = h.admin.Close()
 	}
 }
 

@@ -39,7 +39,7 @@ type usernameHTTPState struct {
 
 func (h *usernameHTTPState) close() {
 	if h != nil && h.rate != nil {
-		h.rate.Close()
+		_ = h.rate.Close()
 	}
 }
 

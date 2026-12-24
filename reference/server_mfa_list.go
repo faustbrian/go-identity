@@ -33,7 +33,7 @@ type HTTPMFAListConfiguration struct {
 
 // Format redacts borrowed callbacks/deployment policy.
 func (HTTPMFAListConfiguration) Format(s fmt.State, _ rune) {
-	s.Write([]byte("reference.HTTPMFAListConfiguration(redacted)"))
+	_, _ = s.Write([]byte("reference.HTTPMFAListConfiguration(redacted)"))
 }
 
 // MarshalJSON rejects implicit deployment configuration export.
@@ -43,7 +43,7 @@ func (HTTPMFAListConfiguration) MarshalJSON() ([]byte, error) {
 
 // Format redacts callback/deployment policy.
 func (MFAListStandaloneRateConfiguration) Format(s fmt.State, _ rune) {
-	s.Write([]byte("reference.MFAListStandaloneRateConfiguration(redacted)"))
+	_, _ = s.Write([]byte("reference.MFAListStandaloneRateConfiguration(redacted)"))
 }
 
 type mfaListHTTPState struct {

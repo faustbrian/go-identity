@@ -157,8 +157,7 @@ func composeSecurityKeyEnrollment(c StoreConfiguration, d ReferenceDependencies,
 		}
 		verify, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: h.VerifyRateNamespace, Key: h.VerifyRateKey, Now: c.Session.Native.Execution.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
 		if err != nil {
-			//glippy:ignore discarded-error -- Close fails only for a nil or unconfigured limiter; this one was just built.
-			limiter.Close()
+			_ = limiter.Close()
 			return nil, invalid
 		}
 		state.http = &securityKeyEnrollmentHTTPState{origin: h.Origin, rate: limiter, verify: verify, lifetime: n.TTL, revision: authorization.Revision(o.RequestKeys.Policy.PolicyVersion), now: c.Session.Native.Execution.Clock.Now, timeout: n.MaximumDuration}
@@ -168,10 +167,8 @@ func composeSecurityKeyEnrollment(c StoreConfiguration, d ReferenceDependencies,
 
 func (s *securityKeyEnrollmentState) close() {
 	if s != nil && s.http != nil {
-		//glippy:ignore discarded-error -- Close fails only for a nil or unconfigured limiter, which composition never builds.
-		s.http.rate.Close()
-		//glippy:ignore discarded-error -- Close fails only for a nil or unconfigured limiter, which composition never builds.
-		s.http.verify.Close()
+		_ = s.http.rate.Close()
+		_ = s.http.verify.Close()
 	}
 }
 

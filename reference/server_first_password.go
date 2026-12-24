@@ -43,7 +43,7 @@ type firstPasswordHTTPState struct {
 
 func (s *firstPasswordHTTPState) close() {
 	if s != nil && s.rate != nil {
-		s.rate.Close()
+		_ = s.rate.Close()
 	}
 }
 

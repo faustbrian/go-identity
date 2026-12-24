@@ -61,7 +61,7 @@ func enterOrganization(ctx context.Context, s *storeState, tenant identity.Tenan
 
 // Format redacts borrowed graph and custody configuration.
 func (OrganizationService) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.OrganizationService(redacted)")
+	_, _ = io.WriteString(s, "reference.OrganizationService(redacted)")
 }
 
 // MarshalJSON prevents serialization of an owning service handle.
@@ -76,7 +76,7 @@ func (OrganizationService) MarshalText() ([]byte, error) {
 
 // Format redacts borrowed invitation and capability owners.
 func (OrganizationInvitationService) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.OrganizationInvitationService(redacted)")
+	_, _ = io.WriteString(s, "reference.OrganizationInvitationService(redacted)")
 }
 
 // MarshalJSON prevents serialization of an owning service handle.
@@ -472,7 +472,7 @@ func (p *organizationPreparedAcceptance) Execute(ctx context.Context) (organizat
 	return p.native.Execute(w)
 }
 func (organizationPreparedAcceptance) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.PreparedInvitationAcceptance(redacted)")
+	_, _ = io.WriteString(s, "reference.PreparedInvitationAcceptance(redacted)")
 }
 func (organizationPreparedAcceptance) MarshalJSON() ([]byte, error) {
 	return nil, organization.ErrSensitiveSerialization

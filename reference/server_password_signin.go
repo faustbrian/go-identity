@@ -26,7 +26,7 @@ type HTTPPasswordSigninConfiguration struct {
 
 // Format hides trusted service policy.
 func (HTTPPasswordSigninConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.HTTPPasswordSigninConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.HTTPPasswordSigninConfiguration(redacted)")
 }
 
 // MarshalJSON rejects implicit runtime composition export.

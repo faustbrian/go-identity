@@ -107,7 +107,7 @@ type ssoProviderRegisterOIDCState struct {
 
 func (s *ssoProviderRegisterOIDCState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

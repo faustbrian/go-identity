@@ -45,7 +45,7 @@ type auditRetentionPolicyHTTPState struct {
 
 func (h *auditRetentionPolicyHTTPState) close() {
 	if h != nil && h.ownsAdmin {
-		h.admin.Close()
+		_ = h.admin.Close()
 	}
 }
 

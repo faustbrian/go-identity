@@ -58,7 +58,7 @@ type ssoProviderInventoryState struct {
 
 func (s *ssoProviderInventoryState) close() {
 	if s != nil && s.ownsSafe {
-		s.safe.Close()
+		_ = s.safe.Close()
 	}
 }
 

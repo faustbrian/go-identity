@@ -32,7 +32,7 @@ type PasswordPreAuthConfiguration struct {
 
 // Format hides trusted deployment configuration.
 func (PasswordPreAuthConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.PasswordPreAuthConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.PasswordPreAuthConfiguration(redacted)")
 }
 
 // MarshalJSON prevents implicit deployment custody export.

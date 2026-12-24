@@ -109,7 +109,7 @@ func composeAPIKeyDeleteExpired(c StoreConfiguration, d ReferenceDependencies, s
 
 func (s *apiKeyDeleteExpiredState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

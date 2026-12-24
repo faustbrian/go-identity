@@ -57,7 +57,7 @@ func (s *Server) mfaProvisioningHTTPConfig(network identityhttp.NetworkConfig, f
 
 // Format redacts deployment policy and keys.
 func (HTTPMFAEnrollmentConfiguration) Format(s fmt.State, _ rune) {
-	s.Write([]byte("reference.HTTPMFAEnrollmentConfiguration(redacted)"))
+	_, _ = s.Write([]byte("reference.HTTPMFAEnrollmentConfiguration(redacted)"))
 }
 
 // MarshalJSON denies implicit configuration export.
@@ -113,16 +113,16 @@ func composeMFAEnrollmentHTTP(c StoreConfiguration, owner *mfaEnrollmentState, v
 	var verify *identityhttp.ChallengeVerificationRateLimiter
 	if h.Confirmation {
 		if owner.confirm == nil {
-			limiter.Close()
+			_ = limiter.Close()
 			return nil, invalid
 		}
 		verify, err = identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: h.VerificationNamespace, Key: h.VerificationKey, Now: now, MaximumDuration: c.HTTPRate.MaximumDuration})
 		if err != nil {
-			limiter.Close()
+			_ = limiter.Close()
 			return nil, invalid
 		}
 	} else if h.VerificationNamespace != "" || h.VerificationKey != ([32]byte{}) {
-		limiter.Close()
+		_ = limiter.Close()
 		return nil, invalid
 	}
 	return &mfaEnrollmentHTTPState{config: h, rate: limiter, verifyRate: verify, now: now, revision: authorization.Revision(c.OTP.RequestKeys.Policy.PolicyVersion), timeout: c.MFAEnrollment.Native.MaximumDuration}, nil
@@ -221,7 +221,7 @@ func (h *mfaEnrollmentLifetimeHandler) ServeHTTP(w http.ResponseWriter, r *http.
 				body = "{\"verified\":false,\"commitOutcome\":\"none\",\"error\":\"unavailable\"}\n"
 			}
 		}
-		w.Write([]byte(body))
+		_, _ = w.Write([]byte(body))
 		return
 	}
 	defer done()

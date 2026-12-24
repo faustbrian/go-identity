@@ -28,7 +28,7 @@ type HTTPMFARecoveryRegenerationConfiguration struct {
 
 // Format redacts deployment policy and rate keys.
 func (HTTPMFARecoveryRegenerationConfiguration) Format(s fmt.State, _ rune) {
-	s.Write([]byte("reference.HTTPMFARecoveryRegenerationConfiguration(redacted)"))
+	_, _ = s.Write([]byte("reference.HTTPMFARecoveryRegenerationConfiguration(redacted)"))
 }
 
 // MarshalJSON rejects implicit configuration export.

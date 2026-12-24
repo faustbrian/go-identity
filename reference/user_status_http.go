@@ -73,7 +73,7 @@ type userStatusHTTPState struct {
 
 func (n *userStatusAdministrationState) closeHTTP() {
 	if n != nil && n.http != nil && n.http.ownsAdmin {
-		n.http.admin.Close()
+		_ = n.http.admin.Close()
 	}
 }
 

@@ -150,7 +150,7 @@ func (s *adminSessionRevokeState) close() {
 
 func (s adminSessionRevokeTransport) close() {
 	if s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

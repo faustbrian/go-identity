@@ -147,7 +147,7 @@ func (f composedPreAuth) permits(c session.PreAuthIssueCommand) bool {
 
 // Format redacts trusted deployment profile values for every formatting verb.
 func (OTPPreAuthConfiguration) Format(s fmt.State, _ rune) {
-	s.Write([]byte("reference.OTPPreAuthConfiguration(redacted)"))
+	_, _ = s.Write([]byte("reference.OTPPreAuthConfiguration(redacted)"))
 }
 
 // MarshalJSON prevents implicit deployment configuration disclosure.

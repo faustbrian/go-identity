@@ -205,7 +205,7 @@ func (f *AnonymousService) RecoverCleanup(ctx context.Context, q identity.Recove
 
 // Format hides retained graph resources and custody for every formatting verb.
 func (*AnonymousService) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.AnonymousService(redacted)")
+	_, _ = io.WriteString(s, "reference.AnonymousService(redacted)")
 }
 
 // MarshalJSON rejects implicit export of borrowed graph custody.

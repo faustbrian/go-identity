@@ -43,7 +43,7 @@ type phoneSignupHTTPState struct {
 
 func (h *phoneSignupHTTPState) close() {
 	if h.ownedRate {
-		h.common.rate.Close()
+		_ = h.common.rate.Close()
 	}
 }
 

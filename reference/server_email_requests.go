@@ -50,10 +50,10 @@ type emailRequestsHTTPState struct {
 
 func (s *emailRequestsHTTPState) close() {
 	if s.ownSecret {
-		s.secret.Close()
+		_ = s.secret.Close()
 	}
 	if s.ownConfirmation {
-		s.confirmation.Close()
+		_ = s.confirmation.Close()
 	}
 }
 

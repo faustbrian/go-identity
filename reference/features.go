@@ -629,7 +629,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpRegistrationVerification != nil && !retainedResetHTTP {
-			httpRegistrationVerification.rate.Close()
+			_ = httpRegistrationVerification.rate.Close()
 		}
 	}()
 	if c.OTP == nil && c.Delivery == nil {
@@ -953,16 +953,16 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	httpMFA, err := composeMFAHTTP(c, httpPreAuth, s.httpRate)
 	if err != nil {
 		if httpMagicLink != nil && httpMagicLink.rate != nil {
-			httpMagicLink.rate.Close()
+			_ = httpMagicLink.rate.Close()
 		}
 		return err
 	}
 	defer func() {
 		if httpMagicLink != nil && httpMagicLink.rate != nil && !retainedResetHTTP {
-			httpMagicLink.rate.Close()
+			_ = httpMagicLink.rate.Close()
 		}
 		if httpMFA != nil && !retainedResetHTTP {
-			httpMFA.rate.Close()
+			_ = httpMFA.rate.Close()
 		}
 	}()
 	if resetOwner != nil {
@@ -1180,7 +1180,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if !retainedResetHTTP && socialOAuthOwner != nil && socialOAuthOwner.unlinkHTTP != nil {
-			socialOAuthOwner.unlinkHTTP.config.Rate.Close()
+			_ = socialOAuthOwner.unlinkHTTP.config.Rate.Close()
 		}
 	}()
 	// The organization owner's TOTP profiles borrow the MFA step-up issuer,
@@ -1910,7 +1910,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpMFADisable != nil && !retainedResetHTTP {
-			httpMFADisable.rate.Close()
+			_ = httpMFADisable.rate.Close()
 		}
 	}()
 	httpMFAFactorUpdate, err := composeMFAFactorUpdateHTTP(c, d, mfaEnrollmentOwner, s.httpRate)
@@ -1919,7 +1919,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpMFAFactorUpdate != nil && !retainedResetHTTP {
-			httpMFAFactorUpdate.rate.Close()
+			_ = httpMFAFactorUpdate.rate.Close()
 		}
 	}()
 	httpMFARecoveryRegeneration, err := composeMFARecoveryRegenerationHTTP(c, d, mfaEnrollmentOwner, s.httpRate)
@@ -1928,7 +1928,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpMFARecoveryRegeneration != nil && !retainedResetHTTP {
-			httpMFARecoveryRegeneration.rate.Close()
+			_ = httpMFARecoveryRegeneration.rate.Close()
 		}
 	}()
 	httpMFATrustedDeviceRevoke, err := composeMFATrustedDeviceRevokeHTTP(c, d, mfaEnrollmentOwner, s.httpRate)
@@ -1937,7 +1937,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpMFATrustedDeviceRevoke != nil && !retainedResetHTTP {
-			httpMFATrustedDeviceRevoke.rate.Close()
+			_ = httpMFATrustedDeviceRevoke.rate.Close()
 		}
 	}()
 	httpMFAActiveStepUp, err := composeMFAActiveStepUpHTTP(c, mfaEnrollmentOwner, s.httpRate)
@@ -1946,7 +1946,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpMFAActiveStepUp != nil && !retainedResetHTTP {
-			httpMFAActiveStepUp.rate.Close()
+			_ = httpMFAActiveStepUp.rate.Close()
 		}
 	}()
 	httpMFAEnrollment, err := composeMFAEnrollmentHTTP(c, mfaEnrollmentOwner, passwordVerificationOwner, s.httpRate)
@@ -1955,9 +1955,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpMFAEnrollment != nil && !retainedResetHTTP {
-			httpMFAEnrollment.rate.Close()
+			_ = httpMFAEnrollment.rate.Close()
 			if httpMFAEnrollment.verifyRate != nil {
-				httpMFAEnrollment.verifyRate.Close()
+				_ = httpMFAEnrollment.verifyRate.Close()
 			}
 		}
 	}()
@@ -1967,7 +1967,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpPasswordVerification != nil && !retainedResetHTTP {
-			httpPasswordVerification.rate.Close()
+			_ = httpPasswordVerification.rate.Close()
 		}
 	}()
 	httpUsername, err := composeUsernameHTTP(c, usernameOwner, httpPreAuth, passwordVerificationOwner, s.httpRate)
@@ -1985,7 +1985,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpPasswordChange != nil && !retainedResetHTTP {
-			httpPasswordChange.rate.Close()
+			_ = httpPasswordChange.rate.Close()
 		}
 	}()
 	httpFirstPassword, err := composeFirstPasswordHTTP(c, firstPasswordOwner, oauthFirstPassword, sessionOwner, s.httpRate)
@@ -2020,7 +2020,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpMFAList != nil && httpMFAList.owned && !retainedResetHTTP {
-			httpMFAList.rate.Close()
+			_ = httpMFAList.rate.Close()
 		}
 	}()
 	httpEmailAddresses, err := composeEmailAddressesHTTP(c, emailOwner, sessionOwner, httpSession, httpMFAList, s.httpRate, localePreferences)
@@ -2029,7 +2029,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpEmailAddresses != nil && httpEmailAddresses.owned && !retainedResetHTTP {
-			httpEmailAddresses.rate.Close()
+			_ = httpEmailAddresses.rate.Close()
 		}
 	}()
 	httpPasskey, err := composePasskeyHTTP(c, passkeyOwner, sessionOwner, passwordVerificationOwner, httpPreAuth, s.httpRate, httpSession, httpMFAList, httpEmailAddresses)
@@ -2090,7 +2090,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpPhoneRemoval != nil && !retainedResetHTTP {
-			httpPhoneRemoval.rate.Close()
+			_ = httpPhoneRemoval.rate.Close()
 		}
 	}()
 	httpEmailOTPVerification, err := composeEmailOTPVerificationHTTP(c, emailOwner, sessionOwner, s.httpRate)
@@ -2099,7 +2099,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpEmailOTPVerification != nil && !retainedResetHTTP {
-			httpEmailOTPVerification.rate.Close()
+			_ = httpEmailOTPVerification.rate.Close()
 		}
 	}()
 	httpPhoneVerification, err := composePhoneVerificationHTTP(c, phoneOwner, sessionOwner, s.httpRate)
@@ -2108,7 +2108,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	defer func() {
 		if httpPhoneVerification != nil && !retainedResetHTTP {
-			httpPhoneVerification.rate.Close()
+			_ = httpPhoneVerification.rate.Close()
 		}
 	}()
 	httpPhoneSignup, err := composePhoneSignupHTTP(c, phoneSignup, httpPreAuth, httpPhoneVerification, sessionOwner, s.httpRate)

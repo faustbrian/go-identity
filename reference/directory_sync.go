@@ -110,10 +110,10 @@ func (s *directorySyncState) mixedSource() *directoryMixedSource {
 func (s *directorySyncState) close() {
 	if s != nil && s.owned {
 		if s.safe != nil {
-			s.safe.Close()
+			_ = s.safe.Close()
 		}
 		if s.admin != nil {
-			s.admin.Close()
+			_ = s.admin.Close()
 		}
 	}
 }

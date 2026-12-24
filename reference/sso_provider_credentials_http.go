@@ -41,7 +41,7 @@ type httpSSOProviderCredentialsState struct {
 
 func (s *httpSSOProviderCredentialsState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

@@ -66,7 +66,7 @@ type localePreferencesHTTPState struct {
 
 func (s *localePreferencesHTTPState) close() {
 	if s != nil && s.ownedRate {
-		s.rate.Close()
+		_ = s.rate.Close()
 	}
 }
 

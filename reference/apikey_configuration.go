@@ -242,7 +242,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.APIKeyConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.APIKeyConfiguration(redacted)")
 }
 func (APIKeyConfiguration) MarshalJSON() ([]byte, error) { return nil, apikey.ErrDisclosure }
 func (APIKeyConfiguration) MarshalText() ([]byte, error) { return nil, apikey.ErrDisclosure }

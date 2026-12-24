@@ -43,7 +43,7 @@ type httpSSOProviderDeletionState struct {
 
 func (s *httpSSOProviderDeletionState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

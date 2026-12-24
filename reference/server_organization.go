@@ -80,7 +80,7 @@ type HTTPOrganizationConfiguration struct {
 
 // Format redacts shared rate keys and deployment callbacks.
 func (HTTPOrganizationConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.HTTPOrganizationConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.HTTPOrganizationConfiguration(redacted)")
 }
 
 // MarshalJSON rejects serialization of deployment secrets.
@@ -106,13 +106,13 @@ func (h *organizationHTTPState) close() {
 		return
 	}
 	if h.safe != nil {
-		h.safe.Close()
+		_ = h.safe.Close()
 	}
 	if h.admin != nil {
-		h.admin.Close()
+		_ = h.admin.Close()
 	}
 	if h.secret != nil {
-		h.secret.Close()
+		_ = h.secret.Close()
 	}
 }
 

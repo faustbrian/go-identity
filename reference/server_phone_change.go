@@ -27,8 +27,8 @@ type phoneChangeHTTPState struct {
 }
 
 func (h *phoneChangeHTTPState) close() {
-	h.common.rate.Close()
-	h.rate.Close()
+	_ = h.common.rate.Close()
+	_ = h.rate.Close()
 }
 
 func composePhoneChangeHTTP(c StoreConfiguration, owner *phoneChangeState, sessions *sessionState, proofs *passwordVerificationState, shared *httpRateState) (*phoneChangeHTTPState, error) {
@@ -46,7 +46,7 @@ func composePhoneChangeHTTP(c StoreConfiguration, owner *phoneChangeState, sessi
 	}
 	rate, err := identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: shared.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: c.Session.Native.Execution.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
 	if err != nil {
-		common.rate.Close()
+		_ = common.rate.Close()
 		return nil, invalid
 	}
 	return &phoneChangeHTTPState{common: common, rate: rate}, nil

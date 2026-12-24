@@ -74,7 +74,7 @@ func composeUserAnonymizationHTTP(c StoreConfiguration, native *userAnonymizatio
 
 func (n *userAnonymizationState) closeHTTP() {
 	if n != nil && n.http != nil && n.http.ownsAdmin {
-		n.http.admin.Close()
+		_ = n.http.admin.Close()
 	}
 }
 

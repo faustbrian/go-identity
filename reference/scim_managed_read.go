@@ -51,7 +51,7 @@ type managedSCIMReadState struct {
 
 func (m *managedSCIMReadState) close() {
 	if m != nil {
-		m.rate.Close()
+		_ = m.rate.Close()
 	}
 }
 

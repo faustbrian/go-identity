@@ -92,7 +92,7 @@ type ssoBreakGlassIssueState struct {
 
 func (s *ssoBreakGlassIssueState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

@@ -83,7 +83,7 @@ type ssoEnforcementUpdateState struct {
 
 func (s *ssoEnforcementUpdateState) close() {
 	if s != nil && s.ownsAdmin {
-		s.admin.Close()
+		_ = s.admin.Close()
 	}
 }
 

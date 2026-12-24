@@ -120,7 +120,7 @@ func (s *storeState) composeStandalonePasskeys(c StoreConfiguration, d Reference
 	httpPasskeys, err := composePasskeyHTTP(c, passkeys, sessions, nil, original, s.httpRate, httpSessions, nil, nil)
 	if err != nil {
 		if httpSessions != nil {
-			httpSessions.rate.Close()
+			_ = httpSessions.rate.Close()
 		}
 		return err
 	}

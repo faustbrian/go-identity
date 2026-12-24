@@ -60,7 +60,7 @@ type AnonymousUpgradeConfiguration struct {
 }
 
 func (AnonymousConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.AnonymousConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.AnonymousConfiguration(redacted)")
 }
 func (AnonymousConfiguration) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
@@ -69,7 +69,7 @@ func (AnonymousConfiguration) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 func (AnonymousUpgradeConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.AnonymousUpgradeConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.AnonymousUpgradeConfiguration(redacted)")
 }
 func (AnonymousUpgradeConfiguration) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization

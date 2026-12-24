@@ -97,7 +97,7 @@ type OrganizationLifecycleConfiguration struct {
 
 // Format redacts retained primary configuration and keys.
 func (OrganizationLifecycleConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.OrganizationLifecycleConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.OrganizationLifecycleConfiguration(redacted)")
 }
 
 // MarshalJSON rejects export of deployment custody.
@@ -141,7 +141,7 @@ type OrganizationInvitationConfiguration struct {
 
 // Format redacts retained keys and deployment configuration.
 func (OrganizationConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.OrganizationConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.OrganizationConfiguration(redacted)")
 }
 
 // MarshalJSON rejects serialization of deployment secrets.
@@ -156,7 +156,7 @@ func (OrganizationConfiguration) MarshalText() ([]byte, error) {
 
 // Format redacts capability and delivery deployment configuration.
 func (OrganizationInvitationConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.OrganizationInvitationConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.OrganizationInvitationConfiguration(redacted)")
 }
 
 // MarshalJSON rejects serialization of capability and delivery secrets.

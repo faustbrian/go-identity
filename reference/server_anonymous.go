@@ -26,7 +26,7 @@ type HTTPAnonymousConfiguration struct {
 }
 
 func (HTTPAnonymousConfiguration) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "reference.HTTPAnonymousConfiguration(redacted)")
+	_, _ = io.WriteString(s, "reference.HTTPAnonymousConfiguration(redacted)")
 }
 func (HTTPAnonymousConfiguration) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
@@ -42,7 +42,7 @@ type anonymousHTTPState struct {
 
 func (s *anonymousHTTPState) close() {
 	if s != nil && s.secret != nil {
-		s.secret.Close()
+		_ = s.secret.Close()
 	}
 }
 

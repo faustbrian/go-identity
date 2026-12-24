@@ -1298,22 +1298,22 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpAnonymous.close()
 	}
 	if state.httpRate != nil {
-		state.httpRate.limiter.Close()
+		_ = state.httpRate.limiter.Close()
 	}
 	if state.features != nil && state.features.httpPasswordReset != nil {
 		state.features.httpPasswordReset.close()
 	}
 	if state.features != nil && state.features.httpRegistrationVerification != nil {
-		state.features.httpRegistrationVerification.rate.Close()
+		_ = state.features.httpRegistrationVerification.rate.Close()
 	}
 	if state.features != nil && state.features.httpSession != nil {
 		state.features.httpSession.close()
 	}
 	if state.features != nil && state.features.httpMFAList != nil && state.features.httpMFAList.owned {
-		state.features.httpMFAList.rate.Close()
+		_ = state.features.httpMFAList.rate.Close()
 	}
 	if state.features != nil && state.features.httpEmailAddresses != nil && state.features.httpEmailAddresses.owned {
-		state.features.httpEmailAddresses.rate.Close()
+		_ = state.features.httpEmailAddresses.rate.Close()
 	}
 	if state.features != nil {
 		state.features.httpLocalePreferences.close()
@@ -1325,16 +1325,16 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpEmailRequests.close()
 	}
 	if state.features != nil && state.features.httpEmailOTPVerification != nil {
-		state.features.httpEmailOTPVerification.rate.Close()
+		_ = state.features.httpEmailOTPVerification.rate.Close()
 	}
 	if state.features != nil && state.features.httpPhoneVerification != nil {
-		state.features.httpPhoneVerification.rate.Close()
+		_ = state.features.httpPhoneVerification.rate.Close()
 	}
 	if state.features != nil && state.features.httpPhoneSignup != nil {
 		state.features.httpPhoneSignup.close()
 	}
 	if state.features != nil && state.features.httpPhoneRemoval != nil {
-		state.features.httpPhoneRemoval.rate.Close()
+		_ = state.features.httpPhoneRemoval.rate.Close()
 	}
 	if state.features != nil && state.features.httpPhoneChange != nil {
 		state.features.httpPhoneChange.close()
@@ -1349,16 +1349,16 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpEmailOTPChange.close()
 	}
 	if state.features != nil && state.features.httpPasswordVerification != nil {
-		state.features.httpPasswordVerification.rate.Close()
+		_ = state.features.httpPasswordVerification.rate.Close()
 	}
 	if state.features != nil && state.features.httpPasswordChange != nil {
-		state.features.httpPasswordChange.rate.Close()
+		_ = state.features.httpPasswordChange.rate.Close()
 	}
 	if state.features != nil {
 		state.features.httpFirstPassword.close()
 	}
 	if state.features != nil && state.features.socialOAuth != nil && state.features.socialOAuth.unlinkHTTP != nil {
-		state.features.socialOAuth.unlinkHTTP.config.Rate.Close()
+		_ = state.features.socialOAuth.unlinkHTTP.config.Rate.Close()
 	}
 	if state.features != nil && state.features.httpUsername != nil {
 		state.features.httpUsername.close()
@@ -1367,33 +1367,33 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpPasskey.close()
 	}
 	if state.features != nil && state.features.httpMagicLink != nil && state.features.httpMagicLink.rate != nil {
-		state.features.httpMagicLink.rate.Close()
+		_ = state.features.httpMagicLink.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFA != nil {
-		state.features.httpMFA.rate.Close()
+		_ = state.features.httpMFA.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFAActiveStepUp != nil {
-		state.features.httpMFAActiveStepUp.rate.Close()
+		_ = state.features.httpMFAActiveStepUp.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFARecoveryRegeneration != nil {
-		state.features.httpMFARecoveryRegeneration.rate.Close()
+		_ = state.features.httpMFARecoveryRegeneration.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFATrustedDeviceRevoke != nil {
-		state.features.httpMFATrustedDeviceRevoke.rate.Close()
+		_ = state.features.httpMFATrustedDeviceRevoke.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFAFactorUpdate != nil {
-		state.features.httpMFAFactorUpdate.rate.Close()
+		_ = state.features.httpMFAFactorUpdate.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFADisable != nil {
-		state.features.httpMFADisable.rate.Close()
+		_ = state.features.httpMFADisable.rate.Close()
 	}
 	if state.features != nil {
 		state.features.securityKeyEnrollment.close()
 	}
 	if state.features != nil && state.features.httpMFAEnrollment != nil {
-		state.features.httpMFAEnrollment.rate.Close()
+		_ = state.features.httpMFAEnrollment.rate.Close()
 		if state.features.httpMFAEnrollment.verifyRate != nil {
-			state.features.httpMFAEnrollment.verifyRate.Close()
+			_ = state.features.httpMFAEnrollment.verifyRate.Close()
 		}
 	}
 	drained := state.drained
