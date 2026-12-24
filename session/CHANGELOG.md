@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A password-primary session completed with TOTP may now carry a selected
+  organization, so NewOrganizationSelectionCommand selects and clears one
+  while keeping the completed factor and its authority. OTP, recovery-code
+  and security-key completions and passkey and OAuth MFA sessions still
+  refuse an organization. Native admission of such a selection is separate.
+
 - Fix: a verified password comparison retained for MFA
   (`PasswordMFAPrimaryPurpose`) no longer reconstructs as a session without
   its completed factor. Stored sessions already required the factor; the

@@ -5,6 +5,8 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
 )
 
 func passwordMFARecordFixture(t *testing.T) (SessionSpec, MFAAuthentication) {
@@ -98,4 +100,69 @@ func TestPasswordMFAIssuanceUsesOriginalPrimaryAndContinuationDeadline(t *testin
 	if err := validateMFAIssuanceAt(record, spec.Authentication.Proof.ExpiresAt); err == nil {
 		t.Fatal("expired original password admitted")
 	}
+}
+
+func TestPasswordMFARecordSelectsAndClearsAnOrganization(t *testing.T) {
+	spec, factor := passwordMFARecordFixture(t)
+	record, err := newSessionWithMFA(spec, OTPAuthentication{}, MagicLinkAuthentication{}, factor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection := ActiveOrganizationSelection{TenantID: "tenant", SessionID: "session", SessionVersion: 1, OrganizationID: "org", Authority: AuthorityBinding{ScopeKey: "organization", Version: 1}}
+	binding := passwordMFAOrganizationSelectionBinding(t, spec)
+	command, err := NewOrganizationSelectionCommand(binding, record, selection)
+	if err != nil {
+		t.Fatal("a password/MFA session could not select an organization", err)
+	}
+	c, _ := command.Bindings()
+	next, _ := c.Successor.Bindings()
+	vector, _ := next.Authority.Bindings()
+	if c.Successor.MFAAuthentication() != factor || !vector.Factor.Present || vector.Factor.Binding.Version != 7 || !vector.Organization.Present || vector.ActiveOrganizationID != "org" || next.Authentication != spec.Authentication {
+		t.Fatal("selection lost the factor or the password primary")
+	}
+	binding.RecordID, binding.CommandID = "session", "CAgICAgICAgICAgICAgICA"
+	cleared, err := NewOrganizationSelectionCommand(binding, c.Successor, ActiveOrganizationSelection{TenantID: "tenant", SessionID: "session", SessionVersion: 2})
+	if err != nil {
+		t.Fatal("a selected password/MFA session could not clear its organization", err)
+	}
+	k, _ := cleared.Bindings()
+	if k.Successor.MFAAuthentication() != factor {
+		t.Fatal("clearing lost the factor")
+	}
+}
+
+func TestMFARecordOrganizationStaysPasswordPrimaryOnly(t *testing.T) {
+	spec, factor := passwordMFARecordFixture(t)
+	a, _ := spec.Authority.Bindings()
+	a.ActiveOrganizationID = "org"
+	a.Organization = OptionalAuthorityBinding{Present: true, Binding: AuthorityBinding{ScopeKey: "organization", Version: 1}}
+	spec.Authority, _ = NewAuthoritySnapshot(a)
+	if _, err := newSessionWithMFA(spec, OTPAuthentication{}, MagicLinkAuthentication{}, factor); err != nil {
+		t.Fatal("organization-selected password/MFA record refused", err)
+	}
+	for _, method := range []string{"otp", "recovery-code", "security-key"} {
+		metadata, _ := factor.Bindings()
+		metadata.Method = method
+		if method == "recovery-code" {
+			metadata.RecoverySetID, metadata.RecoverySetVersion = "BwcHBwcHBwcHBwcHBwcHBw", 1
+		}
+		other, err := NewMFAAuthentication(metadata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := newSessionWithMFA(spec, OTPAuthentication{}, MagicLinkAuthentication{}, other); err == nil {
+			t.Fatal("organization-selected non-TOTP password/MFA record admitted", method)
+		}
+	}
+	oauth, oauthFactor := oauthMFARecordFixture(t)
+	oauth.Authority = spec.Authority
+	if _, err := NewSessionWithOAuthMFA(oauth, oauthFactor); err == nil {
+		t.Fatal("organization-selected OAuth/MFA record admitted")
+	}
+}
+
+func passwordMFAOrganizationSelectionBinding(t *testing.T, s SessionSpec) identity.CommandBinding {
+	t.Helper()
+	op := OrganizationSelectionOperation()
+	return identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: s.TenantID, UserID: s.UserID, ActorID: identity.ActorID(s.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: s.SessionID, PolicyID: "session-policy", PolicyVersion: 1, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: "correlation-a"}
 }

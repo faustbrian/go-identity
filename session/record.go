@@ -173,7 +173,7 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 			password := primary.Method == "password" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == PasswordMFAPrimaryPurpose && !a.Passkey.Present
 			passkey := primary.Method == "passkey" && primary.Assurance == authentication.AssurancePhishingResistant && primary.Purpose == PasskeyMFAPrimaryPurpose && a.Passkey.Present
 			oauth := primary.Method == "oauth" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == OAuthMFAPrimaryPurpose && !a.Passkey.Present
-			if (!password && !passkey && !oauth) || string(p.PrimaryCommandID) != string(primary.ID) || p.VerifiedAt.Before(primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present {
+			if (!password && !passkey && !oauth) || string(p.PrimaryCommandID) != string(primary.ID) || p.VerifiedAt.Before(primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present && !(password && p.Method == "totp") {
 				return Session{}, ErrInvalidSession
 			}
 		default:
