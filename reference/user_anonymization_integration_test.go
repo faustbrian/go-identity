@@ -68,11 +68,19 @@ func TestReferencePostgresUserAnonymizationPendingStatus(t *testing.T) {
 type referenceUserAnonymizationPolicy struct {
 	admin, target identity.UserID
 	organizations bool
+	// socialLink, when set, decides the public social link journey.
+	socialLink *referenceSocialOIDCPolicy
 }
 
 func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
 	if p.organizations && strings.HasPrefix(string(dc.Request.Action), "identity.organization.") {
 		return (referenceOrganizationPolicy{}).Decide(ctx, dc)
+	}
+	switch dc.Request.Action {
+	case "identity.account.link-start", "identity.account.link-token", "identity.oauth.callback":
+		if p.socialLink != nil {
+			return p.socialLink.Decide(ctx, dc)
+		}
 	}
 	if dc.Request.Action == authorization.Action(session.RotateOperation().OperationID) || dc.Request.Action == authorization.Action(session.RevokeFamilyOperation().OperationID) {
 		return (referenceAnonymizationRotationSnapshotPolicy{}).Decide(ctx, dc)
@@ -303,6 +311,19 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 				originalPreparation(human)
 			}
 			prepareReferenceEmailLifecycleCheckpoint(t, ctx, f, features, c, *human, targetPassword, origin)
+			renewReferenceEmailLifecycleCheckpointSession(t, ctx, f, features, c, &targetTransport, url, origin, targetProfile+"@example.invalid", targetPassword, human)
+		}
+	}
+	if issuer := f.anonymizeOAuthIssuer; issuer != nil {
+		originalPreparation := prepareTarget
+		prepareTarget = func(human *organizationTestHuman) {
+			if originalPreparation != nil {
+				originalPreparation(human)
+			}
+			// Linking issues no cookie and its credential-epoch change can
+			// invalidate the old session; as reference/README.md directs, the
+			// target signs in again with password before further work.
+			linkReferenceSocialOIDCOnce(t, ctx, f, &targetTransport, url, origin, issuer, *human)
 			renewReferenceEmailLifecycleCheckpointSession(t, ctx, f, features, c, &targetTransport, url, origin, targetProfile+"@example.invalid", targetPassword, human)
 		}
 	}
@@ -537,6 +558,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		}
 	} else if worker, err := features.UserAnonymizationLocalePreferences(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the locale worker")
+	}
+	if c.UserAnonymization.OAuth != nil {
+		proveReferenceOAuthAnonymization(t, ctx, f, features, owner, admin, result)
+	} else if worker, err := features.UserAnonymizationOAuth(); err == nil || worker != nil {
+		t.Fatal("account anonymization alone enabled the OAuth worker")
 	}
 	if c.UserAnonymization.SessionCompletion != nil {
 		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)

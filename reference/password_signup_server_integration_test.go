@@ -440,6 +440,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCompletion              bool
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
+	anonymizeOAuth                          bool
 	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
@@ -2661,6 +2662,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.anonymizeLocalePreferences {
 			configureReferenceLocaleAnonymization(t, &c)
+		}
+		if extensions.anonymizeOAuth {
+			userAnonymizationPolicy.socialLink = &referenceSocialOIDCPolicy{actor: authorization.SubjectID(c.PasswordSignup.PreAuth.ActorID)}
+			f.anonymizeOAuthIssuer = configureReferenceSocialOIDC(t, &c, origin, true, false)
+			configureReferenceOAuthAnonymization(t, &c)
 		}
 		if extensions.anonymizeExpiredDelivery {
 			configureReferenceExpiredDeliveryAnonymization(&c)
