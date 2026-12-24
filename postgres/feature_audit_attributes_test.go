@@ -1,6 +1,10 @@
 package postgres
 
 import (
+	"bytes"
+	"os"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,6 +174,63 @@ func TestFeatureAuditAttributeValuesEqualTheOriginalCommand(t *testing.T) {
 	} {
 		if err := stage(t, c.field, c.attrs, c.extra); err == nil {
 			t.Fatal(name, "staged")
+		}
+	}
+}
+
+// Every namespace the fixed attribute switch admits is reserved, so a
+// declaration can never shadow or alias a kernel attribute. A new fixed key
+// in a new namespace fails here until that namespace is reserved too.
+func TestFeatureAuditAttributeReservedNamespacesCoverTheFixedSwitch(t *testing.T) {
+	source, err := os.ReadFile("work_audit.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := bytes.Index(source, []byte("func validFeatureSecurityAuditRecord("))
+	end := bytes.Index(source[start:], []byte("\n}\n"))
+	if start < 0 || end < 0 {
+		t.Fatal("fixed attribute switch not found")
+	}
+	body := source[start : start+end]
+	keys := regexp.MustCompile(`case ("[a-z0-9_.]+"(?:, "[a-z0-9_.]+")*):`).FindAllSubmatch(body, -1)
+	if len(keys) < 5 {
+		t.Fatal("fixed attribute keys not found", len(keys))
+	}
+	reserved := make(map[string]bool, len(reservedAuditNamespaces))
+	for _, n := range reservedAuditNamespaces {
+		reserved[n] = true
+	}
+	for _, match := range keys {
+		for _, quoted := range strings.Split(string(match[1]), ", ") {
+			key := strings.Trim(quoted, `"`)
+			namespace, _, _ := strings.Cut(key, ".")
+			if !reserved[namespace] {
+				t.Fatal("fixed attribute namespace is not reserved", key)
+			}
+		}
+	}
+}
+
+// Kernel-composed abort and denial audits of a declaring operation carry no
+// declared attribute and stay valid under the fixed attribute set: the
+// declaration binds only the records the contributor stages.
+func TestFeatureAuditAttributeLeavesKernelDenialAuditsUnchanged(t *testing.T) {
+	w, _ := invitationInvocationFixture(t, 9)
+	declared := []FeatureAuditAttribute{{Key: "invitation.source_command", Field: "invitation.source-command", Kind: FeatureAuditCommandID, Required: true}}
+	p := w.state.execution.reservation.plan
+	_, declaration := organizationInvitationPlanFixture(t)
+	p.audits, p.subjectType = declaration.Audits, "invitation"
+	p.registry = &contributorRegistryState{featureAuditAttributes: map[featureOperationKey][]FeatureAuditAttribute{featureKey(p.feature.Operation): declared}}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for _, class := range []string{"denied", "conflict", "dependency-failure"} {
+		records, err := featureMutationAudits(t.Context(), p, now, class)
+		if err != nil || len(records) != len(p.audits) {
+			t.Fatal(class, "kernel denial audit not composed for a declaring operation", err)
+		}
+		for _, r := range records {
+			if _, present := r.Attributes()["invitation.source_command"]; present || !validSecurityAuditRecord(r, "invitation") {
+				t.Fatal(class, "kernel denial audit changed by the declaration")
+			}
 		}
 	}
 }

@@ -22,9 +22,11 @@ const (
 // outside the kernel's reserved namespaces. Field names a text FeatureField
 // of the operation's original command: the attribute's value must equal that
 // field exactly, so it says nothing the journaled command intent did not
-// already commit to. Required makes it mandatory on the records the
-// contributor stages whenever the command carries the field; kernel-composed
-// abort and denial audits may omit it. A declaration grants no authority.
+// already commit to. Field must name a non-secret identifier field; never a
+// credential, code, token or contact value. Required makes it mandatory on
+// the records the contributor stages whenever the command carries the field;
+// kernel-composed abort and denial audits may omit it. A declaration grants
+// no authority.
 type FeatureAuditAttribute struct {
 	Key, Field string
 	Kind       FeatureAuditAttributeKind
