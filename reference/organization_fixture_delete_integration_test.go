@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	"github.com/faustbrian/go-identity/identitytest"
 	"github.com/faustbrian/go-identity/reference"
 	organization "github.com/faustbrian/go-organization"
@@ -37,14 +39,35 @@ type referenceOrganizationFixtureDeleter struct {
 	owner    organizationTestHuman
 	admin    organizationTestHuman
 	call     func(h organizationTestHuman, path string, body any, requestKey string, device []*http.Cookie) (int, []byte, []*http.Cookie)
-	proof    func(op organization.Operation) string
+	device   []*http.Cookie
+}
+
+// errReferenceFixtureDeletionRefused reports a native owner's refusal of a
+// fixture deletion step, returned to the caller rather than ending the test.
+type errReferenceFixtureDeletionRefused struct {
+	step   string
+	status int
+	body   string
+}
+
+func (e errReferenceFixtureDeletionRefused) Error() string {
+	return "reference fixture deletion refused at " + e.step + ": " + strconv.Itoa(e.status) + " " + e.body
 }
 
 var errReferenceFixtureDeletionPending = errors.New("reference fixture deletion still pending")
 
+// actionProof obtains a fresh native password action proof for op.
+func (d referenceOrganizationFixtureDeleter) actionProof(op organization.Operation) (string, error) {
+	code, wire, _ := d.call(d.owner, "/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": string(op), "audience": "reference-organization-lifecycle"}, "", d.device)
+	var out passwordhttp.VerificationResponse
+	if code != http.StatusOK || json.Unmarshal(wire, &out) != nil || !out.Verified || out.Proof == nil {
+		return "", errReferenceFixtureDeletionRefused{step: "action proof " + string(op), status: code, body: string(wire)}
+	}
+	return string(out.Proof.ProofID), nil
+}
+
 func (d referenceOrganizationFixtureDeleter) DeleteOrganizationFixture(ctx context.Context, request identitytest.OrganizationDeleteRequest) (identitytest.OrganizationDeleteResult, error) {
-	t := d.t
-	t.Helper()
+	d.t.Helper()
 	org := organization.ID(request.OrganizationID)
 	var state string
 	var version uint64
@@ -65,9 +88,13 @@ func (d referenceOrganizationFixtureDeleter) DeleteOrganizationFixture(ctx conte
 	}
 	key := "fixture-delete-" + string(org)
 	if state == "active" {
-		code, wire, _ := d.call(d.owner, "/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": version, "reason": "operator-request", "proofID": d.proof(organization.Archive)}, key+"-archive", nil)
+		proof, err := d.actionProof(organization.Archive)
+		if err != nil {
+			return identitytest.OrganizationDeleteResult{}, err
+		}
+		code, wire, _ := d.call(d.owner, "/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": version, "reason": "operator-request", "proofID": proof}, key+"-archive", nil)
 		if code != http.StatusOK {
-			t.Fatal("fixture archive", code, string(wire))
+			return identitytest.OrganizationDeleteResult{}, errReferenceFixtureDeletionRefused{step: "archive", status: code, body: string(wire)}
 		}
 	}
 	if _, err := d.f.pool.Raw().Exec(ctx, `UPDATE organization.organizations SET lifecycle_changed_at=clock_timestamp()-interval '31 days' WHERE tenant_id=$1 AND organization_id=$2 AND state='archived'`, otpTenant, string(org)); err != nil {
@@ -95,18 +122,29 @@ func (d referenceOrganizationFixtureDeleter) DeleteOrganizationFixture(ctx conte
 		return identitytest.OrganizationDeleteResult{}, err
 	}
 	view, err := port.GetLifecycle(ctx, organization.ReadRequest{Authentication: d.owner.auth, OrganizationID: org, CorrelationID: "fixture-delete-version"})
-	if err != nil || view.LifecycleState != organization.LifecycleArchived {
-		t.Fatal("fixture archived read", err)
+	if err != nil {
+		return identitytest.OrganizationDeleteResult{}, err
 	}
-	code, wire, _ := d.call(d.owner, "/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": view.Organization.Version, "proofID": d.proof(organization.Delete)}, key+"-plan", nil)
+	if view.LifecycleState != organization.LifecycleArchived {
+		return identitytest.OrganizationDeleteResult{}, errReferenceFixtureDeletionRefused{step: "archived read"}
+	}
+	planProof, err := d.actionProof(organization.Delete)
+	if err != nil {
+		return identitytest.OrganizationDeleteResult{}, err
+	}
+	code, wire, _ := d.call(d.owner, "/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": view.Organization.Version, "proofID": planProof}, key+"-plan", nil)
 	var plan organizationhttp.DeletionPlanResponse
 	if code != http.StatusOK || json.Unmarshal(wire, &plan) != nil || plan.OrganizationID != org {
-		t.Fatal("fixture deletion plan", code, string(wire))
+		return identitytest.OrganizationDeleteResult{}, errReferenceFixtureDeletionRefused{step: "deletion plan", status: code, body: string(wire)}
 	}
-	code, wire, _ = d.call(d.owner, "/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": d.proof(organization.Delete)}, key+"-delete", nil)
+	deleteProof, err := d.actionProof(organization.Delete)
+	if err != nil {
+		return identitytest.OrganizationDeleteResult{}, err
+	}
+	code, wire, _ = d.call(d.owner, "/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": deleteProof}, key+"-delete", nil)
 	var admitted organizationhttp.MutationResponse
 	if code != http.StatusOK || json.Unmarshal(wire, &admitted) != nil || !admitted.Committed || admitted.Cascade == nil || admitted.Cascade.CascadeID != plan.CascadeID {
-		t.Fatal("fixture deletion admission", code, string(wire))
+		return identitytest.OrganizationDeleteResult{}, errReferenceFixtureDeletionRefused{step: "deletion admission", status: code, body: string(wire)}
 	}
 	return d.close(ctx, org, plan.CascadeID, plan.Generation)
 }
