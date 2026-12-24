@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -152,6 +153,9 @@ func TestProviderRegisterSAMLHTTPClosedInputAndBrowserGuards(t *testing.T) {
 		{"provider", strings.Replace(providerRegisterSAMLBody, `{`, `{"providerID":"other",`, 1), nil, 400},
 		{"origin override", strings.Replace(providerRegisterSAMLBody, `{`, `{"trustedOrigin":"https://other.example",`, 1), nil, 400},
 		{"metadata fetch", strings.Replace(providerRegisterSAMLBody, `{`, `{"metadataURL":"https://idp.example/metadata",`, 1), nil, 400},
+		{"both sources", strings.Replace(providerRegisterSAMLBody, `{`, `{"idpMetadata":"<md:EntityDescriptor/>",`, 1), nil, 400},
+		{"empty metadata", strings.Replace(providerRegisterSAMLBody, `"configuration":{"entityID":"urn:example:Case.Exact","redirectEndpoint":"https://idp.example/sso?tenant=original","signingCertificates":["AQID"]}`, `"idpMetadata":""`, 1), nil, 400},
+		{"metadata not a string", strings.Replace(providerRegisterSAMLBody, `"configuration":{"entityID":"urn:example:Case.Exact","redirectEndpoint":"https://idp.example/sso?tenant=original","signingCertificates":["AQID"]}`, `"idpMetadata":{"xml":"x"}`, 1), nil, 400},
 		{"enable", strings.Replace(providerRegisterSAMLBody, `{`, `{"enabled":true,`, 1), nil, 400},
 		{"signer", strings.Replace(providerRegisterSAMLBody, `"entityID":`, `"privateKey":"unsupported","entityID":`, 1), nil, 400},
 		{"alias", strings.Replace(providerRegisterSAMLBody, `"entityID"`, `"EntityID"`, 1), nil, 400},
@@ -334,8 +338,9 @@ func TestProviderRegisterSAMLHTTPConstructorAndWire(t *testing.T) {
 		t.Fatal("invalid selected wire or HTTP result")
 	}
 	body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-	if body["additionalProperties"] != false || !slices.Equal(body["required"].([]any), []any{"configuration", "domains", "mapping"}) || len(body["properties"].(map[string]any)) != 3 {
-		t.Fatal("wire does not match closed input")
+	if body["additionalProperties"] != false || !slices.Equal(body["required"].([]any), []any{"domains", "mapping"}) || len(body["properties"].(map[string]any)) != 4 ||
+		len(body["oneOf"].([]any)) != 2 || body["properties"].(map[string]any)["idpMetadata"].(map[string]any)["maxLength"] != float64(1<<20) {
+		t.Fatal("wire does not match closed input with exactly one IdP source")
 	}
 	configuration := body["properties"].(map[string]any)["configuration"].(map[string]any)
 	properties := configuration["properties"].(map[string]any)
@@ -408,6 +413,7 @@ func FuzzProviderRegisterSAMLJSON(f *testing.F) {
 	}
 	f.Add(providerRegisterSAMLBody)
 	f.Add(`{"configuration":{},"domains":[],"mapping":{}}`)
+	f.Add(`{"idpMetadata":"<md:EntityDescriptor/>","domains":["one.example"],"mapping":{"version":2,"subjectClaim":"sub"}}`)
 	f.Fuzz(func(t *testing.T, data string) {
 		r := httptest.NewRequest(http.MethodPost, providerRegisterSAMLPath, strings.NewReader(data))
 		r.Header.Set("Content-Type", "application/json")
@@ -422,9 +428,47 @@ func FuzzProviderRegisterSAMLJSON(f *testing.F) {
 			}
 			return
 		}
+		if parsed.Key != key {
+			t.Fatal("accepted request lost the original retry key")
+		}
+		if parsed.IDPMetadata != nil {
+			if len(parsed.IDPMetadata) == 0 || len(parsed.IDPMetadata) > providerRegisterSAMLMetadataBytes || !reflect.DeepEqual(parsed.Configuration, sso.SAMLConfiguration{}) {
+				t.Fatal("accepted metadata request was unbounded or also carried explicit configuration")
+			}
+			return
+		}
 		spec, err := parsed.Configuration.Spec()
-		if err != nil || parsed.Key != key || len(spec.SigningCertificates) < 1 || len(spec.SigningCertificates) > providerRegisterSAMLCertificates {
-			t.Fatal("accepted request lost immutable configuration or original retry key")
+		if err != nil || len(spec.SigningCertificates) < 1 || len(spec.SigningCertificates) > providerRegisterSAMLCertificates {
+			t.Fatal("accepted request lost immutable configuration")
 		}
 	})
+}
+
+func TestProviderRegisterSAMLDecodesASubmittedMetadataDocument(t *testing.T) {
+	key, err := identity.NewIdempotencyKey([]byte("submitted-metadata"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	explicit := `"configuration":{"entityID":"urn:example:Case.Exact","redirectEndpoint":"https://idp.example/sso?tenant=original","signingCertificates":["AQID"]}`
+	const document = `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="urn:example:idp"/>`
+	encoded, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(strings.Replace(providerRegisterSAMLBody, explicit, `"idpMetadata":`+string(encoded), 1)), &fields); err != nil {
+		t.Fatal(err)
+	}
+	request, err := providerRegisterSAMLDecode(fields, key)
+	if err != nil || string(request.IDPMetadata) != document || !reflect.DeepEqual(request.Configuration, sso.SAMLConfiguration{}) || len(request.Domains) != 2 || request.Key != key {
+		t.Fatal("submitted metadata document was not decoded as the only IdP source", err)
+	}
+	oversized, err := json.Marshal(strings.Repeat("a", (1<<20)+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := map[string]json.RawMessage{"idpMetadata": oversized, "domains": fields["domains"], "mapping": fields["mapping"]}
+	if out, err := providerRegisterSAMLDecode(candidate, key); err == nil || out.IDPMetadata != nil {
+		t.Fatal("an oversized metadata document was accepted", err)
+	}
 }

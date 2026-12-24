@@ -56,8 +56,8 @@ github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1 h1:w
 github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1/go.mod h1:RqjJW3CAgGnotSWzmYuWdBcU1xeupY5F/IhjDXgthyg=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.1 h1:1GHj2WZhKZihdhlbsU12o7T5kaA9z7IOy/1RQGu3RhA=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.1/go.mod h1:X8VgGx/HsaHif3pNbS6A35sYg3SzF1+8A1YIZMd6Lnw=
-github.com/faustbrian/go-sso v0.0.0-20261223103446-e276d150ba28 h1:a5luDNfYkWMnw8WOOQT6467jYNwBc1UwHCyC+cV58Is=
-github.com/faustbrian/go-sso v0.0.0-20261223103446-e276d150ba28/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
+github.com/faustbrian/go-sso v0.0.0-20261224045706-3e9d6dd78771 h1:dICpZIqoH0BXsoJh5ExraOxahj6rPbYKP84N8mSfXd0=
+github.com/faustbrian/go-sso v0.0.0-20261224045706-3e9d6dd78771/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7 h1:uTAK484FW2rqPpGoQcRdJq20C0WgMSEUJLbhG9r9KEo=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7/go.mod h1:PSGCTBHtunjbbLRHOJ3wgyJZrDnkOqjzIgDg8E/KNO0=
 github.com/faustbrian/go-sso/saml v0.0.0-20261220105112-b20cfa3e8abe h1:49BglcZfaFh7vFPZh0VeN7cUKOrjYeNjmONpoeGC5fI=

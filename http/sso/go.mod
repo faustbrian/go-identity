@@ -14,7 +14,7 @@ require (
 	github.com/faustbrian/go-organization v0.0.0-20261130092222-d9230fe5626b
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
-	github.com/faustbrian/go-sso v0.0.0-20261223103446-e276d150ba28
+	github.com/faustbrian/go-sso v0.0.0-20261224045706-3e9d6dd78771
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7
 	github.com/faustbrian/go-sso/saml v0.0.0-20261220105112-b20cfa3e8abe
 	github.com/felixge/httpsnoop v1.1.0

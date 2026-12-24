@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `POST /v1/sso/provider/register-saml` accepts `idpMetadata`, a UTF-8 IdP
+  metadata document of at most 1 MiB (and within the deployment body limit),
+  instead of `configuration`; exactly one of the two must be present.
+
 - The break-glass issue body accepts an optional `expiresAt`, a whole-second
   UTC RFC 3339 instant that shortens the grant; the native owner refuses one
   past the fifteen-minute bound or not after issuance. Recipients follow the

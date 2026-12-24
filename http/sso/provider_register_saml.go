@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -19,14 +20,19 @@ const (
 	// These bounds match sso.SAMLConfigurationSpec's public registration profile.
 	providerRegisterSAMLCertificateBytes = 64 * 1024
 	providerRegisterSAMLCertificates     = 5
+	// v1 bounds a submitted IdP metadata document to 1 MiB; the deployment's
+	// request body limit may be lower.
+	providerRegisterSAMLMetadataBytes = 1 << 20
 )
 
-// ProviderRegisterSAMLRequest carries explicit IdP configuration and the
-// original retry key, never command/provider identity or SP origin. Domains
-// remain pending verification. The owner borrows Domains until return and must
-// not retain or mutate it; Configuration is an immutable native snapshot.
+// ProviderRegisterSAMLRequest carries exactly one of explicit IdP configuration
+// or a submitted IdP metadata document, and the original retry key, never
+// command/provider identity or SP origin. Domains remain pending verification.
+// The owner borrows Domains and IDPMetadata until return and must not retain or
+// mutate them; Configuration is an immutable native snapshot.
 type ProviderRegisterSAMLRequest struct {
 	Configuration sso.SAMLConfiguration
+	IDPMetadata   []byte
 	Domains       []string
 	Mapping       sso.AttributeMapping
 	Key           identity.IdempotencyKey
@@ -123,6 +129,18 @@ func providerRegisterSAMLDecode(body map[string]json.RawMessage, key identity.Id
 	}
 	if len(body) != 3 || key == (identity.IdempotencyKey{}) {
 		return invalid()
+	}
+	if raw, ok := body["idpMetadata"]; ok {
+		var document string
+		if _, explicit := body["configuration"]; explicit || json.Unmarshal(raw, &document) != nil || len(document) == 0 ||
+			len(document) > providerRegisterSAMLMetadataBytes || !utf8.ValidString(document) {
+			return invalid()
+		}
+		domains, mapping, err := providerRegistrationFields(body)
+		if err != nil {
+			return invalid()
+		}
+		return ProviderRegisterSAMLRequest{IDPMetadata: []byte(document), Domains: domains, Mapping: mapping, Key: key}, nil
 	}
 	var fields map[string]json.RawMessage
 	var spec sso.SAMLConfigurationSpec
