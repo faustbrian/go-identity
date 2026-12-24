@@ -37,6 +37,8 @@ import (
 type SigninConfig struct {
 	// Captcha explicitly selects token-required native signin. Nil preserves
 	// ordinary signin; when selected no error falls back to Service.Signin.
+	// For phone signin it must be the same comparable value or pointer as
+	// Service; a different or non-comparable owner is refused.
 	Captcha                   SigninCaptchaService
 	Network                   identityhttp.NetworkConfig
 	Service                   otp.SigninService
@@ -158,7 +160,9 @@ func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 }
 
 func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, phone bool, localization *signinLocalization) (http.Handler, error) {
-	if c.Captcha != nil && (phone || nilOwner(c.Captcha)) || c.MFAContinuation && !phone {
+	// A phone CAPTCHA owner must be the same native phone owner as Service, so
+	// an email OTP CAPTCHA consumer can never stand in for the SMS signin.
+	if c.Captcha != nil && (nilOwner(c.Captcha) || phone && !sameSigninOwner(c.Captcha, c.Service)) || c.MFAContinuation && !phone {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if nilOwner(c.Service) || nilOwner(c.Source) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Audience == "" {
@@ -495,4 +499,11 @@ func outcome(o identity.CommitOutcome) string {
 		return "in_progress"
 	}
 	return "unknown"
+}
+
+// sameSigninOwner reports whether two interface values hold the same owner. It
+// refuses differing or non-comparable dynamic types instead of panicking.
+func sameSigninOwner(a, b any) bool {
+	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
+	return ta != nil && ta == tb && ta.Comparable() && a == b
 }

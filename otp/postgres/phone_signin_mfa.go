@@ -124,6 +124,11 @@ func NewPhoneMFASigninService(pool *database.Pool, c PhoneSigninConfig, m PhoneM
 	if err != nil {
 		return nil, ErrInvalidConfiguration
 	}
+	// The MFA challenge command carries no CAPTCHA evidence, so a
+	// CAPTCHA-composed signin is refused rather than silently unprotected.
+	if s.signin.captcha != nil || s.signin.owner.signin.captcha != nil {
+		return nil, ErrInvalidConfiguration
+	}
 	s.signin.owner.signin.phoneMFA = true
 	composition := &phoneMFAComposition{lifetime: m.Lifetime, maxAttempts: m.MaxAttempts, issuerURL: m.IssuerURL, issuer: issuer, repo: repo, audits: audits, lifecycle: lifecycle, factors: factors, maximumDuration: min(s.sender.timeout, 5*time.Second)}
 	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{repo, audits, lifecycle, s.signin.owner, issuer})

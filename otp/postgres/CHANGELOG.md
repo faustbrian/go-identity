@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `NewPhoneSigninServiceWithCaptcha` and
+  `PhoneSigninService.SigninWithCaptcha`: the SMS-code signin verifies the
+  provider response before comparing the code and consumes the one-use
+  evidence atomically with the session. Plain `Signin` then fails closed. Phone
+  TOTP continuation cannot yet be combined with CAPTCHA.
+
 - A risk Deny or Throttle decision on an email or phone OTP send, issued or
   suppressed, is journaled before the generation start marker: `Send`
   returns `NotCommitted` with `otp.SendDeniedError` for a denial and

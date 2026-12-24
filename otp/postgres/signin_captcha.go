@@ -40,7 +40,8 @@ func (SigninCaptchaConfig) MarshalText() ([]byte, error) { return nil, otp.ErrSe
 // NewSigninServiceWithCaptcha selects one-use CAPTCHA for anonymous email OTP
 // signin only. Ordinary Signin fails closed; use SigninWithCaptcha. Recovery
 // remains code/provider-free. Install risk CAPTCHA issuance/use histories too.
-// This does not select HTTP, phone signin or a named provider driver.
+// This does not select HTTP or a named provider driver; phone signin uses
+// NewPhoneSigninServiceWithCaptcha.
 func NewSigninServiceWithCaptcha(sender *SendService, c SigninConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
 	if captcha.ConfigurationID == "" || len(captcha.ConfigurationID) > 128 || captcha.Repository == nil || captcha.Issuer.Executor != nil {
 		return nil, ErrInvalidConfiguration
@@ -90,7 +91,12 @@ func (s *SigninService) admitSigninCaptcha(ctx context.Context, r otp.SigninRequ
 	}
 	// Commit the original nonce and fresh consuming command without retaining
 	// the cookie, OTP code, destination or provider response in CAPTCHA custody.
-	fingerprint := sha256.Sum256([]byte("identity-otp-signin-captcha-v1\x00" + s.captcha.ConfigurationID + "\x00" + string(b.CommandID) + "\x00" + string(original.Binding.Intent.Nonce[:])))
+	label, evaluate := "identity-otp-signin-captcha-v1", s.captcha.Risk.Evaluation.EvaluateOTPSigninWithCaptcha
+	if s.owner.signin.phone {
+		// The SMS-code signin is its own selected risk action and custody.
+		label, evaluate = "identity-phone-otp-signin-captcha-v1", s.captcha.Risk.Evaluation.EvaluatePhoneOTPSigninWithCaptcha
+	}
+	fingerprint := sha256.Sum256([]byte(label + "\x00" + s.captcha.ConfigurationID + "\x00" + string(b.CommandID) + "\x00" + string(original.Binding.Intent.Nonce[:])))
 	input := risk.FlowContextInput{Kind: risk.FlowPreAuth, Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), AnonymousFlow: b.AnonymousFlowID, PreAuthTransaction: b.AnonymousFlowID, ChallengeID: string(r.SendCommandID), RequestFingerprint: base64.RawURLEncoding.EncodeToString(fingerprint[:])}
 	flow, err := risk.NewFlowContext(input)
 	if err != nil {
@@ -99,7 +105,7 @@ func (s *SigninService) admitSigninCaptcha(ctx context.Context, r otp.SigninRequ
 	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
 	subject := risk.Subject{Network: native.risk.network, Device: native.risk.device, IdentifierDigest: native.risk.identifierDigest}
 	var use risk.CaptchaEvidenceUse
-	result, err := s.captcha.Risk.Evaluation.EvaluateOTPSigninWithCaptcha(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}}, flow, func(call context.Context, c risk.Context) (risk.CaptchaEvidenceUse, error) {
+	result, err := evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}}, flow, func(call context.Context, c risk.Context) (risk.CaptchaEvidenceUse, error) {
 		if c.Tenant != scope.Tenant || c.Operation != scope.Operation || c.Attempt != scope.Attempt {
 			return empty, ErrInvalidCommand
 		}

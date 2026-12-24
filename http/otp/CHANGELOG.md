@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `NewPhoneSigninHandler` and the phone signin feature accept
+  `SigninConfig.Captcha`, requiring `captchaToken`, when the CAPTCHA owner is
+  the same phone owner as `Service`.
+
 - Report a journaled risk denial of a send as 403 `denied` and a risk
   throttle as 429 `rate_limited` with `Retry-After`, both `not_committed` and
   final for their Idempotency-Key. Localized sends require

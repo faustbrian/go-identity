@@ -78,6 +78,18 @@ var _ otp.SigninSourceService = (*PhoneSigninService)(nil)
 // application-supplied workflow implementations. Native factor, exact stored
 // profile and original target checks remain mandatory inside the actual path.
 func NewPhoneSigninService(pool *database.Pool, c PhoneSigninConfig, crypto *envelope.Service) (*PhoneSigninService, error) {
+	return newPhoneSigninService(pool, c, crypto, nil)
+}
+
+// NewPhoneSigninServiceWithCaptcha selects one-use CAPTCHA for the SMS-code
+// signin, with the same composition as NewPhoneSigninService. The risk owner
+// must select WithPhoneOTPSigninCaptcha. Ordinary Signin fails closed; use
+// SigninWithCaptcha. Recovery remains code- and provider-free.
+func NewPhoneSigninServiceWithCaptcha(pool *database.Pool, c PhoneSigninConfig, crypto *envelope.Service, captcha SigninCaptchaConfig) (*PhoneSigninService, error) {
+	return newPhoneSigninService(pool, c, crypto, &captcha)
+}
+
+func newPhoneSigninService(pool *database.Pool, c PhoneSigninConfig, crypto *envelope.Service, captcha *SigninCaptchaConfig) (*PhoneSigninService, error) {
 	policy, checks, err := c.Send.Policy.Bindings()
 	if err != nil || policy.Purpose != otp.PurposeSignin || checks.Enabled || c.Policy == nil ||
 		c.Policy.Profile() != phone.CurrentNumberProfile() || c.Send.Session != nil ||
@@ -98,7 +110,12 @@ func NewPhoneSigninService(pool *database.Pool, c PhoneSigninConfig, crypto *env
 		return nil, err
 	}
 	c.Signin.RequireKnownEmptyFactors = true
-	signin, err := NewSigninService(sender, c.Signin)
+	var signin *SigninService
+	if captcha == nil {
+		signin, err = NewSigninService(sender, c.Signin)
+	} else {
+		signin, err = NewSigninServiceWithCaptcha(sender, c.Signin, *captcha)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +188,16 @@ func (s *PhoneSigninService) Signin(ctx context.Context, request otp.SigninReque
 		return otp.SigninResult{}, identity.ForbiddenError{}
 	}
 	return s.signin.Signin(ctx, request)
+}
+
+// SigninWithCaptcha is Signin for the CAPTCHA-selected profile: it borrows a
+// bounded provider response, verifies it before any code comparison and
+// consumes the one-use evidence atomically with the session result.
+func (s *PhoneSigninService) SigninWithCaptcha(ctx context.Context, request otp.SigninRequest, token []byte) (otp.SigninResult, error) {
+	if s == nil || s.signin == nil || request.UserID != "" || request.Caller.Request.Action != "identity.phone.signin" {
+		return otp.SigninResult{}, identity.ForbiddenError{}
+	}
+	return s.signin.SigninWithCaptcha(ctx, request, token)
 }
 
 // RecoverSignin observes original history under current disclosure policy and

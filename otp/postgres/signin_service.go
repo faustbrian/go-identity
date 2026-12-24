@@ -128,9 +128,8 @@ func newSigninService(sender *SendService, c SigninConfig, captcha *SigninCaptch
 	}
 	participants := []kernel.Contributor{repo, audits, lifecycle, owner}
 	if captcha != nil {
-		if owner.signin.phone {
-			return nil, ErrInvalidConfiguration
-		}
+		// The SMS-code profile selects its own risk action and mapping; the
+		// phone MFA constructor never passes CAPTCHA, so that stays closed.
 		owner.signin.captcha = captcha.Repository
 		participants = append(participants, captcha.Repository)
 	}
@@ -302,7 +301,11 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 	}
 	if s.captcha != nil {
 		var captchaPlan kernel.CaptchaEvidencePlan
-		command, captchaPlan, err = riskpg.MapCaptchaUseOTPSignin(captchaUse, command)
+		mapUse := riskpg.MapCaptchaUseOTPSignin
+		if s.owner.signin.phone {
+			mapUse = riskpg.MapCaptchaUsePhoneOTPSignin
+		}
+		command, captchaPlan, err = mapUse(captchaUse, command)
 		if err != nil {
 			return result, err
 		}
