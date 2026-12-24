@@ -121,6 +121,10 @@ func (s *securityKeyEnrollmentParent) FinalizeRegistration(ctx context.Context, 
 	if activation.FactorID == "" {
 		activation.FactorID = preparation.FactorID
 	}
+	if activation.RequestDigest == ([32]byte{}) {
+		// The fixture stands in for the verify owner's retained request digest.
+		activation.RequestDigest = sha256.Sum256([]byte(m.Context.CommandID))
+	}
 	write, err := NewSecurityKeyActivationWrite(s.Store, input, activation, s.activationPrimary)
 	if err != nil {
 		return webauthn.Credential{}, identity.CommitOutcomeInvalid, err

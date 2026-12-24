@@ -263,7 +263,7 @@ func newSecurityKeyEnrollmentFixture(t *testing.T) *securityKeyEnrollmentFixture
 	})
 	ctx, pool, _ := newOAuthSigninFactorStore(t)
 	native := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
-	mfaHistory, err := (SecurityKeyFactorMigrationSource{Base: SecurityKeyEnrollmentMigrationSource{Base: OTPFactorMigrationSource{Base: FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, Version: 7}, IndexVersion: 8, Version: 9}).Load(ctx)
+	mfaHistory, err := (SecurityKeyActivationRequestMigrationSource{Base: SecurityKeyFactorMigrationSource{Base: SecurityKeyEnrollmentMigrationSource{Base: OTPFactorMigrationSource{Base: FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, Version: 7}, IndexVersion: 8, Version: 9}, Version: 10}).Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

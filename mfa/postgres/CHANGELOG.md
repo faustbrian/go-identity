@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- SecurityKeyEnrollmentService.VerifyEnrollment runs under the client's
+  CommandID, not a request key. A committed same-command retry with the same
+  request returns metadata; a changed request is a ConflictError; one racing
+  the original is refused by the command fence.
+- Add SecurityKeyActivationRequestMigrationSource. It retains the verify
+  request digest on the confirmed factor, which the activation write now
+  requires. Install it after SecurityKeyFactorMigrationSource.
+
+- SecurityKeyOptionsRequest, SecurityKeyVerifyRequest and their results
+  are now aliases of the mfa domain types, and SecurityKeyEnrollmentService
+  implements mfa.SecurityKeyEnrollmentService. Requests now redact their
+  custody when formatted, logged or serialized.
+
 - Add `TOTPActiveStepUpConfig.OrganizationActions`,
   `NewOrganizationActionFactorSource`, `OrganizationActionFactorMigrationSource`,
   `RecoverOrganizationActionFactorUse` and `RequireActionPrimaryTOTPFactors`:

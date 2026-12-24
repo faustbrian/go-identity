@@ -8,6 +8,8 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -342,7 +344,7 @@ func TestSecurityKeyEnrollmentServicePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	verify := func(key string, response []byte) (SecurityKeyVerifyResult, error) {
-		return service.VerifyEnrollment(f.ctx, SecurityKeyVerifyRequest{TenantID: "tenant-a", IdempotencyKey: securityKeyServiceKey(t, key), CeremonyID: string(first.CommandID), Response: response,
+		return service.VerifyEnrollment(f.ctx, SecurityKeyVerifyRequest{TenantID: "tenant-a", CommandID: securityKeyServiceCommand(t, key), CeremonyID: string(first.CommandID), Response: response,
 			Caller: securityKeyServiceCaller("identity.mfa.security-key-register-verify"), Origin: "https://login.example.com", Network: "127.0.0.1"})
 	}
 	response := securityKeyRegistrationResponse(t, signer, []byte("service-security-key"), challenge, 0)
@@ -357,9 +359,20 @@ func TestSecurityKeyEnrollmentServicePostgres(t *testing.T) {
 	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity_mfa.security_key_factors WHERE tenant_id='tenant-a' AND factor_id=$1),a.active_factors FROM identity_mfa.factor_authorities a WHERE a.tenant_id='tenant-a' AND a.user_id='user-a'`, first.FactorID).Scan(&confirmed, &active); err != nil || confirmed != 1 || active != 1 {
 		t.Fatal("verify did not make the key the first active factor", err, confirmed, active)
 	}
+	if activated.CommandID != securityKeyServiceCommand(t, "verify-a") {
+		t.Fatal("verify did not run under the client's command")
+	}
 	replayed, err := verify("verify-a", response)
 	if err != nil || !replayed.Replayed || replayed.Activated || replayed.CommandID != activated.CommandID {
 		t.Fatal("verify retry was not metadata only", err, replayed)
+	}
+	// A changed response under the committed command is a conflict, not a
+	// replay of its outcome.
+	changed := securityKeyRegistrationResponse(t, signer, []byte("service-security-key-2"), challenge, 0)
+	conflict, err := verify("verify-a", changed)
+	var conflicted identity.ConflictError
+	if !errors.As(err, &conflicted) || conflicted.CommandID != activated.CommandID || conflict.Replayed || conflict.Activated || conflict.Outcome != 0 {
+		t.Fatal("a changed response under the committed command was not a conflict", err, conflict)
 	}
 	if _, err := options("options-c"); !errors.Is(err, identity.ForbiddenError{}) {
 		t.Fatal("a confirmed security key did not refuse more options", err)
@@ -448,7 +461,7 @@ func TestSecurityKeyEnrollmentServiceInterruptedVerifyPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request := SecurityKeyVerifyRequest{TenantID: "tenant-a", IdempotencyKey: securityKeyServiceKey(t, "interrupted-verify"), CeremonyID: string(options.CommandID),
+		request := SecurityKeyVerifyRequest{TenantID: "tenant-a", CommandID: securityKeyServiceCommand(t, "interrupted-verify"), CeremonyID: string(options.CommandID),
 			Response: securityKeyRegistrationResponse(t, signer, []byte("interrupted-key"), challenge, 0),
 			Caller:   securityKeyServiceCaller("identity.mfa.security-key-register-verify"), Origin: "https://login.example.com", Network: "127.0.0.1"}
 		first, err := service.VerifyEnrollment(f.ctx, request)
@@ -505,7 +518,7 @@ func TestSecurityKeyEnrollmentServiceForeignSessionPostgres(t *testing.T) {
 }
 
 func securityKeyServiceVerifyRequest(t *testing.T, key, ceremony string, response []byte) SecurityKeyVerifyRequest {
-	return SecurityKeyVerifyRequest{TenantID: "tenant-a", IdempotencyKey: securityKeyServiceKey(t, key), CeremonyID: ceremony, Response: response,
+	return SecurityKeyVerifyRequest{TenantID: "tenant-a", CommandID: securityKeyServiceCommand(t, key), CeremonyID: ceremony, Response: response,
 		Caller: securityKeyServiceCaller("identity.mfa.security-key-register-verify"), Origin: "https://login.example.com", Network: "127.0.0.1"}
 }
 
@@ -618,4 +631,15 @@ func TestSecurityKeyEnrollmentServiceRotatedSessionPostgres(t *testing.T) {
 	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity.request_key_mappings WHERE route_id='identity.mfa.security-key-register-verify'`).Scan(&mappings); err != nil || mappings != 0 {
 		t.Fatal("a refused verify wrote an admission row", err, mappings)
 	}
+}
+
+// securityKeyServiceCommand derives a stable client verify command from text.
+func securityKeyServiceCommand(t *testing.T, text string) identity.CommandID {
+	t.Helper()
+	sum := sha256.Sum256([]byte(text))
+	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(sum[:16]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

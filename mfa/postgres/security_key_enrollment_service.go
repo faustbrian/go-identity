@@ -16,9 +16,9 @@ import (
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	bearerauth "github.com/faustbrian/go-authentication/v2"
-	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/mfa"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
@@ -32,36 +32,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// SecurityKeyOptionsRequest is one browser request for security-key
-// registration options. The idempotency key selects the original command:
-// a matching retry recovers only that command's metadata and never reissues
-// a challenge. Session, Proof and CSRFToken are the original password
-// owner's custody; none of them is a permission by itself.
-type SecurityKeyOptionsRequest struct {
-	TenantID       identity.TenantID
-	IdempotencyKey identity.IdempotencyKey
-	Session        bearerauth.BearerCredential
-	Proof          auth.ReauthenticationProof
-	CSRFToken      session.CSRFToken
-	Caller         authorization.DecisionContext
-	Origin         string
-	Network        string
-}
-
-// SecurityKeyVerifyRequest is the browser's registration response for an
-// issued options ceremony. CeremonyID is the options command; the
-// idempotency key selects this verify command.
-type SecurityKeyVerifyRequest struct {
-	TenantID       identity.TenantID
-	IdempotencyKey identity.IdempotencyKey
-	CeremonyID     string
-	Response       []byte
-	Session        bearerauth.BearerCredential
-	CSRFToken      session.CSRFToken
-	Caller         authorization.DecisionContext
-	Origin         string
-	Network        string
-}
+// The request and result types are the mfa domain's security-key
+// enrollment port types.
+type (
+	SecurityKeyOptionsRequest = mfa.SecurityKeyOptionsRequest
+	SecurityKeyVerifyRequest  = mfa.SecurityKeyVerifyRequest
+	SecurityKeyOptionsResult  = mfa.SecurityKeyOptionsResult
+	SecurityKeyVerifyResult   = mfa.SecurityKeyVerifyResult
+)
 
 // SecurityKeyEnrollmentPrimarySource is the consumer-owned adapter for the
 // original password/session/CSRF owner. Prepare authenticates a new options
@@ -111,31 +89,12 @@ func (SecurityKeyEnrollmentConfig) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("mfapostgres.SecurityKeyEnrollmentConfig(redacted)"))
 }
 
-// SecurityKeyOptionsResult reports the options command. Options are returned
-// only by the invocation that freshly committed it; a replay returns metadata.
-type SecurityKeyOptionsResult struct {
-	CommandID identity.CommandID
-	Outcome   identity.CommitOutcome
-	Replayed  bool
-	FactorID  string
-	ExpiresAt time.Time
-	Options   webauthn.RegistrationOptions
-}
-
-// SecurityKeyVerifyResult reports the verify command. Activated is true only
-// for the invocation that freshly committed the confirmation.
-type SecurityKeyVerifyResult struct {
-	CommandID identity.CommandID
-	Outcome   identity.CommitOutcome
-	Replayed  bool
-	FactorID  string
-	Activated bool
-}
-
 // SecurityKeyEnrollmentService runs security-key enrollment through the
 // identity kernel and the native WebAuthn protocol owner. It owns no
 // transaction, journal or background lifetime.
 type SecurityKeyEnrollmentService struct{ state *securityKeyEnrollmentState }
+
+var _ mfa.SecurityKeyEnrollmentService = (*SecurityKeyEnrollmentService)(nil)
 
 type securityKeyEnrollmentState struct {
 	pool     *database.Pool
@@ -411,13 +370,19 @@ func (s *SecurityKeyEnrollmentService) BeginEnrollment(ctx context.Context, r Se
 	return out, nil
 }
 
-// VerifyEnrollment admits the original verify request, verifies the browser's
-// registration and confirms the pending security key in the same Work. A
-// matching retry recovers only the original command's metadata. As for
-// options, a factor generation that advances before Apply is a permanent
-// ForbiddenError for this verify command.
+// VerifyEnrollment verifies the browser's registration under the client's
+// own verify command and confirms the pending security key in the same Work.
+// A retry with the same CommandID and request recovers only that command's
+// metadata; a changed request under a committed CommandID is a conflict, and
+// one racing the original is refused by the kernel's command fence. A factor
+// generation that advances before Apply is a permanent ForbiddenError for
+// this verify command.
 func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r SecurityKeyVerifyRequest) (out SecurityKeyVerifyResult, err error) {
-	if ctx == nil || s == nil || s.state == nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || r.TenantID != s.state.config.Protocol.TenantID || len(r.Response) == 0 || len(r.Origin) == 0 || len(r.Origin) > 2048 || len(r.Network) == 0 || len(r.Network) > 128 {
+	if ctx == nil || s == nil || s.state == nil || r.TenantID != s.state.config.Protocol.TenantID || len(r.Response) == 0 || len(r.Response) > 128<<10 || len(r.Origin) == 0 || len(r.Origin) > 2048 || len(r.Network) == 0 || len(r.Network) > 128 {
+		return out, invalidEnrollment()
+	}
+	id, err := identity.ParseCommandID(string(r.CommandID))
+	if err != nil || string(id) == r.CeremonyID {
 		return out, invalidEnrollment()
 	}
 	parent, err := identity.ParseCommandID(r.CeremonyID)
@@ -432,13 +397,14 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	}
 	ctx, stop := context.WithTimeout(ctx, state.config.MaximumDuration)
 	defer stop()
-	// Authenticate the current session and synchronizer before admission, so
-	// a refused caller writes no request-key rows and learns no outcome.
+	// Authenticate the current session and synchronizer before anything is
+	// observed, so a refused caller writes nothing and learns no outcome.
 	sessionID, sessionVersion, err := state.config.Primary.AuthenticateSecurityKeySession(ctx, r.TenantID, r.Session, r.CSRFToken, user)
 	if err != nil {
 		return SecurityKeyVerifyResult{}, err
 	}
 	p := &securityKeyActivationPhase{state: state, request: r, user: user, parent: parent}
+	defer p.destroy()
 	// The options command's original session must still be the caller's, at
 	// the same version; a rotated or foreign session writes nothing.
 	if err := p.loadOptions(ctx, false); err != nil {
@@ -447,65 +413,45 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	if sessionID != p.loaded.SessionID || sessionVersion != p.loaded.SessionVersion {
 		return SecurityKeyVerifyResult{}, identity.ForbiddenError{}
 	}
-	defer p.destroy()
 	coordinator, contributors, err := state.coordinator(p)
 	if err != nil {
 		return out, err
 	}
 	p.coordinator, p.contributors = coordinator, contributors
-	intent, err := identity.NewRequestIntent([]identity.FeatureField{
-		{Name: "mfa.security-key.ceremony", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.CeremonyID}},
-		{Name: "mfa.security-key.origin", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Origin}},
-		{Name: "mfa.security-key.network", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Network}},
-		{Name: "mfa.security-key.response", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digestBytes(r.Response)}},
-		{Name: "mfa.security-key.configuration", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: state.identity[:]}},
-	})
-	if err != nil {
-		return out, err
-	}
-	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, Method: "POST", RouteID: op.OperationID}
-	caller := securityKeyRequestCaller(r.Caller, scope, state.config.RequestKeys.Policy.PolicyVersion)
-	binding, wire, err := coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, p)
-	defer clear(wire)
-	if err != nil {
-		// The kernel redacts the preparation owner's error; this owner's own
-		// denial keeps its class.
-		if p.prepErr != nil {
-			return out, p.prepErr
-		}
-		return out, err
-	}
-	id := binding.Admission.CommandID
-	out.CommandID, out.Outcome = id, identity.CommitOutcomeUnknown
-	if err := p.restoreInput(ctx, binding, wire); err != nil {
-		return out, err
-	}
-	// The original outcome belongs to the original session at the version
-	// the options command was admitted with; anyone else gets no metadata.
-	if sessionID != p.input.SessionID || sessionVersion != p.input.SessionVersion {
-		return SecurityKeyVerifyResult{CommandID: id}, identity.ForbiddenError{}
-	}
-	out.FactorID = p.input.FactorID
-	q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: p.input.FactorID}
+	digest := securityKeyVerifyDigest(state.identity, r)
+	input := p.loaded
+	input.RequestDigest = digest
+	p.input = &input
+	out.CommandID, out.FactorID = id, input.FactorID
+	q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: input.FactorID}
 	receipt, found, err := securityKeyMetadata(ctx, coordinator, q, r.Caller)
 	if found {
+		if receipt.Outcome == identity.CommitOutcomeCommitted && err == nil {
+			if retained, readErr := p.retainedDigest(ctx, id); readErr != nil || retained != digest {
+				return SecurityKeyVerifyResult{CommandID: id}, identity.ConflictError{CommandID: id}
+			}
+		}
 		out.Replayed, out.Outcome = true, receipt.Outcome
 		return out, err
 	}
 	if err != nil {
 		return out, err
 	}
-	// An admitted command that never reached its reservation re-reads the
-	// original pending factor; it must still match the sealed intent.
-	if !p.pendingLoaded {
-		if err := p.loadPending(ctx); err != nil {
-			return out, err
-		}
-		if p.loaded.FactorID != p.input.FactorID || p.loaded.AuthorityVersion != p.input.AuthorityVersion {
-			return out, identity.ForbiddenError{}
-		}
+	out.Outcome = identity.CommitOutcomeUnknown
+	if err := p.loadPending(ctx); err != nil {
+		return out, err
 	}
-	if p.primary, err = state.config.Primary.RestoreSecurityKeyActivation(ctx, r, id, parent, p.input.FactorID, p.snapshot); err != nil {
+	if p.loaded.FactorID != input.FactorID {
+		return out, identity.ForbiddenError{}
+	}
+	at, err := securityKeyDatabaseTime(ctx, state.pool)
+	if err != nil {
+		return out, err
+	}
+	input = p.loaded
+	input.RequestDigest, input.CreatedAt = digest, at
+	p.input = &input
+	if p.primary, err = state.config.Primary.RestoreSecurityKeyActivation(ctx, r, id, parent, input.FactorID, p.snapshot); err != nil {
 		return out, err
 	}
 	leave, err := state.enter(id, &securityKeyInvocation{activation: p})
@@ -533,6 +479,41 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	return out, nil
 }
 
+// securityKeyVerifyDigest is a verify request's retained intent: the
+// configuration, ceremony, origin and the exact browser response. The
+// network is excluded so a client retrying from another address recovers.
+func securityKeyVerifyDigest(configuration [32]byte, r SecurityKeyVerifyRequest) [32]byte {
+	response := sha256.Sum256(r.Response)
+	h := sha256.New()
+	_, _ = h.Write([]byte("mfa-security-key-register-verify-request-v1\x00"))
+	_, _ = h.Write(configuration[:])
+	for _, part := range []string{r.CeremonyID, r.Origin} {
+		_, _ = h.Write([]byte(part))
+		_, _ = h.Write([]byte{0})
+	}
+	_, _ = h.Write(response[:])
+	return [32]byte(h.Sum(nil))
+}
+
+// retainedDigest reads the request digest the committed activation recorded
+// on the factor it confirmed. A factor confirmed before the digest existed,
+// or one since removed, has none and cannot be matched.
+func (p *securityKeyActivationPhase) retainedDigest(ctx context.Context, id identity.CommandID) ([32]byte, error) {
+	activation, err := base64.RawURLEncoding.Strict().DecodeString(string(id))
+	if err != nil {
+		return [32]byte{}, identity.ForbiddenError{}
+	}
+	var retained []byte
+	err = p.state.pool.Raw().QueryRow(ctx, `SELECT activation_request_digest FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 AND activation_purpose='identity.mfa.security-key-register-verify' AND activation_command_id=$3`, string(p.request.TenantID), string(p.user), activation).Scan(&retained)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(retained) != 32 {
+		return [32]byte{}, identity.ForbiddenError{}
+	}
+	if err != nil {
+		return [32]byte{}, enrollmentReadError(ctx)
+	}
+	return [32]byte(retained), nil
+}
+
 // securityKeyProtocolError maps the WebAuthn owner's errors to identity
 // errors at the service boundary: a denied or replayed ceremony is a
 // definite denial, a malformed response invalid input. No protocol field
@@ -557,11 +538,6 @@ func securityKeyProtocolError(err error) error {
 		return identity.UnavailableError{}
 	}
 	return identity.UnavailableError{}
-}
-
-func digestBytes(b []byte) []byte {
-	sum := sha256.Sum256(b)
-	return sum[:]
 }
 
 // securityKeyEnrollmentStore runs registration creation and finalization
@@ -1024,9 +1000,9 @@ func runSecurityKeyFeature(ctx context.Context, coordinator *kernel.Coordinator,
 	return coordinator.Commit(w, provisional)
 }
 
-// securityKeyActivationInput is the original verify request's sealed custody
-// in the kernel request-key preparation: the pending factor, its generation
-// when the verify was admitted and the original session for counters.
+// securityKeyActivationInput is one verify attempt's custody, read from the
+// options command: the pending factor, its current generation, the original
+// session for counters and the request digest the activation retains.
 type securityKeyActivationInput struct {
 	Schema           uint32
 	Parent           identity.CommandID
@@ -1034,6 +1010,7 @@ type securityKeyActivationInput struct {
 	AuthorityVersion uint64
 	SessionID        string
 	SessionVersion   uint64
+	RequestDigest    [32]byte
 	CreatedAt        time.Time
 }
 
@@ -1058,8 +1035,6 @@ type securityKeyActivationPhase struct {
 	// runErr is the kernel's own error for this command; the protocol owner
 	// redacts callback errors, so the service returns this one instead.
 	runErr error
-	// prepErr is this owner's own error from PrepareRequestKey.
-	prepErr error
 }
 
 func (*securityKeyActivationPhase) Descriptor() kernel.ContributorDescriptor {
@@ -1112,66 +1087,7 @@ func (p *securityKeyActivationPhase) RecoverParticipant(ctx context.Context, w k
 	if p.input == nil {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	return newSecurityKeyActivationRecovery(p.state.config.Store, p.request.TenantID, p.user, SecurityKeyActivationPreparation{FactorID: p.input.FactorID, AuthorityVersion: p.input.AuthorityVersion}).Recover(ctx, w, p)
-}
-
-func (p *securityKeyActivationPhase) inputAAD(k kernel.RequestKeyPreparationBinding) (envelope.Context, error) {
-	op := securityKeyActivationOperation()
-	if p == nil || p.state == nil || k.Namespace != p.state.config.RequestKeys.Namespace || k.Scope.RouteID != op.OperationID || k.Scope.Method != "POST" || k.Feature.Contributor != p.Descriptor() || k.Feature.Operation != op || k.PolicyVersion != p.state.config.RequestKeys.Policy.PolicyVersion || k.IntentDigest == ([32]byte{}) || k.Admission.FingerprintKeyVersion == 0 {
-		return envelope.Context{}, invalidEnrollment()
-	}
-	return securityKeyInputAAD(k, p.state.identity)
-}
-
-// PrepareRequestKey selects the original pending factor and its generation
-// once per original verify command and seals them.
-func (p *securityKeyActivationPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
-	wire, err := p.prepareRequestKey(ctx, k, intent)
-	p.prepErr = err
-	return wire, err
-}
-
-func (p *securityKeyActivationPhase) prepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, _ identity.RequestIntent) ([]byte, error) {
-	aad, err := p.inputAAD(k)
-	if err != nil {
-		return nil, err
-	}
-	if k.Scope.TenantID != p.request.TenantID || k.Scope.ActorID != identity.ActorID(p.user) || k.Scope.ActorKind != authorization.SubjectUser {
-		return nil, identity.ForbiddenError{}
-	}
-	if err := p.loadPending(ctx); err != nil {
-		return nil, err
-	}
-	at, err := securityKeyDatabaseTime(ctx, p.state.pool)
-	if err != nil {
-		return nil, err
-	}
-	input := p.loaded
-	input.CreatedAt = at
-	plain, err := json.Marshal(input)
-	if err != nil {
-		return nil, invalidEnrollment()
-	}
-	defer clear(plain)
-	return p.state.seal(ctx, aad, plain)
-}
-
-func (p *securityKeyActivationPhase) restoreInput(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) error {
-	aad, err := p.inputAAD(k)
-	if err != nil {
-		return err
-	}
-	plain, err := p.state.open(ctx, aad, wire)
-	if err != nil {
-		return err
-	}
-	defer clear(plain)
-	var input securityKeyActivationInput
-	if decodeEnrollmentJSON(plain, &input) != nil || input.Schema != 1 || input.Parent != p.parent || input.FactorID == "" || input.AuthorityVersion == 0 || input.SessionID == "" || input.SessionVersion == 0 || input.CreatedAt.IsZero() {
-		return invalidEnrollment()
-	}
-	p.input = &input
-	return nil
+	return newSecurityKeyActivationRecovery(p.state.config.Store, p.request.TenantID, p.user, SecurityKeyActivationPreparation{FactorID: p.input.FactorID, AuthorityVersion: p.input.AuthorityVersion, RequestDigest: p.input.RequestDigest}).Recover(ctx, w, p)
 }
 
 // loadPending selects the caller's pending security key created by the
@@ -1250,7 +1166,7 @@ func (p *securityKeyActivationPhase) finalize(ctx context.Context, input webauth
 	if p.primary == nil || p.write != nil || p.input == nil {
 		return bad(invalidEnrollment())
 	}
-	write, err := NewSecurityKeyActivationWrite(p.state.config.Store, input, SecurityKeyActivationPreparation{FactorID: p.input.FactorID, AuthorityVersion: p.input.AuthorityVersion}, p.primary)
+	write, err := NewSecurityKeyActivationWrite(p.state.config.Store, input, SecurityKeyActivationPreparation{FactorID: p.input.FactorID, AuthorityVersion: p.input.AuthorityVersion, RequestDigest: p.input.RequestDigest}, p.primary)
 	if err != nil {
 		return bad(err)
 	}

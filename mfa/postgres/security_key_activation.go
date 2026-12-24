@@ -23,6 +23,10 @@ import (
 type SecurityKeyActivationPreparation struct {
 	FactorID         string
 	AuthorityVersion uint64
+	// RequestDigest is the verify request's retained intent. The write
+	// records it on the confirmed factor so a committed same-command retry
+	// can tell a matching request from a changed one.
+	RequestDigest [32]byte
 }
 
 // SecurityKeyActivationPrimary is the consumer-owned original session and CSRF
@@ -42,8 +46,8 @@ type SecurityKeyActivationPrimary interface {
 // mapping, makes the factor the account's first active factor and applies the
 // original WebAuthn registration finalization. It is serial per invocation and
 // owns no verifier, transaction, journal or replay engine. The registered MFA
-// workflow still owns browser origin, current session/CSRF, risk, request-key
-// preparation, audit, lifecycle and commit. This is not a service.
+// workflow still owns browser origin, current session/CSRF, risk, the retained
+// request digest, audit, lifecycle and commit. This is not a service.
 type SecurityKeyActivationWrite struct {
 	store      *webauthnpg.Store
 	protocol   *webauthnpg.SecurityKeyFinalization
@@ -79,7 +83,7 @@ func NewSecurityKeyActivationWrite(store *webauthnpg.Store, input webauthn.Regis
 	if err != nil || string(m.Context.ActorID) != string(m.Context.UserID) || m.Context.UserID == "" {
 		return nil, invalidAuthority()
 	}
-	if _, err := identity.ParseCommandID(r.FactorID); err != nil || r.AuthorityVersion == 0 || r.AuthorityVersion >= math.MaxUint64-1 {
+	if _, err := identity.ParseCommandID(r.FactorID); err != nil || r.AuthorityVersion == 0 || r.AuthorityVersion >= math.MaxUint64-1 || r.RequestDigest == ([32]byte{}) {
 		return nil, invalidAuthority()
 	}
 	protocol, err := store.SecurityKeyRegistrationFinalization(input)
@@ -117,6 +121,7 @@ func (p *SecurityKeyActivationWrite) Fields() ([]identity.FeatureField, error) {
 		{Name: "factor.id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: p.r.FactorID}},
 		{Name: "factor.method", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "security-key"}},
 		{Name: "factor.authority-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: p.r.AuthorityVersion}},
+		{Name: "factor.security-key.request-digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.r.RequestDigest[:]}},
 	}, protocol...), nil
 }
 
@@ -183,7 +188,7 @@ func (p *SecurityKeyActivationWrite) scope(ctx context.Context, w kernel.Work, o
 
 const securityKeyActivationPendingSQL = `SELECT user_id,rp_id,user_handle,created_command_id,expires_at FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND factor_id=$2 FOR UPDATE`
 
-const securityKeyActivationInsertSQL = `INSERT INTO identity_mfa.security_key_factors(tenant_id,user_id,factor_id,row_version,credential_id,authority_before,activation_command_id,activation_purpose,confirmed_at) VALUES($1,$2,$3,2,$4,$5::numeric,$6,'identity.mfa.security-key-register-verify',$7)`
+const securityKeyActivationInsertSQL = `INSERT INTO identity_mfa.security_key_factors(tenant_id,user_id,factor_id,row_version,credential_id,authority_before,activation_command_id,activation_purpose,confirmed_at,activation_request_digest) VALUES($1,$2,$3,2,$4,$5::numeric,$6,'identity.mfa.security-key-register-verify',$7,$8)`
 
 // Apply locks the factor authority and the exact pending enrollment created by
 // the same protocol ceremony, records the confirmed mapping, activates the
@@ -219,7 +224,7 @@ func (p *SecurityKeyActivationWrite) Apply(ctx context.Context, w kernel.Work, o
 	if err != nil {
 		return invalidAuthority()
 	}
-	n, err := w.Exec(ctx, securityKeyActivationInsertSQL, string(p.tenant), string(p.user), p.r.FactorID, p.credential, strconv.FormatUint(p.r.AuthorityVersion, 10), activation, now)
+	n, err := w.Exec(ctx, securityKeyActivationInsertSQL, string(p.tenant), string(p.user), p.r.FactorID, p.credential, strconv.FormatUint(p.r.AuthorityVersion, 10), activation, now, p.r.RequestDigest[:])
 	if err != nil {
 		return err
 	}
