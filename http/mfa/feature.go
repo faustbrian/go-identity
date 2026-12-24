@@ -65,9 +65,12 @@ type FeatureConfig struct {
 	SecurityKeyOptions *SecurityKeyOptionsConfig
 	// SecurityKeyVerify independently selects security-key registration
 	// verify on the same enrollment session scheme.
-	SecurityKeyVerify      *SecurityKeyVerifyConfig
-	URI                    *URIConfig
-	EnrollmentConfirmation *EnrollmentConfirmationConfig
+	SecurityKeyVerify *SecurityKeyVerifyConfig
+	// SecurityKeyAssertOptions independently selects security-key assertion
+	// options for password-origin MFA continuations.
+	SecurityKeyAssertOptions *SecurityKeyAssertOptionsConfig
+	URI                      *URIConfig
+	EnrollmentConfirmation   *EnrollmentConfirmationConfig
 	// ActiveStepUp selects only the explicit authenticated step-up verify arm.
 	ActiveStepUp *ActiveStepUpConfig
 }
@@ -80,7 +83,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // NewFeatureWithMiddleware binds hooks to actual owned phases without granting
 // credential output ownership or returning a partial feature on failure.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.SecurityKeyVerify == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
+	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.SecurityKeyVerify == nil && c.SecurityKeyAssertOptions == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -341,6 +344,18 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		op.Wire = securityKeyVerifyWire(*c.SecurityKeyVerify)
 		operations = append(operations, op)
 	}
+	if c.SecurityKeyAssertOptions != nil {
+		h, err := NewSecurityKeyAssertOptionsHandlerWithMiddleware(*c.SecurityKeyAssertOptions, m)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/mfa", OperationID: securityKeyAssertOptionsOperation, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 300000})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = securityKeyAssertOptionsWire(*c.SecurityKeyAssertOptions)
+		operations = append(operations, op)
+	}
 	if c.URI != nil {
 		h, err := NewURIHandlerWithMiddleware(*c.URI, m)
 		if err != nil {
@@ -407,9 +422,7 @@ func totpWire(c TOTPVerifyConfig) *identityhttp.WireOperation {
 	body := object([]string{"commandID", "preAuthID", "challengeID", "factorID", "token", "code", "callbackURL", "trustDevice"}, map[string]any{"commandID": id, "preAuthID": id, "challengeID": id, "factorID": id, "token": proof, "code": code, "callbackURL": map[string]any{"const": c.CallbackURL}, "trustDevice": map[string]any{"type": "boolean", "description": "Native unsupported trusted-device requests deny; never silently ignored."}})
 	definition := map[string]any{"operationId": "identity.mfa.totp-verify", "description": "Explicit browser TOTP completion for the selected native original-primary continuation. Exact tenant/HTTPS/Origin/callback and original flow/device cookies required. No Idempotency-Key, Authorization, query, redirect or automatic retry. IP admission precedes owning original source and subject/challenge quotas; native protected factor/risk/one-use/session authority remains decisive. Only a fresh error-free committed result delivers credentials. Expired-proof history uses explicit native recovery.", "security": []any{map[string]any{"MFAOriginalFlow": []string{}, "MFABrowserDevice": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}, "responses": responses}
 	data, _ := json.Marshal(definition)
-	flow, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_flow", "description": "Original native browser-flow possession, not a session."})
-	device, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_device", "description": "Signed browser correlation, not a trusted MFA device."})
-	return &identityhttp.WireOperation{Definition: data, SecuritySchemes: []identityhttp.WireComponent{{Name: "MFAOriginalFlow", Definition: flow}, {Name: "MFABrowserDevice", Definition: device}}}
+	return &identityhttp.WireOperation{Definition: data, SecuritySchemes: mfaBrowserSchemes()}
 }
 
 // Format redacts selected borrowed owners and configuration.
@@ -431,4 +444,12 @@ func (FeatureConfig) LogValue() slog.Value {
 // LogValue emits only a fixed redacted marker.
 func (TOTPVerifyConfig) LogValue() slog.Value {
 	return slog.StringValue("mfahttp.TOTPVerifyConfig(redacted)")
+}
+
+// mfaBrowserSchemes are the original flow and device cookie schemes every
+// MFA continuation route shares, defined once so selections can merge them.
+func mfaBrowserSchemes() []identityhttp.WireComponent {
+	flow, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_flow", "description": "Original native browser-flow possession, not a session."})
+	device, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_device", "description": "Signed browser correlation, not a trusted MFA device."})
+	return []identityhttp.WireComponent{{Name: "MFAOriginalFlow", Definition: flow}, {Name: "MFABrowserDevice", Definition: device}}
 }

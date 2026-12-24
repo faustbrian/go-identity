@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add POST /v1/mfa/security-key-assert-options through
+  FeatureConfig.SecurityKeyAssertOptions: the original MFA continuation
+  token, flow and device cookies, exact Origin and Idempotency-Key. Options
+  go only to the fresh commit, bound to its command, actor and origin; a
+  retry returns metadata and an undeliverable commit answers 409
+  options_unavailable. The flow and device schemes are now defined once.
+
 - Security-key register-verify answers an inconsistent committed result with
   202 unknown and the client's commandID instead of 503, and documents the
   409 for a retry after the confirmed key was removed.
