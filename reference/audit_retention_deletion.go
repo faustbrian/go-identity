@@ -46,18 +46,20 @@ type auditRetentionDeletionState struct {
 // role itself, not through SET ROLE, and that the role holds exactly the
 // offline deletion authority: migration 14's deletion path, the legal-hold,
 // record and policy reads planning needs, and prune_record. Neither the role
-// nor any role it can become may be a superuser, bypass row security, append
-// ordinary audit records, change or truncate audit.records, or own the audit
-// schema or any of its relations.
+// nor any role it can become may be a superuser, create roles, bypass row
+// security, append ordinary audit records, change or truncate audit.records,
+// or own the audit schema or any of its relations or functions.
 const auditRetentionDeletionProbeSQL = `SELECT current_user = $1 AND session_user = current_user
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles AS r WHERE pg_catalog.pg_has_role(current_user, r.oid, 'MEMBER')
-  AND (r.rolsuper OR r.rolbypassrls
+  AND (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole
    OR has_function_privilege(r.oid, 'audit.append_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)', 'EXECUTE')
    OR has_function_privilege(r.oid, 'audit.append_identity_record(text, bytea, integer, numeric, bytea, bytea)', 'EXECUTE')
    OR has_table_privilege(r.oid, 'audit.records', 'DELETE') OR has_table_privilege(r.oid, 'audit.records', 'UPDATE')
    OR has_table_privilege(r.oid, 'audit.records', 'TRUNCATE')))
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'audit' AND pg_catalog.pg_has_role(current_user, c.relowner, 'MEMBER'))
+ AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'audit' AND pg_catalog.pg_has_role(current_user, p.proowner, 'MEMBER'))
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace AS n WHERE n.nspname = 'audit' AND pg_catalog.pg_has_role(current_user, n.nspowner, 'MEMBER'))
  AND has_function_privilege('audit.append_retention_deletion_record(text, timestamptz, timestamptz, text, smallint, text, text, text, text, smallint, text, bytea, bytea)', 'EXECUTE')
  AND has_function_privilege('audit.prune_record(text, bytea)', 'EXECUTE')

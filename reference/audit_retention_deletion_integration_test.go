@@ -313,6 +313,8 @@ func proveReferenceAuditRetentionDeletion(t *testing.T, ctx context.Context, f l
 		{"ordinary append granted", "GRANT EXECUTE ON FUNCTION " + appendRecord + " TO " + retention, "REVOKE EXECUTE ON FUNCTION " + appendRecord + " FROM " + retention},
 		{"writer membership granted", "GRANT " + pgx.Identifier{selected.roles.Writer}.Sanitize() + " TO " + retention, "REVOKE " + pgx.Identifier{selected.roles.Writer}.Sanitize() + " FROM " + retention},
 		{"record delete granted", "GRANT DELETE ON audit.records TO " + retention, "REVOKE DELETE ON audit.records FROM " + retention},
+		{"role creation granted", "ALTER ROLE " + retention + " CREATEROLE", "ALTER ROLE " + retention + " NOCREATEROLE"},
+		{"audit function owned", "ALTER FUNCTION audit.reject_record_update() OWNER TO " + retention, "ALTER FUNCTION audit.reject_record_update() OWNER TO CURRENT_USER"},
 		{"current_user differs from the configured role", "ALTER ROLE " + retention + " RENAME TO " + renamed, "ALTER ROLE " + renamed + " RENAME TO " + retention},
 	} {
 		if _, err := f.pool.Raw().Exec(ctx, broken.apply); err != nil {
