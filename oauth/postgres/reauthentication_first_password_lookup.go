@@ -143,7 +143,7 @@ func (s *ReauthenticationService) matchesFirstPasswordLookup(scope firstPassword
 	if record.CredentialID != string(credential.ID) || record.CredentialVersion != credential.Version || record.CredentialID != string(source.Authentication.CredentialID) || record.CredentialVersion != source.Authentication.CredentialVersion {
 		return false
 	}
-	if record.Issuer != s.config.Issuer || record.Environment != s.config.Environment || proof.Proof.Audience != s.config.Audience || proof.Proof.IssuedAt.Before(retained.Input.Started) || proof.Proof.ExpiresAt.After(retained.ExpiresAt) {
+	if record.Issuer != s.config.Issuer || record.Environment != s.config.Environment || proof.Proof.Audience != s.config.Audience || reauthenticatedBeforeStart(proof.Proof.IssuedAt, retained.Input.Started) || proof.Proof.ExpiresAt.After(retained.ExpiresAt) {
 		return false
 	}
 	return true
