@@ -146,7 +146,8 @@ func (s *ReauthenticationService) loadCallback(ctx context.Context, r Reauthenti
 	if err != nil {
 		return out, identity.ForbiddenError{}
 	}
-	crypto, err := capability.NewService(s.config.Capability.Crypto)
+	verify := crossClockCapabilityConfig(s.config.Capability.Crypto)
+	crypto, err := capability.NewService(verify)
 	if err != nil {
 		return out, err
 	}
@@ -161,7 +162,7 @@ func (s *ReauthenticationService) loadCallback(ctx context.Context, r Reauthenti
 	d = sha256.Sum256(frame)
 	clear(frame)
 	payload := grant.Payload()
-	if payload.CorrelationID != b.CorrelationID || len(payload.Caveats) != 1 || !payload.IssuedAt.Equal(v.IssuedAt) || !payload.ExpiresAt.Equal(v.ExpiresAt) || grant.Authorize(capability.Use{Issuer: s.config.Capability.Crypto.Issuer, Audience: s.config.Capability.Audience, Subject: string(b.UserID), Tenant: string(b.TenantID), Resource: b.RecordID, Operation: kernel.OAuthReauthenticationCallbackPurpose, Caveats: map[string]string{"identity.oauth.reauthentication.binding": base64.RawURLEncoding.EncodeToString(d[:])}}) != nil {
+	if !crossClockCapabilityCurrent(verify, grant) || payload.CorrelationID != b.CorrelationID || len(payload.Caveats) != 1 || !payload.IssuedAt.Equal(v.IssuedAt) || !payload.ExpiresAt.Equal(v.ExpiresAt) || grant.Authorize(capability.Use{Issuer: s.config.Capability.Crypto.Issuer, Audience: s.config.Capability.Audience, Subject: string(b.UserID), Tenant: string(b.TenantID), Resource: b.RecordID, Operation: kernel.OAuthReauthenticationCallbackPurpose, Caveats: map[string]string{"identity.oauth.reauthentication.binding": base64.RawURLEncoding.EncodeToString(d[:])}}) != nil {
 		return out, identity.ForbiddenError{}
 	}
 	actual, err := s.issuer.PrepareOAuthReauthenticationConsumption(ctx, b, out.proof, v.ReplayKeyVersion)

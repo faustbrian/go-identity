@@ -134,8 +134,10 @@ func TestFirstPasswordLookupRetainsExactAuthenticatedOriginBindings(t *testing.T
 			r.Input.Account.Credential.Credential.ID = "other"
 		},
 		"source credential": func(_ *reauthenticationBinding, s *session.SessionSpec) { s.Authentication.CredentialVersion++ },
+		// Started is database time; the proof may precede it by up to
+		// identity.MaximumStampLead, and no further.
 		"earliest original time": func(r *reauthenticationBinding, _ *session.SessionSpec) {
-			r.Input.Started = r.Input.Started.Add(time.Nanosecond)
+			r.Input.Started = r.Input.Started.Add(identity.MaximumStampLead + time.Nanosecond)
 		},
 		"original expiry": func(r *reauthenticationBinding, _ *session.SessionSpec) {
 			r.ExpiresAt = r.ExpiresAt.Add(-time.Nanosecond)
