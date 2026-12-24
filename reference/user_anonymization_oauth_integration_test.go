@@ -63,20 +63,7 @@ func linkReferenceSocialOIDCOnce(t *testing.T, ctx context.Context, f liveStores
 	}
 	jar.SetCookies(appURL, human.cookies)
 	app.Jar = jar
-	body, err := json.Marshal(map[string]any{"provider": "reference-oidc", "callback": origin + "/social/complete",
-		"errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/account/link-start", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Origin", origin)
-	r.Header.Set("X-CSRF-Token", human.csrf)
-	r.Header.Set("Idempotency-Key", "reference-anonymization-oauth-link")
-	started, wire := doReferenceOAuthAnonymizationRequest(t, &app, r)
+	started, wire := referenceSocialLinkStart(t, ctx, &app, base, origin, human.csrf, "reference-anonymization-oauth-link")
 	var out struct {
 		RedirectURI string `json:"redirectURI"`
 	}
@@ -107,6 +94,49 @@ func linkReferenceSocialOIDCOnce(t *testing.T, ctx context.Context, f liveStores
  WHERE v.tenant_id=$1 AND v.user_id=$2 AND a.linked AND v.local_disposition='retained' AND octet_length(v.token_ciphertext)>0`,
 		otpTenant, string(human.user)).Scan(&vaults); err != nil || vaults != 1 {
 		t.Fatal("the public link did not store the target's encrypted provider tokens", err, vaults)
+	}
+}
+
+// referenceSocialLinkStart sends the public link-start request with the
+// client's cookies and returns the raw response.
+func referenceSocialLinkStart(t *testing.T, ctx context.Context, app *http.Client, base, origin, csrf, key string) (*http.Response, []byte) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"provider": "reference-oidc", "callback": origin + "/social/complete",
+		"errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/account/link-start", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	r.Header.Set("X-CSRF-Token", csrf)
+	r.Header.Set("Idempotency-Key", key)
+	return doReferenceOAuthAnonymizationRequest(t, app, r)
+}
+
+// requireReferenceSocialLinkDenied proves a definite link-start refusal is a
+// typed 403, never 503: a session the link's credential epoch made stale, and
+// a password-plus-factor session (linking requires known-empty MFA).
+func requireReferenceSocialLinkDenied(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, key, why string) {
+	t.Helper()
+	app := *client
+	app.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appURL, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar.SetCookies(appURL, cookies)
+	app.Jar = jar
+	response, wire := referenceSocialLinkStart(t, ctx, &app, base, origin, csrf, key)
+	if response.StatusCode != http.StatusForbidden || strings.TrimSpace(string(wire)) != `{"error":"denied"}` {
+		t.Fatal("link start did not deny", why, response.StatusCode, string(wire))
 	}
 }
 

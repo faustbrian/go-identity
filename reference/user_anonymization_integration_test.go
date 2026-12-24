@@ -324,7 +324,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			// invalidate the old session; as reference/README.md directs, the
 			// target signs in again with password before further work.
 			linkReferenceSocialOIDCOnce(t, ctx, f, &targetTransport, url, origin, issuer, *human)
+			stale, staleCSRF := human.cookies, human.csrf
 			renewReferenceEmailLifecycleCheckpointSession(t, ctx, f, features, c, &targetTransport, url, origin, targetProfile+"@example.invalid", targetPassword, human)
+			requireReferenceSocialLinkDenied(t, ctx, &targetTransport, url, origin, stale, staleCSRF, "reference-anonymization-oauth-stale", "with a session the link made stale")
 		}
 	}
 	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
@@ -365,6 +367,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 				func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
 		})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
+	if f.anonymizeOAuthIssuer != nil {
+		requireReferenceSocialLinkDenied(t, ctx, &targetTransport, url, origin, target.cookies, target.csrf, "reference-anonymization-oauth-mfa", "with a password-plus-factor session")
+	}
 	if regenerate != nil {
 		// Record the target's active session identity before regeneration revokes it.
 		regenerate()
