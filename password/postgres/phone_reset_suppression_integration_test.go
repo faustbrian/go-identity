@@ -394,13 +394,19 @@ func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *d
 		return got, refusal.RetryAfter
 	}
 	registeredAgain := evaluate(flowFor("+12025550123", "registered-second"))
-	_, eligibleWait := limited(registeredAgain)
+	eligibleRefused, eligibleWait := limited(registeredAgain)
+	if again, _ := limited(registeredAgain); again.CommandID == "" || again.CommandID != eligibleRefused.CommandID {
+		t.Fatal("eligible refusal replay lost its command", again.CommandID, eligibleRefused.CommandID)
+	}
 	absentAgain := evaluate(flowFor("+12025550199", "absent-second"))
-	_, absentWait := limited(absentAgain)
+	absentRefused, absentWait := limited(absentAgain)
 	if d := eligibleWait - absentWait; d > 2*time.Second || d < -2*time.Second {
 		t.Fatal("send-limited waits differ", eligibleWait, absentWait)
 	}
-	_, replayWait := limited(absentAgain)
+	replayed, replayWait := limited(absentAgain)
+	if replayed.CommandID == "" || replayed.CommandID != absentRefused.CommandID {
+		t.Fatal("suppressed refusal replay lost its command", replayed.CommandID, absentRefused.CommandID)
+	}
 	if replayWait <= 0 || replayWait > absentWait {
 		t.Fatal("suppressed refusal replay lost its wait", replayWait, absentWait)
 	}
