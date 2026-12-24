@@ -322,9 +322,11 @@ func callbackState(ctx context.Context, query oauth.QueryCallback) ([32]byte, id
 	return digest, input, err
 }
 
+// current judges the binding, which the production database clock issued, at
+// the latest of this clock and its issue time.
 func (p *ProductionCallback) current(b oauth.ProxyOIDCEvidenceBinding) bool {
-	now := p.clock.Now()
-	return !now.Before(b.IssuedAt) && now.Before(b.ExpiresAt)
+	at, err := identity.DeadlineInstant(p.clock.Now(), b.IssuedAt)
+	return err == nil && at.Before(b.ExpiresAt)
 }
 
 func (p *ProductionCallback) matchesOriginal(lookup CallbackLookup, original OriginalCallback) bool {
