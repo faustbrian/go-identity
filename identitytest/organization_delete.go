@@ -29,6 +29,12 @@ const (
 // plan, admission and closure owners. Defining it here keeps identitytest
 // free of an organization or storage dependency.
 //
+// Implementations must drive the real native deletion lifecycle through the
+// fixture's own owners: archive, legal hold, deletion plan, admission with a
+// fresh action proof, consumer acknowledgements and closure. They must not
+// write deletion state directly or skip an owner's checks; fixture-only work
+// is limited to moving time the owners read, such as the restoration window.
+//
 // DeleteOrganizationFixture must be repeat-safe: deleting a deleted or unknown
 // organization is OrganizationDeleteAbsent or OrganizationDeleteCompleted,
 // never a second deletion. While native closure still waits on lifecycle
