@@ -92,6 +92,35 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 			t.Fatal("a refused compromise left effects", c, e, au)
 		}
 
+		absent := request(t)
+		absent.UserID = "AAAAAAAAAAAAAAAAAAAAzz"
+		if _, err := service.MarkCompromised(f.ctx, absent); !errors.As(err, &forbidden) {
+			t.Fatal("a user without a password was not refused", err)
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='suspended' WHERE tenant_id=$1 AND user_id=$2`, signinTestTenant, f.user); err != nil {
+			t.Fatal(err)
+		}
+		_, err = service.MarkCompromised(f.ctx, request(t))
+		if _, e := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='active' WHERE tenant_id=$1 AND user_id=$2`, signinTestTenant, f.user); e != nil {
+			t.Fatal(e)
+		}
+		if !errors.As(err, &forbidden) {
+			t.Fatal("an inactive user's password was compromised", err)
+		}
+		denyPolicy := kernel.CommandQueryPolicy{Authorization: signinPublicDenyPolicy{}, Clock: f.config.Coordinator.AdmissionPolicy.Clock, PolicyVersion: f.config.Coordinator.AdmissionPolicy.PolicyVersion}
+		denyCoordinator := f.config.Coordinator
+		denyCoordinator.AdmissionPolicy = &denyPolicy
+		denied, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: denyCoordinator, PolicyID: "incident-response"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := denied.MarkCompromised(f.ctx, request(t)); !errors.As(err, &forbidden) {
+			t.Fatal("a denied operator compromised a password", err)
+		}
+		if c, e, au := effects(); c != 0 || e != 0 || au != 0 {
+			t.Fatal("a refused compromise left effects", c, e, au)
+		}
+
 		r := request(t)
 		result, err := service.MarkCompromised(f.ctx, r)
 		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CommandID != r.CommandID ||

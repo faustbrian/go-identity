@@ -49,8 +49,11 @@ type PasswordCompromiseConfig struct {
 // The expected versions identify the exact password and user authority the
 // operator decided on; a changed password is refused. CommandID is an
 // explicit command: retain it for Recover after an unknown outcome, never
-// resubmit it. Reason is the operator's audit reason. Caller is the trusted
-// server-side decision context of the operator (a user or service account).
+// resubmit it. Reason is the operator's justification, bound into the frozen
+// command; it is not an audit attribute, because the kernel's protected audit
+// profile admits a reason only for the administrator password set. Caller is
+// the trusted server-side decision context of the operator (a user or
+// service account).
 type PasswordCompromiseRequest struct {
 	TenantID                                                                 identity.TenantID
 	UserID                                                                   identity.UserID
@@ -246,11 +249,12 @@ func (s *PasswordCompromiseService) MarkCompromised(ctx context.Context, r Passw
 	out.CommandID = r.CommandID
 	reservation, receipt, err := coordinator.ReserveCommand(ctx, b, command, plan)
 	out.Outcome = receipt.Outcome
-	if err != nil || reservation == (kernel.Reservation{}) {
-		if err != nil {
-			err = fmt.Errorf("password compromise reservation: %w", err)
-		}
-		return out, err
+	if err != nil {
+		return out, fmt.Errorf("password compromise reservation: %w", err)
+	}
+	if reservation == (kernel.Reservation{}) {
+		// A concurrent submission of the same command reserved it first.
+		return PasswordCompromiseResult{CommandID: r.CommandID, Outcome: identity.CommitOutcomeConflict}, identity.ConflictError{CommandID: r.CommandID}
 	}
 	w, err := coordinator.Begin(ctx, reservation)
 	if err != nil {
@@ -266,11 +270,29 @@ func (s *PasswordCompromiseService) MarkCompromised(ctx context.Context, r Passw
 		receipt, err = coordinator.Abort(w, err)
 	}
 	out.Outcome = receipt.Outcome
-	if err == nil && receipt.Outcome == identity.CommitOutcomeCommitted && receipt.Feature != nil {
-		out.CredentialVersion = receipt.Feature.AfterVersion
-		out.AuthorityVersion = phase.intent.ExpectedAuthorityVersion + 1
+	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
+		return out, err
 	}
+	out.CredentialVersion, out.AuthorityVersion, err = s.committedVersions(ctx, keyedFirstPasswordQuery(b))
 	return out, err
+}
+
+// committedVersions reads the committed successor versions from the kernel's
+// retained compromise evidence for the command.
+func (s *PasswordCompromiseService) committedVersions(ctx context.Context, q identity.RecoveryQuery) (uint64, uint64, error) {
+	var version, authority string
+	if err := s.pool.Raw().QueryRow(ctx, `SELECT after_credential_version::text,after_authority_version::text FROM identity.credential_compromises WHERE command_id=$1 AND tenant_id=$2 AND user_id=$3 AND credential_id=$4 AND operation=$5`, string(q.CommandID), string(q.TenantID), string(q.UserID), q.RecordID, q.OperationID).Scan(&version, &authority); err != nil {
+		return 0, 0, readerFailure(ctx)
+	}
+	credential, err := canonicalVersion(version)
+	if err != nil {
+		return 0, 0, password.ErrPasswordWork
+	}
+	epoch, err := canonicalVersion(authority)
+	if err != nil {
+		return 0, 0, password.ErrPasswordWork
+	}
+	return credential, epoch, nil
 }
 
 // Recover reports a compromise command's original outcome under the current
@@ -306,17 +328,8 @@ func (s *PasswordCompromiseService) Recover(ctx context.Context, q identity.Reco
 	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {
 		return out, err
 	}
-	var version, authority string
-	if err := s.pool.Raw().QueryRow(ctx, `SELECT after_credential_version::text,after_authority_version::text FROM identity.credential_compromises WHERE command_id=$1 AND tenant_id=$2 AND user_id=$3 AND credential_id=$4 AND operation=$5`, string(q.CommandID), string(q.TenantID), string(q.UserID), q.RecordID, q.OperationID).Scan(&version, &authority); err != nil {
-		return out, readerFailure(ctx)
-	}
-	if out.CredentialVersion, err = canonicalVersion(version); err != nil {
-		return out, password.ErrPasswordWork
-	}
-	if out.AuthorityVersion, err = canonicalVersion(authority); err != nil {
-		return out, password.ErrPasswordWork
-	}
-	return out, nil
+	out.CredentialVersion, out.AuthorityVersion, err = s.committedVersions(ctx, q)
+	return out, err
 }
 
 func (PasswordCompromiseConfig) Format(w fmt.State, _ rune) {
