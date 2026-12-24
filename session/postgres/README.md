@@ -862,29 +862,33 @@ Until it is installed, such a record fails its INSERT or UPDATE with SQLSTATE
 Install order, enforced when the expansion runs:
 
 1. The record history through `MFAOTPRecordMigrationSource` (binding v9).
-2. Any of the passkey-MFA, trusted-device, password-MFA, security-key, phone
-   OTP and organization MFA password record sources the deployment uses, in
-   the order their own notes require.
-3. `OAuthMFAMigrationSource`, as the last record source.
-4. `MFAClockLeadMigrationSource` at three consecutive permanent versions.
+2. Either `OAuthMFAMigrationSource` as the last record source, after any other
+   record sources the deployment uses; or, without OAuth MFA, nothing after
+   v9 except `PasskeyMFAMigrationSource` and `TrustedDeviceRecordMigrationSource`
+   in their own supported order, so the last record check is
+   `session_record_binding_v9`, `_passkey_mfa_v1` or `_trusted_device_v1`.
+3. `MFAClockLeadMigrationSource` at three consecutive permanent versions.
 
-The expansion refuses with SQLSTATE 55000 unless the installed record and
-continuation CHECKs are exactly the validated OAuth MFA pair and the record
-CHECK contains the v9 branch. It then runs in three stages:
+The expansion refuses with SQLSTATE 55000 unless exactly one record and one
+continuation CHECK are installed, they are one of those validated pairs, and
+the record CHECK contains the v9 branch. Security-key, phone OTP,
+organization MFA password and staged password MFA records therefore need
+OAuth MFA installed before the clock lead. It then runs in three stages:
 
-1. **Expand** adds `session_record_binding_clock_lead_v1` NOT VALID beside the
-   OAuth MFA check. It holds ACCESS EXCLUSIVE only to add the constraint and
+1. **Expand** adds `session_record_binding_clock_lead_v1` and the guard
+   `session_record_binding_clock_lead_guard_v1` (`CHECK (true)`) NOT VALID
+   beside the predecessor. It holds ACCESS EXCLUSIVE only to add them and
    scans no rows.
 2. **Validate** scans existing rows under SHARE UPDATE EXCLUSIVE, so ordinary
    reads and writes continue.
-3. **Cutover** drops the OAuth MFA record check and renames
-   `session_credential_continuation_oauth_mfa_v1` to
-   `session_credential_continuation_clock_lead_v1`, under a brief ACCESS
-   EXCLUSIVE lock.
+3. **Cutover** drops the predecessor record check and renames its
+   continuation check to `session_credential_continuation_clock_lead_v1`,
+   under a brief ACCESS EXCLUSIVE lock.
 
 Each stage waits at most two seconds for its lock and is safe to rerun.
 Stored rows and the continuation predicate are unchanged, and there is no
-down migration. `RequireOAuthMFASessionSchema` accepts the clock-lead pair.
+down migration. `RequireOAuthMFASessionSchema` accepts the clock-lead pair
+when the clock lead followed OAuth MFA.
 
 No existing record source can follow the clock lead: each names a
 predecessor check that the clock lead drops or renames, so it fails closed
@@ -897,18 +901,21 @@ Their SQL cannot gain a clearer message: applied migrations are bound to their
 checksums, so changing it would fail every existing history with a checksum
 mismatch.
 
-`OAuthMFAMigrationSource` itself does not refuse a second install after the
-clock lead; it would re-derive the OAuth MFA pair from the clock-lead pair.
-No supported history reaches that state, and `RequireOAuthMFASessionSchema`
-refuses it at startup: a schema whose clock-lead clauses are installed under
-another name, or whose clock-lead record and continuation checks are not both
-present, returns a ForbiddenError joined with `ErrMFAClockLeadReplaced`.
-Call `RequireOAuthMFASessionSchema` at startup for every schema that installs
-OAuth MFA or the clock lead.
+`OAuthMFAMigrationSource` installed after the clock lead fails closed with
+its existing error ("predecessor constraints missing, ambiguous or already
+expanded", SQLSTATE 55000): the guard is a second record-binding check. A
+schema whose clock-lead clauses sit under another name, or whose clock-lead
+record and continuation checks are not both present, is refused at startup
+with a ForbiddenError joined with `ErrMFAClockLeadReplaced`.
+
+At startup, call `RequireMFAClockLeadSessionSchema` for every schema that
+installs the clock lead, and `RequireOAuthMFASessionSchema` for every schema
+that installs OAuth MFA, before or without the clock lead.
+
 A record source written later must accept
 `session_record_binding_clock_lead_v1` and
-`session_credential_continuation_clock_lead_v1` as its predecessors and keep
-both names: add its replacements NOT VALID under temporary names, validate
+`session_credential_continuation_clock_lead_v1` as its predecessors, keep the
+guard and keep both names: add its replacements NOT VALID under temporary names, validate
 them, then drop the predecessors and rename the replacements back. These are
 the only predecessors such a source needs to recognise.
 

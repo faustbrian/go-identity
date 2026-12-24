@@ -7,26 +7,37 @@ import (
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
-	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
-// TestMFAClockLeadReadinessRefusesOAuthMFAAfterTheLeadPostgres installs OAuth
-// MFA again after the clock lead, the state no supported history reaches, and
-// requires OAuth MFA readiness to refuse it with ErrMFAClockLeadReplaced.
-func TestMFAClockLeadReadinessRefusesOAuthMFAAfterTheLeadPostgres(t *testing.T) {
+// TestMFAClockLeadReadinessRefusesAReplacedPairPostgres renames the clock-lead
+// pair back to the OAuth MFA names, the state a second OAuth MFA install would
+// leave if it could run, and requires both readiness checks to refuse it with
+// ErrMFAClockLeadReplaced.
+func TestMFAClockLeadReadinessRefusesAReplacedPairPostgres(t *testing.T) {
 	ctx, pool, _ := anonymousSessionDatabase(t)
 	installClockLeadHistory(t, ctx, pool, append(clockLeadBase(), clockLeadOAuth(), MFAClockLeadMigrationSource{Schema: clockLeadSchema, Version: 100}))
 	seedClockLeadSession(t, ctx, pool)
-	if err := RequireOAuthMFASessionSchema(ctx, pool, clockLeadSchema); err != nil {
-		t.Fatal("clock-lead pair refused", err)
+	for _, check := range []func() error{
+		func() error { return RequireOAuthMFASessionSchema(ctx, pool, clockLeadSchema) },
+		func() error { return RequireMFAClockLeadSessionSchema(ctx, pool, clockLeadSchema) },
+	} {
+		if err := check(); err != nil {
+			t.Fatal("clock-lead pair refused", err)
+		}
 	}
-	installClockLeadHistory(t, ctx, pool, []migrations.Source{OAuthMFAMigrationSource{Schema: clockLeadSchema, Version: 200, ValidationVersion: 201}})
-	if _, renamed := clockLeadConstraints(t, ctx, pool)[oauthMFARecordConstraint]; !renamed {
-		t.Fatal("the OAuth MFA rerun did not reproduce the replaced pair", constraintNames(clockLeadConstraints(t, ctx, pool)))
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE clock_lead_sessions.sessions RENAME CONSTRAINT session_record_binding_clock_lead_v1 TO session_record_binding_oauth_mfa_v1;
+ALTER TABLE clock_lead_sessions.sessions RENAME CONSTRAINT session_credential_continuation_clock_lead_v1 TO session_credential_continuation_oauth_mfa_v1;
+ALTER TABLE clock_lead_sessions.sessions DROP CONSTRAINT session_record_binding_clock_lead_guard_v1`); err != nil {
+		t.Fatal(err)
 	}
-	err := RequireOAuthMFASessionSchema(ctx, pool, clockLeadSchema)
-	if !errors.Is(err, ErrMFAClockLeadReplaced) || !errors.As(err, new(identity.ForbiddenError)) {
-		t.Fatal("readiness accepted the replaced clock-lead pair", err)
+	for _, check := range []func() error{
+		func() error { return RequireOAuthMFASessionSchema(ctx, pool, clockLeadSchema) },
+		func() error { return RequireMFAClockLeadSessionSchema(ctx, pool, clockLeadSchema) },
+	} {
+		err := check()
+		if !errors.Is(err, ErrMFAClockLeadReplaced) || !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("readiness accepted the replaced clock-lead pair", err)
+		}
+		t.Logf("refused: %v", err)
 	}
-	t.Logf("refused: %v", err)
 }
