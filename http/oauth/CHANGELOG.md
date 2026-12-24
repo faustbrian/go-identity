@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `POST /v1/oauth/onetap-start` (prompt, popup and redirect button) answers a
+  native start that is in progress or whose outcome is unknown with 202
+  `{"commitOutcome": "in_progress"|"unknown", "commandID": ...}` instead of a
+  generic 503, with `Retry-After` from the new
+  `OneTapStartHTTPResult.RetryAfter` / `OneTapRedirectStartHTTPResult.RetryAfter`
+  for an in-progress command. It still releases no browser state; replaying the
+  same Idempotency-Key is the recovery route.
+
 - Add `POST /v1/oauth/callback/form-post` (`NewFormPostCallbackHandler`,
   `FeatureConfig.FormPostCallback`) for a form_post provider: exact provider
   Origin, bounded `application/x-www-form-urlencoded`, the transaction's

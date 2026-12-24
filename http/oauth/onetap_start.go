@@ -29,6 +29,7 @@ type OneTapStartHTTPResult struct {
 	CommandID               identity.CommandID
 	Outcome                 identity.CommitOutcome
 	Replayed                bool
+	RetryAfter              time.Duration
 	FlowID                  identity.PreAuthTransactionID
 	ClientID, Nonce, Origin string
 	ExpiresAt               time.Time
@@ -271,6 +272,9 @@ func newOneTapStartHandler(c OneTapStartConfig, redirect *oneTapRedirectStartBin
 				return
 			}
 			out, err := c.Start(r.Context(), s.request)
+			if writeOneTapStartPending(w, out.CommandID, out.Outcome, out.RetryAfter, err) {
+				return
+			}
 			if err != nil {
 				reject(w, r, err)
 				return
@@ -297,6 +301,51 @@ func newOneTapStartHandler(c OneTapStartConfig, redirect *oneTapRedirectStartBin
 		return nil, err
 	}
 	return &oneTapStartHandler{pipeline: pipeline}, nil
+}
+
+// writeOneTapStartPending answers an in-progress or unknown native start 202
+// with its original command ID, and Retry-After when the native hint is known.
+// Such a start is neither a denial nor proof that nothing was committed, so it
+// never takes the 503 path; it releases no browser state. It reports whether it
+// answered.
+func writeOneTapStartPending(w http.ResponseWriter, command identity.CommandID, outcome identity.CommitOutcome, retry time.Duration, err error) bool {
+	var busy identity.InProgressError
+	var unknown identity.UnknownCommitError
+	state := ""
+	switch {
+	case errors.As(err, &busy):
+		state, retry = "in_progress", busy.RetryAfter
+		if busy.CommandID != "" {
+			command = busy.CommandID
+		}
+	case err == nil && outcome == identity.CommitOutcomeInProgress:
+		state = "in_progress"
+	case errors.As(err, &unknown):
+		state, retry = "unknown", 0
+		if unknown.CommandID != "" {
+			command = unknown.CommandID
+		}
+	case err == nil && outcome == identity.CommitOutcomeUnknown:
+		state, retry = "unknown", 0
+	default:
+		return false
+	}
+	body := map[string]string{"commitOutcome": state}
+	if _, err := identity.ParseCommandID(string(command)); err == nil {
+		body["commandID"] = string(command)
+	}
+	wire, err := json.Marshal(body)
+	if err != nil {
+		return false
+	}
+	if retry > 0 {
+		retry = min(retry, time.Hour)
+		w.Header().Set("Retry-After", strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_, _ = w.Write(wire)
+	return true
 }
 
 func oneTapStartVisible(value string, maximum int) bool {

@@ -63,7 +63,10 @@ func wireOneTapStartProfile(origin identityhttp.Origin, callbackURL string) *ide
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "No-store/nosniff JSON with Referrer-Policy: no-referrer. No raw native result or credential in JSON.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
-	responses := map[string]any{"200": response(success)}
+	accepted := object([]string{"commitOutcome"}, map[string]any{"commitOutcome": enum("in_progress", "unknown"), "commandID": flowID})
+	responses := map[string]any{"200": response(success), "202": response(accepted)}
+	responses["202"].(map[string]any)["description"] = "The original command is in progress or its outcome is unknown: no browser state, cookie or retry authority beyond replaying the same Idempotency-Key. commandID names the original command."
+	responses["202"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Native wait hint for an in_progress command, rounded up to whole seconds and at most 3600. Replay the same request after it.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(failure)
 	}

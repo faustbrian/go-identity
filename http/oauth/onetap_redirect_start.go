@@ -23,6 +23,7 @@ type OneTapRedirectStartHTTPResult struct {
 	CommandID  identity.CommandID
 	Outcome    identity.CommitOutcome
 	Replayed   bool
+	RetryAfter time.Duration
 	Projection onetap.BrowserRedirectStartProjection
 	Cookie     http.Cookie
 	Token      session.Token
@@ -93,6 +94,9 @@ func NewOneTapRedirectStartHandler(c OneTapRedirectStartConfig) (http.Handler, e
 func (b *oneTapRedirectStartBinding) handle(w http.ResponseWriter, r *http.Request, s oneTapStartState, delivery *oneTapStartDelivery, reject func(http.ResponseWriter, *http.Request, error)) {
 	c := b.config
 	out, err := c.Start(r.Context(), s.redirectRequest)
+	if writeOneTapStartPending(w, out.CommandID, out.Outcome, out.RetryAfter, err) {
+		return
+	}
 	if err != nil {
 		reject(w, r, err)
 		return

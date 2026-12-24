@@ -174,7 +174,7 @@ func TestOneTapRedirectStartRejectsUntrustedOrNonButtonInput(t *testing.T) {
 }
 
 func TestOneTapRedirectStartRejectsNonfreshAndMisboundNativeProjection(t *testing.T) {
-	for _, mode := range []string{"error", "replayed", "unknown", "command", "client", "endpoint", "origin", "state", "nonce", "zero-nonce", "expired", "issued-future", "lifetime", "experience", "button", "cookie-path", "cookie-samesite", "cookie-expiry", "cookie-value", "cookie-unparsed", "cancelled"} {
+	for _, mode := range []string{"error", "replayed", "command", "client", "endpoint", "origin", "state", "nonce", "zero-nonce", "expired", "issued-future", "lifetime", "experience", "button", "cookie-path", "cookie-samesite", "cookie-expiry", "cookie-value", "cookie-unparsed", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			c, p, _, cookie, _ := oneTapRedirectStartFixture(t)
 			r := oneTapStartRequest(oneTapButtonBody, cookie)
@@ -183,8 +183,6 @@ func TestOneTapRedirectStartRejectsNonfreshAndMisboundNativeProjection(t *testin
 				p.err = errors.New("private failure")
 			case "replayed":
 				p.result.Replayed = true
-			case "unknown":
-				p.result.Outcome = identity.CommitOutcomeUnknown
 			case "command":
 				p.result.CommandID = ""
 			case "client":
@@ -326,5 +324,38 @@ func TestOneTapRedirectStartRejectsIncompleteOrNonexactComposition(t *testing.T)
 		if h, err := oauthhttp.NewOneTapRedirectStartHandler(c); h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
 			t.Fatal("incomplete redirect composition enabled", err)
 		}
+	}
+}
+
+// The redirect start shares the start's answer for an unfinished native start:
+// 202 with the original command and the known retry hint, and no custody.
+func TestOneTapRedirectStartAnswersInProgressAndUnknownAsAccepted(t *testing.T) {
+	for _, tc := range []struct {
+		name, outcome, retry string
+		arrange              func(*oneTapRedirectStartProbe)
+	}{
+		{"in-progress replay", "in_progress", "2", func(p *oneTapRedirectStartProbe) {
+			p.result.Outcome, p.result.RetryAfter = identity.CommitOutcomeInProgress, 1500*time.Millisecond
+		}},
+		{"unknown outcome", "unknown", "", func(p *oneTapRedirectStartProbe) { p.result.Outcome = identity.CommitOutcomeUnknown }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, p, _, cookie, _ := oneTapRedirectStartFixture(t)
+			tc.arrange(p)
+			w := serveOneTapRedirectStart(t, c, oneTapStartRequest(oneTapButtonBody, cookie))
+			var body map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusAccepted || p.calls != 1 {
+				t.Fatal("an unfinished redirect start was not answered 202", w.Code, w.Body.String())
+			}
+			if len(body) != 2 || body["commitOutcome"] != tc.outcome || body["commandID"] != string(p.result.CommandID) {
+				t.Fatal("the 202 body is not the outcome and original command", body)
+			}
+			if w.Header().Get("Retry-After") != tc.retry || w.Header().Get("Set-Cookie") != "" {
+				t.Fatal("the 202 headers are wrong", w.Header())
+			}
+			if _, err := p.result.Token.Reveal(); err != nil {
+				t.Fatal("an unfinished redirect start consumed its token")
+			}
+		})
 	}
 }

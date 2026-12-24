@@ -218,7 +218,7 @@ func TestOneTapStartCanReplaceAnAmbientFlowOnADeliberateNewAttempt(t *testing.T)
 }
 
 func TestOneTapStartRejectsNonfreshOrMalformedNativeOutputWithoutReveal(t *testing.T) {
-	for _, mode := range []string{"error", "replayed", "unknown", "not-committed", "conflict", "in-progress", "command", "flow", "client", "origin", "nonce", "zero-nonce", "expired", "overlong-expiry", "cookie-value", "cookie-domain", "cookie-expiry", "cookie-ttl", "cookie-raw", "cookie-unparsed", "cookie-insecure", "cookie-readable", "cookie-name", "cookie-path", "cookie-samesite", "cookie-partitioned", "cookie-quoted", "options", "cancelled"} {
+	for _, mode := range []string{"error", "replayed", "not-committed", "conflict", "command", "flow", "client", "origin", "nonce", "zero-nonce", "expired", "overlong-expiry", "cookie-value", "cookie-domain", "cookie-expiry", "cookie-ttl", "cookie-raw", "cookie-unparsed", "cookie-insecure", "cookie-readable", "cookie-name", "cookie-path", "cookie-samesite", "cookie-partitioned", "cookie-quoted", "options", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			c, p, _, device, _ := oneTapStartFixture(t)
 			r := oneTapStartRequest(oneTapPromptBody, device)
@@ -227,14 +227,10 @@ func TestOneTapStartRejectsNonfreshOrMalformedNativeOutputWithoutReveal(t *testi
 				p.err = errors.New("private provider diagnostic")
 			case "replayed":
 				p.result.Replayed = true
-			case "unknown":
-				p.result.Outcome = identity.CommitOutcomeUnknown
 			case "not-committed":
 				p.result.Outcome = identity.CommitOutcomeNotCommitted
 			case "conflict":
 				p.result.Outcome = identity.CommitOutcomeConflict
-			case "in-progress":
-				p.result.Outcome = identity.CommitOutcomeInProgress
 			case "command":
 				p.result.CommandID = ""
 			case "flow":
@@ -321,8 +317,8 @@ func TestOneTapStartSelectedFeatureDocumentsActualWire(t *testing.T) {
 		} `json:"requestBody"`
 		Responses map[string]json.RawMessage `json:"responses"`
 	}
-	if json.Unmarshal(wire.Paths["/v1/oauth/onetap-start"]["post"], &operation) != nil || operation.RequestBody.Content["application/json"].Schema["oneOf"] == nil || operation.Responses["200"] == nil {
-		t.Fatal("document omitted actual exclusive request or success contract")
+	if json.Unmarshal(wire.Paths["/v1/oauth/onetap-start"]["post"], &operation) != nil || operation.RequestBody.Content["application/json"].Schema["oneOf"] == nil || operation.Responses["200"] == nil || operation.Responses["202"] == nil {
+		t.Fatal("document omitted actual exclusive request, success or accepted contract")
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, oneTapStartRequest(oneTapPromptBody, device))
@@ -580,4 +576,47 @@ func FuzzOneTapStartClosedInput(f *testing.F) {
 			t.Fatal("invalid input received browser custody")
 		}
 	})
+}
+
+// An in-progress or unknown native start is not a denial or an outage: the
+// handler answers 202 with the original command ID, and Retry-After when the
+// native hint is known, and releases no browser state.
+func TestOneTapStartAnswersInProgressAndUnknownAsAccepted(t *testing.T) {
+	for _, tc := range []struct {
+		name, outcome, retry string
+		arrange              func(*oneTapStartProbe)
+	}{
+		{"in-progress replay", "in_progress", "3", func(p *oneTapStartProbe) {
+			p.result.Outcome, p.result.RetryAfter = identity.CommitOutcomeInProgress, 2500*time.Millisecond
+		}},
+		{"in-progress without hint", "in_progress", "", func(p *oneTapStartProbe) { p.result.Outcome = identity.CommitOutcomeInProgress }},
+		{"in-progress error", "in_progress", "1", func(p *oneTapStartProbe) {
+			p.result.Outcome = identity.CommitOutcomeInProgress
+			p.err = identity.InProgressError{CommandID: p.result.CommandID, RetryAfter: time.Second}
+		}},
+		{"unknown outcome", "unknown", "", func(p *oneTapStartProbe) { p.result.Outcome = identity.CommitOutcomeUnknown }},
+		{"unknown commit error", "unknown", "", func(p *oneTapStartProbe) {
+			p.result.Outcome = identity.CommitOutcomeUnknown
+			p.err = identity.UnknownCommitError{CommandID: p.result.CommandID}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, p, _, device, _ := oneTapStartFixture(t)
+			tc.arrange(p)
+			w := serveOneTapStart(t, c, oneTapStartRequest(oneTapPromptBody, device))
+			var body map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusAccepted || p.calls != 1 {
+				t.Fatal("an unfinished start was not answered 202", w.Code, w.Body.String())
+			}
+			if len(body) != 2 || body["commitOutcome"] != tc.outcome || body["commandID"] != string(p.result.CommandID) {
+				t.Fatal("the 202 body is not the outcome and original command", body)
+			}
+			if w.Header().Get("Retry-After") != tc.retry || w.Header().Get("Set-Cookie") != "" || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("the 202 headers are wrong", w.Header())
+			}
+			if _, err := p.result.Token.Reveal(); err != nil {
+				t.Fatal("an unfinished start consumed its token")
+			}
+		})
+	}
 }
