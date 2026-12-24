@@ -367,6 +367,64 @@ func TestAuthRateDeliveryIdentifierSubjectAndContinuousRefill(t *testing.T) {
 	}
 }
 
+// AdmitDeliveryIP plus AdmitDeliveryDestination debit exactly the buckets of
+// one Admit: they share the IP, destination and subject budgets with it.
+func TestAuthRateDeliveryDestinationSplitSharesAdmitBuckets(t *testing.T) {
+	ctx := context.Background()
+	l, _ := authLimiter(t, func() time.Time { return time.Unix(1800000000, 0) })
+	facts := safeFacts(t, "198.51.100.1")
+	request := identityhttp.AuthRateRequest{OperationID: "identity.otp.send", Identifier: "person@example.invalid", UserID: "user-a"}
+	// Three split admissions and two Admits spend the destination budget.
+	for i := range 5 {
+		if i%2 == 0 {
+			if out, err := l.AdmitDeliveryIP(ctx, facts, request.OperationID); err != nil || !out.Allowed {
+				t.Fatal("split IP", i, err)
+			}
+			if out, err := l.AdmitDeliveryDestination(ctx, facts, request); err != nil || !out.Allowed {
+				t.Fatal("split destination", i, err)
+			}
+		} else if out, err := l.Admit(ctx, facts, request); err != nil || !out.Allowed {
+			t.Fatal("admit", i, err)
+		}
+	}
+	if _, err := l.AdmitDeliveryDestination(ctx, facts, request); !errors.Is(err, identityhttp.ErrRateLimited) {
+		t.Fatal("split destination escaped the shared destination budget", err)
+	}
+	if _, err := l.Admit(ctx, facts, request); !errors.Is(err, identityhttp.ErrRateLimited) {
+		t.Fatal("Admit escaped the destination budget spent by the split", err)
+	}
+	// The IP bucket (ten per hour) holds six debits: three split, two Admits
+	// and the refused Admit, which still evaluates its IP bucket.
+	other := request
+	other.Identifier, other.UserID = "other@example.invalid", "user-b"
+	for i := range 4 {
+		if out, err := l.AdmitDeliveryIP(ctx, facts, other.OperationID); err != nil || !out.Allowed {
+			t.Fatal("IP budget spent early", i, err)
+		}
+	}
+	if _, err := l.AdmitDeliveryIP(ctx, facts, other.OperationID); !errors.Is(err, identityhttp.ErrRateLimited) {
+		t.Fatal("split IP escaped the shared IP budget", err)
+	}
+	// The subject bucket is shared too: ten destinations from fresh IPs.
+	l2, _ := authLimiter(t, func() time.Time { return time.Unix(1800000000, 0) })
+	for i := range 11 {
+		next := identityhttp.AuthRateRequest{OperationID: "identity.otp.send", Identifier: fmt.Sprintf("subject%d@example.invalid", i), UserID: "user-a"}
+		_, err := l2.AdmitDeliveryDestination(ctx, safeFacts(t, fmt.Sprintf("198.51.100.%d", i+1)), next)
+		if i < 10 && err != nil || i == 10 && !errors.Is(err, identityhttp.ErrRateLimited) {
+			t.Fatal("split subject budget", i, err)
+		}
+	}
+	// Only delivery operations and valid inputs are accepted.
+	for _, bad := range []identityhttp.AuthRateRequest{{OperationID: "identity.otp.signin", Identifier: "person@example.invalid"}, {OperationID: "identity.otp.send"}, {OperationID: "unknown", Identifier: "person@example.invalid"}} {
+		if _, err := l2.AdmitDeliveryDestination(ctx, facts, bad); !errors.Is(err, identityhttp.ErrInvalidInput) {
+			t.Fatal("invalid split destination accepted", bad.OperationID, err)
+		}
+	}
+	if _, err := (*identityhttp.AuthRateLimiter)(nil).AdmitDeliveryDestination(ctx, facts, request); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("nil limiter accepted")
+	}
+}
+
 func TestAuthRateFailsClosedWithoutEmergencyOrSecretDisclosure(t *testing.T) {
 	l, b := authLimiter(t, func() time.Time { return time.Unix(1800000000, 0) })
 	f := safeFacts(t, "198.51.100.1")

@@ -162,7 +162,26 @@ func (l *AuthRateLimiter) admitAnonymousAuthIP(ctx context.Context, facts Networ
 // the longest retry delay. Outage, ambiguity, cancellation or invalid backend
 // results return ErrRateUnavailable with no positive observation or fallback.
 // The owner neither authenticates nor runs/retries protected domain work.
-func (l *AuthRateLimiter) Admit(ctx context.Context, facts NetworkFacts, r AuthRateRequest) (out AuthRateResult, err error) {
+func (l *AuthRateLimiter) Admit(ctx context.Context, facts NetworkFacts, r AuthRateRequest) (AuthRateResult, error) {
+	return l.admitProfile(ctx, facts, r, true)
+}
+
+// AdmitDeliveryDestination applies only the delivery profile's destination
+// bucket and, when UserID is set, its tenant/subject bucket: exactly the
+// buckets Admit would charge after its IP bucket. The caller MUST first
+// obtain AdmitDeliveryIP for this same request; together they debit the same
+// primitive-owned buckets as one Admit. Earlier IP debits are not refunded by
+// rejection or outage. It lets an authenticated delivery route admit IP before
+// any owner lookup, then decide whether the remaining buckets apply. It grants
+// no identity or delivery authority; outage or ambiguity denies.
+func (l *AuthRateLimiter) AdmitDeliveryDestination(ctx context.Context, facts NetworkFacts, r AuthRateRequest) (AuthRateResult, error) {
+	if l == nil || l.operations[r.OperationID] != "rate.delivery" {
+		return AuthRateResult{}, ErrInvalidInput
+	}
+	return l.admitProfile(ctx, facts, r, false)
+}
+
+func (l *AuthRateLimiter) admitProfile(ctx context.Context, facts NetworkFacts, r AuthRateRequest, withIP bool) (out AuthRateResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = AuthRateResult{}, ErrRateUnavailable
@@ -199,6 +218,9 @@ func (l *AuthRateLimiter) Admit(ctx context.Context, facts NetworkFacts, r AuthR
 		period      time.Duration
 	}
 	buckets := []bucket{{name + "-ip", facts.ClientIP().String(), ipCapacity, period}, {name + "-identifier", l.digest(name, "identifier", string(facts.TenantID()), r.Identifier), identifierCapacity, identifierPeriod}}
+	if !withIP {
+		buckets = buckets[1:]
+	}
 	if profile == "rate.delivery" && r.UserID != "" {
 		buckets = append(buckets, bucket{name + "-subject", l.digest(name, "subject", string(facts.TenantID()), string(r.UserID)), 10, period})
 	}
