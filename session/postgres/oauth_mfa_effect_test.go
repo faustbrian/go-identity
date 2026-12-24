@@ -128,3 +128,26 @@ func TestOAuthMFASessionAdmissionRequiresTheOAuthPrimary(t *testing.T) {
 		t.Fatal("OAuth admission accepted a password MFA session")
 	}
 }
+
+func TestOAuthMFACommitCheckBelongsToTheOAuthSelection(t *testing.T) {
+	c := Config{Schema: "sessions", MaximumDuration: time.Second}
+	password, err := NewMFAPasswordTOTPCompletionEffect(c, IdentifierAdmissionConfig{GlobalAuthorityID: "global", PolicyNamespace: "users", Audience: "identity", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := password.Check(t.Context(), kernel.Work{}, nil, identity.Command{}); err == nil {
+		t.Fatal("a password selection ran the OAuth commit check")
+	}
+	oauth, err := NewMFAOAuthTOTPCompletionEffect(c, oauthMFAEffectProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := oauth.Check(t.Context(), kernel.Work{}, nil, identity.Command{}); err == nil {
+		t.Fatal("the OAuth commit check passed without its Work")
+	}
+	otp, _ := NewMFAOAuthOTPCompletionEffect(c, oauthMFAEffectProfile())
+	recovery, _ := NewMFAOAuthRecoveryCompletionEffect(c, oauthMFAEffectProfile())
+	if otp.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil || recovery.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil {
+		t.Fatal("the OTP or recovery commit check passed without its Work")
+	}
+}

@@ -521,3 +521,62 @@ func (e *MFATOTPCompletionEffect) originSelected(scope mfa.ContinuationSpec, pri
 	}
 	return e.oauth == nil || scope.OAuthCommandID == primary && scope.PasskeyCommandID == "" && scope.VerificationCommandID == "" && e.password == nil && e.passkey == nil && !e.phone && !e.phoneOTP && !e.verification
 }
+
+// Check repeats the OAuth MFA selection's fences at commit, after the
+// coordinator provisionally finalized the child: the directory, the original
+// provider credential (enabled, current epochs, still linked and unexpired at
+// database time), policy, the written session and the issue time. Only the
+// OAuth selection has this check; return every error to abort the commit.
+func (e *MFATOTPCompletionEffect) Check(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command) error {
+	if ctx == nil || e == nil || e.oauth == nil {
+		return session.ErrInvalidSessionCommand
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b, feature, transition, err := w.FeatureScope(owner)
+	spec, ok := command.Feature()
+	if err != nil || !ok || spec.Binding != b || spec.Operation != feature.Operation || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || transition != (kernel.LifecyclePlan{EventType: "session.created.v1"}) {
+		return session.ErrInvalidSessionCommand
+	}
+	method := ""
+	switch feature.Operation {
+	case mfaTOTPCompletionSessionOperation():
+		method = "totp"
+	case mfaOTPCompletionSessionOperation():
+		method = "otp"
+	case mfaRecoveryCompletionSessionOperation():
+		method = "recovery-code"
+	default:
+		return session.ErrInvalidSessionCommand
+	}
+	record, err := mfaCompletionSession(command, feature.Operation, method)
+	if err != nil {
+		return err
+	}
+	s, _ := record.Bindings()
+	selected := b
+	selected.UserID, selected.ActorID, selected.ActorKind = s.UserID, identity.ActorID(s.UserID), authorization.SubjectUser
+	directory, credential, policy, err := oauthMFASessionAdmission(*e.oauth, record, selected)
+	if err != nil {
+		return err
+	}
+	bounded, stop := context.WithTimeout(ctx, e.config.MaximumDuration)
+	defer stop()
+	if err := w.RequireActiveDirectoryAuthority(bounded, owner, directory); err != nil {
+		return err
+	}
+	if _, err := w.RequireMFAOAuthCredential(bounded, owner, credential); err != nil {
+		return err
+	}
+	if err := authority.RequireAuthority(bounded, w, policy.Scope, policy.Version, e.config.MaximumDuration); err != nil {
+		if errors.Is(err, authority.ErrAuthorityDenied) {
+			return identity.ForbiddenError{}
+		}
+		return readError(bounded, err)
+	}
+	if err := RequireSession(bounded, w, e.config, record); err != nil {
+		return err
+	}
+	return e.requireIssueTime(bounded, w, record)
+}

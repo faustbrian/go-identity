@@ -208,7 +208,7 @@ func (e *TrustedDeviceCompletionEffect) Apply(ctx context.Context, w kernel.Work
 	scope, err := original.Bindings()
 	_, completion, ce := w.MFACompletionConsumption(owner)
 	digest, de := original.ScopeDigest()
-	if err != nil || ce != nil || de != nil || completion.ID != identity.CommandID(scope.ID) || completion.UserID != identity.UserID(scope.SubjectID) || completion.ScopeDigest != digest || completion.ContinuationVersion != scope.Version || completion.PolicyVersion != scope.PolicyVersion || completion.FactorVersion != scope.FactorVersion || scope.TenantID != b.TenantID || string(scope.SourcePreAuthID) != b.AnonymousFlowID || scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" {
+	if err != nil || ce != nil || de != nil || completion.ID != identity.CommandID(scope.ID) || completion.UserID != identity.UserID(scope.SubjectID) || completion.ScopeDigest != digest || completion.ContinuationVersion != scope.Version || completion.PolicyVersion != scope.PolicyVersion || completion.FactorVersion != scope.FactorVersion || scope.TenantID != b.TenantID || string(scope.SourcePreAuthID) != b.AnonymousFlowID || scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" || scope.OAuthCommandID != "" {
 		return deny(identity.ForbiddenError{})
 	}
 	bounded, stop := context.WithTimeout(ctx, e.config.MaximumDuration)

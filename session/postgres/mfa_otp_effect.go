@@ -84,3 +84,12 @@ func (*MFAOTPCompletionEffect) MarshalText() ([]byte, error) {
 func mfaOTPIssuanceDigest(binding [32]byte, user, id, family string, record []byte) [32]byte {
 	return nativeIssuanceDigest("identity-session-mfa-otp-issuance-v1\x00", binding, user, id, family, record)
 }
+
+// Check repeats the OAuth MFA selection's commit-time fences; see
+// MFATOTPCompletionEffect.Check. Other selections have no such check.
+func (e *MFAOTPCompletionEffect) Check(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command) error {
+	if e == nil || e.native == nil {
+		return session.ErrInvalidSessionCommand
+	}
+	return e.native.Check(ctx, w, owner, command)
+}
