@@ -12,11 +12,12 @@ func domainVerificationWire(cookieName, operation string) *identityhttp.WireOper
 	const one = `{"type":"integer","const":1}`
 	const domain = `{"type":"string","minLength":3,"maxLength":253}`
 	const timestamp = `{"type":"string","format":"date-time"}`
-	properties := map[string]json.RawMessage{"providerID": json.RawMessage(identifier), "providerVersion": json.RawMessage(version), "claimID": json.RawMessage(identifier), "domain": json.RawMessage(domain), "expectedOwnershipVersion": json.RawMessage(version), "claimVersion": json.RawMessage(one)}
-	required := []string{"providerID", "providerVersion", "claimID", "domain", "expectedOwnershipVersion", "claimVersion"}
-	summary := "Issue an initial native provider-bound DNS challenge"
-	description := "Requires the original same-origin password cookie and synchronizer, current org:sso-write authority, shared rate.admin and an installed disabled configured OIDC provider with the exact pending domain/version. Issues generation one only; Idempotency-Key is forbidden. Returns public DNS metadata only after the actual native issuance commits. No bearer capability, ownership proof, provider exchange, enablement, takeover or rotation is selected."
-	result := map[string]json.RawMessage{"providerID": json.RawMessage(identifier), "providerVersion": json.RawMessage(version), "claimID": json.RawMessage(identifier), "domain": json.RawMessage(domain), "claimVersion": json.RawMessage(one), "challengeVersion": json.RawMessage(one), "method": json.RawMessage(`{"const":"dns-txt"}`), "expiresAt": json.RawMessage(timestamp), "completion": json.RawMessage(directoryWireCompletion)}
+	const method = `{"type":"string","enum":["dns-txt","https-well-known"],"description":"Proof method: a DNS TXT record at _golib-sso.{domain}, or an HTTPS response at https://{domain}/.well-known/golib-sso. Verification must name the challenge's method."}`
+	properties := map[string]json.RawMessage{"method": json.RawMessage(method), "providerID": json.RawMessage(identifier), "providerVersion": json.RawMessage(version), "claimID": json.RawMessage(identifier), "domain": json.RawMessage(domain), "expectedOwnershipVersion": json.RawMessage(version), "claimVersion": json.RawMessage(one)}
+	required := []string{"method", "providerID", "providerVersion", "claimID", "domain", "expectedOwnershipVersion", "claimVersion"}
+	summary := "Issue an initial native provider-bound domain challenge"
+	description := "Requires the original same-origin password cookie and synchronizer, current org:sso-write authority, shared rate.admin and an installed disabled configured OIDC provider with the exact pending domain/version. Issues generation one only; Idempotency-Key is forbidden. Returns the public DNS or HTTPS publication metadata only after the actual native issuance commits. No bearer capability, ownership proof, provider exchange, enablement, takeover or rotation is selected."
+	result := map[string]json.RawMessage{"providerID": json.RawMessage(identifier), "providerVersion": json.RawMessage(version), "claimID": json.RawMessage(identifier), "domain": json.RawMessage(domain), "claimVersion": json.RawMessage(one), "challengeVersion": json.RawMessage(one), "method": json.RawMessage(`{"type":"string","enum":["dns-txt","https-well-known"]}`), "expiresAt": json.RawMessage(timestamp), "completion": json.RawMessage(directoryWireCompletion)}
 	resultRequired := []string{"providerID", "providerVersion", "claimID", "domain", "claimVersion", "challengeVersion", "method", "expiresAt", "completion"}
 	parameters := json.RawMessage(`[]`)
 	sessionScheme, csrfScheme := "SSODomainChallengeSession", "SSODomainChallengeCSRF"
@@ -24,8 +25,8 @@ func domainVerificationWire(cookieName, operation string) *identityhttp.WireOper
 		sessionScheme, csrfScheme = "SSODomainVerifySession", "SSODomainVerifyCSRF"
 		properties["challengeVersion"] = json.RawMessage(one)
 		required = append(required, "challengeVersion")
-		summary = "Verify the original selected provider-bound DNS challenge"
-		description = "Requires original same-origin cookie/synchronizer, current org:sso-write authority, shared rate.provider for the actual configured provider and exactly one Idempotency-Key. Only a missing-key native preparation performs bounded DNS observation. The existing Organization proof command atomically consumes the original grant and commits proof/audit/event. Matching historical keys recover the identical original proof snapshot, without DNS, execution or renewed expiry, even after later provider enablement. The result grants no present routing authority."
+		summary = "Verify the original selected provider-bound domain challenge"
+		description = "Requires original same-origin cookie/synchronizer, current org:sso-write authority, shared rate.provider for the actual configured provider and exactly one Idempotency-Key. Only a missing-key native preparation performs one bounded observation by the challenge's method (DNS TXT, or HTTPS well-known with no redirect followed and only status 200 accepted). The existing Organization proof command atomically consumes the original grant and commits proof/audit/event. Matching historical keys recover the identical original proof snapshot, without DNS, execution or renewed expiry, even after later provider enablement. The result grants no present routing authority."
 		parameters = json.RawMessage(`[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":256}}]`)
 		result["proofVersion"] = json.RawMessage(one)
 		result["observedAt"] = json.RawMessage(timestamp)
@@ -33,7 +34,7 @@ func domainVerificationWire(cookieName, operation string) *identityhttp.WireOper
 	} else {
 		result["ownershipVersion"] = json.RawMessage(version)
 		result["issuedAt"] = json.RawMessage(timestamp)
-		result["owner"] = json.RawMessage(`{"type":"string","minLength":1,"maxLength":254}`)
+		result["owner"] = json.RawMessage(`{"type":"string","minLength":1,"maxLength":283,"description":"TXT record name for dns-txt; exact well-known URL for https-well-known."}`)
 		result["value"] = json.RawMessage(`{"type":"string","pattern":"^golib-sso=[a-f0-9]{64}$"}`)
 		resultRequired = append(resultRequired, "ownershipVersion", "issuedAt", "owner", "value")
 	}

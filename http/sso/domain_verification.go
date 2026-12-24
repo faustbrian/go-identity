@@ -78,12 +78,13 @@ type domainHTTPState struct {
 	request    sso.NativeDomainVerificationRequest
 }
 
-// NewDomainVerificationFeature opts into exactly the two canonical initial DNS
-// operations. Construction performs no observation, provider exchange or native
-// mutation. Challenge forbids an idempotency key; verification requires one.
+// NewDomainVerificationFeature opts into exactly the two canonical initial
+// domain-proof operations, for the DNS TXT and HTTPS well-known methods.
+// Construction performs no observation, provider exchange or native mutation.
+// Challenge forbids an idempotency key; verification requires one.
 func NewDomainVerificationFeature(c DomainVerificationConfig) (identityhttp.Feature, error) {
 	invalid := func() (identityhttp.Feature, error) { return identityhttp.Feature{}, identityhttp.ErrInvalidInput }
-	if c.Network.Limits.MaximumFields < 7 || !c.Sessions.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.ProviderRate) || !c.ProviderRate.Configured() || !directoryProviderID(sso.ProviderID(c.ProviderID)) || !directoryProviderID(sso.ProviderID(c.OrganizationID)) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second {
+	if c.Network.Limits.MaximumFields < 8 || !c.Sessions.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.ProviderRate) || !c.ProviderRate.Configured() || !directoryProviderID(sso.ProviderID(c.ProviderID)) || !directoryProviderID(sso.ProviderID(c.OrganizationID)) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second {
 		return invalid()
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -208,12 +209,19 @@ func (h domainHTTP) decode(r *http.Request) (domainHTTPState, error) {
 	if err != nil {
 		return s, identityhttp.ErrInvalidInput
 	}
-	want := 6
+	want := 7
 	if h.operation == domainVerificationOperation {
 		want++
 	}
 	input := &s.request
 	if len(body) != want || json.Unmarshal(body["providerID"], &input.ProviderID) != nil || json.Unmarshal(body["providerVersion"], &input.ProviderVersion) != nil || json.Unmarshal(body["claimID"], &input.ClaimID) != nil || json.Unmarshal(body["domain"], &input.Domain) != nil || json.Unmarshal(body["expectedOwnershipVersion"], &input.OwnershipVersion) != nil || json.Unmarshal(body["claimVersion"], &input.ClaimVersion) != nil {
+		return s, identityhttp.ErrInvalidInput
+	}
+	var method string
+	if json.Unmarshal(body["method"], &method) != nil {
+		return s, identityhttp.ErrInvalidInput
+	}
+	if input.Method = domainHTTPMethod(method); input.Method == sso.DomainProofMethodInvalid {
 		return s, identityhttp.ErrInvalidInput
 	}
 	if input.ProviderID != h.config.ProviderID {
@@ -236,7 +244,7 @@ func (h domainHTTP) execute(w http.ResponseWriter, r *http.Request, s domainHTTP
 		return
 	}
 	if h.operation == domainChallengeOperation {
-		out, err := h.config.Owner.ChallengeDomain(r.Context(), s.browser, sso.NativeDomainChallengeRequest{ProviderID: s.request.ProviderID, ProviderVersion: s.request.ProviderVersion, ClaimID: s.request.ClaimID, Domain: s.request.Domain, OwnershipVersion: s.request.OwnershipVersion, ClaimVersion: s.request.ClaimVersion})
+		out, err := h.config.Owner.ChallengeDomain(r.Context(), s.browser, sso.NativeDomainChallengeRequest{ProviderID: s.request.ProviderID, ProviderVersion: s.request.ProviderVersion, ClaimID: s.request.ClaimID, Domain: s.request.Domain, OwnershipVersion: s.request.OwnershipVersion, ClaimVersion: s.request.ClaimVersion, Method: s.request.Method})
 		if err != nil {
 			writeSigninError(w, r, err)
 			return
@@ -244,11 +252,11 @@ func (h domainHTTP) execute(w http.ResponseWriter, r *http.Request, s domainHTTP
 		p := out.Publication
 		value := strings.TrimPrefix(p.Value, "golib-sso=")
 		decoded, decodeErr := hex.DecodeString(value)
-		if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !domainHTTPCompletionValid(s, out.Completion, domainChallengeOperation, s.request.ClaimID) || out.Completion.Feature.BeforeVersion != 0 || out.Completion.Feature.AfterVersion != 1 || p.ProviderID != h.config.ProviderID || p.ProviderVersion != s.request.ProviderVersion || p.ClaimID != s.request.ClaimID || p.Domain != s.request.Domain || p.ClaimVersion != s.request.ClaimVersion || p.OwnershipVersion != s.request.OwnershipVersion || p.Generation != 1 || p.Owner != "_golib-sso."+p.Domain+"." || !strings.HasPrefix(p.Value, "golib-sso=") || decodeErr != nil || len(value) != 64 || len(decoded) != 32 || strings.ToLower(value) != value || p.IssuedAt.IsZero() || !p.ExpiresAt.After(p.IssuedAt) || !h.config.Now().Before(p.ExpiresAt) {
+		if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !domainHTTPCompletionValid(s, out.Completion, domainChallengeOperation, s.request.ClaimID) || out.Completion.Feature.BeforeVersion != 0 || out.Completion.Feature.AfterVersion != 1 || p.ProviderID != h.config.ProviderID || p.ProviderVersion != s.request.ProviderVersion || p.ClaimID != s.request.ClaimID || p.Domain != s.request.Domain || p.ClaimVersion != s.request.ClaimVersion || p.OwnershipVersion != s.request.OwnershipVersion || p.Generation != 1 || p.Method != s.request.Method || p.Owner != domainHTTPOwner(p.Method, p.Domain) || !strings.HasPrefix(p.Value, "golib-sso=") || decodeErr != nil || len(value) != 64 || len(decoded) != 32 || strings.ToLower(value) != value || p.IssuedAt.IsZero() || !p.ExpiresAt.After(p.IssuedAt) || !h.config.Now().Before(p.ExpiresAt) {
 			writeSigninError(w, r, sso.ErrUnavailable)
 			return
 		}
-		writeDiscoveryJSON(w, http.StatusOK, map[string]any{"providerID": p.ProviderID, "providerVersion": p.ProviderVersion, "claimID": p.ClaimID, "domain": p.Domain, "ownershipVersion": p.OwnershipVersion, "claimVersion": p.ClaimVersion, "challengeVersion": p.Generation, "method": "dns-txt", "owner": p.Owner, "value": p.Value, "issuedAt": p.IssuedAt, "expiresAt": p.ExpiresAt, "completion": directoryCompletion{CommandID: out.Completion.Binding.CommandID, Outcome: "committed"}})
+		writeDiscoveryJSON(w, http.StatusOK, map[string]any{"providerID": p.ProviderID, "providerVersion": p.ProviderVersion, "claimID": p.ClaimID, "domain": p.Domain, "ownershipVersion": p.OwnershipVersion, "claimVersion": p.ClaimVersion, "challengeVersion": p.Generation, "method": domainHTTPMethodName(p.Method), "owner": p.Owner, "value": p.Value, "issuedAt": p.IssuedAt, "expiresAt": p.ExpiresAt, "completion": directoryCompletion{CommandID: out.Completion.Binding.CommandID, Outcome: "committed"}})
 		return
 	}
 	out, err := h.config.Owner.VerifyDomain(r.Context(), s.browser, s.request)
@@ -257,16 +265,56 @@ func (h domainHTTP) execute(w http.ResponseWriter, r *http.Request, s domainHTTP
 		return
 	}
 	p := out.Proof
-	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !domainHTTPCompletionValid(s, out.Receipt, string(organization.ApplyDomainProof), h.config.OrganizationID) || out.Receipt.Feature.BeforeVersion != s.request.OwnershipVersion || out.Receipt.Feature.AfterVersion != s.request.OwnershipVersion+1 || p.TenantID != s.browser.TenantID || string(p.OrganizationID) != h.config.OrganizationID || string(p.ClaimID) != s.request.ClaimID || p.Domain != s.request.Domain || p.ClaimVersion != s.request.ClaimVersion || p.ProofVersion != 1 || p.Revoked || p.Method != organization.DomainDNS || p.ObservedAt.IsZero() || !p.ExpiresAt.After(p.ObservedAt) {
+	if r.Context().Err() != nil || s.read.ValidateAt(h.config.Now()) != nil || !domainHTTPCompletionValid(s, out.Receipt, string(organization.ApplyDomainProof), h.config.OrganizationID) || out.Receipt.Feature.BeforeVersion != s.request.OwnershipVersion || out.Receipt.Feature.AfterVersion != s.request.OwnershipVersion+1 || p.TenantID != s.browser.TenantID || string(p.OrganizationID) != h.config.OrganizationID || string(p.ClaimID) != s.request.ClaimID || p.Domain != s.request.Domain || p.ClaimVersion != s.request.ClaimVersion || p.ProofVersion != 1 || p.Revoked || p.Method != domainHTTPProofMethod(s.request.Method) || p.ObservedAt.IsZero() || !p.ExpiresAt.After(p.ObservedAt) {
 		writeSigninError(w, r, sso.ErrUnavailable)
 		return
 	}
 	// This is the committed original snapshot, including on historical keyed
 	// recovery. Its expiry is not renewed and it grants no current SSO routing.
-	writeDiscoveryJSON(w, http.StatusOK, map[string]any{"providerID": s.request.ProviderID, "providerVersion": s.request.ProviderVersion, "claimID": p.ClaimID, "domain": p.Domain, "claimVersion": p.ClaimVersion, "challengeVersion": s.request.Generation, "proofVersion": p.ProofVersion, "method": "dns-txt", "observedAt": p.ObservedAt, "expiresAt": p.ExpiresAt, "completion": directoryCompletion{CommandID: out.Receipt.Binding.CommandID, Outcome: "committed"}})
+	writeDiscoveryJSON(w, http.StatusOK, map[string]any{"providerID": s.request.ProviderID, "providerVersion": s.request.ProviderVersion, "claimID": p.ClaimID, "domain": p.Domain, "claimVersion": p.ClaimVersion, "challengeVersion": s.request.Generation, "proofVersion": p.ProofVersion, "method": domainHTTPMethodName(s.request.Method), "observedAt": p.ObservedAt, "expiresAt": p.ExpiresAt, "completion": directoryCompletion{CommandID: out.Receipt.Binding.CommandID, Outcome: "committed"}})
 }
 
 func domainHTTPCompletionValid(s domainHTTPState, result identity.CommandResult, operation, record string) bool {
 	b := result.Binding
 	return result.Validate() == nil && result.Outcome == identity.CommitOutcomeCommitted && result.Feature != nil && b.TenantID == s.browser.TenantID && b.UserID == s.user && b.ActorID == identity.ActorID(s.user) && b.ActorKind == authorization.SubjectUser && b.OperationID == operation && result.Feature.Operation.OperationID == operation && b.RecordID == record
+}
+
+// The wire names of the two domain-proof methods. Any other value is refused.
+const (
+	domainHTTPMethodDNS   = "dns-txt"
+	domainHTTPMethodHTTPS = "https-well-known"
+)
+
+func domainHTTPMethod(name string) sso.DomainProofMethod {
+	switch name {
+	case domainHTTPMethodDNS:
+		return sso.DomainProofDNS
+	case domainHTTPMethodHTTPS:
+		return sso.DomainProofHTTPS
+	default:
+		return sso.DomainProofMethodInvalid
+	}
+}
+
+func domainHTTPMethodName(method sso.DomainProofMethod) string {
+	if method == sso.DomainProofHTTPS {
+		return domainHTTPMethodHTTPS
+	}
+	return domainHTTPMethodDNS
+}
+
+// domainHTTPOwner is where the challenge must be published: the TXT record
+// name for DNS, the exact well-known URL for HTTPS.
+func domainHTTPOwner(method sso.DomainProofMethod, domain string) string {
+	if method == sso.DomainProofHTTPS {
+		return "https://" + domain + "/.well-known/golib-sso"
+	}
+	return "_golib-sso." + domain + "."
+}
+
+func domainHTTPProofMethod(method sso.DomainProofMethod) organization.DomainMethod {
+	if method == sso.DomainProofHTTPS {
+		return organization.DomainHTTPS
+	}
+	return organization.DomainDNS
 }

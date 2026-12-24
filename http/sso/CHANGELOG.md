@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Breaking: `POST /v1/sso/domain-challenge` and `/v1/sso/domain-verify`
+  require `method`, `dns-txt` or `https-well-known`. An HTTPS challenge
+  publishes the exact `https://{domain}/.well-known/golib-sso` URL and body,
+  and verify projects the proof for the challenge's method.
+
 - `POST /v1/sso/provider/register-saml` accepts `idpMetadata`, a UTF-8 IdP
   metadata document of at most 1 MiB (and within the deployment body limit),
   instead of `configuration`; exactly one of the two must be present.
