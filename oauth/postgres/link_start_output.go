@@ -171,7 +171,7 @@ func (p *rpStartPhase) stateLifetime() (time.Time, time.Time, error) {
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	life, err := original.Lifetime(p.input.Started)
+	life, err := original.LifetimeAcross(p.input.Started)
 	if err != nil || !life.Fresh {
 		return time.Time{}, time.Time{}, identity.ForbiddenError{}
 	}
@@ -500,7 +500,7 @@ func (p *rpStartPhase) committedRedirect(ctx context.Context) (oauth.LinkStartRe
 	if err != nil || !sameRPFields(fields, p.input.Session) {
 		return result, identity.ForbiddenError{}
 	}
-	life, err := current.Session.Lifetime(now.UTC())
+	life, err := current.Session.LifetimeAcross(now.UTC())
 	if err != nil || !life.Fresh {
 		return result, identity.ForbiddenError{}
 	}
