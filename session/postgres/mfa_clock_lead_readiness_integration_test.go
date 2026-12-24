@@ -41,3 +41,33 @@ ALTER TABLE clock_lead_sessions.sessions DROP CONSTRAINT session_record_binding_
 		t.Logf("refused: %v", err)
 	}
 }
+
+// TestMFAClockLeadReadinessReportsAStoppedMigrationPostgres stops the clock
+// lead after its validate stage and requires both readiness checks to report
+// ErrMFAClockLeadIncomplete, not ErrMFAClockLeadReplaced.
+func TestMFAClockLeadReadinessReportsAStoppedMigrationPostgres(t *testing.T) {
+	ctx, pool, _ := anonymousSessionDatabase(t)
+	installClockLeadHistory(t, ctx, pool, append(clockLeadBase(), clockLeadOAuth()))
+	seedClockLeadSession(t, ctx, pool)
+	steps, err := (MFAClockLeadMigrationSource{Schema: clockLeadSchema, Version: 100}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps[:2] {
+		runClockLeadStep(t, ctx, pool, step)
+	}
+	for _, check := range []func() error{
+		func() error { return RequireOAuthMFASessionSchema(ctx, pool, clockLeadSchema) },
+		func() error { return RequireMFAClockLeadSessionSchema(ctx, pool, clockLeadSchema) },
+	} {
+		err := check()
+		if !errors.Is(err, ErrMFAClockLeadIncomplete) || errors.Is(err, ErrMFAClockLeadReplaced) || !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("readiness did not report the stopped migration", err)
+		}
+		t.Logf("refused: %v", err)
+	}
+	runClockLeadStep(t, ctx, pool, steps[2])
+	if err := RequireMFAClockLeadSessionSchema(ctx, pool, clockLeadSchema); err != nil {
+		t.Fatal("finished migration refused", err)
+	}
+}

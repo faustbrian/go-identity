@@ -906,7 +906,9 @@ its existing error ("predecessor constraints missing, ambiguous or already
 expanded", SQLSTATE 55000): the guard is a second record-binding check. A
 schema whose clock-lead clauses sit under another name, or whose clock-lead
 record and continuation checks are not both present, is refused at startup
-with a ForbiddenError joined with `ErrMFAClockLeadReplaced`.
+with a ForbiddenError joined with `ErrMFAClockLeadReplaced`. A clock lead stopped
+before its cutover is refused with a ForbiddenError joined with
+`ErrMFAClockLeadIncomplete` instead; rerun the migration to finish it.
 
 At startup, call `RequireMFAClockLeadSessionSchema` for every schema that
 installs the clock lead, and `RequireOAuthMFASessionSchema` for every schema
