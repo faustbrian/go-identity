@@ -116,7 +116,7 @@ func (s *ssoProviderRegisterSAMLState) RegisterSAMLProvider(ctx context.Context,
 		return sso.ProviderRegisterSamlResult{}, err
 	}
 	return native.ProviderRegisterSaml(ctx, ssopg.ProviderSAMLRegistrationBrowserRequest{
-		Configuration: r.Configuration, Domains: r.Domains, Mapping: r.Mapping, Key: r.Key,
+		Configuration: r.Configuration, IDPMetadata: r.IDPMetadata, Domains: r.Domains, Mapping: r.Mapping, Key: r.Key,
 	})
 }
 

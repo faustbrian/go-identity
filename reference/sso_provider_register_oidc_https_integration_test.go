@@ -5,7 +5,9 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -43,7 +45,7 @@ func TestReferencePostgresSSOProviderRegisterOAuthHTTPS(t *testing.T) {
 }
 
 func TestReferencePostgresSSOProviderRegisterSAMLHTTPS(t *testing.T) {
-	for _, history := range []string{"fresh", "installed-oidc"} {
+	for _, history := range []string{"fresh", "installed-oidc", "fresh-metadata"} {
 		t.Run(history, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderRegisterSAMLHTTPS: history})
 		})
@@ -77,6 +79,13 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf, protocol, history string,
 ) {
 	t.Helper()
+	submitted := history == "fresh-metadata"
+	if submitted && protocol != "saml" {
+		t.Fatal("a submitted metadata document applies only to SAML registration")
+	}
+	if submitted {
+		history = "fresh"
+	}
 	if protocol != "oidc" && protocol != "oauth2" && protocol != "saml" || history != "fresh" && history != "installed-oidc" || protocol == "oidc" && history != "fresh" {
 		t.Fatal("registration witness requires an explicit supported protocol and install history")
 	}
@@ -272,6 +281,22 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 				"verifiedEmailClaim": mapping.VerifiedEmailClaim, "displayNameClaim": mapping.DisplayNameClaim}}
 		discoveryPrivate = []string{base64.StdEncoding.EncodeToString(idp.certificateDER)}
 	}
+	// The submitted-document variant registers the same IdP fields from one
+	// metadata document instead of explicit configuration.
+	samlDocument := func(redirect string) string {
+		return `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="` + samlConfiguration.EntityID + `">` +
+			`<md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>` +
+			base64.StdEncoding.EncodeToString(samlConfiguration.SigningCertificates[0]) + `</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>` +
+			`<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="` + redirect + `"/></md:IDPSSODescriptor></md:EntityDescriptor>`
+	}
+	var metadataPin string
+	if submitted {
+		document := samlDocument(samlConfiguration.RedirectEndpoint)
+		digest := sha256.Sum256([]byte(document))
+		metadataPin = hex.EncodeToString(digest[:])
+		delete(intent, "configuration")
+		intent["idpMetadata"] = document
+	}
 	type response struct {
 		status int
 		body   []byte
@@ -454,8 +479,12 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 	}
 	if protocol == "saml" {
 		changed["domains"] = domains
-		changed["configuration"] = map[string]any{"entityID": samlConfiguration.EntityID, "redirectEndpoint": samlConfiguration.RedirectEndpoint + "/changed",
-			"signingCertificates": intent["configuration"].(map[string]any)["signingCertificates"]}
+		if submitted {
+			changed["idpMetadata"] = samlDocument(samlConfiguration.RedirectEndpoint + "/changed")
+		} else {
+			changed["configuration"] = map[string]any{"entityID": samlConfiguration.EntityID, "redirectEndpoint": samlConfiguration.RedirectEndpoint + "/changed",
+				"signingCertificates": intent["configuration"].(map[string]any)["signingCertificates"]}
+		}
 		if out := post(reconstructed, path, changed, key, csrf); out.status != http.StatusConflict || state() != after {
 			t.Fatal("changed SAML configuration reused original keyed registration", out.status)
 		}
@@ -514,12 +543,13 @@ func proveReferenceSSOProviderRegistrationHTTPS(t *testing.T, ctx context.Contex
 	defer clear(plain)
 	if protocol == "saml" {
 		var retained struct {
-			IdP     sso.SAMLConfigurationSpec
-			Origin  string
-			Mapping sso.AttributeMappingSpec
-			Domains []string
+			IdP            sso.SAMLConfigurationSpec
+			Origin         string
+			Mapping        sso.AttributeMappingSpec
+			Domains        []string
+			MetadataSHA256 string
 		}
-		if json.Unmarshal(plain, &retained) != nil || !reflect.DeepEqual(retained.IdP, samlConfiguration) || retained.Origin != trustedSAMLOrigin ||
+		if json.Unmarshal(plain, &retained) != nil || !reflect.DeepEqual(retained.IdP, samlConfiguration) || retained.Origin != trustedSAMLOrigin || retained.MetadataSHA256 != metadataPin ||
 			retained.Mapping != mapping || !reflect.DeepEqual(retained.Domains, domains) || state() != after {
 			t.Fatal("native encrypted SAML configuration, stable SP origin, mapping or pending domains differ from original input")
 		}

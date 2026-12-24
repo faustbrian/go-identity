@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- SAML provider registration over HTTPS accepts a submitted IdP metadata
+  document, and the Reference proves it stores the imported IdP fields with
+  the document's digest pinned.
+
 - Add `APIKey.OrganizationArchive` and
   `FeatureSet.ReconcileAPIKeyOrganizationArchives`: committed organization
   archives durably revoke the organization's API keys, with a paged recovery
