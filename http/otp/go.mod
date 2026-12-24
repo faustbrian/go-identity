@@ -7,14 +7,14 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220064427-add80efc27d3
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261223165549-2df3b7ab480d
-	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
+	github.com/faustbrian/go-identity v0.0.0-20261224222555-1aa46d3257c9
+	github.com/faustbrian/go-identity/email v0.0.0-20261224222555-1aa46d3257c9
 	github.com/faustbrian/go-identity/http v0.0.0-20261224002604-598d054478b6
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261216091803-deb27db79ad2
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261224222555-1aa46d3257c9
 	github.com/faustbrian/go-identity/otp v0.0.0-20261224012135-11dd7ce76f0a
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
-	github.com/faustbrian/go-identity/session v0.0.0-20261223122352-ac94edde1540
+	github.com/faustbrian/go-identity/session v0.0.0-20261224222555-1aa46d3257c9
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
@@ -27,9 +27,9 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-clock v1.2.1 // indirect
 	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
-	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838 // indirect
+	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6 // indirect
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a // indirect
-	github.com/faustbrian/go-identity/risk v0.0.0-20261221120007-d4bdcf0b5767 // indirect
+	github.com/faustbrian/go-identity/risk v0.0.0-20261224222555-1aa46d3257c9 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.0 // indirect
 	github.com/faustbrian/go-jsonrpc v1.1.3 // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3 // indirect
