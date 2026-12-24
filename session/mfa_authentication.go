@@ -64,7 +64,10 @@ func NewMFAAuthentication(p MFAAuthenticationSpec) (MFAAuthentication, error) {
 			return MFAAuthentication{}, ErrInvalidSession
 		}
 	}
-	if p.CommandID == p.PrimaryCommandID || p.CommandID == p.ContinuationID || p.PrimaryCommandID == p.ContinuationID || p.ContinuationScopeDigest == ([32]byte{}) || p.EnrollmentVersion == 0 || p.FactorAuthorityVersion == 0 || p.ContinuationVersion == 0 || !validTime(p.VerifiedAt) || !validTime(p.ValidUntil) || !p.ValidUntil.After(p.VerifiedAt) || p.ValidUntil.Sub(p.VerifiedAt) > 5*time.Minute {
+	// ValidUntil is the continuation deadline on the application clock and
+	// VerifiedAt a database stamp, so the 5-minute ceiling admits
+	// identity.MaximumStampLead, as the session record CHECK does.
+	if p.CommandID == p.PrimaryCommandID || p.CommandID == p.ContinuationID || p.PrimaryCommandID == p.ContinuationID || p.ContinuationScopeDigest == ([32]byte{}) || p.EnrollmentVersion == 0 || p.FactorAuthorityVersion == 0 || p.ContinuationVersion == 0 || !validTime(p.VerifiedAt) || !validTime(p.ValidUntil) || !p.ValidUntil.After(p.VerifiedAt) || p.ValidUntil.Sub(p.VerifiedAt) > 5*time.Minute+identity.MaximumStampLead {
 		return MFAAuthentication{}, ErrInvalidSession
 	}
 	switch p.Method {

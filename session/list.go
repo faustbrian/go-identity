@@ -288,7 +288,7 @@ func projectVersionedSessionPage(page SessionPage, query SessionPageQuery, calle
 			continue
 		}
 		if errors.Is(e, ErrExpired) {
-			lifetime, e = row.Session.Lifetime(r.LastActivityAt)
+			lifetime, e = row.Session.LifetimeAcross(r.LastActivityAt)
 			if e != nil {
 				return nil, "", ErrUnavailable
 			}
