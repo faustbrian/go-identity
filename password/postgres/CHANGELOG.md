@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Add `AnonymizedPasswordCompletion`, the `identity/password` anonymization
+  consumer checkpoint, and `UserAnonymizeCompletionMigrationSource`, which
+  adds its immutable acknowledgement table. `Complete` seals one Applied
+  acknowledgement for the admitted generation only when no native Password
+  material and no kernel-owned Password input or output for the user
+  remains, rechecked in the checkpoint transaction; a hold or remaining data
+  leaves the generation pending, and a retry returns the first checkpoint.
+  Phone reset inputs sealed before recipient provenance need
+  `HistoricalPhoneResetInputs`; without it any such input in the tenant
+  keeps completion Remaining, and more than one page of 64 also stays
+  Remaining. Retained preparation of a reset, phone reset, email-OTP reset
+  completion or admin password set that did not commit keeps every
+  completion in the tenant Remaining until terminal erasure lands. Each
+  Remaining that no eraser for the user can clear carries a Reason.
+  `ReadUserAnonymizePasswordCompletion` is the trusted same-primary
+  completion source. No application wiring yet.
+
 - Add `PhonePasswordResetRequestService.KeyedPasswordResetRequestReplay`,
   a read-only probe reporting whether a key already holds this exact phone
   reset request's committed original, eligible or suppressed, so a transport
