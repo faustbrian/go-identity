@@ -175,7 +175,7 @@ func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.C
 }
 
 // OAuthSigninMFARequired reports whether the authenticated refusal is the
-// sealed mfa-required output, so its denial audit reads mfa_required. It
+// sealed mfa-required output, so its denial audit reads step_up_required. It
 // binds the exact original command and generation and performs no IO.
 func (p *signinCallbackPhase) OAuthSigninMFARequired(ctx context.Context, original identity.Command, generation uint64, wire []byte) (bool, error) {
 	if p == nil || original != p.original {

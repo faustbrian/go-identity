@@ -224,7 +224,7 @@ func mustScope(t *testing.T, p *oauthMFAChallengePhase) kernel.MFAContinuationPl
 }
 
 // The mfa-required signin is not a failure: the kernel audits it as
-// mfa_required, and the signin plan cannot carry failure counters or risk
+// step_up_required, and the signin plan cannot carry failure counters or risk
 // evidence, so its refusal terminal charges nothing toward lockout.
 func TestSigninMFARequiredIsNotAFailure(t *testing.T) {
 	owner, phase := signinMFAFixture(t)

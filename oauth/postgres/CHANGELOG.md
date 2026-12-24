@@ -12,7 +12,7 @@
   the factor and policy generations, consumes the original browser and
   persists the continuation and its child. A replay converges on the same
   challenge and returns it without the bearer.
-  Its refusal audit reads `mfa_required`, and the signin plan carries no
+  Its refusal audit reads `step_up_required`, and the signin plan carries no
   failure counter or risk evidence, so an MFA user never drifts toward
   lockout.
 

@@ -223,7 +223,8 @@ func (p *oauthMFAChallengePhase) ApplyFeature(ctx context.Context, w kernel.Work
 	if err := p.checkTime(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	return identity.FeatureReceipt{Operation: kernel.OAuthMFAChallengeOperation()}, nil
+	// The record-required challenge creates its record at version 1.
+	return identity.FeatureReceipt{Operation: kernel.OAuthMFAChallengeOperation(), AfterVersion: 1}, nil
 }
 
 // requirePolicy re-locks the authorization generation the signin sealed and

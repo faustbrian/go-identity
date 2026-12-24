@@ -236,7 +236,11 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	var refused identity.ForbiddenError
 	if s.mfa != nil && receipt.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, &refused)) {
 		if challenge, handled, e := s.continueMFA(ctx, p); handled {
-			return challenge, e
+			if e != nil {
+				// Keep the signin's command identity for recovery.
+				return out, e
+			}
+			return challenge, nil
 		}
 	}
 	// The journal replayed this exact key and token's terminal refusal. Only

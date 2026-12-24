@@ -217,6 +217,12 @@ func (s *SigninCompletionService) continueMFA(ctx context.Context, p *signinCall
 	}
 	defer clear(wire)
 	output, err := p.openRefusalOutput(ctx, generation, wire)
+	var refused identity.ForbiddenError
+	if err != nil && !errors.As(err, &refused) {
+		// The retained output exists but cannot be read now: the outcome is
+		// unknown, not a refusal.
+		return oauth.SigninCallbackResult{}, true, err
+	}
 	if err != nil || output.Reason != preparationRefusalMFA {
 		return oauth.SigninCallbackResult{}, false, nil
 	}
@@ -305,7 +311,6 @@ func (s *SigninCompletionService) challenge(ctx context.Context, p *signinCallba
 	if err != nil {
 		return oauth.SigninCallbackResult{}, err
 	}
-	replayed := false
 	reservation, receipt, err := coordinator.ReserveCommand(ctx, b, command, plan)
 	if err == nil && reservation != (kernel.Reservation{}) {
 		work, e := coordinator.Begin(ctx, reservation)
@@ -320,16 +325,15 @@ func (s *SigninCompletionService) challenge(ctx context.Context, p *signinCallba
 				receipt, err = coordinator.Commit(work, receipt)
 			}
 		}
-	} else if err == nil {
-		replayed = true
 	}
 	var conflict identity.ConflictError
-	if errors.As(err, &conflict) {
-		// A concurrent replay of the same signin reserved its own challenge
-		// first. Report that original outcome instead of a second one.
+	if err == nil && reservation == (kernel.Reservation{}) || errors.As(err, &conflict) {
+		// The journal already holds this challenge: an exact replay or a
+		// concurrent duplicate of the same signin. Report the original.
 		if out, found, e := s.existingChallenge(ctx, signin, b, callback); found || e != nil {
 			return out, e
 		}
+		return oauth.SigninCallbackResult{}, identity.UnknownCommitError{CommandID: b.CommandID}
 	}
 	if err != nil {
 		return oauth.SigninCallbackResult{}, err
@@ -337,11 +341,8 @@ func (s *SigninCompletionService) challenge(ctx context.Context, p *signinCallba
 	if receipt.Outcome != identity.CommitOutcomeCommitted {
 		return oauth.SigninCallbackResult{}, identity.UnknownCommitError{CommandID: b.CommandID}
 	}
-	result := oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: id, Methods: s.mfa.methods, ExpiresAt: until, Replayed: replayed, Callback: callback}
-	if !replayed {
-		result.Proof = proof
-	}
-	challenge, err := oauth.NewSigninMFAChallenge(result, !replayed)
+	result := oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: id, Methods: s.mfa.methods, ExpiresAt: until, Proof: proof, Callback: callback}
+	challenge, err := oauth.NewSigninMFAChallenge(result, true)
 	if err != nil {
 		return oauth.SigninCallbackResult{}, err
 	}
