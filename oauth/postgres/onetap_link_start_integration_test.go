@@ -60,21 +60,13 @@ func oneTapLinkSignedInFixture(t *testing.T) oneTapLinkSignedIn {
 // such as its provider authority, before the link owner is built.
 func oneTapLinkSignedInFixtureWith(t *testing.T, prepare func(context.Context, *database.Pool, *OneTapStartConfig)) oneTapLinkSignedIn {
 	t.Helper()
-	return oneTapLinkSignedInFixtureOn(t, prepare, clock.System{})
-}
-
-// oneTapLinkSignedInFixtureOn issues the password sessions and validates them
-// in the link start on app, the application clock of the host that signed the
-// user in, which may run ahead of or behind PostgreSQL.
-func oneTapLinkSignedInFixtureOn(t *testing.T, prepare func(context.Context, *database.Pool, *OneTapStartConfig), app clock.Clock) oneTapLinkSignedIn {
-	t.Helper()
 	ctx, pool, start, signinCompletion, config, signing, c := oneTapNativeCallbackFixtureWithStart(t, true)
 	if prepare != nil {
 		prepare(ctx, pool, &c)
 	}
-	sessions, lookup, csrfKey := oneTapLinkPasswordSessions(t, ctx, pool, c, app)
+	sessions, lookup, csrfKey := oneTapLinkPasswordSessions(t, ctx, pool, c)
 	config.CSRF, config.Issuer.LookupKey = csrfKey, lookup
-	link, err := NewAssertionOneTapLinkStartService(pool, oneTapLinkStartConfigOn(c, config, app))
+	link, err := NewAssertionOneTapLinkStartService(pool, oneTapLinkStartConfig(c, config))
 	if err != nil {
 		t.Fatal("configure link start", err)
 	}
@@ -116,7 +108,7 @@ func (t oneTapLinkPoolTx) Exec(ctx context.Context, sql string, args ...any) (in
 // oneTapLinkPasswordSessions signs each test user in with a real password
 // through the native password owner and returns the sessions' bearers and CSRF
 // tokens and the keys that verify them.
-func oneTapLinkPasswordSessions(t *testing.T, ctx context.Context, pool *database.Pool, c OneTapStartConfig, app clock.Clock) ([]oneTapLinkTestSession, session.DigestKey, session.CSRFKey) {
+func oneTapLinkPasswordSessions(t *testing.T, ctx context.Context, pool *database.Pool, c OneTapStartConfig) ([]oneTapLinkTestSession, session.DigestKey, session.CSRFKey) {
 	t.Helper()
 	for _, source := range []migrations.Source{passwordpg.MigrationSource{}} {
 		history, err := source.Load(ctx)
@@ -191,7 +183,7 @@ ALTER TABLE onetap_sessions.session_issuances ADD CONSTRAINT session_issuances_p
 	sc := passwordpg.SigninConfig{Repository: passwordpg.Config{MaximumDuration: fixtureStepDeadline, HashPolicy: hashPolicy},
 		Verifier: password.VerifierConfig{Primitive: crypto, MaximumBytes: 128, Timeout: time.Second, DummyHash: hash, Now: time.Now}, Session: c.Session, Profile: profile,
 		Address: email.AddressPolicy{MaximumBytes: 512, Canonicalization: normalization}, FlowKeys: []session.DigestKey{flowKey},
-		Issuance: session.IssuerConfig{Clock: app, MaximumDuration: fixtureStepDeadline, LookupKey: lookup, TokenSize: 32, Cookie: cookies}, CSRFKey: csrfKey,
+		Issuance: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: fixtureStepDeadline, LookupKey: lookup, TokenSize: 32, Cookie: cookies}, CSRFKey: csrfKey,
 		Risk:        oneTapStartIntegrationRisk(t, pool, &oneTapStartCounterBoundary{}),
 		Coordinator: kernel.CoordinatorConfig{MaximumDuration: fixtureCoordinatorDeadline, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {95}}, QueryPolicy: &query, AdmissionPolicy: &query},
 		SigningKey:  signer, VerificationKeys: map[string]ed25519.PublicKey{"link-signin": public}, Issuer: "issuer", Environment: "test", ProofTTL: time.Minute, PolicyID: "login",
@@ -251,14 +243,9 @@ func oneTapLinkPasswordProfile(c OneTapStartConfig) sessionpg.IdentifierAdmissio
 }
 
 func oneTapLinkStartConfig(c OneTapStartConfig, completion OneTapCompletionConfig) OneTapLinkStartConfig {
-	return oneTapLinkStartConfigOn(c, completion, clock.System{})
-}
-
-// oneTapLinkStartConfigOn validates the original session on app.
-func oneTapLinkStartConfigOn(c OneTapStartConfig, completion OneTapCompletionConfig, app clock.Clock) OneTapLinkStartConfig {
 	return OneTapLinkStartConfig{Start: c, CSRFKeys: []session.CSRFKey{completion.CSRF}, Session: sessionpg.SessionServiceConfig{Repository: c.Session,
 		Profile:    oneTapLinkPasswordProfile(c),
-		Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: "identity", Clock: app, MaximumDuration: fixtureSessionDeadline, ClockUncertainty: 100 * time.Millisecond, LookupKeys: []session.DigestKey{completion.Issuer.LookupKey}}}}
+		Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: "identity", Clock: clock.System{}, MaximumDuration: fixtureSessionDeadline, ClockUncertainty: 100 * time.Millisecond, LookupKeys: []session.DigestKey{completion.Issuer.LookupKey}}}}
 }
 
 func (f oneTapLinkSignedIn) request(t *testing.T, key string) OneTapLinkStartRequest {
