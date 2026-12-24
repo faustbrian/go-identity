@@ -17,13 +17,14 @@ func TestUserAnonymizeApplicationReadRefusesUnknownConsumer(t *testing.T) {
 		userAnonymizeAppliedMFAConsumer:          readUserAnonymizeMFAApplicationSQL,
 		userAnonymizeAppliedEmailConsumer:        readUserAnonymizeEmailApplicationSQL,
 		userAnonymizeAppliedOAuthConsumer:        readUserAnonymizeOAuthApplicationSQL,
+		userAnonymizeAppliedSSOConsumer:          readUserAnonymizeSSOApplicationSQL,
 	} {
 		if got, err := userAnonymizeApplicationReadSQL(consumer); err != nil || got != want {
 			t.Fatal("wired consumer lost its own read", consumer, err)
 		}
 	}
 	var invalid identity.InvalidInputError
-	for _, consumer := range []string{"", "sso", "identity/password", "identity/session/", "identity/oauth/proxy", "identity/oauth/onetap"} {
+	for _, consumer := range []string{"", "scim", "identity/password", "identity/session/", "identity/oauth/proxy", "identity/oauth/onetap"} {
 		if got, err := userAnonymizeApplicationReadSQL(consumer); got != "" || !errors.As(err, &invalid) {
 			t.Fatal("unknown consumer fell back to another read", consumer, err)
 		}

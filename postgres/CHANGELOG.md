@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `NewUserAnonymizeSSOApplication` and `UserAnonymizeSSOCompletionSource`,
+  the kernel application of the `sso` user-anonymization consumer. Apply
+  records the original signed acknowledgement that go-sso's `SSOAnonymization`
+  stored for the exact scope and frozen contract, without signing again or
+  erasing anything. Only a first-checkpoint applied or not-applicable
+  acknowledgement closes the consumer; not-applicable is signed only by
+  go-sso's not_applicable consumer, which refuses while the host stores
+  retained SSO token custody for the user. Rows rely on
+  `UserAnonymizeConsumerOwnerMigrationSource`, which admits `sso`.
+
 - Add `UserAnonymizeOAuthApplication`, the kernel's application of the
   identity/oauth anonymization acknowledgement. It applies only the
   consumer's exact applied checkpoint 1, read through a trusted
