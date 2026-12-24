@@ -200,6 +200,21 @@ func TestAuthenticatedCommandOriginalBindingAndProvenance(t *testing.T) {
 	if err := c.validateOriginalAuthentication(s.Binding, request, original.Proof.ExpiresAt); err == nil {
 		t.Fatal("exclusive expiry admitted")
 	}
+	// The sign-in flow stamps the proof on the application clock; the
+	// reservation judges it on database time, which may trail that stamp.
+	for _, tc := range []struct {
+		name     string
+		database time.Time
+		admitted bool
+	}{
+		{"database trails the proof stamp", original.Proof.IssuedAt.Add(-100 * time.Millisecond), true},
+		{"database trails beyond the maximum lead", original.Proof.IssuedAt.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"database just before proof expiry", original.Proof.ExpiresAt.Add(-time.Nanosecond), true},
+	} {
+		if err := c.validateOriginalAuthentication(s.Binding, request, tc.database); (err == nil) != tc.admitted {
+			t.Fatal(tc.name, err)
+		}
+	}
 	alternate := *c.finalAuthentication
 	alternate.Namespace = "other-authority"
 	c.finalAuthentication = &alternate
