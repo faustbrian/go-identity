@@ -134,8 +134,12 @@ func (s *DeletionContributor) ContributeDeletionKeys(ctx context.Context, r apik
 	}
 	if admission.Held {
 		// A hold blocks new batches but never hides a committed completion.
-		if ack, err := s.recordedCompletion(call, r); err == nil {
+		ack, err := s.recordedCompletion(call, r)
+		if err == nil {
 			return apikey.DeletionKeyResult{State: apikey.DeletionKeysApplied, Held: true, Acknowledgement: ack}, nil
+		}
+		if !errors.Is(err, ErrDeletionCheckpointAbsent) {
+			return zero, err
 		}
 		return apikey.DeletionKeyResult{State: apikey.DeletionKeysPending, Held: true}, nil
 	}

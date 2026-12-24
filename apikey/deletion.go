@@ -44,8 +44,13 @@ const (
 
 // DeletionKeyResult describes this consumer only. Acknowledgement is present
 // only after the final exact owned key set and checkpoint are proven committed.
-// Pending/held/unknown results never acknowledge cleanup or account completion.
+// Pending and unknown results never acknowledge cleanup or account completion.
 // Revoked is this original batch's count, not a fresh grant or current status.
+//
+// A held result with State Applied reports only a committed completion that
+// the hold cannot hide: it carries the original Acknowledgement and no
+// Receipt, CheckpointVersion or Revoked, and it answers the same for any
+// batch CommandID of the scope.
 type DeletionKeyResult struct {
 	State             DeletionKeyState
 	Held              bool
