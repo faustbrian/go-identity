@@ -60,7 +60,7 @@ func (s *ProxyPreviewService) openGrant(ctx context.Context, row proxyPreviewRow
 	}()
 	issuer, audience := start.config.Capability.Crypto.Issuer, start.config.Capability.Audience
 	checked, err := s.crypto.Verify(ctx, proof, "identity.oauth.callback", audience)
-	if err != nil || !matchesProxyPreviewGrant(row.locator, issuer, audience, binding, checked.Payload()) {
+	if err != nil || !crossClockCapabilityCurrent(s.cryptoConfig, checked) || !matchesProxyPreviewGrant(row.locator, issuer, audience, binding, checked.Payload()) {
 		return zero, identity.ForbiddenError{}
 	}
 	plan, err := start.issuer.PrepareOAuthCallbackConsumption(ctx, expected, proof, replay)
