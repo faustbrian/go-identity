@@ -148,6 +148,8 @@ func TestMFAClockLeadReadinessClassification(t *testing.T) {
 		{"installed", nil, "", true},
 		{"missing or wrong pair", identity.ForbiddenError{}, "schema_incompatible", false},
 		{"replaced pair", errors.Join(identity.ForbiddenError{}, sessionpg.ErrMFAClockLeadReplaced), "schema_incompatible", false},
+		{"stopped before cutover", errors.Join(identity.ForbiddenError{}, sessionpg.ErrMFAClockLeadIncomplete), "schema_incompatible", false},
+		{"stopped before cutover, unjoined", sessionpg.ErrMFAClockLeadIncomplete, "schema_incompatible", false},
 		{"read failed", identity.UnavailableError{}, "schema_unavailable", false},
 	} {
 		if reason, ready := mfaClockLeadReadiness(tc.err); reason != tc.reason || ready != tc.ready {
