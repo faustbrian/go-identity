@@ -81,7 +81,7 @@ func nativeUpdateIntent(command identity.Command) (session.SessionCommand, time.
 		return fail()
 	}
 	s, _ := original.Bindings()
-	life, err := original.Lifetime(s.LastActivityAt)
+	life, err := original.LifetimeAcross(s.LastActivityAt)
 	if err != nil || !until.After(s.IssuedAt) || until.After(life.ExpiresAt) {
 		return fail()
 	}
