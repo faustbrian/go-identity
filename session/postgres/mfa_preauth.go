@@ -256,8 +256,19 @@ FOR SHARE OF f,j,k`, string(b.TenantID), string(s.Binding.ID), strconv.FormatUin
 	if err != nil {
 		return err
 	}
-	if original.Check(now, s.Binding, s.Cookie) != nil {
+	if !preAuthCheckAcrossClocks(original, s.Binding, s.Cookie, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// preAuthCheckAcrossClocks runs PreAuthTransaction.Check on database time
+// now. The issuer's application clock stamped IssuedAt and checks it there,
+// so database time judges the flow at identity.DeadlineInstant(now,
+// IssuedAt), as RequirePreAuth does: an IssuedAt up to
+// identity.MaximumStampLead ahead is admitted and the expiry is judged no
+// earlier than now.
+func preAuthCheckAcrossClocks(flow session.PreAuthTransaction, binding session.PreAuthBinding, cookie session.TokenDigest, now time.Time) bool {
+	at, err := identity.DeadlineInstant(now, binding.IssuedAt)
+	return err == nil && flow.Check(at, binding, cookie) == nil
 }
