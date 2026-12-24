@@ -395,8 +395,8 @@ func TestAddressQueriesRejectMalformedPrimaryPartitions(t *testing.T) {
 			s.Identifiers[1], s.Identifiers[2] = s.Identifiers[2], s.Identifiers[1]
 		},
 		"duplicate mailbox": func(s *identity.IdentifierState) { s.Identifiers[2].CanonicalValue = s.Identifiers[0].CanonicalValue },
-		"future verification": func(s *identity.IdentifierState) {
-			s.Verifications[0].VerifiedAt = (addressQueryClock{}).Now().Add(time.Second)
+		"verification beyond the maximum stamp lead": func(s *identity.IdentifierState) {
+			s.Verifications[0].VerifiedAt = (addressQueryClock{}).Now().Add(identity.MaximumStampLead + time.Second)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

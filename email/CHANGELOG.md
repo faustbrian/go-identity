@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Address queries observe the identifier partition at
+  `identity.DeadlineInstant` of the application clock and every
+  database-stamped `VerifiedAt`, so a verification up to
+  `identity.MaximumStampLead` ahead lists instead of failing as unavailable.
+  One further ahead is still refused. Requires the root release with
+  `DeadlineInstant`.
+
 - Admit the closed current-confirm-v1 change-request origin for existing managed
   new-address verification, preserving original keyed intent and expiry while
   requiring a previous primary. Old-address consumption remains native-owned.

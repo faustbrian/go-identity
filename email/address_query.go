@@ -233,10 +233,17 @@ func (s *AddressQueryService) read(ctx context.Context, tenant identity.TenantID
 	if state.User.Validate(tenant) != nil || state.User.ID != target || state.AuthorityVersion == 0 || len(state.Identifiers) > 128 || len(state.Identifiers) != len(state.Verifications) {
 		return zero, empty, time.Time{}, identity.UnavailableError{}
 	}
+	// VerifiedAt is database time and now the application clock, so the
+	// partition and its projections are observed at identity.DeadlineInstant
+	// of both.
+	observedAt, err := addressObservedAt(now, state.Verifications)
+	if err != nil {
+		return zero, empty, time.Time{}, identity.UnavailableError{}
+	}
 	if len(state.Identifiers) != 0 {
 		// The kernel projection validates the complete ordered partition, including
 		// non-email rows and duplicate values/primaries, without disclosing values.
-		if _, err := identity.NewIdentifierProjection(identity.IdentifierProjectionSpec{TenantID: tenant, UserID: target, IdentifierID: state.Identifiers[0].ID, State: state, Values: identity.IdentifierValuesOmitted, ObservedAt: now}); err != nil {
+		if _, err := identity.NewIdentifierProjection(identity.IdentifierProjectionSpec{TenantID: tenant, UserID: target, IdentifierID: state.Identifiers[0].ID, State: state, Values: identity.IdentifierValuesOmitted, ObservedAt: observedAt}); err != nil {
 			return zero, empty, time.Time{}, identity.UnavailableError{}
 		}
 	}
@@ -250,7 +257,7 @@ func (s *AddressQueryService) read(ctx context.Context, tenant identity.TenantID
 	if err := s.allow(ctx, dc); err != nil {
 		return zero, empty, time.Time{}, err
 	}
-	return state, dc, now, nil
+	return state, dc, observedAt, nil
 }
 
 func (s *AddressQueryService) allow(ctx context.Context, dc authorization.DecisionContext) error {
@@ -358,4 +365,16 @@ func addressContextError(ctx context.Context) error {
 	default:
 		return nil
 	}
+}
+
+// addressObservedAt returns identity.DeadlineInstant of an application clock
+// reading and every database-stamped VerifiedAt of the partition.
+func addressObservedAt(now time.Time, verifications []identity.Verification) (time.Time, error) {
+	stamps := make([]time.Time, 0, len(verifications))
+	for _, verification := range verifications {
+		if !verification.VerifiedAt.IsZero() {
+			stamps = append(stamps, verification.VerifiedAt)
+		}
+	}
+	return identity.DeadlineInstant(now, stamps...)
 }
