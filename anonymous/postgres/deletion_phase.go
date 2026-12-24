@@ -80,10 +80,18 @@ func (p *deletionPhase) checkShared(ctx context.Context, w kernel.Work) error {
 		return err
 	}
 	local := c.Validation.Clock.Now()
-	if !readInstant(local) || !now.Before(p.input.Until) || !local.Before(p.input.Until) || now.Before(p.input.PreparedAt) || local.Before(p.input.PreparedAt) || p.input.Until.After(now.Add(20*time.Second)) {
+	if !deletionTimeAdmitted(now, local, p.input.PreparedAt, p.input.Until) {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// deletionTimeAdmitted judges a deletion at database time now and application
+// time local. PreparedAt is database time and Until an application read start
+// plus at most 20s, so each is judged against the other clock within
+// identity.MaximumStampLead; the deadline is judged on both clocks.
+func deletionTimeAdmitted(now, local, prepared, until time.Time) bool {
+	return readInstant(local) && now.Before(until) && local.Before(until) && !now.Before(prepared) && !stampedAhead(local, prepared) && !until.After(now.Add(20*time.Second+identity.MaximumStampLead))
 }
 
 func (p *deletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {

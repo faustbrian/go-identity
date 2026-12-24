@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: self-deletion and upgrade judge the database-stamped preparation
+  time on the application clock, and the deletion observation ceiling on
+  database time, within `identity.MaximumStampLead`, so a database clock
+  leading or trailing the application no longer refuses them. Requires the
+  go-identity release with `DeadlineInstant`.
+
 - Keyed self-deletion now refuses an explicit policy Deny with
   `identity.ForbiddenError` (403) instead of a redacted 503; an authorization
   outage stays unavailable. A wrong guest credential or synchronizer was already
