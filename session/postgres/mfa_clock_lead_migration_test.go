@@ -25,7 +25,7 @@ func TestMFAClockLeadMigrationStagesAndLocks(t *testing.T) {
 	if !strings.Contains(expand, "ADD CONSTRAINT session_record_binding_clock_lead_v1 CHECK (%s) NOT VALID") || strings.Contains(expand, "VALIDATE CONSTRAINT") || strings.Contains(expand, "DROP CONSTRAINT") {
 		t.Fatal("expansion must only add NOT VALID")
 	}
-	for _, want := range []string{"requires OAuthMFAMigrationSource", "requires MFAOTPRecordMigrationSource"} {
+	for _, want := range []string{"requires OAuthMFAMigrationSource, or record binding v9, passkey_mfa_v1 or trusted_device_v1", "requires MFAOTPRecordMigrationSource", "session_credential_continuation_v6", "session_credential_continuation_trusted_device_v1"} {
 		if !strings.Contains(expand, want) {
 			t.Fatal("expansion lost an install-order refusal", want)
 		}
@@ -33,7 +33,7 @@ func TestMFAClockLeadMigrationStagesAndLocks(t *testing.T) {
 	if !strings.Contains(validate, "VALIDATE CONSTRAINT session_record_binding_clock_lead_v1") || strings.Contains(validate, "DROP CONSTRAINT") {
 		t.Fatal("validation changed")
 	}
-	if !strings.Contains(cutover, "DROP CONSTRAINT IF EXISTS session_record_binding_oauth_mfa_v1") || !strings.Contains(cutover, "RENAME CONSTRAINT") {
+	if !strings.Contains(cutover, "DROP CONSTRAINT IF EXISTS %I") || !strings.Contains(cutover, "RENAME CONSTRAINT") || !strings.Contains(validate, "VALIDATE CONSTRAINT session_record_binding_clock_lead_guard_v1") {
 		t.Fatal("cutover changed")
 	}
 	for _, bad := range []MFAClockLeadMigrationSource{{Schema: "session_store"}, {Schema: "bad schema", Version: 90}} {

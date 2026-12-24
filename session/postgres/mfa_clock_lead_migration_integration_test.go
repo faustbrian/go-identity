@@ -52,24 +52,38 @@ func TestMFAClockLeadMigrationPostgres(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		history     []migrations.Source
+		previous    string
 		securityKey bool
 	}{
-		{"every record source then OAuth MFA", full, true},
-		{"v9 then OAuth MFA", append(clockLeadBase(), clockLeadOAuth()), false},
-		{"v9, security key then OAuth MFA", append(clockLeadBase(), SecurityKeyMFARecordMigrationSource{Schema: schema, Version: 40, PreviousConstraint: "session_record_binding_v9"}, clockLeadOAuth()), true},
+		{"every record source then OAuth MFA", full, oauthMFARecordConstraint, true},
+		{"v9 then OAuth MFA", append(clockLeadBase(), clockLeadOAuth()), oauthMFARecordConstraint, false},
+		{"v9, security key then OAuth MFA", append(clockLeadBase(), SecurityKeyMFARecordMigrationSource{Schema: schema, Version: 40, PreviousConstraint: "session_record_binding_v9"}, clockLeadOAuth()), oauthMFARecordConstraint, true},
+		{"v9 without OAuth MFA", clockLeadBase(), "session_record_binding_v9", false},
+		{"passkey MFA without OAuth MFA", append(clockLeadBase(), PasskeyMFAMigrationSource{Schema: schema, Version: 10, PreviousConstraint: "session_record_binding_v9"}), "session_record_binding_passkey_mfa_v1", false},
+		{"trusted device without OAuth MFA", append(clockLeadBase(), PasskeyMFAMigrationSource{Schema: schema, Version: 10, PreviousConstraint: "session_record_binding_v9"}, TrustedDeviceRecordMigrationSource{Schema: schema, Version: 20, PreviousConstraint: "session_record_binding_passkey_mfa_v1"}), "session_record_binding_trusted_device_v1", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			oauth := tc.previous == oauthMFARecordConstraint
 			ctx, pool, _ := anonymousSessionDatabase(t)
 			installClockLeadHistory(t, ctx, pool, tc.history)
 			spec := seedClockLeadSession(t, ctx, pool)
 			retained := clockLeadRow(t, ctx, pool)
-			if err := RequireOAuthMFASessionSchema(ctx, pool, schema); err != nil {
+			if err := RequireOAuthMFASessionSchema(ctx, pool, schema); (err == nil) != oauth {
 				t.Fatal("OAuth MFA readiness before the clock lead", err)
+			}
+			if err := RequireMFAClockLeadSessionSchema(ctx, pool, schema); !errors.As(err, new(identity.ForbiddenError)) || errors.Is(err, ErrMFAClockLeadReplaced) {
+				t.Fatal("clock-lead readiness admitted a schema without the clock lead", err)
 			}
 			before := clockLeadConstraints(t, ctx, pool)
 			t.Logf("before: %v", constraintNames(before))
-			previous, ok := before[oauthMFARecordConstraint]
-			if !ok || len(before) != 2 || !before[oauthMFAContinuationConstraint].validated {
+			previous, ok := before[tc.previous]
+			var previousContinuation string
+			for _, pair := range mfaClockLeadPredecessorPairs {
+				if pair[0] == tc.previous {
+					previousContinuation = pair[1]
+				}
+			}
+			if !ok || len(before) != 2 || !before[previousContinuation].validated {
 				t.Fatal("unexpected installed checks", constraintNames(before))
 			}
 			methods := []string{"totp", "recovery-code"}
@@ -116,20 +130,21 @@ func TestMFAClockLeadMigrationPostgres(t *testing.T) {
 					t.Fatal("rerun changed the installed checks", step.Name())
 				}
 				if i < 2 {
-					probe("totp", 100*time.Millisecond, false) // the OAuth MFA check still applies
+					probe("totp", 100*time.Millisecond, false) // the predecessor check still applies
 				}
 			}
 			after := clockLeadConstraints(t, ctx, pool)
 			t.Logf("after: %v", constraintNames(after))
 			replacement, ok := after[mfaClockLeadConstraint]
 			continuation, renamed := after[mfaClockLeadContinuationConstraint]
-			if !ok || !renamed || len(after) != 2 || !continuation.validated || continuation.definition != before[oauthMFAContinuationConstraint].definition {
-				t.Fatal("OAuth MFA pair not replaced by the clock-lead pair", constraintNames(after))
+			guard, guarded := after[mfaClockLeadGuardConstraint]
+			if !ok || !renamed || !guarded || len(after) != 3 || !continuation.validated || !guard.validated || guard.definition != "CHECK (true)" || continuation.definition != before[previousContinuation].definition {
+				t.Fatal("predecessor pair not replaced by the clock-lead pair and guard", constraintNames(after))
 			}
 			want := previous.definition
-			for _, clause := range mfaClockLeadClauses(identity.MaximumStampLead) {
-				if !strings.Contains(want, clause[0]) {
-					t.Fatal("predecessor lacks clause", clause[0])
+			for i, clause := range mfaClockLeadClauses(identity.MaximumStampLead) {
+				if present := strings.Contains(want, clause[0]); present != (i < 2 || oauth) {
+					t.Fatal("predecessor clause presence", tc.previous, i, present)
 				}
 				want = strings.ReplaceAll(want, clause[0], clause[1])
 			}
@@ -139,9 +154,13 @@ func TestMFAClockLeadMigrationPostgres(t *testing.T) {
 			if clockLeadRow(t, ctx, pool) != retained {
 				t.Fatal("migration rewrote a stored record")
 			}
-			if err := RequireOAuthMFASessionSchema(ctx, pool, schema); err != nil {
+			if err := RequireOAuthMFASessionSchema(ctx, pool, schema); (err == nil) != oauth || errors.Is(err, ErrMFAClockLeadReplaced) {
 				t.Fatal("OAuth MFA readiness after the clock lead", err)
 			}
+			if err := RequireMFAClockLeadSessionSchema(ctx, pool, schema); err != nil {
+				t.Fatal("clock-lead readiness after the clock lead", err)
+			}
+			t.Logf("pg_get_constraintdef(%s) = predecessor %s with the lead clauses replaced", mfaClockLeadConstraint, tc.previous)
 			for _, method := range methods {
 				probe(method, 0, true)
 				probe(method, 100*time.Millisecond, true)
@@ -189,8 +208,9 @@ func TestMFAClockLeadMigrationPostgres(t *testing.T) {
 	}
 }
 
-// TestMFAClockLeadInstallOrderPostgres proves the clock lead refuses a history
-// without OAuth MFA or v9, and that no earlier record source follows it.
+// TestMFAClockLeadInstallOrderPostgres proves the clock lead refuses an
+// unsupported predecessor or a history without v9, and that no record source,
+// OAuth MFA included, follows it.
 func TestMFAClockLeadInstallOrderPostgres(t *testing.T) {
 	const schema = clockLeadSchema
 	refuses := func(t *testing.T, history []migrations.Source, message string) {
@@ -214,49 +234,73 @@ func TestMFAClockLeadInstallOrderPostgres(t *testing.T) {
 			t.Fatal("refused expansion changed the installed checks")
 		}
 	}
-	t.Run("without OAuth MFA", func(t *testing.T) {
-		refuses(t, clockLeadBase(), "requires OAuthMFAMigrationSource")
+	const unsupported = "requires OAuthMFAMigrationSource, or record binding v9, passkey_mfa_v1 or trusted_device_v1"
+	t.Run("record binding v8 as the last record source", func(t *testing.T) {
+		refuses(t, clockLeadBase()[:8], unsupported)
 	})
-	t.Run("without v9", func(t *testing.T) {
+	t.Run("security key without OAuth MFA", func(t *testing.T) {
+		refuses(t, append(clockLeadBase(), SecurityKeyMFARecordMigrationSource{Schema: schema, Version: 40, PreviousConstraint: "session_record_binding_v9"}), unsupported)
+	})
+	t.Run("OAuth MFA without v9", func(t *testing.T) {
 		refuses(t, append(clockLeadBase()[:8], clockLeadOAuth()), "requires MFAOTPRecordMigrationSource")
 	})
-	t.Run("earlier record sources cannot follow it", func(t *testing.T) {
-		for _, later := range []migrations.Source{
-			PasskeyMFAMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
-			TrustedDeviceRecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
-			PasswordMFAMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_trusted_device_v1"},
-			SecurityKeyMFARecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
-			PhoneOTPMFARecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
-			OrganizationMFAPasswordRecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
-			MFARecoveryMigrationSource{Schema: schema, Version: 200},
-			MFAOTPRecordMigrationSource{Schema: schema, Version: 200},
-			PasswordMFAMigrationSource{Schema: schema, Version: 200},
-		} {
-			t.Run(fmt.Sprintf("%T", later), func(t *testing.T) {
-				ctx, pool, _ := anonymousSessionDatabase(t)
-				installClockLeadHistory(t, ctx, pool, append(clockLeadBase(), clockLeadOAuth(), MFAClockLeadMigrationSource{Schema: schema, Version: 100}))
-				seedClockLeadSession(t, ctx, pool)
-				installed := clockLeadConstraints(t, ctx, pool)
-				steps, err := later.Load(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				tx, err := pool.Raw().Begin(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, err = tx.Exec(ctx, steps[0].UpSQL())
-				_ = tx.Rollback(ctx)
-				if err == nil {
-					t.Fatal("record source followed the clock lead")
-				}
-				t.Logf("refused: %v", err)
-				if fmt.Sprint(clockLeadConstraints(t, ctx, pool)) != fmt.Sprint(installed) {
-					t.Fatal("refused source changed the installed checks")
-				}
-			})
-		}
+	t.Run("passkey MFA without v9", func(t *testing.T) {
+		refuses(t, append(clockLeadBase()[:8], PasskeyMFAMigrationSource{Schema: schema, Version: 10, PreviousConstraint: "session_record_binding_v8"}), "requires MFAOTPRecordMigrationSource")
 	})
+	for _, prefix := range []struct {
+		name    string
+		history []migrations.Source
+	}{
+		{"after OAuth MFA", append(clockLeadBase(), clockLeadOAuth())},
+		{"after v9", clockLeadBase()},
+	} {
+		t.Run("no record source follows it "+prefix.name, func(t *testing.T) {
+			for _, later := range []migrations.Source{
+				OAuthMFAMigrationSource{Schema: schema, Version: 200, ValidationVersion: 201},
+				PasskeyMFAMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
+				TrustedDeviceRecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
+				PasswordMFAMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_trusted_device_v1"},
+				SecurityKeyMFARecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
+				PhoneOTPMFARecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
+				OrganizationMFAPasswordRecordMigrationSource{Schema: schema, Version: 200, PreviousConstraint: "session_record_binding_v9"},
+				MFARecoveryMigrationSource{Schema: schema, Version: 200},
+				MFAOTPRecordMigrationSource{Schema: schema, Version: 200},
+				PasswordMFAMigrationSource{Schema: schema, Version: 200},
+			} {
+				t.Run(fmt.Sprintf("%T", later), func(t *testing.T) {
+					ctx, pool, _ := anonymousSessionDatabase(t)
+					installClockLeadHistory(t, ctx, pool, append(append([]migrations.Source{}, prefix.history...), MFAClockLeadMigrationSource{Schema: schema, Version: 100}))
+					seedClockLeadSession(t, ctx, pool)
+					installed := clockLeadConstraints(t, ctx, pool)
+					steps, err := later.Load(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					tx, err := pool.Raw().Begin(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, err = tx.Exec(ctx, steps[0].UpSQL())
+					_ = tx.Rollback(ctx)
+					if err == nil {
+						t.Fatal("record source followed the clock lead")
+					}
+					if _, ok := later.(OAuthMFAMigrationSource); ok {
+						if denied, ok := errors.AsType[*pgconn.PgError](err); !ok || denied.Code != "55000" || !strings.Contains(denied.Message, "missing, ambiguous or already expanded") {
+							t.Fatal("OAuth MFA did not fail closed with its existing error", err)
+						}
+					}
+					t.Logf("refused: %v", err)
+					if fmt.Sprint(clockLeadConstraints(t, ctx, pool)) != fmt.Sprint(installed) {
+						t.Fatal("refused source changed the installed checks")
+					}
+					if err := RequireMFAClockLeadSessionSchema(ctx, pool, schema); err != nil {
+						t.Fatal("clock-lead readiness after a refused source", err)
+					}
+				})
+			}
+		})
+	}
 }
 
 func installClockLeadHistory(t *testing.T, ctx context.Context, pool *database.Pool, history []migrations.Source) {
