@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Judge the database-stamped grant on this host's clock across clocks in
+  consume, the consume rate source, the prospective origin and delivery
+  generation (`capability.Verify` and `Possession.Authorize`), and stop
+  ordering the grant after the application-stamped browser flow exactly:
+  stamps may lead by up to `identity.MaximumStampLead`, further ahead is
+  refused, and deadlines are decided no earlier than now.
+
 - A request whose origin, callback or browser flow is refused before any
   command exists, including an unknown or foreign flow, returns
   `magiclink.FlowRefusedError`. Forbidden answers after the request key is
