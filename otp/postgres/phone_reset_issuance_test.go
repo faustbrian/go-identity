@@ -160,7 +160,7 @@ func TestPhonePasswordResetSuppressedChargesTheRegisteredFamily(t *testing.T) {
 	if fromOther, err := lockout.sendIdentity(other); err != nil || fromOther == fromRegistered {
 		t.Fatal("another number shares the reset family", err)
 	}
-	op := PhonePasswordResetSuppressedRequestOperation()
+	op := kernel.PhonePasswordResetSuppressedRequestOperation()
 	if op.Owner != "identity/phone" || op.OperationID != "identity.phone.password-reset-request" || op.RecordRequirement != identity.FeatureRecordOmitted || op.SubjectRequirement != identity.FeatureSubjectAnonymousFlow || op.SchemaID == "identity.phone.password-reset-request.native-v1" {
 		t.Fatal("suppressed phone reset operation shape", op)
 	}
@@ -171,5 +171,13 @@ func TestPhonePasswordResetChargeSuppressedRefusesForeignOwners(t *testing.T) {
 	var nilIssuer *PhonePasswordResetIssuer
 	if err := nilIssuer.ChargeSuppressed(t.Context(), kernel.Work{}, nil, identity.Command{}, session.PreAuthTransaction{}, "+358401234567", func() error { return nil }); err != ErrInvalidCommand {
 		t.Fatal("zero issuer charged", err)
+	}
+}
+
+func TestPhonePasswordResetSuppressedRequiresCanonicalE164(t *testing.T) {
+	for n, want := range map[string]bool{"+358401234567": true, "+12025550123": true, "358401234567": false, "+0401234567": false, "+35840 1234567": false, "+1": false, "+1234567890123456": false} {
+		if canonicalE164(n) != want {
+			t.Fatal("canonical E.164", n)
+		}
 	}
 }

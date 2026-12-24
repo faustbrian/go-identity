@@ -157,13 +157,18 @@ func (s *PhonePasswordResetIssuer) DeliveryContributor() *deliverypg.Contributor
 	return p.store.send.delivery
 }
 
-// PhonePasswordResetSuppressedRequestOperation is the record-free phone
-// password reset request the phone owner runs for a number without an
-// eligible account. It is bound to the request's own pre-auth flow instead of
-// a user, issues and delivers nothing, and charges the number's send family
-// through ChargeSuppressed.
-func PhonePasswordResetSuppressedRequestOperation() identity.FeatureOperation {
-	return identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.password-reset-request", SchemaID: "identity.phone.password-reset-request.native-v1-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+// canonicalE164 accepts only the phone policy's canonical form, so a
+// differently normalized number cannot charge another family.
+func canonicalE164(n string) bool {
+	if len(n) < 8 || len(n) > 16 || n[0] != '+' || n[1] < '1' || n[1] > '9' {
+		return false
+	}
+	for _, c := range n[2:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // suppressedPhonePasswordResetSubject stands in for the user and credential a
@@ -176,8 +181,9 @@ const suppressedPhonePasswordResetSubject = "identity.otp.phone-password-reset.s
 // number has no eligible account, in the phone owner's Work, exactly as a
 // real reset send is charged: the family is keyed on the number alone, so an
 // absent and a registered number are limited identically. A refusal by the
-// resend interval or the hourly limit returns the same error Persist returns
-// for a real send; nothing is issued or delivered. root must be the
+// resend interval or the hourly limit is journaled as
+// FeatureFailureOTPSendLimited through owner and root, as Persist journals it
+// for a real send; nothing is issued or delivered. root must be the kernel's
 // PhonePasswordResetSuppressedRequestOperation command bound to original, the
 // request's own authenticated flow, and canonical its canonical E.164 number.
 // recheck runs after every lock wait, as for an issuance.
@@ -191,7 +197,11 @@ func (s *PhonePasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	}
 	spec, ok := root.Feature()
 	f, err := original.Bindings()
-	if !ok || err != nil || spec.Operation != PhonePasswordResetSuppressedRequestOperation() || spec.Binding.UserID != "" || spec.Binding.AnonymousFlowID != string(f.Binding.ID) {
+	if !ok || err != nil || spec.Operation != kernel.PhonePasswordResetSuppressedRequestOperation() || spec.Binding.UserID != "" || spec.Binding.AnonymousFlowID != string(f.Binding.ID) || !canonicalE164(canonical) {
+		return ErrInvalidCommand
+	}
+	// The same recovery flow intent a real send's continuation requires.
+	if i := f.Binding.Intent; i.Purpose != session.PreAuthPhonePasswordRecovery || i.Action != spec.Binding.OperationID || i.TenantID != spec.Binding.TenantID || i.PolicyID != spec.Binding.PolicyID || i.PolicyVersion != spec.Binding.PolicyVersion || i.IdentifierBinding == ([32]byte{}) || i.Remember != (session.RememberPolicy{}) {
 		return ErrInvalidCommand
 	}
 	flow, err := otp.NewBoundPreAuthAuthorization(original)
@@ -211,7 +221,31 @@ func (s *PhonePasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	if err != nil {
 		return ErrInvalidCommand
 	}
-	return p.store.chargeSendFamily(ctx, w, c.Scope, p.store.send.policy, recheck)
+	return denySendLimited(ctx, w, owner, root, p.store.chargeSendFamily(ctx, w, c.Scope, p.store.send.policy, recheck))
+}
+
+// SendRetryAfter reads, without locking, how long the phone reset send family
+// of canonical must still wait at database time; at least one second, and one
+// second when the family no longer exists. The phone owner calls it on a
+// journaled send-limited refusal and on every same-key replay of it.
+func (s *PhonePasswordResetIssuer) SendRetryAfter(ctx context.Context, db SendFamilyReader, tenant identity.TenantID, canonical string) (time.Duration, error) {
+	p := s.state()
+	if ctx == nil || p == nil || p.store == nil || p.store.send == nil || db == nil {
+		return 0, ErrInvalidCommand
+	}
+	destination, err := otp.NewDestinationInput(canonical)
+	if err != nil {
+		return 0, ErrInvalidCommand
+	}
+	profile, _, err := p.store.send.policy.Bindings()
+	if err != nil {
+		return 0, ErrInvalidCommand
+	}
+	digest, err := p.store.lockout.sendFamilyDigest(string(tenant), otp.PurposePasswordReset, "", otp.ChannelSMS, destination.Value())
+	if err != nil {
+		return 0, err
+	}
+	return p.store.familyRetryAfter(ctx, db, string(tenant), digest, profile)
 }
 
 // PhonePasswordResetSendInput retains code/bearer-free original intent behind
@@ -487,7 +521,7 @@ func (p PreparedPhonePasswordResetSend) Persist(ctx context.Context, w kernel.Wo
 		return err
 	}
 	_, err := s.phase.applyPreparedIssuance(ctx, w, s.generated, owner, s)
-	return err
+	return denySendLimited(ctx, w, owner, root, err)
 }
 
 // Recover contributes only the existing issuance tombstone vote to the parent's
