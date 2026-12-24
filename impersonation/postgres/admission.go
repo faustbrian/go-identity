@@ -139,15 +139,25 @@ func authenticateOrdinaryActor(ctx context.Context, reader *session.SessionServi
 	return actor, nil
 }
 
+// requireFresh judges the actor's session on now, which is the application
+// clock or database time. The acceptance window belongs to the clock of the
+// service that accepted the session, so it is checked there; the session and
+// its TOTP VerifiedAt (which NewSession keeps at or before IssuedAt) may have
+// been stamped on the other clock, so they are judged at the session's
+// deadline instant, and only the factor's age and the deadlines remain.
 func (a authenticatedActor) requireFresh(now time.Time) error {
-	if a.observed.ValidateAt(now) != nil {
+	if a.observed.Validate() != nil {
+		return identity.ForbiddenError{}
+	}
+	at, err := a.observed.Session.DeadlineInstant(now)
+	if err != nil {
 		return identity.ForbiddenError{}
 	}
 	factor, err := a.observed.Session.MFAAuthentication().Bindings()
-	if err != nil || factor.Method != "totp" || now.Before(factor.VerifiedAt) || now.Sub(factor.VerifiedAt) >= maximumFreshness {
+	if err != nil || factor.Method != "totp" || at.Before(factor.VerifiedAt) || at.Sub(factor.VerifiedAt) >= maximumFreshness {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := a.observed.Session.Lifetime(now)
+	lifetime, err := a.observed.Session.Lifetime(at)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
