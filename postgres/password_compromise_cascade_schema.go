@@ -13,7 +13,10 @@ import (
 // retain the exact status and identifier-removal schemas; installed phone
 // removal, phone change and factor reset schemas are optional and preserved.
 // It must run after all of them: those sources rebuild the same scope check
-// and refuse to follow this one. Expansion protects new writes with NOT VALID
+// and refuse to follow this one, so factor reset, phone removal and phone
+// change cannot be added to a deployment after it. A deployment selecting any
+// of them must allocate their versions below Version (Reference allocates its
+// catalog versions to match). Expansion protects new writes with NOT VALID
 // superset checks; validation scans separately. There is no backfill,
 // downgrade or consumer acknowledgement here.
 type PasswordCompromiseCascadeMigrationSource struct {
