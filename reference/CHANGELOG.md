@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select CAPTCHA on `POST /v1/phone/signin` with
+  `PhoneOTPSigninConfiguration.Captcha`. The SMS-code signin then requires
+  `captchaToken`, verifies it before the code and consumes it with the
+  session; it cannot yet be combined with `TOTP`.
+
 - Breaking: go-oauth-server 74ed1a2 never emits a raw user ID as an
   external sub. The workload, device, session-access and both API key
   exchange profiles gain `AccessSubjectKey`, required with JWT access or
@@ -33,97 +38,6 @@
   above 128 is refused. The composed router previously read one provider, so
   a v1 update could enforce only one domain in an organization with one
   provider; each enforced domain needs its own enabled provider.
-||||||| parent of 7bfe0dd7 (feat(reference): complete TOTP for bearer sign-in)
-
-- A password/TOTP graph may now select `Organization.ActiveSelection` and
-  `ActiveTeamSelection`. Completed TOTP browser sessions select and clear
-  their active team, with the factor fenced in Work. Active organization
-  selection stays bearer-only, so cookie TOTP sessions are still refused; the
-  graph installs the organization password/MFA session record suffix last,
-  and readiness requires it. Deletion stays refused in a password/TOTP graph.
-
-- `SSODomainVerificationConfiguration.HTTPSEngine` optionally admits the
-  HTTPS well-known domain proof method. Domain challenge and verify bodies
-  carry `method`; the Reference proves the HTTPS journey end to end with the
-  real bounded fetcher: a redirect to another host or a 500 never proves the
-  domain, and only the exact published body commits an HTTPS proof.
-  A provider holds one pending domain, so an HTTPS claim needs its own
-  pending provider.
-
-- RetainSecurityKeyEnrollmentHistory keeps the security-key enrollment
-  password history after SecurityKeys.Enrollment is deselected. It requires
-  SecurityKeys.
-
-- HTTPSecurityKeyEnrollmentConfiguration also selects
-  POST /v1/mfa/security-key-register-verify on its own verification rate
-  budget (VerifyRateNamespace, VerifyRateKey). The security-key factor
-  history gains version 53, which retains the verify request digest.
-
-- SecurityKeyConfiguration.Enrollment selects native security-key
-  second-factor enrollment through the graph's password verification
-  owner, security-key WebAuthn store, shared FactorProfiles and counted
-  risk owner. FeatureSet.MFASecurityKeyEnrollment returns it. Its HTTP
-  field selects POST /v1/mfa/security-key-register-options. The selection
-  appends the security-key enrollment purpose to the password one-use
-  history at version 10100 (identity_security_key_password), after every
-  other password suffix; a password history the native source does not
-  know is refused.
-
-- In a password/TOTP graph, organization archive, restore and owner transfer
-  admit TOTP-enrolled owners with an action-bound TOTP step-up proof. The MFA
-  step-up must select those actions in `OrganizationActions` and share their
-  audience; the step-up HTTP purposes may include them. Active organization
-  and team selection and deletion stay refused in an MFA graph.
-
-- SAML provider registration over HTTPS accepts a submitted IdP metadata
-  document, and the Reference proves it stores the imported IdP fields with
-  the document's digest pinned.
-
-- Add `APIKey.OrganizationArchive` and
-  `FeatureSet.ReconcileAPIKeyOrganizationArchives`: committed organization
-  archives durably revoke the organization's API keys, with a paged recovery
-  sweep for lost drives. Composition fails if the revoker is not bound.
-
-- Durable last-login history records social OAuth and One Tap signins as
-  `oidc:<provider>` (or `oauth:<provider>` for plain OAuth 2.0 providers)
-  and every enterprise OIDC, OAuth 2.0 and SAML signin as `sso`, when the
-  policy allows them. A policy naming a provider or `sso` with no wired
-  signin is refused at composition.
-
-- Durable last-login history records successful phone OTP signins as
-  `phone-otp`, passkey signins as `passkey` and magic-link signins as
-  `magic-link` when the policy allows them. Phone OTP TOTP, passkey TOTP
-  and magic-link MFA challenge profiles are not selected, so a policy
-  naming those methods with them is refused.
-
-- Add opt-in `PhoneOTPSignin.TOTP`: SMS-code signin for a user with
-  confirmed TOTP returns a challenge-only continuation, and
-  `FeatureSet.PhoneOTPTOTP()` completes it into an SMS-code plus TOTP session
-  that the selected session reader and revoker admit. `HTTPMFA.PhoneOTPTOTPVerify`
-  serves the completion at `POST /v1/mfa/totp-verify` behind
-  `X-MFA-Variant: phone-otp`; it requires an `OTP.PreAuth` `CallbackURL`, and
-  `HTTPPhoneOTPSignin` with `PhoneOTPSignin.TOTP` requires it. Apply
-  `StoreSet.PhoneOTPMFAIndexMigrationSource()` (namespace
-  `PhoneOTPMFAIndexMigrationNamespace`, a concurrent index) with a native
-  runner after the Reference histories. Proved over HTTPS and PostgreSQL.
-
-- Add `SocialOAuthConfiguration.Logout` and `HTTPSocialOAuthConfiguration.Logout`
-  for OAuth RP-Initiated Logout of social sign-in sessions. Its session
-  revocation expansion selects the installed predecessor at execution time,
-  so its migration checksum is the same whichever enterprise logouts are
-  selected before or after it, and readiness accepts any known purpose
-  constraint admitting `identity.oauth.logout-start`. An earlier unreleased
-  revision named the predecessor from the current selection; it never
-  reached a migrated environment, so no installed history changes checksum.
-
-- Organization deletion composes with anonymous-upgrade and passkey password
-  histories (its delete purpose extends their replaced predicate, at
-  versions 50..52) and with user anonymization, self-service deletion and
-  security-key enrollment stacked after it. The earlier
-  `reference_organization_deletion_password_history` refusal now applies
-  only when no lifecycle-bearing predicate exists. Enabling these in a
-  different order on an existing database is refused as
-  `MigrationIncompatible`; see the README for the explicit migration path.
 
 - Compose `GET /v1/user/get` and `GET /v1/user/list` behind
   `UserStatusAdministration.Directory` and `HTTPUserStatusAdministration.Get`

@@ -38,6 +38,48 @@ type PhoneOTPSigninConfiguration struct {
 	// known-empty-factor single-factor profile. Only TOTP is supported; no
 	// recovery-code, second SMS or trusted-device fallback follows selection.
 	TOTP *PhoneOTPTOTPConfiguration
+	// Captcha explicitly requires one-use CAPTCHA on identity.phone.signin,
+	// verified before the code is compared and consumed atomically with the
+	// session. Plain Signin then fails closed. It cannot yet be combined with
+	// TOTP continuation, whose challenge command carries no CAPTCHA evidence.
+	Captcha *PhoneOTPSigninCaptchaConfiguration
+}
+
+// PhoneOTPSigninCaptchaConfiguration selects a bounded verifier and native
+// one-use evidence store for the SMS-code signin. Leave Replay.Policy and
+// Issuer.Replay/Executor unset; the graph supplies policy and execution owners.
+type PhoneOTPSigninCaptchaConfiguration PasswordSignupCaptchaConfiguration
+
+func (PhoneOTPSigninCaptchaConfiguration) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("reference.PhoneOTPSigninCaptchaConfiguration(redacted)"))
+}
+func (PhoneOTPSigninCaptchaConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, risk.ErrSensitiveSerialization
+}
+func (PhoneOTPSigninCaptchaConfiguration) MarshalText() ([]byte, error) {
+	return nil, risk.ErrSensitiveSerialization
+}
+
+func selectPhoneOTPSigninCaptchaRisk(c StoreConfiguration) (StoreConfiguration, error) {
+	if c.PhoneOTPSignin == nil || c.PhoneOTPSignin.Captcha == nil {
+		return c, nil
+	}
+	base := c.Velocity.Native.Policy
+	if c.DurableAdmission != nil {
+		base = c.DurableAdmission.Policy
+	}
+	selected, err := base.WithPhoneOTPSigninCaptcha()
+	if err != nil {
+		return StoreConfiguration{}, err
+	}
+	if c.DurableAdmission != nil {
+		copy := *c.DurableAdmission
+		copy.Policy = selected
+		c.DurableAdmission = &copy
+	} else {
+		c.Velocity.Native.Policy = selected
+	}
+	return c, nil
 }
 
 // PhoneOTPTOTPConfiguration selects the SMS-code primary's MFA challenge and
@@ -86,9 +128,17 @@ type phoneOTPSigninState struct {
 	policy   *phone.NumberPolicy
 	provider uint64
 	totp     *magicLinkTOTPService
+	captcha  bool
 }
 
-func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send otppg.SendConfig, crypto *envelope.Service, evaluator risk.Evaluator) (*phoneOTPSigninState, error) {
+// phoneOTPSigninCaptchaComposition carries the graph's selected risk policy
+// and its single CAPTCHA schema claim into the phone signin composition.
+type phoneOTPSigninCaptchaComposition struct {
+	policy risk.Policy
+	claim  func(schema string) error
+}
+
+func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send otppg.SendConfig, crypto *envelope.Service, evaluator risk.Evaluator, captchaGraph ...phoneOTPSigninCaptchaComposition) (*phoneOTPSigninState, error) {
 	if c.PhoneOTPSignin == nil {
 		return nil, nil
 	}
@@ -113,9 +163,26 @@ func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send o
 	}
 	var owner *otppg.PhoneSigninService
 	var err error
-	if selected.TOTP == nil {
+	switch {
+	case selected.Captcha != nil:
+		if selected.TOTP != nil || len(captchaGraph) != 1 || captchaGraph[0].claim == nil {
+			return nil, invalid
+		}
+		profile := selected.Captcha
+		if c.PasswordSignup != nil && !managedSiteMatches(c.PasswordSignup.Captcha, PasswordSignupCaptchaConfiguration(*profile)) {
+			return nil, invalid
+		}
+		chosen, e := PasswordSigninCaptchaConfiguration(*profile).composeForAction(captchaGraph[0].policy, nil, "identity.phone.signin")
+		if e != nil {
+			return nil, e
+		}
+		if e := captchaGraph[0].claim(profile.Schema); e != nil {
+			return nil, e
+		}
+		owner, err = otppg.NewPhoneSigninServiceWithCaptcha(d.PostgreSQL, native, crypto, otppg.SigninCaptchaConfig{ConfigurationID: chosen.ConfigurationID, Repository: chosen.Repository, Issuer: chosen.Issuer, Risk: send.Risk})
+	case selected.TOTP == nil:
 		owner, err = otppg.NewPhoneSigninService(d.PostgreSQL, native, crypto)
-	} else {
+	default:
 		owner, err = otppg.NewPhoneMFASigninService(d.PostgreSQL, native, selected.TOTP.Challenge, crypto)
 	}
 	if err != nil {
@@ -132,7 +199,7 @@ func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send o
 		return nil, err
 	}
 	key := o.IdentifierKey
-	return &phoneOTPSigninState{owner: owner, preauth: preauth, policy: &policy, provider: selected.ProviderVersion, totp: totp, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phoneOTPSigninState{owner: owner, preauth: preauth, policy: &policy, provider: selected.ProviderVersion, totp: totp, captcha: selected.Captcha != nil, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, invalid
@@ -275,6 +342,17 @@ func (f composedPhoneOTPSignin) Signin(ctx context.Context, r otp.SigninRequest)
 	}
 	defer done()
 	return f.owner.Signin(w, r)
+}
+
+// SigninWithCaptcha consumes the provider response and code only through the
+// CAPTCHA-selected native phone owner.
+func (f composedPhoneOTPSignin) SigninWithCaptcha(ctx context.Context, r otp.SigninRequest, token []byte) (otp.SigninResult, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
+	if err != nil {
+		return otp.SigninResult{}, err
+	}
+	defer done()
+	return f.owner.SigninWithCaptcha(w, r, token)
 }
 
 func (f composedPhoneOTPSignin) ResolveSigninSource(ctx context.Context, r otp.SigninSourceRequest) (otp.SigninSource, error) {

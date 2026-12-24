@@ -1822,7 +1822,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			return err
 		}
 	}
-	phoneOTPSigninOwner, err := composePhoneOTPSignin(c, d, otpConfig, crypto, evaluator)
+	phoneOTPSigninOwner, err := composePhoneOTPSignin(c, d, otpConfig, crypto, evaluator, phoneOTPSigninCaptchaComposition{policy: s.policy, claim: func(schema string) error {
+		if migrationConfig.captchaSchema != "" && migrationConfig.captchaSchema != schema {
+			return identity.InvalidInputError{Field: "reference_phone_otp_signin_captcha"}
+		}
+		migrationConfig.captchaSchema = schema
+		return migrationConfig.validateNamespaces(c.Velocity.Schema)
+	}})
 	if err != nil {
 		return err
 	}

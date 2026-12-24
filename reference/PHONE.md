@@ -251,6 +251,18 @@ singleton `X-MFA-Variant: phone-otp`, the original flow and device cookies and
 `{commandID, preAuthID, challengeID, factorID, token, code, callbackURL,
 trustDevice: false}`. Signin recovery reports the frozen challenge metadata,
 never the proof.
+### Opt-in CAPTCHA for SMS-code signin
+
+Set `PhoneOTPSignin.Captcha` to a `PhoneOTPSigninCaptchaConfiguration` (the
+same shape as the other CAPTCHA selections) and apply its CAPTCHA migrations.
+Authorize the anonymous CAPTCHA issue action for `identity.phone.signin`.
+`POST /v1/phone/signin` then requires a write-only `captchaToken` alongside
+`{flowID, sendCommandID, code}`; send and recovery are unchanged. The provider
+response is verified before the code is compared, so a missing, rejected or
+foreign token charges no attempt. The one-use evidence is consumed atomically
+with the new session, and recovery never calls the provider. The native
+handle's plain `Signin` denies once this is selected. It cannot yet be combined
+with `PhoneOTPSignin.TOTP`; composition refuses both together.
 
 Phone enrollment, password signin and SMS-code signin can be composed together
 under one `identity/phone` HTTP owner. Email OTP remains a separate selection.

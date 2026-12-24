@@ -954,6 +954,7 @@ type signupGraphExtensions struct {
 	phoneTOTPRollback                    bool
 	phoneOTP                             string
 	phoneOTPTOTP                         bool
+	phoneOTPCaptcha                      *referencePhoneOTPCaptchaJourney
 	phoneOTPToolkit                      string
 	phoneOTPSendLocalization             *referencePhoneOTPSendLocalizationFixture
 	phoneOTPSigninLocalization           *referencePhoneOTPSigninLocalizationFixture
@@ -1570,6 +1571,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phoneSigninCaptcha != nil {
 		selectedAuthorization = referencePhoneSigninCaptchaPolicy{checks: &extensions.phoneSigninCaptcha.checks}
+	}
+	if extensions.phoneOTPCaptcha != nil {
+		selectedAuthorization = referencePhoneOTPCaptchaPolicy{}
 	}
 	if extensions.phonePasswordReset {
 		policy := referencePhonePasswordResetPolicy{}
@@ -2894,6 +2898,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.OTP.PreAuth.CallbackURL = origin + "/reset"
 			c.PasswordSignin.MFA, c.PasswordSignin.TOTP = nil, nil
 			c.HTTPMFA = &reference.HTTPMFAConfiguration{PhoneOTPTOTPVerify: true, ActorID: c.HTTPPhoneOTPSignin.ActorID, PolicyRevision: authorization.Revision(c.OTP.Signin.Coordinator.QueryPolicy.PolicyVersion), VerificationNamespace: quota.VerificationNamespace, VerificationKey: quota.VerificationKey}
+		}
+		if journey := extensions.phoneOTPCaptcha; journey != nil {
+			journey.configure(t, &c)
 		}
 		if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
 			fixture.configure(t, &c)
@@ -6897,6 +6904,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				afterVerified = func() {
 					if prior != nil {
 						prior()
+					}
+					if journey := extensions.phoneOTPCaptcha; journey != nil {
+						journey.prove(t, ctx, f, workers, messages, client, network.URL, origin, user)
+						return
 					}
 					remember := extensions.phoneOTP == "persistent"
 					if fixture := extensions.phoneOTPSendLocalization; fixture != nil {

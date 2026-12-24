@@ -914,6 +914,10 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 			return StoreSet{}, err
 		}
 	}
+	c, err = selectPhoneOTPSigninCaptchaRisk(c)
+	if err != nil {
+		return StoreSet{}, err
+	}
 	c, err = selectPasswordSignupCaptchaRisk(c)
 	if err != nil {
 		return StoreSet{}, err
