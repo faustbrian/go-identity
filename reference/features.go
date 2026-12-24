@@ -262,39 +262,39 @@ type featureState struct {
 	userAnonymizationOTP                  *userAnonymizationOTPState
 	// otpConsumers lists every composed OTP consuming owner as it enters the
 	// graph, with its anonymization recoverer or nil.
-	otpConsumers []otpConsumerRegistration
-	selfDeletion                          *selfDeletionState
-	email                                 *emailState
-	mfaEnrollment                         *mfaEnrollmentState
-	securityKeyEnrollment                 *securityKeyEnrollmentState
-	securityKeyAssertion                  mfa.SecurityKeyAssertionService
-	securityKeyCompletion                 *passwordSecurityKeyCompletionService
-	retainSecurityKeyEnrollmentHistory    bool
-	mfaOTPEnrollment                      *mfaOTPEnrollmentState
-	mfaListing                            *mfa.ListService
-	passwordChange                        *passwordChangeState
-	httpPasswordVerification              *passwordVerificationHTTPState
-	httpPasswordChange                    *passwordChangeHTTPState
-	httpFirstPassword                     *firstPasswordHTTPState
-	httpSession                           *sessionHTTPState
-	signupPreauth                         *session.PreAuthIssuer
-	passwordPreauth                       *session.PreAuthIssuer
-	preauth                               *session.PreAuthIssuer
-	delivery                              *deliverypg.EnqueueService
-	sender                                delivery.Sender
-	timeout                               time.Duration
-	provider                              uint64
-	deliveryWorkers                       []*deliverypg.Worker
-	deliverySlots                         chan struct{}
-	authorize                             authorization.Service
-	httpPreAuth                           *preAuthHTTPState
-	httpEmailSignin                       *emailSigninHTTPState
-	httpPasswordReset                     *passwordResetHTTPState
-	resetCaptcha                          bool
-	signinCaptcha                         bool
-	httpPasswordSignin                    *passwordSigninHTTPState
-	httpPasswordSignup                    *passwordSignupHTTPState
-	httpRegistrationVerification          *registrationVerificationHTTPState
+	otpConsumers                       []otpConsumerRegistration
+	selfDeletion                       *selfDeletionState
+	email                              *emailState
+	mfaEnrollment                      *mfaEnrollmentState
+	securityKeyEnrollment              *securityKeyEnrollmentState
+	securityKeyAssertion               mfa.SecurityKeyAssertionService
+	securityKeyCompletion              *passwordSecurityKeyCompletionService
+	retainSecurityKeyEnrollmentHistory bool
+	mfaOTPEnrollment                   *mfaOTPEnrollmentState
+	mfaListing                         *mfa.ListService
+	passwordChange                     *passwordChangeState
+	httpPasswordVerification           *passwordVerificationHTTPState
+	httpPasswordChange                 *passwordChangeHTTPState
+	httpFirstPassword                  *firstPasswordHTTPState
+	httpSession                        *sessionHTTPState
+	signupPreauth                      *session.PreAuthIssuer
+	passwordPreauth                    *session.PreAuthIssuer
+	preauth                            *session.PreAuthIssuer
+	delivery                           *deliverypg.EnqueueService
+	sender                             delivery.Sender
+	timeout                            time.Duration
+	provider                           uint64
+	deliveryWorkers                    []*deliverypg.Worker
+	deliverySlots                      chan struct{}
+	authorize                          authorization.Service
+	httpPreAuth                        *preAuthHTTPState
+	httpEmailSignin                    *emailSigninHTTPState
+	httpPasswordReset                  *passwordResetHTTPState
+	resetCaptcha                       bool
+	signinCaptcha                      bool
+	httpPasswordSignin                 *passwordSigninHTTPState
+	httpPasswordSignup                 *passwordSignupHTTPState
+	httpRegistrationVerification       *registrationVerificationHTTPState
 	// mu-protected graph progression and startup state.
 	providers, workers, composed, initializing, ready bool
 
