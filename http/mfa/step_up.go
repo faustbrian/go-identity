@@ -30,7 +30,7 @@ type ActiveStepUpService interface {
 // bounded and safe for concurrent use. Cookie/exact origins/revision/Now are trusted startup
 // policy. MaximumDuration is 1ms..30s; earlier caller deadlines win.
 type ActiveStepUpConfig struct {
-	// Purposes selects exact native management targets (at most five).
+	// Purposes selects exact native management targets (at most nine).
 	// Empty preserves recovery regeneration. Non-default targets require an
 	// explicit body purpose; unselected actions deny, never fall back.
 	Purposes        []auth.Purpose
@@ -78,14 +78,27 @@ func NewActiveStepUpHandlerWithMiddleware(c ActiveStepUpConfig, m []identityhttp
 	if len(c.Purposes) == 0 {
 		c.Purposes = []auth.Purpose{"identity.mfa.recovery-regenerate"}
 	}
-	if len(c.Purposes) > 5 {
+	if len(c.Purposes) > 9 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	c.Purposes = slices.Clone(c.Purposes)
 	for i, purpose := range c.Purposes {
-		if purpose != "identity.mfa.recovery-regenerate" && purpose != "identity.mfa.factor-update" && purpose != "identity.mfa.disable" && purpose != "identity.email.change-request" && purpose != "identity.mfa.trusted-device-revoke" || slices.Contains(c.Purposes[:i], purpose) {
+		if !activeStepUpPurpose(purpose) || slices.Contains(c.Purposes[:i], purpose) {
 			return nil, identityhttp.ErrInvalidInput
 		}
 	}
 	return newPendingFactorHandler(URIConfig{Network: c.Network, Sessions: c.Sessions, Cookie: c.Cookie, TrustedOrigins: c.TrustedOrigins, PolicyRevision: c.PolicyRevision, Now: c.Now, MaximumDuration: c.MaximumDuration}, nil, &c, m)
+}
+
+// activeStepUpPurpose is the closed set of purposes a step-up may prove: the
+// MFA management actions, email change, trusted-device revocation and the
+// organization owner actions (archive, restore, delete, owner transfer).
+func activeStepUpPurpose(p auth.Purpose) bool {
+	switch p {
+	case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request", "identity.mfa.trusted-device-revoke",
+		"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		return true
+	default:
+		return false
+	}
 }
