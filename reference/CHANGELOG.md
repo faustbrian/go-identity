@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `APIKey.PermissionNarrowing` and `WorkerSet.NarrowAPIKeyPermissions`:
+  a scheduled page of the API-key permission narrowing sweep, for user keys
+  and, with `OrganizationOwned`, organization keys.
+
 - The Reference organization deletion proof also deletes an isolated
   organization fixture through identitytest's `IdentitytestOrganizationDelete`
   and a test deleter that drives the real archive, legal hold, plan,

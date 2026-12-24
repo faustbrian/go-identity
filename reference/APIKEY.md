@@ -236,6 +236,25 @@ archive revoker is not bound to the organization service. It also requires a
 single-tenant graph: the revoker serves exactly one tenant, the only one the
 durable admission (or else velocity) configuration lists.
 
+### Scheduled permission narrowing
+
+Set `APIKey.PermissionNarrowing` with a maintenance service actor and its
+policy namespace, provision the actor's authority scope, and let application
+policy allow it `identity.apikey.update` on each key owner. Run
+`WorkerSet.NarrowAPIKeyPermissions(ctx, cursor, limit)` on a bounded schedule,
+passing each `Next` back until `Done`, then start again from the zero cursor.
+Each page narrows the stored grant of every active key that exceeds its
+owner's current policy, user keys and, with `OrganizationOwned`, organization
+keys, each as its own command. The selection needs a single-tenant graph and
+refuses `LegacyConfiguration` and `RetainedRevision`: legacy keys are not
+swept, and a retained revision's older keys do not decode under the current
+profile, so those deployments rely on verification-time narrowing alone.
+
+The sweep applies the configuration's `PermissionReduction` disposition.
+Keep the default `Narrow`: under `Revoke` a sweep irreversibly revokes every
+key, dormant ones included, whose owner's current policy dropped a permission,
+so a transient policy misconfiguration revokes keys at the next page.
+
 ## Executable acceptance
 
 The integration test uses real PostgreSQL and the supported public module pins:

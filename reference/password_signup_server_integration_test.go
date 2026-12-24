@@ -821,6 +821,7 @@ type signupGraphExtensions struct {
 	apiKeyAdministratorMetadata          bool
 	apiKeyAdministrativeRevocation       bool
 	apiKeyLegacyAdministrator            *referenceLegacyAdministratorFixture
+	apiKeyNarrowing                      *referenceAPIKeyNarrowingFixture
 	apiKeyQuotaReduction                 bool
 	apiKeyQuotaCacheReduction            bool
 	apiKeyUpdate                         bool
@@ -1481,6 +1482,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if proof := extensions.apiKeyLegacyAdministrator; proof != nil {
 			selectedAuthorization = proof.policy
 		}
+		if fixture := extensions.apiKeyNarrowing; fixture != nil {
+			selectedAuthorization = fixture.policy
+		}
 	}
 	if extensions.oauthUserAPIKeyExchange {
 		selectedAuthorization = referenceOAuthUserAPIKeyExchangePolicy{}
@@ -1767,6 +1771,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.apiKey && !extensions.apiKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
+		if extensions.apiKeyNarrowing != nil {
+			configureReferenceAPIKeyNarrowing(&c)
+		}
 		if extensions.apiKeyQuotaReduction || extensions.apiKeyQuotaCacheReduction {
 			configureReferenceAPIKeyQuotaReduction(t, &c)
 		}
@@ -6570,6 +6577,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if proof := extensions.apiKeyLegacyAdministrator; proof != nil {
 				proof.prove(t, ctx, f, c, deps, workerConfigs, config, features, workers, client, origin, user, messages)
+				return
+			}
+			if fixture := extensions.apiKeyNarrowing; fixture != nil {
+				fixture.prove(t, ctx, f, c, deps, workerConfigs, origin, user)
 				return
 			}
 			if extensions.apiKeyQuotaCacheReduction {

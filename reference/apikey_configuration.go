@@ -71,6 +71,11 @@ type APIKeyConfiguration struct {
 	// FeatureSet.ReconcileAPIKeyOrganizationArchives. It requires
 	// OrganizationOwned and adds its own migration history.
 	OrganizationArchive *APIKeyOrganizationArchiveConfiguration
+	// PermissionNarrowing selects the scheduled sweep that narrows stored key
+	// grants to current permission policy: WorkerSet.NarrowAPIKeyPermissions
+	// runs one page. It covers user keys and, with OrganizationOwned,
+	// organization keys.
+	PermissionNarrowing *APIKeyPermissionNarrowingConfiguration
 	// RetainedRevision selects one older modern revision of Configuration that
 	// stays verify-only or deprecated until its absolute cutoff, beneath the
 	// current configuration row. Nil preserves single-revision storage. It adds
@@ -97,6 +102,14 @@ type APIKeyOrganizationArchiveConfiguration struct {
 	BatchSize              uint16
 }
 
+// APIKeyPermissionNarrowingConfiguration selects the sweep's maintenance
+// service actor. Provision its authority scope; application policy must allow
+// it identity.apikey.update on each owner, and it gains nothing more.
+type APIKeyPermissionNarrowingConfiguration struct {
+	ActorID              identity.ActorID
+	ActorPolicyNamespace string
+}
+
 type apiKeyState struct {
 	legacyAdministrator *apikeypg.LegacyAdministrativeRevoker
 	deletion            *apikeypg.DeletionContributor
@@ -104,6 +117,7 @@ type apiKeyState struct {
 	usage               bool
 	retained            bool
 	archive             *apikeypg.OrganizationArchiveRevoker
+	narrowing           *apikeypg.PermissionNarrowingSweeper
 	native              *apikeypg.Service
 	selfOnly            *apikeypg.Service
 	configuration       apikey.Configuration
@@ -220,6 +234,30 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 			return nil, invalid
 		}
 	}
+	var narrowing *apikeypg.PermissionNarrowingSweeper
+	if n.PermissionNarrowing != nil {
+		// Legacy keys are never swept, and a retained revision's older keys
+		// do not decode under the current profile: refuse both rather than
+		// leave them unconverged.
+		if n.LegacyConfiguration != (apikey.Configuration{}) || n.RetainedRevision != nil {
+			return nil, identity.InvalidInputError{Field: "reference_api_key_permission_narrowing"}
+		}
+		tenants := c.Velocity.Tenants
+		if c.DurableAdmission != nil {
+			tenants = c.DurableAdmission.Tenants
+		}
+		if len(tenants) != 1 {
+			return nil, identity.InvalidInputError{Field: "reference_api_key_permission_narrowing"}
+		}
+		var organizationKeys *apikeypg.Service
+		if n.OrganizationOwned {
+			organizationKeys = native
+		}
+		narrowing, err = apikeypg.NewPermissionNarrowingSweeper(selfOnly, organizationKeys, apikeypg.PermissionNarrowingConfig{TenantID: identity.TenantID(tenants[0]), ActorID: n.PermissionNarrowing.ActorID, ActorPolicyNamespace: n.PermissionNarrowing.ActorPolicyNamespace})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_api_key_permission_narrowing"}
+		}
+	}
 	var archive *apikeypg.OrganizationArchiveRevoker
 	if n.OrganizationArchive != nil {
 		tenants := c.Velocity.Tenants
@@ -238,7 +276,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, retained: n.RetainedRevision != nil, archive: archive, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, retained: n.RetainedRevision != nil, archive: archive, narrowing: narrowing, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {
