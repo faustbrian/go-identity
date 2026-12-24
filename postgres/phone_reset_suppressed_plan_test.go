@@ -77,11 +77,22 @@ func TestSuppressedPhoneResetRequestRefusesWrappedEffects(t *testing.T) {
 	q, _ := prepareClaim(command, c.keys.retained[1])
 	fp := claimFingerprint(c.keys.retained[1], q.canonical)
 	for name, change := range map[string]func(*CommandPlan){
-		"delivery":   func(p *CommandPlan) { p.Delivery = real.Delivery },
-		"issuance":   func(p *CommandPlan) { p.CapabilityIssuance = real.CapabilityIssuance },
+		"delivery": func(p *CommandPlan) {
+			p.Delivery = real.Delivery
+			p.Contributors = append(p.Contributors, real.Delivery.Contributor)
+		},
+		"issuance": func(p *CommandPlan) {
+			issuance := *real.CapabilityIssuance
+			issuance.Grants = append([]CapabilityPlan(nil), real.CapabilityIssuance.Grants...)
+			issuance.ResetRecipientUserID = ""
+			issuance.Grants[0].Purpose = "identity.phone.password-reset-complete"
+			p.CapabilityIssuance = &issuance
+			p.Contributors = append(p.Contributors, issuance.Contributor)
+		},
 		"capability": func(p *CommandPlan) { p.Capability = &CapabilityPlan{} },
 	} {
 		candidate := p
+		candidate.Contributors = append([]ContributorDescriptor(nil), p.Contributors...)
 		change(&candidate)
 		if _, err := encodeFeaturePlan(s.Binding, fp, candidate); err == nil {
 			t.Error(name, "admitted on the suppressed request")
@@ -101,11 +112,12 @@ func TestUserBoundPhoneResetRequestRefusesSubjectlessEvidence(t *testing.T) {
 
 func TestSuppressedPhoneResetRequestPlanStaysClosed(t *testing.T) {
 	for name, change := range map[string]func(*identity.FeatureCommandSpec, *CommandPlan){
-		"evidence subject":  func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence.Subject = "user-1" },
-		"no evidence":       func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence = nil },
-		"completion phase":  func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence.Phase = "phone-reset-completion" },
-		"delivery":          func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.Delivery = &DeliveryPlan{} },
-		"capability":        func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.CapabilityIssuance = &CapabilityIssuancePlan{} },
+		"evidence subject": func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence.Subject = "user-1" },
+		"no evidence":      func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence = nil },
+		"completion phase": func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.RiskEvidence.Phase = "phone-reset-completion" },
+		"otp.sent.v1 lifecycle": func(_ *identity.FeatureCommandSpec, p *CommandPlan) {
+			p.Lifecycle = &LifecyclePlan{EventType: "otp.sent.v1"}
+		},
 		"challenge subject": func(_ *identity.FeatureCommandSpec, p *CommandPlan) { p.SubjectType = "otp_challenge" },
 		"other schema": func(s *identity.FeatureCommandSpec, p *CommandPlan) {
 			s.Operation.SchemaID += "-x"
