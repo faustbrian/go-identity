@@ -1,0 +1,140 @@
+//go:build integration
+
+package passwordpostgres
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	password "github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+)
+
+// compromiseMigrationBase is a one-step stand-in history below the kernel's
+// credential-compromise step, so the test installs exactly that step's SQL on
+// the established fixture.
+type compromiseMigrationBase struct{}
+
+func (compromiseMigrationBase) Load(context.Context) ([]migrations.Migration, error) {
+	m, err := migrations.NewMigration(1, "fixture_base", migrations.TransactionModeDefault, `SELECT 1`, "")
+	return []migrations.Migration{m}, err
+}
+
+func installCredentialCompromise(t *testing.T, f *nativeEmailOTPResetFixture) {
+	t.Helper()
+	history, err := (kernel.CredentialCompromiseMigrationSource{Base: compromiseMigrationBase{}, Version: 2}).Load(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, history[len(history)-1].UpSQL()); err != nil {
+		t.Fatal("install the credential-compromise evidence", err)
+	}
+}
+
+func compromiseCaller() authorization.DecisionContext {
+	return authorization.DecisionContext{PolicyRevision: 3, CorrelationID: "incident-response", Request: authorization.Request{Tenant: signinTestTenant,
+		Subject: authorization.Subject{ID: signinTestActor, Kind: authorization.SubjectServiceAccount}, Action: "identity.password.mark-compromised", Resource: authorization.Resource{Type: "identity.user"}}}
+}
+
+// An operator marks a user's password compromised: the password reference is
+// disabled and versioned, the user's credential authority advances, the
+// password.compromised.v1 event and the protected audit record commit with it,
+// and password sign-in is refused. Stale versions, a repeated command and a
+// second compromise are refused without effects.
+func TestNativePasswordCompromiseJourney(t *testing.T) {
+	withNativeEmailOTPReset(t, func(f *nativeEmailOTPResetFixture) {
+		installCredentialCompromise(t, f)
+		signedIn, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password "))
+		if err != nil || signedIn.State != auth.SignInStateAuthenticated {
+			t.Fatal("genuine predecessor sign-in", err)
+		}
+		key := password.CredentialKey{TenantID: signinTestTenant, SubjectID: f.user}
+		before, err := f.service.base.repository.ReadPasswordCredential(f.ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := before.Authority()
+		service, err := NewPasswordCompromiseService(f.pool, PasswordCompromiseConfig{Repository: f.config.Repository, Coordinator: f.config.Coordinator, PolicyID: "incident-response"})
+		if err != nil {
+			t.Fatal("compose the compromise owner", err)
+		}
+		request := func(t *testing.T) PasswordCompromiseRequest {
+			t.Helper()
+			command, err := identity.NewCommandID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return PasswordCompromiseRequest{TenantID: signinTestTenant, UserID: f.user, CommandID: command, ExpectedUserVersion: a.User.Version,
+				ExpectedCredentialVersion: a.Credential.Version, ExpectedAuthorityVersion: a.AuthorityVersion, Reason: "credential found in a breach corpus", Caller: compromiseCaller()}
+		}
+		effects := func() (compromises, events, audits int) {
+			t.Helper()
+			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity.credential_compromises),
+ (SELECT count(*) FROM public.outbox_messages WHERE topic='password.compromised.v1'),
+ (SELECT count(*) FROM audit.records WHERE action='identity.password.mark_compromised')`).Scan(&compromises, &events, &audits); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+
+		var forbidden identity.ForbiddenError
+		stale := request(t)
+		stale.ExpectedCredentialVersion++
+		if _, err := service.MarkCompromised(f.ctx, stale); !errors.As(err, &forbidden) {
+			t.Fatal("a stale credential version was not refused", err)
+		}
+		if c, e, au := effects(); c != 0 || e != 0 || au != 0 {
+			t.Fatal("a refused compromise left effects", c, e, au)
+		}
+
+		r := request(t)
+		result, err := service.MarkCompromised(f.ctx, r)
+		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CommandID != r.CommandID ||
+			result.CredentialVersion != a.Credential.Version+1 || result.AuthorityVersion != a.AuthorityVersion+1 {
+			t.Fatal("the compromise did not commit", result.Outcome, err)
+		}
+		after, err := f.service.base.repository.ReadPasswordCredential(f.ctx, key)
+		if err != nil {
+			t.Fatal("the compromised password material is unreadable", err)
+		}
+		b := after.Authority()
+		if b.Enabled || b.Credential.Version != a.Credential.Version+1 || b.AuthorityVersion != a.AuthorityVersion+1 || b.User.Version != a.User.Version+1 {
+			t.Fatal("the compromise did not disable and version the password and advance the user", b.Enabled, b.Credential.Version, b.AuthorityVersion)
+		}
+		if c, e, au := effects(); c != 1 || e != 1 || au != 1 {
+			t.Fatal("the compromise did not commit one evidence row, event and audit record", c, e, au)
+		}
+		if denied, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password ")); err == nil && denied.State == auth.SignInStateAuthenticated {
+			t.Fatal("a compromised password still signed in")
+		}
+
+		// The command is explicit: resubmitting it conflicts, and Recover
+		// reports the original outcome.
+		var conflict identity.ConflictError
+		if _, err := service.MarkCompromised(f.ctx, r); !errors.As(err, &conflict) {
+			t.Fatal("a resubmitted compromise command did not conflict", err)
+		}
+		query := identity.RecoveryQuery{CommandID: r.CommandID, TenantID: signinTestTenant, UserID: f.user, ActorID: signinTestActor, ActorKind: authorization.SubjectServiceAccount,
+			OperationID: PasswordCompromiseOperation().OperationID, RecordID: string(a.Credential.ID)}
+		recovered, err := service.Recover(f.ctx, query, compromiseCaller())
+		if err != nil || recovered != result {
+			t.Fatal("the committed compromise was not recovered", recovered.Outcome, err)
+		}
+		if c, e, au := effects(); c != 1 || e != 1 || au != 1 {
+			t.Fatal("a repeated compromise changed its effects", c, e, au)
+		}
+		again := request(t)
+		again.ExpectedUserVersion, again.ExpectedCredentialVersion, again.ExpectedAuthorityVersion = b.User.Version, b.Credential.Version, b.AuthorityVersion
+		if _, err := service.MarkCompromised(f.ctx, again); !errors.As(err, &forbidden) {
+			t.Fatal("an already compromised password was compromised again", err)
+		}
+
+		// The link reset restoring a compromised password is proved with the
+		// canonical reset completion in testPublicResetCompletion.
+	})
+}

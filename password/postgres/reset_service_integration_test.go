@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/faustbrian/go-clock"
 	"io/fs"
 	"strings"
 	"testing"
@@ -41,6 +42,8 @@ type resetServiceIssuanceFixture struct {
 	deliveryOwner *deliverypg.Contributor
 	delivery      deliverypg.PreparedDelivery
 	failed        string
+	// disabled issues for a disabled (compromised) password.
+	disabled bool
 }
 
 func (*resetServiceIssuanceFixture) Descriptor() kernel.ContributorDescriptor {
@@ -57,7 +60,7 @@ func (p *resetServiceIssuanceFixture) ValidateFeatureCommand(c identity.Command,
 	return nil
 }
 func (p *resetServiceIssuanceFixture) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
-	if _, err := w.RequireResetRecipientCredential(ctx, p, p.recipient, p.credential, true); err != nil {
+	if _, err := w.RequireResetRecipientCredential(ctx, p, p.recipient, p.credential, !p.disabled); err != nil {
 		p.failed = "recipient"
 		return identity.FeatureReceipt{}, err
 	}
@@ -427,10 +430,145 @@ func testPublicResetCompletion(t *testing.T, ctx context.Context, pool *database
 	if err != nil || newLogin.State != auth.SignInStateAuthenticated {
 		t.Fatal("new public reset password cannot login", err)
 	}
+	t.Run("compromised password reset completion", func(t *testing.T) {
+		testCompromisedPasswordResetCompletion(t, ctx, pool, directory, repository, policy, signinConfig, service, phase, registry, coordinator, issuer, profile, b, op, origin, caller, signin, user, canonical)
+	})
 	t.Run("public reset request", func(t *testing.T) {
 		testPublicResetRequest(t, ctx, service, keys, deliveryConfig, canonical, signin, signinConfig)
 	})
 	t.Run("native reset completion output recovery", func(t *testing.T) {
 		testNativeResetCompletionOutputRecovery(t, ctx, pool, service, request, q, completed, func() int { return calls })
 	})
+}
+
+// testCompromisedPasswordResetCompletion marks the reset password compromised,
+// then redeems a link issued for the disabled password with the canonical
+// ResetComplete: the reset re-enables the password, and only the new password
+// signs in.
+func testCompromisedPasswordResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, directory *kernel.Repository, repository *Repository, policy primitive.Policy, signinConfig SigninConfig, service *ResetService, phase *resetServiceIssuanceFixture, registry *kernel.ContributorRegistry, coordinator *kernel.Coordinator, issuer *issuerpg.Issuer, profile password.ResetProfile, b identity.CommandBinding, op identity.FeatureOperation, origin password.ResetGrantSpec, caller authorization.DecisionContext, signin *SigninService, user, canonical string) {
+	t.Helper()
+	var installed bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT to_regclass('identity.credential_compromises') IS NOT NULL`).Scan(&installed); err != nil {
+		t.Fatal(err)
+	}
+	if !installed {
+		history, err := (kernel.CredentialCompromiseMigrationSource{Base: compromiseMigrationBase{}, Version: 2}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, history[len(history)-1].UpSQL()); err != nil {
+			t.Fatal("install the credential-compromise evidence", err)
+		}
+	}
+	key := password.CredentialKey{TenantID: signinTestTenant, SubjectID: identity.UserID(user)}
+	material, err := repository.ReadPasswordCredential(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := material.Authority()
+	// The operator's decision is a configured policy callback; allow it here.
+	operator := signinConfig.Coordinator
+	allow := kernel.CommandQueryPolicy{Authorization: signinPublicPolicy{}, Clock: clock.System{}, PolicyVersion: 3}
+	operator.AdmissionPolicy, operator.QueryPolicy = &allow, &allow
+	compromise, err := NewPasswordCompromiseService(pool, PasswordCompromiseConfig{Repository: Config{MaximumDuration: 3 * time.Second, HashPolicy: policy}, Coordinator: operator, PolicyID: "incident-response"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, _ := identity.NewCommandID()
+	if result, err := compromise.MarkCompromised(ctx, PasswordCompromiseRequest{TenantID: signinTestTenant, UserID: identity.UserID(user), CommandID: command, ExpectedUserVersion: current.User.Version, ExpectedCredentialVersion: current.Credential.Version, ExpectedAuthorityVersion: current.AuthorityVersion, Reason: "credential found in a breach corpus", Caller: compromiseCaller()}); err != nil || result.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("compromise the reset password", err)
+	}
+	material, err = repository.ReadPasswordCredential(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := material.Authority()
+	if disabled.Enabled {
+		t.Fatal("the compromised password stayed enabled")
+	}
+	recipient, err := directory.ResolveRecipient(ctx, kernel.RecipientQuery{TenantID: signinTestTenant, Kind: identity.IdentifierEmail, CanonicalValue: canonical, Eligibility: kernel.RecipientVerified})
+	if err != nil || recipient.Suppressed {
+		t.Fatal("the compromised account's reset recipient", err)
+	}
+
+	// Issue a link for the disabled password, as the reset request does.
+	binding := b
+	binding.CommandID, _ = identity.NewCommandID()
+	binding.AnonymousFlowID, binding.CorrelationID = string(binding.CommandID), string(binding.CommandID)
+	now := time.Now().UTC().Truncate(time.Second)
+	grant := origin
+	grant.OriginCommandID, grant.CredentialVersion, grant.CredentialAuthorityVersion, grant.UserAuthorityVersion = binding.CommandID, disabled.Credential.Version, disabled.AuthorityVersion, recipient.UserAuthorityVersion
+	grant.IdentifierID, grant.IdentifierVersion, grant.IssuedAt, grant.ExpiresAt = recipient.Identifier.ID, recipient.Identifier.Version, now, now.Add(time.Minute)
+	payload, err := profile.Payload(grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := issuer.PrepareResetRecipient(ctx, binding, identity.UserID(user), payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issueCommand, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: binding, Operation: op, Fields: []identity.FeatureField{{Name: "fixture", Value: identity.FeatureValue{Kind: identity.FeatureBool, Bool: true}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := *phase
+	defer func() { *phase = saved }()
+	phase.command, phase.prepared, phase.deliveryOwner, phase.recipient, phase.disabled = issueCommand, prepared, nil, recipient, true
+	phase.credential = kernel.CredentialAdmission{Credential: disabled.Credential, UserAuthorityVersion: recipient.UserAuthorityVersion, IdentifierAuthorityVersion: recipient.IdentifierAuthorityVersion, CredentialAuthorityVersion: recipient.CredentialAuthorityVersion}
+	issue, _ := prepared.Plan()
+	declaration, err := resetServiceAuditDeclaration(binding, op, registry.Descriptors(), "user", 0, 0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration.CapabilityIssuance = &issue
+	declaration.Contributors = declaration.Contributors[:len(declaration.Contributors)-1]
+	declaration.Lifecycle.EventType = "password.reset.requested.v1"
+	plan, err := coordinator.PrepareCommandPlan(binding, issueCommand, declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservation, _, err := coordinator.ReserveCommand(ctx, binding, issueCommand, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := coordinator.Begin(ctx, reservation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer coordinator.Abort(work, identity.UnavailableError{})
+	issued, err := coordinator.ApplyFeature(ctx, work, issueCommand)
+	if err != nil {
+		t.Fatal("issue a link for the compromised password", phase.failed, err)
+	}
+	if _, err := coordinator.Commit(work, issued); err != nil {
+		t.Fatal(err)
+	}
+	var token capability.Proof
+	if err := prepared.TransferForDelivery(ctx, 0, func(_ context.Context, raw []byte) error {
+		var e error
+		token, e = capability.ParseProof(string(raw), capability.DefaultLimits())
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	replacement, _ := primitive.NewSecret([]byte("synthetic-post-compromise-password"))
+	defer replacement.Destroy()
+	completion, _ := identity.NewCommandID()
+	completer := caller.Clone()
+	completer.CorrelationID = string(completion)
+	completed, err := service.ResetComplete(ctx, password.ResetCompleteRequest{TenantID: signinTestTenant, CommandID: completion, Token: token, NewPassword: replacement, Caller: completer, Origin: "https://identity.test", Network: "192.0.2.1", Device: "synthetic-device"})
+	if err != nil || completed.Outcome != identity.CommitOutcomeCommitted || completed.CredentialVersion != disabled.Credential.Version+1 {
+		t.Fatal("the link reset did not restore the compromised password", completed.Outcome, err)
+	}
+	material, err = repository.ReadPasswordCredential(ctx, key)
+	if err != nil || !material.Authority().Enabled {
+		t.Fatal("the reset did not re-enable the compromised password", err)
+	}
+	if old, err := resetTestSignin(t, ctx, pool, signin, signinConfig, canonical, []byte("synthetic-public-reset-password")); err != nil || old.State != auth.SignInStateRejected {
+		t.Fatal("the compromised password signed in after the reset", err)
+	}
+	if fresh, err := resetTestSignin(t, ctx, pool, signin, signinConfig, canonical, []byte("synthetic-post-compromise-password")); err != nil || fresh.State != auth.SignInStateAuthenticated {
+		t.Fatal("the reset password did not sign in", err)
+	}
 }

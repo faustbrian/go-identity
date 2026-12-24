@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `PasswordCompromiseService` (`MarkCompromised`, `Recover`), the
+  native operator owner of `identity.password.mark-compromised`. It
+  disables the user's password and advances its version, the user version
+  and the user's credential authority in one Work, with the
+  `password.compromised.v1` event and the protected
+  `identity.password.mark_compromised` audit record. Password sign-in is then
+  refused, and the canonical link reset re-enables the password. A changed,
+  absent or already compromised password and a non-active user are refused
+  without effects; a resubmitted command conflicts. It has no HTTP route.
+  Install the kernel `CredentialCompromiseMigrationSource` before use.
+
 - With `Risk.Store.SuppressedInitiation`, phone password reset initiation
   risk no longer refuses an absent or unverified number, a disabled, expired
   or absent password, or an account without a confirmed TOTP.
