@@ -70,7 +70,7 @@ func TestFactorListSnapshotAllowsEmptyButRejectsForeignOrCorruptMetadata(t *test
 		func(s *FactorListSnapshot) { s.Factors[0].Version = 0 },
 		func(s *FactorListSnapshot) { s.Factors[0].Method = "" },
 		func(s *FactorListSnapshot) { s.Factors[0].State = FactorState(0) },
-		func(s *FactorListSnapshot) { s.Factors[0].CreatedAt = now.Add(time.Second) },
+		func(s *FactorListSnapshot) { s.Factors[0].CreatedAt = now.Add(identity.MaximumStampLead + time.Second) },
 		func(s *FactorListSnapshot) { s.Factors[0].Label = "unsafe\nlabel" },
 		func(s *FactorListSnapshot) { s.Factors = append(s.Factors, s.Factors[0]) },
 		func(s *FactorListSnapshot) { s.TrustedDevices = []TrustedDeviceProjection{{}} },
@@ -159,7 +159,9 @@ func TestFactorListProjectionBoundsAndDeviceMetadata(t *testing.T) {
 	for _, change := range []func(*FactorListSnapshot){
 		func(s *FactorListSnapshot) { s.TrustedDevices[0].Label = string([]byte{0xff}) },
 		func(s *FactorListSnapshot) { s.TrustedDevices[0].Version = 0 },
-		func(s *FactorListSnapshot) { s.TrustedDevices[0].LastUsedAt = now.Add(time.Second) },
+		func(s *FactorListSnapshot) {
+			s.TrustedDevices[0].LastUsedAt = now.Add(identity.MaximumStampLead + time.Second)
+		},
 		func(s *FactorListSnapshot) { s.TrustedDevices[0].ExpiresAt = time.Time{} },
 		func(s *FactorListSnapshot) { s.TrustedDevices = append(s.TrustedDevices, s.TrustedDevices[0]) },
 		func(s *FactorListSnapshot) { s.TrustedDevices = make([]TrustedDeviceProjection, 101) },
@@ -188,5 +190,29 @@ func TestFactorListResultValidationIsDisplayOnly(t *testing.T) {
 	result.RecoveryCodeCount = 101
 	if result.ValidateAt(now) == nil {
 		t.Fatal("oversized display output accepted")
+	}
+}
+
+// The database stamps factor and device times; a list reads them on the
+// application clock. A stamp up to identity.MaximumStampLead ahead of the
+// application clock (the database leading) is ordinary skew, as is one behind
+// it (the database trailing); one further ahead is refused.
+func TestFactorListProjectionJudgesDatabaseStampsAcrossClocks(t *testing.T) {
+	now := time.Date(2026, 10, 13, 1, 0, 0, 0, time.UTC)
+	q := FactorListQuery{TenantID: "tenant-a", UserID: "user-a"}
+	project := func(stamp time.Time) error {
+		snapshot := FactorListSnapshot{TenantID: q.TenantID, UserID: q.UserID, AuthorityVersion: 1,
+			Factors:        []FactorProjection{{ID: "AAAAAAAAAAAAAAAAAAAAAQ", Method: "totp", State: FactorActive, CreatedAt: stamp, LastUsedAt: stamp, Version: 1}},
+			TrustedDevices: []TrustedDeviceProjection{{ID: "AAAAAAAAAAAAAAAAAAAAAg", Label: "Laptop", ExpiresAt: now.Add(time.Hour), LastUsedAt: stamp, Version: 1}}}
+		_, err := snapshot.Projection(q, now)
+		return err
+	}
+	for _, lead := range []time.Duration{2 * time.Second, -100 * time.Millisecond, identity.MaximumStampLead} {
+		if err := project(now.Add(lead)); err != nil {
+			t.Fatal("database stamp across clocks refused", lead, err)
+		}
+	}
+	if project(now.Add(identity.MaximumStampLead+time.Microsecond)) == nil {
+		t.Fatal("database stamp beyond the stamp lead admitted")
 	}
 }
