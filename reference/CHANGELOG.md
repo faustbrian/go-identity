@@ -32,6 +32,14 @@
   and a test deleter that drives the real archive, legal hold, plan,
   admission, acknowledgement and closure owners: Completed, then Completed
   on repeat, Absent for an unknown organization.
+
+- Judge the MFA sign-in steps (TOTP and recovery-code check, password OTP
+  send and completion, trusted-device use) at the latest of the reading and
+  the continuation, pre-auth flow and native send stamps, each within
+  `identity.MaximumStampLead`, so a step reading database time no longer
+  refuses a continuation the application clock stamped ahead of it, or the
+  reverse.
+
 - `SecurityKeyConfiguration.Completion` and
   `HTTPMFAConfiguration.PasswordSecurityKeyVerify` select security-key login
   completion at `POST /v1/mfa/security-key-assert-verify`. The assertion,
