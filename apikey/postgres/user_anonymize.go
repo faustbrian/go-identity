@@ -147,6 +147,7 @@ func (s *UserAnonymization) begin(ctx context.Context) (context.Context, pgx.Tx,
 		return nil, nil, nil, nativeError(call, err)
 	}
 	return call, tx, func() {
+		//glippy:ignore context/no-background -- Roll back the bounded transaction even after caller cancellation, within its own 3s bound.
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(release)

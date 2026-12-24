@@ -222,6 +222,7 @@ func (s *DeletionContributor) recordedCompletion(ctx context.Context, r apikey.D
 		return identity.LifecycleAcknowledgementV1{}, nativeError(ctx, err)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- Roll back the bounded transaction even after caller cancellation, within its own 3s bound.
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(release)
