@@ -41,6 +41,17 @@ func NewMFAPasswordRecoveryCompletionEffect(c Config, p IdentifierAdmissionConfi
 	return &MFARecoveryCompletionEffect{native: engine}, nil
 }
 
+// NewMFAOAuthRecoveryCompletionEffect selects an identity/oauth MFA primary
+// completed with a recovery code. Ownership and migrations follow
+// NewMFAOAuthTOTPCompletionEffect.
+func NewMFAOAuthRecoveryCompletionEffect(c Config, p IdentifierAdmissionConfig) (*MFARecoveryCompletionEffect, error) {
+	engine, err := NewMFAOAuthTOTPCompletionEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	return &MFARecoveryCompletionEffect{native: engine}, nil
+}
+
 // Apply requires actual same-invocation recorded consumption, original primary
 // and remember/factor/set provenance, current directory/credential/policy fences
 // and remaining issuance lifetime. Projection-only or TOTP custody cannot

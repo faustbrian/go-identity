@@ -31,6 +31,7 @@ type MFATOTPCompletionEffect struct {
 	phone        bool
 	phoneOTP     bool
 	passkey      *mfaPasskeySessionSelection
+	oauth        *IdentifierAdmissionConfig
 	lastLogin    *session.LastLoginMethodPolicy
 }
 
@@ -90,6 +91,22 @@ func NewMFAPasswordTOTPCompletionEffect(c Config, p IdentifierAdmissionConfig) (
 	}
 	profile := original.profile
 	return &MFATOTPCompletionEffect{native: original.native, config: original.config, profile: MagicLinkAdmissionConfig{GlobalAuthorityID: profile.GlobalAuthorityID, PolicyNamespace: profile.PolicyNamespace, Audience: profile.Audience}, password: &profile}, nil
+}
+
+// NewMFAOAuthTOTPCompletionEffect selects an identity/oauth primary whose
+// signin required an enrolled factor, completed with TOTP. Install the OAuth
+// MFA session record expansion (OAuthMFAMigrationSource) after the existing
+// session MFA histories. The native owner must authenticate the original
+// signin output, browser, child and factor; this effect fences the original
+// provider credential (still linked), directory, policy and factor authority
+// and persists the session, never substituting metadata for factor proof.
+func NewMFAOAuthTOTPCompletionEffect(c Config, p IdentifierAdmissionConfig) (*MFATOTPCompletionEffect, error) {
+	if !validSchema(c.Schema) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !p.valid() || p.AuthenticationMethod != "oauth" || p.CredentialKind != identity.CredentialProvider || p.CredentialOwner != "identity/oauth" {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	c.Schema = strings.Clone(c.Schema)
+	p.GlobalAuthorityID, p.PolicyNamespace, p.Audience, p.AuthenticationMethod, p.CredentialOwner = strings.Clone(p.GlobalAuthorityID), strings.Clone(p.PolicyNamespace), strings.Clone(p.Audience), strings.Clone(p.AuthenticationMethod), strings.Clone(p.CredentialOwner)
+	return &MFATOTPCompletionEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration}, config: c, profile: MagicLinkAdmissionConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace, Audience: p.Audience}, oauth: &p}, nil
 }
 
 // NewMFAPhonePasswordTOTPCompletionEffect explicitly selects verified-phone
@@ -172,7 +189,7 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 	} else if method != "totp" {
 		return deny()
 	}
-	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phone || e.phoneOTP || e.passkey != nil) {
+	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phone || e.phoneOTP || e.passkey != nil || e.oauth != nil) {
 		return deny()
 	}
 	_, browser := command.PreAuthCookie()
@@ -196,7 +213,7 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 	if e.verification != (scope.VerificationCommandID != "") {
 		return deny()
 	}
-	if e.passkey == nil && scope.PasskeyCommandID != "" || e.passkey != nil && (method != "totp" || scope.PasskeyCommandID != primaryCommand || scope.VerificationCommandID != "") {
+	if !e.originSelected(scope, primaryCommand, method) {
 		return deny()
 	}
 	s, _ := record.Bindings()
@@ -248,13 +265,13 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 		}
 		kind = identity.IdentifierPhone
 	}
-	if e.passkey == nil && (recipient.Validate() != nil || recipient.Suppressed || recipient.Query.TenantID != b.TenantID || recipient.Query.UserID != "" || recipient.Query.Kind != kind || recipient.Query.Eligibility != kernel.RecipientVerified || recipient.User.ID != s.UserID || recipient.UserAuthorityVersion != a.User.Version || recipient.IdentifierAuthorityVersion != a.Identifier.Version || recipient.CredentialAuthorityVersion != a.Credential.Version) {
+	if e.passkey == nil && e.oauth == nil && (recipient.Validate() != nil || recipient.Suppressed || recipient.Query.TenantID != b.TenantID || recipient.Query.UserID != "" || recipient.Query.Kind != kind || recipient.Query.Eligibility != kernel.RecipientVerified || recipient.User.ID != s.UserID || recipient.UserAuthorityVersion != a.User.Version || recipient.IdentifierAuthorityVersion != a.Identifier.Version || recipient.CredentialAuthorityVersion != a.Credential.Version) {
 		return deny()
 	}
 	var query kernel.DirectoryAuthorityQuery
 	var policy authority.AuthorityScope
 	var credential kernel.CredentialAdmission
-	if e.password != nil || e.passkey != nil {
+	if e.password != nil || e.passkey != nil || e.oauth != nil {
 		proof := s.Authentication.Proof
 		if string(proof.ID) != string(primaryCommand) || proof.ID != scope.PrimaryProofID || !proof.IssuedAt.Equal(scope.IssuedAt) || !proof.ExpiresAt.Equal(scope.PrimaryProofExpiresAt) {
 			return deny()
@@ -267,6 +284,8 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 		var admissionErr error
 		if e.passkey != nil {
 			directory, admitted, authorizationScope, admissionErr = passkeyMFASessionAdmission(e.passkey.profile, record, selected)
+		} else if e.oauth != nil {
+			directory, admitted, authorizationScope, admissionErr = oauthMFASessionAdmission(*e.oauth, record, selected)
 		} else {
 			directory, admitted, authorizationScope, admissionErr = passwordMFASessionAdmissionMethod(*e.password, record, selected, s.SessionID, s.Version, method)
 		}
@@ -300,6 +319,10 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 			return identity.FeatureReceipt{}, err
 		}
 		if err := e.passkey.authority.RequireMFAPasskeySession(bounded, w, owner, e.passkey.profile.RPNamespace, record); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	} else if e.oauth != nil {
+		if _, err := w.RequireMFAOAuthCredential(bounded, owner, credential); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
 	} else {
@@ -353,6 +376,13 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 			return identity.FeatureReceipt{}, err
 		}
 	}
+	if e.oauth != nil {
+		// Locks retain versions, not expiry or linkage: recheck after the
+		// session/family persistence path may have waited.
+		if _, err := w.RequireMFAOAuthCredential(bounded, owner, credential); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	}
 	if err := e.requireIssueTime(bounded, w, record); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -363,6 +393,9 @@ func (e *MFATOTPCompletionEffect) requireIssueTime(ctx context.Context, w kernel
 	purpose := session.PasswordMFAPrimaryPurpose
 	if e.passkey != nil {
 		purpose = session.PasskeyMFAPrimaryPurpose
+	}
+	if e.oauth != nil {
+		purpose = session.OAuthMFAPrimaryPurpose
 	}
 	return requireMFAPrimaryIssueTime(ctx, w, record, purpose)
 }
@@ -449,4 +482,42 @@ func (e *MFATOTPCompletionEffect) recoverNativeMFA(ctx context.Context, w kernel
 
 func mfaTOTPIssuanceDigest(binding [32]byte, user, id, family string, record []byte) [32]byte {
 	return nativeIssuanceDigest("identity-session-mfa-totp-issuance-v1\x00", binding, user, id, family, record)
+}
+
+// oauthMFASessionAdmission derives the directory, OAuth provider credential
+// and authorization expectations of a completed OAuth-primary MFA session:
+// OAuthMFAPrimaryPurpose, the factor bound to the original signin, the exact
+// factor authority generation and no passkey epoch.
+func oauthMFASessionAdmission(c IdentifierAdmissionConfig, record session.Session, b identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+	deny := func() (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
+	}
+	s, err := record.Bindings()
+	m, me := record.MFAAuthentication().Bindings()
+	if err != nil || me != nil || c.AuthenticationMethod != "oauth" || c.CredentialKind != identity.CredentialProvider || c.CredentialOwner != "identity/oauth" || s.Authentication.Kind != session.AuthenticationVerified || s.Authentication.Proof.Method != "oauth" || s.Authentication.Proof.Purpose != session.OAuthMFAPrimaryPurpose || string(m.PrimaryCommandID) != string(s.Authentication.Proof.ID) {
+		return deny()
+	}
+	if _, continued := record.CredentialContinuation(); continued {
+		return deny()
+	}
+	a, err := s.Authority.Bindings()
+	key, ke := mfapg.FactorAuthorityKey(s.TenantID, s.UserID)
+	factor := session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: key, Version: m.FactorAuthorityVersion}}
+	if err != nil || ke != nil || a.Factor != factor || a.Passkey.Present || a.Organization.Present {
+		return deny()
+	}
+	return credentialSessionAdmissionBindings(c, record, b, s.SessionID, s.Version, factor, session.OptionalAuthorityBinding{}, auth.AssuranceSingleFactor)
+}
+
+// originSelected admits a continuation only to the effect selected for its
+// primary origin: a passkey origin to the passkey selection (TOTP only), and
+// an OAuth origin to the OAuth selection, which completes nothing else.
+func (e *MFATOTPCompletionEffect) originSelected(scope mfa.ContinuationSpec, primary identity.CommandID, method string) bool {
+	if e.passkey == nil && scope.PasskeyCommandID != "" || e.passkey != nil && (method != "totp" || scope.PasskeyCommandID != primary || scope.VerificationCommandID != "") {
+		return false
+	}
+	if (e.oauth != nil) != (scope.OAuthCommandID != "") {
+		return false
+	}
+	return e.oauth == nil || scope.OAuthCommandID == primary && scope.PasskeyCommandID == "" && scope.VerificationCommandID == "" && e.password == nil && e.passkey == nil && !e.phone && !e.phoneOTP && !e.verification
 }

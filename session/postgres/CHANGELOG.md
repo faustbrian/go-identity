@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `NewMFAOAuthTOTPCompletionEffect`, `NewMFAOAuthOTPCompletionEffect`
+  and `NewMFAOAuthRecoveryCompletionEffect`. They complete only OAuth-origin
+  continuations, and only they do: the factor must be bound to the original
+  signin, the session must carry `OAuthMFAPrimaryPurpose`, and the original
+  provider credential (enabled, current epochs, still linked) is fenced
+  through `RequireMFAOAuthCredential` before and after the writes.
+
 - Store and read OAuth-primary MFA sessions (`OAuthMFAPrimaryPurpose` with a
   totp, recovery-code, otp or security-key factor): the record reader, the
   CSRF and MFA completion projections, and `OAuthMFAMigrationSource`, which

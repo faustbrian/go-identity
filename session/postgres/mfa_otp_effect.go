@@ -30,6 +30,17 @@ func NewMFAPasswordOTPCompletionEffect(c Config, p IdentifierAdmissionConfig) (*
 	return &MFAOTPCompletionEffect{native: engine}, nil
 }
 
+// NewMFAOAuthOTPCompletionEffect selects an identity/oauth MFA primary
+// completed with a secondary OTP. Ownership and migrations follow
+// NewMFAOAuthTOTPCompletionEffect.
+func NewMFAOAuthOTPCompletionEffect(c Config, p IdentifierAdmissionConfig) (*MFAOTPCompletionEffect, error) {
+	engine, err := NewMFAOAuthTOTPCompletionEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	return &MFAOTPCompletionEffect{native: engine}, nil
+}
+
 // Apply binds complete original primary/child/factor/remember provenance to
 // actual recorded consuming OTP and continuation custody. Metadata or a TOTP/
 // recovery handle cannot substitute for that same-Work proof. All current
