@@ -406,18 +406,20 @@ func (s *RequestService) requestKey(ctx context.Context, r magiclink.RequestRequ
 		return k, magiclink.SignupDisabledError{}
 	}
 	if !slices.Contains(c.Origins, r.Origin) || !slices.Contains(c.Callbacks, r.Callback) {
-		return k, identity.ForbiddenError{}
+		return k, magiclink.FlowRefusedError{}
 	}
 	address, err := c.Address.Parse(r.Email)
 	if err != nil {
 		return k, invalid()
 	}
+	// These refusals precede any command, so they are the typed pre-command
+	// flow refusal. admitFlow's later in-Work checks keep ForbiddenError.
 	flow, err := sessionpg.ReadPreAuth(ctx, s.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)
 	if err != nil {
-		return k, err
+		return k, flowRefusal(err)
 	}
 	if err = s.admitFlow(r, flow, time.Now().UTC()); err != nil {
-		return k, err
+		return k, flowRefusal(err)
 	}
 	fields, err := s.intentFields(r, locales)
 	if err != nil {
@@ -432,6 +434,16 @@ func (s *RequestService) requestKey(ctx context.Context, r magiclink.RequestRequ
 	caller.PolicyRevision = authorization.Revision(c.RequestKeys.Policy.PolicyVersion)
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(scope.RouteID)}
 	return requestKey{request: r, canonical: address.Canonical().Record().Value, flow: flow, fields: fields, intent: intent, scope: scope, caller: caller}, nil
+}
+
+// flowRefusal types a pre-command forbidden answer as the flow refusal and
+// passes every other error through unchanged.
+func flowRefusal(err error) error {
+	var forbidden identity.ForbiddenError
+	if errors.As(err, &forbidden) {
+		return magiclink.FlowRefusedError{}
+	}
+	return err
 }
 
 func (s *RequestService) admitFlow(r magiclink.RequestRequest, flow session.PreAuthTransaction, now time.Time) error {

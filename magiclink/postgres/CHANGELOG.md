@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A request whose origin, callback or browser flow is refused before any
+  command exists, including an unknown or foreign flow, returns
+  `magiclink.FlowRefusedError`. Forbidden answers after the request key is
+  reserved keep `identity.ForbiddenError`.
 - A risk Deny or Throttle decision on a request, ordinary or CAPTCHA, is
   journaled before the generation start marker as its `NotCommitted` result,
   identically for known and absent recipients, and replays under the key.

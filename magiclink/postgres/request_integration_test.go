@@ -422,6 +422,17 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				if e == nil || out.Accepted || probe(r) {
 					t.Fatal("foreign browser accepted")
 				}
+				// A foreign browser is refused before any command exists:
+				// the typed definite flow refusal, with no command identity.
+				if _, refused := errors.AsType[magiclink.FlowRefusedError](e); !refused || out != (magiclink.RequestResult{}) {
+					t.Fatal("foreign browser was not the typed pre-command flow refusal", e, out.CommandID)
+				}
+				unknown, _ := identity.NewPreAuthTransactionID()
+				absent := r
+				absent.PreAuthID = unknown
+				if result, err := public.Request(ctx, absent); !errors.Is(err, magiclink.FlowRefusedError{}) || result != (magiclink.RequestResult{}) {
+					t.Fatal("unknown browser flow was not the typed pre-command flow refusal", err, result.CommandID)
+				}
 				return
 			}
 			if mode == "audit-failure" {
