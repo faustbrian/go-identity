@@ -1,10 +1,13 @@
 package reference
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	native "github.com/faustbrian/go-passkey/postgres"
 )
 
 // Password compromise is composed only beside password sign-in and the
@@ -31,5 +34,45 @@ func TestPasswordCompromiseRequiresTheLinkReset(t *testing.T) {
 	}
 	if err := validatePasswordCompromiseSelection(StoreConfiguration{}); err != nil {
 		t.Fatal("an unselected password compromise was refused", err)
+	}
+}
+
+// Password compromise and passkey sign-in, whose clone verdict marks the
+// passkey compromised, share the one identity_credential_compromise ledger:
+// either selection installs it once, and neither installs it twice.
+func TestCredentialCompromiseLedgerIsSharedBySelections(t *testing.T) {
+	ctx := context.Background()
+	base, err := (kernel.MigrationSource{}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := []migrationHistory{{namespace: "identity", history: base}}
+	signin := &passkeyState{signin: &native.SigninService{}}
+	for name, c := range map[string]struct {
+		features *featureState
+		want     int
+	}{
+		"none":                   {&featureState{}, 0},
+		"passkey without signin": {&featureState{passkey: &passkeyState{}}, 0},
+		"password":               {&featureState{passwordCompromise: &passwordCompromiseState{}}, 1},
+		"passkey signin":         {&featureState{passkey: signin}, 1},
+		"both":                   {&featureState{passwordCompromise: &passwordCompromiseState{}, passkey: signin}, 1},
+	} {
+		got, err := (StoreSet{state: &storeState{features: c.features}}).credentialCompromiseMigrationCatalog(ctx, catalog)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		ledgers := 0
+		for _, h := range got {
+			if h.namespace == "identity_credential_compromise" {
+				ledgers++
+				if len(h.history) != 1 || h.history[0].Version() != 10000 || h.owners[10000] != "identity/postgres" {
+					t.Fatal("ledger shape changed", name)
+				}
+			}
+		}
+		if ledgers != c.want || len(got) != len(catalog)+c.want {
+			t.Fatal("credential compromise ledger selection", name, ledgers)
+		}
 	}
 }

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Passkey sign-in now records a WebAuthn clone verdict as a kernel credential
+  compromise, so selecting it also selects the shared
+  `identity_credential_compromise` migration ledger at version 10000, and
+  readiness requires it. A deployment that already selects password compromise
+  installs nothing new; one with only passkey sign-in must apply that step
+  before upgrading.
+
 - The Reference proves over HTTPS that a Magic-link request for an
   unregistered address answers, throttles and journals exactly like one for
   a registered address, and that a throttled request keeps the earlier link.

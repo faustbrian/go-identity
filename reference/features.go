@@ -2630,8 +2630,8 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if s.features.passwordCompromise != nil {
-		if err := (StoreSet{state: s}).requirePasswordCompromiseMigrations(w); err != nil {
+	if (StoreSet{state: s}).credentialCompromiseSelected() {
+		if err := (StoreSet{state: s}).requireCredentialCompromiseMigrations(w); err != nil {
 			return err
 		}
 	}

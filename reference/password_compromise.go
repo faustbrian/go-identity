@@ -114,16 +114,24 @@ func (f *PasswordCompromiseService) Recover(ctx context.Context, q identity.Reco
 	return owner.Recover(w, q, caller)
 }
 
-// passwordCompromiseMigrationCatalog selects the kernel's retained compromise
+// credentialCompromiseSelected reports whether a selected owner can record a
+// kernel credential compromise: password compromise, or passkey signin, whose
+// WebAuthn clone verdict marks the passkey compromised.
+func (s StoreSet) credentialCompromiseSelected() bool {
+	f := s.state.features
+	return f != nil && (f.passwordCompromise != nil || f.passkey != nil && f.passkey.signin != nil)
+}
+
+// credentialCompromiseMigrationCatalog selects the kernel's retained compromise
 // evidence as an independent forward ledger. The table holds password and
-// passkey compromises alike: a passkey compromise selection must reuse this
-// identity_credential_compromise namespace, never install the step again.
-func (s StoreSet) passwordCompromiseMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features == nil || s.state.features.passwordCompromise == nil {
+// passkey compromises alike, so both selections share this one
+// identity_credential_compromise namespace and never install the step twice.
+func (s StoreSet) credentialCompromiseMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if !s.credentialCompromiseSelected() {
 		return catalog, nil
 	}
 	if ctx == nil || len(catalog) == 0 {
-		return nil, identity.InvalidInputError{Field: "reference_password_compromise_migrations"}
+		return nil, identity.InvalidInputError{Field: "reference_credential_compromise_migrations"}
 	}
 	history, err := (kernel.CredentialCompromiseMigrationSource{Base: fixedMigrationSource(catalog[0].history), Version: 10000}).Load(ctx)
 	if err != nil {
@@ -133,7 +141,7 @@ func (s StoreSet) passwordCompromiseMigrationCatalog(ctx context.Context, catalo
 	return append(catalog, migrationHistory{namespace: "identity_credential_compromise", history: []migrations.Migration{step}, owners: map[migrations.Version]ModuleID{step.Version(): "identity/postgres"}, guards: []migrationGuard{{version: 10000, schema: "identity", tables: []string{"credential_compromises"}}}}), nil
 }
 
-func (s StoreSet) requirePasswordCompromiseMigrations(ctx context.Context) error {
+func (s StoreSet) requireCredentialCompromiseMigrations(ctx context.Context) error {
 	catalog, err := s.migrationCatalog(ctx)
 	if err != nil {
 		return err

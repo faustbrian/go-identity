@@ -421,7 +421,7 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	catalog, err = s.passwordCompromiseMigrationCatalog(ctx, catalog)
+	catalog, err = s.credentialCompromiseMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}
