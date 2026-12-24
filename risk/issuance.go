@@ -740,7 +740,7 @@ func evidenceSignature(k EvidenceKey, r EvidenceRecord, nonce string) [32]byte {
 	return evidenceMAC(k.signing, "identity-risk-evidence-bearer-v1", []string{strconv.FormatUint(uint64(r.KeyVersion), 10), base64.RawURLEncoding.EncodeToString(r.IntentDigest[:]), base64.RawURLEncoding.EncodeToString(r.ProofDigest[:]), evidenceTime(r.IssuedAt), evidenceTime(r.ExpiresAt), nonce})
 }
 func validEvidenceRecord(i EvidenceIntent, r EvidenceRecord) bool {
-	if !databaseEvidenceTime(r.IssuedAt) || !databaseEvidenceTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > 2*time.Minute || r.ProofDigest == ([32]byte{}) {
+	if !databaseEvidenceTime(r.IssuedAt) || !databaseEvidenceTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > evidenceRecordCeiling || r.ProofDigest == ([32]byte{}) {
 		return false
 	}
 	if _, err := ParseRiskEvidenceRef(r.Reference.value); err != nil {

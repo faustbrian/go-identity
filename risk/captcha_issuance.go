@@ -401,7 +401,7 @@ func validCaptchaRecord(i CaptchaEvidenceIntent, r CaptchaEvidenceRecord) bool {
 		want, err := captchaNativeIssue(i).Materialize(r.IssuedAt)
 		return err == nil && want == r
 	}
-	if i.state == nil || !databaseEvidenceTime(r.IssuedAt) || !databaseEvidenceTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > i.state.owner.config.Lifetime || r.ProofDigest == ([32]byte{}) {
+	if i.state == nil || !databaseEvidenceTime(r.IssuedAt) || !databaseEvidenceTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > i.state.owner.config.Lifetime+captchaRecordLead || r.ProofDigest == ([32]byte{}) {
 		return false
 	}
 	c := i.state.owner.config
