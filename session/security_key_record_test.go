@@ -5,6 +5,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -80,7 +81,7 @@ func TestSecurityKeyMFARecordDoesNotEnableOtherPrimaryOrRecoveryProfiles(t *test
 		t.Fatal("security-key metadata accepted recovery-code custody")
 	}
 	provenance.RecoverySetID, provenance.RecoverySetVersion = "", 0
-	provenance.ValidUntil = provenance.VerifiedAt.Add(5*time.Minute + time.Second)
+	provenance.ValidUntil = provenance.VerifiedAt.Add(5*time.Minute + identity.MaximumStampLead + time.Second)
 	if _, err = session.NewMFAAuthentication(provenance); err == nil {
 		t.Fatal("security-key completion renewed continuation lifetime")
 	}

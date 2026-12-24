@@ -173,7 +173,7 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 			password := primary.Method == "password" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == PasswordMFAPrimaryPurpose && !a.Passkey.Present
 			passkey := primary.Method == "passkey" && primary.Assurance == authentication.AssurancePhishingResistant && primary.Purpose == PasskeyMFAPrimaryPurpose && a.Passkey.Present
 			oauth := primary.Method == "oauth" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == OAuthMFAPrimaryPurpose && !a.Passkey.Present
-			if (!password && !passkey && !oauth) || string(p.PrimaryCommandID) != string(primary.ID) || p.VerifiedAt.Before(primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present && !(password && p.Method == "totp") {
+			if (!password && !passkey && !oauth) || string(p.PrimaryCommandID) != string(primary.ID) || !factorFollowsPrimary(p.VerifiedAt, primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present && !(password && p.Method == "totp") {
 				return Session{}, ErrInvalidSession
 			}
 		default:
@@ -214,7 +214,18 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 	default:
 		return Session{}, ErrInvalidSession
 	}
-	if _, err = s.Remember.Evaluate(s.LastActivityAt, s.IssuedAt, s.LastActivityAt, authenticatedAt); err != nil {
+	// A completed factor stamps IssuedAt and LastActivityAt on the database
+	// clock while a password, passkey or OAuth primary proof, the
+	// authentication time, keeps the clock that issued it. Only such a record
+	// judges its authentication time across clocks; single-clock records stay
+	// exact.
+	shapeAt := s.LastActivityAt
+	if factor.state != nil {
+		if shapeAt, err = identity.DeadlineInstant(s.LastActivityAt, authenticatedAt); err != nil {
+			return Session{}, ErrInvalidSession
+		}
+	}
+	if _, err = s.Remember.Evaluate(shapeAt, s.IssuedAt, s.LastActivityAt, authenticatedAt); err != nil {
 		return Session{}, ErrInvalidSession
 	}
 	s.SessionID = strings.Clone(s.SessionID)
@@ -362,3 +373,14 @@ func (s Session) MarshalJSON() ([]byte, error) { return nil, ErrSecretSerializat
 
 // MarshalText denies implicit encoding and map-key disclosure.
 func (s Session) MarshalText() ([]byte, error) { return nil, ErrSecretSerialization }
+
+// factorFollowsPrimary reports whether a factor verified at verifiedAt may
+// complete a primary proof issued at primaryAt. The database clock stamps a
+// TOTP, recovery-code or security-key verification and the application clock
+// stamps the password or passkey primary, so the primary may lead the
+// verification by at most identity.MaximumStampLead. The session record
+// CHECK admits the same lead once MFAClockLeadMigrationSource is installed.
+func factorFollowsPrimary(verifiedAt, primaryAt time.Time) bool {
+	_, err := identity.DeadlineInstant(verifiedAt, primaryAt)
+	return err == nil
+}
