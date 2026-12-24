@@ -93,8 +93,13 @@ func TestTrustedDeviceCompletionBindsActualDevicePrimaryAndAuthority(t *testing.
 			}
 		})
 	}
-	if state.validateRecord(now.Add(-time.Nanosecond)) == nil || state.validateRecord(now.Add(2*time.Minute)) == nil {
-		t.Fatal("backward or exclusively expired check admitted")
+	// The successor session's IssuedAt is application time: database time may
+	// trail it by identity.MaximumStampLead (mfa/postgres/clock_deadline.go).
+	if err := state.validateRecord(now.Add(-100 * time.Millisecond)); err != nil {
+		t.Fatal("database time 100ms behind the application-stamped check denied", err)
+	}
+	if state.validateRecord(now.Add(-identity.MaximumStampLead-time.Nanosecond)) == nil || state.validateRecord(now.Add(2*time.Minute)) == nil {
+		t.Fatal("check beyond the stamp lead or exclusively expired admitted")
 	}
 }
 

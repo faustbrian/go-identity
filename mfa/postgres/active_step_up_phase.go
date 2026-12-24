@@ -417,7 +417,9 @@ func (p *activeStepUpPhase) ApplyFeature(ctx context.Context, w kernel.Work, c i
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	life, err := original.Lifetime(now)
+	// The primary session may be stamped on the application clock while now
+	// is database time.
+	life, err := original.LifetimeAcross(now)
 	if err != nil {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}

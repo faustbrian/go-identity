@@ -285,8 +285,7 @@ func (e *TrustedDeviceCompletion) Lock(ctx context.Context, w kernel.Work, owner
 	if err := state.validateRecord(now); err != nil {
 		return deny()
 	}
-	_, err = e.config.Policy.Evaluate(now, row.issued, input.Device)
-	if err != nil {
+	if _, err = evaluateTrustedDeviceAt(e.config.Policy, now, row.issued, input.Device); err != nil {
 		return deny()
 	}
 	var family, version, status string
@@ -359,7 +358,7 @@ func (s *lockedTrustedDeviceCompletion) validateRecord(now time.Time) error {
 	if a.Factor != expectedFactor || a.Global != stored.Global || a.Tenant != stored.Tenant || a.User != stored.User || a.Credential != stored.Credential || a.Factor != stored.Factor || strconv.FormatUint(stored.SessionFamily.Version, 10) != s.row.familyVersion {
 		return identity.ForbiddenError{}
 	}
-	if r.FamilyID == s.row.family || !r.IssuedAt.Equal(d.CheckedAt) || now.Before(d.CheckedAt) || !now.Before(d.ValidUntil) || !d.ValidUntil.Equal(minTrustedDeviceTime(c.ExpiresAt, s.row.expires)) {
+	if r.FamilyID == s.row.family || !r.IssuedAt.Equal(d.CheckedAt) || !trustedDeviceRecordLive(now, d.CheckedAt, d.ValidUntil) || !d.ValidUntil.Equal(minTrustedDeviceTime(c.ExpiresAt, s.row.expires)) {
 		return identity.ForbiddenError{}
 	}
 	return nil
@@ -450,7 +449,7 @@ func RecordTrustedDeviceCompletion(ctx context.Context, w kernel.Work, owner ker
 	if err != nil {
 		return TrustedDeviceIssueReceipt{}, err
 	}
-	if err := s.validateRecord(now); err != nil || s.input.Risk.CheckAt(ctx, now) != nil || s.continuation.RequirePending(now) != nil {
+	if err := s.validateRecord(now); err != nil || s.input.Risk.CheckAt(ctx, now) != nil || requirePendingAt(s.continuation, now) != nil {
 		return TrustedDeviceIssueReceipt{}, identity.ForbiddenError{}
 	}
 	if err := s.requireIssuedSession(ctx); err != nil {
@@ -468,10 +467,10 @@ func RecordTrustedDeviceCompletion(ctx context.Context, w kernel.Work, owner ker
 // session persistence. This private storage transition owns no commit/retry.
 func completeTrustedDeviceUse(ctx context.Context, store totpAttemptSQL, s *lockedTrustedDeviceCompletion, now time.Time) (TrustedDeviceIssueReceipt, error) {
 	c, _ := s.continuation.Bindings()
-	if store.exec == nil || c.Version == math.MaxUint64 || c.AttemptsRemaining == 0 || s.continuation.RequirePending(now) != nil {
+	if store.exec == nil || c.Version == math.MaxUint64 || c.AttemptsRemaining == 0 || requirePendingAt(s.continuation, now) != nil {
 		return TrustedDeviceIssueReceipt{}, identity.ForbiddenError{}
 	}
-	timing, err := s.engine.config.Policy.Evaluate(now, s.row.issued, s.input.Device)
+	timing, err := evaluateTrustedDeviceAt(s.engine.config.Policy, now, s.row.issued, s.input.Device)
 	if err != nil {
 		return TrustedDeviceIssueReceipt{}, err
 	}
@@ -530,7 +529,7 @@ func (s *lockedTrustedDeviceCompletion) rotate(ctx context.Context, store totpAt
 	if err != nil {
 		return TrustedDeviceIssueReceipt{}, err
 	}
-	if _, err := s.engine.config.Policy.Evaluate(now, r.IssuedAt, device); err != nil {
+	if _, err := evaluateTrustedDeviceAt(s.engine.config.Policy, now, r.IssuedAt, device); err != nil {
 		return TrustedDeviceIssueReceipt{}, err
 	}
 	n, err := store.exec(ctx, `UPDATE identity_mfa.trusted_devices SET state='revoked',version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND device_id=$3 AND state='active' AND version=$4::numeric AND expires_at>clock_timestamp()`, string(c.TenantID), string(c.SubjectID), string(s.input.Device.ID), strconv.FormatUint(s.input.Device.Version, 10))
