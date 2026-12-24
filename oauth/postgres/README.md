@@ -253,6 +253,14 @@ after their base OAuth history. It only creates an empty expected-binding table
 and indexes; it does not select a writer, consumer or route. The preview's
 session and capability owners still decide whether a handoff can be used.
 
+Then install `ProxyPreviewClockLeadMigrationSource` (three versions) before
+deploying a preview store that admits `identity.MaximumStampLead` between the
+production issue time and the preview database's settlement and retirement
+times. When the preview uses retirement, install both preview
+`ProxyRetirementMigrationSource` stages before the clock lead. Enabling
+preview retirement after the clock lead is unsupported: its first stage fails
+loudly and leaves the installed constraints and rows unchanged.
+
 Select `NewProxyPreviewService` in the preview with its existing native signin
 and session owners. Issue an ordinary `identity.oauth.callback` pre-auth flow
 for the exact preview origin, completion URL and resolved Remember policy.

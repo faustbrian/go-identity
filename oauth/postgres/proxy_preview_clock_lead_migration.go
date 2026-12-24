@@ -36,8 +36,10 @@ var proxyRetiredPreviewProvenance = strings.Replace(proxyRetiredProvenance, "ret
 // Allocate Version..Version+2 after ProxyPreviewBindingMigrationSource and,
 // when the deployment uses preview retirement, after both
 // ProxyRetirementMigrationSource preview stages. Install it before deploying
-// code that admits the lead. Installing the preview retirement migration after
-// it fails loudly, because the retirement expand drops the base check by name.
+// code that admits the lead. Enabling preview retirement after the clock lead
+// is unsupported: install both preview retirement stages first. Installing
+// them afterwards fails loudly at the retirement expand, which drops the base
+// check by name, and leaves the installed constraints and rows unchanged.
 // The three stages commit separately: expand adds the replacement NOT VALID,
 // validate scans without an ACCESS EXCLUSIVE lock, and cutover drops the
 // original. The original holds until cutover, so no stage admits a row the
