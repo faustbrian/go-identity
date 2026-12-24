@@ -120,7 +120,7 @@ func newSigninStartHarness(t *testing.T) signinStartHarness {
 	}
 	body := fmt.Sprintf(`{"flowID":%q,"commandID":%q,"providerID":"approved-oidc","callback":"https://tenant.example/ok","errorCallback":"https://tenant.example/error"}`, flowID, command)
 	request := func(origin, payload string) *http.Request {
-		r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/sso/signin-start", strings.NewReader(payload))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/sso/signin-start", strings.NewReader(payload))
 		r.RequestURI = r.URL.RequestURI()
 		r.TLS, r.RemoteAddr = &tls.ConnectionState{}, "192.0.2.17:32000"
 		r.Header.Set("Content-Type", "application/json")
