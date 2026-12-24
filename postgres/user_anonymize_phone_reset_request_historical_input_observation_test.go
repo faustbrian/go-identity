@@ -16,6 +16,7 @@ import (
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestUserAnonymizePhoneResetRequestHistoricalInputObservation(t *testing.T) {
@@ -213,9 +214,19 @@ type historicalPhoneObservationTx struct {
 	*signupMaterialObservationTx
 	ready          bool
 	storage, reads int
+	suppression    historicalPhoneInputStorage
+	locks          int
 	row            []any
 	input          []byte
 	err            error
+}
+
+func (tx *historicalPhoneObservationTx) Exec(ctx context.Context, query string, args ...any) (pgconn.CommandTag, error) {
+	if query == historicalPhoneInputStorageLockSQL && len(args) == 0 {
+		tx.locks++
+		return pgconn.NewCommandTag("LOCK TABLE"), nil
+	}
+	return pgconn.CommandTag{}, errors.New("unexpected historical phone statement")
 }
 
 func (tx *historicalPhoneObservationTx) QueryRow(ctx context.Context, query string, args ...any) pgx.Row {
@@ -223,7 +234,15 @@ func (tx *historicalPhoneObservationTx) QueryRow(ctx context.Context, query stri
 	case userAnonymizePhoneResetRequestHistoricalInputStorageSQL:
 		tx.storage++
 		return signupMaterialObservationRow{values: []any{tx.ready}}
-	case userAnonymizePhoneResetRequestHistoricalInputObservationSQL:
+	case historicalPhoneInputStorageSQL:
+		if tx.locks == 0 {
+			return signupMaterialObservationRow{err: errors.New("storage catalog read before the mappings lock")}
+		}
+		return signupMaterialObservationRow{values: []any{tx.suppression.marker, tx.suppression.index}}
+	case userAnonymizePhoneResetRequestHistoricalInputObservationSQL, userAnonymizePhoneResetRequestHistoricalInputMarkedObservationSQL:
+		if (query == userAnonymizePhoneResetRequestHistoricalInputMarkedObservationSQL) != tx.suppression.marker {
+			return signupMaterialObservationRow{err: errors.New("observation ignored the suppression marker")}
+		}
 		tx.reads++
 		if len(args) != 3 || !reflect.DeepEqual(args, []any{bytes.Repeat([]byte{2}, 16), string(signupMaterialScope().TenantID), "historical-phone"}) {
 			return signupMaterialObservationRow{err: errors.New("unexpected scope")}

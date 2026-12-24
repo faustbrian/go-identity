@@ -107,10 +107,14 @@ func (c *Coordinator) ObserveUserAnonymizePhoneResetRequestHistoricalInputs(ctx 
 	if err := requireHistoricalPhoneInputCutoff(call, tx); err != nil {
 		return zero, err
 	}
-	if err := requireHistoricalPhoneInputRange(call, tx, c.requestKeys.Namespace, namespace); err != nil {
+	storage, err := readHistoricalPhoneInputStorage(call, tx)
+	if err != nil {
 		return zero, err
 	}
-	keys, err := readHistoricalPhoneInputKeys(call, tx, c.requestKeys.Namespace, scope.TenantID, cursor, limit+1)
+	if err := requireHistoricalPhoneInputRange(call, tx, c.requestKeys.Namespace, namespace, storage); err != nil {
+		return zero, err
+	}
+	keys, err := readHistoricalPhoneInputKeys(call, tx, c.requestKeys.Namespace, scope.TenantID, cursor, limit+1, storage)
 	if err != nil {
 		return zero, err
 	}
@@ -124,7 +128,7 @@ func (c *Coordinator) ObserveUserAnonymizePhoneResetRequestHistoricalInputs(ctx 
 		if err != nil {
 			return zero, identity.UnavailableError{}
 		}
-		observed, err := c.observeHistoricalPhoneInput(call, tx, scope, original, owner, matcher)
+		observed, err := c.observeHistoricalPhoneInput(call, tx, scope, original, owner, matcher, storage)
 		if _, gone := errors.AsType[identity.ConflictError](err); gone {
 			// The exact query excludes committed claims and inputs that were
 			// already erased. Neither can become a fresh historical input.
@@ -143,8 +147,8 @@ func (c *Coordinator) ObserveUserAnonymizePhoneResetRequestHistoricalInputs(ctx 
 	return out, nil
 }
 
-func readHistoricalPhoneInputKeys(ctx context.Context, tx pgx.Tx, namespace string, tenant identity.TenantID, after []byte, limit int) ([][16]byte, error) {
-	rows, err := tx.Query(ctx, historicalPhoneResetInputPageSQL, namespace, string(tenant), after, limit)
+func readHistoricalPhoneInputKeys(ctx context.Context, tx pgx.Tx, namespace string, tenant identity.TenantID, after []byte, limit int, storage historicalPhoneInputStorage) ([][16]byte, error) {
+	rows, err := tx.Query(ctx, storage.pageSQL(), namespace, string(tenant), after, limit)
 	if err != nil {
 		return nil, readFailure(ctx, err)
 	}
@@ -166,9 +170,13 @@ func readHistoricalPhoneInputKeys(ctx context.Context, tx pgx.Tx, namespace stri
 	return keys, nil
 }
 
-func requireHistoricalPhoneInputRange(ctx context.Context, tx pgx.Tx, namespace string, identityKey [32]byte) error {
+func requireHistoricalPhoneInputRange(ctx context.Context, tx pgx.Tx, namespace string, identityKey [32]byte, storage historicalPhoneInputStorage) error {
+	query, predicate := historicalPhoneResetInputRangeReadySQL, historicalPhoneResetInputIndexPredicate
+	if storage.index {
+		query, predicate = historicalPhoneResetInputSuppressedRangeReadySQL, historicalPhoneResetInputSuppressedIndexPredicate
+	}
 	var ready bool
-	if err := tx.QueryRow(ctx, historicalPhoneResetInputRangeReadySQL, historicalPhoneResetInputIndexPredicate, namespace, identityKey[:]).Scan(&ready); err != nil || !ready || ctx.Err() != nil {
+	if err := tx.QueryRow(ctx, query, predicate, namespace, identityKey[:]).Scan(&ready); err != nil || !ready || ctx.Err() != nil {
 		return readFailure(ctx, err)
 	}
 	return nil

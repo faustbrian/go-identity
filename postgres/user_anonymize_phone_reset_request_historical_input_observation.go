@@ -100,15 +100,19 @@ func (c *Coordinator) ObserveUserAnonymizePhoneResetRequestHistoricalInput(ctx c
 	if err := requireHistoricalPhoneInputCutoff(call, tx); err != nil {
 		return 0, err
 	}
-	return c.observeHistoricalPhoneInput(call, tx, scope, original, owner, matcher)
+	storage, err := readHistoricalPhoneInputStorage(call, tx)
+	if err != nil {
+		return 0, err
+	}
+	return c.observeHistoricalPhoneInput(call, tx, scope, original, owner, matcher, storage)
 }
 
-func (c *Coordinator) observeHistoricalPhoneInput(call context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, original identity.CommandID, owner RequestKeyPreparationContributor, matcher phoneResetRequestHistoricalSubjectMatcher) (UserAnonymizePhoneResetRequestHistoricalInputObservation, error) {
+func (c *Coordinator) observeHistoricalPhoneInput(call context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, original identity.CommandID, owner RequestKeyPreparationContributor, matcher phoneResetRequestHistoricalSubjectMatcher, storage historicalPhoneInputStorage) (UserAnonymizePhoneResetRequestHistoricalInputObservation, error) {
 	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(original))
 	var actor string
 	var safe, digest, prepared, namespace, input []byte
 	var version int64
-	err := tx.QueryRow(call, userAnonymizePhoneResetRequestHistoricalInputObservationSQL, key, string(scope.TenantID), c.requestKeys.Namespace).
+	err := tx.QueryRow(call, storage.observationSQL(), key, string(scope.TenantID), c.requestKeys.Namespace).
 		Scan(&actor, &safe, &digest, &version, &prepared, &namespace, &input)
 	defer clear(input)
 	if errors.Is(err, pgx.ErrNoRows) && call.Err() == nil {
@@ -173,12 +177,19 @@ func requireHistoricalPhoneInputCutoff(ctx context.Context, tx pgx.Tx) error {
 	// Compare the native trigger/function installed by the existing cutoff, not
 	// a new watermark or an inference from the current wall clock. Compare the
 	// native deparser's complete expression, preserving case-sensitive literals.
-	var ready bool
-	if err := tx.QueryRow(ctx, userAnonymizePhoneResetRequestHistoricalInputStorageSQL,
-		historicalPhoneCutoffDefinition(), historicalPhoneCutoffBody()).Scan(&ready); err != nil || !ready || ctx.Err() != nil {
-		return readFailure(ctx, nil)
+	// The suppression expansion replaces only the function body; either the
+	// original or the suppression-aware body is the installed cutoff.
+	for _, body := range historicalPhoneCutoffBodies() {
+		var ready bool
+		if err := tx.QueryRow(ctx, userAnonymizePhoneResetRequestHistoricalInputStorageSQL,
+			historicalPhoneCutoffDefinition(), body).Scan(&ready); err != nil || ctx.Err() != nil {
+			return readFailure(ctx, nil)
+		}
+		if ready {
+			return nil
+		}
 	}
-	return nil
+	return readFailure(ctx, nil)
 }
 
 func historicalPhoneCutoffBody() string {
