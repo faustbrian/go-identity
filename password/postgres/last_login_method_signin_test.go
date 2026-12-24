@@ -186,7 +186,7 @@ func testPasswordLastLoginMethodSelection(t *testing.T, pool *database.Pool, con
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"missing-pool", "zero-policy", "unselected-password", "username", "phone", "bearer", "invalid-shared-config", "typed-nil-policy"} {
+	for _, mode := range []string{"missing-pool", "zero-policy", "unselected-password", "username", "phone", "bearer", "invalid-shared-config", "sub-microsecond-proof-ttl", "typed-nil-policy"} {
 		t.Run(mode, func(t *testing.T) {
 			selected, selectedPool, selectedPolicy := config, pool, policy
 			switch mode {
@@ -204,6 +204,9 @@ func testPasswordLastLoginMethodSelection(t *testing.T, pool *database.Pool, con
 				selected.Transport, selected.CSRFKey, selected.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
 			case "invalid-shared-config":
 				selected.ProofTTL = 0
+			case "sub-microsecond-proof-ttl":
+				// It would stamp a proof expiry PostgreSQL cannot store.
+				selected.ProofTTL = 45*time.Second + time.Nanosecond
 			case "typed-nil-policy":
 				var nilPolicy *signinPolicyProbe
 				selected.SigninPolicy = nilPolicy

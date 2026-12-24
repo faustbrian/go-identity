@@ -159,7 +159,7 @@ func newSigninService(pool *database.Pool, c SigninConfig, lastLogin *session.La
 		snapshot := *c.Username
 		c.Username = &snapshot
 	}
-	if pool == nil || pool.Raw() == nil || c.Verifier.Repository != nil || c.Verifier.Now == nil || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.SigningKey.apply == nil || c.SigningKey.public == nil || c.Profile.Validate() != nil || c.Profile.AuthenticationMethod != "password" || c.Profile.CredentialKind != identity.CredentialPassword || c.Profile.CredentialOwner != "identity/password" || !reauthenticationText(c.Issuer, 256) || !reauthenticationText(c.Environment, 128) || !reauthenticationText(c.PolicyID, 128) || c.ProofTTL <= 0 || c.ProofTTL > 15*time.Minute || len(c.IdentifierKey) < 32 || len(c.IdentifierKey) > 64 || len(c.FlowKeys) == 0 || len(c.FlowKeys) > 16 || len(c.VerificationKeys) == 0 || len(c.VerificationKeys) > 16 || c.Issuance.Clock == nil || c.Issuance.Authority != nil || !signinURLs(c.Origins, true) || !signinURLs(c.CallbackURLs, false) {
+	if pool == nil || pool.Raw() == nil || c.Verifier.Repository != nil || c.Verifier.Now == nil || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.SigningKey.apply == nil || c.SigningKey.public == nil || c.Profile.Validate() != nil || c.Profile.AuthenticationMethod != "password" || c.Profile.CredentialKind != identity.CredentialPassword || c.Profile.CredentialOwner != "identity/password" || !reauthenticationText(c.Issuer, 256) || !reauthenticationText(c.Environment, 128) || !reauthenticationText(c.PolicyID, 128) || c.ProofTTL <= 0 || c.ProofTTL > 15*time.Minute || c.ProofTTL%time.Microsecond != 0 || len(c.IdentifierKey) < 32 || len(c.IdentifierKey) > 64 || len(c.FlowKeys) == 0 || len(c.FlowKeys) > 16 || len(c.VerificationKeys) == 0 || len(c.VerificationKeys) > 16 || c.Issuance.Clock == nil || c.Issuance.Authority != nil || !signinURLs(c.Origins, true) || !signinURLs(c.CallbackURLs, false) {
 		return nil, password.ErrPasswordWork
 	}
 	c.IdentifierKey, c.FlowKeys = slices.Clone(c.IdentifierKey), slices.Clone(c.FlowKeys)
@@ -459,7 +459,9 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 		}
 		return result, nil
 	}
-	now := s.c.Issuance.Clock.Now().UTC()
+	// The proof and session times are stored and compared at microsecond
+	// precision; a nanosecond clock (Linux) must not stamp finer ones.
+	now := s.c.Issuance.Clock.Now().UTC().Truncate(time.Microsecond)
 	until := now.Add(s.c.ProofTTL)
 	f, _ := flow.Bindings()
 	if f.Binding.ExpiresAt.Before(until) {
