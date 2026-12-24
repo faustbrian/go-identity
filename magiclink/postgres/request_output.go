@@ -259,7 +259,10 @@ func (p *requestPhase) restoreOutput(ctx context.Context, generation uint64, wir
 		intent.Creation, _ = creation.CreateUser()
 		selection.prospective = &intent
 	}
-	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
+	scope, err := p.retainedRiskScope(out.Captcha)
+	if err != nil {
+		return nil, err
+	}
 	a, err := p.service.custody.Restore(ctx, risk.PreparedAuthenticationAdmission(out.Admission), scope, p.subject)
 	if err != nil {
 		return nil, invalid()

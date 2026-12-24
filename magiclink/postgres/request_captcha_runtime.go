@@ -3,6 +3,7 @@ package magiclinkpostgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
@@ -17,17 +18,16 @@ import (
 // Only the acknowledged original request generation may invoke provider work.
 // The risk owner's executor retains original issuance/replay custody; this
 // workflow opens no independent journal and never retries provider verification.
-func (p *requestPhase) issueCaptchaUse(ctx context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
+func (p *requestPhase) issueCaptchaUse(ctx context.Context, attempt identity.CommandID, verdict *requestCaptchaVerdict) (risk.CaptchaEvidenceUse, error) {
 	var zero risk.CaptchaEvidenceUse
 	spec, ok := p.original.Feature()
-	if !ok || p.service.captcha == nil || spec.Operation != kernel.MagicLinkRequestCaptchaOperation() || p.captchaIntent == ([32]byte{}) || scope.Attempt != string(spec.Binding.CommandID) || scope.Tenant != string(spec.Binding.TenantID) || scope.Operation != risk.Action(spec.Binding.OperationID) {
+	if !ok || p.service.captcha == nil || spec.Operation != kernel.MagicLinkRequestCaptchaOperation() || p.captchaIntent == ([32]byte{}) || attempt == spec.Binding.CommandID {
 		return zero, invalid()
 	}
 	b := spec.Binding
-	command, err := kernel.MagicLinkRequestCaptchaIssuanceID(b)
-	if err != nil {
-		return zero, err
-	}
+	// The attempt's fresh issuance: a same-key retry with a corrected token
+	// never conflicts with a rejected attempt.
+	command := attempt
 	flowInput := risk.FlowContextInput{Kind: risk.FlowPreAuth, Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), AnonymousFlow: b.AnonymousFlowID, PreAuthTransaction: b.AnonymousFlowID, ChallengeID: b.AnonymousFlowID, RequestFingerprint: base64.RawURLEncoding.EncodeToString(p.captchaIntent[:])}
 	flow, err := risk.NewFlowContext(flowInput)
 	if err != nil {
@@ -63,11 +63,27 @@ func (p *requestPhase) issueCaptchaUse(ctx context.Context, scope risk.Context) 
 	if err != nil {
 		return zero, err
 	}
-	issued, err := issuer.Issue(ctx, intent, p.captchaToken)
-	if err != nil {
-		return zero, err
-	}
-	if issued.Outcome != risk.EvidenceCommitted || issued.Evidence.Reference == (risk.CaptchaEvidenceRef{}) {
+	// The issuer reports every post-verification denial with its provider
+	// observation and cause, for callback and secret verifiers alike.
+	observed := false
+	issued, err := issuer.IssueObserving(ctx, intent, p.captchaToken, func(o risk.CaptchaObservation, cause error) {
+		observed = true
+		if captchaOutage(o, cause) {
+			verdict.outage = true
+		} else {
+			verdict.rejected = true
+		}
+	})
+	switch {
+	case ctx.Err() != nil:
+		verdict.outage = true
+		return zero, risk.ErrEvidenceUnavailable
+	case issued.Outcome == risk.EvidenceDenied:
+		// A denial before verification (a replayed response) is definite too.
+		verdict.rejected = verdict.rejected || !observed
+		return zero, risk.ErrEvidenceUnavailable
+	case err != nil || issued.Outcome != risk.EvidenceCommitted || issued.Evidence.Reference == (risk.CaptchaEvidenceRef{}):
+		verdict.unknown = true
 		return zero, risk.ErrEvidenceUnavailable
 	}
 	return issuer.PrepareUse(ctx, intent, risk.CaptchaEvidenceUseRequest{CommandID: string(b.CommandID), Actor: string(b.ActorID), Flow: flow, Reference: issued.Evidence.Reference})
@@ -91,8 +107,7 @@ func (p *requestPhase) prepareCaptchaCheckpoint(use risk.CaptchaEvidenceUse) (*r
 	if err != nil || p.service.captcha.Repository.ValidateCaptchaUseCommand(mapped, plan) != nil {
 		return nil, invalid()
 	}
-	want, err := kernel.MagicLinkRequestCaptchaIssuanceID(spec.Binding)
-	if err != nil || string(want) != plan.IssuanceCommandID {
+	if plan.IssuanceCommandID == string(spec.Binding.CommandID) {
 		return nil, invalid()
 	}
 	generated, ok := mapped.Feature()
@@ -119,8 +134,7 @@ func (p *requestPhase) restoreCaptchaCheckpoint(checkpoint *requestCaptchaCheckp
 	if !ok || checkpoint == nil || len(checkpoint.Fields) == 0 || len(checkpoint.Fields)+len(spec.Fields) > 128 {
 		return identity.Command{}, nil, invalid()
 	}
-	want, err := kernel.MagicLinkRequestCaptchaIssuanceID(spec.Binding)
-	if err != nil || string(want) != checkpoint.Plan.IssuanceCommandID {
+	if checkpoint.Plan.IssuanceCommandID == string(spec.Binding.CommandID) {
 		return identity.Command{}, nil, invalid()
 	}
 	for _, field := range checkpoint.Fields {
@@ -136,3 +150,62 @@ func (p *requestPhase) restoreCaptchaCheckpoint(checkpoint *requestCaptchaCheckp
 	}
 	return command, &plan, nil
 }
+
+// What one issuance attempt observed. Only a provider answer with a definite
+// non-solved outcome is a rejection; errors and transient outcomes are outages.
+type requestCaptchaVerdict struct{ rejected, outage, unknown bool }
+
+func (v *requestCaptchaVerdict) classify(err error) error {
+	switch {
+	case v.rejected && !v.outage:
+		// Definite and pre-start: the kernel releases this attempt's lease.
+		return kernel.PreparationRefusedError{}
+	case v.rejected || v.outage || v.unknown:
+		return identity.UnavailableError{}
+	default:
+		return err
+	}
+}
+
+func captchaOutage(o risk.CaptchaObservation, err error) bool {
+	return risk.CaptchaDenialOutage(o, err)
+}
+
+// ReleasesRefusedPreparation opts only the selected CAPTCHA request into
+// releasing an unstarted lease after a definite CAPTCHA refusal.
+func (p *requestPhase) ReleasesRefusedPreparation(op identity.FeatureOperation) bool {
+	return p != nil && p.service != nil && p.service.captcha != nil && op == kernel.MagicLinkRequestCaptchaOperation()
+}
+
+// The retained admission is authenticated against its own attempt: the
+// signed issuance identity of the checkpoint, never another attempt's scope.
+func (p *requestPhase) retainedRiskScope(checkpoint *requestCaptchaCheckpoint) (risk.Context, error) {
+	spec, _ := p.original.Feature()
+	b := spec.Binding
+	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
+	if p.service.captcha == nil {
+		if checkpoint != nil {
+			return risk.Context{}, invalid()
+		}
+		return scope, nil
+	}
+	if checkpoint == nil {
+		return risk.Context{}, invalid()
+	}
+	attempt, err := identity.ParseCommandID(checkpoint.Plan.IssuanceCommandID)
+	if err != nil || attempt == b.CommandID {
+		return risk.Context{}, invalid()
+	}
+	scope.Attempt = string(attempt)
+	return scope, nil
+}
+
+// CaptchaRejected reports whether err is this service's definite provider
+// rejection: nothing committed and the idempotency key is admitted again at
+// once, so the client may retry it with a new provider response.
+func (s *RequestService) CaptchaRejected(err error) bool {
+	var refused kernel.PreparationRefusedError
+	return s != nil && s.captcha != nil && errors.As(err, &refused)
+}
+
+var _ kernel.FeatureAdmissionReleaseContributor = (*requestPhase)(nil)

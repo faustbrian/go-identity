@@ -209,9 +209,9 @@ func (p *requestPhase) PrepareFeatureAdmission(ctx context.Context, c identity.C
 	if c != p.original {
 		return nil, invalid()
 	}
-	admission := &requestAdmission{owner: p, captchaPending: p.service.captcha != nil}
-	if !admission.captchaPending {
-		a, err := p.evaluateAdmission(ctx, nil)
+	admission := &requestAdmission{owner: p}
+	if p.service.captcha == nil {
+		a, err := p.evaluateAdmission(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -227,41 +227,80 @@ func (p *requestPhase) PrepareFeatureAdmission(ctx context.Context, c identity.C
 		return nil, identity.ForbiddenError{}
 	}
 	p.selected.global, p.selected.tenant = d.GlobalVersion, d.TenantVersion
+	if p.service.captcha != nil {
+		// Verify before the generation start marker so no provider answer
+		// can make the request's key unusable.
+		if err := admission.admitCaptcha(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return admission, admission.Check(ctx)
 }
 
-func (p *requestPhase) evaluateAdmission(ctx context.Context, read func(context.Context, risk.Context) (risk.CaptchaEvidenceUse, error)) (risk.AuthenticationAdmission, error) {
+func (p *requestPhase) evaluateAdmission(ctx context.Context) (risk.AuthenticationAdmission, error) {
 	spec, _ := p.original.Feature()
 	b := spec.Binding
 	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(b.CommandID)}
 	request := risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}}
-	evaluator := p.service.config().Risk.Evaluation
-	var evaluation risk.EvaluateResult
-	var err error
-	if read != nil {
-		evaluation, err = evaluator.EvaluateMagicLinkRequestWithCaptcha(ctx, request, read)
-	} else {
-		evaluation, err = evaluator.Evaluate(ctx, request)
-	}
+	evaluation, err := p.service.config().Risk.Evaluation.Evaluate(ctx, request)
 	if err != nil {
 		return risk.AuthenticationAdmission{}, identity.UnavailableError{}
 	}
 	return p.service.custody.Prepare(ctx, evaluation, scope, p.subject)
 }
 
+// admitCaptcha verifies the borrowed token under one fresh attempt, which
+// scopes velocity and names the CAPTCHA issuance. A provider rejection is a
+// definite kernel.PreparationRefusedError (the kernel releases the lease); an
+// outage, cancellation or unknown executor result is a retryable outage.
+func (a *requestAdmission) admitCaptcha(ctx context.Context) error {
+	p := a.owner
+	spec, _ := p.original.Feature()
+	b := spec.Binding
+	attempt, err := identity.NewCommandID()
+	if err != nil || attempt == b.CommandID {
+		return identity.UnavailableError{}
+	}
+	scope := risk.Context{Tenant: string(b.TenantID), Operation: risk.Action(b.OperationID), Attempt: string(attempt)}
+	request := risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(attempt)}}
+	verdict := &requestCaptchaVerdict{}
+	var use risk.CaptchaEvidenceUse
+	evaluation, err := p.service.config().Risk.Evaluation.EvaluateMagicLinkRequestWithCaptcha(ctx, request, b.CommandID, func(call context.Context, c risk.Context) (risk.CaptchaEvidenceUse, error) {
+		if c.Tenant != scope.Tenant || c.Operation != scope.Operation || c.Attempt != scope.Attempt {
+			return risk.CaptchaEvidenceUse{}, invalid()
+		}
+		var e error
+		use, e = p.issueCaptchaUse(call, attempt, verdict)
+		return use, e
+	})
+	if ctx.Err() != nil {
+		verdict.outage = true
+	}
+	var admission risk.AuthenticationAdmission
+	if err == nil {
+		// A failed read evaluates to a denial, so Prepare refuses it here.
+		admission, err = p.service.custody.Prepare(ctx, evaluation, scope, p.subject)
+	}
+	if err != nil {
+		return verdict.classify(err)
+	}
+	checkpoint, err := p.prepareCaptchaCheckpoint(use)
+	if err != nil || checkpoint.Plan.IssuanceCommandID != string(attempt) {
+		return invalid()
+	}
+	a.admission, a.captcha = admission, checkpoint
+	return nil
+}
+
 type requestAdmission struct {
-	owner          *requestPhase
-	admission      risk.AuthenticationAdmission
-	captcha        *requestCaptchaCheckpoint
-	captchaPending bool
+	owner     *requestPhase
+	admission risk.AuthenticationAdmission
+	captcha   *requestCaptchaCheckpoint
 }
 
 func (a *requestAdmission) Check(ctx context.Context) error {
 	if a == nil || a.owner == nil || ctx == nil {
 		return invalid()
-	}
-	if a.captchaPending {
-		return ctx.Err()
 	}
 	return a.admission.CheckAt(ctx, time.Now().UTC())
 }
@@ -270,21 +309,8 @@ func (a *requestAdmission) Generate(ctx context.Context, generation uint64) ([]b
 		return nil, err
 	}
 	p := a.owner
-	if a.captchaPending {
-		var use risk.CaptchaEvidenceUse
-		admission, err := p.evaluateAdmission(ctx, func(ctx context.Context, scope risk.Context) (risk.CaptchaEvidenceUse, error) {
-			var err error
-			use, err = p.issueCaptchaUse(ctx, scope)
-			return use, err
-		})
-		if err != nil {
-			return nil, err
-		}
-		checkpoint, err := p.prepareCaptchaCheckpoint(use)
-		if err != nil {
-			return nil, err
-		}
-		a.admission, a.captcha, a.captchaPending = admission, checkpoint, false
+	if (p.service.captcha != nil) != (a.captcha != nil) {
+		return nil, invalid()
 	}
 	if p.selected.recipient.Validate() != nil {
 		return nil, invalid()

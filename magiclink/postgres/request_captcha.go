@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -100,14 +99,6 @@ func (s *RequestService) operation() identity.FeatureOperation {
 		return kernel.MagicLinkRequestCaptchaOperation()
 	}
 	return requestOperation()
-}
-
-func requestCaptchaTokenField(profile, key [32]byte, token []byte) identity.FeatureField {
-	mac := hmac.New(sha256.New, key[:])
-	_, _ = mac.Write([]byte("identity-magic-link-request-captcha-token-v1\x00"))
-	_, _ = mac.Write(profile[:])
-	_, _ = mac.Write(token)
-	return identity.FeatureField{Name: "request.captcha-token", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: hex.EncodeToString(mac.Sum(nil))}}
 }
 
 func requestCaptchaIntent(scope kernel.RequestKeyScope, fields []identity.FeatureField, key [32]byte) ([32]byte, error) {

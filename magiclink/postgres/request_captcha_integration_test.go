@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -81,7 +80,7 @@ func testNativeMagicLinkRequestCaptcha(t *testing.T, ctx context.Context, pool *
 		}
 		if started != nil {
 			var acknowledged int
-			if err := pool.Raw().QueryRow(call, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.magic-link.request' AND state='pending' AND preparation_started_generation=generation AND preparation_ciphertext IS NULL`, requestTestTenant).Scan(&acknowledged); err != nil || acknowledged != 1 {
+			if err := pool.Raw().QueryRow(call, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.magic-link.request' AND state='pending' AND preparation_started_generation IS NULL AND preparation_ciphertext IS NULL`, requestTestTenant).Scan(&acknowledged); err != nil || acknowledged != 1 {
 				return risk.CaptchaObservation{}, risk.ErrInvalidEvidenceRequest
 			}
 			close(started)
@@ -186,6 +185,23 @@ func testNativeMagicLinkRequestCaptcha(t *testing.T, ctx context.Context, pool *
 				if err == nil || result.Accepted || after.evidence != before.evidence || after.grants != before.grants || after.messages != before.messages {
 					t.Fatal("unsolved challenge produced evidence or delivery", err)
 				}
+				if mode == "unavailable" {
+					if service.CaptchaRejected(err) || result.Outcome == identity.CommitOutcomeNotCommitted {
+						t.Fatal("provider outage reported as a definite rejection", result.Outcome)
+					}
+					return
+				}
+				if !service.CaptchaRejected(err) || result.Outcome != identity.CommitOutcomeNotCommitted {
+					t.Fatal("provider rejection was not a definite refusal", result.Outcome, err)
+				}
+				// The released key is admitted again at once with a new token.
+				corrected := request
+				corrected.CaptchaToken = []byte("corrected synthetic provider response")
+				active, outcome = corrected, risk.CaptchaSolved
+				retried, err := service.RequestWithCaptcha(ctx, corrected)
+				if err != nil || !retried.Accepted || retried.CommandID != result.CommandID || readEffects().evidence != before.evidence+1 {
+					t.Fatal("corrected token under the rejected key did not commit", err)
+				}
 				return
 			}
 			if err != nil || result.Validate() != nil || !result.Accepted {
@@ -215,11 +231,12 @@ func testNativeMagicLinkRequestCaptcha(t *testing.T, ctx context.Context, pool *
 					t.Fatal("exact native retry changed original acknowledgement", err)
 				}
 			}
+			// The provider response is not request intent: a committed same-key
+			// retry with another token replays without provider work.
 			changed := request
 			changed.CaptchaToken = []byte("other synthetic provider response")
-			var conflict identity.ConflictError
-			if _, err := restarted.RequestWithCaptcha(ctx, changed); !errors.As(err, &conflict) {
-				t.Fatal("different provider input reused original request key", err)
+			if replayed, err := restarted.RequestWithCaptcha(ctx, changed); err != nil || replayed != result {
+				t.Fatal("committed same-key retry with another token did not replay", err)
 			}
 			query := identity.RecoveryQuery{CommandID: result.CommandID, TenantID: request.Request.TenantID, AnonymousFlowID: string(request.Request.PreAuthID), ActorID: "ingress", ActorKind: authorization.SubjectServiceAccount, OperationID: "identity.magic-link.request"}
 			if recovered, err := restarted.RecoverRequest(ctx, query, request.Request.Caller); err != nil || recovered != result {

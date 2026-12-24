@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -346,9 +347,6 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 	if err != nil {
 		return out, err
 	}
-	if s.captcha != nil {
-		fields = append(fields, requestCaptchaTokenField(s.configuration, c.IntentKey, captchaToken))
-	}
 	intent, err := identity.NewRequestIntent(fields)
 	if err != nil {
 		return out, err
@@ -394,6 +392,12 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 		return out, err
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
+	var refused kernel.PreparationRefusedError
+	if s.captcha != nil && result.Outcome == 0 && errors.As(err, &refused) {
+		// The kernel released this refused CAPTCHA attempt before the start
+		// marker: nothing committed, and the same key is admitted at once.
+		result.Outcome = identity.CommitOutcomeNotCommitted
+	}
 	return requestReceiptFor(p.operation(), key.CommandID, result, err)
 }
 

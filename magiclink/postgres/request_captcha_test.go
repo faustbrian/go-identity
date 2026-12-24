@@ -102,23 +102,21 @@ func TestRequestCaptchaFreezesBorrowedProfileWithoutProviderWork(t *testing.T) {
 	}
 }
 
-func TestRequestCaptchaIntentCorrelatesOriginalOpaqueInput(t *testing.T) {
-	profile, key := [32]byte{1}, [32]byte{2}
-	token := []byte("synthetic-opaque-challenge")
-	first := requestCaptchaTokenField(profile, key, token)
-	again := requestCaptchaTokenField(profile, key, bytes.Clone(token))
-	stableDigest := first.Name == again.Name && first.Value.Kind == identity.FeatureText && again.Value.Kind == identity.FeatureText && first.Value.Text == again.Value.Text
-	if first.Value.Text == string(token) || !stableDigest {
-		t.Fatal("original opaque input is exposed or unstable")
-	}
+func TestRequestCaptchaIntentIsTokenIndependent(t *testing.T) {
+	// The provider response never enters the keyed request intent, so a
+	// same-key retry with a corrected token is the same request.
+	key := [32]byte{2}
+	field := identity.FeatureField{Name: "request.email", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "digest"}}
 	scope := kernel.RequestKeyScope{TenantID: "tenant", ActorID: "ingress", Method: "POST", RouteID: "identity.magic-link.request"}
-	intent, err := requestCaptchaIntent(scope, []identity.FeatureField{first}, key)
-	if err != nil || intent == ([32]byte{}) {
-		t.Fatal(err)
+	intent, err := requestCaptchaIntent(scope, []identity.FeatureField{field}, key)
+	again, againErr := requestCaptchaIntent(scope, []identity.FeatureField{field}, key)
+	if err != nil || againErr != nil || intent == ([32]byte{}) || intent != again {
+		t.Fatal("request fingerprint unstable", err, againErr)
 	}
-	changed, err := requestCaptchaIntent(scope, []identity.FeatureField{requestCaptchaTokenField(profile, key, []byte("other response"))}, key)
-	if err != nil || intent == changed {
-		t.Fatal("different provider input reused original keyed intent", err)
+	field.Value.Text = "other"
+	changed, err := requestCaptchaIntent(scope, []identity.FeatureField{field}, key)
+	if err != nil || changed == intent {
+		t.Fatal("changed request reused the fingerprint", err)
 	}
 }
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Selected CAPTCHA requests verify the provider response during admission,
+  before the generation start marker, under a fresh issuance and velocity
+  attempt. A provider rejection is a definite refusal (`NotCommitted`) whose
+  idempotency key is admitted again at once; an outage stays retryable. The
+  provider response no longer enters the request intent, so a same-key retry
+  with another token replays or retries instead of conflicting. Add
+  `RequestService.CaptchaRejected`.
+
 - Add `ConsumeConfig.LastLoginMethod` and `LastLoginMethodID`: a successful
   magic-link signin records the method as the durable last-login observation
   inside its own commit. Both go together and the policy must allow the
