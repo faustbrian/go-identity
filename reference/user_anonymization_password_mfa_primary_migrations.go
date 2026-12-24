@@ -13,14 +13,14 @@ type passwordMFAPrimaryHistoryMode uint8
 const (
 	passwordMFAPrimaryPrepare passwordMFAPrimaryHistoryMode = iota + 1
 	passwordMFAPrimaryCutover
-	passwordMFAPrimaryHistoryNamespace = "identity_pw_mfa_primary_anonymization"
+	passwordMFAPrimaryHistoryNamespace = "identity_pw_mfa_primary_anonymization" // #nosec G101 -- a migration or index namespace name, not a credential.
 	passwordMFAPrimaryAddVersion       = migrations.Version(80)
 	passwordMFAPrimaryIndexVersion     = migrations.Version(83)
 )
 
 // UserAnonymizationPasswordMFAPrimaryIndexNamespace owns the standalone
 // concurrent retained-primary index. Use the native runner after cutover.
-const UserAnonymizationPasswordMFAPrimaryIndexNamespace = "identity_pw_mfa_primary_anonymization_origin"
+const UserAnonymizationPasswordMFAPrimaryIndexNamespace = "identity_pw_mfa_primary_anonymization_origin" // #nosec G101 -- a migration or index namespace name, not a credential.
 
 func (c UserAnonymizationConfiguration) passwordMFAPrimaryHistoryMode() passwordMFAPrimaryHistoryMode {
 	switch {

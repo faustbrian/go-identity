@@ -581,6 +581,7 @@ func sessionAdmissionSelection(c StoreConfiguration) (sessionpg.SingleFactorSess
 		selectOAuth = true
 	}
 	if selectOAuth {
+		// #nosec G101 -- identifier-admission profile names, not credentials.
 		profile := sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: common.GlobalAuthorityID, PolicyNamespace: common.PolicyNamespace, Audience: common.Audience, AuthenticationMethod: "oauth", CredentialKind: identity.CredentialProvider, CredentialOwner: "identity/oauth"}
 		selected.OAuth = &profile
 	}

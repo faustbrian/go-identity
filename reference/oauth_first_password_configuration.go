@@ -89,6 +89,7 @@ func composeOAuthFirstPassword(c StoreConfiguration, d ReferenceDependencies, so
 	execution, completion := c.Session.Native.Execution, o.Signin.Completion
 	validation := c.Session.Native.Validation
 	validation.Clock = execution.Clock
+	// #nosec G101 -- identifier-admission profile names, not credentials.
 	sessions := sessionpg.SessionServiceConfig{Repository: execution.Repository, Validation: validation,
 		Profile: sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: execution.Profile.GlobalAuthorityID,
 			PolicyNamespace: completion.PolicyNamespace, Audience: completion.Audience, AuthenticationMethod: "oauth",

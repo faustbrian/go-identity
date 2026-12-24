@@ -102,6 +102,7 @@ func (s StoreSet) requireOAuthFirstPasswordPreparationGuard(ctx context.Context)
 	return ctx.Err()
 }
 
+// #nosec G101 -- a catalog guard query, not a credential.
 const oauthFirstPasswordPreparationGuardSQL = `SELECT EXISTS (
  SELECT 1 FROM pg_catalog.pg_trigger t
  JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid

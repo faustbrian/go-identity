@@ -81,12 +81,12 @@ func initializeCredentials(directory string, now time.Time) error {
 	}
 	c.Certificate = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	c.PrivateKey = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
-	encoded, err := json.Marshal(c)
+	encoded, err := json.Marshal(c) // #nosec G117 -- the generated certificate and key are this file's purpose; it is written 0600 with O_EXCL.
 	if err != nil {
 		return errCredentials
 	}
 	path := filepath.Join(directory, "credentials.json")
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 -- the path is the operator-selected state directory plus a fixed name.
 	if err != nil {
 		return errCredentials
 	}
@@ -110,7 +110,7 @@ func initializeCredentials(directory string, now time.Time) error {
 // Stable filesystem custody needs the directory entry acknowledged as well as
 // the file's content before initialization/provider handoff can report success.
 func syncDirectory(path string) error {
-	directory, err := os.Open(path)
+	directory, err := os.Open(path) // #nosec G304 -- syncs the operator-selected state directory.
 	if err != nil {
 		return errCredentials
 	}

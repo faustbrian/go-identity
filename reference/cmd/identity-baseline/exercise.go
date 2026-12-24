@@ -54,7 +54,7 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 			}
 			content = bytes.NewReader(encoded)
 		}
-		request, err := http.NewRequestWithContext(bounded, method, o.origin+path, content)
+		request, err := http.NewRequestWithContext(bounded, method, o.origin+path, content) // #nosec G704 -- the operator-configured local Reference origin, not request input.
 		if err != nil {
 			return response{}, errLocalProfile
 		}
@@ -79,7 +79,7 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 			copy.Jar = nil
 			requestClient = &copy
 		}
-		result, err := requestClient.Do(request)
+		result, err := requestClient.Do(request) // #nosec G704 -- the request built above for the operator-configured origin.
 		if err != nil {
 			return response{}, errLocalProfile
 		}

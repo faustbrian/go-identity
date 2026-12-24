@@ -11,9 +11,9 @@ import (
 // OAuthUserAPIKeyExchangeMigrationNamespace is the stable ledger namespace
 // for the optional native USER API-key exchange history. Use the existing
 // PostgreSQL migration backend's ForNamespace with this exact value.
-const OAuthUserAPIKeyExchangeMigrationNamespace = "identity_oauth_user_api_key"
+const OAuthUserAPIKeyExchangeMigrationNamespace = "identity_oauth_user_api_key" // #nosec G101 -- a migration or index namespace name, not a credential.
 
-const oauthUserAPIKeyMigrationOwner ModuleID = "oauth-server/postgres"
+const oauthUserAPIKeyMigrationOwner ModuleID = "oauth-server/postgres" // #nosec G101 -- a module owner name, not a credential.
 const oauthUserAPIKeyMigrationVersion = 8
 
 // OAuthUserAPIKeyExchangeMigrationSource exposes the existing OAuth owner

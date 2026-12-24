@@ -343,6 +343,7 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		migrationGuard{version: cutoff, schema: "identity", tables: []string{"user_anonymize_cascades", "user_anonymize_consumers"}})
 	appendOwned("identity_password_user_anonymization", "identity/password/postgres", proof[len(passwords):],
 		migrationGuard{version: passwordFirst + 2, schema: "identity_password", constraints: []string{"reauthentication_records.reauthentication_consumption_complete"}, constraintValue: identity.UserAnonymizeOperation})
+	// #nosec G101 -- migration history names a module owner, not a credential.
 	catalog = append(catalog, migrationHistory{namespace: UserAnonymizationPasskeyMigrationNamespace,
 		history: index, owners: map[migrations.Version]ModuleID{userAnonymizationPasskeyMigrationVersion: "passkey/postgres"}, nativeOnly: true, nativeAfterReference: true,
 		guards: []migrationGuard{{version: userAnonymizationPasskeyMigrationVersion, schema: "identity_passkey", tables: []string{"user_handles_subject_authority"}}}})

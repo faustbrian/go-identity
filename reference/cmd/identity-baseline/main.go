@@ -102,7 +102,7 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 		// unchanged baseline request is complete. Resume an existing reset
 		// request directly; reverting to the smaller profile after its suffix
 		// is installed would misclassify that managed history as foreign.
-		if _, statErr := os.Lstat(filepath.Join(o.directory, migrationRequestName(o))); errors.Is(statErr, os.ErrNotExist) {
+		if _, statErr := os.Lstat(filepath.Join(o.directory, migrationRequestName(o))); errors.Is(statErr, os.ErrNotExist) { // #nosec G703 -- the operator-selected state directory plus a fixed request name.
 			base := o
 			base.passwordReset = false
 			base.passwordChange = false
@@ -224,11 +224,11 @@ func migrationRequestBaseName(o options) string {
 func localDatabaseHost(host string) bool { return host == "127.0.0.1" || host == "::1" }
 
 func readPrivateFile(path string, maximum int64) ([]byte, error) {
-	before, err := os.Lstat(path)
+	before, err := os.Lstat(path) // #nosec G703 -- callers pass operator-selected state files; the mode and size are checked here.
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 || before.Size() < 1 || before.Size() > maximum {
 		return nil, errCredentials
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 G703 -- the file just checked as a private regular file.
 	if err != nil {
 		return nil, errCredentials
 	}
@@ -290,7 +290,7 @@ func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, 
 	// A rerun reuses the exact original plan/key; it never replans a partial apply.
 	path := filepath.Join(directory, name)
 	var request operatorRequest
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) { // #nosec G703 -- the operator-selected state directory plus a fixed request name.
 		plan, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules})
 		if err != nil {
 			return err
@@ -308,7 +308,7 @@ func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, 
 		if err != nil {
 			return errLocalProfile
 		}
-		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 G703 -- created exclusively in the operator-selected state directory.
 		if err != nil {
 			return errCredentials
 		}
@@ -318,7 +318,7 @@ func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, 
 		}
 		closeErr := file.Close()
 		if writeErr != nil || closeErr != nil {
-			_ = os.Remove(path) // exclusively created here, before any Apply.
+			_ = os.Remove(path) // #nosec G703 -- removes only the file created exclusively here, before any Apply.
 			return errCredentials
 		}
 	} else {
