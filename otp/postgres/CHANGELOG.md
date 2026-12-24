@@ -4,7 +4,7 @@
 
 - A risk Deny or Throttle decision on an email or phone OTP send, issued or
   suppressed, is journaled before the generation start marker: `Send`
-  returns `NotCommitted` with `kernel.PreparationDeniedError` for a denial and
+  returns `NotCommitted` with `otp.SendDeniedError` for a denial and
   `otp.SendLimitedError` naming the remaining wait for a throttle, on the call
   and on every same-key replay. With CAPTCHA selected this applies only after
   the response verified; CAPTCHA failures keep their own results.

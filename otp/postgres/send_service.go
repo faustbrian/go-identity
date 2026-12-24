@@ -367,7 +367,7 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 		if denied.Throttled() {
 			return result, otp.NewSendLimitedError(denied.RetryAfter)
 		}
-		return result, denied
+		return result, otp.SendDeniedError{Cause: denied}
 	}
 	var refused kernel.PreparationRefusedError
 	if s.owner.store.sendCaptcha != nil && outcome.Outcome == 0 && errors.As(err, &refused) {

@@ -27,7 +27,18 @@ import (
 // External risk boundaries remain explicit doubles, not durable-counter or
 // provider interoperability evidence and not the unfinished public Send API.
 func TestAuthenticationSendNativeAtomicity(t *testing.T) {
-	for _, mode := range []string{"committed", "restrictive", "throttled", "final-wait-expired"} {
+	// Each refusal row also runs for a suppressed send (an absent recipient)
+	// in its own database; both must journal and answer identically.
+	refusals := map[string]nativeSendRefusal{}
+	defer func() {
+		for _, kind := range []string{"restrictive", "throttled"} {
+			issued, suppressed := refusals[kind], refusals[kind+"-suppressed"]
+			if issued.outcome != identity.CommitOutcomeNotCommitted || issued != suppressed {
+				t.Error("suppressed send refusal differs from the issued send's", kind, issued, suppressed)
+			}
+		}
+	}()
+	for _, mode := range []string{"committed", "restrictive", "restrictive-suppressed", "throttled", "throttled-suppressed", "final-wait-expired"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, db, peer := otpDatabase(t)
 			directory := kernel.DirectoryAuthorityMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 12}, Version: 13}, Version: 14, GlobalAuthorityID: "deployment", TenantIDs: []identity.TenantID{"AAAAAAAAAAAAAAAAAAAAAQ"}}
@@ -148,6 +159,44 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 			if err != nil {
 				t.Fatal(err)
 			}
+			suppressedMode := strings.HasSuffix(mode, "-suppressed")
+			if suppressedMode {
+				// The same original request for an absent recipient: the
+				// suppressed twin under the same admission binding.
+				request, _, err := owner.store.originalPreparedSend(ctx, base)
+				if err != nil {
+					t.Fatal(err)
+				}
+				request.recipient = nil
+				bearer, _ := base.SessionToken()
+				spec, _ := base.Feature()
+				absent, err := owner.store.mapPreparedSendRequest(ctx, request, spec.Binding, bearer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, dims, err := owner.original(ctx, command)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _, binding := canonicalAuthenticationSendFixture(t)
+				wire, err := owner.store.sealSendInitiation(ctx, binding, absent, dims, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				input, err := owner.store.restoreSendInitiation(ctx, binding, wire, bearer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				command, err = owner.mapSuppressedSend(ctx, input, bearer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				declaration, err = owner.suppressedSendPlan(command)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mode = strings.TrimSuffix(mode, "-suppressed")
+			}
 			if mode == "restrictive" {
 				*state = risk.SignalDeny
 			}
@@ -211,9 +260,9 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 					t.Fatal("risk refusal was not journaled as a definite refusal", result.Outcome, err)
 				}
 				var state, class string
-				var started, output bool
-				if err := db.QueryRow(ctx, `SELECT state::text,terminal_class,preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE purpose='identity.otp.send'`).Scan(&state, &class, &started, &output); err != nil || state != "aborted" || class != "denied" || started || output {
-					t.Fatal("risk refusal journal", state, class, started, output, err)
+				var started, output, plan bool
+				if err := db.QueryRow(ctx, `SELECT state::text,terminal_class,preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL,command_plan IS NOT NULL FROM identity.commands WHERE purpose='identity.otp.send'`).Scan(&state, &class, &started, &output, &plan); err != nil || state != "aborted" || class != "denied" || started || output || !plan {
+					t.Fatal("risk refusal journal", state, class, started, output, plan, err)
 				}
 				before := *calls
 				replay, e := coordinator.ExecutePreparedFeature(ctx, command, declaration)
@@ -221,6 +270,11 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 				if !errors.As(e, &again) || replay.Outcome != identity.CommitOutcomeNotCommitted || again.Throttled() != denied.Throttled() || again.RetryAfter > denied.RetryAfter || *calls != before {
 					t.Fatal("same-key retry did not replay the journaled refusal", replay.Outcome, e, *calls-before)
 				}
+				key := mode
+				if suppressedMode {
+					key += "-suppressed"
+				}
+				refusals[key] = nativeSendRefusal{outcome: result.Outcome, replayOutcome: replay.Outcome, throttled: denied.Throttled(), retryAfter: denied.RetryAfter, state: state, class: class, started: started, output: output}
 			}
 			var challenges, sends, deliveries, events int
 			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT coalesce(sum(cardinality(sent_at)),0) FROM otp_store.send_families),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM public.native_otp_lifecycle)`).Scan(&challenges, &sends, &deliveries, &events); err != nil {
@@ -263,4 +317,14 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 			}
 		})
 	}
+}
+
+// nativeSendRefusal is what a journaled send refusal exposes: its call and
+// replay outcomes, the error class and wait, and the journal's shape.
+type nativeSendRefusal struct {
+	outcome, replayOutcome identity.CommitOutcome
+	throttled              bool
+	retryAfter             time.Duration
+	state, class           string
+	started, output        bool
 }
