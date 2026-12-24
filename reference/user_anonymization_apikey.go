@@ -40,7 +40,7 @@ func (f FeatureSet) UserAnonymizationAPIKey() (*UserAnonymizationAPIKeyWorker, e
 	if f.state.closed || s == nil || !s.composed || s.userAnonymization == nil || s.userAnonymization.apiKey == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return &UserAnonymizationAPIKeyWorker{service: UserAnonymizationService{state: f.state}}, nil
+	return &UserAnonymizationAPIKeyWorker{service: UserAnonymizationService(f)}, nil
 }
 
 // Scrub runs one page: it revokes and blanks a bounded page of the user's own
