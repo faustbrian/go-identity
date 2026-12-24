@@ -93,7 +93,7 @@ func TestEvidenceUseNativeBridgePreservesScopeWithoutAuthority(t *testing.T) {
 		},
 		func(p *PreparedEvidenceUse) { p.CheckedAt = p.ExpiresAt },
 		func(p *PreparedEvidenceUse) { p.CheckedAt = p.CheckedAt.In(time.FixedZone("same-instant", 3600)) },
-		func(p *PreparedEvidenceUse) { p.ExpiresAt = p.IssuedAt.Add(2*time.Minute + time.Microsecond) },
+		func(p *PreparedEvidenceUse) { p.ExpiresAt = p.IssuedAt.Add(evidenceRecordCeiling + time.Microsecond) },
 		func(p *PreparedEvidenceUse) { p.IssuedAt = p.IssuedAt.Add(time.Nanosecond) },
 	} {
 		changed := p

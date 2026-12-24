@@ -107,7 +107,10 @@ func (k EvidenceKey) RestoreUse(p PreparedEvidenceUse) (EvidenceUseClaim, error)
 }
 
 func validPreparedUse(p PreparedEvidenceUse) bool {
-	return validPreparedEvidence(PreparedEvidence{Binding: p.Binding, ProofDigest: p.ProofDigest, PreparedAt: p.IssuedAt, ExpiresAt: p.ExpiresAt}) && validEvidenceCommandID(p.ConsumerCommandID) && p.ConsumerCommandID != p.Binding.CommandID && scopeID(p.ConsumerActor) && p.EvidenceDigest != ([32]byte{}) && validTime(p.CheckedAt) && p.CheckedAt.Location() == time.UTC && issuedAfterPreparation(p.CheckedAt, p.IssuedAt) && p.CheckedAt.Before(p.ExpiresAt)
+	// IssuedAt is database time and ExpiresAt derives from the application
+	// clock, so the issued lifetime is bounded by evidenceRecordCeiling, as in
+	// validEvidenceRecord, not by the two-minute preparation bound.
+	return validEvidenceBinding(p.Binding, p.ProofDigest) && databaseEvidenceTime(p.IssuedAt) && databaseEvidenceTime(p.ExpiresAt) && p.ExpiresAt.After(p.IssuedAt) && p.ExpiresAt.Sub(p.IssuedAt) <= evidenceRecordCeiling && validEvidenceCommandID(p.ConsumerCommandID) && p.ConsumerCommandID != p.Binding.CommandID && scopeID(p.ConsumerActor) && p.EvidenceDigest != ([32]byte{}) && validTime(p.CheckedAt) && p.CheckedAt.Location() == time.UTC && issuedAfterPreparation(p.CheckedAt, p.IssuedAt) && p.CheckedAt.Before(p.ExpiresAt)
 }
 
 func useEvidenceSignature(k EvidenceKey, p PreparedEvidenceUse) [32]byte {

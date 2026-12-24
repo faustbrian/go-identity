@@ -313,8 +313,14 @@ func (k EvidenceKey) RestoreIssue(p PreparedEvidence) (EvidenceIssue, error) {
 // Every variable-width input is rejected before creating a MAC input slice or
 // hashing. A valid integrity signature never substitutes for native admission.
 func validPreparedEvidence(p PreparedEvidence) bool {
-	b := p.Binding
-	if !validEvidenceCommandID(b.CommandID) || !scopeID(b.Tenant) || !recoverySubject(b.Subject, b.Phase) || !scopeID(b.Actor) || b.PolicyVersion == 0 || b.KeyVersion == 0 || b.IntentDigest == ([32]byte{}) || p.ProofDigest == ([32]byte{}) || !databaseEvidenceTime(p.PreparedAt) || !databaseEvidenceTime(p.ExpiresAt) || !p.ExpiresAt.After(p.PreparedAt) || p.ExpiresAt.Sub(p.PreparedAt) > 2*time.Minute {
+	return validEvidenceBinding(p.Binding, p.ProofDigest) && databaseEvidenceTime(p.PreparedAt) && databaseEvidenceTime(p.ExpiresAt) && p.ExpiresAt.After(p.PreparedAt) && p.ExpiresAt.Sub(p.PreparedAt) <= 2*time.Minute
+}
+
+// validEvidenceBinding checks an evidence binding and proof digest without
+// their times: preparation (one clock) and issued records (two clocks) bound
+// their lifetimes differently.
+func validEvidenceBinding(b EvidenceIntentBinding, proof [32]byte) bool {
+	if !validEvidenceCommandID(b.CommandID) || !scopeID(b.Tenant) || !recoverySubject(b.Subject, b.Phase) || !scopeID(b.Actor) || b.PolicyVersion == 0 || b.KeyVersion == 0 || b.IntentDigest == ([32]byte{}) || proof == ([32]byte{}) {
 		return false
 	}
 	switch b.Phase {
