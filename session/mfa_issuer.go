@@ -166,7 +166,7 @@ func NewMFAMagicLinkSessionIssuerWithCSRF(executor IssueExecutor, c IssuerConfig
 // original remember policy and continuation expiry are never renewed. BindMFA
 // must freeze the same final opaque command before any reservation/execution.
 func (s *SessionIssuer) PrepareMFAMagicLink(b identity.CommandBinding, spec SessionSpec, primary MagicLinkAuthentication, metadata MFAAuthentication) (out PreparedIssuance, err error) {
-	if s == nil || s.mfaPassword || s.mfaVerification || s.mfaPasskey || s.mfaOTP {
+	if s == nil || s.mfaPassword || s.mfaVerification || s.mfaPasskey || s.mfaOTP || s.mfaOAuth {
 		return out, ErrInvalidIssuance
 	}
 	return s.prepareMFA(b, spec, OTPAuthentication{}, primary, metadata)
@@ -231,6 +231,46 @@ func (s *SessionIssuer) PrepareMFAPasskey(b identity.CommandBinding, spec Sessio
 	return s.prepareMFA(b, spec, OTPAuthentication{}, MagicLinkAuthentication{}, metadata)
 }
 
+// NewMFAOAuthSessionIssuer selects completion of an original identity/oauth
+// signin whose user had enrolled factors, with any factor the continuation
+// supports. Authority must be nil. The native executor must authenticate the
+// original signin output, browser, child and actual factor, committing replay,
+// continuation and session effects together. Construction grants nothing.
+func NewMFAOAuthSessionIssuer(executor IssueExecutor, c IssuerConfig) (*SessionIssuer, error) {
+	s, err := newMFASessionIssuer(executor, c, false)
+	if err != nil {
+		return nil, err
+	}
+	s.mfaOAuth = true
+	return s, nil
+}
+
+// NewMFAOAuthSessionIssuerWithCSRF retains the original synchronizer until an
+// exact fresh acknowledged commit; replay, recovery, ambiguity and failure
+// disclose neither it nor the prepared bearer.
+func NewMFAOAuthSessionIssuerWithCSRF(executor IssueExecutor, c IssuerConfig, key CSRFKey) (*SessionIssuer, error) {
+	if key.key.state == nil {
+		return nil, ErrInvalidIssuer
+	}
+	s, err := NewMFAOAuthSessionIssuer(executor, c)
+	if err != nil {
+		return nil, err
+	}
+	s.csrfKey = key
+	return s, nil
+}
+
+// PrepareMFAOAuth freezes original identity/oauth primary and completed
+// factor provenance before token allocation, only on the explicit OAuth-MFA
+// issuer. Native execution must prove the retained primary and actual factor;
+// this is prospective intent.
+func (s *SessionIssuer) PrepareMFAOAuth(b identity.CommandBinding, spec SessionSpec, metadata MFAAuthentication) (PreparedIssuance, error) {
+	if s == nil || !s.mfaOAuth {
+		return PreparedIssuance{}, ErrInvalidIssuance
+	}
+	return s.prepareMFA(b, spec, OTPAuthentication{}, MagicLinkAuthentication{}, metadata)
+}
+
 func (s *SessionIssuer) prepareMFA(b identity.CommandBinding, spec SessionSpec, otp OTPAuthentication, primary MagicLinkAuthentication, metadata MFAAuthentication) (out PreparedIssuance, err error) {
 	defer func() {
 		if recover() != nil {
@@ -263,6 +303,8 @@ func (s *SessionIssuer) prepareMFA(b identity.CommandBinding, spec SessionSpec, 
 		record, e = NewSessionWithOTPMFA(spec, otp, metadata)
 	} else if s.mfaPasskey {
 		record, e = NewSessionWithPasskeyMFA(spec, metadata)
+	} else if s.mfaOAuth {
+		record, e = NewSessionWithOAuthMFA(spec, metadata)
 	} else if s.mfaPassword {
 		record, e = NewSessionWithPasswordMFA(spec, metadata)
 	} else {
@@ -365,6 +407,10 @@ func validateMFAIssuanceAt(record Session, now time.Time) error {
 		if primary.Method == "passkey" {
 			purpose = PasskeyMFAPrimaryPurpose
 			valid = primary.Assurance == auth.AssurancePhishingResistant
+		}
+		if primary.Method == "oauth" {
+			purpose = OAuthMFAPrimaryPurpose
+			valid = primary.Assurance == auth.AssuranceSingleFactor
 		}
 		if !valid || now.Before(spec.IssuedAt) || primary.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: purpose, Audience: spec.Audience, Now: now}) != nil {
 			return ErrInvalidIssuance

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add OAuth-primary MFA provenance: `OAuthMFAPrimaryPurpose`,
+  `NewSessionWithOAuthMFA` (and `...AndCSRF`), and
+  `NewMFAOAuthSessionIssuer` (and `...WithCSRF`) with `PrepareMFAOAuth`. An
+  identity/oauth signin that still required a factor is non-final: it never
+  reconstructs without its completed factor, keeps its original freshness,
+  and is admitted only by the explicit OAuth-MFA issuer. Every supported
+  factor completes it, including a security key.
+
 - Round preauth record times down to the microsecond. `PreAuthIssuer`
   stamped `IssuedAt` and `ExpiresAt` with the nanoseconds a Linux system
   clock reads, which the microsecond-exact PostgreSQL executor refused, so

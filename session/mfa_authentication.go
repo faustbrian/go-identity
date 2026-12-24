@@ -20,6 +20,11 @@ const PasswordMFAPrimaryPurpose auth.Purpose = "identity.password.mfa-primary"
 // session-issue proof, and a passkey signin is not itself a TOTP/OTP enrollment.
 const PasskeyMFAPrimaryPurpose auth.Purpose = "identity.passkey.mfa-primary"
 
+// OAuthMFAPrimaryPurpose identifies an original identity/oauth signin whose
+// verified user still required an enrolled factor. It is not a final
+// session-issue proof, and the provider signin is not itself a factor.
+const OAuthMFAPrimaryPurpose auth.Purpose = "identity.oauth.mfa-primary"
+
 // MFAAuthenticationSpec is historical, secret-free second-factor provenance.
 // CommandID names completion, PrimaryCommandID the original primary admission,
 // and ContinuationID/ScopeDigest the unchanged one-use child. ContinuationVersion
@@ -177,6 +182,28 @@ func NewSessionWithPasskeyMFA(s SessionSpec, factor MFAAuthentication) (Session,
 		return Session{}, ErrInvalidSession
 	}
 	return newSessionWithMFA(s, OTPAuthentication{}, MagicLinkAuthentication{}, factor)
+}
+
+// NewSessionWithOAuthMFA reconstructs trusted historical identity/oauth signin
+// and independently completed factor metadata. The non-final primary purpose
+// must be OAuthMFAPrimaryPurpose; credential, primary time/expiry, factor
+// epoch and resolved remember policy are preserved. Nothing is authenticated
+// or persisted here: the native completion must prove both originals.
+func NewSessionWithOAuthMFA(s SessionSpec, factor MFAAuthentication) (Session, error) {
+	if factor.state == nil || s.Authentication.Kind != AuthenticationVerified || s.Authentication.Proof.Method != "oauth" {
+		return Session{}, ErrInvalidSession
+	}
+	return newSessionWithMFA(s, OTPAuthentication{}, MagicLinkAuthentication{}, factor)
+}
+
+// NewSessionWithOAuthMFAAndCSRF also retains the exact synchronizer state
+// bound to this tenant/session/version. Reconstruction creates no credential.
+func NewSessionWithOAuthMFAAndCSRF(s SessionSpec, factor MFAAuthentication, csrf CSRFState) (Session, error) {
+	r, err := NewSessionWithOAuthMFA(s, factor)
+	if err != nil {
+		return Session{}, err
+	}
+	return attachCSRF(r, csrf)
 }
 
 // NewSessionWithPasskeyMFAAndCSRF also retains the exact synchronizer state

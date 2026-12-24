@@ -135,16 +135,17 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 		(device.state != nil && (factor.state != nil || !device.state.matchesSession(s, a))) {
 		return Session{}, ErrInvalidSession
 	}
-	if s.Authentication.Proof.Purpose == PasskeyMFAPrimaryPurpose && factor.state == nil {
+	if (s.Authentication.Proof.Purpose == PasskeyMFAPrimaryPurpose || s.Authentication.Proof.Purpose == OAuthMFAPrimaryPurpose) && factor.state == nil {
 		// This newly selected primary is deliberately non-final. Losing its
 		// independently completed factor must not reconstruct a usable session.
 		return Session{}, ErrInvalidSession
 	}
 	if factor.state != nil {
 		p := factor.state
-		// Security-key completion is selected only for an original password
-		// primary. Other primary owners require their own native composition.
-		if p.Method == "security-key" && (s.Authentication.Kind != AuthenticationVerified || s.Authentication.Proof.Method != "password") {
+		// Security-key completion is selected only for an original password or
+		// identity/oauth primary. Other primary owners require their own native
+		// composition.
+		if p.Method == "security-key" && (s.Authentication.Kind != AuthenticationVerified || s.Authentication.Proof.Method != "password" && s.Authentication.Proof.Method != "oauth") {
 			return Session{}, ErrInvalidSession
 		}
 		remember, err := s.Remember.Bindings()
@@ -166,7 +167,8 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 			primary := s.Authentication.Proof
 			password := primary.Method == "password" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == PasswordMFAPrimaryPurpose && !a.Passkey.Present
 			passkey := primary.Method == "passkey" && primary.Assurance == authentication.AssurancePhishingResistant && primary.Purpose == PasskeyMFAPrimaryPurpose && a.Passkey.Present
-			if (!password && !passkey) || string(p.PrimaryCommandID) != string(primary.ID) || p.VerifiedAt.Before(primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present {
+			oauth := primary.Method == "oauth" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == OAuthMFAPrimaryPurpose && !a.Passkey.Present
+			if (!password && !passkey && !oauth) || string(p.PrimaryCommandID) != string(primary.ID) || p.VerifiedAt.Before(primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present {
 				return Session{}, ErrInvalidSession
 			}
 		default:
