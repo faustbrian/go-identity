@@ -29,5 +29,5 @@ func emailOTPResetSendFlow(binding identity.CommandBinding, continuation otp.Con
 		f.Binding.Intent.IdentifierBinding == ([32]byte{}) || f.Binding.Intent.CallbackURL != "" {
 		return false
 	}
-	return !at.Before(f.Binding.IssuedAt) && !until.After(f.Binding.ExpiresAt)
+	return stampedWithinFlow(at, f.Binding.IssuedAt) && !until.After(f.Binding.ExpiresAt)
 }
