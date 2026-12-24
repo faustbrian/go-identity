@@ -192,7 +192,11 @@ func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionS
 			if err != nil {
 				return nil, session.ErrInvalidInput
 			}
-			r.mfaOAuthReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied, mfaOAuth: true, mfaFactors: totp, mfaOTPFactors: otp}
+			keys, err := mfapg.NewSecurityKeySessionFactorReader(pool, c.Repository.MaximumDuration)
+			if err != nil {
+				return nil, session.ErrInvalidInput
+			}
+			r.mfaOAuthReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied, mfaOAuth: true, mfaFactors: totp, mfaOTPFactors: otp, mfaSecurityKeyFactors: keys}
 		}
 	}
 	if p := c.Admission.OTP; p != nil {
@@ -213,14 +217,19 @@ func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionS
 			return nil, session.ErrInvalidInput
 		}
 	}
+	var securityKeys *mfapg.SecurityKeySessionFactorReader
 	if p := passwordMFA; p != nil {
 		r.mfaOTPFactors, err = mfapg.NewOTPSessionFactorReader(pool, c.Repository.MaximumDuration)
 		if err != nil {
 			return nil, session.ErrInvalidInput
 		}
+		securityKeys, err = mfapg.NewSecurityKeySessionFactorReader(pool, c.Repository.MaximumDuration)
+		if err != nil {
+			return nil, session.ErrInvalidInput
+		}
 		copied := *p
 		copied.GlobalAuthorityID, copied.PolicyNamespace, copied.Audience, copied.AuthenticationMethod, copied.CredentialOwner = clone(p.GlobalAuthorityID), clone(p.PolicyNamespace), clone(p.Audience), clone(p.AuthenticationMethod), clone(p.CredentialOwner)
-		r.mfaPasswordReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied, mfaPassword: true, mfaFactors: r.mfaFactors, mfaOTPFactors: r.mfaOTPFactors}
+		r.mfaPasswordReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied, mfaPassword: true, mfaFactors: r.mfaFactors, mfaOTPFactors: r.mfaOTPFactors, mfaSecurityKeyFactors: securityKeys}
 	}
 	if p := trustedDevicePassword; p != nil {
 		copied := *p
@@ -244,7 +253,7 @@ func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionS
 			return nil, session.ErrInvalidInput
 		}
 		copied := *organization
-		r.organizationMFAPasswordReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied.Profile, mfaPassword: true, organizationPassword: &copied, mfaFactors: r.mfaFactors, mfaOTPFactors: r.mfaOTPFactors}
+		r.organizationMFAPasswordReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: copied.Profile, mfaPassword: true, organizationPassword: &copied, mfaFactors: r.mfaFactors, mfaOTPFactors: r.mfaOTPFactors, mfaSecurityKeyFactors: securityKeys}
 	}
 	if p := ssoOIDC; p != nil {
 		r.ssoOIDCReader = &primarySessionReader{native: native, domain: domain, policy: policy, clock: c.Validation.Clock, profile: p.Profile, ssoOrganization: p.Authority}

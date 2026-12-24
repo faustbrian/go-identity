@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Security-key password MFA sessions read through the security-key factor
+  reader and revoke-one fences the security-key factor. MFA management
+  actions and session rotation refuse security-key sessions explicitly.
+
 - Add MFASecurityKeyCompletionEffect and
   NewMFAPasswordSecurityKeyCompletionEffect: an original-password session is
   persisted only after the recorded security-key completion in the same

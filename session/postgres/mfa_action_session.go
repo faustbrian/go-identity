@@ -164,7 +164,11 @@ func (g *PasswordMFAActionSessionGuard) checkObservation(ctx context.Context, w 
 	}
 	if a.factor != nil {
 		var err error
-		if a.factor.Method == "otp" {
+		if a.factor.Method == "security-key" {
+			// Security-key sessions are not admitted to MFA management
+			// actions; the security-key fence refuses every such consumer.
+			err = mfapg.RequireSecurityKeySessionFactor(bounded, w, owner, b.UserID, a.factor.FactorID, mfapg.SecurityKeySessionFactorState{EnrollmentVersion: a.factor.EnrollmentVersion, AuthorityVersion: a.factor.FactorAuthorityVersion})
+		} else if a.factor.Method == "otp" {
 			err = mfapg.RequireOTPSessionFactor(bounded, w, owner, b.UserID, a.factor.FactorID, mfapg.OTPSessionFactorState{EnrollmentVersion: a.factor.EnrollmentVersion, AuthorityVersion: a.factor.FactorAuthorityVersion})
 		} else {
 			err = mfapg.RequireTOTPSessionFactor(bounded, w, owner, b.UserID, a.factor.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: a.factor.EnrollmentVersion, AuthorityVersion: a.factor.FactorAuthorityVersion})

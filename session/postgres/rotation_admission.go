@@ -37,6 +37,10 @@ func (r *Repository) rotationRecordAdmission(record session.Session, b identity.
 					factorSelected = r.rotationPasswordOTP
 				case "recovery-code":
 					factorSelected = r.rotationPasswordRecovery
+				case "security-key":
+					// Rotation of security-key sessions is not selected: the
+					// security-key factor fence admits revoke-one only.
+					factorSelected = false
 				}
 			}
 			if !factorSelected {

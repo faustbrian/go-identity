@@ -374,7 +374,9 @@ func (r *Repository) requireRevokeRecordAuthorityFor(ctx context.Context, w kern
 	}
 	if a.factor != nil {
 		var err error
-		if a.factor.Method == "otp" {
+		if a.factor.Method == "security-key" {
+			err = mfapg.RequireSecurityKeySessionFactor(ctx, w, owner, b.UserID, a.factor.FactorID, mfapg.SecurityKeySessionFactorState{EnrollmentVersion: a.factor.EnrollmentVersion, AuthorityVersion: a.factor.FactorAuthorityVersion})
+		} else if a.factor.Method == "otp" {
 			err = mfapg.RequireOTPSessionFactor(ctx, w, owner, b.UserID, a.factor.FactorID, mfapg.OTPSessionFactorState{EnrollmentVersion: a.factor.EnrollmentVersion, AuthorityVersion: a.factor.FactorAuthorityVersion})
 		} else {
 			err = mfapg.RequireTOTPSessionFactor(ctx, w, owner, b.UserID, a.factor.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: a.factor.EnrollmentVersion, AuthorityVersion: a.factor.FactorAuthorityVersion})

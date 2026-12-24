@@ -29,8 +29,9 @@ predecessor/replacement custody denies.
 
 With password MFA, install security-key MFA after it: the password MFA source
 does not accept the security-key record check, so the reverse order is
-unsupported. Install phone OTP MFA after security-key MFA, because this source
-does not accept the phone OTP record check.
+unsupported. Install phone OTP MFA, organization password MFA and OAuth MFA records
+after security-key MFA: each accepts the security-key record check as its
+predecessor, while this source accepts none of theirs.
 
 The existing migration Runner owns these three transactions:
 
@@ -46,6 +47,12 @@ until all three stages complete. No row backfill is required; unrelated
 constraints, retained records and historical migrations stay unchanged.
 Reverting application code does not remove forward history or erase records;
 older readers must not be reintroduced after selecting the new profile.
+
+`SecurityKeySessionFactorReader` (in mfa/postgres) validates an issued
+security-key session against the confirmed factor's row version and the
+account factor generation, and `RequireSecurityKeySessionFactor` fences them
+in revoke-one. Security-key sessions are not admitted to rotation or to MFA
+management actions; both refuse them.
 
 These mappings and storage histories do not enable a session service or
 authenticate a security-key factor. Current factor-specific authority and the

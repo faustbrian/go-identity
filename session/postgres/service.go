@@ -92,6 +92,10 @@ func newPasswordSessionReader(pool *database.Pool, c SessionServiceConfig, mfa b
 		if err != nil {
 			return nil, "", session.ErrInvalidInput
 		}
+		r.mfaSecurityKeyFactors, err = mfapg.NewSecurityKeySessionFactorReader(pool, c.Repository.MaximumDuration)
+		if err != nil {
+			return nil, "", session.ErrInvalidInput
+		}
 		cacheProfile = nativeAdmissionCacheProfile("native-mfa-password-totp-otp-recovery-session-v3", cacheProfile)
 	}
 	return r, cacheProfile, nil
@@ -123,6 +127,7 @@ type primarySessionReader struct {
 	mfaPhoneOTP                 *MagicLinkAdmissionConfig
 	mfaFactors                  *mfapg.TOTPSessionFactorReader
 	mfaOTPFactors               *mfapg.OTPSessionFactorReader
+	mfaSecurityKeyFactors       *mfapg.SecurityKeySessionFactorReader
 	mfaPassword                 bool
 	mfaPasswordReader           *primarySessionReader
 	trustedDevicePassword       bool
@@ -418,7 +423,19 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 			return session.SessionObservation{}, session.ErrUnauthenticated
 		}
 		m, _ := stored.Session.MFAAuthentication().Bindings()
-		if m.Method == "otp" {
+		if m.Method == "security-key" {
+			if r.mfaSecurityKeyFactors == nil {
+				return session.SessionObservation{}, session.ErrUnauthenticated
+			}
+			factor, e := r.mfaSecurityKeyFactors.Read(bounded, spec.TenantID, spec.UserID, m.FactorID)
+			if e != nil {
+				return session.SessionObservation{}, observationError(e)
+			}
+			if factor.EnrollmentVersion != m.EnrollmentVersion {
+				return session.SessionObservation{}, session.ErrUnauthenticated
+			}
+			factorVersion = factor.AuthorityVersion
+		} else if m.Method == "otp" {
 			if r.mfaOTPFactors == nil {
 				return session.SessionObservation{}, session.ErrUnauthenticated
 			}
