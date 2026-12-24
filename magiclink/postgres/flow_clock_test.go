@@ -79,3 +79,23 @@ func TestGrantInstantJudgesDatabaseStampOnApplicationClock(t *testing.T) {
 		t.Fatal("grant deadline judged before the application clock", err)
 	}
 }
+
+// TestGrantClockReadsTheConfiguredIssuerClock pins the clock the grant
+// checks after ReadMagicLinkOrigin and in delivery generation judge on: the
+// capability issuer's configured Crypto.Clock, not the process clock.
+func TestGrantClockReadsTheConfiguredIssuerClock(t *testing.T) {
+	configured := time.Date(2026, 12, 12, 12, 0, 0, 0, time.FixedZone("x", 3600))
+	var config RequestConfig
+	config.Issuer.Crypto.Clock = func() time.Time { return configured }
+	s := &RequestService{config: func() RequestConfig { return config }}
+	if got := s.grantClock(); !got.Equal(configured) || got.Location() != time.UTC {
+		t.Fatal("grant checks did not read the configured issuer clock", got)
+	}
+	at, err := grantInstant(s.grantClock(), configured.Add(2*time.Second))
+	if err != nil || !at.Equal(configured.Add(2*time.Second)) {
+		t.Fatal("grant stamped within the lead of the configured clock refused", err)
+	}
+	if _, err := grantInstant(s.grantClock(), configured.Add(identity.MaximumStampLead+time.Second)); err == nil {
+		t.Fatal("grant stamped beyond the lead of the configured clock admitted")
+	}
+}

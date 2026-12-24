@@ -219,7 +219,7 @@ func (p *requestPhase) generateDelivery(ctx context.Context, generation uint64, 
 		}
 		// The database clock stamped the grant (payload.IssuedAt); judge it
 		// on this host's clock only through grantInstant.
-		at, e := grantInstant(time.Now().UTC(), payload.IssuedAt)
+		at, e := grantInstant(p.service.grantClock(), payload.IssuedAt)
 		if e != nil {
 			return invalid()
 		}
