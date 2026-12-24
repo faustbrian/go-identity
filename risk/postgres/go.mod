@@ -11,8 +11,8 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261222172607-3432e626805f
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261223050203-a3b2b623c1d1
+	github.com/faustbrian/go-identity v0.0.0-20261224003117-c4f9417cb0d6
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261224080051-05160421c6c1
 	github.com/faustbrian/go-identity/risk v0.0.0-20261224032057-a71b02a46e2e
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261220115823-f07582fac86e
@@ -33,6 +33,7 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/faustbrian/go-authorization/v5 v5.1.0 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.0.1 // indirect
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
