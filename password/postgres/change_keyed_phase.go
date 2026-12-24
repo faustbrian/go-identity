@@ -306,7 +306,12 @@ func (p *keyedPasswordChangePhase) AdmitFeaturePreparation(ctx context.Context, 
 		}
 	}
 	now, err := w.DatabaseTime(ctx)
-	use := p.service.proofUse(p.request(), now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	// The application clock stamped the reauthentication proof.
+	at, err := identity.DeadlineInstant(now, record.Proof.Proof.IssuedAt)
+	use := p.service.proofUse(p.request(), at)
 	if err != nil || record.Proof.Validate(use) != nil {
 		return identity.ForbiddenError{}
 	}

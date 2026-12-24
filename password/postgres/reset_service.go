@@ -278,7 +278,7 @@ func (s *ResetService) ResetComplete(ctx context.Context, r password.ResetComple
 	if err != nil {
 		return out, err
 	}
-	origin, err := s.profile.ResolveOriginal(grant, time.Now().UTC())
+	origin, err := s.profile.ResolveOriginal(grant, grantInstant(time.Now().UTC(), grant))
 	if err != nil || origin.TenantID != r.TenantID || origin.OriginCommandID != originID || origin.FactorVersion == 0 || r.CommandID == originID {
 		return out, identity.ForbiddenError{}
 	}

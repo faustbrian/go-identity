@@ -44,7 +44,7 @@ func (s *PhonePasswordResetRequestService) EvaluatePasswordResetCompletionRisk(c
 	if err != nil {
 		return out, err
 	}
-	origin, err := native.link.profile.ResolveOriginal(grant, time.Now().UTC())
+	origin, err := native.link.profile.ResolveOriginal(grant, grantInstant(time.Now().UTC(), grant))
 	if err != nil || origin.TenantID != r.TenantID || origin.OriginCommandID != command || r.CommandID == command || r.IssuanceCommandID == command {
 		return out, identity.ForbiddenError{}
 	}

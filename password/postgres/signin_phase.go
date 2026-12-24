@@ -264,7 +264,28 @@ func (p *signinPhase) checkTime(ctx context.Context, w kernel.Work) error {
 	if err != nil {
 		return err
 	}
-	return p.checkDelivery(ctx, now)
+	return p.checkDelivery(ctx, p.commitInstant(now))
+}
+
+// commitInstant returns the instant at which the database-time commit check
+// judges the browser flow, the risk admission, the signed primary proof and
+// the issued session, which the application clock stamped. An unreadable
+// record or a stamp beyond identity.MaximumStampLead returns now, so
+// checkDelivery refuses.
+func (p *signinPhase) commitInstant(now time.Time) time.Time {
+	record, err := sessionpg.PasswordSigninSession(p.expected)
+	if err != nil {
+		return now
+	}
+	spec, err := record.Bindings()
+	if err != nil {
+		return now
+	}
+	at, err := identity.DeadlineInstant(flowInstant(now, p.flow), p.admission.Prepared().Scope.Now, p.record.Proof.IssuedAt, spec.IssuedAt, spec.LastActivityAt)
+	if err != nil || at.Sub(now) > identity.MaximumStampLead {
+		return now
+	}
+	return at
 }
 
 // Primary time controls commit admission; the same original bounds are also

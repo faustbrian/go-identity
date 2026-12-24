@@ -221,10 +221,11 @@ func (p *reauthenticationPhase) currentTime(ctx context.Context, w kernel.Work) 
 		return err
 	}
 	proof := p.record.Proof.Proof
-	if now.Before(proof.IssuedAt) || !now.Before(proof.ExpiresAt) {
+	at, err := reauthenticationInstant(now, proof.IssuedAt, p.original)
+	if err != nil || !at.Before(proof.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
-	if _, err = p.original.Lifetime(now); err != nil {
+	if _, err = p.original.Lifetime(at); err != nil {
 		return identity.ForbiddenError{}
 	}
 	return p.admission.Check(ctx)

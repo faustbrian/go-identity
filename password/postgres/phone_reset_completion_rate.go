@@ -77,7 +77,7 @@ func (s *PhonePasswordResetRequestService) PasswordResetCompletionRateSource(ctx
 		err = identity.UnavailableError{}
 		return
 	}
-	origin, e := n.link.profile.ResolveOriginal(grant, now)
+	origin, e := n.link.profile.ResolveOriginal(grant, grantInstant(now, grant))
 	if e != nil || origin.OriginCommandID != source {
 		err = identity.ForbiddenError{}
 		return

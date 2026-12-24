@@ -74,7 +74,7 @@ func (p *signupPhase) initialize(r password.SignupRequest, b identity.CommandBin
 	var key session.DigestKey
 	possessed := false
 	for _, candidate := range c.FlowKeys {
-		if p.service.repository.admitSignupFlow(r, flow, candidate, c.PolicyID, c.RequestKeys.Policy.PolicyVersion, at) == nil {
+		if p.service.repository.admitSignupFlow(r, flow, candidate, c.PolicyID, c.RequestKeys.Policy.PolicyVersion, flowInstant(at, flow)) == nil {
 			key = candidate
 			possessed = true
 			break
@@ -129,7 +129,7 @@ func (p *signupPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work
 	if err != nil {
 		return err
 	}
-	return p.service.repository.admitSignupFlow(p.input.request, p.input.flow, p.input.flowKey, b.PolicyID, b.PolicyVersion, now)
+	return p.service.repository.admitSignupFlow(p.input.request, p.input.flow, p.input.flowKey, b.PolicyID, b.PolicyVersion, flowInstant(now, p.input.flow))
 }
 func (p *signupPhase) GenerateFeaturePreparation(context.Context, identity.Command, uint64) ([]byte, error) {
 	return nil, password.ErrPasswordWork

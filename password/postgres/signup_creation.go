@@ -81,7 +81,7 @@ func (r *Repository) prepareSignupKeyInput(ctx context.Context, k kernel.Request
 	}
 	possessed := false
 	for _, key := range config.flowKeys {
-		if r.admitSignupFlow(request, flow, key, config.policyID, config.policyVersion, primary) == nil {
+		if r.admitSignupFlow(request, flow, key, config.policyID, config.policyVersion, flowInstant(primary, flow)) == nil {
 			possessed = true
 			break
 		}

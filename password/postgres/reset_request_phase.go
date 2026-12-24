@@ -373,7 +373,7 @@ func (p *resetRequestPhase) checkCurrent(ctx context.Context, w kernel.Work, c i
 	if err != nil {
 		return err
 	}
-	if err = e.admission.CheckAt(ctx, now); err != nil {
+	if err = checkAuthenticationAcross(ctx, e.admission, now); err != nil {
 		return err
 	}
 	if err = w.RequireActiveDirectoryAuthority(ctx, p, kernel.DirectoryAuthorityAdmission{Query: kernel.DirectoryAuthorityQuery{GlobalAuthorityID: p.service.config().GlobalAuthorityID, TenantID: spec.Binding.TenantID}, GlobalVersion: e.selected.global, TenantVersion: e.selected.tenant}); err != nil {
@@ -443,7 +443,7 @@ func (p *resetRequestPhase) recheckAdmission(ctx context.Context, w kernel.Work)
 	if err != nil {
 		return err
 	}
-	return p.execution.admission.CheckAt(ctx, now)
+	return checkAuthenticationAcross(ctx, p.execution.admission, now)
 }
 
 func (p *resetRequestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identity.Command) error {
@@ -463,7 +463,7 @@ func (p *resetRequestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Wor
 	if err != nil {
 		return err
 	}
-	if err = p.execution.admission.CheckAt(ctx, now); err != nil {
+	if err = checkAuthenticationAcross(ctx, p.execution.admission, now); err != nil {
 		return err
 	}
 	if !p.execution.selected.recipient.Suppressed && !now.Before(p.execution.selected.origin.ExpiresAt) {

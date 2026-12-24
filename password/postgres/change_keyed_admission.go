@@ -37,15 +37,21 @@ func (a *keyedPasswordChangeAdmission) Check(ctx context.Context) error {
 	// A clock callback supplied by the caller must not run under SQL locks.
 	// The primary-owned phase independently checks the same original instants.
 	now := time.Now().UTC()
-	use := p.service.proofUse(p.request(), now)
+	at, err := reauthenticationInstant(now, record.Proof.Proof.IssuedAt, original)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	use := p.service.proofUse(p.request(), at)
 	if record.Proof.Validate(use) != nil {
 		return identity.ForbiddenError{}
 	}
-	if _, err := original.Lifetime(now); err != nil {
+	if _, err := original.Lifetime(at); err != nil {
 		return identity.ForbiddenError{}
 	}
-	scope := phase.scope
-	scope.Now = now
+	scope, err := assessmentScope(phase.scope, now, a.facts)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	decision, err := p.service.native.assessChangeProviders(ctx, scope, a.facts)
 	if err != nil || decision.Action != risk.Allow {
 		return identity.ForbiddenError{}
