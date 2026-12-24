@@ -57,6 +57,7 @@ func passkeyIssuancePredecessor(s string) bool {
 // are separately bounded trusted configuration, and dynamic identifiers/values
 // use PostgreSQL format quoting. This is a one-time additive DDL operation, not
 // a runtime authorization function or a second workflow/protocol owner.
+// #nosec G101 -- migration or guard SQL, not a credential.
 const passkeyIssuanceSQL = `LOCK TABLE @schema@.session_issuances IN ACCESS EXCLUSIVE MODE;
 DO $identity_passkey$
 DECLARE previous_predicate text;

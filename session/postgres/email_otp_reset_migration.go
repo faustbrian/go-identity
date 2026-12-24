@@ -49,12 +49,14 @@ func (s EmailOTPPasswordResetMigrationSource) Load(ctx context.Context) ([]migra
 	return result, nil
 }
 
+// #nosec G101 -- migration or guard SQL, not a credential.
 const emailOTPPasswordResetSessionExpandSQL = `SET LOCAL lock_timeout='5s';
 ALTER TABLE @schema@.password_resets
 DROP CONSTRAINT password_resets_purpose_check,
 ADD CONSTRAINT password_resets_purpose_check CHECK(purpose IN ('identity.password.reset-complete','identity.phone.password-reset-complete','identity.otp.password-reset')) NOT VALID;
 `
 
+// #nosec G101 -- migration or guard SQL, not a credential.
 const emailOTPPasswordResetSessionValidateSQL = `SET LOCAL lock_timeout='5s';
 ALTER TABLE @schema@.password_resets VALIDATE CONSTRAINT password_resets_purpose_check;
 `

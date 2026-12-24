@@ -295,7 +295,7 @@ func (e *UpdateExecutor) prepareUpdate(request session.UpdateCommandRequest) (id
 
 // Format redacts borrowed dependencies and runtime policy/key configuration.
 func (UpdateExecutor) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.UpdateExecutor(redacted)"))
+	_, _ = s.Write([]byte("postgres.UpdateExecutor(redacted)"))
 }
 
 // MarshalJSON denies implicit executor export.
@@ -303,7 +303,7 @@ func (UpdateExecutor) MarshalJSON() ([]byte, error) { return nil, session.ErrSec
 
 // Format redacts borrowed dependencies and configuration for every verb.
 func (UpdateExecutorConfig) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.UpdateExecutorConfig(redacted)"))
+	_, _ = s.Write([]byte("postgres.UpdateExecutorConfig(redacted)"))
 }
 
 // MarshalJSON denies implicit runtime configuration export.

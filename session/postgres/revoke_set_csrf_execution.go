@@ -114,7 +114,7 @@ func (e *CookieRevokeSetExecutor) RecoverRevokeSetCommand(ctx context.Context, q
 
 // Format prevents traversal of borrowed runtime dependencies and secret keys.
 func (CookieRevokeSetExecutor) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.CookieRevokeSetExecutor(redacted)"))
+	_, _ = s.Write([]byte("postgres.CookieRevokeSetExecutor(redacted)"))
 }
 
 // MarshalJSON denies implicit runtime/secret export.

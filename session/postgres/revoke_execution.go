@@ -409,7 +409,7 @@ func (e *RevokeOneExecutor) RecoverRevokeOneCommand(ctx context.Context, query i
 
 // Format prevents traversal of runtime dependency/credential configuration.
 func (RevokeOneExecutor) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.RevokeOneExecutor(redacted)"))
+	_, _ = s.Write([]byte("postgres.RevokeOneExecutor(redacted)"))
 }
 
 // MarshalJSON rejects implicit runtime export.
@@ -417,7 +417,7 @@ func (RevokeOneExecutor) MarshalJSON() ([]byte, error) { return nil, session.Err
 
 // Format redacts runtime profile and key configuration.
 func (RevokeOneExecutorConfig) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.RevokeOneExecutorConfig(redacted)"))
+	_, _ = s.Write([]byte("postgres.RevokeOneExecutorConfig(redacted)"))
 }
 
 // MarshalJSON rejects implicit configuration export.

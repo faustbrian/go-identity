@@ -69,6 +69,7 @@ func (s PasskeyMFAMigrationSource) Load(ctx context.Context) ([]migrations.Migra
 	return []migrations.Migration{step}, nil
 }
 
+// #nosec G101 -- migration or guard SQL, not a credential.
 const passkeyMFAOwnerBindingSQL = `
  AND jsonb_typeof(record->'Authority'->'Passkey'->'Binding'->'ScopeKey')='string'
  AND length(record->'Authority'->'Passkey'->'Binding'->>'ScopeKey') BETWEEN 1 AND 256
@@ -79,6 +80,7 @@ const passkeyMFAOwnerBindingSQL = `
 // Only bounded schema/history names and the owned constant branch enter DDL.
 // Preserve the actual validated predecessor expression, including its NULL
 // semantics, rather than guessing which optional authentication rows exist.
+// #nosec G101 -- migration or guard SQL, not a credential.
 const passkeyMFARecordUpgradeSQL = `LOCK TABLE @schema@.sessions IN ACCESS EXCLUSIVE MODE;
 DO $identity_passkey_mfa$
 DECLARE previous_predicate text; previous_continuation text;

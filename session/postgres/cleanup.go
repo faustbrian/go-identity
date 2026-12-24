@@ -197,12 +197,12 @@ func (s *CleanupService) RecoverCleanupCommand(ctx context.Context, q identity.R
 
 // Format redacts runtime policy and service custody.
 func (CleanupService) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.CleanupService(redacted)"))
+	_, _ = s.Write([]byte("postgres.CleanupService(redacted)"))
 }
 
 // Format redacts borrowed configuration.
 func (CleanupServiceConfig) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.CleanupServiceConfig(redacted)"))
+	_, _ = s.Write([]byte("postgres.CleanupServiceConfig(redacted)"))
 }
 
 // MarshalJSON denies implicit runtime export.

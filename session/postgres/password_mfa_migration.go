@@ -145,6 +145,7 @@ func passwordMFARecordBranch() (string, error) {
 // Only bounded schema/history names and the owned constant branch enter DDL.
 // Read the actual validated predecessor checks, including NULL semantics,
 // instead of reconstructing optional application migration history.
+// #nosec G101 -- migration or guard SQL, not a credential.
 const passwordMFAExpandSQL = `SET LOCAL lock_timeout = '2s';
 SET LOCAL search_path = pg_catalog;
 LOCK TABLE @schema@.sessions IN ACCESS EXCLUSIVE MODE;
@@ -185,6 +186,7 @@ $identity_password_mfa$;
 // predecessor pair captured during expansion. Validation and cutover verify
 // those bindings under their table lock and a fixed search_path so deparsing is
 // stable across stages; replacing a check loses ownership.
+// #nosec G101 -- migration or guard SQL, not a credential.
 const passwordMFAOwnershipSQL = `DO $identity_password_mfa_ownership$
 BEGIN
  IF NOT EXISTS (
@@ -215,6 +217,7 @@ END
 $identity_password_mfa_ownership$;
 `
 
+// #nosec G101 -- migration or guard SQL, not a credential.
 const passwordMFAPrimarySQL = `NOT record ? 'MagicLink' AND NOT record ? 'OTP' AND NOT record ? 'Continuation'
  AND record->'Authentication'->>'Kind'='1'
  AND record->'Authentication'->'Proof'->>'Method'='password'

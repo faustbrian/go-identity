@@ -325,7 +325,7 @@ func (e *PreAuthIssueExecutor) RecoverPreAuthIssue(ctx context.Context, q identi
 
 // Format redacts composition and private correlation for every formatting verb.
 func (PreAuthIssueExecutor) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.PreAuthIssueExecutor(redacted)"))
+	_, _ = s.Write([]byte("postgres.PreAuthIssueExecutor(redacted)"))
 }
 
 // MarshalJSON prevents automatic runtime composition disclosure.
@@ -333,7 +333,7 @@ func (PreAuthIssueExecutor) MarshalJSON() ([]byte, error) { return nil, session.
 
 // Format redacts borrowed configuration and keys.
 func (PreAuthIssueExecutorConfig) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.PreAuthIssueExecutorConfig(redacted)"))
+	_, _ = s.Write([]byte("postgres.PreAuthIssueExecutorConfig(redacted)"))
 }
 
 // MarshalJSON prevents automatic configuration/key disclosure.

@@ -166,7 +166,7 @@ func (e *CookieRevokeOneExecutor) RecoverRevokeOneCommand(ctx context.Context, q
 
 // Format prevents traversal of trusted dependencies and secret configuration.
 func (CookieRevokeOneExecutor) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.CookieRevokeOneExecutor(redacted)"))
+	_, _ = s.Write([]byte("postgres.CookieRevokeOneExecutor(redacted)"))
 }
 
 // MarshalJSON rejects implicit runtime/secret export.

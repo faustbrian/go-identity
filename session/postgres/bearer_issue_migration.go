@@ -38,6 +38,7 @@ func (s BearerAliasMigrationSource) Load(ctx context.Context) ([]migrations.Migr
 	return []migrations.Migration{m}, nil
 }
 
+// #nosec G101 -- migration or guard SQL, not a credential.
 const bearerAliasSchemaSQL = `SET LOCAL lock_timeout='5s';
 LOCK TABLE @schema@.sessions IN SHARE ROW EXCLUSIVE MODE;
 CREATE TABLE @schema@.bearer_aliases(

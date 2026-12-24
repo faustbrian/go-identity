@@ -343,7 +343,7 @@ func (e *RotationExecutor) prepareRotation(request session.RotationRequest) (ide
 
 // Format redacts borrowed dependencies and runtime key/profile configuration.
 func (RotationExecutor) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.RotationExecutor(redacted)"))
+	_, _ = s.Write([]byte("postgres.RotationExecutor(redacted)"))
 }
 
 // MarshalJSON forbids implicit runtime export.
@@ -351,7 +351,7 @@ func (RotationExecutor) MarshalJSON() ([]byte, error) { return nil, session.ErrS
 
 // Format redacts key/profile configuration.
 func (RotationExecutorConfig) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.RotationExecutorConfig(redacted)"))
+	_, _ = s.Write([]byte("postgres.RotationExecutorConfig(redacted)"))
 }
 
 // MarshalJSON forbids implicit configuration export.

@@ -12,6 +12,7 @@ import (
 
 // Installation is atomic. A partial optional projection is unavailable, never
 // interpreted as an old installation with no alias payloads to dispose.
+// #nosec G101 -- migration or guard SQL, not a credential.
 const bearerAliasInstalledSQL = `SELECT CASE
  WHEN pg_catalog.to_regclass($1::text) IS NULL AND pg_catalog.to_regclass($2::text) IS NULL THEN false
  WHEN pg_catalog.to_regclass($1::text) IS NOT NULL AND pg_catalog.to_regclass($2::text) IS NOT NULL THEN true

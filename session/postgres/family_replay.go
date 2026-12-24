@@ -264,17 +264,17 @@ func (g *FamilyReplayGuard) RecoverReplayCommand(ctx context.Context, q identity
 
 // Format prevents diagnostic traversal of retained key and bearer custody.
 func (FamilyReplayGuard) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.FamilyReplayGuard(redacted)"))
+	_, _ = s.Write([]byte("postgres.FamilyReplayGuard(redacted)"))
 }
 
 // Format redacts retained key and policy configuration.
 func (FamilyReplayGuardConfig) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.FamilyReplayGuardConfig(redacted)"))
+	_, _ = s.Write([]byte("postgres.FamilyReplayGuardConfig(redacted)"))
 }
 
 // Format redacts bearer custody and input scope.
 func (FamilyReplayInput) Format(s fmt.State, _ rune) {
-	s.Write([]byte("postgres.FamilyReplayInput(redacted)"))
+	_, _ = s.Write([]byte("postgres.FamilyReplayInput(redacted)"))
 }
 
 // MarshalJSON denies implicit runtime or bearer configuration export.

@@ -38,6 +38,7 @@ func (s PhonePasswordResetMigrationSource) Load(ctx context.Context) ([]migratio
 	return []migrations.Migration{forward}, nil
 }
 
+// #nosec G101 -- migration or guard SQL, not a credential.
 const phonePasswordResetSessionSQL = `ALTER TABLE @schema@.password_resets DROP CONSTRAINT password_resets_purpose_check;
 ALTER TABLE @schema@.password_resets ADD CONSTRAINT password_resets_purpose_check CHECK(purpose IN ('identity.password.reset-complete','identity.phone.password-reset-complete'));
 `

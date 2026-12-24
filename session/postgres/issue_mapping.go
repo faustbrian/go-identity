@@ -266,8 +266,10 @@ func sessionRecordFromFieldsKind(b identity.CommandBinding, values map[string]id
 	s := session.SessionSpec{TenantID: b.TenantID, UserID: b.UserID}
 	s.SessionID, s.FamilyID, s.Audience = text("session.id"), text("family.id"), text("audience")
 	s.Version, s.FamilyVersion = number("session.version"), number("family.version")
-	remember := session.RememberPolicySpec{Choice: session.RememberChoice(small("remember.choice", 255)), AbsoluteTTL: duration("remember.absolute"), IdleTTL: duration("remember.idle"), RefreshAfter: duration("remember.refresh"), FreshFor: duration("remember.fresh")} // #nosec G115 -- small() marks values above 255 invalid and the mapping then fails.
-	s.Lookup.KeyVersion = uint32(small("lookup.version", uint64(^uint32(0))))                                                                                                                                                                                               // #nosec G115 -- small() marks values above MaxUint32 invalid and the mapping then fails.
+	// #nosec G115 -- small() marks values above 255 invalid and the mapping then fails.
+	remember := session.RememberPolicySpec{Choice: session.RememberChoice(small("remember.choice", 255)), AbsoluteTTL: duration("remember.absolute"), IdleTTL: duration("remember.idle"), RefreshAfter: duration("remember.refresh"), FreshFor: duration("remember.fresh")}
+	// #nosec G115 -- small() marks values above MaxUint32 invalid and the mapping then fails.
+	s.Lookup.KeyVersion = uint32(small("lookup.version", uint64(^uint32(0))))
 	digest := take("lookup.digest", identity.FeatureBytes).Bytes
 	if len(digest) != len(s.Lookup.Sum) {
 		valid = false

@@ -34,6 +34,7 @@ func (s PasswordSignupMigrationSource) Load(ctx context.Context) ([]migrations.M
 	return []migrations.Migration{m}, nil
 }
 
+// #nosec G101 -- migration or guard SQL, not a credential.
 const passwordSignupSchemaSQL = `ALTER TABLE @schema@.session_issuances DROP CONSTRAINT session_issuances_purpose_v3;
 ALTER TABLE @schema@.session_issuances ADD CONSTRAINT session_issuances_purpose_v4 CHECK(purpose IN('identity.session.issue','identity.otp.signin','identity.password.signin','identity.password.signup'));
 `
