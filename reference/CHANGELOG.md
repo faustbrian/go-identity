@@ -8,7 +8,12 @@
   all-consumer widening. Startup and readiness call
   `RequireUserAnonymizeConsumerOwners`, and the migration catalog refuses a
   per-consumer application history placed after the widening.
-
+- Add `UserAnonymizationConfiguration.OTPCompletion` and
+  `FeatureSet.UserAnonymizationOTPCompletion`: the identity/otp anonymization
+  worker settles each pending OTP consuming command through the composed
+  service owning its operation, then erases the user's OTP custody and records
+  the acknowledgement. Startup refuses it while a composed OTP consuming owner
+  has no recoverer.
 - Add `APIKey.PermissionNarrowing` and `WorkerSet.NarrowAPIKeyPermissions`:
   a scheduled page of the API-key permission narrowing sweep, for user keys
   and, with `OrganizationOwned`, organization keys.

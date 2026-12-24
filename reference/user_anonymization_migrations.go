@@ -380,6 +380,13 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		}
 		appendOwned("identity_session_anonymization_completion", "identity/session/postgres", steps, sessionCompletionStorageGuard(n.sessionCompletionSchema))
 	}
+	if otp := s.state.features.userAnonymizationOTP; otp != nil {
+		steps, err := otp.migration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned("identity_otp_user_anonymization_erasure", "identity/otp/postgres", steps, otpCompletionStorageGuards(otp.schema)...)
+	}
 	cache := n.sessionCacheCleanup
 	if n.ownerApplicationsComposed() {
 		// Every installation that records any owner application carries the

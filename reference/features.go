@@ -259,6 +259,7 @@ type featureState struct {
 	session                               *sessionState
 	passwordVerification                  *passwordVerificationState
 	userAnonymization                     *userAnonymizationState
+	userAnonymizationOTP                  *userAnonymizationOTPState
 	selfDeletion                          *selfDeletionState
 	email                                 *emailState
 	mfaEnrollment                         *mfaEnrollmentState
@@ -2429,6 +2430,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpPhoneVerification = httpPhoneVerification
 	s.features.phoneSignup, s.features.httpPhoneSignup = phoneSignup, httpPhoneSignup
 	s.features.httpEmailOTPChange = httpEmailOTPChange
+	userAnonymizationOTP, err := composeUserAnonymizationOTP(c, d, s.features)
+	if err != nil {
+		return err
+	}
+	s.features.userAnonymizationOTP = userAnonymizationOTP
 	retainedResetHTTP = true
 	checkRetained = true
 	return nil

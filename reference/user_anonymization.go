@@ -65,6 +65,9 @@ type UserAnonymizationConfiguration struct {
 	// All eight native cleanup workers must also be selected. No routes or
 	// background work are enabled.
 	SessionCompletion *UserAnonymizationSessionCompletionConfig
+	// OTPCompletion selects the identity/otp consumer. Startup refuses it
+	// unless every composed OTP consuming owner can be recovered.
+	OTPCompletion *UserAnonymizationOTPCompletionConfig
 	// EnableSessionCacheInvalidation selects bounded invalidation of the
 	// existing Session.Cache projection. It starts no jobs or HTTP routes.
 	EnableSessionCacheInvalidation bool
