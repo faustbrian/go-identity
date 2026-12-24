@@ -110,7 +110,11 @@ func (s StoreSet) mfaClockLeadMigrationCatalog(ctx context.Context, catalog []mi
 	} else {
 		schemas, order := sessionRecordSchemas(catalog)
 		for _, schema := range order {
-			if !schemas[schema].eligible() {
+			record, ok := schemas[schema]
+			if !ok {
+				return nil, identity.InvalidInputError{Field: "reference_mfa_clock_lead"}
+			}
+			if !record.eligible() {
 				continue
 			}
 			if selected != "" {
