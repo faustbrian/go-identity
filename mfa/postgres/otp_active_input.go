@@ -17,6 +17,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/jackc/pgx/v5"
 )
@@ -80,7 +81,7 @@ func (p *otpActivePhase) PrepareRequestKey(ctx context.Context, k kernel.Request
 	}
 	life, err := original.Lifetime(now)
 	if err != nil {
-		return nil, identity.ForbiddenError{}
+		return nil, otpStepUpLifetimeRefusal(err)
 	}
 	expires := now.Add(p.state.config.TTL)
 	if life.ExpiresAt.Before(expires) {
@@ -354,4 +355,15 @@ AND to_jsonb(c)->>'otp_active_output_erased_generation' IS NULL`, string(r.Tenan
 	}
 	p.source, p.verification = &input, verification
 	return nil
+}
+
+// otpStepUpLifetimeRefusal classifies a failed original-session lifetime at
+// the database clock. An expired session is the caller's definite refusal,
+// which request-key preparation passes through as a proof denial; a clock
+// inversion or invalid policy is not the caller's fault and stays retryable.
+func otpStepUpLifetimeRefusal(err error) error {
+	if errors.Is(err, session.ErrExpired) {
+		return identity.ProofDeniedError{}
+	}
+	return identity.UnavailableError{}
 }

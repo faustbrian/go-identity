@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- OTP step-up send preparation reports an expired original session as a
+  proof denial (403) instead of an outage (503); a database clock
+  inversion stays retryable. TOTP enrollment preparation reports a primary
+  without a session as an explicit outage.
+
 - Add EraseUserAnonymizeRequestInputPage and EraseUserAnonymizeOTPOutputPage:
   identity/mfa erases the subject's sealed keyed MFA request inputs and the
   generated output of its committed OTP send and verify commands, each

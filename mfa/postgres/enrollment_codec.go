@@ -175,7 +175,9 @@ func (p *totpEnrollmentPhase) PrepareRequestKey(ctx context.Context, k kernel.Re
 	}
 	session, err := original.Bindings()
 	if err != nil {
-		return nil, identity.ForbiddenError{}
+		// A primary that returns no session is an owner defect, not the
+		// caller's refusal: it stays a retryable outage.
+		return nil, identity.UnavailableError{}
 	}
 	if session.TenantID != r.TenantID || session.UserID != identity.UserID(k.Scope.ActorID) {
 		return nil, identity.ProofDeniedError{}
