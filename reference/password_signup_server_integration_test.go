@@ -4216,6 +4216,7 @@ END $$`); err != nil {
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 	}
+	installReferenceOrganizationDeletionIndex(t, ctx, stores, f.pool)
 	if extensions.adminUserDeleteHTTP && !extensions.adminUserDeleteAbsentOrganizations || extensions.selfDeletionHTTP {
 		installReferenceSharedOrganizations(t, ctx, stores, f.pool)
 	}

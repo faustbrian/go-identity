@@ -1221,7 +1221,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner)
+	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner, profiles)
 	if err != nil {
 		return err
 	}

@@ -208,7 +208,7 @@ type organizationState struct {
 	teamSelectionSchema   string
 }
 
-func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState, mfaOwner *mfaEnrollmentState) (*organizationState, error) {
+func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState, mfaOwner *mfaEnrollmentState, profiles referenceWorkflowProfiles) (*organizationState, error) {
 	if c.Organization == nil {
 		return nil, nil
 	}
@@ -435,7 +435,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		state.transferAudience, state.transferProofs = n.Core.OwnerTransferAudience, proofs.proofs
 	}
 	if n.Deletion != nil {
-		if state.deletion, err = composeOrganizationDeletion(c, d.PostgreSQL, sessions, n, proofs, operations); err != nil {
+		if state.deletion, err = composeOrganizationDeletion(c, profiles, d.PostgreSQL, sessions, n, proofs, operations); err != nil {
 			return nil, err
 		}
 	}

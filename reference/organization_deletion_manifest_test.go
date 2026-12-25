@@ -38,13 +38,48 @@ func TestOrganizationDeletionModuleMappingIsExact(t *testing.T) {
 			default:
 				v.SetUint(1)
 			}
-			if !slices.Contains(organizationDeletionComposedConsumers(c), consumer) {
+			if !slices.Contains(organizationDeletionComposedConsumers(c, referenceWorkflowProfiles{}), consumer) {
 				t.Fatal("selecting", name, "alone did not compose", consumer)
 			}
 		}
 	}
-	base := organizationDeletionComposedConsumers(StoreConfiguration{})
+	base := organizationDeletionComposedConsumers(StoreConfiguration{}, referenceWorkflowProfiles{})
 	if !slices.Equal(base, []string{"audit", "authorization", "identity/session", "organization"}) {
 		t.Fatal("the always-installed consumers are wrong", base)
+	}
+}
+
+// Every OAuth or OIDC workflow profile field is mapped, and any one of them
+// alone installs the OAuth server, so a session-access composition cannot
+// leave it out of the manifest.
+func TestOrganizationDeletionProfileMappingIsExact(t *testing.T) {
+	typ := reflect.TypeOf(referenceWorkflowProfiles{})
+	for i := range typ.NumField() {
+		name := typ.Field(i).Name
+		if (strings.HasPrefix(name, "oauth") || strings.HasPrefix(name, "oidc")) && !slices.Contains(organizationDeletionProfileFields, name) {
+			t.Fatal("OAuth profile field is not mapped", name)
+		}
+	}
+	for _, name := range organizationDeletionProfileFields {
+		field, ok := typ.FieldByName(name)
+		if !ok {
+			t.Fatal("a mapped profile field does not exist", name)
+		}
+		var p referenceWorkflowProfiles
+		v := reflect.NewAt(typ, reflect.ValueOf(&p).UnsafePointer()).Elem().FieldByIndex(field.Index)
+		v = reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
+		switch v.Kind() {
+		case reflect.Pointer:
+			v.Set(reflect.New(field.Type.Elem()))
+		case reflect.Bool:
+			v.SetBool(true)
+		case reflect.String:
+			v.SetString("selected")
+		default:
+			v.SetInt(1)
+		}
+		if !slices.Contains(organizationDeletionComposedConsumers(StoreConfiguration{}, p), "oauth-server") {
+			t.Fatal("selecting profile", name, "alone did not install oauth-server")
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	apikeyvalkey "github.com/faustbrian/go-identity/apikey/valkey"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	sessionvalkey "github.com/faustbrian/go-identity/session/valkey"
+	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 	"io"
@@ -55,7 +56,10 @@ type OrganizationDeletionConfiguration struct {
 // SessionBatchLimit (sessions revoked per pass) are required;
 // SessionCacheEvidenceKey when the session cache is composed;
 // APIKeyEvidenceKey and APIKeyCacheEvidenceKey when API keys (and their
-// cache) are composed with the organization archive revoker. Every consumer
+// cache) are composed with the organization archive revoker. A composed
+// consumer the reconciler does not run keeps every deletion pending: audit and
+// authorization until their consumers are wired, and API keys composed
+// without APIKey.OrganizationArchive. Every consumer
 // writes in the one PostgreSQL database the graph owns, so its effect and its
 // acknowledgement commit together.
 type OrganizationDeletionClosureConfiguration struct {
@@ -100,12 +104,14 @@ type organizationDeletionState struct {
 	sessions   *sessionpg.OrganizationDeletionSessionConsumer
 	cache      *sessionvalkey.OrganizationDeletionCacheConsumer
 	keys       OrganizationDeletionClosureConfiguration
-	cascadeKey [32]byte
-	mu         sync.Mutex
-	plans      *organizationpg.DeletionPlanService
+	// sessionSchema is the session store schema the consumer reads.
+	sessionSchema string
+	cascadeKey    [32]byte
+	mu            sync.Mutex
+	plans         *organizationpg.DeletionPlanService
 }
 
-func composeOrganizationDeletion(c StoreConfiguration, pool *database.Pool, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService) (*organizationDeletionState, error) {
+func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService) (*organizationDeletionState, error) {
 	d := n.Deletion
 	primary := d.Primary
 	if n.Lifecycle == nil || d.CascadeKey == ([32]byte{}) || proofs == nil || proofs.native == nil || primary.Action != string(organization.Delete) || primary.Audience != n.Core.Lifecycle.ProofAudience || primary.Transport != session.CredentialBearer || len(primary.CSRFKeys) != 0 {
@@ -117,7 +123,7 @@ func composeOrganizationDeletion(c StoreConfiguration, pool *database.Pool, sess
 	}
 	// The manifest is exactly the composed consumers at their contract
 	// versions: an installed consumer can be neither left out nor added.
-	composed := organizationDeletionComposedConsumers(c)
+	composed := organizationDeletionComposedConsumers(c, profiles)
 	if len(d.Profile.Consumers) != len(composed) {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_consumers"}
 	}
@@ -128,12 +134,12 @@ func composeOrganizationDeletion(c StoreConfiguration, pool *database.Pool, sess
 	}
 	zero := identity.LifecycleAcknowledgementEvidenceKey{}
 	if d.Closure.EvidenceKey == zero || d.Closure.SessionEvidenceKey == zero || d.Closure.SessionBatchLimit < 1 || d.Closure.SessionBatchLimit > 1000 || pool == nil || sessionOwner == nil ||
-		slices.Contains(composed, "identity/session/valkey") && d.Closure.SessionCacheEvidenceKey == zero ||
+		c.Session == nil || slices.Contains(composed, "identity/session/valkey") && d.Closure.SessionCacheEvidenceKey == zero ||
 		slices.Contains(composed, "identity/apikey") && d.Closure.APIKeyEvidenceKey == zero ||
 		slices.Contains(composed, "identity/apikey/valkey") && d.Closure.APIKeyCacheEvidenceKey == zero {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	sessions, err := sessionpg.NewOrganizationDeletionSessionConsumer(pool, sessionpg.OrganizationDeletionSessionConsumerConfig{Repository: sessionOwner.config.Execution.Repository, EvidenceKey: d.Closure.SessionEvidenceKey, Limit: d.Closure.SessionBatchLimit})
+	sessions, err := sessionpg.NewOrganizationDeletionSessionConsumer(pool, sessionpg.OrganizationDeletionSessionConsumerConfig{Repository: c.Session.Native.Execution.Repository, EvidenceKey: d.Closure.SessionEvidenceKey, Limit: d.Closure.SessionBatchLimit})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_session"}
 	}
@@ -160,7 +166,7 @@ func composeOrganizationDeletion(c StoreConfiguration, pool *database.Pool, sess
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, cascadeKey: d.CascadeKey}, nil
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, cascadeKey: d.CascadeKey}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -239,7 +245,7 @@ func (f FeatureSet) OrganizationDeletionClosure() (*organizationpg.DeletionClosu
 // authorization and audit owners always, and each optional module when it is
 // selected. It is fail-closed: a consumer whose reconciler is not wired yet
 // stays in the manifest, so its deletions pend rather than close without it.
-func organizationDeletionComposedConsumers(c StoreConfiguration) []string {
+func organizationDeletionComposedConsumers(c StoreConfiguration, profiles referenceWorkflowProfiles) []string {
 	installed := map[string]bool{"organization": true, "identity/session": true, "authorization": true, "audit": true}
 	installed["identity/session/valkey"] = c.Session != nil && c.Session.Cache != nil
 	installed["identity/apikey"] = c.APIKey != nil
@@ -249,8 +255,8 @@ func organizationDeletionComposedConsumers(c StoreConfiguration) []string {
 	installed["sso"] = ssoSelected(c)
 	installed["scim"] = scimSelected(c)
 	installed["scim/organization"] = installed["scim"]
-	installed["oauth-server"] = c.OAuthWorkload != nil || c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || c.OAuthUserAPIKeyExchange != nil || c.OAuthOrganizationAPIKeyExchange != nil
-	installed["oauth-server/oidc"] = c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil
+	installed["oauth-server"] = c.OAuthWorkload != nil || c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || c.OAuthUserAPIKeyExchange != nil || c.OAuthOrganizationAPIKeyExchange != nil || oauthServerProfileSelected(profiles)
+	installed["oauth-server/oidc"] = c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || oidcProfileSelected(profiles)
 	installed["authorization/valkey"] = c.SSOProviderDeletionAuthorizationCache != nil
 	var out []string
 	for _, consumer := range organization.OrganizationDeletionConsumers() {
@@ -263,16 +269,39 @@ func organizationDeletionComposedConsumers(c StoreConfiguration) []string {
 }
 
 // OrganizationDeletionManifest returns the deletion consumer manifest a graph
-// built from c composes, at contract version 1: the value
-// OrganizationDeletionConfiguration.Profile.Consumers must hold. It performs
-// no IO.
+// built from c by ComposeStores composes, at contract version 1: the value
+// OrganizationDeletionConfiguration.Profile.Consumers must hold. A graph from
+// a ComposeStoresWith... composition that adds the OAuth server, such as
+// OAuth session access, also installs "oauth-server" (and "oauth-server/oidc"
+// for OpenID Connect profiles); composition refuses a profile without them.
+// It performs no IO.
 func OrganizationDeletionManifest(c StoreConfiguration) []organization.DeletionConsumerContract {
 	var out []organization.DeletionConsumerContract
-	for _, consumer := range organizationDeletionComposedConsumers(c) {
+	for _, consumer := range organizationDeletionComposedConsumers(c, referenceWorkflowProfiles{}) {
 		out = append(out, organization.NewDeletionConsumerContract(consumer, 1))
 	}
 	return out
 }
+
+// oauthServerProfileSelected reports whether a workflow profile composes the
+// OAuth server, for example the session-access compositions that require no
+// OAuth StoreConfiguration field.
+func oauthServerProfileSelected(p referenceWorkflowProfiles) bool {
+	return p.oauthServerDiscovery || p.oauthResourceVerification != nil || p.oauthDynamicRegistration != nil || p.oauthSessionAccess != nil || p.oauthSessionAccessMembership != nil || oidcProfileSelected(p)
+}
+
+// oidcProfileSelected reports whether a workflow profile composes the OAuth
+// server's OpenID Connect provider.
+func oidcProfileSelected(p referenceWorkflowProfiles) bool {
+	return p.oidcLogout != nil || p.oidcPairwise != nil || p.oidcEmail || p.oidcPublicEmail || p.oidcAuthorizationPrelogin != nil || p.oidcProfile != nil || p.oidcPhone ||
+		p.oidcClientReads || p.oidcClientCreate != nil || p.oidcClientMutations != nil || p.oidcClientRotation || p.oidcAuthenticatedPublicClientRead ||
+		p.oidcConsentReads || p.oidcConsentDelete || p.oidcConsentUpdate || p.oidcPublicSilent != 0 || p.oidcPublicFresh || p.oidcAccountSelection ||
+		p.oidcSelectedImmediateFreshness || p.oidcSelectedMaximumAge || p.oidcPairwiseAccountSelection || p.oidcHumanExchangeClientNamespace != ""
+}
+
+// organizationDeletionProfileFields names the workflow profile fields the
+// OAuth server mapping reads, for the test that keeps it exhaustive.
+var organizationDeletionProfileFields = []string{"oidcLogout", "oidcPairwise", "oidcEmail", "oidcPublicEmail", "oidcAuthorizationPrelogin", "oidcProfile", "oidcPhone", "oidcClientReads", "oidcClientCreate", "oidcClientMutations", "oidcClientRotation", "oidcAuthenticatedPublicClientRead", "oauthServerDiscovery", "oauthResourceVerification", "oidcConsentReads", "oidcConsentDelete", "oidcConsentUpdate", "oidcPublicSilent", "oidcPublicFresh", "oidcAccountSelection", "oidcSelectedImmediateFreshness", "oidcSelectedMaximumAge", "oidcPairwiseAccountSelection", "oidcHumanExchangeClientNamespace", "oauthDynamicRegistration", "oauthSessionAccess", "oauthSessionAccessMembership"}
 
 // ssoSelected reports whether c selects any SSO module: every StoreConfiguration
 // field that composes the SSO owner, listed exactly.
@@ -550,4 +579,38 @@ func deletionCascadeKey(s *organizationDeletionState) [32]byte {
 		return [32]byte{}
 	}
 	return s.cascadeKey
+}
+
+// OrganizationDeletionSessionMigrationNamespace is the native-only history of
+// the session index the organization deletion session consumer reads.
+const OrganizationDeletionSessionMigrationNamespace = "identity_session_organization_deletion_order"
+
+// OrganizationDeletionSessionMigrationSource returns the concurrent session
+// index migration organization deletion requires. Apply it with the native
+// runner under OrganizationDeletionSessionMigrationNamespace, outside any
+// transaction, before readiness.
+func (s StoreSet) OrganizationDeletionSessionMigrationSource() (migrations.Source, error) {
+	if s.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	f := s.state.features
+	if s.state.closed || f == nil || f.organization == nil || f.organization.deletion == nil || f.organization.deletion.sessionSchema == "" {
+		return nil, identity.UnavailableError{}
+	}
+	return sessionpg.OrganizationDeletionSessionIndexMigrationSource{Schema: f.organization.deletion.sessionSchema, Version: 1}, nil
+}
+
+func (s StoreSet) organizationDeletionSessionMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	schema := s.state.features.organization.deletion.sessionSchema
+	index, err := (sessionpg.OrganizationDeletionSessionIndexMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{
+		namespace: OrganizationDeletionSessionMigrationNamespace, history: index,
+		owners: map[migrations.Version]ModuleID{1: "identity/session/postgres"}, nativeOnly: true, nativeAfterReference: true,
+		guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_selected_organization_order"}}},
+	}), nil
 }

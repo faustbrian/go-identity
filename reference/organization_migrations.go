@@ -208,6 +208,13 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 			return nil, err
 		}
 		catalog = append(catalog, deletion)
+		// The session consumer cites the organization credential epoch.
+		if catalog, err = organizationCredentialAuthorityMigrationCatalog(ctx, catalog); err != nil {
+			return nil, err
+		}
+		if catalog, err = s.organizationDeletionSessionMigrationCatalog(ctx, catalog); err != nil {
+			return nil, err
+		}
 	}
 	if s.state.features.organization.teams {
 		history, err := organizationTeamMigrationHistory(ctx, s.state.features.organization.teamLifecycle)

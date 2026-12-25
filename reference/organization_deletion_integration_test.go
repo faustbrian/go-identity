@@ -22,8 +22,12 @@ import (
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	organization "github.com/faustbrian/go-organization"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestReferencePostgresOrganizationDeletionHTTPS(t *testing.T) {
@@ -478,4 +482,31 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
 		t.Fatal("the closed organization is not a tombstone", state, name, slug, active, err)
 	}
 	t.Log("organization deletion closure proof complete")
+}
+
+// installReferenceOrganizationDeletionIndex applies the native session index
+// a graph with organization deletion requires, as an operator would before
+// readiness. Graphs without deletion have no such history.
+func installReferenceOrganizationDeletionIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, pool *database.Pool) {
+	t.Helper()
+	source, err := stores.OrganizationDeletionSessionMigrationSource()
+	if err != nil {
+		return
+	}
+	db := stdlib.OpenDBFromPool(pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backend, err = backend.ForNamespace(reference.OrganizationDeletionSessionMigrationNamespace); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(source, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("apply the organization deletion session index", err)
+	}
 }
