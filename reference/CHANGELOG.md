@@ -35,8 +35,9 @@
   sessions stay excluded. HTTPS journeys prove a TOTP and a security-key
   session revoke the same user's sessions by ID and cannot revoke another
   user's.
-- Select the OAuth preview clock lead for every preview deployment, and
-  require its shape check at readiness in every case. Preview retirement,
+- Breaking: select the OAuth preview clock lead for every preview deployment,
+  and require its shape check at readiness in every case. An existing
+  preview deployment without it is not ready until Apply installs it. Preview retirement,
   selected directly or through proxy maintenance, now installs
   `oauthpg.ProxyPreviewLeadRetirementMigrationSource` after the clock lead in
   the `identity_social_oauth_preview_lead_retirement` namespace (versions
