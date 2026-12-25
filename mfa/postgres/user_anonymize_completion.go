@@ -163,7 +163,8 @@ func (s *UserAnonymizeMFACompletion) Complete(ctx context.Context, scope kernel.
 	if err != nil || result.State == UserAnonymizeMFACompletionPending {
 		return result, err
 	}
-	if err := s.commit(call, tx); err != nil || call.Err() != nil {
+	// A confirmed commit is final; only an unconfirmed one is unknown.
+	if err := s.commit(call, tx); err != nil {
 		return UserAnonymizeMFACompletionResult{State: UserAnonymizeMFACompletionOutcomeUnknown}, ErrUserAnonymizeMFACompletionOutcomeUnknown
 	}
 	return result, nil
@@ -220,7 +221,7 @@ func (s *UserAnonymizeMFACompletion) record(ctx context.Context, tx pgx.Tx, scop
 	tag, err := tx.Exec(ctx, insertUserAnonymizeMFACompletionSQL, string(scope.TenantID), string(scope.UserID), string(scope.CascadeID),
 		strconv.FormatUint(scope.Generation, 10), admission.ManifestVersion, string(admission.CommandID), strconv.FormatUint(admission.PrivacyEpoch, 10),
 		now.UTC(), int64(s.currentKeyVersion), wire)
-	if err != nil || tag.RowsAffected() != 1 || ctx.Err() != nil {
+	if err != nil || tag.RowsAffected() != 1 || identity.CallerCause(ctx) != nil {
 		return zero, userAnonymizeMFACompletionFailure(ctx)
 	}
 	return UserAnonymizeMFACompletionResult{State: UserAnonymizeMFACompletionApplied, Acknowledgement: ack}, nil
@@ -271,8 +272,8 @@ func (s *UserAnonymizeMFACompletion) read(ctx context.Context, reader userAnonym
 		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10)).Scan(
 		&row.wire, &row.occurred, &row.keyVersion, &row.checkpoint, &row.commandID, &row.manifest,
 		&row.commandKey, &row.event, &row.eventSchema, &row.contractVersion, &row.contractFingerprint)
-	if ctx.Err() != nil {
-		return identity.LifecycleAcknowledgementV1{}, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return identity.LifecycleAcknowledgementV1{}, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.LifecycleAcknowledgementV1{}, ErrUserAnonymizeMFACompletionAbsent
@@ -318,7 +319,7 @@ func validUserAnonymizeMFACompletionScope(ctx context.Context, scope kernel.User
 }
 
 func userAnonymizeMFACompletionFailure(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.UnavailableError{}

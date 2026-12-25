@@ -80,7 +80,7 @@ func eraseUserAnonymizeSecurityKeyPage(ctx context.Context, tx pgx.Tx, scope ker
 	var version string
 	var active int32
 	err := tx.QueryRow(ctx, userAnonymizeFactorRootSQL, tenant, user).Scan(&version, &active)
-	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+	if errors.Is(err, pgx.ErrNoRows) && identity.CallerCause(ctx) == nil {
 		// Security-key rows reference this authority. Its complete absence is
 		// factorless, not permission to initialize a replacement authority.
 		return zero, nil
@@ -130,7 +130,7 @@ func eraseUserAnonymizeSecurityKeyPage(ctx context.Context, tx pgx.Tx, scope ker
 			return zero, err
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	result.Erased = uint16(removed)
