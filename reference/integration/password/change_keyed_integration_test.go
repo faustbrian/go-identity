@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -128,6 +129,14 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 	caller.Request.Action = "identity.password.change"
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}
 	portable := password.ChangeRequest{TenantID: request.TenantID, Session: request.Session, Proof: request.Proof, Password: request.Password, Caller: caller, Network: request.Network, IdempotencyKey: key, RevokePolicy: session.NewRevokeAllPolicy()}
+	var authorityText string
+	if err := pool.Raw().QueryRow(ctx, `SELECT authority_version::text FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(request.TenantID), string(request.Caller.Request.Subject.ID)).Scan(&authorityText); err != nil {
+		t.Fatal("original authority version unavailable", err)
+	}
+	originalAuthority, err := strconv.ParseUint(authorityText, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
 	before := calls.Load()
 	type completion struct {
 		result passworddb.PasswordChangeResult
@@ -210,7 +219,7 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 		result.SessionDisposition != sessionpg.PasswordChangeRevokeAllSessions ||
 		portableReplay.SessionDisposition != session.NewRevokeAllPolicy() || revocation.CommandID != result.CommandID ||
 		revocation.Outcome != identity.CommitOutcomeCommitted || revocation.Status != identity.RevocationCompleted ||
-		revocation.AuthorityVersion != result.AuthorityVersion || calls.Load() != before+1 {
+		revocation.AuthorityVersion != result.AuthorityVersion || result.AuthorityVersion != originalAuthority+1 || calls.Load() != before+1 {
 		t.Fatal("portable restart changed original result", err)
 	}
 	// RevocationResult is pointer custody, so compare its bindings.
