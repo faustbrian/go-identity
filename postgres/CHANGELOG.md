@@ -5,6 +5,7 @@
 - A read or commit cancelled at the caller's deadline is reported as a
   deadline even when the driver cancels before the context's timer fires;
   it was reported as unavailable, or as an unknown commit outcome.
+
 - Add `LockStatusCascadeConsumer`, `AcknowledgeStatusCascadeConsumer` and
   `ReadStatusCascadeSettlement` for consumers of the password compromise
   status cascade, plus `StatusConsumerAcknowledgementMigrationSource`, an
