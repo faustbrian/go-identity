@@ -85,7 +85,7 @@ func (c *OrganizationDeletionSessionConsumer) Apply(ctx context.Context, tx pgx.
 	}
 	schema := c.repository.schema
 	rows, err := tx.Query(ctx, `UPDATE `+schema+`.sessions s SET state='revoked'
-FROM (SELECT tenant_id,session_id FROM `+schema+`.sessions WHERE tenant_id=$1 AND state='active' AND record->'Authority'->>'ActiveOrganizationID'=$2 ORDER BY session_id LIMIT $3 FOR UPDATE) selected
+FROM (SELECT tenant_id,session_id FROM `+schema+`.sessions WHERE tenant_id=$1 AND state='active' AND record->'Authority'->>'ActiveOrganizationID'=$2 AND record->'Authority'->>'ActiveOrganizationID'<>'' ORDER BY session_id LIMIT $3 FOR UPDATE) selected
 WHERE s.tenant_id=selected.tenant_id AND s.session_id=selected.session_id RETURNING s.session_id`, string(s.TenantID), s.OrganizationID, c.limit)
 	if err != nil {
 		return OrganizationDeletionSessionResult{}, readError(ctx, err)
@@ -105,7 +105,7 @@ WHERE s.tenant_id=selected.tenant_id AND s.session_id=selected.session_id RETURN
 	}
 	if len(out.Revoked) == c.limit {
 		var remaining bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+schema+`.sessions WHERE tenant_id=$1 AND state='active' AND record->'Authority'->>'ActiveOrganizationID'=$2)`, string(s.TenantID), s.OrganizationID).Scan(&remaining); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+schema+`.sessions WHERE tenant_id=$1 AND state='active' AND record->'Authority'->>'ActiveOrganizationID'=$2 AND record->'Authority'->>'ActiveOrganizationID'<>'')`, string(s.TenantID), s.OrganizationID).Scan(&remaining); err != nil {
 			return OrganizationDeletionSessionResult{}, readError(ctx, err)
 		}
 		if remaining {
@@ -139,7 +139,7 @@ func (c *OrganizationDeletionSessionConsumer) RevokedSessions(ctx context.Contex
 	if ctx == nil || c == nil || !scopeID(string(s.TenantID)) || !scopeID(s.OrganizationID) || limit < 1 || limit > 1000 || after != "" && !scopeID(after) {
 		return nil, identity.InvalidInputError{Field: "session_organization_deletion_scope"}
 	}
-	rows, err := c.repository.pool.Raw().Query(ctx, `SELECT session_id FROM `+c.repository.schema+`.sessions WHERE tenant_id=$1 AND state='revoked' AND record->'Authority'->>'ActiveOrganizationID'=$2 AND session_id>$3 ORDER BY session_id LIMIT $4`, string(s.TenantID), s.OrganizationID, after, limit)
+	rows, err := c.repository.pool.Raw().Query(ctx, `SELECT session_id FROM `+c.repository.schema+`.sessions WHERE tenant_id=$1 AND state='revoked' AND record->'Authority'->>'ActiveOrganizationID'=$2 AND record->'Authority'->>'ActiveOrganizationID'<>'' AND session_id>$3 ORDER BY session_id LIMIT $4`, string(s.TenantID), s.OrganizationID, after, limit)
 	if err != nil {
 		return nil, readError(ctx, err)
 	}
