@@ -85,7 +85,7 @@ func testPublicSendPostgresScenarioWithLocale(t *testing.T, exhausted, legacy bo
 	directory := kernel.DirectoryAuthorityMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 12}, Version: 13}, Version: 14, GlobalAuthorityID: "deployment", TenantIDs: []identity.TenantID{"AAAAAAAAAAAAAAAAAAAAAQ"}}
 	preparation := kernel.AdmissionPreparationMigrationSource{Base: kernel.PreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, Version: 11}
 	keyed := kernel.RequestKeyPreparationMigrationSource{Base: kernel.RequestKeyMigrationSource{Base: kernel.MigrationSource{}, Version: 15}, Version: 16}
-	for _, source := range []migrations.Source{preparation, directory, keyed, MigrationSource{Schema: "otp_store", Version: 100}, LockoutMigrationSource{Schema: "otp_store", Version: 101}, SendFamilyMigrationSource{Schema: "otp_store", Version: 102}, IssuanceMigrationSource{Schema: "otp_store", Version: 103}, sessionpg.MigrationSource{Schema: "session_store", Version: 200}, sessionpg.PreAuthMigrationSource{Schema: "session_store", Version: 201}, deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 250}} {
+	for _, source := range []migrations.Source{preparation, directory, keyed, MigrationSource{Schema: "otp_store", Version: 100}, LockoutMigrationSource{Schema: "otp_store", Version: 101}, SendFamilyMigrationSource{Schema: "otp_store", Version: 102}, IssuanceMigrationSource{Schema: "otp_store", Version: 103}, DecoyChallengeMigrationSource{Schema: "otp_store", Version: 106}, sessionpg.MigrationSource{Schema: "session_store", Version: 200}, sessionpg.PreAuthMigrationSource{Schema: "session_store", Version: 201}, deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 250}} {
 		history, err := source.Load(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -322,7 +322,7 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		testPublicSigninAndRecovery(t, ctx, db, service, config, request, preAuthBinding.Intent.Remember, *signin)
 		return
 	}
-	expectedChallenges, expectedAudits, expectedLifecycle := 0, 0, 0
+	expectedChallenges, expectedDecoys, expectedAudits, expectedLifecycle := 0, 0, 0, 0
 	var acceptedRequests []otp.SendRequest
 	for _, anonymous := range []bool{false, true} {
 		for _, suppressed := range []bool{false, true} {
@@ -460,12 +460,18 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 				t.Errorf("unknown-recipient audit subject type=%q matches preauth=%v", subjectType, subjectID == string(preAuthID))
 			}
 			counted := *calls
-			var challenges, effects, audits, lifecycle int
-			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&challenges, &effects, &audits, &lifecycle); err != nil {
+			var challenges, decoys, effects, audits, lifecycle int
+			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy),(SELECT count(*) FROM otp_store.challenges WHERE decoy),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&challenges, &decoys, &effects, &audits, &lifecycle); err != nil {
 				t.Fatal(err)
 			}
+			// A suppressed send keeps one never-delivered decoy challenge.
 			if !suppressed {
 				expectedChallenges++
+			} else {
+				expectedDecoys++
+			}
+			if decoys != expectedDecoys {
+				t.Fatalf("suppressed sends did not keep exactly one decoy each anonymous=%v suppressed=%v decoys=%d", anonymous, suppressed, decoys)
 			}
 			expectedAudits += 2
 			expectedLifecycle++
@@ -486,10 +492,11 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			// The probe-true path never reaches a new issuance: the replayed
 			// Send created no challenge, delivery intent, audit or lifecycle.
 			var replayChallenges, replayEffects, replayAudits, replayLifecycle int
-			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&replayChallenges, &replayEffects, &replayAudits, &replayLifecycle); err != nil {
+			var replayDecoys int
+			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy),(SELECT count(*) FROM otp_store.challenges WHERE decoy),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&replayChallenges, &replayDecoys, &replayEffects, &replayAudits, &replayLifecycle); err != nil {
 				t.Fatal(err)
 			}
-			if replayChallenges != challenges || replayEffects != effects || replayAudits != audits || replayLifecycle != lifecycle {
+			if replayChallenges != challenges || replayDecoys != decoys || replayEffects != effects || replayAudits != audits || replayLifecycle != lifecycle {
 				t.Fatal("a probe-true replay issued new effects", anonymous, suppressed)
 			}
 			changed := request
@@ -526,10 +533,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			if denied, err := restarted.Send(ctx, wrong); err == nil || denied.Outcome == identity.CommitOutcomeCommitted || *calls != counted {
 				t.Fatal("fresh-key wrong possession reached risk or acceptance")
 			}
-			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&challenges, &effects, &audits, &lifecycle); err != nil {
+			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy),(SELECT count(*) FROM otp_store.challenges WHERE decoy),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&challenges, &decoys, &effects, &audits, &lifecycle); err != nil {
 				t.Fatal(err)
 			}
-			if challenges != expectedChallenges || effects != expectedChallenges || lifecycle != expectedLifecycle || audits != expectedAudits {
+			if challenges != expectedChallenges || decoys != expectedDecoys || effects != expectedChallenges || lifecycle != expectedLifecycle || audits != expectedAudits {
 				t.Fatal("wrong possession changed protected effects")
 			}
 		}

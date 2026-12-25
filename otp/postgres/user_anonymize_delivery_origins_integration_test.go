@@ -30,6 +30,7 @@ type nativeOTPDeliveryOriginScenario struct {
 	plans                        bool
 	erasure                      bool
 	decoy                        bool
+	decoySend                    bool
 }
 
 func (s *nativeOTPDeliveryOriginScenario) configure(t *testing.T, ctx context.Context, db *pgx.Conn, config *SendConfig) {
@@ -93,12 +94,20 @@ func (s *nativeOTPDeliveryOriginScenario) run(t *testing.T, ctx context.Context,
 	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents)`).Scan(&challenges, &deliveries); err != nil {
 		t.Fatal(err)
 	}
-	want := 1
+	want, wantChallenges := 1, 1
 	if s.rollback || s.suppressed {
-		want = 0
+		want, wantChallenges = 0, 0
 	}
-	if challenges != want || deliveries != want {
+	// A suppressed send keeps one never-delivered decoy challenge.
+	if s.suppressed {
+		wantChallenges = 1
+	}
+	if challenges != wantChallenges || deliveries != want {
 		t.Fatalf("native challenge and delivery split: challenges=%d delivery=%d", challenges, deliveries)
+	}
+	if s.suppressed && s.decoySend {
+		testNativeOTPDecoySend(t, ctx, db, service, request, result.CommandID)
+		return
 	}
 	if s.legacy {
 		history, err := (UserAnonymizeDeliveryOriginsMigrationSource{Schema: "otp_store", Version: 104}).Load(ctx)

@@ -93,7 +93,7 @@ func TestNativeIssuanceReplacementAndRollback(t *testing.T) {
 						return err
 					}
 				}
-				if err := p.persistIssuance(ctx, sqlChallengeQuery(tx), sqlChallengeExec(tx), codec, family, c, binding, at); err != nil {
+				if err := p.persistIssuance(ctx, sqlChallengeQuery(tx), sqlChallengeExec(tx), codec, family, c, binding, at, false); err != nil {
 					return err
 				}
 				if rollback {

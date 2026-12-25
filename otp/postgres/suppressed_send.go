@@ -155,9 +155,11 @@ func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context,
 	if err := p.admitSuppressedSend(ctx, w, command); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	// A suppressed send is limited exactly as a real one, so the refusal
-	// reveals nothing about the recipient.
-	if err := p.chargeSendWithoutIssuance(ctx, w, input.request, func() error {
+	// A suppressed send is limited exactly as a real one and keeps a
+	// never-delivered decoy challenge written through the real issuance
+	// writer, so neither the limit nor a later signin reveals the recipient.
+	spec, _ := command.Feature()
+	if err := p.store.issueDecoy(ctx, w, input.request, spec.Binding, func() error {
 		return p.admitSuppressedSend(ctx, w, command)
 	}); err != nil {
 		return identity.FeatureReceipt{}, denySendLimited(ctx, w, p, invoked, err)
@@ -165,7 +167,6 @@ func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context,
 	if err := a.Check(ctx); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	spec, _ := command.Feature()
 	return identity.FeatureReceipt{Operation: spec.Operation}, nil
 }
 

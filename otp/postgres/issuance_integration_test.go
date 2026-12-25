@@ -95,7 +95,7 @@ func TestNativeChallengeIssuanceStorage(t *testing.T) {
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&current); err != nil {
 			return err
 		}
-		if err := p.persistIssuance(ctx, sqlChallengeQuery(tx), sqlChallengeExec(tx), c, family, draft, binding, current); err != nil {
+		if err := p.persistIssuance(ctx, sqlChallengeQuery(tx), sqlChallengeExec(tx), c, family, draft, binding, current, false); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)

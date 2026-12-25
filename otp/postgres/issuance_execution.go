@@ -242,7 +242,7 @@ func (p *issuanceContributor) applyPreparedIssuance(ctx context.Context, w kerne
 	if err != nil {
 		return bad(err)
 	}
-	if err := p.store.lockout.persistIssuance(ctx, query, w.Exec, p.store.codec, family, custody.challenge, binding, now); err != nil {
+	if err := p.store.lockout.persistIssuance(ctx, query, w.Exec, p.store.codec, family, custody.challenge, binding, now, false); err != nil {
 		return bad(err)
 	}
 	// Predecessor locking can wait too. Earlier successful reads and locks

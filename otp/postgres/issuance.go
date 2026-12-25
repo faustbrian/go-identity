@@ -14,7 +14,7 @@ import (
 // must admit current original flow/risk and lock shared abuse rows first, then
 // the send family. Any error requires rollback of the whole original Work.
 // The caller must recheck authority/expiry after these additional lock waits.
-func (p lockoutProfile) persistIssuance(ctx context.Context, query challengeQuery, exec challengeExec, codec *AttemptCodec, row lockedSendFamily, draft otp.Challenge, binding identity.CommandBinding, now time.Time) error {
+func (p lockoutProfile) persistIssuance(ctx context.Context, query challengeQuery, exec challengeExec, codec *AttemptCodec, row lockedSendFamily, draft otp.Challenge, binding identity.CommandBinding, now time.Time, decoy bool) error {
 	if ctx == nil || query == nil || exec == nil || codec == nil || codec.crypto == nil || !nativeTime(now) || row.schema == "" || row.version == 0 || row.version == ^uint64(0) {
 		return ErrInvalidCommand
 	}
@@ -70,15 +70,21 @@ func (p lockoutProfile) persistIssuance(ctx context.Context, query challengeQuer
 	if profile.Replacement == otp.ReplacePrevious {
 		replacement = "replace"
 	}
+	// A decoy is written only to a store with decoy storage installed; a real
+	// issuance never names the column, so stores without it keep working.
+	decoyColumn, decoyValue := "", ""
+	if decoy {
+		decoyColumn, decoyValue = ",decoy", ",true"
+	}
 	// Take the original canonical fingerprint from its owning kernel claim,
 	// not a caller-selected value or another journal. Pending state is required:
 	// exact terminal replay must be resolved before entering this new-use path.
 	n, err := exec(ctx, `INSERT INTO `+row.schema+`.challenges(
  tenant_id,challenge_id,subject_id,purpose,issue_command_id,issue_command_purpose,issue_fingerprint,
  digest_key_version,code_digest,scope_digest,policy_version,scope_generation,alphabet,code_length,ttl_us,resend_interval_us,
- maximum_sends,attempt_limit,replacement,checks_enabled,check_limit,lockout_us,issued_at,expires_at,state,version,send_family_digest)
+ maximum_sends,attempt_limit,replacement,checks_enabled,check_limit,lockout_us,issued_at,expires_at,state,version,send_family_digest`+decoyColumn+`)
  SELECT $1::text,$2::text,$3::text,$4::text,$5::bytea,$26::text,j.fingerprint,$6,$7,$8,$9::numeric,$10::numeric,$11,$12,$13,$14,
- $15,$16,$17,$18,$19,$20,$21,$22,'issued',1,$23
+ $15,$16,$17,$18,$19,$20,$21,$22,'issued',1,$23`+decoyValue+`
  FROM identity.identity_command_id_claims j JOIN identity.commands k USING(command_id,tenant_id,purpose)
  WHERE j.command_id=$5 AND j.tenant_id=$1 AND j.purpose=$26 AND k.state='pending'
  AND $21::timestamptz<=clock_timestamp() AND $22::timestamptz>clock_timestamp()

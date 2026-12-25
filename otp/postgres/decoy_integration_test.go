@@ -4,10 +4,13 @@ package postgres
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"strings"
 	"testing"
 
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/otp"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 )
@@ -24,18 +27,8 @@ func TestNativeOTPDecoyStorage(t *testing.T) {
 func testNativeOTPDecoyStorage(t *testing.T, ctx context.Context, db *pgx.Conn, pool *database.Pool) {
 	t.Helper()
 	const tenant = "AAAAAAAAAAAAAAAAAAAAAQ"
-	if err := RequireDecoyStorage(ctx, pool, "otp_store"); err == nil {
-		t.Fatal("decoy storage verified before its migration")
-	}
-	source, err := (DecoyMigrationSource{Schema: "otp_store", Version: 120}).Load(ctx)
-	if err != nil || len(source) != 2 {
-		t.Fatal("decoy migration source", err)
-	}
-	for _, m := range source {
-		if _, err := db.Exec(ctx, m.UpSQL()); err != nil {
-			t.Fatal("decoy migration", m.Version(), err)
-		}
-	}
+	// The public send scenario installs DecoyMigrationSource with its base
+	// store: every send can be suppressed, so decoy storage is required.
 	if err := RequireDecoyStorage(ctx, pool, "otp_store"); err != nil {
 		var col, body bool
 		var triggers, index string
@@ -101,10 +94,58 @@ func testNativeOTPDecoyStorage(t *testing.T, ctx context.Context, db *pgx.Conn, 
 	if again, err := PurgeExpiredOTPDecoys(ctx, pool, "otp_store", 256); err != nil || again != 0 {
 		t.Fatal("a repeated purge was not empty", again, err)
 	}
+	// Only DecoyChallengeMigrationSource's shape is ready: the superseded
+	// DecoyMigrationSource's object names are not accepted.
+	if _, err := db.Exec(ctx, `ALTER TRIGGER otp_challenge_decoy_challenge_guard ON otp_store.challenges RENAME TO otp_challenge_decoy_guard`); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireDecoyStorage(ctx, pool, "otp_store"); err == nil {
+		t.Fatal("decoy storage verified with the superseded source's trigger name")
+	}
+	if _, err := db.Exec(ctx, `ALTER TRIGGER otp_challenge_decoy_guard ON otp_store.challenges RENAME TO otp_challenge_decoy_challenge_guard`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(ctx, `DROP TRIGGER otp_challenge_delete_guard ON otp_store.challenges`); err != nil {
 		t.Fatal(err)
 	}
 	if err := RequireDecoyStorage(ctx, pool, "otp_store"); err == nil {
 		t.Fatal("decoy storage verified without its delete guard")
+	}
+}
+
+// TestNativeOTPDecoySuppressedSend proves a suppressed send with decoys keeps
+// exactly one never-delivered decoy challenge, written through the real
+// issuance writer, and is limited exactly like a real send.
+func TestNativeOTPDecoySuppressedSend(t *testing.T) {
+	testPublicSendPostgresScenarioWithOrigin(t, false, false, nil, &nativeOTPDeliveryOriginScenario{suppressed: true, decoySend: true})
+}
+
+func testNativeOTPDecoySend(t *testing.T, ctx context.Context, db *pgx.Conn, service *SendService, request otp.SendRequest, command identity.CommandID) {
+	t.Helper()
+	key, err := base64.RawURLEncoding.Strict().DecodeString(string(command))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoy bool
+	var state, subject string
+	var family []byte
+	if err := db.QueryRow(ctx, `SELECT decoy,state,subject_id,send_family_digest FROM otp_store.challenges WHERE issue_command_id=$1`, key).Scan(&decoy, &state, &subject, &family); err != nil || !decoy || state != "issued" || subject != "" || len(family) != 32 {
+		t.Fatal("a suppressed send did not keep exactly one issued, subjectless decoy in its send family", err, decoy, state, subject)
+	}
+	var sends int
+	if err := db.QueryRow(ctx, `SELECT cardinality(sent_at) FROM otp_store.send_families WHERE scope_digest=$1`, family).Scan(&sends); err != nil || sends != 1 {
+		t.Fatal("the decoy did not charge its send family exactly once", sends, err)
+	}
+	again := request
+	again.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("native-anonymous-sms-origin-again"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Send(ctx, again); err == nil {
+		t.Fatal("a second suppressed send inside the resend interval was not limited like a real send")
+	}
+	var challenges int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges`).Scan(&challenges); err != nil || challenges != 1 {
+		t.Fatal("a limited suppressed send still wrote a decoy", challenges, err)
 	}
 }

@@ -145,15 +145,16 @@ func (s *publicSendLocaleScenario) run(t *testing.T, ctx context.Context, db *pg
 	if err != nil || result.CommandID == "" || result.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("native anonymous pre-auth email signin was not accepted", err)
 	}
-	var challenges, deliveries int
-	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents)`).Scan(&challenges, &deliveries); err != nil {
+	var challenges, decoys, deliveries int
+	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy),(SELECT count(*) FROM otp_store.challenges WHERE decoy),(SELECT count(*) FROM identity.delivery_intents)`).Scan(&challenges, &decoys, &deliveries); err != nil {
 		t.Fatal(err)
 	}
-	want := 1
+	// A suppressed send keeps one never-delivered decoy instead.
+	want, wantDecoys := 1, 0
 	if s.suppressed {
-		want = 0
+		want, wantDecoys = 0, 1
 	}
-	if challenges != want || deliveries != want {
+	if challenges != want || deliveries != want || decoys != wantDecoys {
 		t.Fatal("native acceptance changed issuance or suppression semantics")
 	}
 	if !s.suppressed {

@@ -214,7 +214,7 @@ func phoneSignupSendDatabaseFixture(t *testing.T) (context.Context, *pgx.Conn, *
 	keyed := kernel.RequestKeyPreparationMigrationSource{Base: kernel.RequestKeyMigrationSource{Base: kernel.MigrationSource{}, Version: 15}, Version: 16}
 	identifiers := kernel.IdentifierNormalizationMigrationSource{Base: kernel.IdentifierMutationMigrationSource{Base: kernel.MigrationSource{}, Version: 17}, Version: 18}
 	for _, source := range []migrations.Source{preparation, directory, keyed, identifiers, MigrationSource{Schema: "otp_store", Version: 100},
-		LockoutMigrationSource{Schema: "otp_store", Version: 101}, SendFamilyMigrationSource{Schema: "otp_store", Version: 102}, IssuanceMigrationSource{Schema: "otp_store", Version: 103},
+		LockoutMigrationSource{Schema: "otp_store", Version: 101}, SendFamilyMigrationSource{Schema: "otp_store", Version: 102}, IssuanceMigrationSource{Schema: "otp_store", Version: 103}, DecoyChallengeMigrationSource{Schema: "otp_store", Version: 106},
 		PhonePurposeMigrationSource{Schema: "otp_store", Version: 104}, sessionpg.MigrationSource{Schema: "session_store", Version: 200},
 		sessionpg.PreAuthMigrationSource{Schema: "session_store", Version: 201}, deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 250}} {
 		history, err := source.Load(ctx)

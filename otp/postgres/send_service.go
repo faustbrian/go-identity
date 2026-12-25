@@ -218,6 +218,14 @@ func (s *SendService) Initialize(ctx context.Context) error {
 	if ctx == nil || s == nil || s.owner == nil || s.pool == nil {
 		return ErrInvalidConfiguration
 	}
+	// Every public send can be suppressed, and a suppressed send keeps a
+	// decoy challenge, so decoy storage is required, never optional.
+	if s.owner.store == nil {
+		return ErrInvalidConfiguration
+	}
+	if err := RequireDecoyStorage(ctx, s.pool, s.owner.store.schema); err != nil {
+		return err
+	}
 	return initializeIssuanceKeys(ctx, s.pool, s.owner.store, s.timeout, s.digestVersions)
 }
 
