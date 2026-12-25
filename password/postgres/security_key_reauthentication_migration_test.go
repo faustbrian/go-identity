@@ -84,7 +84,6 @@ func TestSecurityKeyProofMigrationRejectsPartialOrInvalidHistory(t *testing.T) {
 	}
 	source := SecurityKeyReauthenticationMigrationSource{Base: MigrationSource{}, AddVersion: 100, ValidateVersion: 101, CutoverVersion: 102}
 	var absent context.Context
-	//glippy:ignore nil-flow -- this test proves a nil context is rejected.
 	if got, err := source.Load(absent); err == nil || got != nil {
 		t.Fatal("nil context returned history")
 	}
