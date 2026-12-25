@@ -6,10 +6,10 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
-	github.com/faustbrian/go-identity v0.0.0-20261223102525-023a920c6877
-	github.com/faustbrian/go-identity/anonymous v0.0.0-20261215102931-77a925e406d0
+	github.com/faustbrian/go-identity v0.0.0-20261225140129-5ce98bab22d3
+	github.com/faustbrian/go-identity/anonymous v0.0.0-20261225140129-5ce98bab22d3
 	github.com/faustbrian/go-identity/http v0.0.0-20261021111947-987fa2c0de56
-	github.com/faustbrian/go-identity/session v0.0.0-20261224094056-b564fd28f256
+	github.com/faustbrian/go-identity/session v0.0.0-20261225140129-5ce98bab22d3
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/felixge/httpsnoop v1.1.0

@@ -8,15 +8,15 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
-	github.com/faustbrian/go-identity v0.0.0-20261223102525-023a920c6877
+	github.com/faustbrian/go-identity v0.0.0-20261225140129-5ce98bab22d3
 	github.com/faustbrian/go-identity/http v0.0.0-20261223230807-05d9f87f23b8
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261223234432-fde0bef84aa8
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261225140129-5ce98bab22d3
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d
-	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261127040344-2e5e19bf1b03
-	github.com/faustbrian/go-identity/risk v0.0.0-20261127040723-3a4a2d7617d4
-	github.com/faustbrian/go-identity/session v0.0.0-20261224102439-e64940e546fd
+	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261225140129-5ce98bab22d3
+	github.com/faustbrian/go-identity/risk v0.0.0-20261225140129-5ce98bab22d3
+	github.com/faustbrian/go-identity/session v0.0.0-20261225140129-5ce98bab22d3
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
 	github.com/felixge/httpsnoop v1.1.0
@@ -35,6 +35,7 @@ require (
 	github.com/faustbrian/go-json-schema/v2 v2.0.0 // indirect
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820 // indirect
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff // indirect
+	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
