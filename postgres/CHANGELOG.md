@@ -6,9 +6,12 @@
   `ReadStatusCascadeSettlement` for consumers of the password compromise
   status cascade, plus `StatusConsumerAcknowledgementMigrationSource`, an
   append-only acknowledgement ledger that runs after
-  `PasswordCompromiseCascadeMigrationSource`. A consumer records `applied`,
-  `not_applicable` or `limited` once; a replay returns the original and a
-  different outcome conflicts. Settlement is derived from the ledger and
+  `PasswordCompromiseCascadeMigrationSource`; a trigger refuses every update
+  and delete. A consumer records `applied`, `not_applicable` or `limited`
+  (with a registered limitation code) once; a replay, including one racing
+  a concurrent commit, returns the original and a different acknowledgement
+  conflicts. The admission reports the user's live legal hold, which a
+  consumer that erases data must honour. Settlement is derived from the ledger and
   stays pending while any frozen consumer lacks an acknowledgement; the
   cascade row itself stays pending.
 

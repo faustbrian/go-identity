@@ -41,8 +41,15 @@ func TestStatusCascadeConsumerRejectsInvalidInput(t *testing.T) {
 	if _, err := LockStatusCascadeConsumer(ctx, nil, scope, selection); !errors.As(err, new(identity.InvalidInputError)) {
 		t.Fatal("a nil transaction must be invalid", err)
 	}
-	if _, err := AcknowledgeStatusCascadeConsumer(ctx, nil, scope, selection, "waived"); !errors.As(err, new(identity.InvalidInputError)) {
-		t.Fatal("an unregistered outcome must be invalid", err)
+	for name, ack := range map[string]StatusConsumerAcknowledgement{
+		"unregistered outcome":      {Outcome: "waived"},
+		"limited without a code":    {Outcome: StatusConsumerLimited},
+		"limited with a free code":  {Outcome: StatusConsumerLimited, Limitation: "provider said no"},
+		"applied with a limitation": {Outcome: StatusConsumerApplied, Limitation: identity.LifecycleLimitationVersionGap},
+	} {
+		if _, err := AcknowledgeStatusCascadeConsumer(ctx, nil, scope, selection, ack); !errors.As(err, new(identity.InvalidInputError)) {
+			t.Fatal("an invalid acknowledgement must be refused:", name, err)
+		}
 	}
 	if _, err := ReadStatusCascadeSettlement(ctx, nil, scope); !errors.As(err, new(identity.InvalidInputError)) {
 		t.Fatal("a nil transaction must be invalid", err)
@@ -58,7 +65,8 @@ func TestStatusConsumerAcknowledgementMigrationSource(t *testing.T) {
 		t.Fatal("one creation step", err)
 	}
 	sql := steps[0].UpSQL()
-	for _, want := range []string{"lock_timeout", "REFERENCES identity.status_consumers(tenant_id,cascade_id,consumer_id)", "'applied','not_applicable','limited'"} {
+	for _, want := range []string{"lock_timeout", "REFERENCES identity.status_consumers(tenant_id,cascade_id,consumer_id)", "'applied','not_applicable','limited'",
+		"BEFORE UPDATE OR DELETE ON identity.status_consumer_acknowledgements", "(outcome='limited')=(limitation_code IS NOT NULL)"} {
 		if !strings.Contains(sql, want) {
 			t.Fatal("creation step lacks", want)
 		}

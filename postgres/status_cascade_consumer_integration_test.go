@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -46,7 +47,8 @@ func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *databas
 		}
 		admission, err := LockStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]))
 		if err != nil || admission.OperationID != identity.PasswordCompromiseOperationID || admission.EventType != "password.compromised.v1" ||
-			admission.EventID != lifecycleEventID(scope.CommandID, 0) || admission.AuthorityVersion <= 1 || admission.Outcome != "" || !admission.AcknowledgedAt.IsZero() {
+			admission.EventID != lifecycleEventID(scope.CommandID, 0) || admission.AuthorityVersion <= 1 || admission.Acknowledgement != (StatusConsumerAcknowledgement{}) || !admission.AcknowledgedAt.IsZero() ||
+			admission.Held || admission.HoldVersion == 0 {
 			t.Fatal("the original committed trigger must admit", err)
 		}
 	})
@@ -71,19 +73,61 @@ func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *databas
 			t.Fatal("another command has no settlement", err)
 		}
 	})
-	var first StatusCascadeConsumerAdmission
+	// The live legal hold is reported to consumers, share-locked.
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)); err != nil {
+		t.Fatal(err)
+	}
 	inTx(func(tx pgx.Tx) {
-		var err error
-		if first, err = AcknowledgeStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]), StatusConsumerApplied); err != nil || first.Outcome != StatusConsumerApplied || first.AcknowledgedAt.IsZero() {
-			t.Fatal("first acknowledgement", err)
+		held, err := LockStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]))
+		if err != nil || !held.Held || held.HoldVersion < 2 {
+			t.Fatal("the live legal hold must be reported", err)
 		}
 	})
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)); err != nil {
+		t.Fatal(err)
+	}
+	applied := StatusConsumerAcknowledgement{Outcome: StatusConsumerApplied}
+	// A same acknowledgement racing a committed one replays it.
+	racing, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := AcknowledgeStatusCascadeConsumer(ctx, racing, scope, selection(manifest[0]), applied)
+	if err != nil || first.Acknowledgement != applied || first.AcknowledgedAt.IsZero() {
+		_ = racing.Rollback(ctx)
+		t.Fatal("first acknowledgement", err)
+	}
+	type raced struct {
+		admission StatusCascadeConsumerAdmission
+		err       error
+	}
+	second := make(chan raced, 1)
+	go func() {
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			second <- raced{err: err}
+			return
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		a, err := AcknowledgeStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]), applied)
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+		second <- raced{a, err}
+	}()
+	if err := racing.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-second; r.err != nil || r.admission.Acknowledgement != applied || !r.admission.AcknowledgedAt.Equal(first.AcknowledgedAt) {
+		t.Fatal("a concurrent same acknowledgement must replay the committed one", r.err)
+	}
 	inTx(func(tx pgx.Tx) {
-		replay, err := AcknowledgeStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]), StatusConsumerApplied)
-		if err != nil || replay.Outcome != StatusConsumerApplied || !replay.AcknowledgedAt.Equal(first.AcknowledgedAt) {
+		replay, err := AcknowledgeStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]), applied)
+		if err != nil || replay.Acknowledgement != applied || !replay.AcknowledgedAt.Equal(first.AcknowledgedAt) {
 			t.Fatal("a replay must return the original acknowledgement", err)
 		}
-		if _, err := AcknowledgeStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]), StatusConsumerLimited); !errors.As(err, new(identity.ConflictError)) {
+		limited := StatusConsumerAcknowledgement{Outcome: StatusConsumerLimited, Limitation: identity.LifecycleLimitationExternalOperationUnsupported}
+		if _, err := AcknowledgeStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]), limited); !errors.As(err, new(identity.ConflictError)) {
 			t.Fatal("a different outcome must conflict", err)
 		}
 	})
@@ -96,9 +140,9 @@ func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *databas
 	limited := manifest[len(manifest)-2]
 	inTx(func(tx pgx.Tx) {
 		for _, id := range manifest[1:] {
-			outcome := StatusConsumerNotApplicable
+			outcome := StatusConsumerAcknowledgement{Outcome: StatusConsumerNotApplicable}
 			if id == limited {
-				outcome = StatusConsumerLimited
+				outcome = StatusConsumerAcknowledgement{Outcome: StatusConsumerLimited, Limitation: identity.LifecycleLimitationExternalOperationUnsupported}
 			}
 			if _, err := AcknowledgeStatusCascadeConsumer(ctx, tx, scope, selection(id), outcome); err != nil {
 				t.Fatal("acknowledge", id, err)
@@ -109,6 +153,15 @@ func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *databas
 			t.Fatal("every acknowledged consumer settles completed and reports limited ones", err, settlement.Limited)
 		}
 	})
+	// The ledger is immutable: neither a rewrite nor a delete may change it.
+	for _, mutation := range []string{
+		`UPDATE identity.status_consumer_acknowledgements SET outcome='applied',limitation_code=NULL WHERE tenant_id=$1 AND cascade_id=$2`,
+		`DELETE FROM identity.status_consumer_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2`,
+	} {
+		if _, err := pool.Raw().Exec(ctx, mutation, string(scope.TenantID), string(scope.CascadeID)); err == nil || !strings.Contains(err.Error(), "immutable") {
+			t.Fatal("an acknowledgement must be immutable", mutation, err)
+		}
+	}
 	var state string
 	if err := pool.Raw().QueryRow(ctx, `SELECT state FROM identity.status_cascades WHERE tenant_id=$1 AND cascade_id=$2`, string(scope.TenantID), string(scope.CascadeID)).Scan(&state); err != nil || state != "pending" {
 		t.Fatal("settlement is derived; the cascade row stays pending", err, state)
