@@ -95,8 +95,8 @@ func (*SecurityKeySessionFactorReader) MarshalText() ([]byte, error) { return ni
 // RequireSecurityKeySessionFactor fences a security-key session's confirmed
 // factor at its recorded row version and the exact account factor generation
 // inside the protected Work of an allowed consumer: native session revoke-one,
-// revoke-other and revoke-all only. Other consumers, including MFA management actions and session
-// rotation, are refused. Locks follow account, factor authority, then factor
+// revoke-other and revoke-all, and native session rotation of the self-owned
+// record. Other consumers, including MFA management actions, are refused. Locks follow account, factor authority, then factor
 // and stay with the coordinator. Missing, stale or unavailable state denies;
 // propagate every error to abort.
 func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, user identity.UserID, factorID string, expected SecurityKeySessionFactorState) error {
@@ -106,11 +106,11 @@ func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner k
 	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
-	b, f, _, err := w.FeatureScope(owner)
+	b, f, life, err := w.FeatureScope(owner)
 	if err != nil {
 		return invalidAuthority()
 	}
-	if !nativeSecurityKeySessionFactorConsumer(b, f) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
+	if !nativeSecurityKeySessionFactorConsumer(b, f, life) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
 		return invalidAuthority()
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {
@@ -148,8 +148,28 @@ func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner k
 	return identity.CallerCause(ctx)
 }
 
-func nativeSecurityKeySessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration) bool {
-	return nativeSessionRevokeOperation(b.OperationID) && f.Operation.Owner == "identity/session" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1})
+func nativeSecurityKeySessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) {
+		return false
+	}
+	if nativeSessionRevokeOperation(b.OperationID) {
+		return f.Operation.Owner == "identity/session"
+	}
+	return nativeSessionRotationConsumer(b, f, life)
+}
+
+// nativeSessionRotationConsumer is native RotateOperation on the self-owned
+// original record: its single rotated event advances that record by one
+// version without renewing the proof.
+func nativeSessionRotationConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	operation := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.refresh", SchemaID: "session-refresh", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	if f.Operation != operation || b.ValidateFor(operation) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) {
+		return false
+	}
+	if life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) {
+		return false
+	}
+	return life == (kernel.LifecyclePlan{EventType: "session.rotated.v1", BeforeVersion: life.BeforeVersion, AfterVersion: life.BeforeVersion + 1})
 }
 
 // nativeSessionRevokeOperation is the session store's own caller-owned

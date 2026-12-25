@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- RequireSecurityKeySessionFactor also admits native session rotation of
+  the self-owned record, still fencing the confirmed factor row and the
+  account factor generation.
+
 - OTP step-up send preparation reports an expired original session as a
   proof denial (403) instead of an outage (503); a database clock
   inversion stays retryable. TOTP enrollment preparation reports a primary
