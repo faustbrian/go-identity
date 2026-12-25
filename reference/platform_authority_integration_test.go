@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
@@ -230,7 +231,11 @@ func proveReferencePlatformAuthorityHTTP(t *testing.T, ctx context.Context, f li
 	}
 	kept := statementCreate("document.read", "statement-kept")
 	dropped := statementCreate("document.share", "statement-dropped")
-	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": []string{kept, dropped}}, "binder-create"); status != http.StatusOK {
+	// A role's statement IDs are a bytewise sorted set (authorization.NewRole);
+	// the two random IDs come back in either order.
+	binder := []string{kept, dropped}
+	slices.Sort(binder)
+	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": binder}, "binder-create"); status != http.StatusOK {
 		t.Fatal("platform role create", status, body)
 	}
 	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": dropped, "expected_version": 2, "detach_from_roles": true}, ""); status != http.StatusConflict || body["error"] != "conflict" || started(dropped) != 0 {
