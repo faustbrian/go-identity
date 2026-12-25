@@ -5,6 +5,7 @@ package passwordpostgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"testing"
 	"time"
 
@@ -163,6 +164,78 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 				var held bool
 				if err := service.pool.Raw().QueryRow(ctx, `SELECT preparation_ciphertext IS NOT NULL FROM identity.commands WHERE command_id=$1`, command).Scan(&held); err != nil || !held {
 					t.Fatal("the abandoned completion held no preparation to erase", held, err)
+				}
+				// Each original is resolved and recovered in its own savepoint:
+				// a failing resolver read leaves the page committable, and every
+				// resolver outcome lands in its own counter with the command
+				// unchanged.
+				phase := &resetCompletionPhase{}
+				shared, _, err := restarted.completionCoordinator(phase)
+				if err != nil {
+					t.Fatal(err)
+				}
+				feature := kernel.FeatureRegistration{Contributor: phase.Descriptor(), Operation: resetOperation()}
+				// Wait until the original's lease has lapsed and the page holds it.
+				for {
+					got, _, err := reconcileAbandonedCompletions(bounded, service.pool, 3*time.Second, func(context.Context, pgx.Tx, identity.CommandID) (*kernel.Coordinator, error) {
+						return nil, errors.New("resolver unavailable")
+					}, feature, kernel.AbandonedFeatureCursor{}, 64)
+					if err == nil && got.Contended == 1 {
+						break
+					}
+					select {
+					case <-bounded.Done():
+						t.Fatal("the abandoned completion never reached a reconcile page", err)
+					case <-ticker.C:
+					}
+				}
+				for name, row := range map[string]struct {
+					resolve abandonedCoordinatorFor
+					want    AbandonedCompletionReconcileResult
+				}{
+					"failed read": {func(ctx context.Context, tx pgx.Tx, _ identity.CommandID) (*kernel.Coordinator, error) {
+						var zero int
+						return nil, tx.QueryRow(ctx, `SELECT 1/0`).Scan(&zero)
+					}, AbandonedCompletionReconcileResult{Contended: 1}},
+					"forbidden": {func(context.Context, pgx.Tx, identity.CommandID) (*kernel.Coordinator, error) {
+						return nil, identity.ForbiddenError{}
+					}, AbandonedCompletionReconcileResult{Unsettleable: 1}},
+					"in progress": {func(_ context.Context, _ pgx.Tx, original identity.CommandID) (*kernel.Coordinator, error) {
+						return nil, identity.InProgressError{CommandID: original, RetryAfter: time.Second}
+					}, AbandonedCompletionReconcileResult{InProgress: 1}},
+					"plain error": {func(context.Context, pgx.Tx, identity.CommandID) (*kernel.Coordinator, error) {
+						return nil, errors.New("resolver unavailable")
+					}, AbandonedCompletionReconcileResult{Contended: 1}},
+					"no coordinator": {func(context.Context, pgx.Tx, identity.CommandID) (*kernel.Coordinator, error) {
+						return nil, nil
+					}, AbandonedCompletionReconcileResult{Contended: 1}},
+				} {
+					got, page, err := reconcileAbandonedCompletions(bounded, service.pool, 3*time.Second, row.resolve, feature, kernel.AbandonedFeatureCursor{}, 64)
+					var still string
+					if stateErr := service.pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, command).Scan(&still); stateErr != nil {
+						t.Fatal(stateErr)
+					}
+					if err != nil || got != row.want || len(page.Originals) != 1 || still != "pending" {
+						t.Fatal("a resolver outcome escaped its savepoint or counter", name, got, err, still)
+					}
+				}
+				// On one page transaction, a resolver whose read fails rolls back
+				// only its own savepoint, and the next original still settles.
+				page, err := service.pool.Raw().Begin(bounded)
+				if err != nil {
+					t.Fatal(err)
+				}
+				failing := func(ctx context.Context, tx pgx.Tx, _ identity.CommandID) (*kernel.Coordinator, error) {
+					var zero int
+					return nil, tx.QueryRow(ctx, `SELECT 1/0`).Scan(&zero)
+				}
+				if _, err := reconcileAbandonedCompletion(bounded, bounded, page, id, failing, feature); err == nil {
+					t.Fatal("a failing resolver read was not reported")
+				}
+				settled, err := reconcileAbandonedCompletion(bounded, bounded, page, id, sharedAbandonedCoordinator(shared), feature)
+				_ = page.Rollback(ctx)
+				if err != nil || !settled.Settled {
+					t.Fatal("a failed resolver poisoned the page for the next original", settled, err)
 				}
 				// The abandoned original (no retry) is settled by the worker
 				// reconciler, not by a caller's recovery.
