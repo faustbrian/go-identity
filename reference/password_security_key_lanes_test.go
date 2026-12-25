@@ -3,8 +3,8 @@ package reference
 import (
 	"testing"
 
-	kernel "github.com/faustbrian/go-identity/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
