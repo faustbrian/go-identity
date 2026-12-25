@@ -358,11 +358,9 @@ func (s *EmailPasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	if err != nil {
 		return ErrInvalidCommand
 	}
-	c, err := continuation.Bindings()
-	if err != nil {
-		return ErrInvalidCommand
-	}
-	return denySendLimited(ctx, w, owner, root, p.store.chargeSendFamily(ctx, w, c.Scope, p.store.send.policy, recheck))
+	// The decoy is the challenge a real reset send writes: the reset
+	// command's own binding, capped by the flow like a real challenge.
+	return denySendLimited(ctx, w, owner, root, p.store.issueDecoyChallenge(ctx, w, continuation, p.store.send.policy, f.Binding.ExpiresAt, b, recheck))
 }
 
 // suppressedPasswordResetSubject stands in for the user and credential a

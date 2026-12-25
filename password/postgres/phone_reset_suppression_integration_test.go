@@ -361,6 +361,17 @@ func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *d
 		return input
 	}
 
+	// Real and decoy challenges: an absent number keeps one decoy where an
+	// eligible one keeps its real challenge, so storage counts match.
+	challenges := func() (real, decoys int) {
+		t.Helper()
+		if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT decoy),count(*) FILTER (WHERE decoy) FROM phone_codes.challenges`).Scan(&real, &decoys); err != nil {
+			t.Fatal(err)
+		}
+		return real, decoys
+	}
+	baseReal, baseDecoys := challenges()
+
 	// First request: both accepted, and each replays its own receipt.
 	eligible, err := fresh().RequestPasswordReset(ctx, registered)
 	if err != nil || eligible.Outcome != identity.CommitOutcomeCommitted {
@@ -373,6 +384,9 @@ func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *d
 	}
 	if again, err := request(absentInput); err != nil || again != absent {
 		t.Fatal("suppressed replay changed its receipt", err)
+	}
+	if real, decoys := challenges(); real != baseReal+1 || decoys != baseDecoys+1 {
+		t.Fatal("eligible and absent requests did not each keep one challenge", real-baseReal, decoys-baseDecoys)
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(string(absent.CommandID))
 	var messages, grants int
@@ -431,6 +445,9 @@ func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *d
 	}
 	if replay, err := probe(absentAgain); err != nil || replay {
 		t.Fatal("a refused original was a replay", err)
+	}
+	if real, decoys := challenges(); real != baseReal+1 || decoys != baseDecoys+1 {
+		t.Fatal("a send-limited request kept a challenge", real-baseReal, decoys-baseDecoys)
 	}
 	replayed, replayWait := limited(absentAgain)
 	if replayed.CommandID == "" || replayed.CommandID != absentRefused.CommandID {

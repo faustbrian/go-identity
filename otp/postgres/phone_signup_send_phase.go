@@ -140,7 +140,7 @@ func (p *authenticationSendContributor) applyPhoneSignupSend(ctx context.Context
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
 	if !available {
-		if err := p.chargeSendWithoutIssuance(ctx, w, r, recheck); err != nil {
+		if err := p.store.issueDecoyChallenge(ctx, w, r.continuation, r.policy, r.expiresAt, spec.Binding, recheck); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
 		if err := a.Check(ctx); err != nil {

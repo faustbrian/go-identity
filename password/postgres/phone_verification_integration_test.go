@@ -283,6 +283,7 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 		otppg.MigrationSource{Schema: "phone_codes", Version: 100}, otppg.LockoutMigrationSource{Schema: "phone_codes", Version: 101},
 		otppg.ConsumingMigrationSource{Schema: "phone_codes", Version: 102}, otppg.SendFamilyMigrationSource{Schema: "phone_codes", Version: 103},
 		otppg.IssuanceMigrationSource{Schema: "phone_codes", Version: 104}, otppg.PhonePurposeMigrationSource{Schema: "phone_codes", Version: 105},
+		otppg.DecoyChallengeMigrationSource{Schema: "phone_codes", Version: 106},
 	} {
 		history, err := source.Load(ctx)
 		if err != nil {

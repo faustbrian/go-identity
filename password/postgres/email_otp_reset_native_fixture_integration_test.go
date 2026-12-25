@@ -123,6 +123,7 @@ func newNativeEmailOTPResetFixture(t *testing.T, ctx context.Context, pool *data
 		otppg.SendFamilyMigrationSource{Schema: selected.Issuance.Store.Schema, Version: 552},
 		otppg.IssuanceMigrationSource{Schema: selected.Issuance.Store.Schema, Version: 553},
 		otppg.ConsumingMigrationSource{Schema: selected.Issuance.Store.Schema, Version: 554},
+		otppg.DecoyChallengeMigrationSource{Schema: selected.Issuance.Store.Schema, Version: 555},
 		deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 600, WorkerVersion: 601, PolicyVersion: 602, KeyedVersion: 603, StateVersion: 604},
 	} {
 		history, err := source.Load(ctx)

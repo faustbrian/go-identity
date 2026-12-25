@@ -56,9 +56,18 @@ func TestEmailOTPResetSuppressesCompromisedPassword(t *testing.T) {
 			key, _ := identity.NewIdempotencyKey([]byte("compromised-send-" + strconv.Itoa(i)))
 			request := otp.SendRequest{TenantID: signinTestTenant, Caller: caller, Flow: f.browserFor(t, address), Channel: otp.ChannelEmail, Destination: destination, Purpose: otp.PurposePasswordReset, TargetID: "identity.otp.password-reset", Network: "192.0.2.13", Device: "compromised-send-device", IdempotencyKey: key}
 			deliveries, _ := counts()
+			var real, decoys, realAfter, decoysAfter int
+			challenges := `SELECT count(*) FILTER (WHERE NOT decoy),count(*) FILTER (WHERE decoy) FROM email_reset_codes.challenges`
+			if err := f.pool.Raw().QueryRow(f.ctx, challenges).Scan(&real, &decoys); err != nil {
+				t.Fatal(err)
+			}
 			sent, err := f.service.Send(f.ctx, request)
 			if err != nil || sent.Outcome != identity.CommitOutcomeCommitted {
 				t.Fatal("the send did not answer the neutral committed result", address, sent.Outcome, err)
+			}
+			// Both suppressions keep one decoy, as a real send keeps one challenge.
+			if err := f.pool.Raw().QueryRow(f.ctx, challenges).Scan(&realAfter, &decoysAfter); err != nil || realAfter != real || decoysAfter != decoys+1 {
+				t.Fatal("the suppressed send did not keep exactly one decoy", address, realAfter-real, decoysAfter-decoys, err)
 			}
 			if after, pending := counts(); after != deliveries || pending != 0 {
 				t.Fatal("the send queued a code or left a pending command", address, after-deliveries, pending)

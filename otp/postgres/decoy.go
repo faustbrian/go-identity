@@ -140,6 +140,30 @@ func (p *Contributor) issueDecoy(ctx context.Context, w kernel.Work, request sen
 	if err != nil {
 		return ErrInvalidCommand
 	}
+	// The suppressed command records no recipient, so its binding carries the
+	// record-free suppressed schema. The decoy row is the challenge a real send
+	// of that same command would write: issuance schema, challenge as record.
+	subject := identity.FeatureSubjectUser
+	if binding.UserID == "" {
+		subject = identity.FeatureSubjectAnonymousFlow
+	}
+	issued := binding
+	issued.SchemaID, issued.SchemaVersion, issued.RecordID = issuanceOperation(subject).SchemaID, issuanceOperation(subject).SchemaVersion, continuation.Scope.ChallengeID
+	return p.issueDecoyChallenge(ctx, w, request.continuation, request.policy, request.expiresAt, issued, recheck)
+}
+
+// issueDecoyChallenge writes the decoy for any suppressed send: continuation
+// and policy are the ones a real send would use, ceiling caps the expiry as
+// the original flow caps a real challenge's, and issued is the binding the
+// real send's challenge row would carry.
+func (p *Contributor) issueDecoyChallenge(ctx context.Context, w kernel.Work, original otp.Continuation, policy otp.AttemptPolicy, ceiling time.Time, issued identity.CommandBinding, recheck func() error) error {
+	if recheck == nil {
+		return ErrInvalidCommand
+	}
+	continuation, err := original.Bindings()
+	if err != nil {
+		return ErrInvalidCommand
+	}
 	scope := continuation.Scope
 	query := func(ctx context.Context, sql string, args ...any) (challengeRows, error) {
 		return w.Query(ctx, sql, args...)
@@ -164,27 +188,18 @@ func (p *Contributor) issueDecoy(ctx context.Context, w kernel.Work, request sen
 	if err != nil {
 		return err
 	}
-	profile, _, err := request.policy.Bindings()
+	profile, _, err := policy.Bindings()
 	if err != nil {
 		return ErrInvalidCommand
 	}
 	expires := now.Add(profile.TTL)
-	if request.expiresAt.Before(expires) {
-		expires = request.expiresAt
+	if ceiling.Before(expires) {
+		expires = ceiling
 	}
-	draft, err := otp.NewDecoyChallenge(ctx, p.codec.verifier, request.continuation, request.policy, now, expires)
+	draft, err := otp.NewDecoyChallenge(ctx, p.codec.verifier, original, policy, now, expires)
 	if err != nil {
 		return ErrInvalidCommand
 	}
-	// The suppressed command records no recipient, so its binding carries the
-	// record-free suppressed schema. The decoy row is the challenge a real send
-	// of that same command would write: issuance schema, challenge as record.
-	subject := identity.FeatureSubjectUser
-	if binding.UserID == "" {
-		subject = identity.FeatureSubjectAnonymousFlow
-	}
-	issued := binding
-	issued.SchemaID, issued.SchemaVersion, issued.RecordID = issuanceOperation(subject).SchemaID, issuanceOperation(subject).SchemaVersion, scope.ChallengeID
 	if err := p.lockout.persistIssuance(ctx, query, w.Exec, p.codec, family, draft, issued, now, true); err != nil {
 		return err
 	}

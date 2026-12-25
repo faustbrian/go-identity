@@ -33,7 +33,18 @@ func TestEmailOTPResetKeyedSendReplay(t *testing.T) {
 			}
 			return replayed
 		}
+		// Each send keeps one challenge: a real one for the registered
+		// address and a never-delivered decoy for the absent one.
+		challenges := func() [2]int {
+			t.Helper()
+			var out [2]int
+			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FILTER (WHERE NOT decoy),count(*) FILTER (WHERE decoy) FROM email_reset_codes.challenges`).Scan(&out[0], &out[1]); err != nil {
+				t.Fatal("reset challenges unavailable", err)
+			}
+			return out
+		}
 		for i, address := range []string{f.canonical, "absent-reset@example.test"} {
+			beforeChallenges := challenges()
 			flow := f.browserFor(t, address)
 			destination, err := otp.NewDestinationInput(address)
 			if err != nil {
@@ -53,6 +64,13 @@ func TestEmailOTPResetKeyedSendReplay(t *testing.T) {
 			}
 			if !probe(request) {
 				t.Fatal("probe false for a committed send", address)
+			}
+			kept := [2]int{beforeChallenges[0] + 1, beforeChallenges[1]}
+			if i == 1 {
+				kept = [2]int{beforeChallenges[0], beforeChallenges[1] + 1}
+			}
+			if got := challenges(); got != kept {
+				t.Fatal("reset send did not keep exactly its one challenge", address, beforeChallenges, got)
 			}
 			// A probe-true replay only returns the stored receipt.
 			before := effects()

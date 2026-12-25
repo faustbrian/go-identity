@@ -136,20 +136,22 @@ decode('2a94575b9c612b4a2e6a26b3197e55697aca346e6e08aeb2faa813bcde79a715','hex')
 			if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CommandID == "" {
 				t.Fatal("public phone signup did not return neutral native acceptance", err)
 			}
-			var challenges, deliveries, users, identifiers int
-			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents),
-(SELECT count(*) FROM identity.users),(SELECT count(*) FROM identity.identifiers)`).Scan(&challenges, &deliveries, &users, &identifiers); err != nil {
+			var challenges, decoys, deliveries, users, identifiers int
+			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy),(SELECT count(*) FROM otp_store.challenges WHERE decoy),(SELECT count(*) FROM identity.delivery_intents),
+(SELECT count(*) FROM identity.users),(SELECT count(*) FROM identity.identifiers)`).Scan(&challenges, &decoys, &deliveries, &users, &identifiers); err != nil {
 				t.Fatal(err)
 			}
-			if mode == "available" && (challenges != 1 || deliveries != 1 || users != 0 || identifiers != 0) {
+			if mode == "available" && (challenges != 1 || decoys != 0 || deliveries != 1 || users != 0 || identifiers != 0) {
 				t.Fatal("signup send did not atomically queue one OTP/SMS without creating an account")
 			}
 			wantIdentifiers := 1
 			if mode == "retired" {
 				wantIdentifiers = 0
 			}
-			if mode != "available" && (challenges != 0 || deliveries != 0 || users != 1 || identifiers != wantIdentifiers) {
-				t.Fatal("occupied number retained challenge/delivery or mutated its occupant")
+			// An occupied number keeps one never-delivered decoy where an
+			// available one keeps its real challenge.
+			if mode != "available" && (challenges != 0 || decoys != 1 || deliveries != 0 || users != 1 || identifiers != wantIdentifiers) {
+				t.Fatal("occupied number retained a real challenge/delivery, lacked its decoy or mutated its occupant", challenges, decoys)
 			}
 			var action, subject, retention string
 			if err := db.QueryRow(ctx, `SELECT r.action,r.subject_type,convert_from(r.canonical_record,'UTF8')::jsonb->'attributes'->>'retention.class'
@@ -189,7 +191,7 @@ WHERE convert_from(r.canonical_record,'UTF8')::jsonb->'attributes'->>'command.id
 				t.Fatal("same-key native replay changed result or repeated risk", err)
 			}
 			var afterChallenges, afterDeliveries int
-			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents)`).Scan(&afterChallenges, &afterDeliveries); err != nil || afterChallenges != challenges || afterDeliveries != deliveries {
+			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents)`).Scan(&afterChallenges, &afterDeliveries); err != nil || afterChallenges != challenges+decoys || afterDeliveries != deliveries {
 				t.Fatal("same-key native replay issued another OTP/SMS", err)
 			}
 		})

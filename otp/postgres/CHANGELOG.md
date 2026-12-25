@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Email and phone reset suppressions (`ChargeSuppressed`) and an occupied
+  phone signup number now keep one never-delivered decoy challenge too,
+  charged and limited exactly like the real send they stand in for, so
+  storage and the send family no longer tell them apart.
 - Breaking: every suppressed send now keeps one never-delivered decoy
   challenge, charged and limited exactly like a real send, and
   `SendService.Initialize` refuses to start until

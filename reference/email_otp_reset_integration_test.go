@@ -238,9 +238,11 @@ func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context,
 			t.Fatal("pending security key let a reset code through")
 		default:
 		}
-		var challenges int
-		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM `+p.otpSchema+`.challenges WHERE tenant_id=$1`, otpTenant).Scan(&challenges); err != nil || challenges != 0 {
-			t.Fatal("pending security key let the reset issue a challenge", err, challenges)
+		// The suppressed reset keeps one never-delivered decoy, as a real
+		// reset keeps its challenge, and no real challenge.
+		var challenges, decoys int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT decoy),count(*) FILTER (WHERE decoy) FROM `+p.otpSchema+`.challenges WHERE tenant_id=$1`, otpTenant).Scan(&challenges, &decoys); err != nil || challenges != 0 || decoys != 1 {
+			t.Fatal("pending security key let the reset issue a challenge or kept no decoy", err, challenges, decoys)
 		}
 		p.proven = true
 		return

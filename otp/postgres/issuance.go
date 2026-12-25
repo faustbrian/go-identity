@@ -33,7 +33,7 @@ func (p lockoutProfile) persistIssuance(ctx context.Context, query challengeQuer
 	profile, checks, err := s.Policy.Bindings()
 	command, valid := ownershipID(string(binding.CommandID))
 	family, familyErr := p.sendIdentity(scope)
-	if err != nil || !valid || familyErr != nil || family != row.digest || scope.TenantID != row.tenant || scope.Purpose != row.purpose || !issuanceScopeMatches(binding, scope) || s.State != otp.ChallengeIssued || s.Version != 1 || s.UsedAttempts != 0 || s.FailedAttempts != 0 || s.Checks != 0 || now.Before(s.IssuedAt) || !now.Before(s.ExpiresAt) || profile.TTL%time.Microsecond != 0 || profile.ResendInterval%time.Microsecond != 0 {
+	if err != nil || !valid || familyErr != nil || family != row.digest || scope.TenantID != row.tenant || scope.Purpose != row.purpose || !(issuanceScopeMatches(binding, scope) || decoy && suppressedPhoneResetDecoyScope(binding, scope)) || s.State != otp.ChallengeIssued || s.Version != 1 || s.UsedAttempts != 0 || s.FailedAttempts != 0 || s.Checks != 0 || now.Before(s.IssuedAt) || !now.Before(s.ExpiresAt) || profile.TTL%time.Microsecond != 0 || profile.ResendInterval%time.Microsecond != 0 {
 		return ErrInvalidCommand
 	}
 	digestScope, err := s.Continuation.DigestScope()

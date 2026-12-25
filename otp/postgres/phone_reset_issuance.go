@@ -218,11 +218,19 @@ func (s *PhonePasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	if err != nil {
 		return ErrInvalidCommand
 	}
-	c, err := continuation.Bindings()
-	if err != nil {
-		return ErrInvalidCommand
-	}
-	return denySendLimited(ctx, w, owner, root, p.store.chargeSendFamily(ctx, w, c.Scope, p.store.send.policy, recheck))
+	// No real phone reset send exists without a user, so the decoy keeps the
+	// suppressed request's own subjectless binding.
+	return denySendLimited(ctx, w, owner, root, p.store.issueDecoyChallenge(ctx, w, continuation, p.store.send.policy, f.Binding.ExpiresAt, b, recheck))
+}
+
+// suppressedPhoneResetDecoyScope accepts only a decoy for a suppressed phone
+// reset: the kernel's subjectless suppressed request binding and the
+// continuation ChargeSuppressed builds for it. No real issuance has this shape.
+func suppressedPhoneResetDecoyScope(b identity.CommandBinding, scope otp.DigestScopeSpec) bool {
+	return b.ValidateFor(kernel.PhonePasswordResetSuppressedRequestOperation()) == nil && b.UserID == "" && b.AnonymousFlowID != "" &&
+		scope.TenantID == string(b.TenantID) && scope.Purpose == otp.PurposePasswordReset && scope.Channel == otp.ChannelSMS &&
+		scope.SubjectID == suppressedPhonePasswordResetSubject && scope.TargetID == suppressedPhonePasswordResetSubject &&
+		scope.ChallengeID == string(b.CommandID) && scope.PolicyVersion == b.PolicyVersion
 }
 
 // SendRetryAfter reads, without locking, how long the phone reset send family

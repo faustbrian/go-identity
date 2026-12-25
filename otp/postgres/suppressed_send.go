@@ -10,7 +10,6 @@ import (
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
@@ -168,69 +167,4 @@ func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context,
 		return identity.FeatureReceipt{}, err
 	}
 	return identity.FeatureReceipt{Operation: spec.Operation}, nil
-}
-
-func (p *authenticationSendContributor) chargeSendWithoutIssuance(ctx context.Context, w kernel.Work, request sendRequestRecord, recheck func() error) error {
-	// The exact same destination/purpose family is charged even when no
-	// recipient exists. Skipping cooldown or maximum sends here would make a
-	// fresh-key retry distinguish suppression from genuine issuance.
-	continuation, err := request.continuation.Bindings()
-	if err != nil {
-		return ErrInvalidCommand
-	}
-	return p.store.chargeSendFamily(ctx, w, continuation.Scope, request.policy, recheck)
-}
-
-// chargeSendFamily charges scope's send family for a send that issues
-// nothing, under the same locks, predecessor admission and window as an
-// issuance, so a suppressed send is limited exactly as a real one.
-func (p *Contributor) chargeSendFamily(ctx context.Context, w kernel.Work, scope otp.DigestScopeSpec, policy otp.AttemptPolicy, recheck func() error) error {
-	query := func(ctx context.Context, sql string, args ...any) (challengeRows, error) {
-		return w.Query(ctx, sql, args...)
-	}
-	// Match issuance's lock order. The caller has already taken its own
-	// primary and flow locks (the OTP owner its original send primary, the
-	// reset owner its reset request's admission), so this takes the rest in
-	// issuance's order: shared abuse, family, predecessors. Taking different
-	// subsets would expose populated legacy state or allow reservation races
-	// to distinguish recipients.
-	if err := p.lockout.initializeLockouts(ctx, query, w.Exec, p.schema, scope); err != nil {
-		return err
-	}
-	if _, _, err := p.lockout.loadLockouts(ctx, query, p.schema, scope); err != nil {
-		return err
-	}
-	if err := p.lockout.initializeSendFamily(ctx, query, w.Exec, p.schema, scope); err != nil {
-		return err
-	}
-	family, err := p.lockout.loadSendFamily(ctx, query, p.schema, scope)
-	if err != nil {
-		return err
-	}
-	// SQL locks preserve identity, not original freshness or flow expiry.
-	if err := recheck(); err != nil {
-		return err
-	}
-	now, err := w.DatabaseTime(ctx)
-	if err != nil {
-		return err
-	}
-	profile, _, err := policy.Bindings()
-	if err != nil {
-		return ErrInvalidCommand
-	}
-	if _, err := admitSendPredecessors(ctx, query, family, scope, profile, now); err != nil {
-		return err
-	}
-	if err := recheck(); err != nil {
-		return err
-	}
-	now, err = w.DatabaseTime(ctx)
-	if err != nil {
-		return err
-	}
-	if err := persistSendWindow(ctx, w.Exec, family, mustIssueProfile(profile), now); err != nil {
-		return err
-	}
-	return recheck()
 }
