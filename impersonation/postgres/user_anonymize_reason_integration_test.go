@@ -129,6 +129,35 @@ func TestUserAnonymizeReasonWaitsForLiveGrantsThenErases(t *testing.T) {
 	}
 }
 
+// TestUserAnonymizeReasonMissingParticipantFailsClosed proves a grant whose
+// other participant has no identity row is never erased and names that
+// participant, and the scope completes once the row is back.
+func TestUserAnonymizeReasonMissingParticipantFailsClosed(t *testing.T) {
+	ctx, pool := newImpersonationStorageDatabase(t)
+	original := reasonAnonymizationFixture(t, ctx, pool)
+	m24Exec(t, ctx, pool, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('m24-tenant','anon-user','active',1)`)
+	g := storageTestGrant(9)
+	g.tenant, g.requester, g.target = "m24-tenant", "vanished-admin", "anon-user"
+	m24Exec(t, ctx, pool, grantInsertSQL, grantInsertArgs(g)...)
+	config := reasonAnonymizationConfig(t)
+	scope := reasonAnonymizationAdmission(t, ctx, pool, "anon-user", original, config)
+	installReasonAnonymization(t, ctx, pool)
+	worker := m24Must(NewUserAnonymizeReasonContributor(pool, config))
+	var missing ReasonAnonymizationParticipantMissingError
+	if _, err := worker.Contribute(ctx, scope, 100); !errors.As(err, &missing) || missing.Participant != "vanished-admin" || missing.Grant != g.id ||
+		!errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("a missing participant did not fail closed by name", err)
+	}
+	var bytes int
+	if err := pool.Raw().QueryRow(ctx, `SELECT octet_length(encrypted_payload) FROM identity_impersonation.grants WHERE tenant_id=$1 AND grant_id=$2`, string(g.tenant), string(g.id)).Scan(&bytes); err != nil || bytes == 0 {
+		t.Fatal("a grant with an unchecked participant was erased", err)
+	}
+	m24Exec(t, ctx, pool, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('m24-tenant','vanished-admin','active',1)`)
+	if result, err := worker.Contribute(ctx, scope, 100); err != nil || result.State != ReasonAnonymizationApplied {
+		t.Fatal("the scope did not complete once the participant row was back", err)
+	}
+}
+
 // TestUserAnonymizeReasonNotApplicableWithoutGrants proves a subject that
 // names no grant completes NotApplicable in one call.
 func TestUserAnonymizeReasonNotApplicableWithoutGrants(t *testing.T) {

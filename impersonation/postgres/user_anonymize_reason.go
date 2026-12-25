@@ -27,6 +27,23 @@ var ErrReasonAnonymizationCheckpointAbsent = errors.New("impersonation/postgres:
 // before treating the attempted batch as committed or rolled back.
 var ErrReasonAnonymizationOutcomeUnknown = errors.New("impersonation/postgres: reason anonymization outcome unknown")
 
+// ReasonAnonymizationParticipantMissingError reports that a grant naming
+// the subject also names a participant whose identity row is missing, so its
+// lawful hold cannot be checked. The grant is never skipped: the scope stays
+// pending until that participant's row is restored or the case is resolved.
+type ReasonAnonymizationParticipantMissingError struct {
+	Grant       impersonation.GrantID
+	Participant identity.UserID
+}
+
+func (e ReasonAnonymizationParticipantMissingError) Error() string {
+	return "impersonation/postgres: reason anonymization participant missing"
+}
+
+// Unwrap keeps the fail-closed unavailable class for callers that only
+// distinguish transient refusal.
+func (ReasonAnonymizationParticipantMissingError) Unwrap() error { return identity.UnavailableError{} }
+
 // ReasonAnonymizationState is this consumer's result, not account closure.
 type ReasonAnonymizationState string
 
@@ -279,7 +296,7 @@ func (s *UserAnonymizeReasonContributor) eraseBatch(ctx context.Context, tx pgx.
 			batch.live = true
 			continue
 		}
-		held, err := reasonAnonymizationParticipantsHeld(ctx, tx, scope.TenantID, c.participants)
+		held, err := reasonAnonymizationParticipantsHeld(ctx, tx, scope.TenantID, impersonation.GrantID(c.grant), c.participants)
 		if err != nil {
 			return batch, err
 		}
@@ -303,15 +320,18 @@ func (s *UserAnonymizeReasonContributor) eraseBatch(ctx context.Context, tx pgx.
 }
 
 // reasonAnonymizationParticipantsHeld locks every participant's identity row,
-// as reason retention does, and reports whether any is under a lawful hold.
-func reasonAnonymizationParticipantsHeld(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, participants []string) (bool, error) {
+// as reason retention does, and reports whether any is under a lawful hold. A
+// missing row fails closed with ReasonAnonymizationParticipantMissingError
+// naming it: the scope stays pending until the row is back or the case is
+// resolved, and the grant is never erased without its holds checked.
+func reasonAnonymizationParticipantsHeld(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, grant impersonation.GrantID, participants []string) (bool, error) {
 	rows, err := tx.Query(ctx, reasonErasureHoldLockSQL, string(tenant), participants)
 	if err != nil {
 		return false, storageReadError(ctx)
 	}
 	defer rows.Close()
 	held := false
-	count := 0
+	present := make(map[string]bool, len(participants))
 	for rows.Next() {
 		var user, version string
 		var legal bool
@@ -319,10 +339,15 @@ func reasonAnonymizationParticipantsHeld(ctx context.Context, tx pgx.Tx, tenant 
 			return false, identity.UnavailableError{}
 		}
 		held = held || legal
-		count++
+		present[user] = true
 	}
-	if rows.Err() != nil || count != len(participants) {
+	if rows.Err() != nil {
 		return false, storageReadError(ctx)
+	}
+	for _, participant := range participants {
+		if !present[participant] {
+			return false, ReasonAnonymizationParticipantMissingError{Grant: grant, Participant: identity.UserID(participant)}
+		}
 	}
 	return held, nil
 }
