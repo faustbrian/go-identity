@@ -98,9 +98,10 @@ func requirePasswordSigninFactors(ctx context.Context, w kernel.Work, owner kern
 	phone := f.Operation.Owner == "identity/phone" && b.OperationID == "identity.phone.password-signin" && f.Operation.SchemaID == "phone-password-signin"
 	profile := f.Operation.Owner == "identity/password" && b.OperationID == "identity.password.signin" && f.Operation.SchemaID == "password-signin" || username || phone
 	// Username and verified-phone comparisons retain distinct original
-	// challenges, but both select only the independently enrolled TOTP owner.
-	// Neither profile may reinterpret the phone/SMS itself as a second factor.
-	if (username || phone) && challenge && (len(methods) != 1 || methods[0] != "totp") {
+	// challenges and select only independently enrolled factors: TOTP and a
+	// security key. Neither profile may reinterpret the phone/SMS itself, or
+	// a recovery code, as the second factor.
+	if (username || phone) && challenge && slices.ContainsFunc(methods, func(m string) bool { return m != "totp" && m != "security-key" }) {
 		return invalidAuthority()
 	}
 	if err != nil || !ok || !profile || f.Operation.SchemaVersion != 1 || f.Operation.RecordRequirement != identity.FeatureRecordOmitted || f.Operation.SubjectRequirement > identity.FeatureSubjectAnonymousFlow || b.ValidateFor(f.Operation) != nil || s.Binding != b || s.Operation != f.Operation || f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) {

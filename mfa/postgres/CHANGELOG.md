@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- RequirePasswordSigninFactorMethods admits "security-key" for username
+  and verified-phone password sign-in, alone or with "totp", under the
+  same locked-generation fence. OTP and recovery codes stay refused there.
+
 - RequireSecurityKeySessionFactor also admits native session rotation of
   the self-owned record, still fencing the confirmed factor row and the
   account factor generation.
