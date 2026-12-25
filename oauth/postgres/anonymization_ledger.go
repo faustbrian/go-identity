@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -17,14 +18,16 @@ import (
 // anonymizationLedger is the shared signed-acknowledgement custody of the
 // OAuth anonymization consumers: one immutable checkpoint-1 record per
 // admitted generation, in the consumer's own table, sealed with its own keys.
-// It seals its selected status (applied or not-applicable) and reads back a
-// recorded record of either status.
+// It seals its selected status and reads back a recorded record only of a
+// status the consumer accepts.
 type anonymizationLedger struct {
 	pool          *database.Pool
 	schema, table string
 	consumerID    string
 	// recorded is the acknowledgement status this consumer variant seals.
-	recorded          identity.LifecycleAcknowledgementStatus
+	recorded identity.LifecycleAcknowledgementStatus
+	// accepted holds every status this consumer reads back as its own.
+	accepted          []identity.LifecycleAcknowledgementStatus
 	selection         kernel.UserAnonymizeConsumerSelection
 	currentKeyVersion uint32
 	keys              map[uint32]identity.LifecycleAcknowledgementEvidenceKey
@@ -35,9 +38,14 @@ type anonymizationLedger struct {
 // transaction, after the admission lock and before the seal.
 type anonymizationWork func(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, source []byte) error
 
-func newAnonymizationLedger(pool *database.Pool, config UserAnonymizationConfig, consumerID, table string, status identity.LifecycleAcknowledgementStatus) (*anonymizationLedger, error) {
-	if status != identity.LifecycleAcknowledgementApplied && status != identity.LifecycleAcknowledgementNotApplicable {
+func newAnonymizationLedger(pool *database.Pool, config UserAnonymizationConfig, consumerID, table string, status identity.LifecycleAcknowledgementStatus, accepted ...identity.LifecycleAcknowledgementStatus) (*anonymizationLedger, error) {
+	if !slices.Contains(accepted, status) {
 		return nil, identity.InvalidInputError{Field: "oauth_anonymization"}
+	}
+	for _, a := range accepted {
+		if a != identity.LifecycleAcknowledgementApplied && a != identity.LifecycleAcknowledgementNotApplicable {
+			return nil, identity.InvalidInputError{Field: "oauth_anonymization"}
+		}
 	}
 	if pool == nil || pool.Raw() == nil || !rpSchemaName(config.Schema) || config.ConsumerContract.Version == 0 ||
 		config.ConsumerContract.Fingerprint == ([32]byte{}) || config.RetentionPolicyVersion == 0 || config.CurrentKeyVersion == 0 ||
@@ -55,6 +63,7 @@ func newAnonymizationLedger(pool *database.Pool, config UserAnonymizationConfig,
 		return nil, identity.InvalidInputError{Field: "oauth_anonymization"}
 	}
 	return &anonymizationLedger{pool: pool, schema: config.Schema, table: table, consumerID: consumerID, recorded: status,
+		accepted:          slices.Clone(accepted),
 		selection:         kernel.UserAnonymizeConsumerSelection{ID: consumerID, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion},
 		currentKeyVersion: config.CurrentKeyVersion, keys: keys, maximumDuration: config.MaximumDuration}, nil
 }
@@ -211,7 +220,7 @@ func (l *anonymizationLedger) read(ctx context.Context, reader oauthAnonymizatio
 	if r.CascadeID != scope.CascadeID || r.Generation != scope.Generation || r.ConsumerID != l.consumerID ||
 		r.ContractVersion != l.selection.Contract.Version || r.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 ||
 		r.EventID != event || r.EventSchemaMajor != 1 || r.EventSchemaMinor != 0 || r.CheckpointVersion != 1 || r.MutationVersion != 1 ||
-		r.Status != identity.LifecycleAcknowledgementApplied && r.Status != identity.LifecycleAcknowledgementNotApplicable || r.LimitationCode != "" || r.EvidenceKeyVersion != uint32(keyVersion) || // #nosec G115 -- keyVersion is bounded above.
+		!slices.Contains(l.accepted, r.Status) || r.LimitationCode != "" || r.EvidenceKeyVersion != uint32(keyVersion) || // #nosec G115 -- keyVersion is bounded above.
 		r.OccurredAtMicroseconds != occurred.UnixMicro() {
 		return zero, identity.UnavailableError{}
 	}

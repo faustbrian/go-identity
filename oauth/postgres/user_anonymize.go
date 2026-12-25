@@ -75,7 +75,7 @@ type UserAnonymization struct {
 // NewUserAnonymization selects the consumer without I/O. Install
 // UserAnonymizeMigrationSource, including its validation phase, first.
 func NewUserAnonymization(pool *database.Pool, config UserAnonymizationConfig) (*UserAnonymization, error) {
-	ledger, err := newAnonymizationLedger(pool, config, oauthAnonymizationConsumerID, "user_anonymize_acknowledgements", identity.LifecycleAcknowledgementApplied)
+	ledger, err := newAnonymizationLedger(pool, config, oauthAnonymizationConsumerID, "user_anonymize_acknowledgements", identity.LifecycleAcknowledgementApplied, identity.LifecycleAcknowledgementApplied)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "oauth_user_anonymization"}
 	}

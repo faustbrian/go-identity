@@ -448,3 +448,29 @@ func TestUserAnonymizationWaitsForAConcurrentRevocationClaim(t *testing.T) {
 		t.Fatal("an acknowledgement was recorded", err)
 	}
 }
+
+// The identity/oauth consumer has no not-applicable variant, so it never reads
+// a not-applicable record as its own, even one signed with its keys.
+func TestUserAnonymizationRefusesANotApplicableRecord(t *testing.T) {
+	f := newOAuthAnonymizationFixture(t)
+	f.install(t)
+	scope := f.admit(t, "user-a")
+	forged, err := newAnonymizationLedger(f.pool, oauthAnonymizationConfig(t), oauthAnonymizationConsumerID, "user_anonymize_acknowledgements",
+		identity.LifecycleAcknowledgementNotApplicable, identity.LifecycleAcknowledgementNotApplicable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forged.complete(f.ctx, scope, func(ctx context.Context, _ pgx.Tx, _ kernel.UserAnonymizeCascadeScope, _ []byte) error { return ctx.Err() }); err != nil {
+		t.Fatal("seal a not-applicable record with the consumer's own keys", err)
+	}
+	worker, err := NewUserAnonymization(f.pool, oauthAnonymizationConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.Status(f.ctx, scope); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("the identity/oauth consumer read a not-applicable record as its own", err)
+	}
+	if _, err := worker.Complete(f.ctx, scope); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("the identity/oauth consumer completed over a not-applicable record", err)
+	}
+}

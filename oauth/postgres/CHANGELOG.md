@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `UserAnonymization` reads back only an applied acknowledgement; a
+  not-applicable record in its table is refused as unavailable. Only
+  `ProxyPreviewAnonymization` accepts both statuses.
 - Add `ProxyPreviewAnonymization`, the identity/oauth/proxy consumer of user
   anonymization in the preview deployment, and
   `ProxyPreviewAnonymizationMigrationSource`. It locks the user's preview

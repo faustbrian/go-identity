@@ -50,7 +50,8 @@ func NewProxyPreviewAnonymizationNotApplicable(pool *database.Pool, config UserA
 }
 
 func newProxyPreviewAnonymization(pool *database.Pool, config UserAnonymizationConfig, status identity.LifecycleAcknowledgementStatus) (*ProxyPreviewAnonymization, error) {
-	ledger, err := newAnonymizationLedger(pool, config, proxyPreviewAnonymizationConsumerID, "proxy_user_anonymize_acknowledgements", status)
+	ledger, err := newAnonymizationLedger(pool, config, proxyPreviewAnonymizationConsumerID, "proxy_user_anonymize_acknowledgements", status,
+		identity.LifecycleAcknowledgementApplied, identity.LifecycleAcknowledgementNotApplicable)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "oauth_proxy_preview_anonymization"}
 	}
