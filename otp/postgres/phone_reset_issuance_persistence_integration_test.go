@@ -311,7 +311,7 @@ func TestPhoneResetIssuanceNativePersistence(t *testing.T) {
 	for _, mode := range []string{"committed", "rollback", "stale-factor", "removed-factor", "withdrawn-password", "stale-recipient", "reconstructed-root", "expired-original-sms", "factor-lock-order"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, db, pool, issuer, root, input := phoneResetIssuanceNativeFixture(t)
-			for _, source := range []migrations.Source{MigrationSource{Schema: "otp_store", Version: 100}, LockoutMigrationSource{Schema: "otp_store", Version: 101}, SendFamilyMigrationSource{Schema: "otp_store", Version: 102}, IssuanceMigrationSource{Schema: "otp_store", Version: 103}, deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 250}, kernel.PreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, kernel.AdmissionPreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 11}} {
+			for _, source := range []migrations.Source{MigrationSource{Schema: "otp_store", Version: 100}, LockoutMigrationSource{Schema: "otp_store", Version: 101}, SendFamilyMigrationSource{Schema: "otp_store", Version: 102}, IssuanceMigrationSource{Schema: "otp_store", Version: 103}, DecoyChallengeMigrationSource{Schema: "otp_store", Version: 104}, deliverypg.MigrationSource{Base: kernel.MigrationSource{}, Version: 250}, kernel.PreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, kernel.AdmissionPreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 11}} {
 				history, err := source.Load(ctx)
 				if err != nil {
 					t.Fatal(err)
