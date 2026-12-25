@@ -253,7 +253,7 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 		kind = identity.IdentifierPhone
 	}
 	if e.phone {
-		if e.password == nil || method != "totp" || e.verification {
+		if e.password == nil || method != "totp" && method != "security-key" || e.verification {
 			return deny()
 		}
 		// A phone recipient alone cannot relabel an email/username primary.

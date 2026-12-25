@@ -51,8 +51,16 @@ older readers must not be reintroduced after selecting the new profile.
 `SecurityKeySessionFactorReader` (in mfa/postgres) validates an issued
 security-key session against the confirmed factor's row version and the
 account factor generation, and `RequireSecurityKeySessionFactor` fences them
-in revoke-one. Security-key sessions are not admitted to rotation or to MFA
-management actions; both refuse them.
+in revoke-one and in rotation (`RotationExecutorConfig.PasswordSecurityKey`).
+Security-key sessions are not admitted to MFA management actions, which
+refuse them.
+
+The email, username and verified-phone password primaries all store this
+profile: each records the `identity.password.mfa-primary` proof.
+`NewMFAPasswordSecurityKeyCompletionEffect` serves the email and username
+primaries; `NewMFAPhonePasswordSecurityKeyCompletionEffect` requires the
+original `identity.phone.password-signin` flow and the verified phone
+recipient.
 
 These mappings and storage histories do not enable a session service or
 authenticate a security-key factor. Current factor-specific authority and the

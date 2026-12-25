@@ -33,6 +33,21 @@ func NewMFAPasswordSecurityKeyCompletionEffect(c Config, p IdentifierAdmissionCo
 	return &MFASecurityKeyCompletionEffect{native: engine}, nil
 }
 
+// NewMFAPhonePasswordSecurityKeyCompletionEffect selects verified-phone
+// password-primary plus a security key. It requires the original
+// identity.phone.password-signin browser intent and the verified phone
+// recipient in the protected Work; an email or username primary cannot
+// substitute. Storage, migrations and ownership follow
+// NewMFAPasswordSecurityKeyCompletionEffect.
+func NewMFAPhonePasswordSecurityKeyCompletionEffect(c Config, p IdentifierAdmissionConfig) (*MFASecurityKeyCompletionEffect, error) {
+	e, err := NewMFAPasswordSecurityKeyCompletionEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	e.native.phone = true
+	return e, nil
+}
+
 // Apply binds the original primary, continuation, factor and remember policy
 // to the recorded security-key completion in this Work. A TOTP, OTP or
 // recovery handle cannot substitute for it. Current authority and time fences

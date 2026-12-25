@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add NewMFAPhonePasswordSecurityKeyCompletionEffect: verified-phone
+  password sign-in completed with a security key persists the
+  password-primary security-key session (schemas 23/24) for the original
+  phone flow and verified phone recipient only.
+
 - Add RotationExecutorConfig.PasswordSecurityKey: password/security-key
   sessions rotate like other password MFA sessions, with the confirmed
   security-key factor and account factor generation fenced in the rotation
