@@ -45,8 +45,10 @@ var proxyRetiredPreviewProvenance = strings.Replace(proxyRetiredProvenance, "ret
 // validate scans without an ACCESS EXCLUSIVE lock, and cutover drops the
 // original. The original holds until cutover, so no stage admits a row the
 // previous stage refused, and no row is rewritten. Each stage is safe to rerun.
-// Expand binds the replacement to this migration with a comment holding the
-// digest of its expression; a same-named check without that binding is
+// Expand binds the replacement to this migration with a comment starting with
+// its marker (ownership is read from the marker alone, so a PostgreSQL major
+// upgrade that prints the expression differently still reruns); a same-named
+// check without that binding is
 // foreign, and every stage refuses it with SQLSTATE 55000 instead of adopting
 // it and dropping the original.
 type ProxyPreviewClockLeadMigrationSource struct {
@@ -70,13 +72,13 @@ func (s ProxyPreviewClockLeadMigrationSource) Load(ctx context.Context) ([]migra
 	quote := func(sql string) string { return strings.ReplaceAll(sql, "'", "''") }
 	const lock = "SET LOCAL lock_timeout = '2s';\nSET LOCAL search_path = pg_catalog;\n"
 	// owned reports whether the replacement carries this source's binding: a
-	// comment holding the digest of its own expression, written when expand
+	// comment starting with proxyPreviewClockLeadMarker, written when expand
 	// added it. A same-named check without it is foreign and every stage
 	// refuses it with SQLSTATE 55000 instead of adopting it.
 	declare := "DECLARE base boolean; retirement boolean; present boolean; validated boolean; owned boolean;\nBEGIN\n" +
 		"SELECT count(*)=1 INTO base FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.convalidated AND c.conname='" + proxyPreviewBaseShape + "';\n" +
 		"SELECT count(*)=1 INTO retirement FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.convalidated AND c.conname='" + proxyPreviewRetirementShape + "';\n" +
-		"SELECT count(*)=1, coalesce(bool_and(c.convalidated),false), coalesce(bool_and(pg_catalog.obj_description(c.oid,'pg_constraint')='" + proxyPreviewClockLeadMarker + "' || pg_catalog.md5(pg_catalog.pg_get_expr(c.conbin,c.conrelid))),false) INTO present, validated, owned FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.conname='" + proxyPreviewClockLeadShape + "';\n" +
+		"SELECT count(*)=1, coalesce(bool_and(c.convalidated),false), coalesce(bool_and(pg_catalog.starts_with(pg_catalog.obj_description(c.oid,'pg_constraint'),'" + proxyPreviewClockLeadMarker + "')),false) INTO present, validated, owned FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.conname='" + proxyPreviewClockLeadShape + "';\n" +
 		"IF base AND retirement THEN RAISE EXCEPTION 'identity oauth clock lead: both preview shape checks on %', '" + quote(table) + "'; END IF;\n" +
 		"IF present AND NOT owned THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE=pg_catalog.format('identity oauth clock lead: %s on %s is not the check this migration installed', '" + proxyPreviewClockLeadShape + "', '" + quote(table) + "'); END IF;\n"
 	block := func(body string) string {
@@ -117,7 +119,8 @@ const (
 	proxyPreviewRetirementShape = "proxy_preview_bindings_retirement_shape"
 	proxyPreviewClockLeadShape  = "proxy_preview_bindings_clock_lead_shape"
 	// proxyPreviewClockLeadMarker prefixes the comment binding the
-	// replacement to this migration; the digest of its expression follows.
+	// replacement to this migration. The expression digest that follows is
+	// for diagnosis only; ownership is read from the marker alone.
 	proxyPreviewClockLeadMarker = "identity.oauth.proxy-preview-clock-lead.v1:"
 )
 

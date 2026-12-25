@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fix: `ProxyPreviewClockLeadMigrationSource` and
+  `ProxyPreviewLeadRetirementMigrationSource` decide ownership of the
+  clock-lead and temporary checks from the comment marker alone. The
+  expression digest after it is still written but no longer compared, so a
+  PostgreSQL major upgrade that prints expressions differently neither
+  strands an interrupted stage nor blocks enabling retirement; a same-named
+  check without the marker is still refused with SQLSTATE 55000.
+
 - Add `ProxyPreviewLeadRetirementMigrationSource`, three rerunnable stages
   (expand NOT VALID, validate, cutover) that enable preview retirement on a
   preview binding table whose shape check is the clock lead or the base

@@ -50,7 +50,10 @@ const (
 	// proxyPreviewLeadRetirementShape is the replacement's name until cutover.
 	proxyPreviewLeadRetirementShape = "proxy_preview_bindings_lead_retirement_shape"
 	// proxyPreviewLeadRetirementMarker prefixes the comment binding the
-	// temporary replacement to this migration; its expression digest follows.
+	// temporary replacement to this migration. The expression digest that
+	// follows is for diagnosis only; ownership is read from the marker alone,
+	// so a PostgreSQL major upgrade that prints expressions differently still
+	// recognises both the temporary and the clock-lead check.
 	proxyPreviewLeadRetirementMarker = "identity.oauth.proxy-preview-lead-retirement.v1:"
 )
 
@@ -68,7 +71,7 @@ func (s ProxyPreviewLeadRetirementMigrationSource) Load(ctx context.Context) ([]
 	relation := "pg_catalog.to_regclass('" + quote(table) + "')"
 	const lock = "SET LOCAL lock_timeout = '2s';\nSET LOCAL search_path = pg_catalog;\n"
 	bound := func(marker string) string {
-		return "coalesce(bool_and(pg_catalog.obj_description(c.oid,'pg_constraint')='" + marker + "' || pg_catalog.md5(pg_catalog.pg_get_expr(c.conbin,c.conrelid))),false)"
+		return "coalesce(bool_and(pg_catalog.starts_with(pg_catalog.obj_description(c.oid,'pg_constraint'),'" + marker + "')),false)"
 	}
 	// base and retirement report the validated original shapes; lead the
 	// clock-lead check, bound to ProxyPreviewClockLeadMigrationSource, and done
