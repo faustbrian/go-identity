@@ -8,6 +8,7 @@ import (
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	identity "github.com/faustbrian/go-identity"
+	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -588,6 +589,17 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		migrationGuard{version: 1102, schema: c.otpSchema, tables: []string{"send_families"}, functions: []string{"guard_send_family"}},
 		migrationGuard{version: 1103, schema: c.otpSchema, tables: []string{"otp_issuance_family_live", "otp_issuance_family_reserved", "otp_legacy_issuance_live", "otp_legacy_issuance_reserved"}, columns: []string{"challenges.send_family_digest"}, functions: []string{"guard_issuance_family"}},
 		migrationGuard{version: 1201, schema: c.sessionSchema, tables: []string{"preauth_transactions", "preauth_expiry_order"}})
+	if !c.standalonePasskey {
+		// Every public send service requires decoy storage at Initialize. It
+		// keeps its own ledger so enabling it never rewrites the OTP prefix.
+		steps, err := (otppg.DecoyChallengeMigrationSource{Schema: c.otpSchema, Version: 1}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, migrationHistory{namespace: "identity_otp_decoy", history: steps,
+			owners: map[migrations.Version]ModuleID{1: "identity/otp/postgres"},
+			guards: []migrationGuard{{version: 1, schema: c.otpSchema, columns: []string{"challenges.decoy"}, functions: []string{"guard_otp_decoy_challenge"}}}})
+	}
 	if c.sessionSchema != "" {
 		catalog[0].guards = append(catalog[0].guards, migrationGuard{version: 1200, schema: c.sessionSchema})
 	}

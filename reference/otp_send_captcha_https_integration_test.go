@@ -195,11 +195,11 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 		t.Fatal("genuine native verification", response.StatusCode)
 	}
 
-	// challenges, OTP delivery intents, finalized send CAPTCHA evidence.
+	// Real challenges, OTP delivery intents, finalized send CAPTCHA evidence.
 	facts := func() [3]int {
 		t.Helper()
 		var out [3]int
-		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents WHERE purpose='otp-signin'),
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy),(SELECT count(*) FROM identity.delivery_intents WHERE purpose='otp-signin'),
 (SELECT count(*) FROM otp_send_captcha.captcha_issued_evidence WHERE state='finalized' AND consumer_purpose='identity.otp.send' AND terminal_at<expires_at)`).Scan(&out[0], &out[1], &out[2]); err != nil {
 			t.Fatal(err)
 		}
@@ -323,11 +323,23 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 	}
 	verified := j.verifies.Load()
 
+	decoys := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges WHERE decoy`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
 	// Absent recipient: the same wire outcome and the same one finalized
-	// evidence, with no challenge or delivery.
+	// evidence, with no real challenge or delivery, only one decoy challenge.
 	suppressed := send(unknown, unknownBrowser, "absent@example.invalid", "solved-proof-unknown", "otp-send-captcha-unknown")
-	if public(suppressed) != public(accepted) || suppressed.sent.CommandID == "" || j.verifies.Load() != verified+1 || facts() != [3]int{delivered[0], delivered[1], delivered[2] + 1} {
-		t.Fatal("suppressed send CAPTCHA behaviour revealed the recipient", suppressed.status, facts())
+	if public(suppressed) != public(accepted) || suppressed.sent.CommandID == "" || j.verifies.Load() != verified+1 || facts() != [3]int{delivered[0], delivered[1], delivered[2] + 1} || decoys() != 1 {
+		t.Fatal("suppressed send CAPTCHA behaviour revealed the recipient", suppressed.status, facts(), decoys())
+	}
+	// The decoy is not yet past expiry and grace, so the purge keeps it.
+	if purged, err := workers.PurgeExpiredOTPDecoys(ctx, 256); err != nil || purged != 0 || decoys() != 1 {
+		t.Fatal("decoy purge removed a live decoy", purged, err)
 	}
 	retry = send(unknown, unknownBrowser, "absent@example.invalid", "different-proof", "otp-send-captcha-unknown")
 	if retry != suppressed || j.verifies.Load() != verified+1 {
