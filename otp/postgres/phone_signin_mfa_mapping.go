@@ -69,15 +69,24 @@ func (c *AttemptCodec) mapPhoneMFASigninCommand(ctx context.Context, attempt otp
 // phoneMFASigninCommand reports whether retained signin custody selects the
 // phone-MFA continuation profile. Decryption failure is not a selection.
 func (c *AttemptCodec) phoneMFASigninCommand(spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) bool {
+	// Like restoreSigninCustody, this pure decryption is reached from the
+	// kernel's context-free validation callbacks and is bounded by the codec.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return c.phoneMFASigninCommandContext(context.Background(), spec, plan)
+}
+
+// phoneMFASigninCommandContext is phoneMFASigninCommand under the caller's
+// context, for callers that have one.
+func (c *AttemptCodec) phoneMFASigninCommandContext(ctx context.Context, spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) bool {
 	if spec.Binding.OperationID != "identity.phone.signin" {
 		return false
 	}
-	plain, err := c.openSigninCustody(spec, plan)
+	plain, err := c.openSigninCustody(ctx, spec, plan)
 	defer clear(plain)
 	return err == nil && bytes.HasPrefix(plain, []byte(phoneMFASigninCustodyPrefix))
 }
 
-func (c *AttemptCodec) openSigninCustody(spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) ([]byte, error) {
+func (c *AttemptCodec) openSigninCustody(ctx context.Context, spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) ([]byte, error) {
 	var wire []byte
 	for _, field := range spec.Fields {
 		if field.Name == "signin.custody" {
@@ -98,12 +107,12 @@ func (c *AttemptCodec) openSigninCustody(spec identity.FeatureCommandSpec, plan 
 	if err != nil {
 		return nil, ErrInvalidCommand
 	}
-	// Like restoreSigninCustody, this pure decryption is reached from the
-	// kernel's context-free validation callbacks and is bounded by the codec.
-	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
-	ctx, cancel := context.WithTimeout(context.Background(), c.maximumDuration)
+	if ctx == nil {
+		return nil, ErrInvalidCommand
+	}
+	bounded, cancel := context.WithTimeout(ctx, c.maximumDuration)
 	defer cancel()
-	plain, err := c.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
+	plain, err := c.crypto.Decrypt(bounded, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	if err != nil || len(plain) > 8192 {
 		clear(plain)
 		return nil, ErrInvalidCommand
@@ -146,7 +155,10 @@ func (c *AttemptCodec) restorePhoneMFASignin(command identity.Command, plan kern
 	if _, err := c.restoreAuthority(spec); err != nil {
 		return fail()
 	}
-	plain, err := c.openSigninCustody(spec, plan)
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption is bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	plain, err := c.openSigninCustody(context.Background(), spec, plan)
 	defer clear(plain)
 	if err != nil || !bytes.HasPrefix(plain, []byte(phoneMFASigninCustodyPrefix)) {
 		return fail()

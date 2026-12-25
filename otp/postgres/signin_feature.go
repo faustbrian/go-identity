@@ -61,10 +61,10 @@ func (p *Contributor) signinFactors(command identity.Command, plan kernel.OTPAtt
 // it is charged as a denial, exactly like a wrong code, instead of being
 // refused, so the refusal reveals nothing about the account's MFA state.
 // Reservation and protected apply keep signinFactors' strict refusal.
-func (p *Contributor) countedSigninFactors(command identity.Command, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, bool, error) {
+func (p *Contributor) countedSigninFactors(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, bool, error) {
 	f, ok := command.Feature()
 	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) || !p.signin.knownEmptyFactors ||
-		p.signin.phoneMFA && p.codec.phoneMFASigninCommand(f, plan) {
+		p.signin.phoneMFA && p.codec.phoneMFASigninCommandContext(ctx, f, plan) {
 		user, version, phoneMFA, err := p.signinFactors(command, plan)
 		return user, version, phoneMFA, false, err
 	}

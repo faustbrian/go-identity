@@ -228,7 +228,7 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 	if err != nil {
 		return 0, err
 	}
-	user, factorVersion, phoneMFA, signinDenied, err := p.countedSigninFactors(command, b.Plan)
+	user, factorVersion, phoneMFA, signinDenied, err := p.countedSigninFactors(ctx, command, b.Plan)
 	if err != nil {
 		return 0, err
 	}
