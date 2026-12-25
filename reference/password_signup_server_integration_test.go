@@ -4262,6 +4262,9 @@ END $$`); err != nil {
 	if extensions.anonymizeAPIKey {
 		installReferenceAPIKeyAnonymizationHistory(t, ctx, f, stores, features)
 	}
+	if extensions.userAnonymization && extensions.phonePasswordReset {
+		proveReferenceAbortedPasswordPreparationNeedsLiveExemption(t, ctx, f, features)
+	}
 	if extensions.anonymizeLocalePreferences {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
 		proveReferenceLocaleApplicationNeedsPhysicalConstraint(t, ctx, f, features)

@@ -67,6 +67,7 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 		}
 	}
 	n.Risk.Evaluation = evaluator
+	n.Coordinator.EraseAbortedPasswordPreparations = c.eraseAbortedPasswordPreparations()
 	if err := validatePasswordSigninSecurityKeySelection(c); err != nil {
 		return nil, err
 	}

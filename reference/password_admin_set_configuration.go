@@ -82,6 +82,7 @@ func composeAdminPasswordSet(c StoreConfiguration, d ReferenceDependencies, rate
 		return nil, identity.InvalidInputError{Field: "reference_admin_password_set"}
 	}
 	login := c.PasswordSignin.Native
+	login.Coordinator.EraseAbortedPasswordPreparations = c.eraseAbortedPasswordPreparations()
 	validation := c.Session.Native.Validation
 	clock := c.Session.Native.Execution.Clock
 	validation.Clock = clock

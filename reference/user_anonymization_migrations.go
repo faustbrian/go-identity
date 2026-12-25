@@ -206,6 +206,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
+	if n.eraseAbortedPreparations {
+		if err := kernel.RequireAbortedPasswordPreparationErasure(ctx, s.state.pool); err != nil {
+			return err
+		}
+	}
 	if n.localePreferences != nil {
 		if err := s.requireUserAnonymizationLocalePreferenceStorage(ctx); err != nil {
 			return err
@@ -564,3 +569,25 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	}
 	return s.userAnonymizationMFAContinuationScopeMigrationCatalog(ctx, catalog)
 }
+
+// abortedPasswordPreparationMigrationCatalog appends the exemption last:
+// it extends identity_command_preparation_immutable dynamically, so every
+// selected migration that redefines that trigger must already have run.
+func (s StoreSet) abortedPasswordPreparationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	n := s.state.features.userAnonymization
+	if n == nil || !n.eraseAbortedPreparations {
+		return catalog, nil
+	}
+	steps, err := (kernel.UserAnonymizeAbortedPasswordPreparationMigrationSource{Version: 1, ExemptionVersion: 2}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: abortedPasswordPreparationMigrationNamespace, history: steps,
+		owners: map[migrations.Version]ModuleID{1: "identity/postgres", 2: "identity/postgres"},
+		guards: []migrationGuard{{version: 1, schema: "identity", functions: []string{"aborted_password_preparation_erasure"}},
+			{version: 2, schema: "identity", functions: []string{"aborted_password_preparation_exempt"}}}}), nil
+}
+
+// abortedPasswordPreparationMigrationNamespace owns the exemption that lets
+// the selected coordinators end aborted password completion preparation.
+const abortedPasswordPreparationMigrationNamespace = "identity_aborted_password_preparation"

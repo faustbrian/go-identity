@@ -339,22 +339,24 @@ func (AdminUserAnonymizeSession) MarshalText() ([]byte, error) {
 type UserAnonymizationService struct{ state *storeState }
 
 type userAnonymizationState struct {
-	coordinator     *kernel.Coordinator
-	authorizer      authorization.Service
-	http            *userAnonymizationHTTPState
-	native          *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
-	payloads        *sessionpg.AnonymizedSessionPayloadCleaner
-	members         *sessionpg.AnonymizedSessionAccountMemberCleaner
-	lastLogin       *sessionpg.AnonymizedLastLoginMethodCleaner
-	updateSnapshots *sessionpg.AnonymizedSessionUpdateSnapshotCleaner
-	verifier        *passwordpg.CookieVerificationWorkflow
-	sessions        *session.SessionService
-	clock           clock.Clock
-	csrf            session.CSRFKey
-	audience        string
-	policyID        string
-	revision        uint64
-	pendingStatus   bool
+	// eraseAbortedPreparations mirrors the implied erasure selection.
+	eraseAbortedPreparations bool
+	coordinator              *kernel.Coordinator
+	authorizer               authorization.Service
+	http                     *userAnonymizationHTTPState
+	native                   *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
+	payloads                 *sessionpg.AnonymizedSessionPayloadCleaner
+	members                  *sessionpg.AnonymizedSessionAccountMemberCleaner
+	lastLogin                *sessionpg.AnonymizedLastLoginMethodCleaner
+	updateSnapshots          *sessionpg.AnonymizedSessionUpdateSnapshotCleaner
+	verifier                 *passwordpg.CookieVerificationWorkflow
+	sessions                 *session.SessionService
+	clock                    clock.Clock
+	csrf                     session.CSRFKey
+	audience                 string
+	policyID                 string
+	revision                 uint64
+	pendingStatus            bool
 
 	rotationSnapshots                     *sessionpg.AnonymizedSessionRotationSnapshotCleaner
 	organizationSelections                *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
@@ -893,7 +895,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}
 	}
-	state := &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
+	state := &userAnonymizationState{eraseAbortedPreparations: c.eraseAbortedPasswordPreparations(), coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
@@ -1110,4 +1112,14 @@ func (n *userAnonymizationState) caller(b identity.CommandBinding) authorization
 		Action: identity.UserAnonymizeOperation, Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(b.UserID)},
 		Environment: authorization.Environment{Time: n.clock.Now().UTC()},
 	}}
+}
+
+// eraseAbortedPasswordPreparations is implied whenever user anonymization is
+// composed with any feature that executes a reset, phone reset or email-OTP
+// reset completion or admin password set: the identity/password consumer
+// cannot settle while their aborted preparation is retained. It is applied
+// to the password reset and password signin coordinators that execute them,
+// installs the exemption migration, and Initialize refuses until it is live.
+func (c StoreConfiguration) eraseAbortedPasswordPreparations() bool {
+	return c.UserAnonymization != nil && (c.PasswordReset != nil || c.EmailOTPReset != nil || c.PhonePasswordReset != nil || c.AdminPasswordSet != nil)
 }

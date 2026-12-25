@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Composing user anonymization with password reset, email-OTP reset, phone
+  password reset or admin password set now ends aborted completion
+  preparation in its terminal write on the password reset and password
+  signin coordinators. The two exemption steps register last in the
+  migration catalog under `identity_aborted_password_preparation`, and
+  Initialize and readiness refuse while the exemption is not live.
 - Add `UserAnonymization.OAuth` and `FeatureSet.UserAnonymizationOAuth`,
   the trusted identity/oauth erasure worker: Complete crypto-erases the
   user's provider custody and records its signed acknowledgement, and
