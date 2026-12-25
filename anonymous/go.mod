@@ -6,8 +6,8 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
-	github.com/faustbrian/go-identity v0.0.0-20261225153058-969dd105d21f
-	github.com/faustbrian/go-identity/session v0.0.0-20261225153058-969dd105d21f
+	github.com/faustbrian/go-identity v0.0.0-20261225184003-f60fa5102b8b
+	github.com/faustbrian/go-identity/session v0.0.0-20261225184003-f60fa5102b8b
 	golang.org/x/text v0.42.0
 )
 
