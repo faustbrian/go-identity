@@ -269,6 +269,7 @@ func (s *SigninService) signinPhoneMFA(ctx context.Context, r otp.SigninRequest,
 		return out, err
 	}
 	receipt, err := coordinator.RecordOTPAttemptDenial(ctx, b, command, plan)
+	charged := chargedSigninDenial(receipt, err)
 	var conflict identity.ConflictError
 	if receipt.Outcome == identity.CommitOutcomeConflict && errors.As(err, &conflict) {
 		var reserved kernel.Reservation
@@ -279,7 +280,11 @@ func (s *SigninService) signinPhoneMFA(ctx context.Context, r otp.SigninRequest,
 			out.Issuance.Replayed = true
 		}
 	}
-	return phoneMFAResult(ctx, out, b, receipt, err, continuation, prepared)
+	result, err := phoneMFAResult(ctx, out, b, receipt, err, continuation, prepared)
+	if err != nil && charged && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted {
+		err = otp.SigninDeniedError{CommandID: b.CommandID}
+	}
+	return result, err
 }
 
 func applyPhoneMFA(ctx context.Context, coordinator *kernel.Coordinator, reserved kernel.Reservation, b identity.CommandBinding, command identity.Command) (identity.CommandResult, error) {

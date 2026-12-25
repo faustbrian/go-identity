@@ -315,7 +315,11 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 	if err != nil {
 		return result, err
 	}
-	result.Issuance, err = s.issuer.Issue(ctx, prepared)
+	denial := &signinDenialSignal{}
+	result.Issuance, err = s.issuer.Issue(context.WithValue(ctx, signinDenialKey{}, denial), prepared)
+	if err != nil && denial.charged && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && !result.Issuance.Replayed {
+		err = otp.SigninDeniedError{CommandID: result.Issuance.CommandID}
+	}
 	if result.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
 		stored, e := result.Issuance.Session.Bindings()
 		if e == nil {
@@ -342,6 +346,26 @@ func (s *SigninService) readSigninFactors(ctx context.Context, recipient kernel.
 		return 0, false, err
 	}
 	return state.Version(), false, nil
+}
+
+// signinDenialSignal carries, for one signin call only, whether the counted
+// attempt itself denied the submission: the kernel's charged denial is
+// NotCommitted with ForbiddenError, unlike a rollback after a server fault.
+type signinDenialSignal struct{ charged bool }
+
+type signinDenialKey struct{}
+
+func markSigninDenial(ctx context.Context, receipt identity.CommandResult, err error) {
+	var forbidden identity.ForbiddenError
+	if signal, ok := ctx.Value(signinDenialKey{}).(*signinDenialSignal); ok && receipt.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, &forbidden) {
+		signal.charged = true
+	}
+}
+
+// chargedSigninDenial reports a NotCommitted receipt with the kernel's denial.
+func chargedSigninDenial(receipt identity.CommandResult, err error) bool {
+	var forbidden identity.ForbiddenError
+	return receipt.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, &forbidden)
 }
 
 // readSigninFactorsForAttempt is readSigninFactors for a public attempt. A
@@ -505,6 +529,7 @@ func (e signinExecutor) ExecuteIssue(ctx context.Context, request session.IssueR
 	denial, err := s.coordinator.RecordOTPAttemptDenial(ctx, f.Binding, command, plan)
 	var conflict identity.ConflictError
 	if denial.Outcome != identity.CommitOutcomeConflict || !errors.As(err, &conflict) {
+		markSigninDenial(ctx, denial, err)
 		return session.IssueExecution{Receipt: denial}, err
 	}
 	reserved, receipt, err := s.coordinator.ReserveOTPCommand(ctx, f.Binding, command, plan)
@@ -575,6 +600,11 @@ func (s *SigninService) RecoverSignin(ctx context.Context, r otp.SigninRecoveryR
 	q := checkQuery(f.Binding, b.Attempt.CommandID, string(s.owner.signin.operation(f.Operation.SubjectRequirement).OperationID), false)
 	if s.phoneMFA != nil {
 		if history, selected, err := s.recoverPhoneMFA(ctx, r, custody, q, plan); selected {
+			if history.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && err != nil {
+				if denied, e := s.coordinator.RecoverOTPAttemptDenial(ctx, q, plan, s.source.planCaller(r.Caller, q)); chargedSigninDenial(denied, e) {
+					err = otp.SigninDeniedError{CommandID: b.Attempt.CommandID}
+				}
+			}
 			return history, err
 		}
 	}
@@ -585,6 +615,13 @@ func (s *SigninService) RecoverSignin(ctx context.Context, r otp.SigninRecoveryR
 	receipt, err := s.coordinator.RecoverOTPFeatureCommand(ctx, q, plan, s.source.planCaller(r.Caller, q))
 	if receipt.Feature == nil {
 		return result, err
+	}
+	if receipt.Outcome == identity.CommitOutcomeNotCommitted && err != nil {
+		// Only the journal's denied class is the charged denial; an aborted
+		// rollback after a server fault keeps its own error.
+		if denied, e := s.coordinator.RecoverOTPAttemptDenial(ctx, q, plan, s.source.planCaller(r.Caller, q)); chargedSigninDenial(denied, e) {
+			err = otp.SigninDeniedError{CommandID: b.Attempt.CommandID}
+		}
 	}
 	var sessionID string
 	if receipt.Outcome == identity.CommitOutcomeCommitted {

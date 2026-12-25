@@ -289,6 +289,13 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 		switch scenario.mode {
 		case "wrong-code", "known-empty-wrong-code":
 			wantUsed, wantFailed = 1, 1
+		case "ordinary-enrolled":
+			// Ordinary single-factor signin charges an enrolled recipient's
+			// attempt exactly like a wrong code instead of refusing it early.
+			wantUsed, wantFailed = 1, 1
+			if !errors.As(signinErr, new(otp.SigninDeniedError)) {
+				t.Fatal("an enrolled recipient's single-factor attempt was not the charged denial", signinErr)
+			}
 		case "rollback":
 			wantUsed = 1
 		}

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -300,13 +301,13 @@ func testPublicSigninAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn
 	}
 	wrong, _ := auth.NewOneTimeCode(wrongCode)
 	denied, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID, Code: wrong})
-	if err == nil || denied.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.SessionID != "" {
-		t.Fatal("wrong code issued session", err)
+	if !errors.As(err, new(otp.SigninDeniedError)) || denied.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.SessionID != "" {
+		t.Fatal("wrong code was not the charged signin denial", err)
 	}
 	deniedRecovery := otp.SigninRecoveryRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, Recovery: denied.Recovery}
 	for range 2 {
 		history, err := service.RecoverSignin(ctx, deniedRecovery)
-		if err == nil || history.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || history.SessionID != "" {
+		if !errors.As(err, new(otp.SigninDeniedError)) || history.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || history.SessionID != "" {
 			t.Fatal("wrong-code recovery changed outcome", err)
 		}
 	}
@@ -322,8 +323,8 @@ CREATE TRIGGER reject_signin_session BEFORE INSERT ON session_store.sessions FOR
 			t.Fatal(err)
 		}
 		aborted, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID, Code: code})
-		if err == nil || aborted.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || aborted.SessionID != "" {
-			t.Fatal("failed session write not classified as noncommit", err)
+		if err == nil || errors.As(err, new(otp.SigninDeniedError)) || aborted.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || aborted.SessionID != "" {
+			t.Fatal("failed session write not classified as a noncommit that is not a denial", err)
 		}
 		if _, err := aborted.Issuance.Token.Reveal(); err == nil {
 			t.Fatal("rollback delivered credential")
@@ -337,8 +338,8 @@ CREATE TRIGGER reject_signin_session BEFORE INSERT ON session_store.sessions FOR
 			t.Fatal(err)
 		}
 		history, err := restarted.RecoverSignin(ctx, otp.SigninRecoveryRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, Recovery: aborted.Recovery})
-		if err == nil || history.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || history.SessionID != "" {
-			t.Fatal("rollback history changed after reconstruction", err)
+		if err == nil || errors.As(err, new(otp.SigninDeniedError)) || history.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || history.SessionID != "" {
+			t.Fatal("rollback history changed or became a denial after reconstruction", err)
 		}
 		return
 	}
