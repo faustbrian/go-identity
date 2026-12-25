@@ -143,7 +143,11 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	catalog = append(catalog, oauthHistory)
-	if f.oauthProxyPreview != nil {
+	// Preview retirement drops the base shape check by name, so it cannot
+	// follow the clock lead, and it may be installed outside this catalog.
+	// The clock lead is selected only together with the retirement stages,
+	// which this catalog then orders before it.
+	if f.oauthProxyPreview != nil && (s.state.proxyPreviewRetirement != nil || s.state.proxyMaintenance.valid()) {
 		lead, err := proxyPreviewClockLeadMigrationHistory(ctx, schema)
 		if err != nil {
 			return nil, err
