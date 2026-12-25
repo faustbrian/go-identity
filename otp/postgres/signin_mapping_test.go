@@ -265,6 +265,14 @@ func TestSigninMappingRetainsExactFactorGeneration(t *testing.T) {
 				t.Fatal("restart changed original native factor fence", err)
 			}
 		}
+		// A cancelled caller keeps its cancellation, never a definite
+		// invalid-command error, on the counted path.
+		cancelled, cancel := context.WithCancel(context.Background())
+		cancel()
+		owner := &Contributor{codec: restarted, signin: &signinProfile{knownEmptyFactors: true}}
+		if _, _, _, _, err := owner.countedSigninFactors(cancelled, command, plan); !errors.Is(err, context.Canceled) {
+			t.Fatal("a cancelled counted restore became a definite error", err)
+		}
 	}
 	if _, _, err := c.mapSigninCommand(context.Background(), attempt, 3, spec, cookie, original, record, 1, 2); err == nil {
 		t.Fatal("ambiguous factor generation accepted")

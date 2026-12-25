@@ -69,15 +69,25 @@ func (p *Contributor) countedSigninFactors(ctx context.Context, command identity
 	if p.signin.phoneMFA && p.codec.phoneMFASigninCommandContext(ctx, f, plan) {
 		c, err := p.codec.restorePhoneMFASigninContext(ctx, command, plan, true)
 		if err != nil {
-			return "", 0, false, false, ErrInvalidCommand
+			return "", 0, false, false, countedRestoreFailure(ctx)
 		}
 		return c.recipient.User.ID, c.factor, true, false, nil
 	}
 	_, recipient, version, err := p.codec.restoreSigninWithFactorsContext(ctx, command, plan)
 	if err != nil {
-		return "", 0, false, false, ErrInvalidCommand
+		return "", 0, false, false, countedRestoreFailure(ctx)
 	}
 	return recipient.User.ID, version, false, p.signin.knownEmptyFactors && version == 0, nil
+}
+
+// countedRestoreFailure keeps a cancelled or expired caller context as its
+// own error, so a deadline stays retryable instead of becoming the definite
+// ErrInvalidCommand of genuinely invalid custody.
+func countedRestoreFailure(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return ErrInvalidCommand
 }
 
 func (p *Contributor) signinFactorsFromSpec(spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, error) {
