@@ -1173,6 +1173,19 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			ID: "identity/mfa", Contract: c.UserAnonymization.ConsumerContracts["identity/mfa"],
 			RetentionPolicyVersion: c.UserAnonymization.RetentionPolicyVersion,
 		}
+		// MFA completion records the acknowledgement only once no MFA output
+		// remains, so it selects every TOTP output eraser its graph needs.
+		if userAnonymization.mfaCompletion != nil && c.MFAEnrollment != nil {
+			if profiles.totpProvisioningOutputCleanup == nil {
+				profiles.totpProvisioningOutputCleanup = &TOTPProvisioningOutputCleanupConfiguration{Enable: true}
+			}
+			if profiles.totpStepUpOutputCleanup == nil && c.MFAEnrollment.ActiveStepUp != nil {
+				profiles.totpStepUpOutputCleanup = &TOTPStepUpOutputCleanupConfiguration{Enable: true}
+			}
+			if !profiles.totpProvisioningOutputCleanup.Enable || profiles.totpStepUpOutputCleanup != nil && !profiles.totpStepUpOutputCleanup.Enable {
+				return identity.InvalidInputError{Field: "reference_user_anonymization_mfa_completion"}
+			}
+		}
 		if profiles.totpProvisioningOutputCleanup != nil {
 			choice := *profiles.totpProvisioningOutputCleanup
 			userAnonymization.totpProvisioningOutputCleanup = &choice

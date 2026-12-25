@@ -756,6 +756,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		otpOutputs()
 		otpPages()
 		finish()
+		if f.recomposeMFACompletion != nil {
+			proveReferenceMFACompletion(t, ctx, f, result, otpAdmission)
+		}
 	}
 	if nativeRecoveryCodeErasure {
 		installReferenceNativeRecoveryCodeErasure(t, ctx, f.pool)

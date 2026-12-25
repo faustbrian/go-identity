@@ -308,6 +308,11 @@ type UserAnonymizationConfiguration struct {
 	// RetainMFAMaterialCleanupHistory keeps forward storage selected when
 	// dispatch is disabled. It exposes no cleanup worker by itself.
 	RetainMFAMaterialCleanupHistory bool
+	// MFACompletion selects the native identity/mfa acknowledgement, recorded
+	// once the material erasers leave nothing, and its owner application. It
+	// requires EnableMFAMaterialCleanup and EnableMFAContinuationScopeSweep
+	// and adds no routes or dispatch.
+	MFACompletion *UserAnonymizationMFACompletionConfig
 	// TOTPUnattachedEnrollmentOutputs selects exact-original reconciliation
 	// and generated-output disposal for native TOTP enrollment without a
 	// final attachment. It adds no routes, discovery, or automatic dispatch.
@@ -450,6 +455,7 @@ type userAnonymizationState struct {
 	mfaContinuationScopeSelection         *kernel.UserAnonymizeConsumerSelection
 	mfaMaterialCleanupHistory             bool
 	mfaMaterialCleanup                    *mfaMaterialCleanupState
+	mfaCompletion                         *mfaCompletionState
 	mfaReplacementOutputCleanup           *MFAReplacementOutputCleanupConfiguration
 	totpProvisioningOutputCleanup         *TOTPProvisioningOutputCleanupConfiguration
 	totpProvisioningOutputSelection       kernel.UserAnonymizeConsumerSelection
@@ -923,6 +929,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}
 	}
+	mfaCompletion, err := composeUserAnonymizationMFACompletion(d, n, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	var unattachedTOTP *TOTPUnattachedEnrollmentOutputCleanupConfiguration
 	var unattachedSelection kernel.UserAnonymizeConsumerSelection
 	if selected := n.TOTPUnattachedEnrollmentOutputs; selected != nil {
@@ -985,6 +995,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		mfaContinuationScopeSelection: continuationScopes,
 		mfaMaterialCleanupHistory:     n.EnableMFAMaterialCleanup || n.RetainMFAMaterialCleanupHistory,
 		mfaMaterialCleanup:            mfaMaterial,
+		mfaCompletion:                 mfaCompletion,
 		totpUnattachedOutputCleanup:   unattachedTOTP,
 		totpUnattachedOutputSelection: unattachedSelection,
 		passwordChangeOutputs:         passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{

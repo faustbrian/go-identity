@@ -484,6 +484,7 @@ type signupGraphExtensions struct {
 	anonymizeGenuineMFAEstate                       *referenceGenuineMFAEstateFixture
 	anonymizeMFAReplacementOutputCleanup            bool
 	anonymizeMFAGeneratedOutputPages                bool
+	anonymizeMFACompletion                          bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -8086,6 +8087,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					selectReferenceMFAMaterialCleanup(selected, retain)
 				})
 				return selectedStores, selectedFeatures
+			}
+			if extensions.anonymizeMFACompletion {
+				f.recomposeMFACompletion = func() (reference.StoreSet, reference.FeatureSet) {
+					_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+						selectReferenceMFACompletion(t, selected)
+					})
+					return selectedStores, selectedFeatures
+				}
 			}
 		}
 		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput)

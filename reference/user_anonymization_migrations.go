@@ -37,7 +37,7 @@ func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
 		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.apiKeyApplication != nil || n.emailApplication ||
-		n.phoneApplication
+		n.phoneApplication || n.mfaCompletion != nil
 }
 
 // requireLaneOwnerApplications refuses a composition whose shared owner chain
@@ -425,6 +425,13 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			return nil, err
 		}
 		appendOwned("identity_otp_user_anonymization_erasure", "identity/otp/postgres", steps, otpCompletionStorageGuards(otp.schema)...)
+	}
+	if completion := n.mfaCompletion; completion != nil {
+		steps, err := completion.migration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned(UserAnonymizationMFACompletionMigrationNamespace, "identity/mfa/postgres", steps, mfaCompletionStorageGuard())
 	}
 	cache := n.sessionCacheCleanup
 	if n.ownerApplicationsComposed() {

@@ -56,6 +56,7 @@ type liveStores struct {
 	recomposeTrustedDeviceOutputs         func(reference.TrustedDeviceOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
 
 	recomposeMFAMaterialCleanup       func(retain bool) (reference.StoreSet, reference.FeatureSet)
+	recomposeMFACompletion            func() (reference.StoreSet, reference.FeatureSet)
 	mfaReplacementOutputCleanupWorker *reference.UserAnonymizationMFAMaterialWorker
 	anonymizeMFAGeneratedOutputPages  bool
 

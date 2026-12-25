@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `UserAnonymization.MFACompletion`: the MFA material worker gains
+  SweepSecurityKeys, Complete and CompletionStatus for the native
+  identity/mfa acknowledgement, and ApplyToOwner and ApplicationStatus for
+  its owner application through the shared owner chain. It requires
+  EnableMFAMaterialCleanup and EnableMFAContinuationScopeSweep, selects the
+  TOTP URI and step-up output erasers its graph needs (refusing them when
+  explicitly disabled), installs the acknowledgement table and adds no
+  routes or automatic dispatch.
+
 - Breaking: every composition with the OTP schema installs the
   `identity_otp_decoy` ledger (`otppg.DecoyChallengeMigrationSource`), which
   every OTP send service requires at startup. Run the new
