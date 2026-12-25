@@ -465,6 +465,21 @@ func (r *reauthenticationObservation) ReadPasswordCredential(ctx context.Context
 	return snapshot, err
 }
 
+// storedSessionRefusal classifies one stored session row: a revoked session
+// or family, or a family-version mismatch, is a definite refusal
+// (ForbiddenError); a row that fails to decode is a storage integrity fault
+// (ErrPasswordWork, unavailable), never a refusal the caller could act on.
+func storedSessionRefusal(row sessionpg.StoredSession) error {
+	spec, err := row.Session.Bindings()
+	if err != nil {
+		return password.ErrPasswordWork
+	}
+	if row.Revoked || row.FamilyRevoked || row.CurrentFamilyVersion != spec.FamilyVersion {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
 func (s *ReauthenticationService) lookup(ctx context.Context, tenant identity.TenantID, bearer bearerauth.BearerCredential) (session.Session, error) {
 	token, err := session.ParseToken(bearer.Token())
 	if err != nil {
@@ -483,9 +498,8 @@ func (s *ReauthenticationService) lookup(ctx context.Context, tenant identity.Te
 		if err != nil {
 			return session.Session{}, readerFailure(ctx)
 		}
-		spec, err := row.Session.Bindings()
-		if err != nil || row.Revoked || row.FamilyRevoked || row.CurrentFamilyVersion != spec.FamilyVersion {
-			return session.Session{}, identity.ForbiddenError{}
+		if err := storedSessionRefusal(row); err != nil {
+			return session.Session{}, err
 		}
 		if _, err := found.Bindings(); err == nil {
 			return session.Session{}, password.ErrPasswordWork

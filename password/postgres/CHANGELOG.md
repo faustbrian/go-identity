@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A stored session row that fails to decode during reauthentication lookup
+  is reported as unavailable (an integrity fault), not as `ForbiddenError`,
+  so a keyed email request answers 503 for it instead of a definite 403.
 - Add `EmailOTPResetService.ReconcileAbandonedEmailOTPResetCompletions`: a
   trusted worker rolls back email OTP password reset completions abandoned
   with an expired lease; it never commits a new effect. The service is also
