@@ -112,8 +112,8 @@ func (e *HIBPConfigurationChangeExecutor) authorizeCurrentConfiguration(ctx cont
 	}
 	decision, err := e.policy.Authorization.Decide(ctx, dc)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		return identity.UnavailableError{}
 	}

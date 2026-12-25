@@ -58,7 +58,7 @@ func riskSchemaViolations(ctx context.Context, q riskSchemaQuerier, schema strin
 
 func riskSchemaViolationsAgainst(ctx context.Context, q riskSchemaQuerier, schema string, vetted riskSchemaVetting) ([]string, error) {
 	fail := func() ([]string, error) {
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			return nil, err
 		}
 		return nil, identity.UnavailableError{}

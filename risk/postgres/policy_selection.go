@@ -62,8 +62,8 @@ func (a *RiskPolicyChangeAuthority) poolState(ctx context.Context, pool *databas
 	var digest []byte
 	err := pool.Raw().QueryRow(ctx, a.currentSQL(false), a.profileArgs()...).Scan(&revision, &generation, &version, &digest)
 	if err != nil {
-		if ctx.Err() != nil {
-			return riskPolicyState{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return riskPolicyState{}, cause
 		}
 		return riskPolicyState{}, risk.ErrEvidenceUnavailable
 	}

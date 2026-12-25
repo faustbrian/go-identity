@@ -297,8 +297,8 @@ func (e *LockoutExecutor) recover(ctx context.Context, i LockoutExecutionRequest
 	var signing int64
 	err = e.pool.Raw().QueryRow(ctx, `SELECT record_id,operation,after_version::text,policy_version::text,started_at,expires_at,ended_at,binding_digest,intent_digest,signing_version,authority_version::text FROM `+e.repository.schema+`.lockout_transitions WHERE command_id=$1 AND tenant_id=$2 AND command_operation=$3`, raw, string(q.TenantID), q.OperationID).Scan(&snapshot.RecordID, &snapshot.Operation, &version, &policy, &snapshot.StartedAt, &snapshot.ExpiresAt, &snapshot.EndedAt, &binding, &intent, &signing, &actorEpoch)
 	if err != nil || ctx.Err() != nil || signing < 1 || signing > 4294967295 || len(binding) != 32 || len(intent) != 32 {
-		if ctx.Err() != nil {
-			return result, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return result, cause
 		}
 		return result, identity.UnavailableError{}
 	}

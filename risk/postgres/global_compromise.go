@@ -324,7 +324,7 @@ func (r *GlobalCompromiseReconciler) lockTenants(ctx context.Context, tx pgx.Tx)
 // contextOrUnavailable preserves the caller's cancellation or deadline and
 // otherwise redacts a storage failure as unavailable.
 func contextOrUnavailable(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.UnavailableError{}

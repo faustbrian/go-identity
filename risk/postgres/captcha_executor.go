@@ -203,7 +203,7 @@ func (e *CaptchaExecutor) afterSubmission(ctx context.Context, i risk.CaptchaEvi
 		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 	}
 	observed, err := e.executor.coordinator.RecoverCommand(ctx, q, e.executor.caller)
-	if ctx.Err() != nil {
+	if identity.CallerCause(ctx) != nil {
 		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 	}
 	if observed.Outcome == identity.CommitOutcomeCommitted && err == nil {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A failure at the caller's deadline is reported as a deadline even when the
+  driver cancels before the context's timer fires, through
+  `identity.CallerCause`; it was reported as unavailable.
+
 - Add `MapCaptchaUsePhoneOTPSignin`, binding one signed CAPTCHA use to the
   `identity.phone.signin` command and refusing every other operation.
 

@@ -245,8 +245,8 @@ func (e *RiskPolicyChangeExecutor) authorizeCurrent(ctx context.Context) (err er
 	}
 	decision, err := e.policy.Authorization.Decide(ctx, caller)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		return identity.UnavailableError{}
 	}

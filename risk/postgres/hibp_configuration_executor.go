@@ -116,8 +116,8 @@ func (e *HIBPConfigurationChangeExecutor) currentState(ctx context.Context) (hib
 	var digest []byte
 	err := e.pool.Raw().QueryRow(ctx, e.authority.currentSQL(false), e.authority.profileArgs()...).Scan(&revision, &generation, &version, &digest)
 	if err != nil {
-		if ctx.Err() != nil {
-			return hibpConfigurationState{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return hibpConfigurationState{}, cause
 		}
 		return hibpConfigurationState{}, risk.ErrEvidenceUnavailable
 	}

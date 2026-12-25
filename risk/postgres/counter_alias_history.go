@@ -64,8 +64,8 @@ func (r *Repository) originalProtectedAccountCounterKeys(ctx context.Context, po
 		return nil, false, nil
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, false, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return nil, false, cause
 		}
 		return nil, false, identity.UnavailableError{}
 	}
