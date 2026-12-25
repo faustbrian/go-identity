@@ -149,11 +149,14 @@ func (p *Contributor) PrepareRequestKey(parent context.Context, k kernel.Request
 		return nil, custodyFailure(ctx)
 	}
 	now = now.UTC().Truncate(time.Microsecond)
-	if !nativeTime(now) || !now.Before(flowExpiry) {
+	if !nativeTime(now) {
 		return nil, identity.ForbiddenError{}
 	}
-	if r.flowKind == otp.FlowAuthorizationAuthenticatedSession && p.sessionTime(originalSession, now) != nil {
-		return nil, identity.ForbiddenError{}
+	// An expired flow or a stale authenticated session is a definite refusal:
+	// the kernel passes ProofDeniedError from the registered session send as a
+	// typed 403, where a ForbiddenError would be redacted to unavailable.
+	if !now.Before(flowExpiry) || r.flowKind == otp.FlowAuthorizationAuthenticatedSession && p.sessionTime(originalSession, now) != nil {
+		return nil, identity.ProofDeniedError{}
 	}
 	expires := now.Add(profile.TTL)
 	if flowExpiry.Before(expires) {

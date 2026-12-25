@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A session OTP send from an expired flow or a stale or expired session is
+  refused with `identity.ProofDeniedError` (a typed 403) instead of a
+  `ForbiddenError` the kernel redacted to unavailable.
 - OTP signin no longer refuses an MFA-enrolled recipient, or one whose factor
   authority is missing or changed, before the attempt. The attempt is charged
   and answered exactly like a wrong code, recovery included, so the response
