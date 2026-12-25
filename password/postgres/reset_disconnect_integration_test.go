@@ -5,7 +5,6 @@ package passwordpostgres
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	primitive "github.com/faustbrian/go-password/v2"
 	database "github.com/faustbrian/go-postgres"
@@ -141,12 +141,30 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			defer stop()
 			ticker := time.NewTicker(10 * time.Millisecond)
 			defer ticker.Stop()
+			if before {
+				// The abandoned original (no retry) is settled by the worker
+				// reconciler, not by a caller's recovery.
+				for {
+					reconciled, _, err := restarted.ReconcileAbandonedResetCompletions(bounded, kernel.AbandonedFeatureCursor{}, 64)
+					if err == nil && reconciled.Settled > 0 {
+						break
+					}
+					select {
+					case <-bounded.Done():
+						t.Fatal("the abandoned completion was not reconciled", err)
+					case <-ticker.C:
+					}
+				}
+				var state string
+				if err := service.pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, command).Scan(&state); err != nil || state != "aborted" {
+					t.Fatal("the reconciled completion did not end aborted", state, err)
+				}
+			}
 			var terminal password.ResetCompleteResult
 			for {
 				result, err := restarted.RecoverResetComplete(bounded, query, caller)
 				if result.Outcome == outcome {
-					var unavailable identity.UnavailableError
-					if result.CommandID != id || result.Validate() != nil || (!before && err != nil) || (before && !errors.As(err, &unavailable)) || collected != 1 {
+					if result.CommandID != id || result.Validate() != nil || (!before && err != nil) || collected != 1 {
 						t.Fatal("completion recovery changed original result or regenerated", err)
 					}
 					terminal = result

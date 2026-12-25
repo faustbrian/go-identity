@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `ResetService.ReconcileAbandonedResetCompletions` for a trusted
+  worker: one bounded page per call of email-link reset completions whose
+  lease expired with no retry, each rolled back to an aborted terminal
+  through the kernel's abandoned-command recovery (with
+  `EraseAbortedPasswordPreparations`, its preparation is erased in the same
+  write). It returns the cursor for the next call.
+
 - `ReadUserAnonymizePasswordCompletion` wraps
   `ErrUserAnonymizeCompletionPending` while no acknowledgement is recorded,
   keeping `ErrPasswordAnonymizationCheckpointAbsent` in the chain, and refuses
