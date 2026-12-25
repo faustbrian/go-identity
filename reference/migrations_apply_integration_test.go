@@ -314,9 +314,18 @@ func TestReferenceMigrationApplySelectedNamespacesAndNoop(t *testing.T) {
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false)
 	// These roles are created only in this explicitly disposable cluster.
+	// A run that stops before the audit install never created them.
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
+		var created int
+		if err := f.pool.Raw().QueryRow(cleanup, "SELECT count(*) FROM pg_catalog.pg_roles WHERE rolname IN ('audit_writer','audit_reader','audit_retention')").Scan(&created); err != nil {
+			t.Error("read owned audit roles", err)
+			return
+		}
+		if created == 0 {
+			return
+		}
 		if _, err := f.pool.Raw().Exec(cleanup, "DROP OWNED BY audit_writer,audit_reader,audit_retention; DROP ROLE audit_writer,audit_reader,audit_retention"); err != nil {
 			t.Error("owned audit role cleanup failed", err)
 		}
