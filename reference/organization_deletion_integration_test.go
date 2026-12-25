@@ -79,11 +79,17 @@ func (p referenceDeletionClosePolicy) Decide(ctx context.Context, c authorizatio
 	return authorization.Decision{Outcome: outcome, Revision: authorization.Revision(p.revision)}, nil
 }
 
-func referenceDeletionProfile() organization.DeletionPreparationConfig {
-	profile := organization.DeletionPreparationConfig{Version: 1, ProofAudience: "reference-organization-lifecycle", ConsumerManifestVersion: "reference-deletion-v1"}
+func referenceDeletionProfile(c reference.StoreConfiguration) organization.DeletionPreparationConfig {
 	// The manifest is exactly the consumers this graph composes.
-	profile.Consumers = []organization.DeletionConsumerContract{organization.NewDeletionConsumerContract("organization", 1)}
-	return profile
+	return organization.DeletionPreparationConfig{Version: 1, ProofAudience: "reference-organization-lifecycle", ConsumerManifestVersion: "reference-deletion-v1", Consumers: reference.OrganizationDeletionManifest(c)}
+}
+
+func referenceDeletionKey(seed byte) identity.LifecycleAcknowledgementEvidenceKey {
+	k, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, [32]byte{seed})
+	if err != nil {
+		panic(err)
+	}
+	return k
 }
 
 func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConfiguration) {
@@ -91,10 +97,11 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 	c.PasswordVerification.Native.Targets = append(c.PasswordVerification.Native.Targets, passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: string(organization.Delete), Audience: "reference-organization-lifecycle"})
 	c.Organization.Deletion = &reference.OrganizationDeletionConfiguration{
 		Primary:    passwordpg.ActionPrimaryConfig{Action: string(organization.Delete), Audience: "reference-organization-lifecycle", MaximumAge: 2 * time.Minute, Transport: session.CredentialBearer},
-		Profile:    referenceDeletionProfile(),
+		Profile:    referenceDeletionProfile(*c),
 		CascadeKey: [32]byte{41},
 		Hold:       organization.OrganizationHoldConfig{Profile: organization.OrganizationHoldProfile{Version: 1, TenantID: otpTenant, ActorID: referenceDeletionPrivacyAdmin, AuthorityID: "reference-legal-operator", PolicyVersion: c.Organization.Core.PolicyVersion}, Authorization: referenceLegalHoldPolicy{revision: c.Organization.Core.PolicyVersion}},
-		Closure:    reference.OrganizationDeletionClosureConfiguration{ActorID: referenceDeletionReconciler, Authorization: referenceDeletionClosePolicy{revision: c.Organization.Core.PolicyVersion}, EvidenceKey: referenceDeletionEvidenceKey},
+		Closure: reference.OrganizationDeletionClosureConfiguration{ActorID: referenceDeletionReconciler, Authorization: referenceDeletionClosePolicy{revision: c.Organization.Core.PolicyVersion}, EvidenceKey: referenceDeletionEvidenceKey,
+			SessionEvidenceKey: referenceDeletionKey(44), SessionCacheEvidenceKey: referenceDeletionKey(45), APIKeyEvidenceKey: referenceDeletionKey(46), APIKeyCacheEvidenceKey: referenceDeletionKey(47), SessionBatchLimit: 50},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
 	c.PasswordSignup.Native.SelectUser = func(ctx context.Context) (identity.UserID, error) {
@@ -112,7 +119,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 
 func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
 	t.Helper()
-	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "consumers-omitted", "consumers-uncomposed"} {
+	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "consumers-omitted", "consumers-uncomposed"} {
 		candidate, org := c, *c.Organization
 		candidate.Organization = &org
 		http := *c.HTTPOrganization
@@ -147,12 +154,16 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 			org.Deletion.Closure.Authorization = nil
 		case "closure-key":
 			org.Deletion.Closure.EvidenceKey = identity.LifecycleAcknowledgementEvidenceKey{}
+		case "session-key":
+			org.Deletion.Closure.SessionEvidenceKey = identity.LifecycleAcknowledgementEvidenceKey{}
+		case "session-limit":
+			org.Deletion.Closure.SessionBatchLimit = 0
 		case "consumers-omitted":
-			// Leaving out a composed consumer is refused.
-			org.Deletion.Profile.Consumers = nil
+			// Leaving out an installed consumer, the session store, is refused.
+			org.Deletion.Profile.Consumers = slices.DeleteFunc(slices.Clone(org.Deletion.Profile.Consumers), func(c organization.DeletionConsumerContract) bool { return c.ID == "identity/session" })
 		case "consumers-uncomposed":
 			// Naming a consumer this graph does not compose is refused.
-			org.Deletion.Profile.Consumers = append(slices.Clone(org.Deletion.Profile.Consumers), organization.NewDeletionConsumerContract("audit", 1))
+			org.Deletion.Profile.Consumers = append(slices.Clone(org.Deletion.Profile.Consumers), organization.NewDeletionConsumerContract("identity/impersonation", 1))
 		}
 		if graph, err := reference.ComposeStores(candidate, deps); err == nil {
 			bounded, stop := context.WithTimeout(context.Background(), time.Second)
@@ -390,14 +401,70 @@ var referenceDeletionEvidenceKey = func() identity.LifecycleAcknowledgementEvide
 func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, org organization.ID, plan organizationhttp.DeletionPlanResponse) {
 	t.Helper()
 	composed, err := features.OrganizationDeletionComposedConsumers()
-	if err != nil || !slices.Equal(composed, []string{"organization"}) {
-		t.Fatal("the composed deletion consumers are not the frozen manifest", composed, err)
+	if err != nil || !slices.Contains(composed, "organization") || !slices.Contains(composed, "identity/session") || !slices.Contains(composed, "audit") || !slices.Contains(composed, "authorization") {
+		t.Fatal("the composed deletion consumers leave out an installed consumer", composed, err)
+	}
+	reconciled, err := features.OrganizationDeletionReconciledConsumers()
+	if err != nil || !slices.Contains(reconciled, "organization") || !slices.Contains(reconciled, "identity/session") || slices.Contains(reconciled, "audit") {
+		t.Fatal("the reconciled consumers are wrong", reconciled, err)
 	}
 	var frozen []string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT coalesce(array_agg(consumer_id ORDER BY consumer_id),'{}') FROM organization.deletion_cascade_consumers WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(plan.CascadeID)).Scan(&frozen); err != nil || !slices.Equal(frozen, composed) {
 		t.Fatal("the admission did not freeze the composed manifest", frozen, err)
 	}
 	request := reference.OrganizationDeletionReconcileRequest{OrganizationID: org, CascadeID: plan.CascadeID, Generation: plan.Generation, CorrelationID: "deletion-close"}
+	// Audit and authorization have no consumer yet, so the deletion pends:
+	// it never closes without them.
+	if got, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || got != organization.CascadeDeletionPending {
+		t.Fatal("a deletion with unwired consumers did not pend", got, err)
+	}
+	closer, err := features.OrganizationDeletionClosure()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := closer.AcknowledgedConsumers(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
+	if err != nil || !slices.Equal(done, reconciled) {
+		t.Fatal("the reconciler did not acknowledge exactly its consumers", done, reconciled, err)
+	}
+	var rows int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(plan.CascadeID)).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || again != organization.CascadeDeletionPending {
+		t.Fatal("a retried reconcile changed", again, err)
+	}
+	var after int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(plan.CascadeID)).Scan(&after); err != nil || after != rows {
+		t.Fatal("a retried reconcile added acknowledgements", rows, after, err)
+	}
+	// Test-only stand-ins for the composed consumers not wired yet; the
+	// reconciler then closes the deletion as deleted.
+	profile, event, err := closer.AdmissionEvent(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, consumer := range composed {
+		if slices.Contains(reconciled, consumer) {
+			continue
+		}
+		ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(plan.CascadeID), Generation: plan.Generation, ConsumerID: consumer, ContractVersion: 1,
+			EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: 3, MutationVersion: 3,
+			Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UnixMicro()}, referenceDeletionEvidenceKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := f.pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = closer.Acknowledge(ctx, tx, otpTenant, org, ack); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal("stand-in", consumer, err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 	got, err := features.ReconcileOrganizationDeletion(ctx, request)
 	if err != nil || got != organization.CascadeDeleted {
 		t.Fatal("the reconciler did not close the deletion as deleted", got, err)

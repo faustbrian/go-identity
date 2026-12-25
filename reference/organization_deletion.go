@@ -4,9 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/faustbrian/go-identity/apikey"
+	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"
+	apikeyvalkey "github.com/faustbrian/go-identity/apikey/valkey"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	sessionvalkey "github.com/faustbrian/go-identity/session/valkey"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
 	"io"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -42,11 +52,23 @@ type OrganizationDeletionConfiguration struct {
 // account that closes admitted deletions. Authorization must allow exactly
 // that account organization.deletion.close on the organization resource. Each
 // deletion closes against the consumer manifest it froze at admission.
-// EvidenceKey seals the organization's own acknowledgement.
+// EvidenceKey seals the organization's own acknowledgement; each wired
+// consumer seals its own with its own key. SessionEvidenceKey and
+// SessionBatchLimit (sessions revoked per pass) are required;
+// SessionCacheEvidenceKey when the session cache is composed;
+// APIKeyEvidenceKey and APIKeyCacheEvidenceKey when API keys (and their
+// cache) are composed with the organization archive revoker. Every consumer
+// writes in the one PostgreSQL database the graph owns, so its effect and its
+// acknowledgement commit together.
 type OrganizationDeletionClosureConfiguration struct {
-	ActorID       identity.ActorID
-	Authorization authorization.Service
-	EvidenceKey   identity.LifecycleAcknowledgementEvidenceKey
+	ActorID                 identity.ActorID
+	Authorization           authorization.Service
+	EvidenceKey             identity.LifecycleAcknowledgementEvidenceKey
+	SessionEvidenceKey      identity.LifecycleAcknowledgementEvidenceKey
+	SessionCacheEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	APIKeyEvidenceKey       identity.LifecycleAcknowledgementEvidenceKey
+	APIKeyCacheEvidenceKey  identity.LifecycleAcknowledgementEvidenceKey
+	SessionBatchLimit       int
 }
 
 // Format redacts retained primary configuration and keys.
@@ -73,14 +95,19 @@ type organizationDeletionState struct {
 	holds      *organizationpg.OrganizationHoldService
 	closure    *organizationpg.DeletionClosureService
 	composed   []string
+	reconciled []string
 	key        identity.LifecycleAcknowledgementEvidenceKey
 	tenant     identity.TenantID
+	pool       *database.Pool
+	sessions   *sessionpg.OrganizationDeletionSessionConsumer
+	cache      *sessionvalkey.OrganizationDeletionCacheConsumer
+	keys       OrganizationDeletionClosureConfiguration
 	cascadeKey [32]byte
 	mu         sync.Mutex
 	plans      *organizationpg.DeletionPlanService
 }
 
-func composeOrganizationDeletion(n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService) (*organizationDeletionState, error) {
+func composeOrganizationDeletion(c StoreConfiguration, pool *database.Pool, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService) (*organizationDeletionState, error) {
 	d := n.Deletion
 	primary := d.Primary
 	if n.Lifecycle == nil || d.CascadeKey == ([32]byte{}) || proofs == nil || proofs.native == nil || primary.Action != string(organization.Delete) || primary.Audience != n.Core.Lifecycle.ProofAudience || primary.Transport != session.CredentialBearer || len(primary.CSRFKeys) != 0 {
@@ -92,7 +119,7 @@ func composeOrganizationDeletion(n OrganizationConfiguration, proofs *passwordVe
 	}
 	// The manifest is exactly the composed consumers at their contract
 	// versions: an installed consumer can be neither left out nor added.
-	composed := organizationDeletionComposedConsumers()
+	composed := organizationDeletionComposedConsumers(c)
 	if len(d.Profile.Consumers) != len(composed) {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_consumers"}
 	}
@@ -101,8 +128,25 @@ func composeOrganizationDeletion(n OrganizationConfiguration, proofs *passwordVe
 			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_consumers"}
 		}
 	}
-	if d.Closure.EvidenceKey == (identity.LifecycleAcknowledgementEvidenceKey{}) {
+	zero := identity.LifecycleAcknowledgementEvidenceKey{}
+	if d.Closure.EvidenceKey == zero || d.Closure.SessionEvidenceKey == zero || d.Closure.SessionBatchLimit < 1 || d.Closure.SessionBatchLimit > 1000 || pool == nil || sessionOwner == nil ||
+		slices.Contains(composed, "identity/session/valkey") && d.Closure.SessionCacheEvidenceKey == zero ||
+		slices.Contains(composed, "identity/apikey") && d.Closure.APIKeyEvidenceKey == zero ||
+		slices.Contains(composed, "identity/apikey/valkey") && d.Closure.APIKeyCacheEvidenceKey == zero {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
+	}
+	sessions, err := sessionpg.NewOrganizationDeletionSessionConsumer(pool, sessionpg.OrganizationDeletionSessionConsumerConfig{Repository: sessionOwner.config.Execution.Repository, EvidenceKey: d.Closure.SessionEvidenceKey, Limit: d.Closure.SessionBatchLimit})
+	if err != nil {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_session"}
+	}
+	var cache *sessionvalkey.OrganizationDeletionCacheConsumer
+	if slices.Contains(composed, "identity/session/valkey") {
+		if sessionOwner.cache == nil || sessionOwner.cache.native == nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_session_cache"}
+		}
+		if cache, err = sessionvalkey.NewOrganizationDeletionCacheConsumer(sessionOwner.cache.native, d.Closure.SessionCacheEvidenceKey); err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_session_cache"}
+		}
 	}
 	config := organizationpg.DeletionPlanConfig{Profile: d.Profile, Primary: source}
 	// Every check that needs no database runs now, so misconfiguration fails
@@ -118,7 +162,7 @@ func composeOrganizationDeletion(n OrganizationConfiguration, proofs *passwordVe
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, cascadeKey: d.CascadeKey}, nil
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, cascadeKey: d.CascadeKey}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -192,25 +236,104 @@ func (f FeatureSet) OrganizationDeletionClosure() (*organizationpg.DeletionClosu
 	return f.state.features.organization.deletion.closure, nil
 }
 
-// organizationDeletionComposedConsumers lists, in manifest order, the
-// deletion consumers whose acknowledgement this graph's reconciler produces.
-// Only the organization owner is composed today.
-func organizationDeletionComposedConsumers() []string {
-	return []string{"organization"}
+// organizationDeletionComposedConsumers lists, in manifest order, every
+// deletion consumer this graph installs: the organization, session,
+// authorization and audit owners always, and each optional module when it is
+// selected. It is fail-closed: a consumer whose reconciler is not wired yet
+// stays in the manifest, so its deletions pend rather than close without it.
+func organizationDeletionComposedConsumers(c StoreConfiguration) []string {
+	installed := map[string]bool{"organization": true, "identity/session": true, "authorization": true, "audit": true}
+	installed["identity/session/valkey"] = c.Session != nil && c.Session.Cache != nil
+	installed["identity/apikey"] = c.APIKey != nil
+	installed["identity/apikey/valkey"] = c.APIKey != nil && (c.APIKey.Valkey != nil || c.APIKey.OrganizationValkey != nil)
+	installed["identity/impersonation"] = c.Impersonation != nil
+	installed["identity/delivery"] = c.Delivery != nil
+	installed["sso"] = storeSelects(c, "SSO", "HTTPSSO", "Enterprise")
+	installed["scim"] = storeSelects(c, "SCIM", "HTTPSCIM", "HTTPManagedSCIM")
+	installed["scim/organization"] = installed["scim"]
+	installed["oauth-server"] = c.OAuthWorkload != nil || c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || c.OAuthUserAPIKeyExchange != nil || c.OAuthOrganizationAPIKeyExchange != nil
+	installed["oauth-server/oidc"] = c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil
+	installed["authorization/valkey"] = c.SSOProviderDeletionAuthorizationCache != nil
+	var out []string
+	for _, consumer := range organization.OrganizationDeletionConsumers() {
+		if installed[consumer] {
+			out = append(out, consumer)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
-// OrganizationDeletionComposedConsumers returns the deletion consumers this
-// graph composes, in manifest order: exactly the manifest each admitted
-// deletion freezes. A test stands in only for manifest consumers outside it,
-// of which there are none.
+// OrganizationDeletionManifest returns the deletion consumer manifest a graph
+// built from c composes, at contract version 1: the value
+// OrganizationDeletionConfiguration.Profile.Consumers must hold. It performs
+// no IO.
+func OrganizationDeletionManifest(c StoreConfiguration) []organization.DeletionConsumerContract {
+	var out []organization.DeletionConsumerContract
+	for _, consumer := range organizationDeletionComposedConsumers(c) {
+		out = append(out, organization.NewDeletionConsumerContract(consumer, 1))
+	}
+	return out
+}
+
+// storeSelects reports whether any StoreConfiguration field named with one of
+// prefixes is selected (non-zero). New fields of a module family are covered
+// without editing the list.
+func storeSelects(c StoreConfiguration, prefixes ...string) bool {
+	v := reflect.ValueOf(c)
+	t := v.Type()
+	for i := range t.NumField() {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(t.Field(i).Name, prefix) && !v.Field(i).IsZero() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// organizationDeletionReconciledConsumers lists the composed consumers whose
+// acknowledgement ReconcileOrganizationDeletion produces: the organization,
+// the session store and its cache, and API keys and their cache when the
+// organization archive revoker is selected. The rest stay pending until
+// their consumer is wired.
+func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
+	archive := c.APIKey != nil && c.APIKey.OrganizationArchive != nil
+	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": archive, "identity/apikey/valkey": archive}
+	return slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return !wired[consumer] })
+}
+
+// OrganizationDeletionComposedConsumers returns, in manifest order, every
+// deletion consumer this graph installs: exactly the manifest each admitted
+// deletion freezes.
 func (f FeatureSet) OrganizationDeletionComposedConsumers() ([]string, error) {
+	d, err := f.organizationDeletion()
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(d.composed), nil
+}
+
+// OrganizationDeletionReconciledConsumers returns the composed consumers whose
+// acknowledgement ReconcileOrganizationDeletion produces. A deletion closes
+// only once every other composed consumer has acknowledged by other means;
+// until then it pends.
+func (f FeatureSet) OrganizationDeletionReconciledConsumers() ([]string, error) {
+	d, err := f.organizationDeletion()
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(d.reconciled), nil
+}
+
+func (f FeatureSet) organizationDeletion() (*organizationDeletionState, error) {
 	if err := organizationSelected(f.state, false); err != nil {
 		return nil, err
 	}
 	if f.state.features.organization.deletion == nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion"}
 	}
-	return slices.Clone(f.state.features.organization.deletion.composed), nil
+	return f.state.features.organization.deletion, nil
 }
 
 // OrganizationDeletionReconcileRequest selects one admitted deletion.
@@ -221,25 +344,123 @@ type OrganizationDeletionReconcileRequest struct {
 	CorrelationID  string
 }
 
-// ReconcileOrganizationDeletion runs every composed consumer of one admitted
-// deletion, records the organization's own acknowledgement, and closes it.
-// It returns the closure status: deletion-pending while a consumer is
-// incomplete. It is idempotent; a worker or Go caller retries it. No HTTP
-// route reaches it.
+// ReconcileOrganizationDeletion runs every reconciled consumer of one
+// admitted deletion that has not acknowledged yet, each in its own
+// transaction with its acknowledgement, records the organization's own
+// acknowledgement, and closes the deletion. It returns the closure status:
+// deletion-pending while any composed consumer is incomplete. It is
+// idempotent and adds no acknowledgement on a retry; a worker or Go caller
+// retries it. No HTTP route reaches it.
 func (f FeatureSet) ReconcileOrganizationDeletion(ctx context.Context, r OrganizationDeletionReconcileRequest) (organization.LifecycleCascadeStatus, error) {
-	if err := organizationSelected(f.state, false); err != nil {
+	d, err := f.organizationDeletion()
+	if err != nil {
 		return 0, err
 	}
-	d := f.state.features.organization.deletion
-	if d == nil || ctx == nil {
+	if ctx == nil {
 		return 0, identity.InvalidInputError{Field: "reference_organization_deletion"}
 	}
-	tenant := d.tenant
-	if err := d.closure.AcknowledgeOrganization(ctx, tenant, r.OrganizationID, r.CascadeID, r.Generation, d.key); err != nil && !errors.Is(err, organization.ErrConflict) {
+	profile, event, err := d.closure.AdmissionEvent(ctx, d.tenant, r.OrganizationID, r.CascadeID, r.Generation)
+	switch {
+	case errors.Is(err, organization.ErrConflict):
+		// Not pending: Close reports the existing closure or refuses.
+	case err != nil:
 		return 0, err
+	default:
+		if err = d.reconcileConsumers(ctx, f, r, profile, event); err != nil {
+			return 0, err
+		}
+		if err = d.closure.AcknowledgeOrganization(ctx, d.tenant, r.OrganizationID, r.CascadeID, r.Generation, d.key); err != nil && !errors.Is(err, organization.ErrConflict) {
+			return 0, err
+		}
 	}
-	got, err := d.closure.Close(ctx, organizationpg.DeletionCloseRequest{TenantID: tenant, OrganizationID: r.OrganizationID, CascadeID: r.CascadeID, Generation: r.Generation, CorrelationID: r.CorrelationID})
+	got, err := d.closure.Close(ctx, organizationpg.DeletionCloseRequest{TenantID: d.tenant, OrganizationID: r.OrganizationID, CascadeID: r.CascadeID, Generation: r.Generation, CorrelationID: r.CorrelationID})
 	return got.Status, err
+}
+
+// maximumSessionPasses bounds one reconcile's session revocation passes.
+const maximumSessionPasses = 1024
+
+func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f FeatureSet, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string) error {
+	done, err := d.closure.AcknowledgedConsumers(ctx, d.tenant, r.OrganizationID, r.CascadeID, r.Generation)
+	if err != nil {
+		return err
+	}
+	acknowledged := func(consumer string) bool { return slices.Contains(done, consumer) }
+	record := func(ack identity.LifecycleAcknowledgementV1) error {
+		return pgx.BeginFunc(ctx, d.pool.Raw(), func(tx pgx.Tx) error { return d.closure.Acknowledge(ctx, tx, d.tenant, r.OrganizationID, ack) })
+	}
+	// The session consumer revokes in bounded passes; a pass with nothing left
+	// seals its acknowledgement, recorded in that pass's transaction unless it
+	// was recorded before. Its sealed value carries the epoch the cache
+	// consumer cites.
+	scope := sessionpg.OrganizationDeletionScope{TenantID: d.tenant, OrganizationID: string(r.OrganizationID), CascadeID: identity.CascadeID(r.CascadeID), Generation: r.Generation, ContractVersion: 1, EventProfile: profile, EventID: event}
+	var sessionAck identity.LifecycleAcknowledgementV1
+	for pass := 0; !sessionAck.Valid(); pass++ {
+		if pass == maximumSessionPasses {
+			return nil
+		}
+		if err = pgx.BeginFunc(ctx, d.pool.Raw(), func(tx pgx.Tx) error {
+			got, err := d.sessions.Apply(ctx, tx, scope)
+			if err != nil || got.Remaining {
+				return err
+			}
+			sessionAck = got.Acknowledgement
+			if acknowledged("identity/session") {
+				return nil
+			}
+			return d.closure.Acknowledge(ctx, tx, d.tenant, r.OrganizationID, got.Acknowledgement)
+		}); err != nil {
+			return err
+		}
+	}
+	if d.cache != nil && !acknowledged("identity/session/valkey") {
+		ack, err := d.cache.Apply(ctx, sessionvalkey.OrganizationDeletionCacheScope{TenantID: d.tenant, ContractVersion: 1, SessionAcknowledgement: sessionAck}, func(ctx context.Context, after string) ([]string, error) {
+			return d.sessions.RevokedSessions(ctx, scope, after, d.keys.SessionBatchLimit)
+		})
+		if err != nil {
+			return err
+		}
+		if err = record(ack); err != nil {
+			return err
+		}
+	}
+	if !slices.Contains(d.reconciled, "identity/apikey") {
+		return nil
+	}
+	keys := f.state.features.apiKey
+	if keys == nil || keys.archive == nil {
+		return identity.UnavailableError{}
+	}
+	consumer, err := apikeypg.NewOrganizationDeletionAPIKeyConsumer(keys.archive, d.keys.APIKeyEvidenceKey)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	keyScope := apikeypg.OrganizationDeletionScope{TenantID: d.tenant, OrganizationID: apikey.OrganizationID(r.OrganizationID), CascadeID: identity.CascadeID(r.CascadeID), Generation: r.Generation, ContractVersion: 1, EventProfile: profile, EventID: event}
+	if _, err = consumer.Drain(ctx, keyScope); err != nil {
+		return err
+	}
+	var keyAck identity.LifecycleAcknowledgementV1
+	if err = pgx.BeginFunc(ctx, d.pool.Raw(), func(tx pgx.Tx) error {
+		got, err := consumer.Apply(ctx, tx, keyScope)
+		if err != nil || got.Remaining {
+			return err
+		}
+		keyAck = got.Acknowledgement
+		if acknowledged("identity/apikey") {
+			return nil
+		}
+		return d.closure.Acknowledge(ctx, tx, d.tenant, r.OrganizationID, got.Acknowledgement)
+	}); err != nil || !keyAck.Valid() {
+		return err
+	}
+	if slices.Contains(d.reconciled, "identity/apikey/valkey") && !acknowledged("identity/apikey/valkey") {
+		ack, err := apikeyvalkey.AcknowledgeOrganizationDeletion(apikeyvalkey.OrganizationDeletionCacheScope{ContractVersion: 1, APIKeyAcknowledgement: keyAck}, d.keys.APIKeyCacheEvidenceKey, time.Now())
+		if err != nil {
+			return identity.UnavailableError{}
+		}
+		return record(ack)
+	}
+	return nil
 }
 
 // deletionPorts keeps an unselected deletion owner a nil interface, so the

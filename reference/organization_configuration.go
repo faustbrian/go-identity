@@ -435,7 +435,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		state.transferAudience, state.transferProofs = n.Core.OwnerTransferAudience, proofs.proofs
 	}
 	if n.Deletion != nil {
-		if state.deletion, err = composeOrganizationDeletion(n, proofs, operations); err != nil {
+		if state.deletion, err = composeOrganizationDeletion(c, d.PostgreSQL, sessions, n, proofs, operations); err != nil {
 			return nil, err
 		}
 	}
