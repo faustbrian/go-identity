@@ -80,8 +80,9 @@
   and velocity recovery stays unavailable when
   `VelocityStoreConfiguration.PublicationLifecycle` is set. Plan and Apply
   include it. Apply's discovery no longer reads the clock-lead readiness
-  guards as collision guards, so Apply over a single-connection pool does not
-  wait for a second connection. Check still reports an unrecorded clock-lead
+  guards as collision guards, so those guards no longer make Apply over a
+  single-connection pool wait for a second connection; other collision guards
+  still read through the pool. Check still reports an unrecorded clock-lead
   CHECK as incompatible.
 
 - Add `UserAnonymization.OAuth` and `FeatureSet.UserAnonymizationOAuth`,
