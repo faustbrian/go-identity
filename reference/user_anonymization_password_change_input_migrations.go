@@ -71,12 +71,18 @@ func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx conte
 		if err != nil {
 			return nil, err
 		}
+		retired, err := (kernel.UserAnonymizeMFARetiredRequestInputMigrationSource{Version: mfaInput + 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, retired...)
 		history = append(append([]migrations.Migration(nil), history...), steps...)
-		owners[mfaInput], owners[mfaInput+1] = "identity/postgres", "identity/postgres"
+		owners[mfaInput], owners[mfaInput+1], owners[mfaInput+2] = "identity/postgres", "identity/postgres", "identity/postgres"
 		guards = append(guards, migrationGuard{version: mfaInput, schema: "identity",
 			columns:     []string{"identity_command_id_claims.mfa_preparation_retired_by"},
 			constraints: []string{"identity_command_id_claims.identity_mfa_preparation_retirement_shape"},
 			functions:   []string{"guard_mfa_request_input_disposition", "guard_mfa_preparation_retirement", "mfa_unclaimed_preparation_admitted", "require_mfa_unclaimed_preparation_erased"}})
+		guards = append(guards, migrationGuard{version: mfaInput + 2, schema: "identity", functions: []string{"mfa_retired_preparation_admitted"}})
 	}
 	return append(catalog, migrationHistory{
 		namespace: "identity_request_preparation_disposition",

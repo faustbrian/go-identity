@@ -110,9 +110,10 @@ func proveReferenceMFACompletion(t *testing.T, ctx context.Context, f liveStores
 		if _, err := worker.CompletionStatus(ctx, scope); !errors.Is(err, mfapg.ErrUserAnonymizeMFACompletionAbsent) {
 			t.Fatal("an absent MFA acknowledgement was readable", err)
 		}
-		var orphan []byte
+		var orphan, expired []byte
 		if i == 0 {
-			orphan = seedReferenceMFAUnclaimedInput(t, ctx, f, scope)
+			orphan = seedReferenceMFAUnclaimedInput(t, ctx, f, scope, 0x01, false)
+			expired = seedReferenceMFAUnclaimedInput(t, ctx, f, scope, 0x02, true)
 			setReferenceUserLegalHold(t, ctx, f, scope, true)
 			held, err := worker.Complete(ctx, scope)
 			if err != nil || held.State != mfapg.UserAnonymizeMFACompletionPending || !held.Held || held.Acknowledgement.Valid() {
@@ -191,6 +192,13 @@ func proveReferenceMFACompletion(t *testing.T, ctx context.Context, f liveStores
 			if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
  VALUES($1,$2,'identity.mfa.otp-send',decode(repeat('01',32),'hex'),1,decode('a0','hex'))`, orphan, string(scope.TenantID)); err == nil {
 				t.Fatal("a retired MFA command ID was claimed for execution")
+			}
+		}
+		if expired != nil {
+			var erased bool
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.identity_command_id_claims WHERE command_id=$1 AND retired AND mfa_preparation_retired_by IS NULL)
+ AND EXISTS(SELECT 1 FROM identity.request_key_mappings WHERE command_id=$1 AND request_preparation_ciphertext IS NULL)`, expired).Scan(&erased); err != nil || !erased {
+				t.Fatal("the input of an expired MFA key was not erased under its existing retirement", err)
 			}
 		}
 		completed, err := worker.Complete(ctx, scope)
@@ -290,16 +298,23 @@ func describeReferenceMFAResidual(t *testing.T, ctx context.Context, f liveStore
 }
 
 // seedReferenceMFAUnclaimedInput resolves an MFA key without executing it: a
-// sealed otp-send mapping of the target with no claim and no command.
-func seedReferenceMFAUnclaimedInput(t *testing.T, ctx context.Context, f liveStores, scope kernel.UserAnonymizeCascadeScope) []byte {
+// sealed otp-send mapping of the target with no command, and with a retired
+// claim from another owner when retired is set.
+func seedReferenceMFAUnclaimedInput(t *testing.T, ctx context.Context, f liveStores, scope kernel.UserAnonymizeCascadeScope, n byte, retired bool) []byte {
 	t.Helper()
 	key := make([]byte, 16)
-	key[0], key[15] = 0x7c, 0x01
+	key[0], key[15] = 0x7c, n
 	if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity.request_key_mappings(namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest,command_id,fingerprint,fingerprint_key_version,safe_fields,
  request_preparation_identity,request_preparation_ciphertext)
  SELECT namespace,$2,$3,'user','POST','identity.mfa.otp-send',decode(lpad(encode($1,'hex'),64,'0'),'hex'),$1,decode(repeat('01',32),'hex'),1,decode('a0','hex'),
  decode(repeat('06',32),'hex'),decode(repeat('5f',96),'hex') FROM identity.request_key_namespaces ORDER BY namespace LIMIT 1`, key, string(scope.TenantID), string(scope.UserID)); err != nil {
 		t.Fatal("seed an unclaimed MFA request input", err)
+	}
+	if retired {
+		// As request-key expiry does: retire the ID, leave the sealed input.
+		if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,retired) VALUES($1,true)`, key); err != nil {
+			t.Fatal("seed an expired MFA key", err)
+		}
 	}
 	return key
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- MFA completion installs the retired MFA input step, so inputs of expired
+  MFA request keys are erased before the acknowledgement.
+
 - Add `UserAnonymization.MFACompletion`: the MFA material worker gains
   SweepSecurityKeys, Complete and CompletionStatus for the native
   identity/mfa acknowledgement, and ApplyToOwner and ApplicationStatus for
