@@ -59,7 +59,8 @@ func RequireDecoyStorage(ctx context.Context, pool *database.Pool, schema string
 // PurgeExpiredOTPDecoys deletes at most limit (1..256) decoy challenges whose
 // expiry is past the retention grace, oldest first, skipping rows another
 // purge holds. It never touches a real challenge: the database refuses that
-// DELETE. Worker-only; the pool is borrowed and one bounded statement runs.
+// DELETE. Worker-only; the pool is borrowed and at most two bounded
+// statements run, one for issued decoys and one for terminal ones.
 func PurgeExpiredOTPDecoys(ctx context.Context, pool *database.Pool, schema string, limit int) (int, error) {
 	if ctx == nil || pool == nil || pool.Raw() == nil || !validSchema(schema) || limit < 1 || limit > 256 {
 		return 0, identity.InvalidInputError{Field: "otp_decoy_purge"}
