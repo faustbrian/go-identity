@@ -182,20 +182,7 @@ func (s StoreSet) requireFrozenRecordLineage(ctx context.Context, catalog []migr
 		}) {
 			continue
 		}
-		versions := make([]int64, 0, len(history.history))
-		for _, step := range history.history {
-			version := step.Version()
-			if version > math.MaxInt64 {
-				return identity.InvalidInputError{Field: "reference_mfa_clock_lead_frozen"}
-			}
-			versions = append(versions, int64(version))
-		}
-		var complete bool
-		ledger := "golib_migrations_" + history.namespace
-		err := s.state.pool.Raw().QueryRow(ctx, `SELECT pg_catalog.to_regclass('public.'||pg_catalog.quote_ident($1)) IS NOT NULL`, ledger).Scan(&complete)
-		if err == nil && complete {
-			err = s.state.pool.Raw().QueryRow(ctx, `SELECT count(DISTINCT version)=cardinality($1::bigint[]) FROM public.`+pgx.Identifier{ledger}.Sanitize()+` WHERE version=ANY($1::bigint[])`, versions).Scan(&complete)
-		}
+		complete, err := s.historyRecorded(ctx, history)
 		if err != nil {
 			return err
 		}
@@ -272,4 +259,26 @@ func mfaClockLeadReadiness(err error) (ReadinessCode, bool) {
 	default:
 		return "schema_unavailable", false
 	}
+}
+
+// historyRecorded reports whether every step of history is recorded in its
+// native ledger. A missing ledger records nothing. A version beyond int64 does
+// not fit the ledger's bigint and is refused with reference_migration_version
+// before any query.
+func (s StoreSet) historyRecorded(ctx context.Context, history migrationHistory) (bool, error) {
+	versions := make([]int64, 0, len(history.history))
+	for _, step := range history.history {
+		version := step.Version()
+		if version > math.MaxInt64 {
+			return false, identity.InvalidInputError{Field: "reference_migration_version"}
+		}
+		versions = append(versions, int64(version))
+	}
+	var complete bool
+	ledger := "golib_migrations_" + history.namespace
+	err := s.state.pool.Raw().QueryRow(ctx, `SELECT pg_catalog.to_regclass('public.'||pg_catalog.quote_ident($1)) IS NOT NULL`, ledger).Scan(&complete)
+	if err == nil && complete {
+		err = s.state.pool.Raw().QueryRow(ctx, `SELECT count(DISTINCT version)=cardinality($1::bigint[]) FROM public.`+pgx.Identifier{ledger}.Sanitize()+` WHERE version=ANY($1::bigint[])`, versions).Scan(&complete)
+	}
+	return complete, err
 }
