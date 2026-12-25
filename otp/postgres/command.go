@@ -287,6 +287,17 @@ func (c *AttemptCodec) mapAttemptProfile(ctx context.Context, a otp.AttemptComma
 }
 
 func otpField(name string) bool { return name == "otp" || strings.HasPrefix(name, "otp.") }
+
+// uncommittedCause is the caller's cause for a result that did not commit.
+// A committed result is final, so a deadline passing afterwards never
+// replaces it.
+func uncommittedCause(ctx context.Context, outcome identity.CommitOutcome) error {
+	if outcome == identity.CommitOutcomeCommitted {
+		return nil
+	}
+	return identity.CallerCause(ctx)
+}
+
 func custodyFailure(ctx context.Context) error {
 	if err := identity.CallerCause(ctx); err != nil {
 		return err

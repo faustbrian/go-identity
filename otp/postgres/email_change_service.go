@@ -267,7 +267,7 @@ func (s *EmailChangeService) EmailChangeRequest(ctx context.Context, r otp.Email
 		if recover() != nil {
 			out, err = otp.SendResult{}, ErrUnavailable
 		}
-		if cause := identity.CallerCause(ctx); cause != nil {
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 	}()
@@ -377,7 +377,7 @@ func (s *EmailChangeService) EmailChangeConfirm(ctx context.Context, r otp.Email
 		if recover() != nil {
 			out.Address, err = identity.IdentifierProjection{}, ErrUnavailable
 		}
-		if cause := identity.CallerCause(ctx); cause != nil {
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
 			out.Address, err = identity.IdentifierProjection{}, cause
 		}
 	}()
@@ -404,7 +404,7 @@ func (s *EmailChangeService) RecoverEmailChange(ctx context.Context, r otp.Email
 		if recover() != nil {
 			out.Address, err = identity.IdentifierProjection{}, ErrUnavailable
 		}
-		if cause := identity.CallerCause(ctx); cause != nil {
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
 			out.Address, err = identity.IdentifierProjection{}, cause
 		}
 	}()

@@ -36,3 +36,17 @@ func TestFailureMappingReportsAPassedDeadline(t *testing.T) {
 	}
 	_ = driver
 }
+
+// A committed result is final: a deadline passing after it never replaces
+// it, while an uncommitted result still reports the caller's cause.
+func TestUncommittedCauseKeepsACommittedResult(t *testing.T) {
+	expired := pendingTimerContext{Context: context.Background(), deadline: time.Now().Add(-time.Millisecond)}
+	if err := uncommittedCause(expired, identity.CommitOutcomeCommitted); err != nil {
+		t.Fatalf("uncommittedCause(committed) = %v, want nil", err)
+	}
+	for _, outcome := range []identity.CommitOutcome{identity.CommitOutcomeUnknown, identity.CommitOutcomeInProgress, identity.CommitOutcomeNotCommitted, identity.CommitOutcomeConflict} {
+		if err := uncommittedCause(expired, outcome); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("uncommittedCause(%v) = %v, want the deadline", outcome, err)
+		}
+	}
+}

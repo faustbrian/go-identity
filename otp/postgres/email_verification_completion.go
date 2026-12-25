@@ -37,7 +37,7 @@ func (s *EmailVerificationService) emailVerify(ctx context.Context, r otp.EmailV
 		if recover() != nil {
 			out.Address, err = identity.IdentifierProjection{}, ErrUnavailable
 		}
-		if cause := identity.CallerCause(ctx); cause != nil {
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
 			out.Address, err = identity.IdentifierProjection{}, cause
 		}
 	}()
