@@ -144,7 +144,7 @@ ALTER TABLE audit.records ADD CONSTRAINT phone_reset_complete_stop CHECK(outcome
 		}
 	}
 	if profile == phoneResetAbandonedProfile {
-		proveAbandonedPhoneResetCompletion(t, ctx, pool, completion, input, command, before, func() (password.CredentialSnapshot, error) {
+		proveAbandonedPhoneResetCompletion(t, ctx, pool, completion, input, command, kernel.UserAnonymizeCascadeScope{TenantID: request.TenantID, UserID: source.recipient.User.ID}, before, func() (password.CredentialSnapshot, error) {
 			return fresh().read().source.passwords.ReadPasswordCredential(ctx, password.CredentialKey{TenantID: request.TenantID, SubjectID: source.recipient.User.ID})
 		})
 		return
@@ -298,7 +298,7 @@ func testPhoneResetInvalidTOTP(t *testing.T, secret []byte, now time.Time) auth.
 // proves the owner's reconciler leaves a live lease alone, then rolls the
 // expired command back with a coordinator rebuilt from its retained binding:
 // no new password, sessions untouched, the journal aborted.
-func proveAbandonedPhoneResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, completion func() *PhonePasswordResetService, input phone.PasswordResetCompleteRequest, command identity.CommandID, before password.CredentialSnapshot, current func() (password.CredentialSnapshot, error)) {
+func proveAbandonedPhoneResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, completion func() *PhonePasswordResetService, input phone.PasswordResetCompleteRequest, command identity.CommandID, scope kernel.UserAnonymizeCascadeScope, before password.CredentialSnapshot, current func() (password.CredentialSnapshot, error)) {
 	t.Helper()
 	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.phone_reset_abandon() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost commit'; END $$;
 CREATE CONSTRAINT TRIGGER phone_reset_abandon AFTER INSERT ON audit.records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.outcome=1) EXECUTE FUNCTION public.phone_reset_abandon()`); err != nil {
@@ -356,5 +356,17 @@ CREATE CONSTRAINT TRIGGER phone_reset_abandon AFTER INSERT ON audit.records DEFE
 	}
 	if got := reconcile(); got.Settled != 0 {
 		t.Fatal("a settled completion was reconciled again", got)
+	}
+	// The anonymization worker may reach an original after it settled; the
+	// recoverer then has nothing to do and must not fail the worker.
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if out, err := completion().RecoverUserAnonymizeOTPConsumer(bounded, tx, scope, command, kernel.UserAnonymizeConsumerSelection{}, nil); err != nil || out != (kernel.UserAnonymizeOTPConsumerRecoveryResult{}) {
+		t.Fatal("a settled original failed the anonymization recoverer", out, err)
 	}
 }

@@ -73,12 +73,19 @@ func (s *PhonePasswordResetService) UserAnonymizeOTPConsumerOperations() []ident
 
 // RecoverUserAnonymizeOTPConsumer settles a pending completion for the
 // trusted anonymization worker with a coordinator rebuilt from the
-// original's retained binding. A live lease answers InProgress unchanged.
+// original's retained binding. A live lease answers InProgress unchanged; an
+// original that settled after selection needs nothing and returns no error.
 func (s *PhonePasswordResetService) RecoverUserAnonymizeOTPConsumer(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID, selection kernel.UserAnonymizeConsumerSelection, owner kernel.UserAnonymizeOTPConsumerOwner) (kernel.UserAnonymizeOTPConsumerRecoveryResult, error) {
 	if s.UserAnonymizeOTPConsumerOperations() == nil {
 		return invalidOTPConsumerRecovery()
 	}
 	b, err := kernel.ReadAbandonedFeatureBinding(ctx, tx, original, phoneResetCompletionFeature())
+	if errors.Is(err, kernel.ErrAbandonedFeatureSettled) {
+		// Settled since the worker selected it: nothing is left to recover,
+		// and its stored terminal answers any replay. The worker's next pass
+		// no longer sees it pending.
+		return kernel.UserAnonymizeOTPConsumerRecoveryResult{}, nil
+	}
 	var live identity.InProgressError
 	if errors.As(err, &live) {
 		return kernel.UserAnonymizeOTPConsumerRecoveryResult{Receipt: identity.CommandResult{Outcome: identity.CommitOutcomeInProgress, RetryAfter: live.RetryAfter}}, nil
