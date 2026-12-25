@@ -339,10 +339,11 @@ func (s *UserQueryService) completeUserProjection(d RedactionPolicyDecision) boo
 }
 
 func readContextError(ctx context.Context) error {
-	switch CallerCause(ctx) {
-	case context.Canceled:
+	cause := CallerCause(ctx)
+	switch {
+	case errors.Is(cause, context.Canceled):
 		return CancelledError{}
-	case context.DeadlineExceeded:
+	case errors.Is(cause, context.DeadlineExceeded):
 		return DeadlineExceededError{}
 	default:
 		return nil
