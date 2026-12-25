@@ -97,13 +97,27 @@ func (s *attemptStore) bounded(ctx context.Context) (context.Context, context.Ca
 }
 
 func attemptFailure(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return delivery.ErrUnavailable
+}
+
+// failureCause reports a cancelled caller's error, and for a failed call the
+// caller's cause once its deadline has passed by the wall clock: the driver
+// cancels at the deadline before ctx.Err is set. A successful call whose
+// context is still live keeps its result.
+func failureCause(ctx context.Context, err error) error {
+	if cause := ctx.Err(); cause != nil {
+		return cause
+	}
+	if err != nil {
+		return identity.CallerCause(ctx)
+	}
+	return nil
 }
 
 func rollbackAttempt(tx pgx.Tx) {

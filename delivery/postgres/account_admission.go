@@ -42,8 +42,8 @@ const userDeliveryAdmissionSQL = `SELECT u.status,COALESCE(to_jsonb(u)->>'privac
 func requireUserDeliveryAccount(ctx context.Context, w identitypostgres.Work, binding identity.CommandBinding) error {
 	rows, err := w.Query(ctx, userDeliveryAdmissionSQL, string(binding.TenantID), string(binding.UserID))
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		return delivery.ErrUnavailable
 	}

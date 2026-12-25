@@ -119,8 +119,8 @@ func (e *enqueueExecutor) allow(ctx context.Context, b identity.CommandBinding, 
 	dc = dc.Clone()
 	dc.Request.Environment.Time = time.Now().UTC()
 	decision, err := e.authorize.Decide(ctx, dc)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := failureCause(ctx, err); cause != nil {
+		return cause
 	}
 	if err != nil {
 		return delivery.ErrUnavailable

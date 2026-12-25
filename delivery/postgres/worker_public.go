@@ -139,8 +139,8 @@ func (q *workerQueue) allow(ctx context.Context) (err error) {
 	dc.Request.Resource.Attributes["delivery.provider-config-version"] = authorization.StringValue(strconv.FormatUint(q.store.providerVersion, 10))
 	dc.Request.Environment.Time = time.Now().UTC()
 	decision, err := q.service.authorize.Decide(ctx, dc)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := failureCause(ctx, err); cause != nil {
+		return cause
 	}
 	if err != nil {
 		return delivery.ErrUnavailable
