@@ -44,8 +44,8 @@ func (s *EmailManagementService) ValidateManagedVerification(ctx context.Context
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			valid = false

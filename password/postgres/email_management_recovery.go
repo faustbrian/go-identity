@@ -43,8 +43,8 @@ func (s *EmailManagementService) recoverManagedRequest(ctx context.Context, q id
 			out = EmailManagementResult{CommandID: q.CommandID}
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	p := &emailManagementPhase{service: s}

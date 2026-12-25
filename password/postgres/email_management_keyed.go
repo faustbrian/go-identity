@@ -127,8 +127,8 @@ func (s *KeyedEmailManagementService) request(ctx context.Context, r EmailManage
 			out = EmailManagementResult{CommandID: out.CommandID, Outcome: out.Outcome}
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.AddressID = ""
@@ -216,8 +216,8 @@ func (s *KeyedEmailManagementService) RequestRateSource(ctx context.Context, r E
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			user, address = "", ""

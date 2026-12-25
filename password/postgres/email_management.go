@@ -264,8 +264,8 @@ func (s *EmailManagementService) request(ctx context.Context, r EmailManagementR
 			out = EmailManagementResult{CommandID: r.Primary.CommandID, Outcome: out.Outcome}
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.AddressID, out.IdentifierVersion, out.VerificationVersion = "", 0, 0
@@ -317,8 +317,8 @@ func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r Em
 			out = nil
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 	}()
 	if len(r.CallbackURL) == 0 || len(r.CallbackURL) > 2048 || !reauthenticationText(r.Network, 128) {

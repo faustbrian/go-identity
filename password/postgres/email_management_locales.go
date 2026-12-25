@@ -19,8 +19,8 @@ func (p *emailManagementPhase) deliveryLocales(ctx context.Context) (locales []s
 		if recover() != nil {
 			locales, err = nil, identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			locales, err = nil, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			locales, err = nil, cause
 		}
 	}()
 	if err := ctx.Err(); err != nil {

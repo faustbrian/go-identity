@@ -232,8 +232,8 @@ func (s *AdminPasswordSetService) Set(ctx context.Context, r AdminPasswordSetReq
 				out.Outcome = identity.CommitOutcomeUnknown
 			}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.CredentialVersion = 0
@@ -427,8 +427,8 @@ func (s *AdminPasswordSetService) Recover(ctx context.Context, q identity.Recove
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.CredentialVersion, out.SessionsRevoked = 0, false

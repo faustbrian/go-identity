@@ -174,8 +174,11 @@ func (s *KeyedPasswordChangeService) change(ctx context.Context, r PasswordChang
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx.Err() != nil {
-			err = context.Cause(ctx)
+		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+			if ctx.Err() != nil {
+				cause = context.Cause(ctx)
+			}
+			err = cause
 		}
 		if err != nil {
 			result.clearCommitted()

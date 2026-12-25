@@ -96,8 +96,8 @@ func (s *EmailManagementService) confirmManaged(ctx context.Context, r email.Ver
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.Address = identity.IdentifierProjection{}
@@ -318,8 +318,8 @@ func (s *EmailManagementService) VerificationRecover(ctx context.Context, r emai
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	q, _ := r.Recovery.Bindings()

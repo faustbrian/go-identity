@@ -64,8 +64,8 @@ func (s *EmailManagementService) readManagedVerification(ctx context.Context, pr
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			spec, replayVersion = email.ManagedVerificationSpec{}, 0

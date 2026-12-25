@@ -119,8 +119,8 @@ func (s *KeyedAdminPasswordSetService) set(ctx context.Context, r password.Keyed
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.CredentialVersion = 0
