@@ -75,9 +75,10 @@
   `MigrationRequired`, server readiness denies with `schema_incompatible`,
   and velocity recovery stays unavailable when
   `VelocityStoreConfiguration.PublicationLifecycle` is set. Plan and Apply
-  include it. Clock-lead readiness guards no longer act as discovery
-  collision guards, so Apply over a single-connection pool does not wait for
-  a second connection.
+  include it. Apply's discovery no longer reads the clock-lead readiness
+  guards as collision guards, so Apply over a single-connection pool does not
+  wait for a second connection. Check still reports an unrecorded clock-lead
+  CHECK as incompatible.
 
 - Add `UserAnonymization.OAuth` and `FeatureSet.UserAnonymizationOAuth`,
   the trusted identity/oauth erasure worker: Complete crypto-erases the
