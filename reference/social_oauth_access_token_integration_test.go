@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"runtime"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,6 +37,31 @@ type referenceProviderAccessTokenRate struct {
 	calls      atomic.Int32
 	blocked    atomic.Bool
 	wrongScope atomic.Bool
+	// expiry is the graph's session clock; armed, it expires the admitted
+	// session inside the next access-token request-key preparation only.
+	expiry *referencePreparationExpiryClock
+}
+
+// referencePreparationExpiryClock reads the real time except inside one armed
+// call from the named request-key preparation, where it answers a day later
+// or the selected fault.
+type referencePreparationExpiryClock struct {
+	armed  atomic.Bool
+	caller string
+	// answer replaces the armed reading; nil answers a day later.
+	answer atomic.Pointer[func(time.Time) time.Time]
+}
+
+func (c *referencePreparationExpiryClock) Now() time.Time {
+	now := time.Now()
+	pc, _, _, ok := runtime.Caller(1)
+	if ok && c.armed.Load() && strings.HasSuffix(runtime.FuncForPC(pc).Name(), c.caller) && c.armed.CompareAndSwap(true, false) {
+		if answer := c.answer.Load(); answer != nil {
+			return (*answer)(now)
+		}
+		return now.Add(24 * time.Hour)
+	}
+	return now
 }
 
 func (r *referenceProviderAccessTokenRate) AdmitProviderAccessToken(ctx context.Context, scope oauthpg.ProviderAccessTokenRateScope) error {
@@ -248,5 +275,43 @@ func proveReferenceNativeStoredProviderAccessToken(t *testing.T, ctx context.Con
 	}
 	if f.requests.Load() != providerRequests || f.sends.Load() != 0 {
 		t.Fatal("stored read, replay or denial contacted the provider")
+	}
+	// Definite refusals in request-key preparation are typed denials, never
+	// redacted to unavailable: a session that expires between admission and
+	// preparation, and an account that holds no stored provider grant.
+	rate.blocked.Store(false)
+	withKey := func(raw string) oauthpg.ProviderAccessTokenRequest {
+		t.Helper()
+		refreshPossession()
+		next := request
+		next.Access.IdempotencyKey, err = identity.NewIdempotencyKey([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	var proofDenied identity.ProofDeniedError
+	expired := withKey("reference-stored-access-token-expired")
+	rate.expiry.armed.Store(true)
+	if !errors.As(assertDenied(expired), &proofDenied) || rate.expiry.armed.Load() {
+		t.Fatal("a session expired before preparation was not a typed denial")
+	}
+	// A clock that moved backwards is an integrity fault: it stays the
+	// redacted outage, never a definite denial.
+	backwards := func(now time.Time) time.Time { return now.Add(-time.Hour) }
+	rate.expiry.answer.Store(&backwards)
+	rate.expiry.armed.Store(true)
+	var unavailable identity.UnavailableError
+	if !errors.As(assertDenied(withKey("reference-stored-access-token-clock-fault")), &unavailable) || rate.expiry.armed.Load() {
+		t.Fatal("a preparation clock fault was not unavailable")
+	}
+	rate.expiry.answer.Store(nil)
+	// Deleting the retained token_sets row reproduces exactly the state a
+	// token-mode link leaves: an owned linked account with no stored grant.
+	if _, err := d.PostgreSQL.Raw().Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id=$1 AND user_id=$2 AND account_id=$3`, otpTenant, string(user), string(account)); err != nil {
+		t.Fatal("remove the stored grant, the state a token-mode link leaves", err)
+	}
+	if !errors.As(assertDenied(withKey("reference-stored-access-token-no-grant")), &proofDenied) {
+		t.Fatal("an account without a stored grant was not a typed denial")
 	}
 }

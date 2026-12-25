@@ -1971,6 +1971,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	f.removalSignin = signin
 	c.Session = &reference.SessionConfiguration{Native: sessionpg.SignOutServiceConfig{Execution: sessionpg.IssueExecutorConfig{Repository: signin.Session, Profile: sessionpg.IssueAdmissionConfig(signin.Profile), Coordinator: signin.Coordinator, Authorization: c.OTP.RequestKeys.Policy.Authorization, Clock: clock.System{}, PolicyID: "session-signout", PolicyVersion: 9, AuditRetentionVersion: 1}, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: signin.Profile.Audience, MaximumDuration: 2 * time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{signin.Issuance.LookupKey}}, Cookie: signin.Issuance.Cookie, MaximumDuration: 3 * time.Second}, CSRFKeys: []session.CSRFKey{signin.CSRFKey}}
+	if extensions.socialProviderAccessToken {
+		if rate, ok := c.SocialOAuth.AccessTokenRate.(*referenceProviderAccessTokenRate); ok {
+			rate.expiry = &referencePreparationExpiryClock{caller: "(*providerAccessTokenPhase).PrepareRequestKey"}
+			c.Session.Native.Execution.Clock = rate.expiry
+		}
+	}
 	configureReferenceOrganizationPrivacyExport(t, &c)
 	if extensions.passwordOTPRotation != nil || extensions.passwordRecoveryRotation != nil {
 		c.Session.RotationHistory = true
