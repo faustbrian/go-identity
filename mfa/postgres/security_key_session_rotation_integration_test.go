@@ -138,24 +138,31 @@ func TestSecurityKeySessionRotationFencePostgres(t *testing.T) {
 			t.Fatal("rotation refused the current confirmed security key", probe.fenceErr)
 		}
 	})
+	forbidden := func(err error) bool {
+		var denied identity.ForbiddenError
+		return errors.As(err, &denied)
+	}
 	t.Run("factor generation bumped", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
 			t.Fatal(err)
 		}
-		probe := run(t)
-		if _, err := pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version-1 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
-			t.Fatal(err)
-		}
-		if probe.fenceErr == nil {
-			t.Fatal("rotation admitted a security-key session after a factor generation bump")
+		// Restore the generation even when the row fails, so the next row
+		// starts from the seeded state.
+		t.Cleanup(func() {
+			if _, err := pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version-1 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
+				t.Error(err)
+			}
+		})
+		if probe := run(t); !forbidden(probe.fenceErr) {
+			t.Fatal("rotation admitted a security-key session after a factor generation bump", probe.fenceErr)
 		}
 	})
 	t.Run("factor removed", func(t *testing.T) {
 		if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.security_key_factors WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
 			t.Fatal(err)
 		}
-		if probe := run(t); probe.fenceErr == nil {
-			t.Fatal("rotation admitted a security-key session whose factor was removed")
+		if probe := run(t); !forbidden(probe.fenceErr) {
+			t.Fatal("rotation admitted a security-key session whose factor was removed", probe.fenceErr)
 		}
 	})
 }
