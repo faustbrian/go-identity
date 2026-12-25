@@ -550,11 +550,14 @@ func (SignupService) Format(s fmt.State, _ rune) {
 func (SignupService) MarshalJSON() ([]byte, error) { return nil, password.ErrPasswordWork }
 
 // settleSignupRecovery reports the caller's cancellation or passed deadline
-// for a recovery that did not observe a commit, withholding its result. A
-// recovered committed result is final and survives a late deadline.
+// for a recovery that did not observe a commit. A known Unknown keeps its
+// observation; any other uncommitted result is withheld. A recovered
+// committed result is final and survives a late deadline.
 func settleSignupRecovery(ctx context.Context, result *password.SignupResult, err *error) {
 	if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
-		*result = password.SignupResult{}
+		if result.Outcome != identity.CommitOutcomeUnknown {
+			*result = password.SignupResult{}
+		}
 		*err = cause
 	}
 }

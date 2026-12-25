@@ -81,6 +81,13 @@ func TestSettleCommittedPastDeadline(t *testing.T) {
 	t.Run("signup recovery unknown", func(t *testing.T) {
 		result, err := password.SignupResult{Outcome: identity.CommitOutcomeUnknown, SubjectID: "signup-user"}, error(identity.UnavailableError{})
 		settleSignupRecovery(late, &result, &err)
+		if !errors.Is(err, context.DeadlineExceeded) || result.Outcome != identity.CommitOutcomeUnknown || result.SubjectID != "signup-user" {
+			t.Fatalf("unknown signup recovery lost its observation or the caller deadline: %v", err)
+		}
+	})
+	t.Run("signup recovery not committed", func(t *testing.T) {
+		result, err := password.SignupResult{Outcome: identity.CommitOutcomeNotCommitted, SubjectID: "signup-user"}, error(identity.UnavailableError{})
+		settleSignupRecovery(late, &result, &err)
 		if !errors.Is(err, context.DeadlineExceeded) || result.SubjectID != "" || result.Outcome != 0 {
 			t.Fatalf("uncommitted signup recovery kept its result: %v", err)
 		}
