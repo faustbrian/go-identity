@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The administrative user create and update handlers answer a committed
+  result as committed (200, with the command ID) even when the caller's
+  deadline passed after commit or the user projection was withheld; the
+  user is then omitted. They answered 503 with no outcome, or a deadline
+  error.
+
 - `AuditLegalHoldRate.AdmitAuditLegalHold` now takes the exact
   `operationID` of the route it admits; `organizationhttp.AdminRateLimiter`
   implements it.

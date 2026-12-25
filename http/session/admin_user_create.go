@@ -92,6 +92,22 @@ func (h adminCreateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return admissionErr
 	}
 	result, err := h.create.CreateUserWithAdmission(ctx, input, admit)
+	if attempted && admissionErr == nil && committedAdminResult(result.CommandID, result.CommitOutcome) {
+		// A committed outcome is definite: neither the caller's deadline nor a
+		// withheld projection may report it as failed.
+		out := adminUpdateResponse{CommandID: result.CommandID, CommitOutcome: logoutOutcome(identity.CommitOutcomeCommitted)}
+		switch {
+		case err != nil || result.User.ID == "":
+			// The user projection was withheld; the commit still stands.
+		case result.User.Validate(input.TenantID) != nil || result.User.Status != identity.StatusActive || result.User.Version != 1:
+			writeAdminUpdate(w, 503, adminUpdateResponse{CommitOutcome: "none", Error: "unavailable"})
+			return
+		default:
+			out.User = &adminStatusUser{ID: result.User.ID, TenantID: result.User.TenantID, Status: result.User.Status, Version: result.User.Version}
+		}
+		writeAdminUpdate(w, 200, out)
+		return
+	}
 	if !attempted || admissionErr != nil || ctx.Err() != nil {
 		status, code := 503, "unavailable"
 		if !attempted && err != nil && ctx.Err() == nil {
