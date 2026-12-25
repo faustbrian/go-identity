@@ -270,12 +270,10 @@ func newSigninRecoveryHandler(c SigninRecoveryConfig, middleware []identityhttp.
 			// The original's definite generic denial recovers as the same typed
 			// 403, so one outcome never has two answers. A wrong code and a
 			// refused factor state recover identically.
-			// The receipt already matches the exact original correlation above,
-			// so a not-committed receipt with a kernel denial (ForbiddenError) or
-			// the issuer's NotCommittedError is that original's denial.
-			var notCommitted identity.NotCommittedError
-			var forbidden identity.ForbiddenError
-			if err != nil && (errors.As(err, &notCommitted) || errors.As(err, &forbidden)) && r.Context().Err() == nil && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted {
+			// Only the owner's charged denial recovers as the original's typed
+			// 403; an aborted rollback after a server fault stays 503.
+			var denied otp.SigninDeniedError
+			if errors.As(err, &denied) && r.Context().Err() == nil && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted {
 				signinResponse(w, a, http.StatusForbidden, "denied")
 				return
 			}

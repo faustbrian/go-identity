@@ -215,7 +215,7 @@ func FuzzSigninRecoveryClosedInput(f *testing.F) {
 }
 
 func TestSigninRecoveryCannotDiscloseForeignOrRetryFailure(t *testing.T) {
-	for _, mode := range []string{"foreign-command", "foreign-recovery", "fresh", "panic", "cancel", "session-control", "session-length", "not-committed", "denied"} {
+	for _, mode := range []string{"foreign-command", "foreign-recovery", "fresh", "panic", "cancel", "session-control", "session-length", "not-committed", "denied", "rollback"} {
 		t.Run(mode, func(t *testing.T) {
 			c, o, body, result := recoveryFixture(t)
 			r := recoveryRequest(body)
@@ -242,6 +242,10 @@ func TestSigninRecoveryCannotDiscloseForeignOrRetryFailure(t *testing.T) {
 					result.Issuance.CommitOutcome = identity.CommitOutcomeNotCommitted
 					result.SessionID = ""
 				case "denied":
+					result.Issuance.CommitOutcome = identity.CommitOutcomeNotCommitted
+					result.SessionID = ""
+					return result, otp.SigninDeniedError{CommandID: result.Issuance.CommandID}
+				case "rollback":
 					result.Issuance.CommitOutcome = identity.CommitOutcomeNotCommitted
 					result.SessionID = ""
 					return result, identity.NotCommittedError{CommandID: result.Issuance.CommandID}

@@ -352,11 +352,12 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				}
 				out.Recovery = &SigninRecovery{SendCommandID: b.SendCommandID, Attempt: SigninAttempt{CommandID: b.Attempt.CommandID, TenantID: b.Attempt.TenantID, AttemptID: string(b.Attempt.AttemptID), Fingerprint: string(b.Attempt.Fingerprint), FingerprintKeyVersion: b.Attempt.FingerprintKeyVersion}, ExpectedVersion: b.ExpectedVersion, DigestKeyVersion: b.DigestKeyVersion, ScopeDigest: b.ScopeDigest}
 			}
-			// A definite generic denial: the attempt was charged and its journal
-			// ended not committed. A wrong code, an MFA-enrolled recipient and a
-			// refused factor state all reach here identically, recovery included.
-			var notCommitted identity.NotCommittedError
-			if err != nil && errors.As(err, &notCommitted) && ctx.Err() == nil && out.CommandID != "" && result.Issuance.CommandID == out.CommandID && out.Recovery != nil && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && !result.Issuance.Replayed {
+			// Only the owner's charged denial is the generic 403: a wrong code,
+			// an MFA-enrolled recipient and a refused factor state reach here
+			// identically, recovery included. A rollback after a server fault is
+			// NotCommitted too but stays 503.
+			var denied otp.SigninDeniedError
+			if errors.As(err, &denied) && ctx.Err() == nil && out.CommandID != "" && result.Issuance.CommandID == out.CommandID && out.Recovery != nil && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && !result.Issuance.Replayed {
 				respond(http.StatusForbidden, "denied")
 				return
 			}
