@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
@@ -100,6 +101,16 @@ func testPasswordMFASessionRead(t *testing.T, ctx context.Context, pool *databas
 	result, err := service.Get(ctx, request)
 	if err != nil || !result.Authenticated || result.Session.MFAAuthentication() == (session.MFAAuthentication{}) {
 		t.Fatal("native password MFA read denied", err)
+	}
+	t.Run("compact caller reference fences", func(t *testing.T) {
+		testPasswordMFARevokeReferences(t, ctx, pool, repository, profile, withCSRF, payload, csrfPayload)
+	})
+	if trusted, ok := validation.Clock.(clock.Clock); ok {
+		t.Run("MFA set caller factor fence", func(t *testing.T) {
+			testPasswordMFASetFactorFence(t, ctx, pool, repository, profile, trusted, service, result, request)
+		})
+	} else {
+		t.Fatal("the fixture clock cannot drive native execution")
 	}
 	if !result.ValidUntil().Equal(validation.Clock.Now().Add(20*time.Second - validation.ClockUncertainty)) {
 		t.Fatal("password factor read renewed authority freshness")

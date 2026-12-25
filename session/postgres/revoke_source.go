@@ -323,23 +323,34 @@ func (r *Repository) requireRevokeSource(ctx context.Context, w kernel.Work, b i
 // caller's own admission. The read takes no lock; the ordered row locks and
 // RequireSession that follow re-verify the full stored record.
 func (r *Repository) resolveRevokeCallerReference(ctx context.Context, w kernel.Work, b identity.CommandBinding, target session.Session, source *revokeSource) error {
-	ref := source.reference
-	rows, err := w.Query(ctx, `SELECT record::text FROM `+r.schema+`.sessions WHERE tenant_id=$1 AND user_id=$2 AND session_id=$3 AND version=$4::numeric AND state='active'`, string(b.TenantID), string(b.UserID), ref.sessionID, strconv.FormatUint(ref.version, 10))
-	if err != nil {
-		return err
-	}
-	var wire string
-	found := 0
-	for rows.Next() {
-		found++
-		if err = rows.Scan(&wire); err != nil {
-			break
+	return r.resolveRevokeCallerReferenceFrom(ctx, func(ctx context.Context, sql string, args ...any) (string, int, error) {
+		rows, err := w.Query(ctx, sql, args...)
+		if err != nil {
+			return "", 0, err
 		}
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
+		var wire string
+		found := 0
+		for rows.Next() {
+			found++
+			if err = rows.Scan(&wire); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			err = rows.Err()
+		}
+		rows.Close()
+		return wire, found, err
+	}, b, target, source)
+}
+
+// revokeCallerRecordReader returns the matching stored record and how many
+// rows matched, so tests can drive the same checks over a plain pool.
+type revokeCallerRecordReader func(context.Context, string, ...any) (string, int, error)
+
+func (r *Repository) resolveRevokeCallerReferenceFrom(ctx context.Context, read revokeCallerRecordReader, b identity.CommandBinding, target session.Session, source *revokeSource) error {
+	ref := source.reference
+	wire, found, err := read(ctx, `SELECT record::text FROM `+r.schema+`.sessions WHERE tenant_id=$1 AND user_id=$2 AND session_id=$3 AND version=$4::numeric AND state='active'`, string(b.TenantID), string(b.UserID), ref.sessionID, strconv.FormatUint(ref.version, 10))
 	if err != nil {
 		return err
 	}
