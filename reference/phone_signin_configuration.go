@@ -77,6 +77,7 @@ func (PhoneSigninConfiguration) MarshalText() ([]byte, error) {
 
 type phoneSigninState struct {
 	owner            *passwordpg.SigninService
+	native           passwordpg.SigninConfig
 	captcha          bool
 	totp             *magicLinkTOTPService
 	trustedDeviceUse *passwordTrustedDeviceUseService
@@ -127,7 +128,7 @@ func composePhoneSigninSelected(c StoreConfiguration, d ReferenceDependencies, e
 		return nil, err
 	}
 	key := slices.Clone(profile.Native.IdentifierKey)
-	return &phoneSigninState{owner: owner, captcha: captcha != nil, totp: totp, trustedDeviceUse: deviceUse, preauth: preauth, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phoneSigninState{owner: owner, native: profile.Native, captcha: captcha != nil, totp: totp, trustedDeviceUse: deviceUse, preauth: preauth, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, invalid

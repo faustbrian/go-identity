@@ -284,11 +284,11 @@ func composePasswordSecurityKeyLanes(c StoreConfiguration, d ReferenceDependenci
 		return nil, invalid
 	}
 	out := &passwordSecurityKeyLanes{pool: d.PostgreSQL, session: p.Session}
-	add := func(action string, primary *passwordpg.SigninService, m passwordpg.MFAChallengeConfig, phoneOrigin bool) error {
+	add := func(action string, primary *passwordpg.SigninService, native passwordpg.SigninConfig, m passwordpg.MFAChallengeConfig, phoneOrigin bool) error {
 		if !slices.Contains(m.AllowedMethods, "security-key") {
 			return nil
 		}
-		if primary == nil {
+		if primary == nil || requireBorrowedPasswordFlow(p, native) != nil {
 			return invalid
 		}
 		source, err := newPasswordSecurityKeyContinuationSource(d.PostgreSQL, passwordSecurityKeyContinuationConfig{IssuerURL: m.IssuerURL, Primary: primary, Issuer: m.Issuer, Session: p.Session, Profile: p.Profile, CookieKeys: keys, Admission: p.Coordinator.AdmissionPolicy, MaximumDuration: c.SecurityKeys.Completion.MaximumDuration})
@@ -311,7 +311,7 @@ func composePasswordSecurityKeyLanes(c StoreConfiguration, d ReferenceDependenci
 		if phoneOrigin {
 			action = "identity.phone.password-signin"
 		}
-		if err := add(action, password, *c.PasswordSignin.MFA, phoneOrigin); err != nil {
+		if err := add(action, password, p, *c.PasswordSignin.MFA, phoneOrigin); err != nil {
 			return nil, err
 		}
 	}
@@ -319,7 +319,7 @@ func composePasswordSecurityKeyLanes(c StoreConfiguration, d ReferenceDependenci
 		if username == nil {
 			return nil, invalid
 		}
-		if err := add("identity.username.signin", username.signin, c.Username.TOTP.Challenge, false); err != nil {
+		if err := add("identity.username.signin", username.signin, username.signinNative, c.Username.TOTP.Challenge, false); err != nil {
 			return nil, err
 		}
 	}
@@ -327,7 +327,7 @@ func composePasswordSecurityKeyLanes(c StoreConfiguration, d ReferenceDependenci
 		if phone == nil || slices.ContainsFunc(out.lanes, func(l passwordSecurityKeyLane) bool { return l.action == "identity.phone.password-signin" }) {
 			return nil, invalid
 		}
-		if err := add("identity.phone.password-signin", phone.owner, c.PhoneSignin.TOTP.Challenge, true); err != nil {
+		if err := add("identity.phone.password-signin", phone.owner, phone.native, c.PhoneSignin.TOTP.Challenge, true); err != nil {
 			return nil, err
 		}
 	}
@@ -335,6 +335,16 @@ func composePasswordSecurityKeyLanes(c StoreConfiguration, d ReferenceDependenci
 		return nil, invalid
 	}
 	return out, nil
+}
+
+// requireBorrowedPasswordFlow refuses a lane whose owner was not composed
+// with the password owner's flow custody: every lane source borrows the
+// password owner's flow keys, session storage, profile and admission policy.
+func requireBorrowedPasswordFlow(password, lane passwordpg.SigninConfig) error {
+	if !slices.Equal(password.FlowKeys, lane.FlowKeys) || password.Session != lane.Session || password.Profile != lane.Profile || password.Coordinator.AdmissionPolicy == nil || password.Coordinator.AdmissionPolicy != lane.Coordinator.AdmissionPolicy {
+		return invalidPasswordSecurityKey()
+	}
+	return nil
 }
 
 // selectLane reads the original browser flow and returns the lane its

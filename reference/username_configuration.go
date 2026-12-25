@@ -58,6 +58,7 @@ type usernameState struct {
 	signup                       *passwordpg.SignupService
 	signupCaptcha                bool
 	signin                       *passwordpg.SigninService
+	signinNative                 passwordpg.SigninConfig
 	signinCaptcha                bool
 	totp                         *magicLinkTOTPService
 	available                    *passwordpg.UsernameAvailabilityService
@@ -113,6 +114,7 @@ func composeUsernameSelected(c StoreConfiguration, d ReferenceDependencies, eval
 		}
 		selected.PasswordSignin = &profile
 		var err error
+		state.signinNative = profile.Native
 		state.signin, err = composePasswordSigninOwner(selected, d, evaluation, true, captcha)
 		if err != nil {
 			return nil, err

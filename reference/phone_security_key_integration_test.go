@@ -231,6 +231,20 @@ func proveReferenceSecurityKeyPasswordLogin(t *testing.T, ctx context.Context, f
 	if json.Unmarshal(out["sessionID"], &sessionID) != nil || f.pool.Raw().QueryRow(ctx, `SELECT record->'Authentication'->'Proof'->>'Purpose' FROM session_store.sessions WHERE tenant_id=$1 AND session_id=$2`, otpTenant, sessionID).Scan(&proof) != nil || proof != "identity.password.mfa-primary" {
 		t.Fatal("the security-key session does not keep the password primary", proof)
 	}
+	// A browser flow no security-key owner began (the email password flow,
+	// whose challenge offers no key) cannot serve this continuation.
+	foreign, out := invoke("/v1/session/preauth-issue", map[string]any{"method": "password"}, "", nil)
+	var foreignFlow string
+	if foreign.StatusCode != http.StatusOK || json.Unmarshal(out["flowID"], &foreignFlow) != nil || foreignFlow == "" {
+		t.Fatal("email password flow unavailable", foreign.StatusCode)
+	}
+	started := signin("synthetic-registration-password")
+	if started.response.StatusCode != http.StatusOK || started.challenge == "" {
+		t.Fatal("a second sign-in did not offer the key", started.response.StatusCode)
+	}
+	if response, out := invoke("/v1/mfa/security-key-assert-options", map[string]any{"preAuthID": foreignFlow, "continuationID": started.challenge, "token": started.token, "callbackURL": callback}, "reference-security-key-login-foreign", foreign.Cookies()); response.StatusCode != http.StatusForbidden || len(out["options"]) != 0 {
+		t.Fatal("a continuation was served under a flow no security-key owner began", response.StatusCode)
+	}
 	// A continuation begun before a factor generation bump cannot complete.
 	response, out = login(signin("synthetic-registration-password"), "reference-security-key-login-b", func() {
 		if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
