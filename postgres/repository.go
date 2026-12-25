@@ -171,6 +171,11 @@ func validFields(fields []identity.FieldName) bool {
 func readFailure(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		err = ctx.Err()
+	} else if pastDeadline(ctx) {
+		// The driver can cancel at the deadline before the context's timer
+		// has fired and set ctx.Err; that is still the caller's deadline,
+		// not an outage.
+		err = context.DeadlineExceeded
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
@@ -182,6 +187,13 @@ func readFailure(ctx context.Context, err error) error {
 	default:
 		return identity.UnavailableError{}
 	}
+}
+
+// pastDeadline reports whether ctx carries a deadline the wall clock has
+// reached, even if its timer has not fired yet.
+func pastDeadline(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ok && !time.Now().Before(deadline)
 }
 
 // Keep driver errors private even to errors.As and formatting of returned errors.
