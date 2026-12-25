@@ -203,8 +203,9 @@ func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRe
 }
 
 // prepareProof returns ProofDeniedError only for a genuine proof, CSRF or
-// actor mismatch or an explicit policy Deny. Input validation, stale session
-// admission and helper errors keep their classes. Only definite callers
+// actor mismatch, an explicit policy Deny or, in definite mode, a revoked,
+// expired or absent session. Input validation and helper errors keep their
+// classes, and non-definite callers keep the session's ForbiddenError. Only definite callers
 // separate an authorization outage (unavailable) from a Deny; the others keep
 // the shared fail-closed authorize wrapper.
 func (s *EmailPrimarySource) prepareProof(ctx context.Context, request EmailPrimaryRequest, accountSubject identity.UserID, definite bool) (out EmailPrimaryAdmission, err error) {
@@ -237,6 +238,13 @@ func (s *EmailPrimarySource) prepareProof(ctx context.Context, request EmailPrim
 	}
 	original, err := s.source.lookup(bounded, request.TenantID, request.Session)
 	if err != nil {
+		// A revoked, expired or absent session is a definite refusal; only
+		// definite (keyed) callers pass it on as a typed denial, which their
+		// request-key preparation would otherwise redact to unavailable.
+		var forbidden identity.ForbiddenError
+		if definite && errors.As(err, &forbidden) {
+			return out, identity.ProofDeniedError{}
+		}
 		return out, err
 	}
 	bindings, err := original.Bindings()

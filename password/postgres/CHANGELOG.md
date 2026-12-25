@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keyed (definite) email-primary preparation answers a revoked, expired or
+  absent session with `identity.ProofDeniedError`, a typed 403, instead of a
+  `ForbiddenError` its request-key preparation redacted to 503. Non-definite
+  callers keep the `ForbiddenError`.
 - Add `PhonePasswordResetService.ReconcileAbandonedPhoneResetCompletions`:
   a trusted worker rolls back phone password reset completions abandoned
   with an expired lease, through a coordinator rebuilt from each retained

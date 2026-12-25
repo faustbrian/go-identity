@@ -33,6 +33,23 @@ func TestEmailPrimaryKeyedPreparationDeniesDefinitely(t *testing.T) {
 	}
 }
 
+// A revoked, expired or absent session is a definite refusal: keyed
+// preparation reports ProofDeniedError so the kernel passes a typed 403,
+// while every non-definite caller keeps the session's ForbiddenError.
+func TestEmailPrimaryKeyedPreparationDeniesRefusedSession(t *testing.T) {
+	source := &ReauthenticationService{}
+	source.c.Repository.MaximumDuration = time.Second
+	s := &EmailPrimarySource{source: source, validator: &auth.AuthorityAuthenticator{}, config: EmailPrimaryConfig{Transport: session.CredentialBearer}}
+	request := EmailPrimaryRequest{TenantID: "tenant", CommandID: "AwMDAwMDAwMDAwMDAwMDAw", AddressID: "BAQEBAQEBAQEBAQEBAQEBA",
+		Caller: authorization.DecisionContext{Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}}}}
+	if _, err := s.prepareKeyed(t.Context(), request); err != (identity.ProofDeniedError{}) {
+		t.Fatal("keyed preparation did not deny a refused session definitely", err)
+	}
+	if _, err := s.Prepare(t.Context(), request); err != (identity.ForbiddenError{}) {
+		t.Fatal("a non-definite caller lost the session's ForbiddenError", err)
+	}
+}
+
 // Definite mode separates a policy Deny from a failure to decide: Deny is a
 // proof denial, while an outage, stale revision or cancellation never is.
 func TestEmailPrimaryDefiniteDecisionClassification(t *testing.T) {
