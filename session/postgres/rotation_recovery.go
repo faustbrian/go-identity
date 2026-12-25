@@ -157,8 +157,8 @@ func (r *Repository) readRotation(ctx context.Context, b identity.CommandBinding
 	if rows.Next() || rows.Err() != nil {
 		return retainedRotation{}, session.ErrUnavailable
 	}
-	if ctx.Err() != nil {
-		return retainedRotation{}, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return retainedRotation{}, readError(ctx, cause)
 	}
 	rows.Close()
 	if n.sourceBytes != nil || n.successorBytes != nil {
@@ -187,8 +187,8 @@ func (r *Repository) readRotation(ctx context.Context, b identity.CommandBinding
 	if err != nil || markers.Next() || markers.Err() != nil {
 		return retainedRotation{}, readError(ctx, session.ErrUnavailable)
 	}
-	if ctx.Err() != nil {
-		return retainedRotation{}, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return retainedRotation{}, readError(ctx, cause)
 	}
 	return out, nil
 }

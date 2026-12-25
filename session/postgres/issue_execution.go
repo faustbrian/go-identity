@@ -260,8 +260,8 @@ func (e *IssueExecutor) allow(ctx context.Context, caller authorization.Decision
 			err = session.ErrIssuerUnavailable
 		}
 	}()
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	now := e.clock.Now()
 	if now.IsZero() || now.Year() < 1 || now.Year() > 9999 {
@@ -269,8 +269,8 @@ func (e *IssueExecutor) allow(ctx context.Context, caller authorization.Decision
 	}
 	caller.Request.Environment.Time = now.UTC()
 	decision, err := e.authorize.Decide(ctx, caller)
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	if err != nil {
 		return session.ErrIssuerUnavailable

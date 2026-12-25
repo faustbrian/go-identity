@@ -83,8 +83,8 @@ func (r *nativeTransferReader) readPair(ctx context.Context, tenant identity.Ten
 	if err := conn.QueryRow(ctx, r.query, string(tenant), int64(digest.KeyVersion), digest.Sum[:], r.target.Origin(), r.target.Audience()).Scan(args...); err != nil {
 		return nativeTransferPair{}, readError(ctx, err)
 	}
-	if ctx.Err() != nil {
-		return nativeTransferPair{}, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return nativeTransferPair{}, readError(ctx, cause)
 	}
 	return pair, nil
 }

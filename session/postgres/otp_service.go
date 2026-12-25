@@ -203,8 +203,8 @@ func (r *primarySessionReader) observeVerifiedIdentifier(ctx context.Context, st
 		return session.SessionObservation{}, observationError(err)
 	}
 	now := r.clock.Now()
-	if ctx.Err() != nil {
-		return session.SessionObservation{}, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return session.SessionObservation{}, readError(ctx, cause)
 	}
 	if !sessionReadTime(now) || now.Before(start) {
 		return session.SessionObservation{}, session.ErrUnavailable

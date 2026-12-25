@@ -75,8 +75,8 @@ func (p *privacyArchiveHoldPhase) originalWindow(ctx context.Context) (context.C
 }
 
 func archiveHoldOriginalWindow(ctx context.Context, now, observation, password, factor time.Time) (context.Context, context.CancelFunc, error) {
-	if ctx.Err() != nil {
-		return nil, nil, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return nil, nil, cause
 	}
 	remaining := earliestAdminRevokeDeadline(observation, password, factor).Sub(now)
 	if remaining <= 0 {

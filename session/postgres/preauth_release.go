@@ -29,8 +29,8 @@ func ReleasePreAuth(ctx context.Context, w kernel.OTPReleaseWork, owner kernel.O
 	if ctx == nil {
 		return identity.InvalidInputError{Field: "session_preauth"}
 	}
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	b, err := w.Binding(owner)
 	if err != nil {

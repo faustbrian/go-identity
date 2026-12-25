@@ -40,8 +40,8 @@ func (e *CookieRevokeOneExecutor) RequireAuditExportSession(ctx context.Context,
 	if ctx == nil || e == nil || e.base == nil || e.base.owned == nil || e.base.owned.native == nil {
 		return session.ErrInvalidInput
 	}
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	binding, feature, life, err := w.FeatureScope(owner)
 	if err != nil || feature != kernel.AuditExportRegistration() || binding.ValidateFor(feature.Operation) != nil || life != (kernel.LifecyclePlan{}) {

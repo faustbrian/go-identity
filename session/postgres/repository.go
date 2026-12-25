@@ -198,8 +198,8 @@ func scopeID(s string) bool {
 }
 
 func readError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		err = ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		err = cause
 	}
 	switch {
 	case errors.Is(err, context.Canceled):

@@ -285,8 +285,8 @@ func lockPreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c
 	if err != nil {
 		return admissionError(ctx, err)
 	}
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	// The issuer's application clock stamped IssuedAt, and issuance checks it
 	// on that clock (PreAuthIssueExecutor.preparePreAuth). Database time
@@ -353,8 +353,8 @@ func lockPreAuthRecord[R SessionRows](ctx context.Context, q SessionQueryer[R], 
 	if !bytes.Equal(canonical, payload) {
 		return identity.ForbiddenError{}
 	}
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	return nil
 }

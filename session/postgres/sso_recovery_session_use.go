@@ -151,8 +151,8 @@ func (m ssoRecoveryUseMarker) validate(s session.SSORecoverySessionSpec) (time.T
 }
 
 func readSSORecoveryUseMarker[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, s session.SSORecoverySessionSpec, lock bool) (ssoRecoveryUseMarker, error) {
-	if ctx.Err() != nil {
-		return ssoRecoveryUseMarker{}, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return ssoRecoveryUseMarker{}, readError(ctx, cause)
 	}
 	sql := `SELECT used_at,use_command_id FROM ` + pgx.Identifier{c.Schema}.Sanitize() + `.sso_recovery_sessions WHERE tenant_id=$1 AND session_id=$2`
 	if lock {

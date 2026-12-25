@@ -132,8 +132,8 @@ func (r *Repository) readUpdate(ctx context.Context, b identity.CommandBinding, 
 	if rows.Next() || rows.Err() != nil {
 		return retainedUpdate{}, session.ErrUnavailable
 	}
-	if ctx.Err() != nil {
-		return retainedUpdate{}, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return retainedUpdate{}, readError(ctx, cause)
 	}
 	rows.Close()
 	if n.sourceBytes != nil || n.successorBytes != nil {

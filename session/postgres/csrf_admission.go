@@ -32,8 +32,8 @@ func RequireCSRF[R SessionRows](ctx context.Context, q SessionQueryer[R], c Conf
 	if err != nil {
 		return identity.InvalidInputError{Field: "session_csrf"}
 	}
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	state := expected.CSRFState()
 	if state.Check(session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}, token, key) != nil {

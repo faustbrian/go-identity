@@ -93,8 +93,8 @@ func readReplayEvidenceFrom[R SessionRows](ctx context.Context, q SessionQueryer
 	if err != nil || rows.Next() || rows.Err() != nil {
 		return replayEvidence{}, false, session.ErrUnavailable
 	}
-	if ctx.Err() != nil {
-		return replayEvidence{}, false, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return replayEvidence{}, false, readError(ctx, cause)
 	}
 	rows.Close()
 	if n.record != nil {
@@ -118,8 +118,8 @@ func readReplayEvidenceFrom[R SessionRows](ctx context.Context, q SessionQueryer
 	if err != nil || rows.Next() || rows.Err() != nil {
 		return replayEvidence{}, false, readError(ctx, session.ErrUnavailable)
 	}
-	if ctx.Err() != nil {
-		return replayEvidence{}, false, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return replayEvidence{}, false, readError(ctx, cause)
 	}
 	out, err := n.disposedEvidence(tenant, lookup, familyVersion)
 	if err != nil {

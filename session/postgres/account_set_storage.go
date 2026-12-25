@@ -208,8 +208,8 @@ func checkAccountSetTime[R SessionRows](ctx context.Context, q SessionQueryer[R]
 	if err != nil {
 		return admissionError(ctx, err)
 	}
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	if !sessionReadTime(now) || now.Before(record.createdAt) || !now.Before(record.expiresAt) {
 		return session.ErrSessionSetForbidden
@@ -413,8 +413,8 @@ func validateAccountSetPreparation(ctx context.Context, w kernel.Work, record ac
 }
 
 func accountSetWriteResult(ctx context.Context, count int64, err error) error {
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {

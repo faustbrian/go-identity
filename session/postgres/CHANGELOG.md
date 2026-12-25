@@ -12,6 +12,10 @@
   and recorded factor are fenced in Work, and the successor keeps its MFA
   authentication.
 
+- A failure at the caller's deadline is reported as a deadline even when the
+  driver cancels before the context's timer fires, through
+  `identity.CallerCause`; it was reported as unavailable.
+
 - Add `OrganizationDeletionSessionConsumer`, the session consumer of an
   organization deletion. Inside the caller's transaction it revokes, in
   bounded passes, the active sessions whose active organization is the

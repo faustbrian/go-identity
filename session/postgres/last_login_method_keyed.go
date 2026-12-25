@@ -151,8 +151,8 @@ func (s *LastLoginMethodPreferenceCommand) preference(ctx context.Context, req L
 	if err != nil {
 		return out, err
 	}
-	if ctx.Err() != nil {
-		return out, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, readError(ctx, cause)
 	}
 	if original.ValidateAt(e.execution.Clock.Now()) != nil {
 		return out, session.ErrUnauthenticated
@@ -161,14 +161,14 @@ func (s *LastLoginMethodPreferenceCommand) preference(ctx context.Context, req L
 		if err := admit(ctx, source.UserID); err != nil {
 			return out, err
 		}
-		if ctx.Err() != nil {
-			return out, readError(ctx, ctx.Err())
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, readError(ctx, cause)
 		}
 		if original.ValidateAt(e.execution.Clock.Now()) != nil {
 			return out, session.ErrUnauthenticated
 		}
-		if ctx.Err() != nil {
-			return out, readError(ctx, ctx.Err())
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, readError(ctx, cause)
 		}
 	}
 	keyCaller := caller

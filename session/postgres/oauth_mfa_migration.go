@@ -182,8 +182,8 @@ func RequireOAuthMFASessionSchema(ctx context.Context, pool *database.Pool, sche
  AND count(*) FILTER (WHERE c.conname LIKE 'session\_record\_binding%' OR c.conname LIKE 'session\_credential\_continuation%')=2
  FROM pg_catalog.pg_constraint c WHERE c.conrelid=($1||'.sessions')::pg_catalog.regclass AND c.contype='c'`, pgx.Identifier{schema}.Sanitize(), oauthMFARecordConstraint, oauthMFAContinuationConstraint).Scan(&ready)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		return identity.UnavailableError{}
 	}

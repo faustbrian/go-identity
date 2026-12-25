@@ -108,7 +108,7 @@ func (d disposedSSOPreAuthIssue) matchesReceipt(caller identity.CommandBinding, 
 }
 
 func preAuthDispositionReadError(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return readError(ctx, err)
 	}
 	return identity.UnavailableError{}

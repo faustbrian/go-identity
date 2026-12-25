@@ -180,8 +180,8 @@ func (s *CookieLabelCommand) UpdateCookieLabel(ctx context.Context, req CookieLa
 
 func (s *CookieLabelCommand) checkOriginal(ctx context.Context, original session.GetResult) error {
 	now := s.executor.owned.clock.Now()
-	if ctx.Err() != nil {
-		return readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return readError(ctx, cause)
 	}
 	if original.ValidateAt(now) != nil {
 		return session.ErrUnauthenticated

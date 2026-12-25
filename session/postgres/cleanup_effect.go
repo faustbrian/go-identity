@@ -171,8 +171,8 @@ func (s *CleanupService) cleanupResult(ctx context.Context, result identity.Comm
 	if err != nil || rows.Next() || rows.Err() != nil {
 		return out, session.ErrUnavailable
 	}
-	if ctx.Err() != nil {
-		return out, readError(ctx, ctx.Err())
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, readError(ctx, cause)
 	}
 	out.Deleted, out.RemainingLag, out.ObservedAt = evidence.count, evidence.lag, evidence.observed
 	return out, nil

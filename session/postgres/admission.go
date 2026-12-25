@@ -144,7 +144,7 @@ func readSessionAdmission[R SessionRows](rows R, target any) error {
 }
 
 func admissionError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
+	if identity.CallerCause(ctx) != nil {
 		return readError(ctx, err)
 	}
 	switch err.(type) {
