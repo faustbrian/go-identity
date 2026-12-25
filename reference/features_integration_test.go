@@ -302,6 +302,10 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 		t.Fatal("native-counted suppression shape", err)
 	}
 	assertOTPGraphCounts(t, ctx, f, 2, 1, 1, 4, 2)
+	var decoys int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges WHERE decoy`).Scan(&decoys); err != nil || decoys != 1 {
+		t.Fatal("the suppressed send did not keep exactly one decoy", decoys, err)
+	}
 	third := missing
 	third.Destination, _ = otp.NewDestinationInput("third@example.invalid")
 	third.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("third"))
@@ -367,7 +371,7 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 		t.Fatal("unactivated graph fabricated native mutation")
 	}
 	var protected int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges)+(SELECT count(*) FROM identity.delivery_intents)+(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&protected); err != nil || protected != 4 {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy)+(SELECT count(*) FROM identity.delivery_intents)+(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&protected); err != nil || protected != 4 {
 		t.Fatal("unactivated graph produced protected effects", err)
 	}
 	if err := stores.Close(ctx); err != nil {
@@ -678,10 +682,12 @@ func insertOTPGraphPreAuth(t *testing.T, ctx context.Context, f liveStores, c re
 	return flow
 }
 
+// assertOTPGraphCounts counts real challenges; a suppressed send's decoy is
+// asserted where the suppression happens.
 func assertOTPGraphCounts(t *testing.T, ctx context.Context, f liveStores, attempts, challenges, intents, audits, lifecycle int) {
 	t.Helper()
 	var a, c, i, u, l int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM risk_store.velocity_attempts),(SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&a, &c, &i, &u, &l); err != nil {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM risk_store.velocity_attempts),(SELECT count(*) FROM otp_store.challenges WHERE NOT decoy),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&a, &c, &i, &u, &l); err != nil {
 		t.Fatal(err)
 	}
 	if a != attempts || c != challenges || i != intents || u != audits || l != lifecycle {
