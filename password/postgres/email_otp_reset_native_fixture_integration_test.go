@@ -182,12 +182,14 @@ func newNativeEmailOTPResetFixture(t *testing.T, ctx context.Context, pool *data
 	coordinator := signup.Coordinator
 	coordinator.LeaseDuration = 500 * time.Millisecond
 	if eraseAborted {
-		history, err := (kernel.UserAnonymizeAbortedPasswordPreparationMigrationSource{Version: 9000}).Load(ctx)
+		history, err := (kernel.UserAnonymizeAbortedPasswordPreparationMigrationSource{Version: 9000, ExemptionVersion: 9001}).Load(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Raw().Exec(ctx, history[0].UpSQL()); err != nil {
-			t.Fatal("install the aborted password preparation exemption", err)
+		for _, step := range history {
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("install the aborted password preparation exemption", step.Name(), err)
+			}
 		}
 		if err := kernel.RequireAbortedPasswordPreparationErasure(ctx, pool); err != nil {
 			t.Fatal(err)
