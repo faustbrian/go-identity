@@ -363,10 +363,6 @@ func generatePhonePasswordResetRequestPreparation(ctx context.Context, owner Pho
 	return wire, preparer.outcome.Subject, preparer.outcome.Suppressed, nil
 }
 
-// oauthLinkStartPreparationDenial admits only the exact native OAuth account
-// link start owner, whose preparation returns ProofDeniedError for a genuine
-// session, CSRF or actor mismatch, a stale primary authentication or an
-// explicit policy Deny.
 // otpSessionSendPreparationDenial admits only the exact native OTP send for an
 // authenticated session, whose preparation returns ProofDeniedError for an
 // expired flow or a stale or expired session.
@@ -377,6 +373,10 @@ func otpSessionSendPreparationDenial(b RequestKeyPreparationBinding) bool {
 	}
 }
 
+// oauthLinkStartPreparationDenial admits only the exact native OAuth account
+// link start owner, whose preparation returns ProofDeniedError for a genuine
+// session, CSRF or actor mismatch, a stale primary authentication or an
+// explicit policy Deny.
 func oauthLinkStartPreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.account.link-start" && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.rp-initiation", Version: 1},
