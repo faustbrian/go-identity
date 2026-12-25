@@ -50,8 +50,8 @@ func (s *PhoneVerificationService) SendVerification(ctx context.Context, r phone
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, phoneEnrollmentOutcome(out)); cause != nil {
+			err = cause
 		}
 	}()
 	phase, err := p.resolveEnrollment(ctx, request)
@@ -232,3 +232,23 @@ func (s *phoneVerificationService) prepareRisk(ctx context.Context, b identity.C
 }
 
 func phoneOutputDigest(wire []byte) [32]byte { return sha256.Sum256(wire) }
+
+// phoneEnrollmentOutcome reads the observed commit outcome; an invalid or
+// zero result has none.
+func phoneEnrollmentOutcome(r phone.EnrollmentResult) identity.CommitOutcome {
+	spec, err := r.Bindings()
+	if err != nil {
+		return identity.CommitOutcomeInvalid
+	}
+	return spec.Outcome
+}
+
+// phoneVerificationOutcome reads the observed commit outcome; an invalid or
+// zero result has none.
+func phoneVerificationOutcome(r phone.VerificationResult) identity.CommitOutcome {
+	spec, err := r.Bindings()
+	if err != nil {
+		return identity.CommitOutcomeInvalid
+	}
+	return spec.Outcome
+}

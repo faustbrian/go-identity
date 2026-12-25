@@ -134,8 +134,8 @@ func (r *Repository) sealPhoneResetOutput(ctx context.Context, crypto *envelope.
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			clear(wire)
@@ -190,8 +190,8 @@ func (r *Repository) restorePhoneResetOutput(ctx context.Context, crypto *envelo
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			command, facts, riskPlan, otpPlan = identity.Command{}, nil, kernel.RiskEvidencePlan{}, kernel.OTPAttemptPlan{}
@@ -225,8 +225,8 @@ func (r *Repository) readPhoneResetOutputIntent(ctx context.Context, crypto *env
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			spec, riskPlan, otpPlan = identity.FeatureCommandSpec{}, kernel.RiskEvidencePlan{}, kernel.OTPAttemptPlan{}

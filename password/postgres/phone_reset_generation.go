@@ -40,8 +40,8 @@ func (r *Repository) generatePhoneResetCommand(ctx context.Context, input identi
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer func() {
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		cancel()
 	}()

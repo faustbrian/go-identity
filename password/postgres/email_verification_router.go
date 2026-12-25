@@ -134,8 +134,8 @@ func (s *EmailVerificationRouter) VerificationRateSource(ctx context.Context, pr
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			user, challenge, lifetime = "", "", 0
@@ -165,8 +165,8 @@ func (s *EmailVerificationRouter) VerificationConfirm(ctx context.Context, r ema
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.Address = identity.IdentifierProjection{}

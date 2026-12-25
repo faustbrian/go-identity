@@ -371,8 +371,8 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			result.VerificationRequired = false

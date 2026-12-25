@@ -69,8 +69,8 @@ func (s *VerificationSigninService) ReadMFAVerificationPrimary(ctx context.Conte
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = MFAVerificationPrimary{}

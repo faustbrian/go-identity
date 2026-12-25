@@ -177,8 +177,8 @@ func (s *UsernameRenameService) Rename(ctx context.Context, r username.RenameReq
 			}
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	p, err := s.resolveRename(ctx, r)
@@ -204,8 +204,8 @@ func (s *UsernameRenameService) RenameRateSource(ctx context.Context, r username
 		if recover() != nil {
 			user, err = "", identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			user, err = "", ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			user, err = "", cause
 		}
 	}()
 	p, err := s.resolveRename(ctx, r)

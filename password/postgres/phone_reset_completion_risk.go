@@ -36,8 +36,8 @@ func (s *PhonePasswordResetRequestService) EvaluatePasswordResetCompletionRisk(c
 		if recover() != nil {
 			out, err = risk.PhoneEvidenceResult{}, identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			out, err = risk.PhoneEvidenceResult{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			out, err = risk.PhoneEvidenceResult{}, cause
 		}
 	}()
 	grant, command, _, err := native.link.issuer.ReadIssuanceOrigin(ctx, native.primary.pool, r.ResetCapability, "identity.phone.password-reset-complete")

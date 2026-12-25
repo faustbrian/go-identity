@@ -185,9 +185,9 @@ func (s *KeyedFirstPasswordService) Set(ctx context.Context, r KeyedFirstPasswor
 			out.CredentialVersion = 0
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
 			out.CredentialVersion = 0
-			err = ctx.Err()
+			err = cause
 		}
 	}()
 	intent, err := s.requestIntent(ctx, r)

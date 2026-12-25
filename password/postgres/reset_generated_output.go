@@ -103,8 +103,8 @@ func (r *Repository) sealResetOutput(ctx context.Context, crypto *envelope.Servi
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			clear(wire)
@@ -163,8 +163,8 @@ func (r *Repository) restoreResetOutput(ctx context.Context, crypto *envelope.Se
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			command, admission, facts = identity.Command{}, risk.PreparedAuthenticationAdmission{}, nil
@@ -222,8 +222,8 @@ func (r *Repository) readResetOutputIntent(ctx context.Context, crypto *envelope
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			spec = identity.FeatureCommandSpec{}

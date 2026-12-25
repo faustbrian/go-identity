@@ -107,8 +107,8 @@ func (s *VerificationSigninService) VerificationConfirmAndSignin(ctx context.Con
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Verification.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.Issuance.Token, out.Issuance.Cookie, out.CSRFToken = session.Token{}, http.Cookie{}, session.CSRFToken{}
@@ -331,8 +331,8 @@ func (s *VerificationSigninService) VerificationSigninRecover(ctx context.Contex
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	c, _, err := s.coordinator(&verificationSigninPhase{service: s})

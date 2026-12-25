@@ -103,8 +103,8 @@ func (s *UsernameAvailabilityService) Available(ctx context.Context, r username.
 		if recover() != nil {
 			out, err = username.AvailabilityResult{}, username.ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			out, err = username.AvailabilityResult{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			out, err = username.AvailabilityResult{}, cause
 		}
 	}()
 	if _, e := identity.ParseIdentifierID(r.TenantID); e != nil || len(r.Username) == 0 || len(r.Username) > username.MaximumBytes || len(r.Network) > 45 {

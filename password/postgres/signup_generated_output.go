@@ -177,8 +177,8 @@ func (r *Repository) restoreSignupOutput(ctx context.Context, crypto *envelope.S
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			clear(out.IssuanceWire)

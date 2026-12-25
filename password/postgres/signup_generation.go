@@ -40,8 +40,8 @@ func (r *Repository) generateSignupOutput(ctx context.Context, original identity
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			clear(wire)

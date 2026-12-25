@@ -29,8 +29,8 @@ func (s *ResetService) ResetRequestRateSource(ctx context.Context, input identif
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			canonical = ""
@@ -82,8 +82,8 @@ func (s *ResetService) resetRateSource(ctx context.Context, proof capability.Pro
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			user, credential, challenge, lifetime = "", "", "", 0

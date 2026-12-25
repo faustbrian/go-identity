@@ -84,8 +84,8 @@ func (r *Repository) generateResetRequestDeliveryMode(ctx context.Context, b ide
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			// If failure preceded checkpoint transfer, dispose of unpublished

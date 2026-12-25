@@ -49,8 +49,8 @@ func (s *SignupService) readRegistrationVerification(ctx context.Context, proof 
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			spec, replayVersion, original = email.RegistrationVerificationSpec{}, 0, session.PreAuthTransaction{}

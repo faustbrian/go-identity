@@ -33,8 +33,8 @@ func (s *SignupService) VerificationConfirm(ctx context.Context, request email.V
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.Address = identity.IdentifierProjection{}

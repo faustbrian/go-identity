@@ -121,8 +121,8 @@ func (s *phonePasswordRecoverySource) prepareOriginal(ctx context.Context, r pho
 		if recover() != nil {
 			out, err = phonePasswordRecoverySelection{}, identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			out, err = phonePasswordRecoverySelection{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			out, err = phonePasswordRecoverySelection{}, cause
 		}
 	}()
 	if !slices.Contains(s.origins, r.Origin) || r.Caller.PolicyRevision != authorization.Revision(s.policyVersion) {

@@ -201,8 +201,8 @@ func (s *PhonePasswordResetService) PasswordResetComplete(ctx context.Context, r
 				err = identity.UnknownCommitError{CommandID: r.CommandID}
 			}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	grant, sourceID, replayVersion, err := n.link.issuer.ReadIssuanceOrigin(ctx, n.primary.pool, r.ResetCapability, "identity.phone.password-reset-complete")

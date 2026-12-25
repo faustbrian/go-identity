@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/risk"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -35,8 +36,8 @@ func prepareAuthenticationHash(ctx context.Context, c password.HashPreparationCo
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			hash, facts = primitive.EncodedHash{}, nil

@@ -384,8 +384,8 @@ func (s *OAuthFirstPasswordService) Set(ctx context.Context, r OAuthFirstPasswor
 				err = identity.UnknownCommitError{CommandID: r.CommandID}
 			}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.CredentialVersion = 0

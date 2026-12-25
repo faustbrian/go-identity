@@ -46,8 +46,8 @@ func (r *Repository) generateResetCommandWithCollector(ctx context.Context, inpu
 	defer func() {
 		// Observe actual deadline/cancellation before releasing the derived
 		// context; our own cleanup is not a failed generation.
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		cancel()
 	}()

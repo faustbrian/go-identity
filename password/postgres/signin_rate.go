@@ -27,8 +27,8 @@ func (s *SigninService) SigninRateSource(ctx context.Context, r password.SigninR
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			canonical = ""

@@ -22,8 +22,8 @@ func (s *EmailManagementService) ChangeRecover(ctx context.Context, r email.Chan
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	q, _ := r.Recovery.Bindings()

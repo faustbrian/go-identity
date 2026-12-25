@@ -182,8 +182,8 @@ func (s *PhoneChangeService) Update(ctx context.Context, r phone.UpdateRequest) 
 				out.Result = identity.CommandResult{Binding: out.Result.Binding, Outcome: identity.CommitOutcomeUnknown, Feature: out.Result.Feature}
 			}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Result.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			// Fixed stage names add no number, proof, code or correlated metadata.

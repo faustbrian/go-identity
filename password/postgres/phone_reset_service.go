@@ -257,8 +257,8 @@ func (s *PhonePasswordResetRequestService) RequestPasswordReset(ctx context.Cont
 		if recover() != nil {
 			out, err = phone.PasswordResetRequestResult{}, identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	intent, err := native.requestIntent(r)
@@ -423,8 +423,8 @@ func (s *PhonePasswordResetRequestService) EvaluatePasswordResetRequestRisk(ctx 
 		if recover() != nil {
 			out, err = risk.PhoneEvidenceResult{}, identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			out, err = risk.PhoneEvidenceResult{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			out, err = risk.PhoneEvidenceResult{}, cause
 		}
 	}()
 	selected, err := native.source.prepareOriginal(ctx, r)

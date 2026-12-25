@@ -33,8 +33,8 @@ func (r *Repository) prepareSignupVerification(ctx context.Context, b identity.C
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			// Once signing succeeds, even a cancellation between return and this

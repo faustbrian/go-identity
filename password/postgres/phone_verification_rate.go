@@ -27,8 +27,8 @@ func (s *PhoneVerificationService) PhoneEnrollmentDestination(ctx context.Contex
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = phone.Number{}
@@ -95,8 +95,8 @@ func (s *PhoneVerificationService) PhoneVerificationLifetime(ctx context.Context
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = 0

@@ -45,8 +45,8 @@ func (s *PhoneChangeService) RecoverUpdate(ctx context.Context, r phone.UpdateRe
 		if recover() != nil {
 			out, err = phone.UpdateResult{}, identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Result.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	original, err := request.Recovery.Bindings()

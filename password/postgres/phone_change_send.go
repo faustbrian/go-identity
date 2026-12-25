@@ -76,8 +76,8 @@ func (s *PhoneChangeService) SendChange(ctx context.Context, request phone.Chang
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	intent, err := p.sendIntent(r)

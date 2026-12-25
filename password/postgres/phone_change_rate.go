@@ -45,8 +45,8 @@ func (s *PhoneChangeService) PhoneChangeDestination(ctx context.Context, r phone
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = phone.Number{}
@@ -113,8 +113,8 @@ func (s *PhoneChangeService) PhoneUpdateLifetime(ctx context.Context, r phone.Up
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = 0

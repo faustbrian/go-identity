@@ -267,8 +267,8 @@ func (s *ResetService) ResetComplete(ctx context.Context, r password.ResetComple
 				err = identity.UnknownCommitError{CommandID: r.CommandID}
 			}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	if !slices.Contains(c.Origins, r.Origin) {
@@ -443,8 +443,8 @@ func (s *ResetService) RecoverResetComplete(ctx context.Context, q identity.Reco
 			out = password.ResetCompleteResult{}
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	coordinator, _, err := s.completionCoordinator(&resetCompletionPhase{})

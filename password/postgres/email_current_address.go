@@ -244,8 +244,8 @@ func currentAddressRequestFailure(ctx context.Context, err *error) {
 	if recover() != nil {
 		*err = identity.UnavailableError{}
 	}
-	if ctx.Err() != nil {
-		*err = ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		*err = cause
 	}
 }
 

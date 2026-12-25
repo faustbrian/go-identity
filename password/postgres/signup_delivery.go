@@ -45,8 +45,8 @@ func (r *Repository) prepareSignupDelivery(ctx context.Context, spec email.Regis
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			prepared = deliverypg.PreparedDelivery{}

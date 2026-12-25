@@ -159,8 +159,8 @@ func (s *PhoneVerificationService) Verify(ctx context.Context, r phone.Verificat
 				out = mapped
 			}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, phoneVerificationOutcome(out)); cause != nil {
+			err = cause
 		}
 	}()
 	source, confirmation, err := state.restorePhoneSource(ctx, request.TenantID, request.UserID, request.Caller, request.Flow, request.SendCommandID, request.CSRFToken)

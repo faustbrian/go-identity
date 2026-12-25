@@ -265,8 +265,8 @@ func (s *PhoneRemovalService) Remove(ctx context.Context, request phone.RemoveRe
 			}
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	p, err := state.resolveRemoval(ctx, r)
@@ -297,8 +297,8 @@ func (s *PhoneRemovalService) RemovalRateSource(ctx context.Context, request pho
 		if recover() != nil {
 			user, err = "", identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			user, err = "", ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			user, err = "", cause
 		}
 	}()
 	p, err := state.resolveRemoval(ctx, r)

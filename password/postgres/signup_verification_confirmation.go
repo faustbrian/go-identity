@@ -54,8 +54,8 @@ func (s *SignupService) confirmRegistrationVerification(ctx context.Context, pro
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	if _, err := identity.ParseCommandID(string(commandID)); err != nil || callback == "" || len(callback) > 2048 || len(network) > 128 {
@@ -188,8 +188,8 @@ func (s *SignupService) RecoverRegistrationVerification(ctx context.Context, q i
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	coordinator, _, err := s.confirmationCoordinator(&registrationConfirmationPhase{service: s})
