@@ -155,8 +155,8 @@ func (s *ResetService) resetRequest(ctx context.Context, r password.ResetRequest
 			err = identity.UnavailableError{}
 			out.Accepted = false
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if identity.CallerCause(ctx) != nil {
+			err = identity.CallerCause(ctx)
 			out.Accepted = false
 		}
 	}()

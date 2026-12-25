@@ -50,7 +50,7 @@ func (r *Repository) prepareSignupVerification(ctx context.Context, b identity.C
 	if ctx == nil || !r.configuredWriter() || c.policy == nil || c.issuer == nil || c.lifetime <= 0 || c.lifetime > 24*time.Hour || c.lifetime%time.Second != 0 || b.ValidateFor(signupBindingOperation(b)) != nil {
 		return spec, prepared, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return spec, prepared, err
 	}
 	spec, err = signupVerificationSpec(b, selected, flow, at, c)

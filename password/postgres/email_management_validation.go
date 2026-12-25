@@ -200,5 +200,5 @@ func (s *EmailManagementService) checkOriginalFactorSession(ctx context.Context,
 	if err != nil || !bytes.Equal(want, got) || lifetimeErr != nil || !now.Before(lifetime.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

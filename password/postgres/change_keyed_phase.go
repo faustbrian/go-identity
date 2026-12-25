@@ -84,8 +84,8 @@ func (p *keyedPasswordChangePhase) PrepareRequestKey(ctx context.Context, k kern
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: spec.TenantID, UserID: spec.UserID, ActorID: k.Scope.ActorID, ActorKind: k.Scope.ActorKind, OperationID: replacementOperation().OperationID, SchemaID: replacementOperation().SchemaID, SchemaVersion: replacementOperation().SchemaVersion, PolicyID: native.c.PolicyID, PolicyVersion: native.source.c.Coordinator.AdmissionPolicy.PolicyVersion, RecordID: spec.Authentication.CredentialID, CorrelationID: string(k.Admission.CommandID)}
 	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: b.OperationID, Audience: native.c.Audience}
 	allowed, err := native.source.decideProofMethod(ctx, r.Caller, b, target, "password", "single-factor", 1)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return nil, identity.CallerCause(ctx)
 	}
 	if err != nil {
 		return nil, identity.UnavailableError{}
@@ -386,7 +386,7 @@ func (p *keyedPasswordChangePhase) generateWithFacts(ctx context.Context, origin
 	facts := slices.Clone(originalFacts)
 	screening := p.service.native.c.Screening
 	screening.Collect = func(ctx context.Context, scope risk.Context, candidate primitive.Secret) ([]risk.Signal, error) {
-		return slices.Clone(facts), ctx.Err()
+		return slices.Clone(facts), identity.CallerCause(ctx)
 	}
 	preparer, err := password.NewHashPreparer(screening)
 	if err != nil {

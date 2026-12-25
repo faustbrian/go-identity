@@ -23,8 +23,8 @@ func (*Repository) signupRequestIntent(ctx context.Context, r password.SignupReq
 	if ctx == nil {
 		return identity.RequestIntent{}, password.ErrPasswordWork
 	}
-	if ctx.Err() != nil {
-		return identity.RequestIntent{}, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.RequestIntent{}, identity.CallerCause(ctx)
 	}
 	if key == ([32]byte{}) || profile == ([32]byte{}) || r.Validate() != nil {
 		return identity.RequestIntent{}, password.ErrPasswordWork
@@ -41,8 +41,8 @@ func (*Repository) signupRequestIntent(ctx context.Context, r password.SignupReq
 	}
 	var candidate []byte
 	if err := r.Password.Use(func(raw []byte) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if identity.CallerCause(ctx) != nil {
+			return identity.CallerCause(ctx)
 		}
 		if len(raw) < int(policy.MinimumBytes) || len(raw) > int(policy.MaximumBytes) {
 			return password.ErrInvalidPassword
@@ -50,8 +50,8 @@ func (*Repository) signupRequestIntent(ctx context.Context, r password.SignupReq
 		candidate = digest("password", raw)
 		return nil
 	}); err != nil {
-		if ctx.Err() != nil {
-			return identity.RequestIntent{}, ctx.Err()
+		if identity.CallerCause(ctx) != nil {
+			return identity.RequestIntent{}, identity.CallerCause(ctx)
 		}
 		return identity.RequestIntent{}, password.ErrInvalidPassword
 	}
@@ -89,8 +89,8 @@ func (*Repository) signupRequestIntent(ctx context.Context, r password.SignupReq
 	if err != nil {
 		return identity.RequestIntent{}, password.ErrPasswordWork
 	}
-	if ctx.Err() != nil {
-		return identity.RequestIntent{}, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.RequestIntent{}, identity.CallerCause(ctx)
 	}
 	return identity.NewRequestIntent([]identity.FeatureField{
 		{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: profile[:]}},

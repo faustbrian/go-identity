@@ -51,7 +51,7 @@ func (r *Repository) generateResetCommandWithCollector(ctx context.Context, inpu
 		}
 		cancel()
 	}()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return command, nil, err
 	}
 	intent, err := passwordResetIntent(spec)

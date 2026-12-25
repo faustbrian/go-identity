@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 )
@@ -19,7 +20,7 @@ func (s *SignupService) PrepareUserAnonymizeSignupInputProof(ctx context.Context
 	if ctx == nil || s == nil || s.config == nil || custody.Status != kernel.UserAnonymizeSignupInputRetained || len(custody.Ciphertext) == 0 {
 		return zero, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	bounded, cancel := context.WithTimeout(ctx, s.config().Repository.MaximumDuration)

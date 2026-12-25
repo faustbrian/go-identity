@@ -26,7 +26,7 @@ func (a *keyedPasswordChangeAdmission) Check(ctx context.Context) error {
 	if a == nil || a.owner == nil || ctx == nil {
 		return password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	p := a.owner
@@ -77,7 +77,7 @@ func (p *keyedPasswordChangePhase) PrepareFeatureAdmission(ctx context.Context, 
 	defer stop()
 	request := p.request()
 	facts, err := p.service.native.collectChange(ctx, input.Binding, request.Proof, scope, request.Password)
-	if err != nil || len(facts) == 0 || len(facts) > 32 || ctx.Err() != nil {
+	if err != nil || len(facts) == 0 || len(facts) > 32 || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	a := &keyedPasswordChangeAdmission{owner: p, command: original, facts: slices.Clone(facts)}

@@ -156,7 +156,7 @@ func (s *KeyedAdminPasswordSetService) set(ctx context.Context, r password.Keyed
 	defer clear(wire)
 	if err != nil {
 		var unavailable identity.UnavailableError
-		if p.rejected != nil && ctx.Err() == nil && errors.As(err, &unavailable) {
+		if p.rejected != nil && identity.CallerCause(ctx) == nil && errors.As(err, &unavailable) {
 			return out, p.rejected
 		}
 		var conflict identity.ConflictError
@@ -281,8 +281,8 @@ func (s *KeyedAdminPasswordSetService) requestIntent(ctx context.Context, r pass
 	}
 	var candidate []byte
 	if err := r.NewPassword.Use(func(raw []byte) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if identity.CallerCause(ctx) != nil {
+			return identity.CallerCause(ctx)
 		}
 		candidate = digest("password", raw)
 		return nil

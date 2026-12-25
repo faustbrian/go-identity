@@ -59,7 +59,7 @@ func (s *PhonePasswordResetRequestService) modernResetRequestInputCoordinator(ct
 	if ctx == nil || s == nil || s.read == nil {
 		return nil, nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, nil, err
 	}
 	native := s.read()

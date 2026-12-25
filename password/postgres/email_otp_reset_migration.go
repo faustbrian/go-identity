@@ -21,7 +21,7 @@ func (s EmailOTPPasswordResetMigrationSource) Load(ctx context.Context) ([]migra
 	if ctx == nil || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "password_email_otp_reset_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	expand, err := migrations.NewMigration(s.Version, "identity_password_email_otp_reset_material_expand", migrations.TransactionModeDefault, emailOTPResetMaterialExpandSQL, "")

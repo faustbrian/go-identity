@@ -134,7 +134,7 @@ func collectSigninRecordOrigins(ctx context.Context, rows pgx.Rows, cursor []byt
 	if rows.Err() != nil {
 		return zero, readerFailure(ctx)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	return result, nil

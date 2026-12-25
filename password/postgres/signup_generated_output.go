@@ -146,7 +146,7 @@ func (r *Repository) sealSignupOutput(ctx context.Context, crypto *envelope.Serv
 	if ctx == nil || crypto == nil || !reauthenticationText(key, 256) {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	aad, err := signupOutputAAD(original, generation, profile)
@@ -159,8 +159,8 @@ func (r *Repository) sealSignupOutput(ctx context.Context, crypto *envelope.Serv
 		return nil, password.ErrPasswordWork
 	}
 	sealed, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: key, Context: aad})
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return nil, identity.CallerCause(ctx)
 	}
 	if err != nil {
 		return nil, password.ErrPasswordWork
@@ -189,7 +189,7 @@ func (r *Repository) restoreSignupOutput(ctx context.Context, crypto *envelope.S
 	if ctx == nil || crypto == nil || len(wire) == 0 || len(wire) > maximumSignupOutput {
 		return out, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	aad, err := signupOutputAAD(original, generation, profile)

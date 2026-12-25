@@ -74,8 +74,8 @@ func (s *EmailManagementService) readManagedVerification(ctx context.Context, pr
 			}
 		}
 	}()
-	if ctx.Err() != nil {
-		return spec, 0, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return spec, 0, identity.CallerCause(ctx)
 	}
 	grant, command, version, err := s.issuer.ReadIssuanceOrigin(ctx, s.primary.source.pool, proof, "identity.identifier.verify")
 	if err != nil {

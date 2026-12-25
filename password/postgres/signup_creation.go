@@ -90,7 +90,7 @@ func (r *Repository) prepareSignupKeyInput(ctx context.Context, k kernel.Request
 		return nil, identity.ForbiddenError{}
 	}
 	user, err := config.selectUser(ctx)
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: k.Scope.TenantID, ActorID: k.Scope.ActorID, ActorKind: k.Scope.ActorKind, AnonymousFlowID: string(request.PreAuthID), OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: config.policyID, PolicyVersion: config.policyVersion, CorrelationID: string(k.Admission.CommandID)}
@@ -148,7 +148,7 @@ func (*Repository) prepareSignupCreation(ctx context.Context, r password.SignupR
 	if ctx == nil || fields == nil || (names != nil) != (r.Username != "") || r.Validate() != nil || b.ValidateFor(op) != nil || b.TenantID != r.TenantID || b.ActorID != identity.ActorID(r.Caller.Request.Subject.ID) || b.ActorKind != r.Caller.Request.Subject.Kind || b.AnonymousFlowID != string(r.PreAuthID) || schemaVersion == 0 {
 		return intent, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return intent, err
 	}
 	if _, err := identity.ParseIdentifierID(comparison); err != nil {

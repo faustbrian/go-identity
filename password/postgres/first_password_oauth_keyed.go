@@ -190,7 +190,7 @@ func (p *keyedOAuthFirstPasswordPhase) PrepareRequestKey(ctx context.Context, k 
 	if ctx == nil || p == nil || p.service == nil || p.request == nil {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	r := p.request()
@@ -218,7 +218,7 @@ func (p *keyedOAuthFirstPasswordPhase) sealInput(ctx context.Context, k kernel.R
 		return nil, password.ErrPasswordWork
 	}
 	sealed, err := p.service.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: p.service.config().keys.ActiveEnvelopeKeyID, Context: aad})
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	wire, err := sealed.MarshalBinary()
@@ -235,7 +235,7 @@ func (p *keyedOAuthFirstPasswordPhase) openInput(ctx context.Context, k kernel.R
 	if ctx == nil || p == nil || p.service == nil || p.service.crypto == nil || len(wire) == 0 || len(wire) > maximumKeyedPasswordCustody {
 		return bad()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return keyedOAuthFirstPasswordInput{}, err
 	}
 	aad, err := p.inputAAD(k)
@@ -248,7 +248,7 @@ func (p *keyedOAuthFirstPasswordPhase) openInput(ctx context.Context, k kernel.R
 	}
 	plain, err := p.service.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return keyedOAuthFirstPasswordInput{}, readerFailure(ctx)
 	}
 	var input keyedOAuthFirstPasswordInput
@@ -374,7 +374,7 @@ func (s *KeyedOAuthFirstPasswordService) requestIntent(ctx context.Context, r Ke
 	if ctx == nil || !s.ready() {
 		return identity.RequestIntent{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return identity.RequestIntent{}, err
 	}
 	n := s.native.read()
@@ -414,7 +414,7 @@ func (s *KeyedOAuthFirstPasswordService) requestIntent(ctx context.Context, r Ke
 	}
 	var candidate []byte
 	if err := r.Password.Use(func(raw []byte) error {
-		if ctx.Err() != nil || len(raw) < int(n.c.Screening.MinimumBytes) || len(raw) > int(n.c.Screening.MaximumBytes) {
+		if identity.CallerCause(ctx) != nil || len(raw) < int(n.c.Screening.MinimumBytes) || len(raw) > int(n.c.Screening.MaximumBytes) {
 			return password.ErrPasswordWork
 		}
 		candidate = digest("password", raw)

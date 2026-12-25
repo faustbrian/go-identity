@@ -257,7 +257,7 @@ func (s *KeyedFirstPasswordService) requestIntent(ctx context.Context, r KeyedFi
 	if ctx == nil {
 		return identity.RequestIntent{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return identity.RequestIntent{}, err
 	}
 	n := s.native.read()
@@ -290,7 +290,7 @@ func (s *KeyedFirstPasswordService) requestIntent(ctx context.Context, r KeyedFi
 	}
 	var candidate []byte
 	if err := r.Password.Use(func(raw []byte) error {
-		if ctx.Err() != nil || len(raw) < int(n.c.Screening.MinimumBytes) || len(raw) > int(n.c.Screening.MaximumBytes) {
+		if identity.CallerCause(ctx) != nil || len(raw) < int(n.c.Screening.MinimumBytes) || len(raw) > int(n.c.Screening.MaximumBytes) {
 			return password.ErrPasswordWork
 		}
 		candidate = digest("password", raw)

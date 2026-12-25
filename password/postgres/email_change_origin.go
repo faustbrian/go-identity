@@ -44,7 +44,7 @@ func (s *EmailManagementService) ReadChangeOrigin(ctx context.Context, q identit
 			out = email.ChangeOrigin{}
 		}
 	}()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	phase := &emailManagementPhase{service: s}

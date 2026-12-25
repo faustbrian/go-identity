@@ -59,7 +59,7 @@ func (s *phoneVerificationService) possessedPhoneSession(ctx context.Context, te
 	if !matched {
 		return session.Session{}, identity.ForbiddenError{}
 	}
-	return row.Session, ctx.Err()
+	return row.Session, identity.CallerCause(ctx)
 }
 func (s *phoneVerificationService) checkCSRF(original session.Session, token session.CSRFToken) error {
 	switch s.primary.primary.config.Transport {
@@ -225,8 +225,8 @@ func (s *phoneVerificationService) currentPhoneSourceForAction(ctx context.Conte
 		query.Request.Action = recoveryAction
 		query.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(b.UserID)}
 		decision, e := policy.Authorization.Decide(ctx, query)
-		if ctx.Err() != nil {
-			return bad(ctx.Err())
+		if identity.CallerCause(ctx) != nil {
+			return bad(identity.CallerCause(ctx))
 		}
 		if e != nil || decision.Outcome != authorization.Allow || decision.Revision != query.PolicyRevision {
 			return bad(identity.ForbiddenError{})

@@ -140,7 +140,7 @@ func (s *EmailOTPResetService) PasswordResetIdentifierBinding(ctx context.Contex
 	if ctx == nil || s == nil || s.base == nil || tenant == "" {
 		return [32]byte{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return [32]byte{}, err
 	}
 	address, err := s.runtime.config.Address.Parse(email.AddressInput(input))

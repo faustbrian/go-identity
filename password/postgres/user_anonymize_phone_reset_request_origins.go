@@ -153,7 +153,7 @@ func collectCountedPhoneResetRequestOrigins(ctx context.Context, rows pgx.Rows, 
 	if rows.Err() != nil {
 		return zero, 0, readerFailure(ctx)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, 0, err
 	}
 	return result, min(inspected, page.Limit), nil

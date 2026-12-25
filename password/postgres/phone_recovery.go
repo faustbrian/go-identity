@@ -55,5 +55,5 @@ ORDER BY i.is_primary DESC,i.identifier_id LIMIT 128 FOR SHARE OF u,i,c`, string
 	if !usable {
 		return identity.FinalAccessError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

@@ -38,7 +38,7 @@ func (e *signinExecution) ExecuteIssue(ctx context.Context, request session.Issu
 		return session.IssueExecution{}, password.ErrPasswordWork
 	}
 	f, _ := command.PasswordSigninFeature()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return session.IssueExecution{}, err
 	}
 	if !e.attempted.CompareAndSwap(false, true) {
@@ -63,7 +63,7 @@ func (e *signinExecution) ExecuteIssue(ctx context.Context, request session.Issu
 	}
 	receipt, err = e.coordinator.Commit(work, receipt)
 	if err == nil && receipt.Outcome == identity.CommitOutcomeCommitted {
-		if err = ctx.Err(); err == nil {
+		if err = identity.CallerCause(ctx); err == nil {
 			err = e.phase.checkDelivery(ctx, e.clock.Now())
 		}
 	}

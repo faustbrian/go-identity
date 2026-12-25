@@ -94,7 +94,7 @@ func (s *MFAEnablePrimarySource) restore(ctx context.Context, r MFAEnablePrimary
 	if ctx == nil || s == nil || s.source == nil || s.source.repository == nil || !s.source.repository.configuredWriter() || s.validator == nil || len(wire) == 0 || len(wire) > maximumMFAEnableSnapshot {
 		return bad()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return MFAEnableAdmission{}, err
 	}
 	if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil {
@@ -163,7 +163,7 @@ func (s *MFAEnablePrimarySource) restore(ctx context.Context, r MFAEnablePrimary
 	if err = attachMFAEnableCSRF(&c, definite); err != nil {
 		return MFAEnableAdmission{}, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return MFAEnableAdmission{}, err
 	}
 	return MFAEnableAdmission{custody: func() mfaEnablePrimaryCustody { return c }}, nil

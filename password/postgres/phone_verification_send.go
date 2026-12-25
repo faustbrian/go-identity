@@ -81,7 +81,7 @@ func (s *phoneVerificationService) now(ctx context.Context) (time.Time, error) {
 	if err := s.primary.primary.source.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return time.Time{}, readerFailure(ctx)
 	}
-	return now.UTC().Truncate(time.Microsecond), ctx.Err()
+	return now.UTC().Truncate(time.Microsecond), identity.CallerCause(ctx)
 }
 
 func (s *phoneVerificationService) resolveEnrollment(ctx context.Context, r phone.EnrollmentRequestSpec) (*phoneEnrollmentPhase, error) {

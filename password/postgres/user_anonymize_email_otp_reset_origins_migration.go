@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -22,7 +23,7 @@ func (s UserAnonymizeEmailOTPResetCompletionOriginsMigrationSource) Load(ctx con
 	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	step, err := migrations.NewMigration(s.Version, "identity_password_email_otp_reset_origins_index", migrations.TransactionModeNone, userAnonymizeEmailOTPResetCompletionOriginsIndexSQL, "")

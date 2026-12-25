@@ -449,8 +449,8 @@ func (s *firstPasswordService) authorize(ctx context.Context, caller authorizati
 		return identity.UnavailableError{}
 	}
 	decision, err := p.Authorization.Decide(ctx, dc)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	// A Decide error or a decision from another revision is an outage, not a Deny.
 	if err != nil || decision.Revision != dc.PolicyRevision {

@@ -72,7 +72,7 @@ func (p *keyedPasswordChangePhase) inputAAD(k kernel.RequestKeyPreparationBindin
 }
 
 func (p *keyedPasswordChangePhase) seal(ctx context.Context, aad envelope.Context, plain []byte) ([]byte, error) {
-	if len(plain) == 0 || len(plain) > maximumKeyedPasswordCustody || ctx.Err() != nil {
+	if len(plain) == 0 || len(plain) > maximumKeyedPasswordCustody || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	encrypted, err := p.service.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: p.service.config().ActiveEnvelopeKeyID, Context: aad})
@@ -80,14 +80,14 @@ func (p *keyedPasswordChangePhase) seal(ctx context.Context, aad envelope.Contex
 		return nil, readerFailure(ctx)
 	}
 	wire, err := encrypted.MarshalBinary()
-	if err != nil || len(wire) > maximumKeyedPasswordCustody || ctx.Err() != nil {
+	if err != nil || len(wire) > maximumKeyedPasswordCustody || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	return wire, nil
 }
 
 func (p *keyedPasswordChangePhase) open(ctx context.Context, aad envelope.Context, wire []byte) ([]byte, error) {
-	if len(wire) == 0 || len(wire) > maximumKeyedPasswordCustody || ctx.Err() != nil {
+	if len(wire) == 0 || len(wire) > maximumKeyedPasswordCustody || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	sealed, err := envelope.ParseEnvelope(wire)
@@ -95,7 +95,7 @@ func (p *keyedPasswordChangePhase) open(ctx context.Context, aad envelope.Contex
 		return nil, password.ErrPasswordWork
 	}
 	plain, err := p.service.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
-	if err != nil || ctx.Err() != nil || len(plain) == 0 || len(plain) > maximumKeyedPasswordCustody {
+	if err != nil || identity.CallerCause(ctx) != nil || len(plain) == 0 || len(plain) > maximumKeyedPasswordCustody {
 		clear(plain)
 		return nil, readerFailure(ctx)
 	}

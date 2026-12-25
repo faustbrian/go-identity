@@ -111,7 +111,7 @@ func (r *Repository) generateResetRequestDeliveryMode(ctx context.Context, b ide
 	if ctx == nil || !r.configuredWriter() || b.ValidateFor(op) != nil || c.issuer == nil || c.codec == nil || c.owner == nil || c.renderer == nil || c.resolver == nil || c.scopeKey == ([32]byte{}) || c.templateVersion == 0 || c.providerVersion == 0 || !reauthenticationText(c.template, 128) || len(c.locales) == 0 || len(c.locales) > 16 || c.timeout <= 0 || c.timeout > 5*time.Second || generation == 0 {
 		return out, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	if recipient.Validate() != nil || recipient.Suppressed || recipient.Query.TenantID != b.TenantID || recipient.Query.UserID != "" || recipient.Query.Kind != kind || recipient.Query.Eligibility != kernel.RecipientVerified || origin.OriginCommandID != b.CommandID || origin.TenantID != b.TenantID || origin.UserID != recipient.User.ID || origin.UserAuthorityVersion != recipient.UserAuthorityVersion || origin.CredentialAuthorityVersion != recipient.CredentialAuthorityVersion || origin.IdentifierID != recipient.Identifier.ID || origin.IdentifierVersion != recipient.Identifier.Version || origin.FactorVersion == 0 {

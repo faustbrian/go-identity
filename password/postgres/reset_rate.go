@@ -36,7 +36,7 @@ func (s *ResetService) ResetRequestRateSource(ctx context.Context, input identif
 			canonical = ""
 		}
 	}()
-	if err = ctx.Err(); err != nil {
+	if err = identity.CallerCause(ctx); err != nil {
 		return "", err
 	}
 	if _, err = identifier.NewInput(string(input)); err != nil {
@@ -89,8 +89,8 @@ func (s *ResetService) resetRateSource(ctx context.Context, proof capability.Pro
 			user, credential, challenge, lifetime = "", "", "", 0
 		}
 	}()
-	if ctx.Err() != nil {
-		return "", "", "", 0, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return "", "", "", 0, identity.CallerCause(ctx)
 	}
 	policy := c.Coordinator.QueryPolicy
 	if policy == nil {

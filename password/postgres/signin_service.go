@@ -318,7 +318,7 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 			out.Challenge.Proof = capability.Proof{}
 		}
 	}()
-	if err = ctx.Err(); err != nil {
+	if err = identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	if r.Caller.Request.Action != authorization.Action(s.operation().OperationID) {
@@ -657,8 +657,8 @@ func (s *SigninService) authorizeProfile(ctx context.Context, caller authorizati
 		c.Request.Attributes["identity.authentication.factor-count"] = authorization.IntValue(2)
 	}
 	decision, err := s.c.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, c)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	// A Decide error (including a policy panic) or a decision from another
 	// revision is a retryable outage; only an explicit Deny is forbidden. The

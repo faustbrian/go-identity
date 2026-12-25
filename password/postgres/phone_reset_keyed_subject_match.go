@@ -23,7 +23,7 @@ func (s *PhonePasswordResetRequestService) ObserveHistoricalResetRequestInput(ct
 	if ctx == nil || s == nil || s.read == nil {
 		return 0, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return 0, err
 	}
 	native := s.read()
@@ -49,7 +49,7 @@ func (p *phoneResetKeyPhase) MatchPhonePasswordResetRequestKeySubject(ctx contex
 	if ctx == nil {
 		return false, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return false, err
 	}
 	if p == nil || p.service == nil || p.service.primary == nil || p.service.crypto == nil {
@@ -61,7 +61,7 @@ func (p *phoneResetKeyPhase) MatchPhonePasswordResetRequestKeySubject(ctx contex
 
 	original, err := p.service.openOriginalInput(ctx, k, wire)
 	defer clear(original.FactorEnvelope)
-	if canceled := ctx.Err(); canceled != nil {
+	if canceled := identity.CallerCause(ctx); canceled != nil {
 		return false, canceled
 	}
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -30,7 +31,7 @@ func (s UsernameSigninMigrationSource) Load(ctx context.Context) ([]migrations.M
 			return nil, password.ErrPasswordWork
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

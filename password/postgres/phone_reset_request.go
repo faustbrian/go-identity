@@ -303,7 +303,7 @@ func (a phoneResetRequestAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a.phase == nil {
 		return password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if !time.Now().Before(a.phase.riskPlan.ExpiresAt) {

@@ -3,6 +3,7 @@ package passwordpostgres
 import (
 	"context"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/jackc/pgx/v5"
@@ -80,7 +81,7 @@ func requireUserAnonymizeNativeMaterialStorage(ctx context.Context, tx pgx.Tx) e
 	} {
 		var ready bool
 		if err := tx.QueryRow(ctx, userAnonymizeNativeMaterialHistoryReadySQL,
-			"identity_password."+family.table, family.payload, family.constraint, family.guard, family.body).Scan(&ready); err != nil || !ready || ctx.Err() != nil {
+			"identity_password."+family.table, family.payload, family.constraint, family.guard, family.body).Scan(&ready); err != nil || !ready || identity.CallerCause(ctx) != nil {
 			return readerFailure(ctx)
 		}
 	}
@@ -91,7 +92,7 @@ func requireUserAnonymizeNativeMaterialStorage(ctx context.Context, tx pgx.Tx) e
 		userAnonymizeMFAPrimaryOriginsIndexReadySQL,
 	} {
 		var ready bool
-		if err := tx.QueryRow(ctx, query).Scan(&ready); err != nil || !ready || ctx.Err() != nil {
+		if err := tx.QueryRow(ctx, query).Scan(&ready); err != nil || !ready || identity.CallerCause(ctx) != nil {
 			return readerFailure(ctx)
 		}
 	}

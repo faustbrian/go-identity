@@ -165,7 +165,7 @@ func (s *MFAEnablePrimarySource) restoreEnrollmentManagementMode(ctx context.Con
 	if ctx == nil || s == nil || s.source == nil || s.validator == nil || len(s.csrfKeys) == 0 || len(wire) == 0 || len(wire) > maximumMFAEnableSnapshot || rowVersion == 0 || rowVersion == math.MaxUint64 {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	if _, err := identity.ParseCommandID(string(parent)); err != nil || parent == r.CommandID {

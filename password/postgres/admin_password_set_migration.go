@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -25,7 +26,7 @@ func (s AdminPasswordSetMigrationSource) Load(ctx context.Context) ([]migrations
 	if kind := base.Kind(); (kind == reflect.Pointer || kind == reflect.Map || kind == reflect.Func || kind == reflect.Slice || kind == reflect.Chan || kind == reflect.Interface) && base.IsNil() {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

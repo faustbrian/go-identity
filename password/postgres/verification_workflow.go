@@ -43,7 +43,7 @@ func (s *VerificationWorkflow) Verify(ctx context.Context, r password.Verificati
 	if s == nil || s.native == nil || ctx == nil {
 		return password.VerificationResult{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return password.VerificationResult{}, err
 	}
 	if err := r.Validate(); err != nil {
@@ -62,7 +62,7 @@ func (s *VerificationWorkflow) Recover(ctx context.Context, q identity.RecoveryQ
 	if s == nil || s.native == nil || ctx == nil {
 		return password.VerificationResult{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return password.VerificationResult{}, err
 	}
 	if _, err := identity.ParseCommandID(string(q.CommandID)); err != nil {

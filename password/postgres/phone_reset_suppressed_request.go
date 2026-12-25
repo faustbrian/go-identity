@@ -71,7 +71,7 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKeyOutcome(ctx cont
 		if err != nil {
 			return nil, none, err
 		}
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			clear(wire)
 			return nil, none, err
 		}
@@ -85,7 +85,7 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKeyOutcome(ctx cont
 	if err != nil {
 		return nil, none, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		clear(wire)
 		return nil, none, err
 	}
@@ -398,7 +398,7 @@ func (p *phoneResetSuppressedPhase) RecoverParticipant(ctx context.Context, w ke
 	if err != nil || b != sourceBinding(p.command) || f.Contributor != p.Descriptor() || f.Operation != kernel.PhonePasswordResetSuppressedRequestOperation() {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	if p.sms == nil {

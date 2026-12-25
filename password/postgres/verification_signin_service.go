@@ -298,8 +298,8 @@ func (s *VerificationSigninService) authorize(ctx context.Context, original auth
 	caller.Request.Attributes["identity.authentication.phase"] = authorization.StringValue("proposed")
 	caller.Request.Attributes["identity.authentication.factor-count"] = authorization.IntValue(1)
 	decision, err := s.signup.config().Coordinator.AdmissionPolicy.Authorization.Decide(ctx, caller)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	// A Decide error (including a policy panic) or a decision from another
 	// revision is a retryable outage; only an explicit Deny is forbidden.

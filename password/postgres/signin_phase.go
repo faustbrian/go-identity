@@ -271,9 +271,9 @@ func (p *signinPhase) checkTime(ctx context.Context, w kernel.Work) error {
 // checked against the trusted issuer clock after commit before token delivery.
 // Neither observation rewrites or renews any contributing authority evidence.
 func (p *signinPhase) checkDelivery(ctx context.Context, now time.Time) error {
-	if ctx == nil || p == nil || ctx.Err() != nil {
-		if ctx != nil && ctx.Err() != nil {
-			return ctx.Err()
+	if ctx == nil || p == nil || identity.CallerCause(ctx) != nil {
+		if ctx != nil && identity.CallerCause(ctx) != nil {
+			return identity.CallerCause(ctx)
 		}
 		return password.ErrPasswordWork
 	}

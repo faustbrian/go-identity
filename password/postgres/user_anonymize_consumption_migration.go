@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -71,14 +72,14 @@ func loadConsumptionHistory(ctx context.Context, source migrations.Source, p con
 	if nillable := base.Kind() == reflect.Chan || base.Kind() == reflect.Func || base.Kind() == reflect.Interface || base.Kind() == reflect.Map || base.Kind() == reflect.Pointer || base.Kind() == reflect.Slice; nillable && base.IsNil() {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := source.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	predicate, err := consumptionPredicate(ctx, history, add, p)
@@ -108,7 +109,7 @@ func loadConsumptionHistory(ctx context.Context, source migrations.Source, p con
 		}
 		result = append(result, migration)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -211,7 +212,7 @@ func consumptionPredicate(ctx context.Context, history []migrations.Migration, b
 			continue
 		}
 		knownSQL, consumption := userAnonymizeKnownPredecessorSQL(ctx, step)
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			return "", err
 		}
 		if knownSQL == "" {

@@ -128,7 +128,7 @@ func (r *Repository) ApplyFeature(ctx context.Context, w kernel.Work, c identity
 	if ctx == nil || !r.configuredWriter() {
 		return identity.FeatureReceipt{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	i, hash, err := passwordReplacement(c, r.policy)
@@ -214,7 +214,7 @@ func (r *Repository) recoverReplacement(ctx context.Context, w kernel.RecoveryWo
 	if ctx == nil || !r.configuredWriter() {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	b, feature, transition, err := w.FeatureScope(owner)

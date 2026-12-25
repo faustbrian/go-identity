@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -60,7 +61,7 @@ func (s SecurityKeyReauthenticationMigrationSource) Load(ctx context.Context) ([
 		}
 		result = append(result, migration)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -157,5 +158,5 @@ func securityKeyConsumptionPredecessor(ctx context.Context, history []migrations
 			}
 		}
 	}
-	return predicate, ctx.Err()
+	return predicate, identity.CallerCause(ctx)
 }

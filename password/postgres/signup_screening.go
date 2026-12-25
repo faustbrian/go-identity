@@ -46,7 +46,7 @@ func prepareAuthenticationHash(ctx context.Context, c password.HashPreparationCo
 	if ctx == nil || c.Collect == nil || c.Now == nil {
 		return hash, nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return hash, nil, err
 	}
 	p := original.Prepared()
@@ -125,13 +125,13 @@ func checkAuthenticationScreening(ctx context.Context, policy risk.Policy, origi
 	if ctx == nil || now.IsZero() || now.Before(original.Now) || (action != "identity.password.signup" && action != "identity.username.signup" && action != "identity.password.reset-complete" && action != "identity.otp.password-reset") || original.Operation != action {
 		return password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	original.Now = now
 	result, err := policy.Assess(ctx, original, facts)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	if err != nil || result.Decision.Action != risk.Allow {
 		return password.ErrPasswordWork

@@ -47,7 +47,7 @@ func (s *ChangeWorkflow) Change(ctx context.Context, r password.ChangeRequest) (
 	if s == nil || s.native == nil || ctx == nil {
 		return password.ChangeResult{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return password.ChangeResult{}, err
 	}
 	if err := r.Validate(); err != nil {
@@ -69,7 +69,7 @@ func (s *ChangeWorkflow) Recover(ctx context.Context, q identity.RecoveryQuery, 
 	if s == nil || s.native == nil || ctx == nil {
 		return password.ChangeResult{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return password.ChangeResult{}, err
 	}
 	return portableChangeResult(s.native().Recover(ctx, q, caller))

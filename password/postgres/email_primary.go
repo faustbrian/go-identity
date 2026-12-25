@@ -481,7 +481,7 @@ func (a EmailPrimaryAdmission) scope(ctx context.Context, work kernel.Work, owne
 	if ctx == nil || a.custody == nil {
 		return emailPrimaryCustody{}, identity.CommandBinding{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return emailPrimaryCustody{}, identity.CommandBinding{}, err
 	}
 	state := a.custody()
@@ -686,7 +686,7 @@ func (EmailPrimarySource) MarshalText() ([]byte, error) { return nil, password.E
 // explicit Deny or foreign actor is ProofDeniedError, and a Decide error,
 // stale revision or failure to decide is unavailable, never a denial.
 func proofDecisionFailure(ctx context.Context, allowed bool, err error) error {
-	if e := ctx.Err(); e != nil {
+	if e := identity.CallerCause(ctx); e != nil {
 		return e
 	}
 	if err != nil {
@@ -705,7 +705,7 @@ func proofDecisionFailure(ctx context.Context, allowed bool, err error) error {
 // otherwise.
 func proofRecordFailure(ctx context.Context, err error, mismatch, definite bool) error {
 	if err != nil && !errors.Is(err, auth.ErrInvalidProof) {
-		if e := ctx.Err(); e != nil {
+		if e := identity.CallerCause(ctx); e != nil {
 			return e
 		}
 		if definite {
@@ -726,7 +726,7 @@ func proofValidationFailure(ctx context.Context, err error, definite bool) error
 	if err == nil {
 		return nil
 	}
-	if e := ctx.Err(); e != nil {
+	if e := identity.CallerCause(ctx); e != nil {
 		return e
 	}
 	if passwordProofDenial(err) {

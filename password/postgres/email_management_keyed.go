@@ -267,8 +267,8 @@ func (s *KeyedEmailManagementService) RequestRateSource(ctx context.Context, r E
 
 func (s *KeyedEmailManagementService) requestIntent(ctx context.Context, r EmailManagementRequest, resend bool) (identity.RequestIntent, error) {
 	primary := r.Primary
-	if ctx.Err() != nil {
-		return identity.RequestIntent{}, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.RequestIntent{}, identity.CallerCause(ctx)
 	}
 	if primary.CommandID != "" || !resend && primary.AddressID != "" || primary.Caller.Request.Subject.Kind != authorization.SubjectUser || !validEmailPrimaryCaller(primary.Caller) || !reauthenticationText(string(primary.Caller.Request.Subject.ID), 128) || !reauthenticationText(string(primary.TenantID), 128) || len(primary.Session.Token()) == 0 || len(primary.Session.Token()) > 128 || len(r.Address) > 254 || len(r.CallbackURL) == 0 || len(r.CallbackURL) > 2048 || !reauthenticationText(r.Network, 128) {
 		return identity.RequestIntent{}, password.ErrPasswordWork

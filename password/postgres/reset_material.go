@@ -19,7 +19,7 @@ func (r *Repository) applyResetMaterial(ctx context.Context, w kernel.Work, owne
 	if ctx == nil || !r.configuredWriter() || owner == nil {
 		return identity.FeatureReceipt{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	i, hash, err := passwordResetMaterial(command, r.policy)

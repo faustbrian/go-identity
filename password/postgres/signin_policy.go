@@ -144,7 +144,7 @@ func RequirePasswordSigninPolicy(ctx context.Context, w kernel.Work, owner kerne
 	if err := policy.CheckPasswordSignin(ctx, passwordSigninPolicyWork{work: w, intent: intent, live: live}, binding.TenantID, user); err != nil {
 		return err
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func passwordSigninPolicyRecipient(owner kernel.FeatureExecutionContributor, command identity.Command, binding identity.CommandBinding, feature kernel.FeatureRegistration, life kernel.LifecyclePlan, user identity.UserID) (PasswordSigninPolicyIntent, bool) {

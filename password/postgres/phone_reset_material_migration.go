@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -38,14 +39,14 @@ func (s PhonePasswordResetMigrationSource) Load(ctx context.Context) ([]migratio
 			return nil, password.ErrPasswordWork
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	// A matching migration name alone cannot establish the installed reset

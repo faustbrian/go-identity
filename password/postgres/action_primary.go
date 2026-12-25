@@ -258,7 +258,7 @@ func (s *ActionPrimarySource) Restore(ctx context.Context, r ActionPrimaryReques
 	if _, err := identity.ParseIdentifierID(r.RecordID); err != nil {
 		return ActionPrimaryAdmission{}, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return ActionPrimaryAdmission{}, err
 	}
 	// A TOTP profile's record is the factor owner's signed frame, compared by
@@ -280,7 +280,7 @@ func (s *ActionPrimarySource) Restore(ctx context.Context, r ActionPrimaryReques
 	if err != nil || proof.SessionID != original.SessionID || proof.SessionVersion != original.Version {
 		return ActionPrimaryAdmission{}, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return ActionPrimaryAdmission{}, err
 	}
 	return ActionPrimaryAdmission{primary: a}, nil
@@ -356,7 +356,7 @@ func (s *ActionPrimarySource) Recover(ctx context.Context, w kernel.RecoveryWork
 	if ctx == nil || s == nil || s.primary == nil || s.primary.source == nil {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	b, f, _, err := w.FeatureScope(owner)

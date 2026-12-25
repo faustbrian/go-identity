@@ -114,7 +114,7 @@ func (p *keyedAdminPasswordSetPhase) PrepareRequestKey(ctx context.Context, k ke
 		return nil, readerFailure(ctx)
 	}
 	wire, err := sealed.MarshalBinary()
-	if err != nil || len(wire) > maximumAdminPasswordCorrelation || ctx.Err() != nil {
+	if err != nil || len(wire) > maximumAdminPasswordCorrelation || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	return wire, nil
@@ -137,8 +137,8 @@ func (p *keyedAdminPasswordSetPhase) openInput(ctx context.Context, k kernel.Req
 	}
 	plain, err := p.owner.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
-	if ctx.Err() != nil {
-		return keyedAdminPasswordSetInput{}, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return keyedAdminPasswordSetInput{}, identity.CallerCause(ctx)
 	}
 	if err != nil || len(plain) > maximumAdminPasswordCorrelation {
 		return bad()

@@ -107,7 +107,7 @@ func (s *SigninService) requireDisposedMFASigninHistory(ctx context.Context, b i
 	if err := mfapg.VerifyHistoricalPasswordContinuation(ctx, tx, b, scope, digest); err != nil {
 		return readerFailure(ctx)
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 const readMFASigninHistorySQL = `SELECT record IS NULL,CASE WHEN octet_length(record)<=$4 THEN record ELSE ''::bytea END,record_digest

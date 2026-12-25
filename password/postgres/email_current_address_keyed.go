@@ -167,7 +167,7 @@ func (s *KeyedEmailManagementService) resolveCurrentAddress(ctx context.Context,
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(op.OperationID)}
 	binding, wire, err := c.ResolvePreparedRequestKey(ctx, scope, key, intent, caller, kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, p)
 	defer clear(wire)
-	if err != nil && stage.err != nil && ctx.Err() == nil {
+	if err != nil && stage.err != nil && identity.CallerCause(ctx) == nil {
 		return binding, input, result, stage.err
 	}
 	if err != nil {

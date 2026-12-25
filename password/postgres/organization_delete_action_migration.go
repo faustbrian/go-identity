@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -63,7 +64,7 @@ func (s OrganizationDeletionReauthenticationMigrationSource) Load(ctx context.Co
 		}
 		result = append(result, migration)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -173,7 +174,7 @@ func organizationDeletionConsumptionPredicate(ctx context.Context, history []mig
 	if !strings.Contains(predicate, "'identity.organization.archive'") || !strings.Contains(predicate, "'identity.organization.restore'") {
 		return "", password.ErrPasswordWork
 	}
-	return predicate, ctx.Err()
+	return predicate, identity.CallerCause(ctx)
 }
 
 func organizationDeletionNativePredicate(sql string) (string, error) {
@@ -189,7 +190,7 @@ func organizationDeletionNativePredicate(sql string) (string, error) {
 type organizationDeletionHistorySource []migrations.Migration
 
 func (s organizationDeletionHistorySource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return append([]migrations.Migration(nil), s...), nil

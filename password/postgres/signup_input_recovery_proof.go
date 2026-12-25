@@ -48,8 +48,8 @@ func (s *SignupService) sealSignupInputRecoveryProof(ctx context.Context, k kern
 	if ctx == nil || s == nil || s.repository == nil || s.crypto == nil || s.config == nil {
 		return nil, password.ErrPasswordWork
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return nil, identity.CallerCause(ctx)
 	}
 	c := s.config()
 	aad, err := s.repository.signupInputRecoveryProofAAD(k, s.profile)
@@ -84,8 +84,8 @@ func (s *SignupService) sealSignupInputRecoveryProof(ctx context.Context, k kern
 		return nil, password.ErrPasswordWork
 	}
 	sealed, err := s.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: c.ActiveEnvelopeKeyID, Context: aad})
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return nil, identity.CallerCause(ctx)
 	}
 	if err != nil {
 		return nil, password.ErrPasswordWork
@@ -105,8 +105,8 @@ func (s *SignupService) verifySignupInputRecoveryProof(ctx context.Context, k ke
 	if ctx == nil || s == nil || s.repository == nil || s.crypto == nil || s.config == nil {
 		return password.ErrPasswordWork
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	denied := identity.ForbiddenError{}
 	if request.Validate() != nil || len(opaqueProof) == 0 || len(opaqueProof) > maximumSignupInputRecoveryProof {
@@ -122,8 +122,8 @@ func (s *SignupService) verifySignupInputRecoveryProof(ctx context.Context, k ke
 	}
 	plain, err := s.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	if err != nil || len(plain) == 0 || len(plain) > maximumSignupInputRecoveryProof/2 {
 		return denied
@@ -156,8 +156,8 @@ func (s *SignupService) verifySignupInputRecoveryProof(ctx context.Context, k ke
 			possessed = true
 		}
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	if !possessed {
 		return denied

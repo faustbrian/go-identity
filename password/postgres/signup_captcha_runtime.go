@@ -111,7 +111,7 @@ func issueSignupCaptcha(ctx context.Context, c *SignupCaptchaConfig, executor ri
 	if ctx == nil || c == nil {
 		return risk.CaptchaEvidenceUse{}, risk.ErrInvalidEvidenceRequest
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return risk.CaptchaEvidenceUse{}, err
 	}
 	frozen, err := freezeSignupCaptcha(c)

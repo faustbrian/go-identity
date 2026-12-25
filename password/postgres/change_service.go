@@ -247,7 +247,7 @@ func (s *PasswordChangeService) Change(ctx context.Context, r PasswordChangeRequ
 			result.clearCommitted()
 		}
 	}()
-	if err = ctx.Err(); err != nil {
+	if err = identity.CallerCause(ctx); err != nil {
 		return result, err
 	}
 	disposition, err := passwordChangeRequestedDisposition(s.c.SessionDisposition, r.SessionDisposition)

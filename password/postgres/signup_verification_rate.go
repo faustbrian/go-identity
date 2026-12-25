@@ -46,8 +46,8 @@ func (s *SignupService) RegistrationVerificationRateSource(ctx context.Context, 
 			user, challenge, lifetime = "", "", 0
 		}
 	}()
-	if ctx.Err() != nil {
-		return "", "", 0, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return "", "", 0, identity.CallerCause(ctx)
 	}
 	if callback == "" || len(callback) > 2048 {
 		return "", "", 0, identity.InvalidInputError{Field: "callback"}

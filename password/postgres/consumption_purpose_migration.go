@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -71,7 +72,7 @@ func (s ConsumptionPurposeMigrationSource) Load(ctx context.Context) ([]migratio
 	if ctx == nil || !known || s.AddVersion == 0 || s.ValidateVersion <= s.AddVersion || s.CutoverVersion <= s.ValidateVersion || s.CutoverVersion > migrations.Version(math.MaxInt64) {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	label := ConsumptionPurposeLabel(s.Purpose)

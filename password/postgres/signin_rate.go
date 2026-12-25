@@ -34,7 +34,7 @@ func (s *SigninService) SigninRateSource(ctx context.Context, r password.SigninR
 			canonical = ""
 		}
 	}()
-	if err = ctx.Err(); err != nil {
+	if err = identity.CallerCause(ctx); err != nil {
 		return "", err
 	}
 	if !slices.Contains(s.c.Origins, r.Origin) || !slices.Contains(s.c.CallbackURLs, r.CallbackURL) {

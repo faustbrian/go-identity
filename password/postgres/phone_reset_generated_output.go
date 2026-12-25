@@ -145,7 +145,7 @@ func (r *Repository) sealPhoneResetOutput(ctx context.Context, crypto *envelope.
 	if ctx == nil || crypto == nil || !reauthenticationText(key, 256) {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	before, ok := input.PhonePasswordResetInputFeature()
@@ -244,7 +244,7 @@ func (r *Repository) openPhoneResetOutput(ctx context.Context, crypto *envelope.
 	if ctx == nil || crypto == nil || len(wire) == 0 || len(wire) > maximumResetOutput {
 		return zero, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	aad, err := phoneResetOutputBindingAAD(binding, generation, configuration)

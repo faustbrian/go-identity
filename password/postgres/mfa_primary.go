@@ -139,7 +139,7 @@ func (s *MFAEnablePrimarySource) prepare(ctx context.Context, r MFAEnablePrimary
 	if ctx == nil || s == nil || s.source == nil || s.validator == nil {
 		return MFAEnableAdmission{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return MFAEnableAdmission{}, err
 	}
 	if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil {
@@ -263,7 +263,7 @@ func (a MFAEnableAdmission) scope(ctx context.Context, w kernel.Work, owner kern
 	if ctx == nil || a.custody == nil {
 		return mfaEnablePrimaryCustody{}, identity.CommandBinding{}, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfaEnablePrimaryCustody{}, identity.CommandBinding{}, err
 	}
 	s := a.custody()

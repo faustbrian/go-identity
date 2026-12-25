@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -34,7 +35,7 @@ func (s AccountUnlinkReauthenticationMigrationSource) Load(ctx context.Context) 
 			return nil, password.ErrPasswordWork
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)
@@ -63,7 +64,7 @@ func (s AccountUnlinkReauthenticationMigrationSource) Load(ctx context.Context) 
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return append(append([]migrations.Migration(nil), history...), expand, index, validate), nil

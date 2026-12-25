@@ -114,7 +114,7 @@ func (r *Repository) sealResetOutput(ctx context.Context, crypto *envelope.Servi
 	if ctx == nil || crypto == nil || !reauthenticationText(key, 256) {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	before, ok := input.PasswordResetInputFeature()
@@ -173,7 +173,7 @@ func (r *Repository) restoreResetOutput(ctx context.Context, crypto *envelope.Se
 	if ctx == nil || crypto == nil || len(wire) == 0 || len(wire) > maximumResetOutput {
 		return command, admission, nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return command, admission, nil, err
 	}
 	spec, ok := input.PasswordResetInputFeature()
@@ -241,7 +241,7 @@ func (r *Repository) openResetOutput(ctx context.Context, crypto *envelope.Servi
 	if ctx == nil || crypto == nil || len(wire) == 0 || len(wire) > maximumResetOutput {
 		return zero, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	aad, err := resetOutputBindingAAD(binding, generation, profile)

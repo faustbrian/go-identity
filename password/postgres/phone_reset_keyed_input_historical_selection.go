@@ -3,6 +3,7 @@ package passwordpostgres
 import (
 	"context"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/jackc/pgx/v5"
@@ -31,7 +32,7 @@ func (s *PhonePasswordResetRequestService) ObserveHistoricalResetRequestInputs(c
 	if ctx == nil || s == nil || s.read == nil {
 		return zero, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 

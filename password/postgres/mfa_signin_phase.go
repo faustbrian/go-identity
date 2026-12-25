@@ -260,8 +260,8 @@ func (p *signinMFAChallengePhase) checkDelivery(ctx context.Context, now time.Ti
 	if p == nil || ctx == nil {
 		return password.ErrPasswordWork
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	f, _ := p.command.PasswordSigninFeature()
 	if admitSigninFlow(p.request, p.flow, p.key, f.Binding.PolicyID, f.Binding.PolicyVersion, now) != nil || now.Before(p.primary.Proof.IssuedAt) || !now.Before(p.primary.Proof.ExpiresAt) || !p.material.Authority().ExpiresAt.IsZero() && !now.Before(p.material.Authority().ExpiresAt) {

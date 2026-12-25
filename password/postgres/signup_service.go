@@ -397,7 +397,7 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 		// A disposed input cannot be used to execute. The read-only fallback
 		// requires the exact original key and intent before attempting the
 		// ordinary browser-bound committed recovery path.
-		if _, conflict := errors.AsType[identity.ConflictError](err); conflict && scope.RouteID == "identity.password.signup" && ctx.Err() == nil {
+		if _, conflict := errors.AsType[identity.ConflictError](err); conflict && scope.RouteID == "identity.password.signup" && identity.CallerCause(ctx) == nil {
 			id, keyErr := coordinator.ReadSignupKeyWithoutInput(ctx, scope, r.IdempotencyKey, intent, caller, p.registration(), p)
 			if keyErr == nil {
 				q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, ActorID: scope.ActorID, ActorKind: scope.ActorKind, OperationID: scope.RouteID, AnonymousFlowID: string(r.PreAuthID)}
@@ -466,9 +466,9 @@ func (s *SignupService) RecoverSignup(ctx context.Context, r password.SignupReco
 			result = password.SignupResult{}
 			err = password.ErrPasswordWork
 		}
-		if ctx.Err() != nil {
+		if identity.CallerCause(ctx) != nil {
 			result = password.SignupResult{}
-			err = ctx.Err()
+			err = identity.CallerCause(ctx)
 		}
 	}()
 	q, _, _ := r.Recovery.Bindings()
@@ -486,7 +486,7 @@ func (s *SignupService) RecoverSignup(ctx context.Context, r password.SignupReco
 		// Only missing/unavailable original bytes can be superseded, and only
 		// by their exact guarded committed disposition. Denied queries never
 		// reach the browser-proof branch.
-		if _, unavailable := errors.AsType[identity.UnavailableError](err); unavailable && q.OperationID == "identity.password.signup" && ctx.Err() == nil {
+		if _, unavailable := errors.AsType[identity.UnavailableError](err); unavailable && q.OperationID == "identity.password.signup" && identity.CallerCause(ctx) == nil {
 			binding, proof, proofErr := coordinator.QueryDisposedSignupInput(ctx, q, caller, p.registration(), p)
 			defer clear(proof)
 			if proofErr == nil && len(proof) > 0 {

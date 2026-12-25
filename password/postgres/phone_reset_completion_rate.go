@@ -59,7 +59,7 @@ func (s *PhonePasswordResetRequestService) PasswordResetCompletionRateSource(ctx
 			err = cause
 		}
 	}()
-	if err = ctx.Err(); err != nil {
+	if err = identity.CallerCause(ctx); err != nil {
 		return
 	}
 	policy := n.primary.c.Coordinator.QueryPolicy

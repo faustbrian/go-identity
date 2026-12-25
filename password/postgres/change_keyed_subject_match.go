@@ -21,7 +21,7 @@ func (p *keyedPasswordChangePhase) MatchPasswordChangeRequestKeySubject(ctx cont
 	if ctx == nil {
 		return false, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return false, err
 	}
 	if p == nil || p.service == nil || p.service.config == nil || p.service.crypto == nil {
@@ -32,7 +32,7 @@ func (p *keyedPasswordChangePhase) MatchPasswordChangeRequestKeySubject(ctx cont
 	}
 
 	input, err := p.openOriginalInput(ctx, k, wire)
-	if err != nil && p.cleanupCookieInput && ctx.Err() == nil {
+	if err != nil && p.cleanupCookieInput && identity.CallerCause(ctx) == nil {
 		// Only cleanup tries the one cookie identity derived from this
 		// immutable bearer owner. Ordinary change never switches profiles.
 		browser := *p.service
@@ -40,7 +40,7 @@ func (p *keyedPasswordChangePhase) MatchPasswordChangeRequestKeySubject(ctx cont
 		input, err = (&keyedPasswordChangePhase{service: &browser}).openOriginalInput(ctx, k, wire)
 	}
 	defer input.clearTemporaryCustody()
-	if canceled := ctx.Err(); canceled != nil {
+	if canceled := identity.CallerCause(ctx); canceled != nil {
 		return false, canceled
 	}
 	if err != nil {

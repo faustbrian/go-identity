@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
 	"github.com/faustbrian/go-identity/password"
 )
@@ -35,7 +36,7 @@ func (s *SignupService) SignupRateSource(ctx context.Context, input password.Sig
 			canonical = ""
 		}
 	}()
-	if err = ctx.Err(); err != nil {
+	if err = identity.CallerCause(ctx); err != nil {
 		return "", err
 	}
 	if err = input.Validate(); err != nil {
@@ -48,7 +49,7 @@ func (s *SignupService) SignupRateSource(ctx context.Context, input password.Sig
 	ctx, stop := context.WithTimeout(ctx, c.Repository.MaximumDuration)
 	defer stop()
 	address, parseErr := c.Address.Parse(email.AddressInput(input))
-	if err = ctx.Err(); err != nil {
+	if err = identity.CallerCause(ctx); err != nil {
 		return "", err
 	}
 	if parseErr != nil {

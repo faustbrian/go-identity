@@ -56,8 +56,8 @@ func (s *SignupService) readRegistrationVerification(ctx context.Context, proof 
 			spec, replayVersion, original = email.RegistrationVerificationSpec{}, 0, session.PreAuthTransaction{}
 		}
 	}()
-	if ctx.Err() != nil {
-		return spec, 0, original, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return spec, 0, original, identity.CallerCause(ctx)
 	}
 	grant, command, version, err := c.Verification.Issuer.ReadRegistrationOrigin(ctx, s.pool, proof)
 	if err != nil {

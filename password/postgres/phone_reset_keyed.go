@@ -84,7 +84,7 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKey(ctx context.Con
 	if ctx == nil {
 		return nil, "", password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, "", err
 	}
 	if p == nil || p.service == nil || p.service.source == nil || p.service.primary == nil {
@@ -101,7 +101,7 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKey(ctx context.Con
 	if err != nil {
 		return nil, "", err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		clear(wire)
 		return nil, "", err
 	}

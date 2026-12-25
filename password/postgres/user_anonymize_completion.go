@@ -323,8 +323,8 @@ func (s *AnonymizedPasswordCompletion) read(ctx context.Context, reader password
 	err := reader.QueryRow(ctx, passwordAnonymizationCheckpointSQL,
 		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10)).Scan(
 		&row.wire, &row.occurred, &row.keyVersion, &row.event, &row.eventSchema, &row.contractVersion, &row.contractFingerprint)
-	if ctx.Err() != nil {
-		return identity.LifecycleAcknowledgementV1{}, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.LifecycleAcknowledgementV1{}, identity.CallerCause(ctx)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.LifecycleAcknowledgementV1{}, ErrPasswordAnonymizationCheckpointAbsent

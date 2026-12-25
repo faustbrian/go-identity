@@ -33,7 +33,7 @@ func (s *PhonePasswordResetRequestService) StageHistoricalResetRequestInputRetir
 	if ctx == nil || s == nil || s.read == nil {
 		return 0, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return 0, err
 	}
 	native := s.read()

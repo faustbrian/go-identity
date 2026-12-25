@@ -62,7 +62,7 @@ func (p *keyedFirstPasswordPhase) PrepareRequestKey(ctx context.Context, k kerne
 	if ctx == nil || p == nil || p.service == nil || p.request == nil {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	r := p.request()
@@ -99,7 +99,7 @@ func (p *keyedFirstPasswordPhase) sealInput(ctx context.Context, k kernel.Reques
 		return nil, password.ErrPasswordWork
 	}
 	sealed, err := p.service.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: p.service.config().ActiveEnvelopeKeyID, Context: aad})
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return nil, readerFailure(ctx)
 	}
 	wire, err := sealed.MarshalBinary()
@@ -114,7 +114,7 @@ func (p *keyedFirstPasswordPhase) openInput(ctx context.Context, k kernel.Reques
 	if ctx == nil || p == nil || p.service == nil || p.service.crypto == nil || len(wire) == 0 || len(wire) > maximumKeyedPasswordCustody {
 		return bad()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return keyedFirstPasswordInput{}, err
 	}
 	aad, err := p.inputAAD(k)
@@ -127,7 +127,7 @@ func (p *keyedFirstPasswordPhase) openInput(ctx context.Context, k kernel.Reques
 	}
 	plain, err := p.service.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return keyedFirstPasswordInput{}, readerFailure(ctx)
 	}
 	var input keyedFirstPasswordInput

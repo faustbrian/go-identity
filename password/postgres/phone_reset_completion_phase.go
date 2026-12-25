@@ -146,7 +146,7 @@ func (a phoneResetCompleteAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a.phase == nil || a.phase.service == nil {
 		return password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	p := a.phase

@@ -101,7 +101,7 @@ func (s *KeyedPasswordChangeService) passwordChangeInputOwner(ctx context.Contex
 	if ctx == nil || s == nil {
 		return nil, nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, nil, err
 	}
 	if s.native == nil || s.native.source == nil || s.config == nil || s.crypto == nil {

@@ -276,7 +276,7 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 			privacy.discard()
 		}
 	}()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return result, err
 	}
 	if !slices.Contains(s.c.Targets, r.Target) {
@@ -347,8 +347,8 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 	}
 	admission, err := s.custody.Prepare(ctx, evaluated, scope, subject)
 	if err != nil {
-		if ctx.Err() != nil {
-			return result, ctx.Err()
+		if identity.CallerCause(ctx) != nil {
+			return result, identity.CallerCause(ctx)
 		}
 		return result, identity.ForbiddenError{}
 	}
@@ -504,8 +504,8 @@ func (s *ReauthenticationService) authorize(ctx context.Context, caller authoriz
 
 func (s *ReauthenticationService) authorizeProofMethod(ctx context.Context, caller authorization.DecisionContext, b identity.CommandBinding, target ReauthenticationTarget, method, profile string, count int64) error {
 	allowed, err := s.decideProofMethod(ctx, caller, b, target, method, profile, count)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	// A failure to decide is a retryable outage, never a denial.
 	if err != nil {
@@ -547,8 +547,8 @@ func (s *ReauthenticationService) decideProofMethod(ctx context.Context, caller 
 	c.Request.Attributes["identity.authentication.target-action"] = authorization.StringValue(target.Action)
 	c.Request.Attributes["identity.authentication.target-audience"] = authorization.StringValue(target.Audience)
 	decision, err := s.c.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, c)
-	if ctx.Err() != nil {
-		return false, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return false, identity.CallerCause(ctx)
 	}
 	if err != nil || decision.Revision != c.PolicyRevision {
 		return false, identity.UnavailableError{}
@@ -627,7 +627,7 @@ func (s *ReauthenticationService) Recover(ctx context.Context, tenant identity.T
 			err = cause
 		}
 	}()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return result, err
 	}
 	if _, err := identity.ParseCommandID(string(id)); err != nil {

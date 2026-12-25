@@ -175,7 +175,7 @@ func (s *KeyedPasswordChangeService) change(ctx context.Context, r PasswordChang
 			err = password.ErrPasswordWork
 		}
 		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
-			if ctx.Err() != nil {
+			if identity.CallerCause(ctx) != nil {
 				cause = context.Cause(ctx)
 			}
 			err = cause
@@ -258,8 +258,8 @@ func (s *KeyedPasswordChangeService) change(ctx context.Context, r PasswordChang
 }
 
 func (s *KeyedPasswordChangeService) requestIntent(ctx context.Context, r PasswordChangeRequest, token session.CSRFToken) (identity.RequestIntent, error) {
-	if ctx.Err() != nil {
-		return identity.RequestIntent{}, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return identity.RequestIntent{}, identity.CallerCause(ctx)
 	}
 	if r.Caller.Request.Subject.Kind != authorization.SubjectUser || !reauthenticationText(string(r.Caller.Request.Subject.ID), 128) || !reauthenticationText(string(r.TenantID), 128) || !reauthenticationText(r.Network, 128) || r.Password.Len() < int(s.native.c.Screening.MinimumBytes) || r.Password.Len() > int(s.native.c.Screening.MaximumBytes) || len(r.Session.Token()) > 128 {
 		return identity.RequestIntent{}, password.ErrPasswordWork
@@ -288,7 +288,7 @@ func (s *KeyedPasswordChangeService) requestIntent(ctx context.Context, r Passwo
 	}
 	var candidate []byte
 	if err := r.Password.Use(func(raw []byte) error {
-		if ctx.Err() != nil || len(raw) < int(s.native.c.Screening.MinimumBytes) || len(raw) > int(s.native.c.Screening.MaximumBytes) {
+		if identity.CallerCause(ctx) != nil || len(raw) < int(s.native.c.Screening.MinimumBytes) || len(raw) > int(s.native.c.Screening.MaximumBytes) {
 			return password.ErrPasswordWork
 		}
 		candidate = digest("password", raw)

@@ -23,7 +23,7 @@ func (p *emailManagementPhase) deliveryLocales(ctx context.Context) (locales []s
 			locales, err = nil, cause
 		}
 	}()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	c := p.service.config()

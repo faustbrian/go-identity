@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 
+	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -46,14 +47,14 @@ func (s UserAnonymizePasswordResetCompletionOriginsMigrationSource) Load(ctx con
 			return nil, password.ErrPasswordWork
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	if !validPasswordResetCompletionOriginPredecessors(ctx, history, s.Version) {
@@ -63,7 +64,7 @@ func (s UserAnonymizePasswordResetCompletionOriginsMigrationSource) Load(ctx con
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return append(append([]migrations.Migration(nil), history...), step), nil

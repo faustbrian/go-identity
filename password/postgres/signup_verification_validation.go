@@ -65,8 +65,8 @@ func (s *SignupService) ValidateRegistrationVerification(ctx context.Context, pr
 	}
 	state, err := s.directory.GetIdentifierState(ctx, identity.IdentifierQuery{TenantID: spec.Payload.TenantID, UserID: identity.UserID(spec.Payload.SubjectID), MaximumIdentifiers: 128})
 	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
+		if identity.CallerCause(ctx) != nil {
+			return false, identity.CallerCause(ctx)
 		}
 		if err == identity.ErrUserAbsent {
 			return false, identity.ForbiddenError{}

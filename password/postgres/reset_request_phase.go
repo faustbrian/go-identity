@@ -227,7 +227,7 @@ func (a *resetRequestAdmission) Check(ctx context.Context) error {
 		return password.ErrPasswordWork
 	}
 	if a.captchaPending {
-		return ctx.Err()
+		return identity.CallerCause(ctx)
 	}
 	return a.admission.CheckAt(ctx, time.Now().UTC())
 }

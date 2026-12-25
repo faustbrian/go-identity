@@ -194,8 +194,8 @@ func (r *Repository) retainSignupInputWithLocales(ctx context.Context, crypto *e
 	if ctx == nil || crypto == nil {
 		return nil, password.ErrPasswordWork
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return nil, identity.CallerCause(ctx)
 	}
 	aad, err := r.signupInputAAD(k, profile)
 	if err != nil {
@@ -229,8 +229,8 @@ func (r *Repository) retainSignupInputWithLocales(ctx context.Context, crypto *e
 		return nil, password.ErrPasswordWork
 	}
 	sealed, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: key, Context: aad})
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if identity.CallerCause(ctx) != nil {
+		return nil, identity.CallerCause(ctx)
 	}
 	if err != nil {
 		return nil, password.ErrPasswordWork
@@ -249,8 +249,8 @@ func (r *Repository) openSignupInput(ctx context.Context, crypto *envelope.Servi
 	if ctx == nil || crypto == nil || len(wire) == 0 || len(wire) > maximumSignupInput {
 		return bad(password.ErrPasswordWork)
 	}
-	if ctx.Err() != nil {
-		return bad(ctx.Err())
+	if identity.CallerCause(ctx) != nil {
+		return bad(identity.CallerCause(ctx))
 	}
 	aad, err := r.signupInputAAD(k, profile)
 	if err != nil {
@@ -262,8 +262,8 @@ func (r *Repository) openSignupInput(ctx context.Context, crypto *envelope.Servi
 	}
 	plain, err := crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
-	if ctx.Err() != nil {
-		return bad(ctx.Err())
+	if identity.CallerCause(ctx) != nil {
+		return bad(identity.CallerCause(ctx))
 	}
 	if err != nil || len(plain) == 0 || len(plain) > maximumSignupInput-4096 {
 		return bad(password.ErrPasswordWork)
