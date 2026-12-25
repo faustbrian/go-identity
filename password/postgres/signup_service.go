@@ -466,10 +466,7 @@ func (s *SignupService) RecoverSignup(ctx context.Context, r password.SignupReco
 			result = password.SignupResult{}
 			err = password.ErrPasswordWork
 		}
-		if identity.CallerCause(ctx) != nil {
-			result = password.SignupResult{}
-			err = identity.CallerCause(ctx)
-		}
+		settleSignupRecovery(ctx, &result, &err)
 	}()
 	q, _, _ := r.Recovery.Bindings()
 	p := &signupPhase{service: s}
@@ -551,3 +548,13 @@ func (SignupService) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("passwordpostgres.SignupService(redacted)"))
 }
 func (SignupService) MarshalJSON() ([]byte, error) { return nil, password.ErrPasswordWork }
+
+// settleSignupRecovery reports the caller's cancellation or passed deadline
+// for a recovery that did not observe a commit, withholding its result. A
+// recovered committed result is final and survives a late deadline.
+func settleSignupRecovery(ctx context.Context, result *password.SignupResult, err *error) {
+	if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+		*result = password.SignupResult{}
+		*err = cause
+	}
+}

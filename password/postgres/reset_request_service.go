@@ -155,10 +155,7 @@ func (s *ResetService) resetRequest(ctx context.Context, r password.ResetRequest
 			err = identity.UnavailableError{}
 			out.Accepted = false
 		}
-		if identity.CallerCause(ctx) != nil {
-			err = identity.CallerCause(ctx)
-			out.Accepted = false
-		}
+		settleResetRequest(ctx, &out, &err)
 	}()
 	if !slices.Contains(s.config().Origins, r.Origin) || !slices.Contains(s.config().Profile.Callbacks, r.CallbackURL) {
 		return out, identity.ForbiddenError{}
@@ -254,4 +251,14 @@ func resetRequestReceiptForOperation(id identity.CommandID, r identity.CommandRe
 		return password.ResetRequestResult{}, err
 	}
 	return out, err
+}
+
+// settleResetRequest reports the caller's cancellation or passed deadline for
+// a request that did not commit, withdrawing acceptance. A committed request
+// is final: its acceptance survives a deadline that passes after the commit.
+func settleResetRequest(ctx context.Context, out *password.ResetRequestResult, err *error) {
+	if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		*err = cause
+		out.Accepted = false
+	}
 }
