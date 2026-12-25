@@ -84,6 +84,9 @@ func (p *Contributor) countedSigninFactors(ctx context.Context, command identity
 // own error, so a deadline stays retryable instead of becoming the definite
 // ErrInvalidCommand of genuinely invalid custody.
 func countedRestoreFailure(ctx context.Context) error {
+	if ctx == nil {
+		return ErrInvalidCommand
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
