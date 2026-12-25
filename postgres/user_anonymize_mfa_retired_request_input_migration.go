@@ -16,6 +16,13 @@ import (
 // both UserAnonymizeMFARequestInputMigrationSource phases. It adds one
 // admission function and replaces only the MFA input guard body installed by
 // that source; installed steps and sibling guards are unchanged. Forward-only.
+//
+// The step also takes ACCESS EXCLUSIVE on identity_command_id_claims and
+// request_key_mappings under lock_timeout='2s'. It replaces only functions
+// and recreates no trigger, so the lock is not required; it is kept because
+// the landed SQL and its checksum are immutable. On a busy primary the step
+// can fail after two seconds; rerun it. Future function-only steps take no
+// table lock.
 type UserAnonymizeMFARetiredRequestInputMigrationSource struct {
 	Version migrations.Version
 }
