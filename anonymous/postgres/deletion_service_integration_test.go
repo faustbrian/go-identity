@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,7 +17,6 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	"github.com/faustbrian/go-authorization/v3"
-	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/anonymous"
 	anonymouspg "github.com/faustbrian/go-identity/anonymous/postgres"
@@ -71,7 +72,8 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	validation := session.ServiceConfig{Profile: session.StorageStatefulOpaque, Clock: clock.System{}, MaximumDuration: 3 * time.Second, ClockUncertainty: time.Millisecond, Audience: f.config.Profile.Audience, LookupKeys: []session.DigestKey{f.lookupKey}}
+	expiry := &preparationExpiryClock{caller: "(*deletionPhase).PrepareRequestKey"}
+	validation := session.ServiceConfig{Profile: session.StorageStatefulOpaque, Clock: expiry, MaximumDuration: 3 * time.Second, ClockUncertainty: time.Millisecond, Audience: f.config.Profile.Audience, LookupKeys: []session.DigestKey{f.lookupKey}}
 	config := anonymouspg.DeletionConfig{Repository: f.config.Repository, Sessions: f.config.Sessions, Profile: f.config.Profile, Validation: validation, CSRFKeys: []session.CSRFKey{f.csrfKey}, Origins: f.config.Origins, Reasons: []string{"self-request"}, ConfigurationID: "anonymous-deletion-v1", PolicyID: "anonymous-delete", Retention: retention, RetentionPolicyVersion: 1, RequestKeys: f.config.RequestKeys, Coordinator: f.config.Coordinator, IntentKey: [32]byte{42}, ActiveEnvelopeKeyID: f.config.ActiveEnvelopeKeyID, Risk: riskpg.Config{Schema: "anonymous_risk", PolicyVersion: 1, EvidenceKeys: []risk.EvidenceKey{f.evidence}, EnvelopeKeys: map[string][]byte{"risk-input": bytes.Repeat([]byte{43}, 32)}, CurrentEnvelopeKey: "risk-input", CommandCounters: &risk.CommandCounterPolicyConfig{Policy: f.riskPolicy, Keys: []risk.CounterDigestKey{f.counterKey}}}}
 	// Only the owner's own decision on the guest record is faulted; request
 	// admission and every other decision stay allowed.
@@ -259,8 +261,17 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 					afterRetention = func(context.Context, identity.RetentionPolicyInput) error { return identity.UnavailableError{} }
 					defer func() { afterRetention = nil }()
 				case "decision":
-					// One guest covers both faults: the guest-creation budget
-					// admits only as many fresh guests as the other modes use.
+					// One guest covers all three faults: the guest-creation
+					// budget admits only as many fresh guests as the other
+					// modes use. A guest expired before preparation is the
+					// owner's definite denial, never the redacted outage.
+					expiry.armed.Store(true)
+					if _, err := deleter.Delete(ctx, bad); err != (identity.ForbiddenError{}) || expiry.armed.Load() {
+						expiry.armed.Store(false)
+						t.Fatal("a guest expired before preparation was not a definite denial", err)
+					}
+					assertActive(t, original)
+					bad.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("self-deletion-decision-outage"))
 					decisionFault.Store("outage")
 					if _, err := deleter.Delete(ctx, bad); err != (identity.UnavailableError{}) {
 						decisionFault.Store("")
@@ -529,4 +540,21 @@ func seedAnonymousDisposalSiblings(t *testing.T, f publicAnonymousFixture, origi
 	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO session_store.families(tenant_id,user_id,family_id,version,state,issued_at) VALUES($1,$2,'disposal-empty-family',1,'active',$3)`, string(base.TenantID), string(base.UserID), base.IssuedAt.UTC().Format("2006-01-02T15:04:05.000000000Z")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// preparationExpiryClock reads the real time except inside one armed call from
+// the named request-key preparation, where it answers a day later: the guest
+// admitted moments earlier has expired by the time it is prepared.
+type preparationExpiryClock struct {
+	armed  atomic.Bool
+	caller string
+}
+
+func (c *preparationExpiryClock) Now() time.Time {
+	now := time.Now()
+	pc, _, _, ok := runtime.Caller(1)
+	if ok && c.armed.Load() && strings.HasSuffix(runtime.FuncForPC(pc).Name(), c.caller) && c.armed.CompareAndSwap(true, false) {
+		return now.Add(24 * time.Hour)
+	}
+	return now
 }

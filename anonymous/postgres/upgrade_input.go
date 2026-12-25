@@ -139,7 +139,9 @@ func (p *upgradePreparation) PrepareRequestKey(ctx context.Context, k kernel.Req
 		return nil, err
 	}
 	if !guest.Recognized || guest.ValidateAt(c.Guest.Validation.Clock.Now()) != nil {
-		return nil, identity.ForbiddenError{}
+		// An unrecognized or expired guest is a definite denial, the refusal
+		// this route's request-key preparation may pass (403, never 503).
+		return nil, identity.ProofDeniedError{}
 	}
 	if !s.guest.possesses(r.TenantID, r.Guest, r.GuestCSRF, guest.Session) {
 		return nil, identity.ProofDeniedError{}

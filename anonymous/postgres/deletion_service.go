@@ -469,8 +469,10 @@ func (p *deletionPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestK
 	if err != nil {
 		return nil, err
 	}
+	// An unrecognized or expired guest is a definite denial, the refusal this
+	// route's request-key preparation may pass (403, never 503).
 	if !guest.Recognized || guest.ValidateAt(c.Validation.Clock.Now()) != nil {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	source, err := guest.Session.Bindings()
 	if err != nil {
@@ -494,7 +496,7 @@ func (p *deletionPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestK
 	until := guest.ValidUntil()
 	now := c.Validation.Clock.Now()
 	if guest.ValidateAt(now) != nil {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: r.TenantID, UserID: source.UserID, ActorID: identity.ActorID(source.UserID), ActorKind: authorization.SubjectUser, OperationID: deletionOperation().OperationID, SchemaID: deletionOperation().SchemaID, SchemaVersion: 1, PolicyID: c.PolicyID, PolicyVersion: k.PolicyVersion, CorrelationID: string(k.Admission.CommandID), RecordID: string(source.UserID)}
 	decision, err := c.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, s.caller(b.TenantID, b.UserID, b.OperationID, "identity.anonymous", string(b.UserID)))
@@ -546,7 +548,7 @@ func (p *deletionPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestK
 		return nil, identity.UnavailableError{}
 	}
 	if !at.Before(until) || guest.ValidateAt(c.Validation.Clock.Now()) != nil {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	command, counters, err := s.risk.PrepareCommandCounters(command, risk.Subject{User: string(source.UserID), Session: source.SessionID, Network: r.Network}, at.UTC())
 	if err != nil {

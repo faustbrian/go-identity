@@ -290,3 +290,47 @@ WHERE receipt.tenant_id=$1 AND receipt.command_id=$2 AND receipt.user_id=$3 AND 
 		t.Error("tracked upgrade changed permanent-target receipt binding")
 	}
 }
+
+// A guest that expires between admission and request-key preparation is a
+// definite denial: ForbiddenError (HTTP 403), never redacted to unavailable.
+func TestNativePublicAnonymousUpgradeDeniesAGuestExpiredBeforePreparation(t *testing.T) {
+	f := newPublicAnonymousFixture(t, publicAnonymousFixtureOptions{})
+	signin := f.fresh()
+	guestResult, err := f.service.Signin(f.ctx, signin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, _ := guestResult.Session.Session.Bindings()
+	target := newAnonymousUpgradeTarget(t, f, guest.Remember)
+	proof := target.verify(t, f)
+	config := anonymousUpgradeConfiguration(t, f, target)
+	expiry := &preparationExpiryClock{caller: "(*upgradePreparation).PrepareRequestKey"}
+	config.Guest.Validation.Clock = expiry
+	service, err := anonymouspg.NewUpgradeService(f.pool, config, f.keys)
+	if err != nil {
+		t.Fatal("native upgrade composition", err)
+	}
+	repository, err := anonymouspg.NewRepository(f.pool, f.config.Repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := repository.Read(f.ctx, anonymous.SubjectQuery{TenantID: guest.TenantID, UserID: guest.UserID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, err := session.NewCredential(session.CredentialCookie, guestResult.Session.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := identity.NewIdempotencyKey([]byte("native-anonymous-upgrade-expired"))
+	caller := authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Tenant: authorization.TenantID(guest.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(upgradeTargetID)}, Action: "identity.anonymous.upgrade", Resource: authorization.Resource{Type: "anonymous", ID: authorization.ResourceID(guest.UserID)}}}
+	r := anonymous.UpgradeRequest{TenantID: guest.TenantID, TargetSession: target.bearer, TargetProof: proof, TargetCSRF: target.csrf, Guest: credential, GuestCSRF: guestResult.CSRFToken, Plan: anonymous.MergePlan{Source: source, Target: identity.SubjectID(upgradeTargetID)}, Remember: guest.Remember, Caller: caller, Origin: signin.Origin, Network: signin.Network, Device: signin.Device, IdempotencyKey: key}
+	expiry.armed.Store(true)
+	out, err := service.Upgrade(f.ctx, r)
+	if err != (identity.ForbiddenError{}) || out.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a guest expired before preparation was not a definite denial", err)
+	}
+	if expiry.armed.Load() {
+		t.Fatal("preparation never read the guest clock")
+	}
+}

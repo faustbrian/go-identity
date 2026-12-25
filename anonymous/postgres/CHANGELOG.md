@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A guest deletion or upgrade whose guest session is unrecognized or expires
+  before request-key preparation now reports `identity.ForbiddenError`
+  (HTTP 403) instead of being redacted to unavailable (HTTP 503).
+
 - Keyed self-deletion now refuses an explicit policy Deny with
   `identity.ForbiddenError` (403) instead of a redacted 503; an authorization
   outage stays unavailable. A wrong guest credential or synchronizer was already
