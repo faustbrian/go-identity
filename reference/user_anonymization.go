@@ -87,6 +87,9 @@ type UserAnonymizationConfiguration struct {
 	// other owner application is composed, because settlement needs every
 	// frozen consumer's application; it cannot be left off with them.
 	EnableEmailOwnerApplication bool
+	// EnablePhoneOwnerApplication does the same for PhoneLifecycleCheckpoints
+	// workers and identity/phone, and is implied with the chain the same way.
+	EnablePhoneOwnerApplication bool
 	// RetainLocalePreferenceHistory selects the locale anonymization migrations
 	// without enabling its worker. Ordinary locale history must also be selected.
 	RetainLocalePreferenceHistory bool
@@ -385,6 +388,7 @@ type userAnonymizationState struct {
 	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
 	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
 	emailApplication                      bool
+	phoneApplication                      bool
 	queuedDeliveryHistory                 bool
 	queuedDelivery                        *deliverypg.UserAnonymizePayloadCleaner
 	signupDeliveryEnabled                 bool
@@ -937,6 +941,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		impersonationReasons: impersonationReasons, impersonationApplication: impersonationApplication,
 		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication,
 		emailApplication:      n.EnableEmailOwnerApplication,
+		phoneApplication:      n.EnablePhoneOwnerApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
 		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery,
 		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
@@ -986,9 +991,12 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}
 	// Any other owner application selects the shared chain, and settlement
-	// then needs identity/email's application too: compose it with them.
-	state.emailApplication = state.emailApplication || state.ownerApplicationsComposed()
-	if err := state.requireEmailOwnerApplication(); err != nil {
+	// then needs identity/email's and identity/phone's applications too:
+	// compose them with it.
+	chain := state.ownerApplicationsComposed()
+	state.emailApplication = state.emailApplication || chain
+	state.phoneApplication = state.phoneApplication || chain
+	if err := state.requireLaneOwnerApplications(); err != nil {
 		return nil, err
 	}
 	return state, nil

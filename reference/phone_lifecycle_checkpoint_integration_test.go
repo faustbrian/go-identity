@@ -20,7 +20,7 @@ import (
 // The phone schema comes from the real migration sources; the target's phone
 // identifier and verification history are fixture rows, because the selected
 // graph has no phone writer.
-func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, admitted identity.CommandResult) {
+func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, admitted identity.CommandResult) {
 	t.Helper()
 	history, err := (kernel.PhoneVerificationHistoryMigrationSource{Base: kernel.LifecyclePositionMigrationSource{Base: kernel.MigrationSource{}, Version: 4702}, Version: 4706}).Load(ctx)
 	if err != nil {
@@ -81,7 +81,7 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	config := kernel.PhoneLifecycleConfig{MaximumDuration: 2 * time.Second, ConsumerContract: c.UserAnonymization.ConsumerContracts["identity/phone"], RetentionPolicyVersion: c.UserAnonymization.RetentionPolicyVersion,
 		CurrentKeyVersion: directory.CurrentIdentifierKeyVersion, RetainedKeys: directory.RetainedIdentifierKeys, ReuseCooldown: 24 * time.Hour,
 		CurrentEvidenceKeyVersion: 6, RetainedEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{6: key}}
-	owner, err := kernel.NewPhoneLifecycleContributor(f.pool, config)
+	owner, err := features.PhoneLifecycleCheckpoints(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,23 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 			&phones, &retirements, &tracking, &current, &retired, &checkpoints); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Before any phone checkpoint, the owner application reports the kernel's
+	// retryable pending class and records nothing.
+	pendingScope := kernel.UserAnonymizeCascadeScope{TenantID: command.TenantID, UserID: command.SubjectID, CascadeID: command.SnapshotID, Generation: command.Generation}
+	if early, err := owner.ApplyToOwner(ctx, pendingScope); !errors.Is(err, kernel.ErrUserAnonymizeCompletionPending) || early != (kernel.AppliedUserAnonymizePhone{}) {
+		t.Fatal("owner application before the phone checkpoint was not pending", err)
+	}
+	applications := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id='identity/phone'`, tenant, string(command.SnapshotID)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if applications() != 0 {
+		t.Fatal("pending phone owner application recorded a row")
 	}
 	deny := func() {
 		t.Helper()
@@ -177,17 +194,35 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 		t.Fatal("phone checkpoint changed another user's phone state")
 	}
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: command.TenantID, UserID: command.SubjectID, CascadeID: command.SnapshotID, Generation: command.Generation}
+	native, err := kernel.NewPhoneLifecycleContributor(f.pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tx, err := f.pool.Raw().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, readErr := owner.ReadUserAnonymizePhoneCompletion(ctx, tx, scope)
+	read, readErr := native.ReadUserAnonymizePhoneCompletion(ctx, tx, scope)
 	next := scope
 	next.Generation++
-	_, nextErr := owner.ReadUserAnonymizePhoneCompletion(ctx, tx, next)
+	_, nextErr := native.ReadUserAnonymizePhoneCompletion(ctx, tx, next)
 	_ = tx.Rollback(ctx)
 	if readErr != nil || read.Record() != first.Acknowledgement.Record() || !errors.Is(nextErr, kernel.ErrPhoneLifecycleCheckpointAbsent) {
 		t.Fatal("borrowed completion read did not return the exact stored acknowledgement", readErr, nextErr)
+	}
+	// The identity owner records that exact checkpoint once, through the
+	// catalog's own owner-application chain.
+	if _, err := owner.ApplicationStatus(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizePhoneApplicationAbsent) {
+		t.Fatal("phone owner application existed before it was applied", err)
+	}
+	applied, err := owner.ApplyToOwner(ctx, scope)
+	if err != nil || applied.AcknowledgementDigest != first.Acknowledgement.Record().Digest || applied.EvidenceKeyVersion != 6 || applied.AppliedAt.IsZero() {
+		t.Fatal("phone owner application did not record the original checkpoint", err)
+	}
+	reapplied, reErr := owner.ApplyToOwner(ctx, scope)
+	status, statusErr := owner.ApplicationStatus(ctx, scope)
+	if reErr != nil || statusErr != nil || reapplied != applied || status != applied || applications() != 1 {
+		t.Fatal("phone owner application was not recorded exactly once", reErr, statusErr)
 	}
 	var bounded bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT

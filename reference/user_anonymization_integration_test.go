@@ -552,7 +552,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if selectedReferenceEmailLifecycleCheckpoint(t) {
 		proveReferenceEmailLifecycleCheckpoint(t, ctx, f, features, c, result)
-		proveReferencePhoneLifecycleCheckpoint(t, ctx, f, c, result)
+		proveReferencePhoneLifecycleCheckpoint(t, ctx, f, features, c, result)
 	}
 	if c.UserAnonymization.LocalePreferences != nil {
 		locale.prove(t, ctx, f, features, result, c.UserAnonymization.LocalePreferences.RetainedKeys[referenceLocaleAnonymizationKeyVersion], localeAbsent)

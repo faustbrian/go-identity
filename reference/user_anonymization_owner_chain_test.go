@@ -52,6 +52,7 @@ func TestUserAnonymizationOwnerApplicationsComposed(t *testing.T) {
 		{"oauth erasure without owner application", userAnonymizationState{oauth: &oauthpg.UserAnonymization{}}, false},
 		{"oauth owner application", userAnonymizationState{oauthApplication: &kernel.UserAnonymizeOAuthApplication{}}, true},
 		{"email owner application", userAnonymizationState{emailApplication: true}, true},
+		{"phone owner application", userAnonymizationState{phoneApplication: true}, true},
 	} {
 		if got := test.state.ownerApplicationsComposed(); got != test.want {
 			t.Fatal(test.name, got)
@@ -111,21 +112,22 @@ func TestUserAnonymizationOAuthCompleteness(t *testing.T) {
 	}
 }
 
-func TestUserAnonymizationOwnerChainRequiresEmailApplication(t *testing.T) {
+func TestUserAnonymizationOwnerChainRequiresLaneApplications(t *testing.T) {
 	for _, test := range []struct {
-		name   string
-		state  userAnonymizationState
-		refuse bool
+		name  string
+		state userAnonymizationState
+		field string
 	}{
-		{"no owner chain", userAnonymizationState{}, false},
-		{"email alone", userAnonymizationState{emailApplication: true}, false},
-		{"pending status without email", userAnonymizationState{pendingStatus: true}, true},
-		{"locale application without email", userAnonymizationState{localeOwnerApplicationHistory: true}, true},
-		{"pending status with email", userAnonymizationState{pendingStatus: true, emailApplication: true}, false},
+		{"no owner chain", userAnonymizationState{}, ""},
+		{"email and phone alone", userAnonymizationState{emailApplication: true, phoneApplication: true}, ""},
+		{"pending status without either", userAnonymizationState{pendingStatus: true}, "reference_user_anonymization_email_owner_application"},
+		{"locale application without email", userAnonymizationState{localeOwnerApplicationHistory: true, phoneApplication: true}, "reference_user_anonymization_email_owner_application"},
+		{"email without phone", userAnonymizationState{emailApplication: true}, "reference_user_anonymization_phone_owner_application"},
+		{"pending status with both", userAnonymizationState{pendingStatus: true, emailApplication: true, phoneApplication: true}, ""},
 	} {
+		err := test.state.requireLaneOwnerApplications()
 		var invalid identity.InvalidInputError
-		err := test.state.requireEmailOwnerApplication()
-		if test.refuse != errors.As(err, &invalid) || !test.refuse && err != nil {
+		if test.field == "" && err != nil || test.field != "" && (!errors.As(err, &invalid) || invalid.Field != test.field) {
 			t.Fatal(test.name, err)
 		}
 	}

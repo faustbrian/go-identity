@@ -988,6 +988,19 @@ remaining work or an uncertain commit. Under hold nothing is read from the
 preference table. A drained result covers preference rows only, not the
 whole session consumer or cascade.
 
+For identity/phone, install the phone verification history and
+`postgres.PhoneAnonymizationMigrationSource`, then obtain
+`FeatureSet.PhoneLifecycleCheckpoints(config)` from the initialized graph.
+`ContributeLifecycle` erases the user's phone state for the exact original
+command; identity/mfa must erase SMS factors first, or the call refuses
+without writes. When any owner application is composed, `ApplyToOwner`
+records the checkpoint (it reports `ErrUserAnonymizeCompletionPending`
+before one exists) and `ApplicationStatus` reads it back.
+Retired verification history stays pseudonymous until it is purged: the
+deployment's scheduler must call `PurgeExpiredPhoneVerificationHistory`
+per tenant with a limit of 1–1000, repeating while it returns the full
+limit. Reference runs no background loop for it.
+
 For retained session-update snapshots, select `Session.DeviceHistory` and
 `Session.UpdateSnapshotAnonymizationHistory`. Apply the transactional
 Reference plan, then apply `StoreSet.UserAnonymizationUpdateSnapshotMigrationSource()`
