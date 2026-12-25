@@ -253,7 +253,8 @@ func TestProxyPreviewStoreSettlesAcrossDatabases(t *testing.T) {
 
 // TestProxyPreviewRetirementAfterClockLeadFailsLoudly installs the clock lead
 // on a populated base preview table and then attempts the preview retirement
-// stages, which this order does not support. The retirement expand fails, and
+// stages, which the plain retirement source does not support after the lead
+// (ProxyPreviewLeadRetirementMigrationSource does). Its expand fails, and
 // the installed constraints and rows are unchanged afterwards.
 func TestProxyPreviewRetirementAfterClockLeadFailsLoudly(t *testing.T) {
 	issued := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
