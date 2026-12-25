@@ -592,8 +592,8 @@ const OrganizationDeletionSessionMigrationNamespace = "identity_session_organiza
 //
 // Deletion graphs also install the organization credential-authority history.
 // An organization archived before that history existed keeps credential
-// version 1, which the session consumer refuses as a checkpoint, so its
-// deletion stays unavailable to the reconciler until it is archived again.
+// version 1, which the session consumer refuses as a checkpoint, so the
+// reconciler reports its deletion unavailable on every run.
 func (s StoreSet) OrganizationDeletionSessionMigrationSource() (migrations.Source, error) {
 	if s.state == nil {
 		return nil, identity.UnavailableError{}
