@@ -29,6 +29,9 @@ type mfaCompletionAtomicPhase struct {
 	sawCredentialError    bool
 	preparationCredential bool
 	preparationGenerated  bool
+	// generating and release hold the original inside generation, after its
+	// preparation start committed and before its plan is attached.
+	generating, release chan struct{}
 }
 
 // Transaction oracle only: the production MFA owner must perform real locked
@@ -121,6 +124,11 @@ func (p *mfaCompletionAtomicPhase) GenerateFeaturePreparation(ctx context.Contex
 		return nil, invalidPreparation()
 	}
 	p.preparationGenerated = true
+	if p.generating != nil {
+		close(p.generating)
+		p.generating = nil
+		<-p.release
+	}
 	return []byte("retained-mfa-test-output"), nil
 }
 func (p *mfaCompletionAtomicPhase) RestoreFeaturePreparation(ctx context.Context, c identity.Command, generation uint64, wire []byte) (identity.Command, CommandPlan, error) {
@@ -230,7 +238,7 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE IF NOT EXISTS public.otp_reservation_fixture(tenant_id text PRIMARY KEY,challenge_id text NOT NULL,state text NOT NULL,command_id text,fingerprint bytea,attempt_id text,generation numeric,version numeric NOT NULL,expiry timestamptz NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"commit", "apply-denied", "commit-denied", "audit-failure", "outbox-failure", "finalize-failure", "competing-command", "prepared-otp", "prepared-otp-denied", "prepared-otp-wrong", "prepared-totp", "prepared-totp-denied", "counted-denied", "counted-unchanged", "counted-error", "counted-panic", "counted-zero", "counted-rows", "counted-audit-failure", "passkey-current", "passkey-disabled", "passkey-foreign", "passkey-stale", "passkey-ignored", "passkey-open-ignored", "passkey-final-disabled", "counted-passkey-current", "counted-passkey-disabled", "counted-passkey-foreign", "passkey-preparation-current", "passkey-preparation-disabled", "passkey-preparation-foreign", "passkey-preparation-stale", "passkey-preparation-ignored"} {
+	for _, mode := range []string{"commit", "apply-denied", "commit-denied", "audit-failure", "outbox-failure", "finalize-failure", "competing-command", "prepared-otp", "prepared-otp-denied", "prepared-otp-wrong", "prepared-totp", "prepared-totp-denied", "counted-denied", "counted-pending-preparation", "counted-unchanged", "counted-error", "counted-panic", "counted-zero", "counted-rows", "counted-audit-failure", "passkey-current", "passkey-disabled", "passkey-foreign", "passkey-stale", "passkey-ignored", "passkey-open-ignored", "passkey-final-disabled", "counted-passkey-current", "counted-passkey-disabled", "counted-passkey-foreign", "passkey-preparation-current", "passkey-preparation-disabled", "passkey-preparation-foreign", "passkey-preparation-stale", "passkey-preparation-ignored"} {
 		t.Run(mode, func(t *testing.T) {
 			preparedOTP := strings.HasPrefix(mode, "prepared-otp")
 			preparedTOTP := mode == "prepared-totp" || mode == "prepared-totp-denied" || strings.HasPrefix(mode, "passkey-")
@@ -318,11 +326,27 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+			c, err := NewCoordinator(pool, registry, config)
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The pending-plan original runs through the prepared registry, as
+			// the prepared-totp mode does; the duplicate uses the counted lane.
+			var winner *Coordinator
+			var winnerDescriptors []ContributorDescriptor
+			if mode == "counted-pending-preparation" {
+				winnerRegistry, e := NewContributorRegistry([]Contributor{entries[0], entries[1], entries[2], native, entries[len(entries)-1]})
+				if e != nil {
+					t.Fatal(e)
+				}
+				if winner, e = NewCoordinator(pool, winnerRegistry, config); e != nil {
+					t.Fatal(e)
+				}
+				winnerDescriptors = winnerRegistry.Descriptors()
+			}
 			p.Contributors = registry.Descriptors()
+			var featurePlan CommandPlan
 			prepare := func(binding identity.CommandBinding, command identity.Command, p CommandPlan) CommandPlan {
 				seed, e := securityMutationAudit(ctx, binding, 0, 0, time.Now().UTC().Truncate(time.Microsecond), "committed", p.Audits[0].EventType, p.SubjectType, binding.AnonymousFlowID, "protected", true)
 				if e != nil {
@@ -334,6 +358,13 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 					t.Fatal(e)
 				}
 				var got CommandPlan
+				if mode == "counted-pending-preparation" {
+					declared := p
+					declared.Contributors = winnerDescriptors
+					if featurePlan, e = winner.PrepareFeaturePreparationPlan(command, declared); e != nil {
+						t.Fatal("MFA preparation plan", e)
+					}
+				}
 				if counted {
 					got, e = c.PrepareMFATOTPAttemptPlan(binding, command, p)
 				} else if prepared {
@@ -349,6 +380,10 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 			p = prepare(b, command, p)
 			if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.capability_recovery_fixture VALUES($1,$2,$3,$4,'issued',NULL,NULL,NULL)`, string(b.TenantID), string(p.Capability.Purpose), p.Capability.CapabilityID, p.Capability.ExpiresAt); err != nil {
 				t.Fatal(err)
+			}
+			if mode == "counted-pending-preparation" {
+				testCountedAttemptWaitsForPendingPlan(t, ctx, winner, c, native, attempt, b, command, featurePlan, p)
+				return
 			}
 			if counted {
 				result, err := c.RecordMFATOTPAttemptDenial(ctx, b, command, p)
@@ -517,5 +552,39 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 				t.Fatal("denial retained completion", effects, events, state)
 			}
 		})
+	}
+}
+
+// A duplicate counted attempt that arrives while the original holds the
+// journal and has not attached its plan yet waits for that original: it
+// reports InProgress with the journal's retry-after, charges nothing, and the
+// original then commits.
+func testCountedAttemptWaitsForPendingPlan(t *testing.T, ctx context.Context, winner, c *Coordinator, native *mfaCompletionAtomicPhase, attempt *sqlMFATOTPAttempt, b identity.CommandBinding, command identity.Command, featurePlan, countedPlan CommandPlan) {
+	t.Helper()
+	native.plan = featurePlan
+	native.generating, native.release = make(chan struct{}), make(chan struct{})
+	generating := native.generating
+	type outcome struct {
+		result identity.CommandResult
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := winner.ExecutePreparedFeature(ctx, command, featurePlan)
+		done <- outcome{result, err}
+	}()
+	select {
+	case <-generating:
+	case o := <-done:
+		t.Fatal("original finished before its plan was pending", o.result.Outcome, o.err)
+	}
+	got, err := c.RecordMFATOTPAttemptDenial(ctx, b, command, countedPlan)
+	close(native.release)
+	original := <-done
+	if err != nil || got.Outcome != identity.CommitOutcomeInProgress || got.RetryAfter <= 0 || attempt.calls.Load() != 0 {
+		t.Fatal("duplicate during pending preparation did not wait for the original", got.Outcome, got.RetryAfter, attempt.calls.Load(), err)
+	}
+	if original.err != nil || original.result.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("original did not commit after the duplicate waited", original.result.Outcome, original.err)
 	}
 }

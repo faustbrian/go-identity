@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A duplicate command or counted attempt that arrives while the original
+  holds the journal and has not attached its plan yet reports InProgress
+  with the journal's retry-after; it was reported as unavailable. Once the
+  plan is attached, a different payload still conflicts.
+
 - A read or commit cancelled at the caller's deadline is reported as a
   deadline even when the driver cancels before the context's timer fires;
   it was reported as unavailable, or as an unknown commit outcome.

@@ -511,6 +511,15 @@ func (c *Coordinator) reservePreparedCommand(ctx context.Context, binding identi
 	if err != nil {
 		return c.failedReservation(tx, binding, identity.CommandResult{}, err)
 	}
+	if journal.disposition == journalBusy {
+		pending, err := planPending(bounded, tx, q)
+		if err != nil {
+			return c.failedReservation(tx, binding, identity.CommandResult{}, err)
+		}
+		if pending {
+			return c.failedReservation(tx, binding, featureOutcome(binding, q.feature, identity.CommitOutcomeInProgress, journal.retryAfter), nil)
+		}
+	}
 	admitted, err := c.freezePlan(bounded, tx, binding, q, disposition, snapshot)
 	if err != nil {
 		result := identity.CommandResult{}
@@ -656,6 +665,19 @@ func (c *Coordinator) freezePlanMode(ctx context.Context, tx pgx.Tx, binding ide
 		}
 	}
 	return admitted, nil
+}
+
+// planPending reports whether a command's plan is not attached yet: the
+// journal's live owner is still preparing it. A duplicate then waits for that
+// owner instead of comparing its payload against a plan that does not exist;
+// once the plan is frozen, the comparison decides as before.
+func planPending(ctx context.Context, tx pgx.Tx, q claimRequest) (bool, error) {
+	id, _ := base64.RawURLEncoding.DecodeString(string(q.commandID))
+	var pending bool
+	if err := tx.QueryRow(ctx, `SELECT command_plan IS NULL FROM identity.commands WHERE command_id=$1 AND tenant_id=$2 AND purpose=$3`, id, string(q.tenant), q.purpose).Scan(&pending); err != nil {
+		return false, readFailure(ctx, err)
+	}
+	return pending, nil
 }
 
 // An upgraded magic-link writer may restore preparation captured before the

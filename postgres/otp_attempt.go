@@ -371,6 +371,15 @@ func (c *Coordinator) recordCountedAttemptCommand(ctx context.Context, b identit
 	if err != nil {
 		return fail(identity.CommandResult{}, err)
 	}
+	if j.disposition == journalBusy {
+		pending, err := planPending(bounded, tx, q)
+		if err != nil {
+			return fail(identity.CommandResult{}, err)
+		}
+		if pending {
+			return fail(featureOutcome(b, q.feature, identity.CommitOutcomeInProgress, j.retryAfter), nil)
+		}
+	}
 	admitted, err := c.freezePlan(bounded, tx, b, q, d, snapshot)
 	if err != nil {
 		result := identity.CommandResult{}
