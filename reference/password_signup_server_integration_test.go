@@ -2648,8 +2648,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.securityKeyEnrollment != nil {
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
 	}
-	if extensions.securityKeyAssertion != nil {
-		configureReferenceSecurityKeyAssertion(t, &c, origin)
+	if fixture := extensions.securityKeyAssertion; fixture != nil {
+		if fixture.username {
+			// Configured with the username owner below.
+		} else if fixture.phone {
+			// The verified-phone owner offers the key; email login keeps TOTP.
+			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
+		} else {
+			configureReferenceSecurityKeyAssertion(t, &c, origin)
+		}
 	}
 	if extensions.adminMFARecoveryIssueHTTP {
 		configureReferenceAdminMFARecoveryIssueHTTPS(t, &c, origin)
@@ -2934,6 +2941,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.username {
 		configureReferenceUsername(t, &c, origin, extensions.usernameTOTP)
+		if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.username {
+			c.Username.TOTP.Challenge.AllowedMethods = []string{"totp", "security-key"}
+			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
+		}
 		if extensions.usernameTOTPOnly {
 			c.PasswordSignin.MFA, c.PasswordSignin.TOTP, c.PasswordSignin.Recovery, c.PasswordSignin.OTP = nil, nil, nil, nil
 			c.HTTPMFA.PasswordTOTPVerify = false
@@ -2967,6 +2978,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.PhoneSignin = &reference.PhoneSigninConfiguration{Policy: c.Phone.Policy}
 		if extensions.phoneTOTP {
 			c.PhoneSignin.TOTP = &reference.PhoneTOTPConfiguration{Challenge: *c.PasswordSignin.MFA, Completion: *c.PasswordSignin.TOTP}
+			if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.phone {
+				c.PhoneSignin.TOTP.Challenge.AllowedMethods = []string{"totp", "security-key"}
+			}
 			if fixture := extensions.trustedDeviceUse; fixture != nil && fixture.phone {
 				c.PhoneSignin.TrustedDeviceUse = c.PasswordSignin.TrustedDeviceUse
 			}
@@ -6160,7 +6174,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, user, cookies, csrf)
 		}
 	}
-	if fixture := extensions.securityKeyAssertion; fixture != nil {
+	if fixture := extensions.securityKeyAssertion; fixture != nil && !fixture.phone && !fixture.username {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			fixture.prove(t, ctx, f, c, features, workers, messages, client, network.URL, origin, user, readSession)
 		}
@@ -7134,6 +7148,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						proveReferencePhonePasswordToolkit(t, ctx, binary, network, c.PasswordSignin.PreAuth.CallbackURL, policy, user)
 						return
 					}
+					if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.phone {
+						fixture.provePhone(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, *c.HTTPPreAuth.Device, c.HTTPPhoneSignin.ActorID, user, readSession)
+						return
+					}
 					if captcha := extensions.phoneSigninCaptcha; captcha != nil {
 						assertReferencePhoneSigninCaptchaWire(t, server)
 						captcha.prove(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, readSession)
@@ -7452,6 +7470,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			assertReferenceUsernameSigninCaptchaWire(t, server)
 		}
 		f.config = c
+		if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.username {
+			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
+			return
+		}
 		proveReferenceUsername(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.usernameSigninCaptcha)
 		return
 	}

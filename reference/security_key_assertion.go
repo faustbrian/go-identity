@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
-	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
 	webauthnpg "github.com/faustbrian/go-webauthn/postgres"
@@ -24,9 +22,11 @@ import (
 // cookie, primary and directory and policy authority. Options rounds are
 // budgeted by continuation attempts; HTTPMFAConfiguration selects the route.
 //
-// A graph offering "security-key" in PasswordSignin.MFA.AllowedMethods must
-// select both Assertion and SecurityKeyConfiguration.Completion; otherwise a
-// continuation could be started but never completed with a key.
+// A graph offering "security-key" in PasswordSignin.MFA.AllowedMethods or
+// PhoneSignin.TOTP.Challenge.AllowedMethods must select both Assertion and
+// SecurityKeyConfiguration.Completion; otherwise a continuation could be
+// started but never completed with a key. Each continuation is served by the
+// owner whose original browser flow began it.
 type SecurityKeyAssertionConfiguration struct {
 	Native mfapg.SecurityKeyAssertionConfig
 }
@@ -46,31 +46,23 @@ func (SecurityKeyAssertionConfiguration) LogValue() slog.Value {
 	return slog.StringValue("reference.SecurityKeyAssertionConfiguration(redacted)")
 }
 
-func composeSecurityKeyAssertion(c StoreConfiguration, d ReferenceDependencies, primary *passwordpg.SigninService) (*mfapg.SecurityKeyAssertionService, error) {
+func composeSecurityKeyAssertion(c StoreConfiguration, d ReferenceDependencies, lanes *passwordSecurityKeyLanes) (*mfapg.SecurityKeyAssertionService, error) {
 	if c.SecurityKeys == nil || c.SecurityKeys.Assertion == nil {
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_security_key_assertion"}
-	if d.PostgreSQL == nil || primary == nil || c.PasswordSignin == nil || c.PasswordSignin.MFA == nil || c.PasswordSignin.PreAuth == nil || !slices.Contains(c.PasswordSignin.MFA.AllowedMethods, "security-key") {
+	if d.PostgreSQL == nil || lanes == nil {
 		return nil, invalid
 	}
-	n, p, m := c.SecurityKeys.Assertion.Native, c.PasswordSignin.Native, c.PasswordSignin.MFA
-	if n.Store != nil || n.Continuation != nil || p.Coordinator.AdmissionPolicy == nil {
-		return nil, invalid
-	}
-	keys, err := passwordSecurityKeyFlowKeys(p.FlowKeys)
-	if err != nil {
-		return nil, invalid
-	}
-	source, err := newPasswordSecurityKeyContinuationSource(d.PostgreSQL, passwordSecurityKeyContinuationConfig{IssuerURL: m.IssuerURL, Primary: primary, Issuer: m.Issuer, Session: p.Session, Profile: p.Profile, CookieKeys: keys, Admission: p.Coordinator.AdmissionPolicy, MaximumDuration: n.MaximumDuration})
-	if err != nil {
+	n := c.SecurityKeys.Assertion.Native
+	if n.Store != nil || n.Continuation != nil {
 		return nil, invalid
 	}
 	store, err := webauthnpg.New(d.PostgreSQL, webauthnpg.Config{Coordinator: n.Coordinator, PolicyID: c.SecurityKeys.PolicyID, PolicyVersion: c.SecurityKeys.PolicyVersion})
 	if err != nil {
 		return nil, invalid
 	}
-	n.Store, n.Continuation = store, source
+	n.Store, n.Continuation = store, lanes
 	service, err := mfapg.NewSecurityKeyAssertionService(d.PostgreSQL, n)
 	if err != nil {
 		return nil, invalid

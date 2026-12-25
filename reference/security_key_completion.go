@@ -19,7 +19,6 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	database "github.com/faustbrian/go-postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
@@ -69,12 +68,10 @@ type passwordSecurityKeyCompletionState struct {
 	pool        *database.Pool
 	config      SecurityKeyCompletionConfiguration
 	native      passwordpg.SigninConfig
-	primary     *passwordpg.SigninService
-	source      *passwordSecurityKeyContinuationSource
+	lanes       *passwordSecurityKeyLanes
 	factors     *mfapg.SecurityKeyFactorReader
 	store       *webauthnpg.Store
 	protocol    webauthn.Config
-	effect      *sessionpg.MFASecurityKeyCompletionEffect
 	crypto      *envelope.Service
 	custody     risk.ProtectedProviderAdmissionCustody
 	evaluation  risk.Evaluator
@@ -90,29 +87,21 @@ func securityKeyCompletionOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.security-key-assert-verify", SchemaID: "mfa-security-key-assert-verify", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 }
 
-func composeSecurityKeyCompletion(c StoreConfiguration, d ReferenceDependencies, primary *passwordpg.SigninService, evaluator risk.Evaluator) (*passwordSecurityKeyCompletionService, error) {
+func composeSecurityKeyCompletion(c StoreConfiguration, d ReferenceDependencies, lanes *passwordSecurityKeyLanes, evaluator risk.Evaluator) (*passwordSecurityKeyCompletionService, error) {
 	if c.SecurityKeys == nil || c.SecurityKeys.Completion == nil {
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_security_key_completion"}
 	n := *c.SecurityKeys.Completion
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
-	if !ok || keys == nil || d.PostgreSQL == nil || primary == nil || c.SecurityKeys.Assertion == nil || c.PasswordSignin == nil || c.PasswordSignin.MFA == nil || c.PasswordSignin.PreAuth == nil || !slices.Contains(c.PasswordSignin.MFA.AllowedMethods, "security-key") {
+	if !ok || keys == nil || d.PostgreSQL == nil || lanes == nil || c.SecurityKeys.Assertion == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil {
 		return nil, invalid
 	}
-	p, m, a := c.PasswordSignin.Native, c.PasswordSignin.MFA, c.SecurityKeys.Assertion.Native
+	p, a := c.PasswordSignin.Native, c.SecurityKeys.Assertion.Native
 	if n.MaximumDuration < time.Millisecond || n.MaximumDuration > 5*time.Second || p.Coordinator.AdmissionPolicy == nil || p.Issuance.MaximumDuration <= 0 || p.Issuance.MaximumDuration > n.MaximumDuration {
 		return nil, invalid
 	}
 	if _, err := identity.ParseIdentifierID(n.ConfigurationID); err != nil || n.PolicyID == "" || n.ActiveEnvelopeKeyID == "" {
-		return nil, invalid
-	}
-	flowKeys, err := passwordSecurityKeyFlowKeys(p.FlowKeys)
-	if err != nil {
-		return nil, invalid
-	}
-	source, err := newPasswordSecurityKeyContinuationSource(d.PostgreSQL, passwordSecurityKeyContinuationConfig{IssuerURL: m.IssuerURL, Primary: primary, Issuer: m.Issuer, Session: p.Session, Profile: p.Profile, CookieKeys: flowKeys, Admission: p.Coordinator.AdmissionPolicy, MaximumDuration: n.MaximumDuration})
-	if err != nil {
 		return nil, invalid
 	}
 	factors, err := mfapg.NewSecurityKeyFactorReader(d.PostgreSQL, n.MaximumDuration)
@@ -120,10 +109,6 @@ func composeSecurityKeyCompletion(c StoreConfiguration, d ReferenceDependencies,
 		return nil, invalid
 	}
 	store, err := webauthnpg.New(d.PostgreSQL, webauthnpg.Config{Coordinator: p.Coordinator, PolicyID: c.SecurityKeys.PolicyID, PolicyVersion: c.SecurityKeys.PolicyVersion})
-	if err != nil {
-		return nil, invalid
-	}
-	effect, err := sessionpg.NewMFAPasswordSecurityKeyCompletionEffect(p.Session, p.Profile)
 	if err != nil {
 		return nil, invalid
 	}
@@ -142,7 +127,7 @@ func composeSecurityKeyCompletion(c StoreConfiguration, d ReferenceDependencies,
 	if _, err := webauthn.New(a.Protocol, webauthn.Dependencies{Store: store}); err != nil {
 		return nil, invalid
 	}
-	state := &passwordSecurityKeyCompletionState{pool: d.PostgreSQL, config: n, native: p, primary: primary, source: source, factors: factors, store: store, protocol: a.Protocol, effect: effect, crypto: crypto, custody: custody, evaluation: evaluator, allowedRPID: a.Protocol.RelyingParty.ID}
+	state := &passwordSecurityKeyCompletionState{pool: d.PostgreSQL, config: n, native: p, lanes: lanes, factors: factors, store: store, protocol: a.Protocol, crypto: crypto, custody: custody, evaluation: evaluator, allowedRPID: a.Protocol.RelyingParty.ID}
 	mac := hmac.New(sha256.New, []byte("reference-security-key-completion-v1"))
 	_, _ = mac.Write([]byte(n.ConfigurationID + "\x00" + n.PolicyID + "\x00" + a.Protocol.RelyingParty.ID))
 	copy(state.identity[:], mac.Sum(nil))
@@ -187,7 +172,10 @@ func (s *passwordSecurityKeyCompletionService) AssertVerify(ctx context.Context,
 		receipt, recoverErr := p.coordinator.RecoverFeatureCommand(ctx, q, p.observer())
 		return securityKeyCompletionReceipt(r.CommandID, receipt), recoverErr
 	}
-	p.continuation, err = state.source.authenticate(ctx, passwordSecurityKeyContinuationInput{TenantID: r.TenantID, ContinuationID: r.ContinuationID, Proof: r.Proof, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Caller: r.Caller, Origin: r.Origin, Callback: r.Callback})
+	if p.lane, err = state.lanes.selectLane(ctx, r.TenantID, r.PreAuthID); err != nil {
+		return out, err
+	}
+	p.continuation, err = p.lane.source.authenticate(ctx, passwordSecurityKeyContinuationInput{TenantID: r.TenantID, ContinuationID: r.ContinuationID, Proof: r.Proof, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Caller: r.Caller, Origin: r.Origin, Callback: r.Callback})
 	if err != nil {
 		return out, err
 	}
@@ -380,19 +368,23 @@ func (s *passwordSecurityKeyCompletionService) SecurityKeyVerificationRateSource
 	}
 	bounded, stop := context.WithTimeout(ctx, state.config.MaximumDuration)
 	defer stop()
-	grant, _, _, err := state.source.issuer.ReadIssuanceOrigin(bounded, state.pool, r.Proof, "identity.mfa.complete")
+	lane, err := state.lanes.selectLane(bounded, r.TenantID, r.PreAuthID)
+	if err != nil {
+		return "", "", 0, err
+	}
+	grant, _, _, err := lane.source.issuer.ReadIssuanceOrigin(bounded, state.pool, r.Proof, "identity.mfa.complete")
 	if err != nil {
 		return "", "", 0, err
 	}
 	payload := grant.Payload()
 	lifetime = payload.ExpiresAt.Sub(payload.IssuedAt)
-	if payload.Tenant != string(r.TenantID) || payload.ID != string(r.ContinuationID) || payload.Issuer != state.source.config.IssuerURL || lifetime < time.Second || lifetime > 5*time.Minute || lifetime%time.Microsecond != 0 {
+	if payload.Tenant != string(r.TenantID) || payload.ID != string(r.ContinuationID) || payload.Issuer != lane.source.config.IssuerURL || lifetime < time.Second || lifetime > 5*time.Minute || lifetime%time.Microsecond != 0 {
 		return "", "", 0, identity.ForbiddenError{}
 	}
 	if _, err := identity.ParseIdentifierID(payload.Subject); err != nil {
 		return "", "", 0, identity.ForbiddenError{}
 	}
-	p := &securityKeyCompletionPhase{state: state, request: r}
+	p := &securityKeyCompletionPhase{state: state, request: r, lane: lane}
 	if err := p.compose(); err != nil {
 		return "", "", 0, err
 	}
@@ -403,7 +395,7 @@ func (s *passwordSecurityKeyCompletionService) SecurityKeyVerificationRateSource
 	if !observed.Absent {
 		return identity.UserID(payload.Subject), payload.ID, lifetime, nil
 	}
-	continuation, err := state.source.authenticate(bounded, passwordSecurityKeyContinuationInput{TenantID: r.TenantID, ContinuationID: r.ContinuationID, Proof: r.Proof, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Caller: r.Caller, Origin: r.Origin, Callback: r.Callback})
+	continuation, err := lane.source.authenticate(bounded, passwordSecurityKeyContinuationInput{TenantID: r.TenantID, ContinuationID: r.ContinuationID, Proof: r.Proof, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Caller: r.Caller, Origin: r.Origin, Callback: r.Callback})
 	if err != nil {
 		return "", "", 0, err
 	}

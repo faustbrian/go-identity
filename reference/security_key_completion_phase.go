@@ -33,6 +33,7 @@ import (
 type securityKeyCompletionPhase struct {
 	state         *passwordSecurityKeyCompletionState
 	request       mfa.SecurityKeyAssertVerifyRequest
+	lane          *passwordSecurityKeyLane
 	continuation  *passwordSecurityKeyContinuation
 	factor        mfapg.SecurityKeyFactorMetadata
 	child         kernel.CapabilityPlan
@@ -75,7 +76,7 @@ func (p *securityKeyCompletionPhase) compose() error {
 	if err != nil {
 		return err
 	}
-	p.registry, err = kernel.NewContributorRegistry([]kernel.Contributor{p.state.source.directory, a, l, p, capabilitypg.NewParticipant()})
+	p.registry, err = kernel.NewContributorRegistry([]kernel.Contributor{p.state.lanes.lanes[0].source.directory, a, l, p, capabilitypg.NewParticipant()})
 	if err != nil {
 		return err
 	}
@@ -527,7 +528,7 @@ func (p *securityKeyCompletionPhase) ApplyFeature(ctx context.Context, w kernel.
 	if err := p.AdmitFeaturePreparation(ctx, w, command); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if err := p.state.primary.RequireSigninPolicy(ctx, w, p, command, p.continuation.primary.Recipient.User.ID); err != nil {
+	if err := p.lane.primary.RequireSigninPolicy(ctx, w, p, command, p.continuation.primary.Recipient.User.ID); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	now, err := w.DatabaseTime(ctx)
@@ -547,7 +548,7 @@ func (p *securityKeyCompletionPhase) ApplyFeature(ctx context.Context, w kernel.
 	if err = mfapg.RecordSecurityKeyCompletion(ctx, w, p, command, locked); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	receipt, err := p.state.effect.Apply(ctx, w, p, command, p.continuation.primary.Recipient, locked)
+	receipt, err := p.lane.effect.Apply(ctx, w, p, command, p.continuation.primary.Recipient, locked)
 	if err == nil {
 		p.applied = true
 	}
@@ -566,7 +567,7 @@ func (p *securityKeyCompletionPhase) CheckFeatureCommit(ctx context.Context, w k
 	if err := p.continuation.Check(ctx, w, p, command); err != nil {
 		return err
 	}
-	if err := p.state.primary.RequireSigninPolicy(ctx, w, p, command, p.continuation.primary.Recipient.User.ID); err != nil {
+	if err := p.lane.primary.RequireSigninPolicy(ctx, w, p, command, p.continuation.primary.Recipient.User.ID); err != nil {
 		return err
 	}
 	now, err := w.DatabaseTime(ctx)
@@ -586,7 +587,9 @@ func (p *securityKeyCompletionPhase) RecoverParticipant(ctx context.Context, w k
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	issued, err := p.state.effect.Recover(ctx, w, p)
+	// Recovery reads only the historical issuance identity, which is the
+	// same for every lane, so it needs no lane selection.
+	issued, err := p.state.lanes.lanes[0].effect.Recover(ctx, w, p)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}

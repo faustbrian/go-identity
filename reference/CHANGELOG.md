@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Username and verified-phone password sign-in can offer security keys:
+  list "security-key" in Username.TOTP.Challenge.AllowedMethods or
+  PhoneSignin.TOTP.Challenge.AllowedMethods with SecurityKeys.Assertion
+  and Completion selected. The existing assert-options and assert-verify
+  routes serve each continuation with the owner whose browser flow began
+  it.
+
 - Add `WorkerSet.ReconcileAbandonedEmailOTPResetCompletions`, and register
   email OTP reset as an OTP anonymization recoverer.
 - Add `WorkerSet.ReconcileAbandonedPhoneResetCompletions`, and register

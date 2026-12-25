@@ -240,3 +240,134 @@ func (*passwordSecurityKeyContinuation) Format(s fmt.State, _ rune) {
 }
 
 var _ mfapg.SecurityKeyAssertionContinuationSource = (*passwordSecurityKeyContinuationSource)(nil)
+
+// passwordSecurityKeyLane is one password-first primary whose MFA challenge
+// offers security-key: the email/password, username/password or
+// verified-phone password owner. Its source authenticates only continuations its own owner
+// began, and its effect persists only its own primary's session.
+type passwordSecurityKeyLane struct {
+	action  string
+	primary *passwordpg.SigninService
+	source  *passwordSecurityKeyContinuationSource
+	effect  *sessionpg.MFASecurityKeyCompletionEffect
+}
+
+// passwordSecurityKeyLanes selects the lane of a request by the original
+// browser flow's action, read from storage; a flow no lane began is refused.
+// Selection authenticates nothing: the lane's source repeats the flow,
+// cookie, proof and primary checks.
+type passwordSecurityKeyLanes struct {
+	pool    *database.Pool
+	session sessionpg.Config
+	lanes   []passwordSecurityKeyLane
+}
+
+// composePasswordSecurityKeyLanes builds one lane per password-first owner
+// whose challenge offers "security-key": the password owner (email, or the
+// verified phone when the graph's own password owner is the phone profile)
+// and the separately selected username and verified-phone owners. It returns nil when no
+// security-key assertion is selected and refuses a selection no lane offers.
+func composePasswordSecurityKeyLanes(c StoreConfiguration, d ReferenceDependencies, password *passwordpg.SigninService, username *usernameState, phone *phoneSigninState) (*passwordSecurityKeyLanes, error) {
+	if c.SecurityKeys == nil || c.SecurityKeys.Assertion == nil {
+		return nil, nil
+	}
+	invalid := invalidPasswordSecurityKey()
+	if d.PostgreSQL == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil || c.SecurityKeys.Completion == nil {
+		return nil, invalid
+	}
+	p := c.PasswordSignin.Native
+	if p.Coordinator.AdmissionPolicy == nil {
+		return nil, invalid
+	}
+	keys, err := passwordSecurityKeyFlowKeys(p.FlowKeys)
+	if err != nil {
+		return nil, invalid
+	}
+	out := &passwordSecurityKeyLanes{pool: d.PostgreSQL, session: p.Session}
+	add := func(action string, primary *passwordpg.SigninService, m passwordpg.MFAChallengeConfig, phoneOrigin bool) error {
+		if !slices.Contains(m.AllowedMethods, "security-key") {
+			return nil
+		}
+		if primary == nil {
+			return invalid
+		}
+		source, err := newPasswordSecurityKeyContinuationSource(d.PostgreSQL, passwordSecurityKeyContinuationConfig{IssuerURL: m.IssuerURL, Primary: primary, Issuer: m.Issuer, Session: p.Session, Profile: p.Profile, CookieKeys: keys, Admission: p.Coordinator.AdmissionPolicy, MaximumDuration: c.SecurityKeys.Completion.MaximumDuration})
+		if err != nil {
+			return invalid
+		}
+		constructor := sessionpg.NewMFAPasswordSecurityKeyCompletionEffect
+		if phoneOrigin {
+			constructor = sessionpg.NewMFAPhonePasswordSecurityKeyCompletionEffect
+		}
+		effect, err := constructor(p.Session, p.Profile)
+		if err != nil {
+			return invalid
+		}
+		out.lanes = append(out.lanes, passwordSecurityKeyLane{action: action, primary: primary, source: source, effect: effect})
+		return nil
+	}
+	if c.PasswordSignin.MFA != nil {
+		action, phoneOrigin := "identity.password.signin", p.Phone != nil
+		if phoneOrigin {
+			action = "identity.phone.password-signin"
+		}
+		if err := add(action, password, *c.PasswordSignin.MFA, phoneOrigin); err != nil {
+			return nil, err
+		}
+	}
+	if c.Username != nil && c.Username.TOTP != nil {
+		if username == nil {
+			return nil, invalid
+		}
+		if err := add("identity.username.signin", username.signin, c.Username.TOTP.Challenge, false); err != nil {
+			return nil, err
+		}
+	}
+	if c.PhoneSignin != nil && c.PhoneSignin.TOTP != nil {
+		if phone == nil || slices.ContainsFunc(out.lanes, func(l passwordSecurityKeyLane) bool { return l.action == "identity.phone.password-signin" }) {
+			return nil, invalid
+		}
+		if err := add("identity.phone.password-signin", phone.owner, c.PhoneSignin.TOTP.Challenge, true); err != nil {
+			return nil, err
+		}
+	}
+	if len(out.lanes) == 0 {
+		return nil, invalid
+	}
+	return out, nil
+}
+
+// selectLane reads the original browser flow and returns the lane its
+// action began. An unknown flow or action is refused.
+func (l *passwordSecurityKeyLanes) selectLane(ctx context.Context, tenant identity.TenantID, flowID identity.PreAuthTransactionID) (*passwordSecurityKeyLane, error) {
+	if ctx == nil || l == nil {
+		return nil, invalidPasswordSecurityKey()
+	}
+	flow, err := sessionpg.ReadPreAuth(ctx, l.pool.Raw(), l.session, tenant, flowID)
+	if err != nil {
+		return nil, err
+	}
+	f, err := flow.Bindings()
+	if err != nil {
+		return nil, identity.ForbiddenError{}
+	}
+	for i := range l.lanes {
+		if l.lanes[i].action == f.Binding.Intent.Action {
+			return &l.lanes[i], nil
+		}
+	}
+	return nil, identity.ForbiddenError{}
+}
+
+// AuthenticateSecurityKeyAssertion selects the request's lane and
+// authenticates the continuation with that lane's own source.
+func (l *passwordSecurityKeyLanes) AuthenticateSecurityKeyAssertion(ctx context.Context, r mfa.SecurityKeyAssertOptionsRequest) (mfapg.SecurityKeyAssertionContinuation, error) {
+	if ctx == nil || l == nil || r.Validate() != nil {
+		return nil, invalidPasswordSecurityKey()
+	}
+	lane, err := l.selectLane(ctx, r.TenantID, r.PreAuthID)
+	if err != nil {
+		return nil, err
+	}
+	return lane.source.AuthenticateSecurityKeyAssertion(ctx, r)
+}

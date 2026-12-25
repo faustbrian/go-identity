@@ -1042,20 +1042,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	securityKeyAssertionOwner, err := composeSecurityKeyAssertion(c, d, passwordSigninOwner)
-	if err != nil {
-		return err
-	}
-	securityKeyCompletionOwner, err := composeSecurityKeyCompletion(c, d, passwordSigninOwner, evaluator)
-	if err != nil {
-		return err
-	}
 	migrationConfig.passwordMFA = c.PasswordSignin != nil && c.PasswordSignin.MFA != nil
 	migrationConfig.organizationMFAPassword = migrationConfig.passwordMFA && c.Organization != nil && c.Organization.ActiveSelection
 	migrationConfig.passwordTOTP = passwordTOTP != nil
 	migrationConfig.passwordRecovery = passwordRecovery != nil
 	migrationConfig.passwordOTP = passwordOTP != nil
-	migrationConfig.passwordSecurityKey = securityKeyCompletionOwner != nil
 	passwordSignupOwner, err := composePasswordSignup(c, d, evaluator)
 	if err != nil {
 		return err
@@ -1875,6 +1866,21 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	// Security-key lanes need every password-first owner that may offer a
+	// key, so they compose after the username and verified-phone owners.
+	securityKeyLanes, err := composePasswordSecurityKeyLanes(c, d, passwordSigninOwner, usernameOwner, phoneSigninOwner)
+	if err != nil {
+		return err
+	}
+	securityKeyAssertionOwner, err := composeSecurityKeyAssertion(c, d, securityKeyLanes)
+	if err != nil {
+		return err
+	}
+	securityKeyCompletionOwner, err := composeSecurityKeyCompletion(c, d, securityKeyLanes, evaluator)
+	if err != nil {
+		return err
+	}
+	migrationConfig.passwordSecurityKey = securityKeyCompletionOwner != nil
 	if userAnonymization != nil {
 		if err := userAnonymization.passwordMFAPrimaries.bindOwners(c, passwordSigninOwner, usernameOwner, phoneSigninOwner); err != nil {
 			return err

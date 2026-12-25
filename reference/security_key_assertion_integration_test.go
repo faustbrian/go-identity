@@ -41,7 +41,9 @@ func TestReferenceSecurityKeyAssertOptionsHTTPS(t *testing.T) {
 	}
 }
 
-type referenceSecurityKeyAssertionFixture struct{ proven bool }
+// referenceSecurityKeyAssertionFixture proves security-key login for the
+// email/password owner, or for the verified-phone or username password owner.
+type referenceSecurityKeyAssertionFixture struct{ phone, username, proven bool }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
 	t.Helper()
@@ -49,7 +51,18 @@ func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConf
 	c.PasswordSignin.MFA.AllowedMethods = []string{"security-key"}
 	totp := c.PasswordSignin.TOTP
 	c.PasswordSignin.TOTP = nil
-	c.HTTPMFA.PasswordTOTPVerify, c.HTTPMFA.PasswordSecurityKeyOptions, c.HTTPMFA.PasswordSecurityKeyVerify = false, true, true
+	c.HTTPMFA.PasswordTOTPVerify = false
+	configureReferenceSecurityKeyOwners(t, c, origin, totp)
+}
+
+// configureReferenceSecurityKeyOwners selects the assertion and completion
+// owners and their routes, keyed by the password TOTP envelope custody.
+func configureReferenceSecurityKeyOwners(t *testing.T, c *reference.StoreConfiguration, origin string, totp *reference.PasswordTOTPConfiguration) {
+	t.Helper()
+	if totp == nil || c.HTTPMFA == nil {
+		t.Fatal("security-key owners need the password TOTP custody and MFA routes")
+	}
+	c.HTTPMFA.PasswordSecurityKeyOptions, c.HTTPMFA.PasswordSecurityKeyVerify = true, true
 	host, err := url.Parse(origin)
 	if err != nil {
 		t.Fatal(err)
