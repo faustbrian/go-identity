@@ -171,6 +171,7 @@ drain:
 		// Positive HTTP input is the ID captured from the real step-up response,
 		// not a proof projection reconstructed from native evidence storage.
 		r.Primary.Proof.Proof.ID = browserProof
+		requireEmailRequestRefusedSession(t, ctx, f, client, base, origin, r)
 		pending, err = invokeSelectedEmailRequest(t, ctx, f, client, base, origin, r, false, true)
 	} else if mode == "totp-change-unknown-request" {
 		f.completionFault.armed.Store(true)

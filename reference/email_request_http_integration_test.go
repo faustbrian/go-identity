@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -191,5 +192,42 @@ func proveSelectedEmailChangeConfirmation(t *testing.T, ctx context.Context, cli
 		}
 		clear(body)
 		clear(wire)
+	}
+}
+
+// requireEmailRequestRefusedSession sends the keyed change request from an
+// absent session (a well-formed token no session owns). Keyed preparation
+// refuses it definitely, so it is 403 denied, never a redacted 503.
+func requireEmailRequestRefusedSession(t *testing.T, ctx context.Context, f liveStores, client *http.Client, base, origin string, r passwordpg.EmailManagementRequest) {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"proofID": string(r.Primary.Proof.Proof.ID), "callback": r.CallbackURL, "newAddress": string(r.Address)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A canonical synchronizer value: the request's own token is single
+	// reveal and belongs to the genuine request that follows.
+	csrf := strings.Repeat("A", 43)
+	cookie, err := f.config.Session.Native.Cookie.DeletionAttributes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/email/change-request", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", origin)
+	request.Header.Set("X-CSRF-Token", csrf)
+	request.Header.Set("Idempotency-Key", string(r.Primary.CommandID)+"-absent-session")
+	request.AddCookie(&http.Cookie{Name: cookie.Name, Value: strings.Repeat("A", 43)})
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal("email request from an absent session", err)
+	}
+	wire, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+	_ = response.Body.Close()
+	var out emailhttp.RequestResponse
+	if readErr != nil || json.Unmarshal(wire, &out) != nil || response.StatusCode != http.StatusForbidden || out.Error != "denied" || out.Queued || out.CommandID != "" {
+		t.Fatal("a keyed email request from an absent session was not the typed 403", response.StatusCode, string(wire))
 	}
 }

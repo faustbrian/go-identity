@@ -378,6 +378,12 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	if readSession(cookies) {
 		t.Fatal("identifier mutation left original session authority active")
 	}
+	// The verification revoked the original session. A keyed send from it is
+	// a definite refusal, 403 denied, never a redacted 503 unavailable.
+	r, wire = call("POST", "/v1/phone/send-verification", body, "phone-https-revoked-session", csrf, origin, ownedCookies)
+	if revoked := decode(r, wire); r.StatusCode != http.StatusForbidden || revoked.Error != "denied" || revoked.Accepted || revoked.CommandID != "" {
+		t.Fatal("a send from a revoked session was not the typed 403", r.StatusCode, revoked.Error)
+	}
 	if afterVerified != nil {
 		afterVerified()
 	}
