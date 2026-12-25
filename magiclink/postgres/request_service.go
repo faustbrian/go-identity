@@ -140,6 +140,39 @@ func failureCause(ctx context.Context, err error) error {
 	}
 	return nil
 }
+
+// finishRequest maps the caller's cause onto an uncommitted request. A
+// committed request is final: it stays accepted with its own error even when
+// the caller's context ended after the commit.
+func finishRequest(ctx context.Context, out magiclink.RequestResult, err error) (magiclink.RequestResult, error) {
+	if identity.UncommittedCause(ctx, out.Outcome) == nil {
+		return out, err
+	}
+	if cause := failureCause(ctx, err); cause != nil {
+		out.Accepted = false
+		err = cause
+	}
+	return out, err
+}
+
+// finishConsume withholds the single-delivery session credentials and MFA
+// proof once the caller's context has ended, including a deadline passed by
+// the wall clock, and reports the caller's cause. The commit outcome is kept,
+// so a committed consume still reads as committed and the caller can recover
+// it; credentials are never delivered after the deadline.
+func finishConsume(ctx context.Context, out magiclink.ConsumeResult, err error) (magiclink.ConsumeResult, error) {
+	if cause := identity.CallerCause(ctx); cause != nil {
+		out.Session.Token = session.Token{}
+		out.Session.Cookie = emptyCookie()
+		out.CSRFToken = session.CSRFToken{}
+		err = cause
+	}
+	if err != nil {
+		out.Challenge = magiclink.MFAChallengeResult{}
+	}
+	return out, err
+}
+
 func visible(s string, max int) bool {
 	if len(s) == 0 || len(s) > max {
 		return false
@@ -327,10 +360,7 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 			out.Accepted = out.Outcome == identity.CommitOutcomeCommitted
 			err = identity.UnavailableError{}
 		}
-		if cause := failureCause(ctx, err); cause != nil {
-			out.Accepted = out.Outcome == identity.CommitOutcomeCommitted
-			err = cause
-		}
+		out, err = finishRequest(ctx, out, err)
 	}()
 	c := s.config()
 	k, err := s.requestKey(ctx, r)

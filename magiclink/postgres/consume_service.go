@@ -171,15 +171,7 @@ func (s *ConsumeService) Consume(ctx context.Context, r magiclink.ConsumeRequest
 			out = magiclink.ConsumeResult{}
 			err = identity.UnavailableError{}
 		}
-		if cause := failureCause(ctx, err); cause != nil {
-			out.Session.Token = session.Token{}
-			out.Session.Cookie = emptyCookie()
-			out.CSRFToken = session.CSRFToken{}
-			err = cause
-		}
-		if err != nil {
-			out.Challenge = magiclink.MFAChallengeResult{}
-		}
+		out, err = finishConsume(ctx, out, err)
 	}()
 	if !slices.Contains(c.Origins, r.Origin) || !slices.Contains(c.Callbacks, r.Callback) {
 		return out, identity.ForbiddenError{}

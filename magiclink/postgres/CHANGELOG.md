@@ -7,6 +7,12 @@
   even when the driver cancels before the context's timer fires, through
   `identity.CallerCause`; it was reported as unavailable or unknown. A call
   that succeeded keeps its result while the context is live.
+- A committed request stays accepted with no error when the caller's
+  context ends after the commit. A consume whose caller context has ended,
+  including a deadline passed by the wall clock, keeps its commit outcome and
+  reports the caller's cause, but withholds the session token, cookie, CSRF
+  token and MFA proof. A committed CAPTCHA issuance is carried into use
+  instead of being treated as an outage.
 
 - A request whose origin, callback or browser flow is refused before any
   command exists, including an unknown or foreign flow, returns

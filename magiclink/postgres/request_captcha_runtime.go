@@ -75,7 +75,7 @@ func (p *requestPhase) issueCaptchaUse(ctx context.Context, attempt identity.Com
 		}
 	})
 	switch {
-	case failureCause(ctx, err) != nil:
+	case captchaIssueOutage(ctx, issued, err):
 		verdict.outage = true
 		return zero, risk.ErrEvidenceUnavailable
 	case issued.Outcome == risk.EvidenceDenied:
@@ -209,3 +209,13 @@ func (s *RequestService) CaptchaRejected(err error) bool {
 }
 
 var _ kernel.FeatureAdmissionReleaseContributor = (*requestPhase)(nil)
+
+// captchaIssueOutage reports a failed or cancelled CAPTCHA issuance as an
+// outage. A committed issuance is checked first: its evidence exists and is
+// carried into use instead of being orphaned by a late caller cause.
+func captchaIssueOutage(ctx context.Context, issued risk.CaptchaEvidenceResult, err error) bool {
+	if issued.Outcome == risk.EvidenceCommitted && err == nil {
+		return false
+	}
+	return failureCause(ctx, err) != nil
+}
