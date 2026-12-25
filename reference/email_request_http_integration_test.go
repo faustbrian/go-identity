@@ -220,6 +220,16 @@ func requireEmailRequestRefusedSession(t *testing.T, ctx context.Context, f live
 	request.Header.Set("X-CSRF-Token", csrf)
 	request.Header.Set("Idempotency-Key", string(r.Primary.CommandID)+"-absent-session")
 	request.AddCookie(&http.Cookie{Name: cookie.Name, Value: strings.Repeat("A", 43)})
+	// The refused request must debit no shared rate.secret bucket: Admit
+	// runs only after the session authenticates, so a sessionless caller
+	// cannot spend the user's or the client's budget.
+	budget := func() (states string, commands int64) {
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT coalesce(string_agg(s::text, ',' ORDER BY s::text), '') FROM public.rate_limit_states s), (SELECT count(*) FROM public.rate_limit_atomic_commands)`).Scan(&states, &commands); err != nil {
+			t.Fatal(err)
+		}
+		return states, commands
+	}
+	beforeStates, beforeCommands := budget()
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal("email request from an absent session", err)
@@ -229,5 +239,8 @@ func requireEmailRequestRefusedSession(t *testing.T, ctx context.Context, f live
 	var out emailhttp.RequestResponse
 	if readErr != nil || json.Unmarshal(wire, &out) != nil || response.StatusCode != http.StatusForbidden || out.Error != "denied" || out.Queued || out.CommandID != "" {
 		t.Fatal("a keyed email request from an absent session was not the typed 403", response.StatusCode, string(wire))
+	}
+	if afterStates, afterCommands := budget(); afterStates != beforeStates || afterCommands != beforeCommands {
+		t.Fatal("a keyed email request from an absent session debited a rate budget", beforeCommands, afterCommands)
 	}
 }
