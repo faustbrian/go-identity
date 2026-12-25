@@ -10,6 +10,13 @@
   pending command keeps its input. The migration adds its own guard and
   preserves the installed sibling guards.
 
+- Add StageUserAnonymizeMFAUnclaimedInputRetirement: a keyed MFA input
+  resolved but never executed is erased together with the permanent
+  retirement of its command ID, so the command can never start. The MFA
+  request input migration gains a validated claims marker,
+  mfa_preparation_retired_by, with its own immutability guard and a
+  deferred check that the input was erased in the same transaction.
+
 - A duplicate command or counted attempt that arrives while the original
   holds the journal and has not attached its plan yet reports InProgress
   with the journal's retry-after; it was reported as unavailable. Once the

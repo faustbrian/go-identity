@@ -35,7 +35,7 @@ func mfaRequestInputDatabase(t *testing.T) (context.Context, *database.Pool, Use
 	// extends a sibling-split predicate as it would in a real rollout.
 	for _, source := range []interface {
 		Load(context.Context) ([]migrations.Migration, error)
-	}{UserAnonymizePasswordFirstSetInputMigrationSource{Version: 32}, UserAnonymizeMFARequestInputMigrationSource{Version: 33}} {
+	}{UserAnonymizePasswordFirstSetInputMigrationSource{Version: 32}, UserAnonymizeMFARequestInputMigrationSource{Version: 33, ValidationVersion: 34}} {
 		history, err := source.Load(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -99,7 +99,88 @@ INSERT INTO identity.user_anonymize_consumers(tenant_id,cascade_id,generation,or
 		string(scope.CascadeID), lifecycleEventID(commands["anonymize"], 0), manifest); err != nil {
 		t.Fatal("populate first password custody and pending admission", err)
 	}
+	// Keys resolved without execution: a sealed mapping with no claim and no
+	// command, for the subject and for another user.
+	for i, orphan := range []struct{ name, actor string }{{"orphan", "mfa-input-user"}, {"foreign-orphan", "other-user"}} {
+		key := make([]byte, 16)
+		key[0], key[15] = 9, byte(i+1)
+		commands[orphan.name] = identity.CommandID(base64.RawURLEncoding.EncodeToString(key))
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.request_key_mappings(namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest,command_id,fingerprint,fingerprint_key_version,safe_fields,
+ request_preparation_identity,request_preparation_ciphertext)
+ VALUES('mfa-input','mfa-input',$2,'user','POST','identity.mfa.otp-send',decode(lpad(encode($1,'hex'),64,'0'),'hex'),$1,decode(repeat('01',32),'hex'),1,decode('a0','hex'),
+ decode(repeat('06',32),'hex'),decode(repeat('5f',96),'hex'))`, key, orphan.actor); err != nil {
+			t.Fatal("seed orphan mapping", err)
+		}
+	}
 	return ctx, pool, scope, selection, commands
+}
+
+func TestUserAnonymizeMFAUnclaimedInputRetirement(t *testing.T) {
+	ctx, pool, scope, selection, commands := mfaRequestInputDatabase(t)
+	const route = "identity.mfa.otp-send"
+	retire := func(command identity.CommandID) (UserAnonymizeMFARequestInputResult, error) {
+		t.Helper()
+		call, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		tx, err := pool.Raw().Begin(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		got, err := StageUserAnonymizeMFAUnclaimedInputRetirement(call, tx, scope, route, command, selection)
+		if err == nil {
+			err = tx.Commit(call)
+		}
+		return got, err
+	}
+	raw := func(name string) []byte {
+		key, _ := base64.RawURLEncoding.DecodeString(string(commands[name]))
+		return key
+	}
+	retained := func(name string) bool {
+		t.Helper()
+		var present bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT request_preparation_ciphertext IS NOT NULL FROM identity.request_key_mappings WHERE command_id=$1`, raw(name)).Scan(&present); err != nil {
+			t.Fatal(err)
+		}
+		return present
+	}
+	claims := func(name string) int {
+		t.Helper()
+		var n int
+		if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.identity_command_id_claims WHERE command_id=$1`, raw(name)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, err := retire(commands["foreign-orphan"]); !errors.As(err, new(identity.ConflictError)) || !retained("foreign-orphan") || claims("foreign-orphan") != 0 {
+		t.Fatal("another user's unclaimed input was retired or left a claim", err)
+	}
+	if _, err := retire(commands["own"]); !errors.As(err, new(identity.ConflictError)) || !retained("own") {
+		t.Fatal("a claimed command's input was retired as unclaimed", err)
+	}
+	for range 2 {
+		if got, err := retire(commands["orphan"]); err != nil || got.Status != UserAnonymizeMFARequestInputStaged || retained("orphan") || claims("orphan") != 1 {
+			t.Fatal("the subject's unclaimed input was not retired and erased exactly once", got.Status, err)
+		}
+	}
+	// The retired command ID can never start: execution's claim collides and
+	// no command row can reference the refusal.
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ VALUES($1,'mfa-input','identity.mfa.otp-send',decode(repeat('01',32),'hex'),1,decode('a0','hex'))`, raw("orphan")); err == nil {
+		t.Fatal("a retired command ID was claimed again")
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES($1,'mfa-input','identity.mfa.otp-send')`, raw("orphan")); err == nil {
+		t.Fatal("a command started under a retired command ID")
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.identity_command_id_claims SET mfa_preparation_retired_by=NULL WHERE command_id=$1`, raw("orphan")); err == nil {
+		t.Fatal("a retirement was reversible")
+	}
+	// A retirement without its same-transaction erasure is refused at commit.
+	anonymize := raw("anonymize")
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,retired,mfa_preparation_retired_by) VALUES($1,true,$2)`, raw("foreign-orphan"), anonymize); err == nil {
+		t.Fatal("a bare retirement committed without erasing its input")
+	}
 }
 
 func TestUserAnonymizeMFARequestInputErasure(t *testing.T) {
