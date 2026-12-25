@@ -120,13 +120,9 @@ func (h adminUpdateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A committed outcome is definite: neither the caller's deadline nor a
 		// withheld projection may report it as failed.
 		out := adminUpdateResponse{CommandID: result.CommandID, CommitOutcome: logoutOutcome(identity.CommitOutcomeCommitted)}
-		switch {
-		case err != nil || result.User.ID == "":
-			// The user projection was withheld; the commit still stands.
-		case result.User.Validate(input.TenantID) != nil || result.User.ID != input.UserID || result.User.Version != input.ExpectedVersion+1:
-			writeAdminUpdate(w, 503, adminUpdateResponse{CommitOutcome: "none", Error: "unavailable"})
-			return
-		default:
+		// The user is shown only when its projection came back intact and
+		// valid; otherwise it is omitted and the commit still stands.
+		if err == nil && result.User.ID != "" && result.User.Validate(input.TenantID) == nil && result.User.ID == input.UserID && result.User.Version == input.ExpectedVersion+1 {
 			out.User = &adminStatusUser{ID: result.User.ID, TenantID: result.User.TenantID, Status: result.User.Status, Version: result.User.Version}
 		}
 		writeAdminUpdate(w, 200, out)

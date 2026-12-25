@@ -3,6 +3,7 @@ package sessionhttp_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -59,11 +60,12 @@ func TestAdminUserCreateDistinctOutcomes(t *testing.T) {
 			t.Fatal("create disposition", name, code)
 		}
 	}
-	// A committed result that is not an initial active user never succeeds.
+	// A committed result that is not an initial active user is never shown;
+	// the commit is still reported, without the user.
 	port.err, port.result = nil, created
 	port.result.User.Version = 2
-	if code := serveAdminStatus(t, h, suspensionRequest("/v1/user/create", body)).Code; code != 503 {
-		t.Fatal("create disclosed a non-initial user", code)
+	if w := serveAdminStatus(t, h, suspensionRequest("/v1/user/create", body)); w.Code != 200 || strings.Contains(w.Body.String(), `"user"`) {
+		t.Fatal("create disclosed a non-initial user", w.Code, w.Body.String())
 	}
 	port.result = created
 	for _, bad := range []string{
