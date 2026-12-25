@@ -424,7 +424,9 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted {
 		return result, err
 	}
-	if err = ctx.Err(); err != nil {
+	// Single delivery: past the caller's deadline the committed proof is
+	// withheld, never delivered late.
+	if err = identity.CallerCause(ctx); err != nil {
 		return result, err
 	}
 	final := s.c.Verifier.Now().UTC()
