@@ -5,9 +5,9 @@ go 1.27.0
 require (
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
-	github.com/faustbrian/go-identity v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/session v0.0.0-20261225211011-5cc359d90257
+	github.com/faustbrian/go-identity v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
 	github.com/go-jose/go-jose/v4 v4.1.9
 )

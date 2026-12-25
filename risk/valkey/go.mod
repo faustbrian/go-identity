@@ -3,8 +3,8 @@ module github.com/faustbrian/go-identity/risk/valkey
 go 1.27.0
 
 require (
-	github.com/faustbrian/go-identity v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/risk v0.0.0-20261225211011-5cc359d90257
+	github.com/faustbrian/go-identity v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/risk v0.0.0-20261225215013-5c7a179770e6
 	// Test-only Lua 5.1 execution; native Valkey remains the production runtime.
 	github.com/yuin/gopher-lua v1.1.2
 )

@@ -12,21 +12,21 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220064427-add80efc27d3
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261225211011-5cc359d90257
+	github.com/faustbrian/go-identity v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
-	github.com/faustbrian/go-identity/email v0.0.0-20261225211011-5cc359d90257
+	github.com/faustbrian/go-identity/email v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/http v0.0.0-20261015092135-af758fe32cc8
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261130101209-88494ad0eccb
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261224151318-73df158c0d0a
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/risk v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/session v0.0.0-20261225211011-5cc359d90257
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261225211011-5cc359d90257
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/risk v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
