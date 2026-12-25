@@ -124,8 +124,12 @@ func TestReferencePasswordOTPSelectedGraphBootstrap(t *testing.T) {
 	if err != nil || len(planned.Plan.Steps) != 0 {
 		t.Fatal("later TOTP selection replayed installed OTP predecessors", err)
 	}
-	var otpStorage bool
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_constraint WHERE conrelid='session_store.sessions'::regclass AND conname='session_record_binding_v9')`).Scan(&otpStorage); err != nil || !otpStorage {
-		t.Fatal("later TOTP selection lost OTP session storage", err)
+	// The catalog installs the MFA clock lead after the record CHECKs. It
+	// replaces session_record_binding_v9 with session_record_binding_clock_lead_v1,
+	// which keeps every OTP record clause and installs only with v9 in its
+	// history, so the OTP session storage is the clock-lead CHECK.
+	var otpStorage, replaced bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_constraint WHERE conrelid='session_store.sessions'::regclass AND conname='session_record_binding_clock_lead_v1'),NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid='session_store.sessions'::regclass AND conname='session_record_binding_v9')`).Scan(&otpStorage, &replaced); err != nil || !otpStorage || !replaced {
+		t.Fatal("later TOTP selection lost OTP session storage", err, otpStorage, replaced)
 	}
 }
