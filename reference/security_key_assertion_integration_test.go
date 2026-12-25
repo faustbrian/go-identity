@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
@@ -33,7 +34,8 @@ import (
 // retry returns metadata only, and the last attempt is never spent.
 func TestReferenceSecurityKeyAssertOptionsHTTPS(t *testing.T) {
 	p := &referenceSecurityKeyAssertionFixture{}
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p}, true)
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p,
+		passwordSecurityKeySessionRefresh: true}, true)
 	if !p.proven {
 		t.Fatal("security-key assert-options journey was not reached")
 	}
@@ -251,6 +253,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	}
 	// keySession signs in again with password and the same key and returns
 	// the issued security-key session cookies.
+	var keyCSRF string
 	keySession := func(key string, counter uint32) []*http.Cookie {
 		t.Helper()
 		flow, cookies, response, primary := signin()
@@ -274,6 +277,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		if response.StatusCode != http.StatusOK || len(response.Cookies()) == 0 {
 			t.Fatal("security-key session unavailable", response.StatusCode, string(data))
 		}
+		keyCSRF = response.Header.Get("X-CSRF-Token")
 		return response.Cookies()
 	}
 	// Over HTTPS the security-key session revokes its sibling by ID and
@@ -285,10 +289,19 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		counter++
 		return keySession(fmt.Sprintf("reference-security-key-assert-o%d", counter), counter)
 	}, true)
+	// A security-key session refreshes like every other session: the
+	// successor reads as authenticated and the original no longer does.
+	counter++
+	rotating := keySession("reference-security-key-assert-r", counter)
+	successor := proveReferenceSecurityKeySessionRefresh(t, ctx, client, base, origin, rotating, keyCSRF, true)
+	if !readSession(successor) || readSession(rotating) {
+		t.Fatal("a refreshed security-key session did not move to its successor")
+	}
 	// A further security-key session is unauthenticated by a factor
 	// generation bump.
 	counter++
 	later := keySession("reference-security-key-assert-e", counter)
+	laterCSRF := keyCSRF
 	if !readSession(later) {
 		t.Fatal("a later security-key session is unavailable")
 	}
@@ -298,7 +311,84 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	if readSession(later) {
 		t.Fatal("a factor generation bump left a security-key session authenticated")
 	}
+	proveReferenceSecurityKeySessionRefresh(t, ctx, client, base, origin, later, laterCSRF, false)
+	if readSession(successor) {
+		t.Fatal("a factor generation bump left a refreshed security-key session authenticated")
+	}
 	p.proven = true
+}
+
+// proveReferenceSecurityKeySessionRefresh posts a refresh for the session's
+// current version. When allowed it returns the successor cookies; otherwise
+// it requires that no successor authority is delivered.
+func proveReferenceSecurityKeySessionRefresh(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, allowed bool) []*http.Cookie {
+	t.Helper()
+	send := func(method, path string, body []byte, result any) *http.Response {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, method, base+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method == http.MethodPost {
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", origin)
+			r.Header.Set("X-CSRF-Token", csrf)
+		}
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("security-key refresh transport", err)
+		}
+		payload, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		if err := response.Body.Close(); err != nil || readErr != nil || json.Unmarshal(payload, result) != nil {
+			t.Fatal("security-key refresh response unreadable", err, readErr)
+		}
+		return response
+	}
+	var current sessionhttp.GetResponse
+	read := send(http.MethodGet, "/v1/session/get", nil, &current)
+	version, versionErr := strconv.ParseUint(read.Header.Get("X-Session-Version"), 10, 64)
+	if !allowed {
+		if versionErr != nil {
+			version = 1
+		}
+	} else if versionErr != nil || !current.Authenticated || current.RefreshEligibleAt == nil {
+		t.Fatal("a security-key session exposed no version or refresh eligibility")
+	}
+	body, err := json.Marshal(map[string]uint64{"expectedVersion": version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed {
+		var early sessionhttp.RefreshResponse
+		if response := send(http.MethodPost, "/v1/session/refresh", body, &early); response.StatusCode != http.StatusConflict || early.Error != "refresh_deferred" || len(response.Cookies()) != 0 {
+			t.Fatal("an early security-key refresh bypassed native eligibility", response.StatusCode, early.Error)
+		}
+		// The native remember policy has a one-minute floor; wait for the
+		// actual deadline without rewriting stored activity or policy.
+		timer := time.NewTimer(time.Until(*current.RefreshEligibleAt) + 50*time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			t.Fatal("security-key refresh eligibility exceeded the journey budget")
+		}
+	}
+	var refreshed sessionhttp.RefreshResponse
+	response := send(http.MethodPost, "/v1/session/refresh", body, &refreshed)
+	if !allowed {
+		if response.StatusCode == http.StatusOK || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+			t.Fatal("a fenced security-key session refreshed", response.StatusCode, refreshed.Error)
+		}
+		return nil
+	}
+	// The successor session and its synchronizer arrive as host cookies.
+	if response.StatusCode != http.StatusOK || len(response.Cookies()) != 2 || refreshed.Version != version+1 || refreshed.CommitOutcome != "committed" {
+		t.Fatal("a security-key session did not refresh", response.StatusCode, refreshed.Error)
+	}
+	return response.Cookies()
 }
 
 // referenceSecurityKeyCOSE encodes an ES256 public key as a COSE key.

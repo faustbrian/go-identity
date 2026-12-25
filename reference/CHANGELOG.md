@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add ComposeStoresWithPasswordSecurityKeySessionRefresh for graphs whose
+  password MFA uses security keys, and select security-key rotation on the
+  password MFA refresh profiles whenever SecurityKeys.Completion is set.
+
 - MFA completion installs the retired MFA input step, so inputs of expired
   MFA request keys are erased before the acknowledgement.
 

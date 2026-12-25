@@ -690,6 +690,7 @@ type signupGraphExtensions struct {
 	phoneOTPSessionRefresh                bool
 	passwordTOTPRefreshCheck              bool
 	passwordTOTPSessionRefresh            bool
+	passwordSecurityKeySessionRefresh     bool
 	passwordTOTPPersistent                bool
 	passwordOTPRotation                   *referencePasswordOTPRotationWitness
 	passwordRecoveryRotation              *referencePasswordRecoveryRotationWitness
@@ -1054,6 +1055,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
 		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil || extensions.passwordRecoveryRefresh != nil ||
+		extensions.passwordSecurityKeySessionRefresh ||
 		extensions.canonicalSessionFamilyCache != nil
 	budget := 60 * time.Second
 	if extensions.mfaOTPNonissuedInput != nil {
@@ -3853,6 +3855,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithPhoneOTPSessionRefresh(c, deps)
 	} else if extensions.passwordTOTPSessionRefresh {
 		stores, err = reference.ComposeStoresWithPasswordTOTPSessionRefresh(c, deps)
+	} else if extensions.passwordSecurityKeySessionRefresh {
+		stores, err = reference.ComposeStoresWithPasswordSecurityKeySessionRefresh(c, deps)
 	} else if witness := extensions.passwordOTPRefresh; witness != nil && witness.selected {
 		stores, err = reference.ComposeStoresWithPasswordOTPSessionRefresh(c, deps)
 	} else if extensions.phoneSigninCaptcha != nil {

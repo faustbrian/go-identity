@@ -734,6 +734,22 @@ func ComposeStoresWithPhoneOTPSessionRefresh(c StoreConfiguration, d ReferenceDe
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{sessionRefresh: phoneOTPSessionRefreshProfile})
 }
 
+// ComposeStoresWithPasswordSecurityKeySessionRefresh admits original
+// password/security-key sessions on the existing cookie refresh route, for a
+// graph whose password MFA uses security keys. It needs PasswordSignin's MFA
+// owner, SecurityKeys.Completion and HTTPSession.Refresh. The confirmed factor
+// row and account factor generation are fenced in the rotation Work. Other
+// additional refresh profiles cannot be selected with this constructor. It
+// performs no migrations or I/O.
+func ComposeStoresWithPasswordSecurityKeySessionRefresh(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.Session == nil || c.HTTPSession == nil || c.HTTPSession.Refresh == nil ||
+		c.PasswordSignin == nil || c.PasswordSignin.MFA == nil || c.SecurityKeys == nil || c.SecurityKeys.Completion == nil ||
+		c.HTTPMagicLinkSessionRefresh || c.HTTPEmailOTPSessionRefresh || c.HTTPPasskeySessionRefresh {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_http_session_refresh"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{sessionRefresh: passwordSecurityKeySessionRefreshProfile})
+}
+
 // ComposeStoresWithPasswordTOTPSessionRefresh admits original password/TOTP
 // sessions on the existing cookie refresh route. It needs PasswordSignin's
 // native TOTP owner and HTTPSession.Refresh. Other additional refresh profiles

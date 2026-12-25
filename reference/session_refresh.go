@@ -19,6 +19,7 @@ const (
 	passwordOTPSessionRefreshProfile
 	unifiedSessionRefreshProfile
 	passwordRecoverySessionRefreshProfile
+	passwordSecurityKeySessionRefreshProfile
 )
 
 type sessionRefreshState struct {
@@ -86,6 +87,11 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 		}
 	}
 	config := sessionpg.RotationExecutorConfig{Execution: n.Execution, Sessions: reader}
+	// Sessions completed with a security key rotate like every other
+	// password-MFA session whenever the profile already rotates password MFA.
+	passwordMFA := profile == passwordTOTPSessionRefreshProfile || profile == passwordOTPSessionRefreshProfile ||
+		profile == unifiedSessionRefreshProfile || profile == passwordRecoverySessionRefreshProfile
+	config.PasswordSecurityKey = passwordMFA && c.SecurityKeys != nil && c.SecurityKeys.Completion != nil
 	var executor *sessionpg.RotationExecutor
 	var err error
 	switch {
@@ -97,6 +103,9 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 		executor, err = sessionpg.NewPasswordOTPRotationExecutor(d.PostgreSQL, config)
 	case profile == passwordTOTPSessionRefreshProfile:
 		executor, err = sessionpg.NewPasswordTOTPRotationExecutor(d.PostgreSQL, config)
+	case profile == passwordSecurityKeySessionRefreshProfile:
+		config.PasswordSecurityKey = true
+		executor, err = sessionpg.NewRotationExecutor(d.PostgreSQL, config)
 	case profile == phoneOTPSessionRefreshProfile:
 		profiles := sessionpg.SelectedSingleFactorRotationProfiles{}
 		if c.HTTPMagicLinkSessionRefresh {
