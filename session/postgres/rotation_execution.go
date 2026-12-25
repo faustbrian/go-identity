@@ -25,7 +25,8 @@ type RotationExecutorConfig struct {
 	// PasswordSecurityKey also selects completed password/security-key
 	// sessions. Execution.Profile must name the native password owner. The
 	// confirmed security-key factor row and account factor generation are
-	// fenced in the same Work; rotation never renews authentication.
+	// fenced in the same Work; rotation never renews authentication. Unset,
+	// the default, refuses every password/security-key session: fail-closed.
 	PasswordSecurityKey bool
 }
 
