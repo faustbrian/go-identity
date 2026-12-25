@@ -4,6 +4,7 @@ package passwordpostgres
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"testing"
 	"time"
@@ -141,6 +142,12 @@ func testNativePhoneResetCompletion(t *testing.T, ctx context.Context, pool *dat
 ALTER TABLE audit.records ADD CONSTRAINT phone_reset_complete_stop CHECK(outcome<>1 OR nextval('audit.phone_reset_complete_reached')<0) NOT VALID`); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if profile == phoneResetAbandonedProfile {
+		proveAbandonedPhoneResetCompletion(t, ctx, pool, completion, input, command, before, func() (password.CredentialSnapshot, error) {
+			return fresh().read().source.passwords.ReadPasswordCredential(ctx, password.CredentialKey{TenantID: request.TenantID, SubjectID: source.recipient.User.ID})
+		})
+		return
 	}
 	result, err := service.PasswordResetComplete(ctx, input)
 	if profile != phoneResetCompleteProfile {
@@ -284,4 +291,70 @@ func testPhoneResetInvalidTOTP(t *testing.T, secret []byte, now time.Time) auth.
 	}
 	t.Fatal("could not choose an independently invalid authenticator code")
 	return auth.OneTimeCode{}
+}
+
+// proveAbandonedPhoneResetCompletion abandons a completion whose commit fails
+// after its journal claim, the way a crashed worker would leave it, and
+// proves the owner's reconciler leaves a live lease alone, then rolls the
+// expired command back with a coordinator rebuilt from its retained binding:
+// no new password, sessions untouched, the journal aborted.
+func proveAbandonedPhoneResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, completion func() *PhonePasswordResetService, input phone.PasswordResetCompleteRequest, command identity.CommandID, before password.CredentialSnapshot, current func() (password.CredentialSnapshot, error)) {
+	t.Helper()
+	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.phone_reset_abandon() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost commit'; END $$;
+CREATE CONSTRAINT TRIGGER phone_reset_abandon AFTER INSERT ON audit.records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.outcome=1) EXECUTE FUNCTION public.phone_reset_abandon()`); err != nil {
+		t.Fatal(err)
+	}
+	result, err := completion().PasswordResetComplete(ctx, input)
+	if _, dropErr := pool.Raw().Exec(ctx, `DROP TRIGGER phone_reset_abandon ON audit.records; DROP FUNCTION public.phone_reset_abandon()`); dropErr != nil {
+		t.Fatal(dropErr)
+	}
+	if err == nil || result.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("the lost commit was reported committed", err, result.Outcome)
+	}
+	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(command))
+	state := func() string {
+		t.Helper()
+		var value string
+		if err := pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, key).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	if got := state(); got != "pending" {
+		t.Fatal("the lost commit did not leave the completion pending", got)
+	}
+	reconcile := func() AbandonedCompletionReconcileResult {
+		t.Helper()
+		var cursor kernel.AbandonedFeatureCursor
+		var total AbandonedCompletionReconcileResult
+		for range 64 {
+			got, page, err := completion().ReconcileAbandonedPhoneResetCompletions(ctx, cursor, 8)
+			if err != nil {
+				t.Fatal("reconcile abandoned completions", err)
+			}
+			total.Settled, total.InProgress, total.Contended, total.Unsettleable = total.Settled+got.Settled, total.InProgress+got.InProgress, total.Contended+got.Contended, total.Unsettleable+got.Unsettleable
+			if !page.More {
+				return total
+			}
+			cursor = page.Next
+		}
+		t.Fatal("the reconcile pass did not end")
+		return total
+	}
+	if got := reconcile(); got.Settled != 0 || state() != "pending" {
+		t.Fatal("a live lease was reconciled", got, state())
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE command_id=$1`, key); err != nil {
+		t.Fatal(err)
+	}
+	if got := reconcile(); got.Settled != 1 || got.Contended != 0 || got.Unsettleable != 0 || state() != "aborted" {
+		t.Fatal("the abandoned completion was not rolled back", got, state())
+	}
+	after, err := current()
+	if err != nil || after.Authority() != before.Authority() || after.EncodedHash().String() != before.EncodedHash().String() {
+		t.Fatal("reconciling the abandoned completion changed the password", err)
+	}
+	if got := reconcile(); got.Settled != 0 {
+		t.Fatal("a settled completion was reconciled again", got)
+	}
 }

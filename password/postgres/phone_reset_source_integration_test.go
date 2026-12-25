@@ -48,6 +48,12 @@ func TestNativePhonePasswordRecoveryCompleteWrongSMS(t *testing.T) {
 	testNativePhonePasswordRecoveryRequest(t, false, phoneResetWrongSMSProfile)
 }
 
+// A completion abandoned after its journal claim is left alone while its
+// lease is live, then rolled back by the owner's reconciler.
+func TestNativePhonePasswordRecoveryCompleteAbandoned(t *testing.T) {
+	testNativePhonePasswordRecoveryRequest(t, false, phoneResetAbandonedProfile)
+}
+
 func TestNativePhonePasswordRecoveryCompleteWrongTOTP(t *testing.T) {
 	testNativePhonePasswordRecoveryRequest(t, false, phoneResetWrongTOTPProfile)
 }

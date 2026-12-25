@@ -288,6 +288,8 @@ func suppressionTestRiskConfig(t *testing.T, ctx context.Context, pool *database
 
 const phoneResetSuppressionProfile nativePhoneResetProfile = phoneResetModernInputRetirementProfile + 1
 
+const phoneResetAbandonedProfile nativePhoneResetProfile = phoneResetSuppressionProfile + 1
+
 // phoneResetSuppressionInitiations counts the fresh initiations the
 // suppression proof evaluates beyond the harness's eligible one.
 const phoneResetSuppressionInitiations = 3

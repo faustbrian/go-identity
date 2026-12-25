@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `WorkerSet.ReconcileAbandonedPhoneResetCompletions`, and register
+  phone password reset as an OTP anonymization recoverer, so a graph with
+  phone password reset no longer refuses the OTP anonymization worker.
 - Add `WorkerSet.ReconcileAbandonedResetCompletions`, available whenever
   password reset is composed: one bounded page per call of email-link reset
   completions abandoned with an expired lease, rolled back to an aborted

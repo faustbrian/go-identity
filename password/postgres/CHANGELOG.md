@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `PhonePasswordResetService.ReconcileAbandonedPhoneResetCompletions`:
+  a trusted worker rolls back phone password reset completions abandoned
+  with an expired lease, through a coordinator rebuilt from each retained
+  binding; it never commits a new effect. The service is also an OTP
+  anonymization consumer recoverer for its completions.
 - Password operations report `context.DeadlineExceeded` when the caller's
   deadline has passed even if the context has not yet reported it, instead of
   `identity.UnavailableError` with an unknown outcome; a failure with time
