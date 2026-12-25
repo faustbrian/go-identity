@@ -151,9 +151,11 @@ func (p *referenceEmailOTPResetFixture) proveDenial(t *testing.T, ctx context.Co
 		if got := shape(lastResponse, lastBody); got != knownSend {
 			t.Fatal("unknown mailbox send differs from a known one", got, knownSend)
 		}
-		var challenges int
-		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM `+p.otpSchema+`.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&challenges); err != nil || challenges != 0 {
-			t.Fatal("unknown mailbox received a reset challenge", challenges, err)
+		// The unknown mailbox keeps one never-delivered decoy under its send,
+		// as the known one keeps its real challenge, and no real challenge.
+		var challenges, decoys int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT decoy),count(*) FILTER (WHERE decoy) FROM `+p.otpSchema+`.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&challenges, &decoys); err != nil || challenges != 0 || decoys != 1 {
+			t.Fatal("unknown mailbox received a reset challenge or kept no decoy", challenges, decoys, err)
 		}
 		if processed, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || processed.Claimed {
 			t.Fatal("unknown mailbox received a delivery", err)
