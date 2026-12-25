@@ -224,10 +224,13 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 			return f
 		}
 		var denied identity.ForbiddenError
+		var proofDenied identity.ProofDeniedError
 		var conflict identity.ConflictError
 		var invalid identity.InvalidInputError
 		switch {
-		case errors.As(err, &denied), errors.Is(err, session.ErrCSRFDenied):
+		// A stale or expired session, which the native send preparation
+		// refuses with ProofDeniedError, is a definite refusal, not an outage.
+		case errors.As(err, &denied), errors.As(err, &proofDenied), errors.Is(err, session.ErrCSRFDenied):
 			return signinFailure{status: 403, code: "denied"}
 		case errors.As(err, &conflict):
 			return signinFailure{status: 409, code: "conflict"}

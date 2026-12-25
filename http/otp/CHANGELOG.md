@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The email verification and email change OTP handlers answer
+  `identity.ProofDeniedError` from a refused session send as `403 denied`.
 - **Breaking:** a definite OTP signin denial (charged, not committed) now
   answers `403` with error `denied` instead of `503 unavailable`, and its
   recovery answers the same. Signin localization catalogs must add the
