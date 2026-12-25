@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -858,6 +859,165 @@ func testPreparedFeature(t *testing.T, ctx context.Context, pool *database.Pool,
 		result, err := fresh.ExecutePreparedFeature(ctx, command, p)
 		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || replacement.generated.Load() != 0 || replacement.restored.Load() != 1 {
 			t.Fatal("restart remapped original output", err)
+		}
+	})
+	t.Run("abandoned pending commands reconcile without new effects", func(t *testing.T) {
+		abandon := func(t *testing.T) (*Coordinator, identity.Command, CommandPlan) {
+			t.Helper()
+			c, p, command, plan := newCase(t)
+			commits := 0
+			c.preparationCommit = func(ctx context.Context, tx pgx.Tx) error {
+				commits++
+				if err := tx.Commit(ctx); err != nil {
+					return err
+				}
+				if commits == 3 {
+					return identity.UnavailableError{}
+				}
+				return nil
+			}
+			_, err := c.ExecutePreparedFeature(ctx, command, plan)
+			if !errors.As(err, new(identity.UnknownCommitError)) || p.generated.Load() != 1 {
+				t.Fatal("abandoned fixture", err, commits)
+			}
+			c.preparationCommit = nil
+			return c, command, plan
+		}
+		state := func(command identity.Command) (string, bool) {
+			spec, _ := command.Feature()
+			id, _ := base64.RawURLEncoding.DecodeString(string(spec.Binding.CommandID))
+			var value string
+			var retained bool
+			if err := pool.Raw().QueryRow(ctx, `SELECT state,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE command_id=$1`, id).Scan(&value, &retained); err != nil {
+				t.Fatal(err)
+			}
+			return value, retained
+		}
+		reconcile := func(c *Coordinator, command identity.Command, feature FeatureRegistration) (AbandonedFeatureRecovery, bool, error) {
+			t.Helper()
+			call, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			tx, err := pool.Raw().Begin(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			spec, _ := command.Feature()
+			page, err := SelectAbandonedFeatureCommands(call, tx, feature.Operation.OperationID, AbandonedFeatureCursor{}, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(page.Originals, spec.Binding.CommandID) {
+				return AbandonedFeatureRecovery{}, false, nil
+			}
+			out, err := c.RecoverAbandonedFeatureCommand(call, tx, spec.Binding.CommandID, feature)
+			if commitErr := tx.Commit(call); commitErr != nil {
+				t.Fatal(commitErr)
+			}
+			return out, true, err
+		}
+		c, command, plan := abandon(t)
+		if _, found, _ := reconcile(c, command, *plan.Feature); found {
+			t.Fatal("a live lease was selected as abandoned")
+		}
+		expire(command)
+		foreign := *plan.Feature
+		foreign.Operation.SchemaVersion++
+		// Selection is by operation ID; a different registration refuses
+		// recovery and leaves the command as it was.
+		if out, found, err := reconcile(c, command, foreign); !found || err == nil || out.Settled {
+			t.Fatal("another registration recovered the command", found, out, err)
+		}
+		if value, retained := state(command); value != "pending" || !retained {
+			t.Fatal("a refused registration changed the command", value, retained)
+		}
+		// An effect that already committed outside the journal would make
+		// recovery commit; an unattended reconcile refuses instead.
+		spec, _ := command.Feature()
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.identity_test_feature(tenant_id,record_id,command_id,value) VALUES($1,$2,$3,'evidence')`, string(spec.Binding.TenantID), spec.Binding.RecordID, string(spec.Binding.CommandID)); err != nil {
+			t.Fatal(err)
+		}
+		if out, found, err := reconcile(c, command, *plan.Feature); !found || err == nil || out.Settled {
+			t.Fatal("an unattended reconcile committed a new effect", found, out, err)
+		}
+		if value, retained := state(command); value != "pending" || !retained {
+			t.Fatal("a refused reconcile changed the command", value, retained)
+		}
+		if _, err := pool.Raw().Exec(ctx, `DELETE FROM public.identity_test_feature WHERE command_id=$1`, string(spec.Binding.CommandID)); err != nil {
+			t.Fatal(err)
+		}
+		if out, found, err := reconcile(c, command, *plan.Feature); !found || err != nil || !out.Settled {
+			t.Fatal("the abandoned command was not rolled back", found, out, err)
+		}
+		if value, _ := state(command); value != "aborted" {
+			t.Fatal("the abandoned command did not end aborted", value)
+		}
+		if _, found, _ := reconcile(c, command, *plan.Feature); found {
+			t.Fatal("a settled command was selected again")
+		}
+		// More refused commands than one page, then one recoverable command:
+		// walking the pass by cursor still reaches it.
+		var refused []identity.Command
+		for range 2 {
+			c, command, _ := abandon(t)
+			expire(command)
+			spec, _ := command.Feature()
+			if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.identity_test_feature(tenant_id,record_id,command_id,value) VALUES($1,$2,$3,'evidence')`, string(spec.Binding.TenantID), spec.Binding.RecordID, string(spec.Binding.CommandID)); err != nil {
+				t.Fatal(err)
+			}
+			refused = append(refused, command)
+			_ = c
+		}
+		c, recoverable, _ := abandon(t)
+		expire(recoverable)
+		call, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		tx, err := pool.Raw().Begin(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		var cursor AbandonedFeatureCursor
+		pages, settled, refusals := 0, 0, 0
+		for {
+			page, err := SelectAbandonedFeatureCommands(call, tx, plan.Feature.Operation.OperationID, cursor, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pages++
+			for _, original := range page.Originals {
+				if !slices.ContainsFunc(append(slices.Clone(refused), recoverable), func(command identity.Command) bool {
+					spec, _ := command.Feature()
+					return spec.Binding.CommandID == original
+				}) {
+					continue // other subtests' abandoned commands share this database
+				}
+				out, err := c.RecoverAbandonedFeatureCommand(call, tx, original, *plan.Feature)
+				switch {
+				case err != nil:
+					refusals++
+				case out.Settled:
+					settled++
+				}
+			}
+			cursor = page.Next
+			if !page.More || pages > 64 {
+				break
+			}
+		}
+		if err := tx.Commit(call); err != nil {
+			t.Fatal(err)
+		}
+		if refusals != len(refused) || settled != 1 {
+			t.Fatal("refused commands starved the recoverable one", refusals, settled, pages)
+		}
+		if value, _ := state(recoverable); value != "aborted" {
+			t.Fatal("the recoverable command after the refusals was not settled", value)
+		}
+		for _, command := range refused {
+			if value, retained := state(command); value != "pending" || !retained {
+				t.Fatal("a refused command changed", value, retained)
+			}
 		}
 	})
 	t.Run("native failure rolls back generated effects", func(t *testing.T) {

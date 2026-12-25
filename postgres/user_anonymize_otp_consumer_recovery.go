@@ -115,20 +115,16 @@ func (c *Coordinator) RecoverUserAnonymizeOTPConsumer(ctx context.Context, tx pg
 		}
 		return nil
 	}
-	query := identity.RecoveryQuery{CommandID: original, TenantID: binding.TenantID, UserID: binding.UserID,
-		ActorID: binding.ActorID, ActorKind: binding.ActorKind, OperationID: binding.OperationID, RecordID: binding.RecordID,
-		AnonymousFlowID: binding.AnonymousFlowID, LinkMode: binding.LinkMode}
-	result, err := c.recoverCommandInTransaction(call, nested, query, check, nil)
-	if err == nil && result.Outcome == identity.CommitOutcomeInProgress {
+	result, settle, err := c.recoverPendingInSavepoint(call, nested, scope.TenantID, original, check)
+	if err != nil {
+		return zero, err
+	}
+	if !settle {
 		if rollbackErr := nested.Rollback(call); rollbackErr != nil {
 			return zero, readFailure(call, rollbackErr)
 		}
 		closed = true
 		return UserAnonymizeOTPConsumerRecoveryResult{Receipt: result}, nil
-	}
-	terminal := result.Outcome == identity.CommitOutcomeNotCommitted || result.Outcome == identity.CommitOutcomeCommitted
-	if !terminal || err != nil && result.Outcome != identity.CommitOutcomeNotCommitted {
-		return zero, readFailure(call, err)
 	}
 	if err := nested.Commit(call); err != nil {
 		return zero, readFailure(call, err)

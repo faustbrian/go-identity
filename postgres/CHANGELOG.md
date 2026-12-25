@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `SelectAbandonedFeatureCommands`, `Coordinator.RecoverAbandonedFeatureCommand`
+  and `AbandonedPasswordCompletionIndexMigrationSource`. A trusted worker
+  pages through pending commands of one operation whose lease expired, by a
+  cursor bounded per call, and recovers each in its own savepoint from its
+  retained claim and plan, which rolls it back to an aborted terminal or
+  replays a stored terminal receipt; it never commits a new effect.
+  `RecoverUserAnonymizeOTPConsumer` now shares the same retained-recovery
+  core, with unchanged order and checks.
+
 - Add UserAnonymizeMFARetiredRequestInputMigrationSource: identity/mfa
   also erases the sealed input of a keyed MFA command ID that another owner
   already retired, such as an expired request key, keeping that retirement.
