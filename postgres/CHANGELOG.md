@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeImpersonationApplication`, the owner application for the
+  identity/impersonation anonymization consumer. It records the original
+  acknowledgement from a trusted same-primary completion source and accepts
+  only a first-checkpoint Applied or NotApplicable closure.
 - Request-key preparation passes the session OTP send owner's
   `ProofDeniedError` through as a typed denial.
 - Add `ExemptionVersion` to
