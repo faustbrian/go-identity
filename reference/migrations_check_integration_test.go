@@ -63,22 +63,29 @@ func TestReferenceMigrationCheckNativeReadOnlySnapshots(t *testing.T) {
 		}
 	})
 	request := reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"identity/risk/postgres", "identity/postgres"}}
-	check := func(expected reference.MigrationCompatibility, kernel, risk uint64) {
+	checkEach := func(expected []reference.MigrationCompatibility, kernel, risk uint64) {
 		t.Helper()
 		result, err := stores.ReferenceMigrationCheck(ctx, request)
 		if err != nil || len(result.Statuses) != 2 {
 			t.Fatal("authoritative read-only check", err)
 		}
 		for i, status := range result.Statuses {
+			expected := expected[i]
+			// identity/risk/postgres spans the shared history (1011) and the
+			// independent risk clock-lead history (2009).
 			current, required := kernel, uint64(9)
 			if i == 1 {
-				current, required = risk, 1011
+				current, required = risk, 2009
 			}
 			if status.CurrentVersion != current || status.RequiredVersion != required || status.Compatibility != expected {
 				t.Fatal("wrong authoritative migration status", status)
 			}
 		}
 		result.Statuses[0].CurrentVersion = 9999
+	}
+	check := func(expected reference.MigrationCompatibility, kernel, risk uint64) {
+		t.Helper()
+		checkEach([]reference.MigrationCompatibility{expected, expected}, kernel, risk)
 	}
 	check(reference.MigrationRequired, 0, 0)
 	var ledgerAbsent bool
@@ -116,8 +123,14 @@ func TestReferenceMigrationCheckNativeReadOnlySnapshots(t *testing.T) {
 	if _, err := f.pool.Raw().Exec(ctx, "GRANT SELECT ON public.migrations TO "+role); err != nil {
 		t.Fatal(err)
 	}
-	check(reference.MigrationCompatible, 9, 1011)
-	check(reference.MigrationCompatible, 9, 1011)
+	// The shared history alone leaves the risk clock lead pending.
+	checkEach([]reference.MigrationCompatibility{reference.MigrationCompatible, reference.MigrationRequired}, 9, 1011)
+	installRiskClockLead(t, ctx, db, f.stores)
+	if _, err := f.pool.Raw().Exec(ctx, "GRANT SELECT ON public.golib_migrations_"+reference.RiskClockLeadMigrationNamespace+" TO "+role); err != nil {
+		t.Fatal(err)
+	}
+	check(reference.MigrationCompatible, 9, 2009)
+	check(reference.MigrationCompatible, 9, 2009)
 	var original string
 	var finished time.Time
 	if err := f.pool.Raw().QueryRow(ctx, "SELECT checksum,finished_at FROM public.migrations WHERE version=1011").Scan(&original, &finished); err != nil {
@@ -126,26 +139,26 @@ func TestReferenceMigrationCheckNativeReadOnlySnapshots(t *testing.T) {
 	if _, err := f.pool.Raw().Exec(ctx, "UPDATE public.migrations SET checksum='sha256:'||repeat('1',64) WHERE version=1011"); err != nil {
 		t.Fatal(err)
 	}
-	check(reference.MigrationIncompatible, 9, 1011)
+	check(reference.MigrationIncompatible, 9, 2009)
 	if _, err := f.pool.Raw().Exec(ctx, "UPDATE public.migrations SET checksum=$1,dirty=true,finished_at=NULL WHERE version=1011", original); err != nil {
 		t.Fatal(err)
 	}
-	check(reference.MigrationDirty, 9, 1011)
+	check(reference.MigrationDirty, 9, 2009)
 	if _, err := f.pool.Raw().Exec(ctx, "UPDATE public.migrations SET dirty=false,finished_at=$1,version=2000 WHERE version=1011", finished); err != nil {
 		t.Fatal(err)
 	}
-	check(reference.MigrationIncompatible, 9, 1010)
+	check(reference.MigrationIncompatible, 9, 2009)
 	if _, err := f.pool.Raw().Exec(ctx, "UPDATE public.migrations SET version=1011 WHERE version=2000"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE public.migrations RENAME TO original_migrations; CREATE VIEW public.migrations AS SELECT * FROM public.original_migrations"); err != nil {
 		t.Fatal(err)
 	}
-	check(reference.MigrationIncompatible, 0, 0)
+	check(reference.MigrationIncompatible, 0, 2009)
 	if _, err := f.pool.Raw().Exec(ctx, "DROP VIEW public.migrations; ALTER TABLE public.original_migrations RENAME TO migrations"); err != nil {
 		t.Fatal(err)
 	}
-	check(reference.MigrationCompatible, 9, 1011)
+	check(reference.MigrationCompatible, 9, 2009)
 	expired, stopExpired := context.WithDeadline(ctx, time.Now().Add(-time.Second))
 	defer stopExpired()
 	if result, err := stores.ReferenceMigrationCheck(expired, request); !errors.Is(err, context.DeadlineExceeded) || len(result.Statuses) != 0 {

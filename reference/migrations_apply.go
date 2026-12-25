@@ -396,7 +396,7 @@ func discoverOwnedMigrations(ctx context.Context, owned *migrationdb.CommandSess
 		}
 		statuses := h.project(records)
 		for _, g := range h.guards {
-			if _, ok := h.owners[g.version]; !ok {
+			if _, ok := h.owners[g.version]; !ok || g.readinessOnly {
 				continue
 			}
 			applied := slices.ContainsFunc(records, func(r migrations.Record) bool { return r.Version() == g.version })
