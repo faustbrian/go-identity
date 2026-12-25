@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: the clock-lead swaps decide ownership of their replacement check from
+  the comment marker alone. The expression digest after it is still written
+  but no longer compared, so a PostgreSQL major upgrade that prints the
+  expression differently does not strand an interrupted swap; a same-named
+  check without the marker is still refused with SQLSTATE 55000.
+
 - Fix: the clock-lead check swaps bind their replacement check to the
   migration with a comment holding its expression digest. A same-named check
   without that binding is refused with SQLSTATE 55000 by every stage instead
