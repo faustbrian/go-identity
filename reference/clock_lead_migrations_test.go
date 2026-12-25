@@ -41,11 +41,13 @@ func TestRiskClockLeadHistoryFollowsSharedTables(t *testing.T) {
 	}
 }
 
-// The OAuth preview clock lead directly follows identity_social_oauth in its
+// The OAuth preview clock lead is selected only with preview retirement,
+// which it must follow. It then directly follows identity_social_oauth in its
 // own namespace, above every identity/oauth/postgres version that history
-// uses, including the activated maintenance suffix.
+// uses, including the activated maintenance suffix. Without retirement it is
+// absent, so a retirement installed later never follows it.
 func TestProxyPreviewClockLeadFollowsThePreviewHistory(t *testing.T) {
-	for _, phase := range []OAuthProxyMaintenanceSchema{0, OAuthProxyMaintenanceActivate} {
+	for _, phase := range []OAuthProxyMaintenanceSchema{0, OAuthProxyMaintenanceExpand, OAuthProxyMaintenanceActivate} {
 		stores := StoreSet{state: &storeState{
 			config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: phase,
 			features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
@@ -59,6 +61,12 @@ func TestProxyPreviewClockLeadFollowsThePreviewHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 		preview := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth" })
+		if phase == 0 {
+			if preview < 0 || slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth_preview_clock_lead" }) {
+				t.Fatal("preview clock lead selected without preview retirement")
+			}
+			continue
+		}
 		if preview < 0 || preview+1 >= len(catalog) || catalog[preview+1].namespace != "identity_social_oauth_preview_clock_lead" {
 			t.Fatal("preview clock lead does not directly follow the preview history", phase)
 		}
@@ -155,5 +163,31 @@ func TestMFAClockLeadReadinessClassification(t *testing.T) {
 		if reason, ready := mfaClockLeadReadiness(tc.err); reason != tc.reason || ready != tc.ready {
 			t.Fatal(tc.name, reason, ready)
 		}
+	}
+}
+
+// Once the preview clock lead is selected, readiness requires its shape check
+// in place of the preview retirement shape check its cutover replaced.
+func TestProxyPreviewClockLeadReadinessReplacesRetirementShape(t *testing.T) {
+	stores := StoreSet{state: &storeState{
+		config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: OAuthProxyMaintenanceExpand,
+		features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
+	}}
+	base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := stores.socialOAuthMigrationCatalog(t.Context(), base[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := catalog[slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth" })]
+	retirement, lead := false, false
+	for _, guard := range proxyPreviewClockLeadReadinessGuards(catalog, preview, preview.guards) {
+		retirement = retirement || slices.Contains(guard.constraints, proxyPreviewRetirementShapeName)
+		lead = lead || slices.Contains(guard.constraints, proxyPreviewClockLeadShapeName)
+	}
+	if retirement || !lead {
+		t.Fatal("readiness still requires the replaced retirement shape", retirement, lead)
 	}
 }

@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"slices"
 
 	identity "github.com/faustbrian/go-identity"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
@@ -98,9 +99,12 @@ func clockLeadHistory(ctx context.Context, namespace, schema string, stages []cl
 // its preview binding, preview retirement and maintenance stages, and swaps
 // whichever preview shape check they installed. It is its own namespace so
 // that a later maintenance phase still appends to identity_social_oauth's own
-// ledger instead of landing below an applied clock-lead version; preview
-// retirement selected only after this history is applied fails loudly at its
-// expansion, which drops the base check by name. It is allocated above every
+// ledger instead of landing below an applied clock-lead version. Preview
+// retirement drops the base check by name and fails after this history, and
+// an operator may install it outside the catalog, so the catalog selects this
+// history only when it also selects preview retirement (directly or through
+// maintenance). A preview deployment without retirement keeps the exact
+// preview shape check. It is allocated above every
 // identity/oauth/postgres version the preview history uses, so schema export
 // orders it after the table.
 func proxyPreviewClockLeadMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
@@ -108,10 +112,44 @@ func proxyPreviewClockLeadMigrationHistory(ctx context.Context, schema string) (
 	if err != nil {
 		return migrationHistory{}, err
 	}
-	h := migrationHistory{namespace: "identity_social_oauth_preview_clock_lead", history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
-		guards: []migrationGuard{{version: clockLeadVersionBase, schema: schema, constraints: []string{"proxy_preview_bindings.proxy_preview_bindings_clock_lead_shape"}, readinessOnly: true}}}
+	h := migrationHistory{namespace: proxyPreviewClockLeadHistory, history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
+		guards: []migrationGuard{{version: clockLeadVersionBase, schema: schema, constraints: []string{proxyPreviewClockLeadShapeName}, readinessOnly: true}}}
 	for _, step := range steps {
 		h.owners[step.Version()] = "identity/oauth/postgres"
 	}
 	return h, nil
+}
+
+const (
+	proxyPreviewClockLeadHistory    = "identity_social_oauth_preview_clock_lead"
+	proxyPreviewRetirementShapeName = "proxy_preview_bindings.proxy_preview_bindings_retirement_shape"
+	proxyPreviewClockLeadShapeName  = "proxy_preview_bindings.proxy_preview_bindings_clock_lead_shape"
+)
+
+// proxyPreviewClockLeadReadinessGuards requires the preview clock-lead shape
+// check in place of the preview retirement shape check that its cutover
+// replaced, in every earlier history of that schema. The clock lead's own
+// guards are unchanged.
+func proxyPreviewClockLeadReadinessGuards(catalog []migrationHistory, history migrationHistory, guards []migrationGuard) []migrationGuard {
+	if history.namespace == proxyPreviewClockLeadHistory {
+		return guards
+	}
+	index := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == proxyPreviewClockLeadHistory })
+	if index < 0 || len(catalog[index].guards) == 0 {
+		return guards
+	}
+	schema := catalog[index].guards[0].schema
+	guards = slices.Clone(guards)
+	for i := range guards {
+		if guards[i].schema != schema {
+			continue
+		}
+		guards[i].constraints = slices.Clone(guards[i].constraints)
+		for j, constraint := range guards[i].constraints {
+			if constraint == proxyPreviewRetirementShapeName {
+				guards[i].constraints[j] = proxyPreviewClockLeadShapeName
+			}
+		}
+	}
+	return guards
 }
