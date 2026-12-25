@@ -68,8 +68,9 @@ func RequireDecoyStorage(ctx context.Context, pool *database.Pool, schema string
 // terminal row is read only once terminal_at is past grace plus the longest
 // code TTL, which puts its expiry past grace too. Concurrent purges serialize
 // on the watermark. It returns the decoys deleted; the database refuses to
-// delete a real challenge. Worker-only; the pool is borrowed. Run it more
-// often than decoys accumulate past limit per call.
+// delete a real challenge. Worker-only; the pool is borrowed. The watermark
+// walks every retiring challenge, real or decoy, so run it often enough that
+// limit per call keeps up with all challenges passing their grace.
 func PurgeExpiredOTPDecoys(ctx context.Context, pool *database.Pool, schema string, limit int) (int, error) {
 	if ctx == nil || pool == nil || pool.Raw() == nil || !validSchema(schema) || limit < 1 || limit > 256 {
 		return 0, identity.InvalidInputError{Field: "otp_decoy_purge"}

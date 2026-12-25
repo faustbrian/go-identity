@@ -78,6 +78,15 @@ func testNativeOTPDecoyStorage(t *testing.T, ctx context.Context, db *pgx.Conn, 
 	real := clone(124, false, now+"-interval '3 days'")
 	refused("a real challenge was deleted", `DELETE FROM otp_store.challenges WHERE challenge_id=$1`, "OTP custody retention required", real)
 	refused("an unexpired decoy was deleted", `DELETE FROM otp_store.challenges WHERE challenge_id=$1`, "OTP custody retention required", live)
+	// The migration seeds both watermarks at install time, past the real
+	// history; these backdated clones need them rewound.
+	var seeded bool
+	if err := db.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(position_at > pg_catalog.clock_timestamp()-interval '1 hour') FROM otp_store.otp_decoy_purge_cursors`).Scan(&seeded); err != nil || !seeded {
+		t.Fatal("the purge watermarks did not start at install time", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE otp_store.otp_decoy_purge_cursors SET position_at='-infinity'`); err != nil {
+		t.Fatal(err)
+	}
 	graced := clone(125, true, now+"-interval '3 days'")
 	recent := clone(126, true, now+"-interval '10 minutes'")
 	if _, err := PurgeExpiredOTPDecoys(ctx, pool, "otp_store", 0); err == nil {

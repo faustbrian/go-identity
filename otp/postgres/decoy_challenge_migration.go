@@ -88,4 +88,6 @@ CREATE TABLE @schema@.otp_decoy_purge_cursors (
  tenant_id text COLLATE "C" NOT NULL CHECK (octet_length(tenant_id)<=256),
  challenge_id text COLLATE "C" NOT NULL CHECK (octet_length(challenge_id)<=256)
 );
-INSERT INTO @schema@.otp_decoy_purge_cursors(branch,position_at,tenant_id,challenge_id) VALUES (1,'-infinity','',''),(2,'-infinity','','');`
+-- No decoy can expire or turn terminal before this step adds the column, so
+-- both watermarks start now and skip the real history.
+INSERT INTO @schema@.otp_decoy_purge_cursors(branch,position_at,tenant_id,challenge_id) VALUES (1,pg_catalog.clock_timestamp(),'',''),(2,pg_catalog.clock_timestamp(),'','');`

@@ -7,11 +7,13 @@ import (
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 )
 
-// PurgeExpiredOTPDecoys removes at most limit (1..256) decoy challenges that
-// suppressed sends left behind, once they are past expiry and grace. Call it
-// periodically from one scheduler: decoys otherwise accumulate. It owns no
-// background work, never touches a real challenge and returns how many rows
-// it removed; zero means nothing was due.
+// PurgeExpiredOTPDecoys deletes the decoy challenges that suppressed sends
+// left behind, once past expiry and grace. Each call reads at most limit
+// (1..256) challenges per branch past a watermark that walks every retiring
+// challenge, real or decoy, so schedule it from one place often enough to
+// keep up with all challenges, not only decoys. It owns no background work,
+// never touches a real challenge and returns how many decoys this call
+// removed; zero means only that this page held none due.
 func (w WorkerSet) PurgeExpiredOTPDecoys(ctx context.Context, limit int) (int, error) {
 	s := w.state
 	if s == nil {
