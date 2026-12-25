@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `CallerCause(ctx)`: ctx.Err when it is set, otherwise
+  context.DeadlineExceeded once the wall clock reaches ctx's deadline,
+  otherwise nil. A driver can cancel at the deadline before the context's
+  timer fires; such a failure is the caller's deadline, not an outage.
+  Root context errors now report it that way.
+
 - Add `PasswordCompromiseCascade` (`lifecycle.cascade.password_compromise`),
   `PasswordCompromiseOperationID` and `PasswordCompromiseConsumers`, the v1
   manifest. A committed `identity.password.mark-compromised` result must carry
