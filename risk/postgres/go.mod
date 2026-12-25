@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261224003117-c4f9417cb0d6
+	github.com/faustbrian/go-identity v0.0.0-20261225145201-b21fefaec2a2
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261224080051-05160421c6c1
 	github.com/faustbrian/go-identity/risk v0.0.0-20261224032057-a71b02a46e2e
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
