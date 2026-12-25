@@ -6,14 +6,16 @@ import (
 )
 
 // NewPhoneMFASigninService selects verified-phone/password signin followed by
-// confirmed TOTP. Phone must be configured without Username; AllowedMethods is
-// empty or exactly "totp". Known-empty factor authority retains ordinary SFA;
+// a confirmed TOTP or security key. Phone must be configured without
+// Username; AllowedMethods is empty (TOTP) or holds only "totp" and
+// "security-key"; security-key is offered only to an account holding a
+// confirmed key. Known-empty factor authority retains ordinary SFA;
 // enrolled accounts receive only the original phone-bound non-final challenge.
 // Missing, changed or unsupported factors deny without a weaker fallback.
-// No final authentication proof or session is issued before TOTP completion.
+// No final authentication proof or session is issued before factor completion.
 // The pool and immutable policy owners are borrowed for bounded concurrent use.
 func NewPhoneMFASigninService(pool *database.Pool, c SigninConfig, m MFAChallengeConfig) (*SigninService, error) {
-	if c.Phone == nil || c.Username != nil || len(m.AllowedMethods) > 1 || len(m.AllowedMethods) == 1 && m.AllowedMethods[0] != "totp" {
+	if c.Phone == nil || c.Username != nil || !independentSigninFactorMethods(m.AllowedMethods) {
 		return nil, password.ErrPasswordWork
 	}
 	return newMFASigninService(pool, c, m)

@@ -83,8 +83,10 @@ func NewMFASigninService(pool *database.Pool, c SigninConfig, m MFAChallengeConf
 }
 
 // NewUsernameMFASigninService explicitly selects username/password followed by
-// confirmed TOTP. Username must be configured; AllowedMethods is empty or only
-// "totp". The existing password factory and known-empty username profile retain
+// a confirmed TOTP or security key. Username must be configured;
+// AllowedMethods is empty (TOTP) or holds only "totp" and "security-key";
+// security-key is offered only to an account holding a confirmed key. The
+// existing password factory and known-empty username profile retain
 // their contracts. The original username flow, current name and identifier
 // authority are fenced with the comparison and continuation in one Work.
 // Known-empty factor authority retains ordinary SFA. Enrolled users receive no
@@ -92,7 +94,7 @@ func NewMFASigninService(pool *database.Pool, c SigninConfig, m MFAChallengeConf
 // or unsupported factor state denies instead of falling back.
 // Pool and policy collaborators are borrowed for bounded concurrent calls.
 func NewUsernameMFASigninService(pool *database.Pool, c SigninConfig, m MFAChallengeConfig) (*SigninService, error) {
-	if c.Username == nil || len(m.AllowedMethods) > 1 || len(m.AllowedMethods) == 1 && m.AllowedMethods[0] != "totp" {
+	if c.Username == nil || !independentSigninFactorMethods(m.AllowedMethods) {
 		return nil, password.ErrPasswordWork
 	}
 	return newMFASigninService(pool, c, m)
@@ -312,6 +314,15 @@ func (s *SigninService) accountMFAMethods(ctx context.Context, tenant identity.T
 		return nil, identity.ForbiddenError{}
 	}
 	return methods, nil
+}
+
+// independentSigninFactorMethods admits the factor selections of username
+// and verified-phone sign-in: none (TOTP), or only "totp" and
+// "security-key". OTP and recovery codes are never selected there; a phone
+// cannot be its own second factor. freezeMFACompletionMethods still refuses
+// duplicates and unknown methods.
+func independentSigninFactorMethods(methods []string) bool {
+	return !slices.ContainsFunc(methods, func(m string) bool { return m != "totp" && m != "security-key" })
 }
 
 // requireSecurityKeyAttempts refuses security-key with fewer than two

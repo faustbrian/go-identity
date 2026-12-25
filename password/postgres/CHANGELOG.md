@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- NewUsernameMFASigninService and NewPhoneMFASigninService accept
+  AllowedMethods holding "totp", "security-key" or both. Security-key is
+  offered only to an account holding a confirmed key, and a failure after
+  a matching password still answers like a wrong password.
+
 - A stored session row that fails to decode during reauthentication lookup
   is reported as unavailable (an integrity fault), not as `ForbiddenError`,
   so a keyed email request answers 503 for it instead of a definite 403.

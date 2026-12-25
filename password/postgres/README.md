@@ -443,9 +443,11 @@ necessarily primary), compares the real password and requires known-empty MFA.
 Username state itself is not mailbox verification. With `NewSigninService`,
 nonempty or missing factor authority denies. `NewMFASigninService` still rejects
 username selection: its original custody belongs to the email-password action.
-For an explicitly selected enrolled-TOTP profile use
+For an explicitly selected enrolled-factor profile use
 `NewUsernameMFASigninService(pool, config, challenge)`. It requires Username and
-empty or TOTP-only `AllowedMethods`. Install `UsernameMFAMigrationSource` after
+`AllowedMethods` that are empty (TOTP) or hold only `"totp"` and
+`"security-key"`; `NewPhoneMFASigninService` takes the same selection.
+Security-key is offered only to an account holding a confirmed key. Install `UsernameMFAMigrationSource` after
 the selected password history and MFA's `UsernameContinuationMigrationSource`
 with its exact installed verification/password predecessor before serving.
 Its signed non-final primary has a distinct username domain; it cannot be retagged

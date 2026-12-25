@@ -40,7 +40,14 @@ func TestNativeVerifiedPhonePasswordTOTPChallenge(t *testing.T) {
 			if err != nil {
 				t.Fatal("actual phone MFA composition", err)
 			}
-			for _, methods := range [][]string{{"otp"}, {"recovery-code"}, {"totp", "otp"}} {
+			for _, methods := range [][]string{{"security-key"}, {"totp", "security-key"}} {
+				keyed := challenge
+				keyed.AllowedMethods, keyed.MaxAttempts = methods, max(challenge.MaxAttempts, 2)
+				if other, err := NewPhoneMFASigninService(pool, config, keyed); err != nil || other == nil {
+					t.Fatal("phone profile refused security-key completion", methods, err)
+				}
+			}
+			for _, methods := range [][]string{{"otp"}, {"recovery-code"}, {"totp", "otp"}, {"security-key", "recovery-code"}} {
 				bad := challenge
 				bad.AllowedMethods = methods
 				if other, err := NewPhoneMFASigninService(pool, config, bad); err == nil || other != nil {
