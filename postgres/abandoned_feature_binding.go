@@ -1,0 +1,66 @@
+package postgres
+
+import (
+	"context"
+	"encoding/base64"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/jackc/pgx/v5"
+)
+
+// ReadAbandonedFeatureBinding returns the retained binding of one abandoned
+// command, so its owner can rebuild the recovery-only coordinator the
+// original's contributors need (for example an original service-account
+// caller and resolved user) before RecoverAbandonedFeatureCommand or
+// RecoverUserAnonymizeOTPConsumer. It is for a trusted worker only and only
+// reads, in the caller's transaction: it takes no lock and writes nothing.
+//
+// It refuses, with ForbiddenError, anything but a pending command of exactly
+// feature whose retained scope names original and whose plan, when one is
+// stored, is feature's own and consumes any OTP; such a command whose lease
+// is still live is refused with InProgressError and its remaining lease. The
+// binding grants nothing: the kernel recovery that follows still only rolls
+// the command back or replays a terminal stored before the call, and refuses
+// to commit a new effect under the rebuilt caller.
+func ReadAbandonedFeatureBinding(ctx context.Context, tx pgx.Tx, original identity.CommandID, feature FeatureRegistration) (identity.CommandBinding, error) {
+	var zero identity.CommandBinding
+	if ctx == nil || nilQueryDependency(tx) || feature.Operation.OperationID == "" {
+		return zero, identity.InvalidInputError{Field: "abandoned_feature_binding"}
+	}
+	if _, bounded := ctx.Deadline(); !bounded {
+		return zero, identity.InvalidInputError{Field: "abandoned_feature_binding"}
+	}
+	if _, err := identity.ParseCommandID(string(original)); err != nil {
+		return zero, identity.InvalidInputError{Field: "abandoned_feature_binding"}
+	}
+	call, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(original))
+	o, err := readRecoveryObservation(call, tx, key)
+	if err != nil {
+		return zero, readFailure(call, err)
+	}
+	if o.retired || o.state == nil || *o.state != "pending" || o.until == nil {
+		return zero, identity.ForbiddenError{}
+	}
+	b, op, err := decodeObservedScope(o.scope)
+	if err != nil || op == nil || *op != feature.Operation || b.CommandID != original || string(b.TenantID) != o.tenant || b.OperationID != o.purpose {
+		return zero, identity.ForbiddenError{}
+	}
+	if !o.until.Before(o.now) {
+		// A live lease is refused too, but distinctly, so a worker leaves
+		// the command to its owner and retries after the lease.
+		return zero, identity.InProgressError{CommandID: original, RetryAfter: max(o.until.Sub(o.now), time.Second)}
+	}
+	if len(o.plan) != 0 {
+		if len(o.fingerprint) != 32 {
+			return zero, identity.ForbiddenError{}
+		}
+		p, err := decodeFeaturePlan(b, [32]byte(o.fingerprint), o.plan)
+		if err != nil || p.Feature == nil || *p.Feature != feature || p.OTP != nil && p.OTP.Mode != OTPConsume {
+			return zero, identity.ForbiddenError{}
+		}
+	}
+	return b, nil
+}

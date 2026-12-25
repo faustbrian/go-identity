@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `ReadAbandonedFeatureBinding`: a trusted worker reads an abandoned
+  command's retained binding, only for a pending command of exactly the
+  given feature whose lease has expired (a live lease is refused with
+  `identity.InProgressError`), so its owner can rebuild a recovery-only
+  coordinator. It reads only; recovery still never commits a new effect.
 - Add `SelectAbandonedFeatureCommands`, `Coordinator.RecoverAbandonedFeatureCommand`
   and `AbandonedPasswordCompletionIndexMigrationSource`. A trusted worker
   pages through pending commands of one operation whose lease expired, by a

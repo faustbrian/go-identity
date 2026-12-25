@@ -861,6 +861,96 @@ func testPreparedFeature(t *testing.T, ctx context.Context, pool *database.Pool,
 			t.Fatal("restart remapped original output", err)
 		}
 	})
+	t.Run("abandoned binding rebuilds only recovery", func(t *testing.T) {
+		c, phase, command, plan := newCase(t)
+		commits := 0
+		c.preparationCommit = func(ctx context.Context, tx pgx.Tx) error {
+			commits++
+			if err := tx.Commit(ctx); err != nil {
+				return err
+			}
+			if commits == 3 {
+				return identity.UnavailableError{}
+			}
+			return nil
+		}
+		if _, err := c.ExecutePreparedFeature(ctx, command, plan); !errors.As(err, new(identity.UnknownCommitError)) || phase.generated.Load() != 1 {
+			t.Fatal("abandoned fixture", err, commits)
+		}
+		spec, _ := command.Feature()
+		read := func(feature FeatureRegistration) (identity.CommandBinding, error) {
+			t.Helper()
+			call, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			tx, err := pool.Raw().Begin(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			return ReadAbandonedFeatureBinding(call, tx, spec.Binding.CommandID, feature)
+		}
+		if b, err := read(*plan.Feature); !errors.As(err, new(identity.InProgressError)) || b != (identity.CommandBinding{}) {
+			t.Fatal("a live lease disclosed its binding", err)
+		}
+		expire(command)
+		foreign := *plan.Feature
+		foreign.Operation.SchemaVersion++
+		if _, err := read(foreign); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("another registration read the binding", err)
+		}
+		binding, err := read(*plan.Feature)
+		if err != nil || binding != spec.Binding {
+			t.Fatal("the abandoned binding was not the retained one", err)
+		}
+		// A coordinator rebuilt from only the binding, with fresh
+		// contributors, can roll the command back but never commit a new
+		// effect under the original actor.
+		rebuiltPhase := &preparedFeaturePhase{declaration: phase.declaration}
+		registry, err := NewContributorRegistry([]Contributor{repo, &featureExecutionAuditPhase{}, &recoveryLifecyclePhase{}, rebuiltPhase})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rebuilt := *c
+		rebuilt.registry, rebuilt.preparationCommit = registry, nil
+		recoverRebuilt := func() (AbandonedFeatureRecovery, error) {
+			t.Helper()
+			call, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			tx, err := pool.Raw().Begin(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			out, err := rebuilt.RecoverAbandonedFeatureCommand(call, tx, binding.CommandID, *plan.Feature)
+			if commitErr := tx.Commit(call); commitErr != nil {
+				t.Fatal(commitErr)
+			}
+			return out, err
+		}
+		state := func() string {
+			id, _ := base64.RawURLEncoding.DecodeString(string(binding.CommandID))
+			var value string
+			if err := pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, id).Scan(&value); err != nil {
+				t.Fatal(err)
+			}
+			return value
+		}
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.identity_test_feature(tenant_id,record_id,command_id,value) VALUES($1,$2,$3,'evidence')`, string(binding.TenantID), binding.RecordID, string(binding.CommandID)); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := recoverRebuilt(); err == nil || out.Settled || state() != "pending" || rebuiltPhase.generated.Load() != 0 {
+			t.Fatal("a rebuilt coordinator committed a new effect", out, err, state())
+		}
+		if _, err := pool.Raw().Exec(ctx, `DELETE FROM public.identity_test_feature WHERE command_id=$1`, string(binding.CommandID)); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := recoverRebuilt(); err != nil || !out.Settled || state() != "aborted" || rebuiltPhase.generated.Load() != 0 {
+			t.Fatal("a rebuilt coordinator did not roll the command back", out, err, state())
+		}
+		if _, err := read(*plan.Feature); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("a settled command still disclosed its binding", err)
+		}
+	})
 	t.Run("abandoned pending commands reconcile without new effects", func(t *testing.T) {
 		abandon := func(t *testing.T) (*Coordinator, identity.Command, CommandPlan) {
 			t.Helper()
