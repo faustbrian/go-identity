@@ -60,3 +60,22 @@ func TestCarrierReportsAReadFailedAtTheCallersDeadline(t *testing.T) {
 		t.Fatalf("Assess(live) = %v; want a denial", err)
 	}
 }
+
+// An independent-factor resolver that fails once the deadline has passed
+// reports the deadline instead of withholding the step-up into a denial.
+func TestEvaluatorReportsAFactorReadFailedAtTheDeadline(t *testing.T) {
+	cfg := evaluatorConfig(t)
+	cfg.IndependentFactor = func(context.Context, Context) (bool, error) {
+		return false, errors.New("canceling statement due to user request")
+	}
+	e, err := NewEvaluator(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := testContext()
+	c.Operation = "identity.profile.get"
+	expired := pendingTimerContext{Context: context.Background(), deadline: time.Now().Add(-time.Millisecond)}
+	if got, err := e.Evaluate(expired, EvaluateRequest{Context: c, Phase: NonIssuing}); !errors.Is(err, context.DeadlineExceeded) || got.Decision.Action == Deny {
+		t.Fatalf("Evaluate(expired) = %v, %v; want the deadline", got.Decision.Action, err)
+	}
+}

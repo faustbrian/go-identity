@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- A source read that fails once the caller's deadline has passed, including
-  a deadline passed by the wall clock before the context's timer fires, now
-  fails the evaluation or carrier assessment with the caller's cause through
+- A source or independent-factor read that fails once the evaluation's
+  deadline has passed (the caller's or the evaluator's own), including a
+  deadline passed by the wall clock before the context's timer fires, now
+  fails the evaluation or carrier assessment with that cause through
   `identity.CallerCause`. It used to become an unavailable signal that policy
   turned into a definite denial, so a deadline could surface as a 403.
 

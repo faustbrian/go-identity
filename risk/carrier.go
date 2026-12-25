@@ -271,8 +271,9 @@ func (e CarrierEvaluator) Assess(ctx context.Context, r CarrierRequest) (Carrier
 			return CarrierAssessment{}, err
 		}
 		if readErr != nil || childErr != nil {
-			// A read that failed once the caller's deadline has passed is the
-			// caller's cause, never an unavailable fact that denies.
+			// A read that failed once the assessment's deadline has passed (the
+			// caller's or the time limit) reports that cause, never an
+			// unavailable fact that denies.
 			if cause := identity.CallerCause(bounded); cause != nil {
 				return CarrierAssessment{}, cause
 			}
