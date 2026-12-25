@@ -117,6 +117,20 @@ func testNativeExpiryCleanup(t *testing.T, ctx context.Context, pool *database.P
 			}
 		}
 	})
+	t.Run("committed cleanup stays committed past the deadline", func(t *testing.T) {
+		expired(t)
+		got, err := service.CleanupExpired(ctx, command(t, 1))
+		if err != nil || got.Command.Outcome != identity.CommitOutcomeCommitted || got.Deleted != 1 {
+			t.Fatal("committed cleanup fixture", err)
+		}
+		// The read succeeds, then the caller's deadline has passed by the wall
+		// clock before its timer fires: the intact committed evidence stands.
+		late := pendingTimerContext{Context: ctx, deadline: time.Now().Add(-time.Millisecond)}
+		observed, err := service.cleanupResult(late, got.Command, nil)
+		if err != nil || !reflect.DeepEqual(observed, got) {
+			t.Fatalf("cleanupResult() = %+v, %v; want the committed result %+v", observed, err, got)
+		}
+	})
 	t.Run("locked refresh survives and remains in lag observation", func(t *testing.T) {
 		target, input := expired(t)
 		_, _ = expired(t)
