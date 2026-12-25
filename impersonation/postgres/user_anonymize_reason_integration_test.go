@@ -96,18 +96,18 @@ func TestUserAnonymizeReasonWaitsForLiveGrantsThenErases(t *testing.T) {
 	}
 
 	// A scheduled Resume pass still sees the held scope as pending.
-	page, err := worker.Resume(ctx, kernel.UserAnonymizeCascadeScope{}, 10, 100)
+	page, err := worker.Resume(ctx, "m24-tenant", kernel.UserAnonymizeCascadeScope{}, 10, 100)
 	if err != nil || page.Examined != 1 || page.Pending != 1 || page.Completed != 0 {
 		t.Fatalf("resume while held = %#v, %v", page, err)
 	}
 	// Once nothing blocks it, the next scheduled pass erases the rest and
 	// acknowledges once, without any caller knowing the scope.
 	m24Exec(t, ctx, pool, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id='m24-tenant' AND user_id='held-admin'`)
-	page, err = worker.Resume(ctx, kernel.UserAnonymizeCascadeScope{}, 10, 100)
+	page, err = worker.Resume(ctx, "m24-tenant", kernel.UserAnonymizeCascadeScope{}, 10, 100)
 	if err != nil || page.Examined != 1 || page.Completed != 1 || page.Next != scope || payload(held) != 0 || payload(neighbor) == 0 {
 		t.Fatalf("scheduled resume = %#v, %v", page, err)
 	}
-	if page, err := worker.Resume(ctx, kernel.UserAnonymizeCascadeScope{}, 10, 100); err != nil || page.Examined != 0 {
+	if page, err := worker.Resume(ctx, "m24-tenant", kernel.UserAnonymizeCascadeScope{}, 10, 100); err != nil || page.Examined != 0 {
 		t.Fatalf("resume after completion = %#v, %v", page, err)
 	}
 	result, err = worker.Contribute(ctx, scope, 100)
@@ -221,11 +221,19 @@ func reasonAnonymizationConfig(t *testing.T) UserAnonymizeReasonConfig {
 // Only lifecycle admission is fixture-owned, copied from a genuine committed
 // command; the grants and reasons come from native storage.
 func reasonAnonymizationAdmission(t *testing.T, ctx context.Context, pool *database.Pool, user identity.UserID, original identity.CommandID, config UserAnonymizeReasonConfig) kernel.UserAnonymizeCascadeScope {
+	return reasonAnonymizationTenantAdmission(t, ctx, pool, "m24-tenant", user, original, config)
+}
+
+func reasonAnonymizationTenantAdmission(t *testing.T, ctx context.Context, pool *database.Pool, tenant identity.TenantID, user identity.UserID, original identity.CommandID, config UserAnonymizeReasonConfig) kernel.UserAnonymizeCascadeScope {
 	t.Helper()
 	privacy := kernel.PrivacyExportMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, Version: 500}
 	fence := kernel.UserAnonymizeFenceMigrationSource{Base: privacy, Version: 501, ValidationVersion: 502}
+	var installed bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT to_regclass('identity.user_anonymize_cascades') IS NOT NULL`).Scan(&installed); err != nil {
+		t.Fatal(err)
+	}
 	for _, migration := range m24Must((kernel.UserAnonymizeCascadeMigrationSource{Base: fence, Version: 503}).Load(ctx)) {
-		if migration.Version() >= 500 {
+		if migration.Version() >= 500 && !installed {
 			m24Exec(t, ctx, pool, migration.UpSQL())
 		}
 	}
@@ -244,16 +252,16 @@ func reasonAnonymizationAdmission(t *testing.T, ctx context.Context, pool *datab
 		args []any
 	}{
 		{`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
- SELECT $1,tenant_id,'identity.user.anonymize',fingerprint,fingerprint_key_version,safe_fields FROM identity.identity_command_id_claims WHERE command_id=$2`, []any{command, prior}},
+ SELECT $1,$3,'identity.user.anonymize',fingerprint,fingerprint_key_version,safe_fields FROM identity.identity_command_id_claims WHERE command_id=$2`, []any{command, prior, string(tenant)}},
 		{`INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,command_plan,result_version,terminal_class,result,terminal_at)
- SELECT $1,tenant_id,'identity.user.anonymize',state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,command_plan,result_version,terminal_class,result,terminal_at FROM identity.commands WHERE command_id=$2`, []any{command, prior}},
+ SELECT $1,$3,'identity.user.anonymize',state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,command_plan,result_version,terminal_class,result,terminal_at FROM identity.commands WHERE command_id=$2`, []any{command, prior, string(tenant)}},
 		{`UPDATE identity.users SET status='suspended',privacy_disposition='anonymization-pending',version=version+1,authority_version=authority_version+1,privacy_epoch=privacy_epoch+1
- WHERE tenant_id='m24-tenant' AND user_id=$1`, []any{string(user)}},
+ WHERE tenant_id=$2 AND user_id=$1`, []any{string(user), string(tenant)}},
 		{`INSERT INTO identity.user_anonymize_cascades(tenant_id,cascade_id,generation,user_id,command_key,operation,manifest_version,manifest_fingerprint,before_user_version,user_version,before_authority_version,authority_version,before_privacy_epoch,privacy_epoch,legal_hold,legal_hold_version,retention_policy_version,trigger_event_id,trigger_event_type,trigger_schema_version,requested_at,deadline,state)
  SELECT tenant_id,$2,1,user_id,$3,'identity.user.anonymize','identity-lifecycle-consumers-v1',$4,version-1,version,authority_version-1,authority_version,privacy_epoch-1,privacy_epoch,legal_hold,legal_hold_version,1,$5,'identity.anonymization_requested.v1',1,transaction_timestamp(),transaction_timestamp()+interval '1 hour','pending'
- FROM identity.users WHERE tenant_id='m24-tenant' AND user_id=$1`, []any{string(user), string(cascade), command, config.ConsumerContract.Fingerprint[:], hex.EncodeToString(event[:])}},
+ FROM identity.users WHERE tenant_id=$6 AND user_id=$1`, []any{string(user), string(cascade), command, config.ConsumerContract.Fingerprint[:], hex.EncodeToString(event[:]), string(tenant)}},
 		{`INSERT INTO identity.user_anonymize_consumers(tenant_id,cascade_id,generation,ordinal,consumer_id,contract_version,contract_fingerprint)
- VALUES('m24-tenant',$1,1,0,'identity/impersonation',1,$2)`, []any{string(cascade), config.ConsumerContract.Fingerprint[:]}},
+ VALUES($3,$1,1,0,'identity/impersonation',1,$2)`, []any{string(cascade), config.ConsumerContract.Fingerprint[:], string(tenant)}},
 	} {
 		if _, err := tx.Exec(ctx, statement.sql, statement.args...); err != nil {
 			t.Fatal("seed exact primary lifecycle admission", err)
@@ -262,5 +270,41 @@ func reasonAnonymizationAdmission(t *testing.T, ctx context.Context, pool *datab
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return kernel.UserAnonymizeCascadeScope{TenantID: "m24-tenant", UserID: user, CascadeID: cascade, Generation: 1}
+	return kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: user, CascadeID: cascade, Generation: 1}
+}
+
+// TestUserAnonymizeReasonResumeStaysInItsTenant proves a scheduled pass for
+// one tenant neither reads nor completes another tenant's pending scope.
+func TestUserAnonymizeReasonResumeStaysInItsTenant(t *testing.T) {
+	ctx, pool := newImpersonationStorageDatabase(t)
+	original := reasonAnonymizationFixture(t, ctx, pool)
+	m24Exec(t, ctx, pool, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('m24-tenant','anon-user','active',1),
+ ('m24-tenant','foreign-contract-user','active',1),('other-tenant','anon-user','active',1)`)
+	config := reasonAnonymizationConfig(t)
+	mine := reasonAnonymizationTenantAdmission(t, ctx, pool, "m24-tenant", "anon-user", original, config)
+	theirs := reasonAnonymizationTenantAdmission(t, ctx, pool, "other-tenant", "anon-user", original, config)
+	// A scope frozen with another contract fails its own contribution; the
+	// pass continues past it and reports the failure.
+	foreign := config
+	foreign.ConsumerContract.Fingerprint = [32]byte{38}
+	reasonAnonymizationTenantAdmission(t, ctx, pool, "m24-tenant", "foreign-contract-user", original, foreign)
+	installReasonAnonymization(t, ctx, pool)
+	worker := m24Must(NewUserAnonymizeReasonContributor(pool, config))
+	if _, err := worker.Resume(ctx, "m24-tenant", theirs, 10, 100); !errors.Is(err, impersonation.ErrInvalidInput) {
+		t.Fatal("a foreign-tenant cursor was accepted", err)
+	}
+	page, err := worker.Resume(ctx, "m24-tenant", kernel.UserAnonymizeCascadeScope{}, 10, 100)
+	if !errors.As(err, new(identity.ConflictError)) || page.Examined != 2 || page.Completed != 1 || page.Failed != 1 {
+		t.Fatalf("tenant resume = %#v, %v", page, err)
+	}
+	if _, err := worker.Status(ctx, mine); err != nil {
+		t.Fatal("the valid scope did not complete past the failed one", err)
+	}
+	if _, err := worker.Status(ctx, theirs); !errors.Is(err, ErrReasonAnonymizationCheckpointAbsent) {
+		t.Fatal("another tenant's scope was completed", err)
+	}
+	page, err = worker.Resume(ctx, "other-tenant", kernel.UserAnonymizeCascadeScope{}, 10, 100)
+	if err != nil || page.Examined != 1 || page.Next != theirs {
+		t.Fatalf("other tenant resume = %#v, %v", page, err)
+	}
 }

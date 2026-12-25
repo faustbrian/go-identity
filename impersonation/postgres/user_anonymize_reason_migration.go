@@ -43,6 +43,10 @@ DO $require$
 BEGIN
  IF to_regclass('identity_impersonation.reason_erasures') IS NULL
   OR to_regclass('identity_impersonation.denials') IS NULL
+  OR to_regclass('identity_impersonation.approvals') IS NULL
+  OR to_regclass('identity_impersonation.active_grants') IS NULL
+  OR to_regclass('identity_impersonation.revocations') IS NULL
+  OR to_regclass('identity_impersonation.stops') IS NULL
   OR to_regprocedure('identity_impersonation.is_reason_erasure(text,text,jsonb,jsonb)') IS NULL
   OR to_regprocedure('identity_impersonation.reject_empty_reason_insert()') IS NULL
   OR to_regclass('identity.user_anonymize_consumers') IS NULL THEN

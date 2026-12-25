@@ -509,28 +509,32 @@ const readReasonAnonymizationCheckpointSQL = `SELECT a.acknowledgement,a.occurre
  AND c.retention_policy_version=$5::text::numeric AND a.consumer_id='identity/impersonation' AND a.acknowledgement IS NOT NULL
  AND a.manifest_version=c.manifest_version AND a.privacy_epoch=c.privacy_epoch AND j.state='committed'`
 
-// UserAnonymizeReasonPage is one bounded resume pass. Next is the last
-// examined scope; restart from the zero cursor on the next scheduled pass so
-// a grant that became terminal since lets an earlier scope complete.
+// UserAnonymizeReasonPage is one bounded resume pass for one tenant. Next is
+// the last examined scope; restart from the zero cursor on the next scheduled
+// pass so a grant that became terminal since lets an earlier scope complete.
+// Failed counts scopes whose contribution returned an error.
 type UserAnonymizeReasonPage struct {
-	Examined, Completed, Pending int
-	Next                         kernel.UserAnonymizeCascadeScope
+	Examined, Completed, Pending, Failed int
+	Next                                 kernel.UserAnonymizeCascadeScope
 }
 
 // Resume runs Contribute for at most limit (1..100) pending anonymization
-// cascades that select identity/impersonation and have no acknowledgement
-// yet, in tenant and cascade order after the cursor. It exists because a live
-// grant keeps a scope pending until it is terminal: a deployment must run
-// Resume on a bounded schedule, at least as often as ApprovalLifetime, so
-// those scopes converge. Each scope commits independently; a failure returns
-// only acknowledged progress.
-func (s *UserAnonymizeReasonContributor) Resume(ctx context.Context, after kernel.UserAnonymizeCascadeScope, limit, batch int) (UserAnonymizeReasonPage, error) {
+// cascades of one tenant that select identity/impersonation and have no
+// acknowledgement yet, in cascade order after the cursor. It exists because a
+// live grant keeps a scope pending until it is terminal: a deployment must run
+// Resume for each tenant on a bounded schedule, at least as often as
+// ApprovalLifetime, so those scopes converge. The cursor must be the zero
+// scope or a scope of the same tenant. Each scope commits independently; a
+// scope that fails does not stop the pass, and the returned error joins every
+// failure while the page counts only acknowledged progress.
+func (s *UserAnonymizeReasonContributor) Resume(ctx context.Context, tenant identity.TenantID, after kernel.UserAnonymizeCascadeScope, limit, batch int) (UserAnonymizeReasonPage, error) {
 	var page UserAnonymizeReasonPage
-	if s == nil || s.pool == nil || ctx == nil || limit < 1 || limit > 100 || batch < 1 || batch > 100 {
+	if s == nil || s.pool == nil || ctx == nil || !validStorageID(string(tenant)) || limit < 1 || limit > 100 || batch < 1 || batch > 100 ||
+		after != (kernel.UserAnonymizeCascadeScope{}) && after.TenantID != tenant {
 		return page, impersonation.ErrInvalidInput
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
-	rows, err := s.pool.Raw().Query(call, pendingReasonAnonymizationScopesSQL, string(after.TenantID), string(after.CascadeID),
+	rows, err := s.pool.Raw().Query(call, pendingReasonAnonymizationScopesSQL, string(tenant), string(after.CascadeID),
 		strconv.FormatUint(after.Generation, 10), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10), limit)
 	if err != nil {
 		cancel()
@@ -546,7 +550,7 @@ func (s *UserAnonymizeReasonContributor) Resume(ctx context.Context, after kerne
 			return page, identity.UnavailableError{}
 		}
 		scope.Generation, err = strconv.ParseUint(generation, 10, 64)
-		if err != nil || !validReasonAnonymizationScope(call, scope) {
+		if err != nil || scope.TenantID != tenant || !validReasonAnonymizationScope(call, scope) {
 			rows.Close()
 			cancel()
 			return page, identity.UnavailableError{}
@@ -559,30 +563,37 @@ func (s *UserAnonymizeReasonContributor) Resume(ctx context.Context, after kerne
 	if scanErr != nil {
 		return page, storageReadError(ctx)
 	}
+	var failures []error
 	for _, scope := range scopes {
-		result, err := s.Contribute(ctx, scope, batch)
-		if err != nil {
-			return page, err
-		}
 		page.Examined++
 		page.Next = scope
+		result, err := s.Contribute(ctx, scope, batch)
+		if err != nil {
+			if ctx.Err() != nil {
+				failures = append(failures, ctx.Err())
+				break
+			}
+			page.Failed++
+			failures = append(failures, err)
+			continue
+		}
 		if result.State == ReasonAnonymizationApplied || result.State == ReasonAnonymizationNotApplicable {
 			page.Completed++
 		} else {
 			page.Pending++
 		}
 	}
-	return page, nil
+	return page, errors.Join(failures...)
 }
 
 const pendingReasonAnonymizationScopesSQL = `SELECT c.tenant_id,c.user_id,c.cascade_id,c.generation::text
  FROM identity.user_anonymize_cascades c
  JOIN identity.user_anonymize_consumers m USING(tenant_id,cascade_id,generation)
- WHERE m.consumer_id='identity/impersonation' AND c.state='pending' AND c.retention_policy_version=$4::text::numeric
- AND (c.tenant_id,c.cascade_id,c.generation)>($1,$2,$3::text::numeric)
+ WHERE c.tenant_id=$1 AND m.consumer_id='identity/impersonation' AND c.state='pending' AND c.retention_policy_version=$4::text::numeric
+ AND (c.cascade_id,c.generation)>($2,$3::text::numeric)
  AND NOT EXISTS(SELECT 1 FROM identity_impersonation.user_anonymize_reasons r
   WHERE r.tenant_id=c.tenant_id AND r.cascade_id=c.cascade_id AND r.generation=c.generation AND r.acknowledgement IS NOT NULL)
- ORDER BY c.tenant_id COLLATE "C",c.cascade_id COLLATE "C",c.generation LIMIT $5`
+ ORDER BY c.cascade_id COLLATE "C",c.generation LIMIT $5`
 
 // CheckSchema verifies that the erasure records exist and that both reason
 // predicates still admit them. A later impersonation migration that replaced
