@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add RotationExecutorConfig.PasswordSecurityKey: password/security-key
+  sessions rotate like other password MFA sessions, with the confirmed
+  security-key factor and account factor generation fenced in the rotation
+  Work. Rotation never renews authentication.
+
 - Revoke-one carries a different password MFA caller as a compact
   reference (session ID, version and canonical record digest) when both
   records exceed the command's field bound. Work re-reads the caller,

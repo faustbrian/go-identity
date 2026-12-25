@@ -144,6 +144,10 @@ func (r *Repository) requireRotationAuthority(ctx context.Context, w kernel.Work
 			return mfapg.RequireTOTPSessionFactor(ctx, w, r, b.UserID, admission.factor.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: admission.factor.EnrollmentVersion, AuthorityVersion: admission.factor.FactorAuthorityVersion})
 		case "otp":
 			return mfapg.RequirePasswordOTPSessionRefreshFactor(ctx, w, r, record)
+		case "security-key":
+			// The confirmed factor keeps its recorded row version and the
+			// account factor generation, as at completion and revocation.
+			return mfapg.RequireSecurityKeySessionFactor(ctx, w, r, b.UserID, string(admission.factor.FactorID), mfapg.SecurityKeySessionFactorState{EnrollmentVersion: admission.factor.EnrollmentVersion, AuthorityVersion: admission.factor.FactorAuthorityVersion})
 		default:
 			return identity.ForbiddenError{}
 		}

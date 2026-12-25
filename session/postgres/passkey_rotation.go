@@ -60,7 +60,7 @@ func (r *Repository) CheckFeatureCommit(ctx context.Context, w kernel.Work, comm
 	if err := r.checkPasswordOTPRotationCommit(ctx, w, command); err != nil {
 		return err
 	}
-	if r.rotationPasswordRecovery {
+	if r.rotationPasswordRecovery || r.rotationPasswordSecurityKey && !r.rotationPasswordTOTP {
 		if err := r.checkPasswordMFARotationCommit(ctx, w, command); err != nil {
 			return err
 		}

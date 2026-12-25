@@ -22,6 +22,11 @@ import (
 type RotationExecutorConfig struct {
 	Execution IssueExecutorConfig
 	Sessions  *session.SessionService
+	// PasswordSecurityKey also selects completed password/security-key
+	// sessions. Execution.Profile must name the native password owner. The
+	// confirmed security-key factor row and account factor generation are
+	// fenced in the same Work; rotation never renews authentication.
+	PasswordSecurityKey bool
 }
 
 // RotationExecutor owns atomic native rotation and safe historical recovery.
@@ -40,10 +45,17 @@ func NewRotationExecutor(pool *database.Pool, c RotationExecutorConfig) (*Rotati
 	if c.Sessions == nil {
 		return nil, session.ErrInvalidInput
 	}
+	if c.PasswordSecurityKey {
+		profile := c.Execution.Profile
+		if profile.AuthenticationMethod != "password" || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" {
+			return nil, session.ErrInvalidInput
+		}
+	}
 	owned, err := newOwnedSessionExecution(pool, c.Execution, false)
 	if err != nil {
 		return nil, err
 	}
+	owned.native.rotationPasswordSecurityKey = c.PasswordSecurityKey
 	return &RotationExecutor{owned, c.Sessions}, nil
 }
 
