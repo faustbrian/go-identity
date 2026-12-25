@@ -113,10 +113,20 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.encoded_hash IS NOT NULL LIMIT 2`, s
 }
 
 func readerFailure(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return password.ErrPasswordWork
+}
+
+// uncommittedCause reports the caller's cancellation or passed deadline for
+// an operation that did not commit. A committed result is final: a deadline
+// that passes after the commit never replaces or clears it.
+func uncommittedCause(ctx context.Context, outcome identity.CommitOutcome) error {
+	if outcome == identity.CommitOutcomeCommitted {
+		return nil
+	}
+	return identity.CallerCause(ctx)
 }
 
 type credentialRow struct {

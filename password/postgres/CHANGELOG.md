@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Password operations report `context.DeadlineExceeded` when the caller's
+  deadline has passed even if the context has not yet reported it, instead of
+  `identity.UnavailableError` with an unknown outcome; a failure with time
+  left stays unavailable. A committed result is final: a deadline or
+  cancellation that arrives after the commit no longer clears it or replaces
+  its result with the context error.
+
 - Add `ResetService.ReconcileAbandonedResetCompletions` for a trusted
   worker: one bounded page per call of email-link reset completions whose
   lease expired with no retry, each rolled back to an aborted terminal

@@ -267,7 +267,8 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 		// Coordinator cleanup classifies durable outcomes independently from
 		// caller cancellation. Preserve that receipt, but expose the caller's
 		// deadline rather than its detached cleanup's generic storage error.
-		if cause := ctx.Err(); cause != nil {
+		// A committed outcome is final and keeps its own result.
+		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
 			result.Proof = auth.ReauthenticationProof{}
 			err = cause
 		}
@@ -620,7 +621,7 @@ func (s *ReauthenticationService) Recover(ctx context.Context, tenant identity.T
 			result.Proof = auth.ReauthenticationProof{}
 			err = password.ErrPasswordWork
 		}
-		if cause := ctx.Err(); cause != nil {
+		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
 			err = cause
 		}
 	}()
