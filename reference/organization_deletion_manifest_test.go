@@ -30,14 +30,7 @@ func TestOrganizationDeletionModuleMappingIsExact(t *testing.T) {
 			}
 			var c StoreConfiguration
 			v := reflect.ValueOf(&c).Elem().FieldByIndex(field.Index)
-			switch v.Kind() {
-			case reflect.Pointer:
-				v.Set(reflect.New(field.Type.Elem()))
-			case reflect.Bool:
-				v.SetBool(true)
-			default:
-				v.SetUint(1)
-			}
+			selectField(t, v, name)
 			if !slices.Contains(organizationDeletionComposedConsumers(c, referenceWorkflowProfiles{}), consumer) {
 				t.Fatal("selecting", name, "alone did not compose", consumer)
 			}
@@ -68,18 +61,30 @@ func TestOrganizationDeletionProfileMappingIsExact(t *testing.T) {
 		var p referenceWorkflowProfiles
 		v := reflect.NewAt(typ, reflect.ValueOf(&p).UnsafePointer()).Elem().FieldByIndex(field.Index)
 		v = reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
-		switch v.Kind() {
-		case reflect.Pointer:
-			v.Set(reflect.New(field.Type.Elem()))
-		case reflect.Bool:
-			v.SetBool(true)
-		case reflect.String:
-			v.SetString("selected")
-		default:
-			v.SetInt(1)
-		}
+		selectField(t, v, name)
 		if !slices.Contains(organizationDeletionComposedConsumers(StoreConfiguration{}, p), "oauth-server") {
 			t.Fatal("selecting profile", name, "alone did not install oauth-server")
 		}
+	}
+}
+
+// selectField gives a configuration field a non-zero value that selects it.
+// A kind no selection field uses fails the test rather than being guessed.
+func selectField(t *testing.T, v reflect.Value, name string) {
+	t.Helper()
+	switch v.Kind() {
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.String:
+		v.SetString("selected")
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(1)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(1)
+	case reflect.Invalid, reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Array, reflect.Chan, reflect.Func,
+		reflect.Interface, reflect.Map, reflect.Slice, reflect.Struct, reflect.UnsafePointer:
+		t.Fatal("a selection field has a kind the test cannot select", name, v.Kind())
 	}
 }
