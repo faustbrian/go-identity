@@ -67,12 +67,14 @@
   signin coordinators. The two exemption steps register last in the
   migration catalog under `identity_aborted_password_preparation`, and
   Initialize and readiness refuse while the exemption is not live.
-- Add `StoreSet.RiskClockLeadMigrationSource` and
+- Breaking: add `StoreSet.RiskClockLeadMigrationSource` and
   `RiskClockLeadMigrationNamespace`: the risk clock-lead swaps are an
   independent native history after `MigrationSource`. A deployment that
   installs `MigrationSource` with the native runner installs this source in
   its namespace too; until then Check reports `identity/risk/postgres` as
-  `MigrationRequired` and velocity recovery stays unavailable. Plan and Apply
+  `MigrationRequired`, server readiness denies with `schema_incompatible`,
+  and velocity recovery stays unavailable when
+  `VelocityStoreConfiguration.PublicationLifecycle` is set. Plan and Apply
   include it. Clock-lead readiness guards no longer act as discovery
   collision guards, so Apply over a single-connection pool does not wait for
   a second connection.
