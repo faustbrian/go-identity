@@ -230,7 +230,8 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 // organizationDeletionMigrationHistory keeps the legal hold, the deletion
 // cascade, the plan index and the closure in their own history after the
 // lifecycle step, so selecting deletion later inserts nothing into an applied
-// prefix. The closure appends as step 6 to an already applied history.
+// prefix. The closure appends as step 6 and the frozen manifest and waivers as
+// step 7 to an already applied history.
 func organizationDeletionMigrationHistory(ctx context.Context) (migrationHistory, error) {
 	h := migrationHistory{namespace: "identity_organization_deletion", owners: map[migrations.Version]ModuleID{}}
 	for _, step := range []struct {
@@ -247,6 +248,7 @@ func organizationDeletionMigrationHistory(ctx context.Context) (migrationHistory
 			{version: 5, schema: "organization", tables: []string{"organization_deletion_plan_lookup"}},
 		}},
 		{organizationpg.DeletionClosureMigrationSource{Version: 6}, []migrationGuard{{version: 6, schema: "organization", tables: []string{"deletion_acknowledgements", "deletion_closures"}, functions: []string{"guard_deletion_closure", "guard_deletion_acknowledgement", "guard_deleted_organization"}}}},
+		{organizationpg.DeletionManifestMigrationSource{Version: 7}, []migrationGuard{{version: 7, schema: "organization", tables: []string{"deletion_cascade_consumers", "deletion_waivers"}, functions: []string{"guard_deletion_manifest"}}}},
 	} {
 		steps, err := step.source.Load(ctx)
 		if err != nil {

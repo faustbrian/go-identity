@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Breaking: `OrganizationDeletionConfiguration.Profile.Consumers` must name
+  exactly the deletion consumers this graph composes
+  (`FeatureSet.OrganizationDeletionComposedConsumers`, today only
+  `organization`); leaving one out or naming one the graph does not compose
+  is refused at composition. Each admitted deletion freezes that manifest
+  (step 7 of the `identity_organization_deletion` history adds the frozen
+  manifest and the privacy administrator's waivers).
+  `FeatureSet.ReconcileOrganizationDeletion` runs every composed consumer,
+  the organization's own acknowledgement and closure, in Go only.
+  `OrganizationDeletionClosureConfiguration.EvidenceKey` seals the
+  organization's acknowledgement.
+
 - Composing user anonymization with password reset, email-OTP reset, phone
   password reset or admin password set now ends aborted completion
   preparation in its terminal write on the password reset and password

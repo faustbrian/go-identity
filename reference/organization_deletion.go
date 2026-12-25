@@ -2,8 +2,10 @@ package reference
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -18,7 +20,10 @@ import (
 // OrganizationDeletionConfiguration selects native organization deletion up
 // to deletion-pending. It requires Lifecycle. Primary must select
 // identity.organization.delete with the lifecycle audience, bearer transport
-// and no CSRF keys. Profile is the immutable deletion consumer manifest. Hold
+// and no CSRF keys. Profile is the deletion profile; its Consumers is the
+// manifest each admitted deletion freezes, and it must name exactly the
+// consumers this graph composes (OrganizationDeletionComposedConsumers),
+// never more or fewer, so no installed consumer is left out. Hold
 // selects the membership-free, tenant-bound privacy administrator that alone
 // initializes, places and releases a legal hold; it adds no HTTP route.
 // CascadeKey is the nonzero deployment secret the plan route derives cascade
@@ -35,11 +40,13 @@ type OrganizationDeletionConfiguration struct {
 
 // OrganizationDeletionClosureConfiguration selects the deployment service
 // account that closes admitted deletions. Authorization must allow exactly
-// that account organization.deletion.close on the organization resource. The
-// closure reads the deletion's own consumer manifest, Profile.
+// that account organization.deletion.close on the organization resource. Each
+// deletion closes against the consumer manifest it froze at admission.
+// EvidenceKey seals the organization's own acknowledgement.
 type OrganizationDeletionClosureConfiguration struct {
 	ActorID       identity.ActorID
 	Authorization authorization.Service
+	EvidenceKey   identity.LifecycleAcknowledgementEvidenceKey
 }
 
 // Format redacts retained primary configuration and keys.
@@ -65,6 +72,9 @@ type organizationDeletionState struct {
 	config     organizationpg.DeletionPlanConfig
 	holds      *organizationpg.OrganizationHoldService
 	closure    *organizationpg.DeletionClosureService
+	composed   []string
+	key        identity.LifecycleAcknowledgementEvidenceKey
+	tenant     identity.TenantID
 	cascadeKey [32]byte
 	mu         sync.Mutex
 	plans      *organizationpg.DeletionPlanService
@@ -80,6 +90,20 @@ func composeOrganizationDeletion(n OrganizationConfiguration, proofs *passwordVe
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_primary"}
 	}
+	// The manifest is exactly the composed consumers at their contract
+	// versions: an installed consumer can be neither left out nor added.
+	composed := organizationDeletionComposedConsumers()
+	if len(d.Profile.Consumers) != len(composed) {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_consumers"}
+	}
+	for i, consumer := range composed {
+		if d.Profile.Consumers[i] != organization.NewDeletionConsumerContract(consumer, 1) {
+			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_consumers"}
+		}
+	}
+	if d.Closure.EvidenceKey == (identity.LifecycleAcknowledgementEvidenceKey{}) {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
+	}
 	config := organizationpg.DeletionPlanConfig{Profile: d.Profile, Primary: source}
 	// Every check that needs no database runs now, so misconfiguration fails
 	// startup instead of every request.
@@ -90,11 +114,11 @@ func composeOrganizationDeletion(n OrganizationConfiguration, proofs *passwordVe
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_legal_hold"}
 	}
-	closure, err := organizationpg.NewDeletionClosureService(operations, organizationpg.DeletionClosureConfig{ActorID: d.Closure.ActorID, Authorization: d.Closure.Authorization, Profile: d.Profile})
+	closure, err := organizationpg.NewDeletionClosureService(operations, organizationpg.DeletionClosureConfig{ActorID: d.Closure.ActorID, Authorization: d.Closure.Authorization})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, cascadeKey: d.CascadeKey}, nil
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, cascadeKey: d.CascadeKey}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -166,6 +190,56 @@ func (f FeatureSet) OrganizationDeletionClosure() (*organizationpg.DeletionClosu
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion"}
 	}
 	return f.state.features.organization.deletion.closure, nil
+}
+
+// organizationDeletionComposedConsumers lists, in manifest order, the
+// deletion consumers whose acknowledgement this graph's reconciler produces.
+// Only the organization owner is composed today.
+func organizationDeletionComposedConsumers() []string {
+	return []string{"organization"}
+}
+
+// OrganizationDeletionComposedConsumers returns the deletion consumers this
+// graph composes, in manifest order: exactly the manifest each admitted
+// deletion freezes. A test stands in only for manifest consumers outside it,
+// of which there are none.
+func (f FeatureSet) OrganizationDeletionComposedConsumers() ([]string, error) {
+	if err := organizationSelected(f.state, false); err != nil {
+		return nil, err
+	}
+	if f.state.features.organization.deletion == nil {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion"}
+	}
+	return slices.Clone(f.state.features.organization.deletion.composed), nil
+}
+
+// OrganizationDeletionReconcileRequest selects one admitted deletion.
+type OrganizationDeletionReconcileRequest struct {
+	OrganizationID organization.ID
+	CascadeID      organization.CascadeID
+	Generation     uint64
+	CorrelationID  string
+}
+
+// ReconcileOrganizationDeletion runs every composed consumer of one admitted
+// deletion, records the organization's own acknowledgement, and closes it.
+// It returns the closure status: deletion-pending while a consumer is
+// incomplete. It is idempotent; a worker or Go caller retries it. No HTTP
+// route reaches it.
+func (f FeatureSet) ReconcileOrganizationDeletion(ctx context.Context, r OrganizationDeletionReconcileRequest) (organization.LifecycleCascadeStatus, error) {
+	if err := organizationSelected(f.state, false); err != nil {
+		return 0, err
+	}
+	d := f.state.features.organization.deletion
+	if d == nil || ctx == nil {
+		return 0, identity.InvalidInputError{Field: "reference_organization_deletion"}
+	}
+	tenant := d.tenant
+	if err := d.closure.AcknowledgeOrganization(ctx, tenant, r.OrganizationID, r.CascadeID, r.Generation, d.key); err != nil && !errors.Is(err, organization.ErrConflict) {
+		return 0, err
+	}
+	got, err := d.closure.Close(ctx, organizationpg.DeletionCloseRequest{TenantID: tenant, OrganizationID: r.OrganizationID, CascadeID: r.CascadeID, Generation: r.Generation, CorrelationID: r.CorrelationID})
+	return got.Status, err
 }
 
 // deletionPorts keeps an unselected deletion owner a nil interface, so the
