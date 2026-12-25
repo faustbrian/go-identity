@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `SigninDeniedError`, wrapping `identity.NotCommittedError`, for a
+  charged signin denial; a rollback after a server fault is never this error.
 - Add `Verifier.EvaluateSigninDenial`: a signin-purpose, consume-mode
   denial that charges the challenge exactly like a wrong code even when the
   code matches, for a recipient whose factor state forbids single-factor

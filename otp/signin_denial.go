@@ -1,6 +1,10 @@
 package otp
 
-import "time"
+import (
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+)
 
 // EvaluateSigninDenial proposes one non-consuming denial against the existing
 // signin challenge budget, even when the submitted code is correct. The native
@@ -24,3 +28,15 @@ func (v Verifier) EvaluateSigninDenial(c Challenge, a AttemptCommand, primaryNow
 	}
 	return v.evaluateAttempt(c, a, primaryNow, true)
 }
+
+// SigninDeniedError is a definite, charged signin denial: the attempt spent
+// its budget and its journal ended not committed, whether the code was wrong
+// or the recipient's factor state was refused. It wraps NotCommittedError. A
+// rollback after a server fault is NotCommitted too but is never this error,
+// so transports can answer only the charged denial as a generic refusal.
+type SigninDeniedError struct{ CommandID identity.CommandID }
+
+func (SigninDeniedError) Error() string { return "otp: signin denied" }
+
+// Unwrap keeps the not-committed outcome in the error chain.
+func (e SigninDeniedError) Unwrap() error { return identity.NotCommittedError{CommandID: e.CommandID} }
