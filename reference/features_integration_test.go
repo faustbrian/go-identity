@@ -541,19 +541,25 @@ func installOTPGraphFixture(t *testing.T, ctx context.Context, f liveStores, sto
 	}
 	// The native owners above are the pre-decoy head. Upgrading it to the
 	// current plan adds only the OTP decoy ledger, its own history under the
-	// OTP owner, and leaves every installed chain as it was.
+	// OTP owner, and leaves every installed chain as it was. Install it the
+	// way a native deployment does, through its own namespace.
 	upgrade, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: []reference.ModuleID{"identity/otp/postgres"}})
 	if err != nil || len(upgrade.Plan.Steps) != 1 || upgrade.Plan.Steps[0].Owner != "identity/otp/postgres" || upgrade.Plan.Steps[0].ID != "1_identity_otp_decoy_challenge_storage" || upgrade.Plan.Steps[0].FromVersion != 0 || upgrade.Plan.Steps[0].ToVersion != 1 {
 		t.Fatal("pre-decoy OTP head did not upgrade by exactly the decoy ledger", err, upgrade.Plan.Steps)
 	}
-	decoy := applyRequest(t, ctx, stores, []reference.ModuleID{"identity/otp/postgres"})
-	decoyKey, err := identity.NewIdempotencyKey([]byte("fixture-otp-decoy-install"))
+	decoyLedger, err := backend.ForNamespace("identity_otp_decoy")
 	if err != nil {
-		t.Fatal("decoy migration retry key", err)
+		t.Fatal(err)
 	}
-	decoy.CommandID, decoy.IdempotencyKey = "fixture_otp_decoy_install", decoyKey
-	if applied, err := stores.ReferenceMigrationApply(ctx, decoy); err != nil || applied.Result.State() != reference.MigrationApplied {
+	decoyRunner, err := migrations.NewRunner(otppg.DecoyChallengeMigrationSource{Schema: "otp_store", Version: 1}, decoyLedger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decoyRunner.Up(ctx); err != nil {
 		t.Fatal("upgrade pre-decoy OTP head", err)
+	}
+	if after, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: []reference.ModuleID{"identity/otp/postgres"}}); err != nil || len(after.Plan.Steps) != 0 {
+		t.Fatal("the upgraded OTP owner still had pending steps", err)
 	}
 	check, err := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity"}})
 	if err != nil || len(check.Statuses) != 9 {
