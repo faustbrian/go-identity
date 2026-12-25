@@ -77,7 +77,15 @@ func (c *AttemptCodec) MapWithAuthority(ctx context.Context, a otp.AttemptComman
 }
 
 func (c *AttemptCodec) restoreAuthority(spec identity.FeatureCommandSpec) (AttemptAuthority, error) {
-	value, err := c.restoreCustody(spec)
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption is bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return c.restoreAuthorityContext(context.Background(), spec)
+}
+
+// restoreAuthorityContext is restoreAuthority under the caller's context.
+func (c *AttemptCodec) restoreAuthorityContext(ctx context.Context, spec identity.FeatureCommandSpec) (AttemptAuthority, error) {
+	value, err := c.restoreCustodyContext(ctx, spec)
 	if err != nil || value.authority == nil {
 		return AttemptAuthority{}, ErrInvalidCommand
 	}

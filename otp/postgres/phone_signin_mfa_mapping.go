@@ -124,6 +124,15 @@ func (c *AttemptCodec) openSigninCustody(ctx context.Context, spec identity.Feat
 // Counted/reservation phases additionally authenticate the borrowed code;
 // protected phases authenticate retained records only.
 func (c *AttemptCodec) restorePhoneMFASignin(command identity.Command, plan kernel.OTPAttemptPlan, withCode bool) (phoneMFASigninCustody, error) {
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption is bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return c.restorePhoneMFASigninContext(context.Background(), command, plan, withCode)
+}
+
+// restorePhoneMFASigninContext is restorePhoneMFASignin under the caller's
+// context, for callers that have one.
+func (c *AttemptCodec) restorePhoneMFASigninContext(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan, withCode bool) (phoneMFASigninCustody, error) {
 	fail := func() (phoneMFASigninCustody, error) { return phoneMFASigninCustody{}, ErrInvalidCommand }
 	spec, ok := command.Feature()
 	if c == nil || c.crypto == nil || !ok || plan.Mode != kernel.OTPConsume || spec.Operation != phoneSigninOperation(identity.FeatureSubjectAnonymousFlow) {
@@ -136,7 +145,7 @@ func (c *AttemptCodec) restorePhoneMFASignin(command identity.Command, plan kern
 			return fail()
 		}
 	}
-	retained, err := c.restoreRecord(spec)
+	retained, err := c.restoreRecordContext(ctx, spec)
 	if err != nil {
 		return fail()
 	}
@@ -146,19 +155,16 @@ func (c *AttemptCodec) restorePhoneMFASignin(command identity.Command, plan kern
 	}
 	ab := retained.Attempt
 	if withCode {
-		attempt, err := c.restoreAttempt(command, plan)
+		attempt, err := c.restoreAttemptContext(ctx, command, plan)
 		if err != nil {
 			return fail()
 		}
 		ab, _ = attempt.Bindings()
 	}
-	if _, err := c.restoreAuthority(spec); err != nil {
+	if _, err := c.restoreAuthorityContext(ctx, spec); err != nil {
 		return fail()
 	}
-	// Reached from the kernel's context-free validation callbacks; the
-	// decryption is bounded by the codec maximum.
-	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
-	plain, err := c.openSigninCustody(context.Background(), spec, plan)
+	plain, err := c.openSigninCustody(ctx, spec, plan)
 	defer clear(plain)
 	if err != nil || !bytes.HasPrefix(plain, []byte(phoneMFASigninCustodyPrefix)) {
 		return fail()

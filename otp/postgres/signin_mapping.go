@@ -136,10 +136,23 @@ func (c *AttemptCodec) restoreSigninWithFactors(command identity.Command, plan k
 	return c.restoreSigninCustody(command, plan, true)
 }
 
+// restoreSigninWithFactorsContext is restoreSigninWithFactors under the
+// caller's context, for callers that have one.
+func (c *AttemptCodec) restoreSigninWithFactorsContext(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (session.Session, kernel.RecipientRecord, uint64, error) {
+	return c.restoreSigninCustodyContext(ctx, command, plan, true)
+}
+
 // Protected apply/finalize phases intentionally have no submitted-code access.
 // They authenticate retained records, while counted/reservation phases must
 // additionally authenticate the separately borrowed exact submission.
 func (c *AttemptCodec) restoreSigninCustody(command identity.Command, plan kernel.OTPAttemptPlan, withCode bool) (session.Session, kernel.RecipientRecord, uint64, error) {
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption is bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return c.restoreSigninCustodyContext(context.Background(), command, plan, withCode)
+}
+
+func (c *AttemptCodec) restoreSigninCustodyContext(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan, withCode bool) (session.Session, kernel.RecipientRecord, uint64, error) {
 	fail := func() (session.Session, kernel.RecipientRecord, uint64, error) {
 		return session.Session{}, kernel.RecipientRecord{}, 0, ErrInvalidCommand
 	}
@@ -165,7 +178,7 @@ func (c *AttemptCodec) restoreSigninCustody(command identity.Command, plan kerne
 	}
 	// Matching the whole plan also authenticates the attempt's original code
 	// commitment; neither a caller's version nor an independently decoded ID wins.
-	retained, err := c.restoreRecord(spec)
+	retained, err := c.restoreRecordContext(ctx, spec)
 	if err != nil {
 		return fail()
 	}
@@ -175,13 +188,13 @@ func (c *AttemptCodec) restoreSigninCustody(command identity.Command, plan kerne
 	}
 	ab := retained.Attempt
 	if withCode {
-		attempt, err := c.restoreAttempt(command, plan)
+		attempt, err := c.restoreAttemptContext(ctx, command, plan)
 		if err != nil {
 			return fail()
 		}
 		ab, _ = attempt.Bindings()
 	}
-	authority, err := c.restoreAuthority(spec)
+	authority, err := c.restoreAuthorityContext(ctx, spec)
 	if err != nil {
 		return fail()
 	}
@@ -197,9 +210,12 @@ func (c *AttemptCodec) restoreSigninCustody(command identity.Command, plan kerne
 	if err != nil {
 		return fail()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), c.maximumDuration)
+	if ctx == nil {
+		return fail()
+	}
+	bounded, cancel := context.WithTimeout(ctx, c.maximumDuration)
 	defer cancel()
-	plain, err := c.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
+	plain, err := c.crypto.Decrypt(bounded, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	if err != nil {
 		return fail()
 	}

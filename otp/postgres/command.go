@@ -320,7 +320,15 @@ func (c *AttemptCodec) recordPlan(r otp.CommandAttemptRecord, keyVersion uint32)
 // regenerates custody, or compares a stored challenge. Domain phases use only
 // restoreRecord; counted phases additionally borrow the original opaque code.
 func (c *AttemptCodec) restoreRecord(spec identity.FeatureCommandSpec) (otp.CommandAttemptRecord, error) {
-	value, err := c.restoreCustody(spec)
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption is bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return c.restoreRecordContext(context.Background(), spec)
+}
+
+// restoreRecordContext is restoreRecord under the caller's context.
+func (c *AttemptCodec) restoreRecordContext(ctx context.Context, spec identity.FeatureCommandSpec) (otp.CommandAttemptRecord, error) {
+	value, err := c.restoreCustodyContext(ctx, spec)
 	return value.record, err
 }
 
@@ -330,6 +338,17 @@ type nativeCustody struct {
 }
 
 func (c *AttemptCodec) restoreCustody(spec identity.FeatureCommandSpec) (nativeCustody, error) {
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption is bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return c.restoreCustodyContext(context.Background(), spec)
+}
+
+// restoreCustodyContext is restoreCustody under the caller's context.
+func (c *AttemptCodec) restoreCustodyContext(ctx context.Context, spec identity.FeatureCommandSpec) (nativeCustody, error) {
+	if ctx == nil {
+		return nativeCustody{}, ErrInvalidCommand
+	}
 	if c == nil || c.crypto == nil || spec.Binding.ValidateFor(spec.Operation) != nil || len(spec.Fields) > 128 {
 		return nativeCustody{}, ErrInvalidCommand
 	}
@@ -368,9 +387,9 @@ func (c *AttemptCodec) restoreCustody(spec identity.FeatureCommandSpec) (nativeC
 	if err != nil {
 		return nativeCustody{}, ErrInvalidCommand
 	}
-	ctx, stop := context.WithTimeout(context.Background(), c.maximumDuration)
+	bounded, stop := context.WithTimeout(ctx, c.maximumDuration)
 	defer stop()
-	plain, err := c.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: e, Context: aad})
+	plain, err := c.crypto.Decrypt(bounded, envelope.DecryptRequest{Envelope: e, Context: aad})
 	if err != nil {
 		return nativeCustody{}, ErrInvalidCommand
 	}
@@ -397,6 +416,14 @@ func (c *AttemptCodec) restoreCustody(spec identity.FeatureCommandSpec) (nativeC
 }
 
 func (c *AttemptCodec) restoreAttempt(command identity.Command, plan identitypostgres.OTPAttemptPlan) (otp.AttemptCommand, error) {
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption is bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return c.restoreAttemptContext(context.Background(), command, plan)
+}
+
+// restoreAttemptContext is restoreAttempt under the caller's context.
+func (c *AttemptCodec) restoreAttemptContext(ctx context.Context, command identity.Command, plan identitypostgres.OTPAttemptPlan) (otp.AttemptCommand, error) {
 	s, ok := command.Feature()
 	code, custody := command.OneTimeCode()
 	phoneRecovery := false
@@ -418,7 +445,7 @@ func (c *AttemptCodec) restoreAttempt(command identity.Command, plan identitypos
 	if !ok || !custody {
 		return otp.AttemptCommand{}, ErrInvalidCommand
 	}
-	r, err := c.restoreRecord(s)
+	r, err := c.restoreRecordContext(ctx, s)
 	if err != nil || phoneRecovery && !phoneRecoveryAttemptRecord(r) || emailOTPReset && !emailOTPResetAttemptRecord(r) || firstPassword && !firstPasswordAttemptRecord(r) {
 		return otp.AttemptCommand{}, ErrInvalidCommand
 	}

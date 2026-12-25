@@ -63,16 +63,21 @@ func (p *Contributor) signinFactors(command identity.Command, plan kernel.OTPAtt
 // Reservation and protected apply keep signinFactors' strict refusal.
 func (p *Contributor) countedSigninFactors(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, bool, error) {
 	f, ok := command.Feature()
-	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) || !p.signin.knownEmptyFactors ||
-		p.signin.phoneMFA && p.codec.phoneMFASigninCommandContext(ctx, f, plan) {
-		user, version, phoneMFA, err := p.signinFactors(command, plan)
-		return user, version, phoneMFA, false, err
+	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) {
+		return "", 0, false, false, nil
 	}
-	_, recipient, version, err := p.codec.restoreSigninWithFactors(command, plan)
+	if p.signin.phoneMFA && p.codec.phoneMFASigninCommandContext(ctx, f, plan) {
+		c, err := p.codec.restorePhoneMFASigninContext(ctx, command, plan, true)
+		if err != nil {
+			return "", 0, false, false, ErrInvalidCommand
+		}
+		return c.recipient.User.ID, c.factor, true, false, nil
+	}
+	_, recipient, version, err := p.codec.restoreSigninWithFactorsContext(ctx, command, plan)
 	if err != nil {
 		return "", 0, false, false, ErrInvalidCommand
 	}
-	return recipient.User.ID, version, false, version == 0, nil
+	return recipient.User.ID, version, false, p.signin.knownEmptyFactors && version == 0, nil
 }
 
 func (p *Contributor) signinFactorsFromSpec(spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, error) {
