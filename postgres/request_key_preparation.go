@@ -447,7 +447,8 @@ func oauthSigninStartPreparationDenial(b RequestKeyPreparationBinding) bool {
 
 // mfaOTPStepUpSendPreparationDenial admits only the exact native MFA OTP
 // step-up send owner, whose preparation returns ProofDeniedError for a
-// synchronizer that does not match the original session.
+// synchronizer that does not match the original session or for an original
+// session that has expired at the database clock.
 func mfaOTPStepUpSendPreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.mfa.otp-send" && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1},
