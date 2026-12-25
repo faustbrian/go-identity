@@ -83,7 +83,25 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			if err != nil {
 				t.Fatal("completion disconnect service", err)
 			}
-			restarted, err := NewResetService(service.pool, config, keys)
+			restartedConfig := config
+			if before {
+				// The worker coordinator ends the abandoned preparation in the
+				// same aborted write.
+				history, err := (kernel.UserAnonymizeAbortedPasswordPreparationMigrationSource{Version: 9000, ExemptionVersion: 9001}).Load(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, step := range history {
+					if _, err := service.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+						t.Fatal("install the aborted preparation exemption", step.Name(), err)
+					}
+				}
+				if err := kernel.RequireAbortedPasswordPreparationErasure(ctx, service.pool); err != nil {
+					t.Fatal(err)
+				}
+				restartedConfig.Coordinator.EraseAbortedPasswordPreparations = true
+			}
+			restarted, err := NewResetService(service.pool, restartedConfig, keys)
 			if err != nil {
 				t.Fatal("completion restarted service", err)
 			}
@@ -142,6 +160,10 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			ticker := time.NewTicker(10 * time.Millisecond)
 			defer ticker.Stop()
 			if before {
+				var held bool
+				if err := service.pool.Raw().QueryRow(ctx, `SELECT preparation_ciphertext IS NOT NULL FROM identity.commands WHERE command_id=$1`, command).Scan(&held); err != nil || !held {
+					t.Fatal("the abandoned completion held no preparation to erase", held, err)
+				}
 				// The abandoned original (no retry) is settled by the worker
 				// reconciler, not by a caller's recovery.
 				for {
@@ -156,8 +178,9 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 					}
 				}
 				var state string
-				if err := service.pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, command).Scan(&state); err != nil || state != "aborted" {
-					t.Fatal("the reconciled completion did not end aborted", state, err)
+				var retained bool
+				if err := service.pool.Raw().QueryRow(ctx, `SELECT state,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE command_id=$1`, command).Scan(&state, &retained); err != nil || state != "aborted" || retained {
+					t.Fatal("the reconciled completion did not end aborted with its preparation erased", state, retained, err)
 				}
 			}
 			var terminal password.ResetCompleteResult

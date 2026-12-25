@@ -2,8 +2,10 @@ package passwordpostgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	database "github.com/faustbrian/go-postgres"
@@ -12,9 +14,14 @@ import (
 // AbandonedCompletionReconcileResult counts one page of a reconciliation
 // pass. Settled commands ended aborted (with EraseAbortedPasswordPreparations
 // their retained preparation is erased in the same write); InProgress ones
-// held a live lease again; Refused ones stay unchanged.
+// held a live lease again. Unsettleable ones were refused with a typed
+// error (a would-be new commit, a scope or plan that is not this
+// registration's) and stay unchanged. Contended ones failed with anything
+// else: lock contention or a transient error, but also refusals kernel
+// recovery reports as unavailable, such as a command with no attached plan
+// or a registry admission mismatch, which a later pass will not settle.
 type AbandonedCompletionReconcileResult struct {
-	Settled, InProgress, Refused int
+	Settled, InProgress, Contended, Unsettleable int
 }
 
 // ReconcileAbandonedResetCompletions settles one bounded page (limit 1..64)
@@ -57,9 +64,14 @@ func reconcileAbandonedCompletions(ctx context.Context, pool *database.Pool, max
 	}
 	for _, original := range page.Originals {
 		recovered, err := coordinator.RecoverAbandonedFeatureCommand(call, tx, original, feature)
+		var conflict identity.ConflictError
+		var forbidden identity.ForbiddenError
+		var invalid identity.InvalidInputError
 		switch {
+		case errors.As(err, &conflict) || errors.As(err, &forbidden) || errors.As(err, &invalid):
+			out.Unsettleable++
 		case err != nil:
-			out.Refused++
+			out.Contended++
 		case recovered.InProgress:
 			out.InProgress++
 		case recovered.Settled:
