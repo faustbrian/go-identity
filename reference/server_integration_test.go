@@ -22,6 +22,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
@@ -311,6 +312,14 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)
+	}
+	// The abandoned reset reconciler is always available with password
+	// reset; a fresh graph has nothing to settle. This graph does not
+	// compose user anonymization; the signup graph checks it with it.
+	if reset {
+		if settled, page, err := workers.ReconcileAbandonedResetCompletions(ctx, kernel.AbandonedFeatureCursor{}, 64); err != nil || settled != (passwordpg.AbandonedCompletionReconcileResult{}) || page.More {
+			t.Fatal("the abandoned reset reconciler is unavailable", err, settled)
+		}
 	}
 	if consuming || reset {
 		if !postgresOnly {

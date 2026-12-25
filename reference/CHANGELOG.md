@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `WorkerSet.ReconcileAbandonedResetCompletions`, available whenever
+  password reset is composed: one bounded page per call of email-link reset
+  completions abandoned with an expired lease, rolled back to an aborted
+  terminal. The deployment schedules it and keeps the returned cursor.
 - Add ComposeStoresWithPasswordSecurityKeySessionRefresh for graphs whose
   password MFA uses security keys, and select security-key rotation on the
   password MFA refresh profiles whenever SecurityKeys.Completion is set.

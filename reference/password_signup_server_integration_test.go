@@ -5497,6 +5497,13 @@ END $$`); err != nil {
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// With user anonymization composed, the reset reconciler runs on the
+	// coordinator that has aborted preparation erasure selected.
+	if extensions.userAnonymization && c.PasswordReset != nil {
+		if settled, page, err := workers.ReconcileAbandonedResetCompletions(ctx, kernel.AbandonedFeatureCursor{}, 64); err != nil || settled.Settled != 0 || page.More {
+			t.Fatal("the abandoned reset reconciler failed with anonymization composed", err, settled)
+		}
+	}
 	if witness := extensions.organizationMFAInvitationMine; witness != nil {
 		f.organizationMFARead = func(t *testing.T, ctx context.Context, current liveStores, credential session.Credential, actor identity.UserID) {
 			witness.proveWithWriter(t, ctx, current, deps, config, &organizationHandler,
