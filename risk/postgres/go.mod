@@ -11,16 +11,16 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261225205101-e7bead8a8d38
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261225205101-e7bead8a8d38
-	github.com/faustbrian/go-identity/risk v0.0.0-20261225205101-e7bead8a8d38
+	github.com/faustbrian/go-identity v0.0.0-20261225211011-5cc359d90257
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261225211011-5cc359d90257
+	github.com/faustbrian/go-identity/risk v0.0.0-20261225211011-5cc359d90257
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/captcha/hcaptcha v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/captcha/recaptcha v0.0.0-20261220103101-364606dcfc9d
 	github.com/faustbrian/go-identity/risk/captcha/turnstile v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
-	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261225205101-e7bead8a8d38
+	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261225211011-5cc359d90257
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
