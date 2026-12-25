@@ -197,24 +197,20 @@ func TestReferenceMigrationPlanFeaturePrerequisites(t *testing.T) {
 	}
 	// Shared physical order is kernel, risk, kernel, OTP, session, delivery,
 	// authorization; independent histories follow in native dependency order.
-	// FromVersion is per physical history, so each (owner, history) is one
-	// ascending chain: a step either starts a new history of its owner at
-	// zero or extends exactly one open chain of that owner.
-	chains := map[reference.ModuleID]map[uint64]int{}
+	// FromVersion is per physical history, identified by SourceDigest, so
+	// each (owner, history) is one ascending chain from zero.
+	type physicalHistory struct {
+		owner  reference.ModuleID
+		source [32]byte
+	}
+	previous := map[physicalHistory]uint64{}
 	seenNamespaces := map[reference.ModuleID]bool{}
 	for _, step := range full.Plan.Steps {
-		ends := chains[step.Owner]
-		if ends == nil {
-			ends = map[uint64]int{}
-			chains[step.Owner] = ends
-		}
-		if step.ToVersion <= step.FromVersion || step.FromVersion != 0 && ends[step.FromVersion] == 0 {
+		key := physicalHistory{step.Owner, step.SourceDigest}
+		if step.ToVersion <= step.FromVersion || step.FromVersion != previous[key] {
 			t.Fatal("from-version belongs to another owner", step)
 		}
-		if step.FromVersion != 0 {
-			ends[step.FromVersion]--
-		}
-		ends[step.ToVersion]++
+		previous[key] = step.ToVersion
 		if step.ToVersion == 1 {
 			seenNamespaces[step.Owner] = true
 		}
