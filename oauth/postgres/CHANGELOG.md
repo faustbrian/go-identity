@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A provider access-token whose admitted session expired or became invalid
+  before request-key preparation, or whose account holds no stored provider
+  grant, now reports `identity.ProofDeniedError` (HTTP 403) instead of
+  unavailable (HTTP 503). A clock that moved backwards stays unavailable.
+
 - A link start refused because its browser session is not authenticated or
   no longer valid, including a password-plus-factor session, or because the
   user has enrolled or unknown MFA, now reports `identity.ProofDeniedError`

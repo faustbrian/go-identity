@@ -10,8 +10,10 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,6 +42,7 @@ type logoutFixtureOptions struct {
 	endpoint bool
 	version  uint64 // provider profile version; the session was issued by 7
 	oauthMFA bool
+	clock    session.IssuerClock // the logout service's session clock; nil keeps the fixture's
 }
 
 // newLogoutFixture signs in through the native generic OIDC flow, then
@@ -98,6 +101,9 @@ func newLogoutFixtureWith(t *testing.T, o logoutFixtureOptions) *logoutFixture {
 		ProviderAuthority: authority, Session: f.config.Session, CSRFKeys: f.config.CSRFKeys, Coordinator: f.config.Coordinator, ActorID: oneTapStartActor,
 		MaximumDuration: fixtureServiceDeadline, StateLifetime: 5 * time.Minute, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{131},
 		CurrentStateKeyVersion: 1, StateKeys: map[uint32][32]byte{1: {132}}, CurrentEnvelopeKey: f.config.CurrentEnvelopeKey, EnvelopeKeys: f.config.EnvelopeKeys, OAuthMFA: o.oauthMFA}
+	if o.clock != nil {
+		selection.Session.Validation.Clock = o.clock
+	}
 	service, err := NewLogoutService(f.pool, selection)
 	if err != nil {
 		t.Fatal("logout owner", err)
@@ -468,5 +474,43 @@ func TestLogoutConcurrentDuplicateCompletionRedirectsOnce(t *testing.T) {
 	}
 	if total, completed := f.rows(t); redirects != 1 || total != 1 || completed != 1 {
 		t.Fatal("concurrent completion", redirects, total, completed)
+	}
+}
+
+// preparationExpiryClock reads the real time except inside one armed call from
+// the named request-key preparation, where it answers a day later (the session
+// admitted moments earlier has expired by then).
+type preparationExpiryClock struct {
+	armed  atomic.Bool
+	caller string
+}
+
+func (c *preparationExpiryClock) Now() time.Time {
+	now := time.Now()
+	pc, _, _, ok := runtime.Caller(1)
+	if ok && c.armed.Load() && strings.HasSuffix(runtime.FuncForPC(pc).Name(), c.caller) && c.armed.CompareAndSwap(true, false) {
+		return now.Add(24 * time.Hour)
+	}
+	return now
+}
+
+// A session that expires between admission and request-key preparation is a
+// definite denial: the start keeps the preparation's ForbiddenError (HTTP 403)
+// through its deniedPreparation mapping, never the kernel's redacted outage.
+func TestLogoutStartDeniesASessionExpiredBeforePreparation(t *testing.T) {
+	clock := &preparationExpiryClock{caller: "(*logoutStartPhase).PrepareRequestKey"}
+	f := newLogoutFixtureWith(t, logoutFixtureOptions{endpoint: true, version: 7, clock: clock})
+	clock.armed.Store(true)
+	if _, err := f.start(t, "logout-expired-before-preparation", logoutTestFinal, f.csrf); err != (identity.ForbiddenError{}) {
+		t.Fatal("a session expired before preparation was not denied", err)
+	}
+	if clock.armed.Load() {
+		t.Fatal("preparation never read the session clock")
+	}
+	if total, _ := f.rows(t); total != 0 {
+		t.Fatal("a denied start recorded a logout transaction")
+	}
+	if !f.authenticated(t) {
+		t.Fatal("a denied start revoked the session")
 	}
 }

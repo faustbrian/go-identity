@@ -222,13 +222,24 @@ func (p *providerAccessTokenPhase) PrepareRequestKey(ctx context.Context, k kern
 	}
 	grant, err := link.providerRefreshGrant(ctx, b)
 	defer clear(grant.Ciphertext)
+	if errors.As(err, new(identity.ForbiddenError)) {
+		// No stored grant (a token-mode link stores none) is a definite
+		// denial, the refusal this route's preparation may pass.
+		return nil, identity.ProofDeniedError{}
+	}
 	if err != nil {
 		return nil, err
 	}
 	scopes := p.request.Access.CanonicalScopes()
 	now := link.config().Session.Validation.Clock.Now().UTC()
-	if !p.observed.Authenticated || p.observed.ValidateAt(now) != nil || now.Before(p.started) || now.Sub(p.started) >= 20*time.Second {
+	if now.Before(p.started) {
+		// A clock that moved backwards is an integrity fault, an outage signal
+		// the kernel redacts to unavailable, not a denial.
 		return nil, identity.ForbiddenError{}
+	}
+	if !p.observed.Authenticated || p.observed.ValidateAt(now) != nil || now.Sub(p.started) >= 20*time.Second {
+		// The admitted session expired or became invalid before preparation.
+		return nil, identity.ProofDeniedError{}
 	}
 	if err := link.useStoredProviderAccess(ctx, grant, scopes, now, func(context.Context, []byte) error { return nil }); err != nil {
 		return nil, err
