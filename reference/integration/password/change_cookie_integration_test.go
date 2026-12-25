@@ -148,11 +148,22 @@ func testCookiePasswordChangeCommit(t *testing.T, ctx context.Context, pool *dat
 			t.Fatal(err)
 		}
 		got, err := retainedWorkflow.Change(ctx, input)
-		if err != nil || got != result || calls.Load() != before {
+		// The HTTP response carries no session disposition or revocation, so
+		// the replay must match its fields and add exactly the original
+		// preserve selection with a completed revocation of the same command.
+		revocation, bindErr := got.SessionRevocation.Bindings()
+		if err != nil || bindErr != nil || got.CommandID != result.CommandID || got.Outcome != result.Outcome ||
+			got.CredentialVersion != result.CredentialVersion || got.AuthorityInvalidated != result.AuthorityInvalidated ||
+			got.SessionDisposition != session.NewPreserveSessionsPolicy() || revocation.CommandID != result.CommandID ||
+			revocation.Outcome != identity.CommitOutcomeCommitted || revocation.Status != identity.RevocationCompleted ||
+			revocation.AuthorityVersion == 0 || calls.Load() != before {
 			t.Fatal("cookie retained-key restart changed original outcome", err)
 		}
+		// RevocationResult is pointer custody, so compare its bindings.
 		recovered, err := retainedWorkflow.Recover(ctx, query, request.Caller)
-		if err != nil || recovered != result || calls.Load() != before {
+		recoveredRevocation, bindErr := recovered.SessionRevocation.Bindings()
+		recovered.SessionRevocation = got.SessionRevocation
+		if err != nil || bindErr != nil || recovered != got || recoveredRevocation != revocation || calls.Load() != before {
 			t.Fatal("cookie code-free recovery changed original outcome", err)
 		}
 		retired, err := passworddb.NewCookieKeyedPasswordChangeService(freshBase, []session.CSRFKey{newKey})

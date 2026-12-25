@@ -21,6 +21,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	primitive "github.com/faustbrian/go-password/v2"
 	database "github.com/faustbrian/go-postgres"
@@ -200,11 +201,23 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 		t.Fatal(err)
 	}
 	portableReplay, err := restartedWorkflow.Change(ctx, portable)
-	if err != nil || nativePortableResult(portableReplay) != result || calls.Load() != before+1 {
+	// The portable result carries the native successor authority only inside
+	// its revocation observation, beside the original revoke-all selection.
+	revocation, bindErr := portableReplay.SessionRevocation.Bindings()
+	nativeFields := result
+	nativeFields.AuthorityVersion, nativeFields.SessionDisposition = 0, 0
+	if err != nil || bindErr != nil || nativePortableResult(portableReplay) != nativeFields ||
+		result.SessionDisposition != sessionpg.PasswordChangeRevokeAllSessions ||
+		portableReplay.SessionDisposition != session.NewRevokeAllPolicy() || revocation.CommandID != result.CommandID ||
+		revocation.Outcome != identity.CommitOutcomeCommitted || revocation.Status != identity.RevocationCompleted ||
+		revocation.AuthorityVersion != result.AuthorityVersion || calls.Load() != before+1 {
 		t.Fatal("portable restart changed original result", err)
 	}
+	// RevocationResult is pointer custody, so compare its bindings.
 	portableRecovery, err := restartedWorkflow.Recover(ctx, query, request.Caller)
-	if err != nil || portableRecovery != portableReplay || calls.Load() != before+1 {
+	recoveredRevocation, bindErr := portableRecovery.SessionRevocation.Bindings()
+	portableRecovery.SessionRevocation = portableReplay.SessionRevocation
+	if err != nil || bindErr != nil || portableRecovery != portableReplay || recoveredRevocation != revocation || calls.Load() != before+1 {
 		t.Fatal("portable code-free recovery changed original result", err)
 	}
 	keyless := portable
