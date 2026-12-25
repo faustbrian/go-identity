@@ -7,6 +7,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	identitypostgres "github.com/faustbrian/go-identity/postgres"
 )
 
 // pendingTimerContext has passed its deadline by the wall clock while its
@@ -30,5 +31,19 @@ func TestFailureMappingReportsAPassedDeadline(t *testing.T) {
 	}
 	if err := velocityPublicationError(alive, driver); errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("velocityPublicationError() with time left = %v, want no deadline", err)
+	}
+}
+
+// A committed CAPTCHA observation read before the deadline passed stays the
+// original; only an uncommitted one becomes unavailable.
+func TestCaptchaRecoveryKeepsACommittedObservation(t *testing.T) {
+	expired := pendingTimerContext{Context: context.Background(), deadline: time.Now().Add(-time.Millisecond)}
+	committed := identitypostgres.CommandRecord{Outcome: identity.CommitOutcomeCommitted}
+	if got := captchaRecovery(expired, committed, nil); got != captchaRecoveredCommitted {
+		t.Fatalf("captchaRecovery(committed, expired) = %v, want committed", got)
+	}
+	unknown := identitypostgres.CommandRecord{Outcome: identity.CommitOutcomeUnknown}
+	if got := captchaRecovery(expired, unknown, nil); got != captchaRecoveryUnavailable {
+		t.Fatalf("captchaRecovery(unknown, expired) = %v, want unavailable", got)
 	}
 }

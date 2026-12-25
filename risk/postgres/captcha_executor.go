@@ -203,16 +203,39 @@ func (e *CaptchaExecutor) afterSubmission(ctx context.Context, i risk.CaptchaEvi
 		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 	}
 	observed, err := e.executor.coordinator.RecoverCommand(ctx, q, e.executor.caller)
-	if identity.CallerCause(ctx) != nil {
-		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
-	}
-	if observed.Outcome == identity.CommitOutcomeCommitted && err == nil {
+	switch captchaRecovery(ctx, observed, err) {
+	case captchaRecoveredCommitted:
 		return e.original(ctx, i, observed)
-	}
-	if observed.Outcome == identity.CommitOutcomeNotCommitted {
+	case captchaRecoveryUnavailable:
+		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
+	case captchaRecoveredNotCommitted:
 		return risk.NewCaptchaEvidenceExecution(i, risk.EvidenceFailed, risk.CaptchaEvidenceRecord{})
 	}
 	return e.failure(i, err)
+}
+
+type captchaRecoveryKind uint8
+
+const (
+	captchaRecoveryFailure captchaRecoveryKind = iota
+	captchaRecoveredCommitted
+	captchaRecoveryUnavailable
+	captchaRecoveredNotCommitted
+)
+
+// captchaRecovery classifies a recovered CAPTCHA command. A committed
+// observation is final, so a deadline passing after it was read never
+// replaces it; otherwise the caller's cause makes the evidence unavailable.
+func captchaRecovery(ctx context.Context, observed identitypostgres.CommandRecord, err error) captchaRecoveryKind {
+	switch {
+	case observed.Outcome == identity.CommitOutcomeCommitted && err == nil:
+		return captchaRecoveredCommitted
+	case identity.CallerCause(ctx) != nil:
+		return captchaRecoveryUnavailable
+	case observed.Outcome == identity.CommitOutcomeNotCommitted:
+		return captchaRecoveredNotCommitted
+	}
+	return captchaRecoveryFailure
 }
 
 func (e *CaptchaExecutor) plan(b identity.CommandBinding, c identity.Command, at time.Time) (identitypostgres.CommandPlan, error) {
