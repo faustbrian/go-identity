@@ -277,7 +277,8 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 		}
 	}
 	for _, history := range catalog {
-		for _, guard := range mfaClockLeadReadinessGuards(history, readinessCatalogGuardsForHistory(state, history, trustedDeviceSchema), clockLeadSchema) {
+		guards := mfaClockLeadReadinessGuards(history, readinessCatalogGuardsForHistory(state, history, trustedDeviceSchema), clockLeadSchema)
+		for _, guard := range proxyPreviewClockLeadReadinessGuards(catalog, history, guards) {
 			if _, selected := history.owners[guard.version]; !selected {
 				continue
 			}

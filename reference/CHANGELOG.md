@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Select the OAuth preview clock lead only together with preview retirement
+  (directly or through proxy maintenance), which the catalog then orders
+  before it, and require its shape check at readiness in place of the
+  retirement shape check its cutover replaces. Preview retirement drops the
+  base shape check by name and may be installed outside the catalog, so a
+  preview deployment without retirement keeps the exact preview shape check.
+
 - Add `UserAnonymization.ImpersonationReasons` and
   `FeatureSet.UserAnonymizationImpersonationReasons`. A composition with the
   impersonation store and user anonymization must select it. Selecting user
