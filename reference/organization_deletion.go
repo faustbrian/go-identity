@@ -12,9 +12,7 @@ import (
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 	"io"
-	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -248,8 +246,8 @@ func organizationDeletionComposedConsumers(c StoreConfiguration) []string {
 	installed["identity/apikey/valkey"] = c.APIKey != nil && (c.APIKey.Valkey != nil || c.APIKey.OrganizationValkey != nil)
 	installed["identity/impersonation"] = c.Impersonation != nil
 	installed["identity/delivery"] = c.Delivery != nil
-	installed["sso"] = storeSelects(c, "SSO", "HTTPSSO", "Enterprise")
-	installed["scim"] = storeSelects(c, "SCIM", "HTTPSCIM", "HTTPManagedSCIM")
+	installed["sso"] = ssoSelected(c)
+	installed["scim"] = scimSelected(c)
 	installed["scim/organization"] = installed["scim"]
 	installed["oauth-server"] = c.OAuthWorkload != nil || c.OAuthDevice != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || c.OAuthUserAPIKeyExchange != nil || c.OAuthOrganizationAPIKeyExchange != nil
 	installed["oauth-server/oidc"] = c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil
@@ -276,20 +274,92 @@ func OrganizationDeletionManifest(c StoreConfiguration) []organization.DeletionC
 	return out
 }
 
-// storeSelects reports whether any StoreConfiguration field named with one of
-// prefixes is selected (non-zero). New fields of a module family are covered
-// without editing the list.
-func storeSelects(c StoreConfiguration, prefixes ...string) bool {
-	v := reflect.ValueOf(c)
-	t := v.Type()
-	for i := range t.NumField() {
-		for _, prefix := range prefixes {
-			if strings.HasPrefix(t.Field(i).Name, prefix) && !v.Field(i).IsZero() {
-				return true
-			}
-		}
-	}
-	return false
+// ssoSelected reports whether c selects any SSO module: every StoreConfiguration
+// field that composes the SSO owner, listed exactly.
+func ssoSelected(c StoreConfiguration) bool {
+	return c.SSOProviderDeletionAuthorizationCacheHistory ||
+		c.SSOProviderDeletionAuthorizationCache != nil ||
+		c.SSOProviderDeletionSessionCacheHistory ||
+		c.SSOProviderDeletionSessionCache != nil ||
+		c.EnterpriseOIDC != nil ||
+		c.HTTPEnterpriseOIDC != nil ||
+		c.EnterpriseOAuth2 != nil ||
+		c.HTTPEnterpriseOAuth2 != nil ||
+		c.EnterpriseSAML != nil ||
+		c.HTTPEnterpriseSAML != nil ||
+		c.SSOProviderUpdate != nil ||
+		c.SSODomainVerification != nil ||
+		c.HTTPSSODomainVerification != nil ||
+		c.HTTPSSOProviderUpdate != nil ||
+		c.SSOProviderCredentials != nil ||
+		c.HTTPSSOProviderCredentials != nil ||
+		c.SSOProviderDeletion != nil ||
+		c.SSOProviderDeletionAudit != nil ||
+		c.SSOProviderDeletionOIDCCredential != nil ||
+		c.SSOProviderDeletionFinalization != nil ||
+		c.SSOProviderDeletionFinalizationHistory ||
+		c.SSOProviderDeletionOrganization != nil ||
+		c.SSOProviderDeletionSCIM != nil ||
+		c.SSOProviderDeletionSCIMOrganization != nil ||
+		c.SSOProviderDeletionAuthorization != nil ||
+		c.HTTPSSOProviderDeletion != nil ||
+		c.SSOProviderEnable != nil ||
+		c.HTTPSSOProviderEnable != nil ||
+		c.SSOProviderRegisterOIDC != nil ||
+		c.HTTPSSOProviderRegisterOIDC != nil ||
+		c.SSOProviderRegisterOAuth != nil ||
+		c.HTTPSSOProviderRegisterOAuth != nil ||
+		c.SSOProviderRegisterSAML != nil ||
+		c.HTTPSSOProviderRegisterSAML != nil ||
+		c.SSOProviderDisable != nil ||
+		c.HTTPSSOProviderDisable != nil ||
+		c.SSOEnforcementUpdate != nil ||
+		c.HTTPSSOEnforcementUpdate != nil ||
+		c.SSOBreakGlassIssue != nil ||
+		c.HTTPSSOBreakGlassIssue != nil ||
+		c.SSOBreakGlassConsume != nil ||
+		c.HTTPSSOBreakGlassConsume != nil ||
+		c.SSOProviderInventory != nil ||
+		c.HTTPSSOProviderInventory != nil
+}
+
+// scimSelected reports whether c selects any SCIM module: every
+// StoreConfiguration field that composes the SCIM owner, listed exactly.
+func scimSelected(c StoreConfiguration) bool {
+	return c.SCIMBulk != nil ||
+		c.SCIMDeletionHistory != 0 ||
+		c.SCIMConnectionDeletionFinalization != nil ||
+		c.HTTPManagedSCIMRead != nil ||
+		c.HTTPManagedSCIMCreate != nil ||
+		c.HTTPManagedSCIMConnectionReconcile != nil ||
+		c.HTTPManagedSCIMUsersList != nil ||
+		c.HTTPManagedSCIMUsersGet != nil ||
+		c.HTTPManagedSCIMUsersCreate != nil ||
+		c.HTTPManagedSCIMUsersDelete != nil ||
+		c.HTTPManagedSCIMUsersPatch != nil ||
+		c.HTTPManagedSCIMUsersReplace != nil ||
+		c.HTTPManagedSCIMUsersSearch != nil ||
+		c.HTTPManagedSCIMGroupsRead != nil ||
+		c.HTTPManagedSCIMDiscovery ||
+		c.HTTPManagedSCIMServiceProviderConfig ||
+		c.HTTPManagedSCIMGroupsSearch != nil ||
+		c.HTTPManagedSCIMRootSearch != nil ||
+		c.HTTPManagedSCIMGroupsCreate != nil ||
+		c.HTTPManagedSCIMGroupsReplace != nil ||
+		c.HTTPManagedSCIMGroupsPatch != nil ||
+		c.HTTPManagedSCIMGroupsDelete != nil ||
+		c.HTTPManagedSCIMGroupBulk != nil ||
+		c.HTTPManagedSCIMGroupAndUserDeleteBulk != nil ||
+		c.HTTPManagedSCIMBulk != nil ||
+		c.HTTPManagedSCIMBulkWithUserReplace != nil ||
+		c.HTTPManagedSCIMBulkWithUserMutations != nil
+}
+
+// organizationDeletionModuleFields names the fields ssoSelected and
+// scimSelected read, for the test that keeps them exhaustive.
+var organizationDeletionModuleFields = map[string][]string{
+	"sso":  {"SSOProviderDeletionAuthorizationCacheHistory", "SSOProviderDeletionAuthorizationCache", "SSOProviderDeletionSessionCacheHistory", "SSOProviderDeletionSessionCache", "EnterpriseOIDC", "HTTPEnterpriseOIDC", "EnterpriseOAuth2", "HTTPEnterpriseOAuth2", "EnterpriseSAML", "HTTPEnterpriseSAML", "SSOProviderUpdate", "SSODomainVerification", "HTTPSSODomainVerification", "HTTPSSOProviderUpdate", "SSOProviderCredentials", "HTTPSSOProviderCredentials", "SSOProviderDeletion", "SSOProviderDeletionAudit", "SSOProviderDeletionOIDCCredential", "SSOProviderDeletionFinalization", "SSOProviderDeletionFinalizationHistory", "SSOProviderDeletionOrganization", "SSOProviderDeletionSCIM", "SSOProviderDeletionSCIMOrganization", "SSOProviderDeletionAuthorization", "HTTPSSOProviderDeletion", "SSOProviderEnable", "HTTPSSOProviderEnable", "SSOProviderRegisterOIDC", "HTTPSSOProviderRegisterOIDC", "SSOProviderRegisterOAuth", "HTTPSSOProviderRegisterOAuth", "SSOProviderRegisterSAML", "HTTPSSOProviderRegisterSAML", "SSOProviderDisable", "HTTPSSOProviderDisable", "SSOEnforcementUpdate", "HTTPSSOEnforcementUpdate", "SSOBreakGlassIssue", "HTTPSSOBreakGlassIssue", "SSOBreakGlassConsume", "HTTPSSOBreakGlassConsume", "SSOProviderInventory", "HTTPSSOProviderInventory"},
+	"scim": {"SCIMBulk", "SCIMDeletionHistory", "SCIMConnectionDeletionFinalization", "HTTPManagedSCIMRead", "HTTPManagedSCIMCreate", "HTTPManagedSCIMConnectionReconcile", "HTTPManagedSCIMUsersList", "HTTPManagedSCIMUsersGet", "HTTPManagedSCIMUsersCreate", "HTTPManagedSCIMUsersDelete", "HTTPManagedSCIMUsersPatch", "HTTPManagedSCIMUsersReplace", "HTTPManagedSCIMUsersSearch", "HTTPManagedSCIMGroupsRead", "HTTPManagedSCIMDiscovery", "HTTPManagedSCIMServiceProviderConfig", "HTTPManagedSCIMGroupsSearch", "HTTPManagedSCIMRootSearch", "HTTPManagedSCIMGroupsCreate", "HTTPManagedSCIMGroupsReplace", "HTTPManagedSCIMGroupsPatch", "HTTPManagedSCIMGroupsDelete", "HTTPManagedSCIMGroupBulk", "HTTPManagedSCIMGroupAndUserDeleteBulk", "HTTPManagedSCIMBulk", "HTTPManagedSCIMBulkWithUserReplace", "HTTPManagedSCIMBulkWithUserMutations"},
 }
 
 // organizationDeletionReconciledConsumers lists the composed consumers whose
