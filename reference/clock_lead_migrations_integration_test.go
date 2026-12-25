@@ -142,6 +142,7 @@ func TestMFAClockLeadInstallsAfterTheRecordHistories(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	db, dsn := clockLeadFreshDatabase(t, ctx)
+	releaseCreatedAuditRoles(t, ctx, db)
 	catalog, err := mfaClockLeadFixture().migrationCatalog(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -205,4 +206,34 @@ func TestMFAClockLeadInstallsAfterTheRecordHistories(t *testing.T) {
 	if reason, ok := requireMFAClockLeadSessionSchema(ctx, state, catalog); ok || reason != "schema_incompatible" {
 		t.Fatal("readiness admitted a clock-lead schema missing its guard", reason)
 	}
+}
+
+// releaseCreatedAuditRoles drops the cluster-wide audit roles when this test's
+// catalog install creates them. They outlive the test's database, and a later
+// test's fresh audit install refuses to plan while they exist. Roles that
+// existed before are left to their owner.
+func releaseCreatedAuditRoles(t *testing.T, ctx context.Context, db *sql.DB) {
+	t.Helper()
+	var existing int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_catalog.pg_roles WHERE rolname IN ('audit_writer','audit_reader','audit_retention')`).Scan(&existing); err != nil {
+		t.Fatal(err)
+	}
+	if existing != 0 {
+		return
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		var created int
+		if err := db.QueryRowContext(cleanup, `SELECT count(*) FROM pg_catalog.pg_roles WHERE rolname IN ('audit_writer','audit_reader','audit_retention')`).Scan(&created); err != nil {
+			t.Error("read created audit roles", err)
+			return
+		}
+		if created == 0 {
+			return
+		}
+		if _, err := db.ExecContext(cleanup, "DROP OWNED BY audit_writer,audit_reader,audit_retention; DROP ROLE audit_writer,audit_reader,audit_retention"); err != nil {
+			t.Error("release created audit roles", err)
+		}
+	})
 }
