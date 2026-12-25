@@ -257,9 +257,14 @@ Then install `ProxyPreviewClockLeadMigrationSource` (three versions) before
 deploying a preview store that admits `identity.MaximumStampLead` between the
 production issue time and the preview database's settlement and retirement
 times. When the preview uses retirement, install both preview
-`ProxyRetirementMigrationSource` stages before the clock lead. Enabling
-preview retirement after the clock lead is unsupported: its first stage fails
-loudly and leaves the installed constraints and rows unchanged.
+`ProxyRetirementMigrationSource` stages before the clock lead, or enable
+retirement later with `ProxyPreviewLeadRetirementMigrationSource` (three
+versions, after the clock lead). It adds the retirement columns and installs
+the retirement shape with the lead under the clock-lead check's name, so a
+later clock-lead history changes nothing. Do not use the plain preview
+`ProxyRetirementMigrationSource` after the clock lead: its first stage fails
+loudly with SQLSTATE 42704 and leaves the installed constraints and rows
+unchanged.
 
 Select `NewProxyPreviewService` in the preview with its existing native signin
 and session owners. Issue an ordinary `identity.oauth.callback` pre-auth flow
