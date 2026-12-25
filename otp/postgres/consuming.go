@@ -114,7 +114,7 @@ func (p *Contributor) ReserveOTP(ctx context.Context, w kernel.OTPReservationWor
 	if err != nil {
 		return err
 	}
-	attempt, a, err := p.executionOriginal(command, b.Plan)
+	attempt, a, err := p.executionOriginal(ctx, command, b.Plan)
 	if err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func (p *Contributor) RebindOTP(ctx context.Context, w kernel.OTPReservationWork
 	if err != nil {
 		return err
 	}
-	_, a, err := p.executionOriginal(command, b.Plan)
+	_, a, err := p.executionOriginal(ctx, command, b.Plan)
 	if err != nil {
 		return err
 	}

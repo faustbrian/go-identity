@@ -490,8 +490,11 @@ func (p *Contributor) authenticateFirstPasswordSpec(ctx context.Context, spec id
 	return nativeFlow{session: original, firstPassword: action}, nil
 }
 
-func (p *Contributor) firstPasswordOriginal(command identity.Command, plan kernel.OTPAttemptPlan) (otp.AttemptCommand, AttemptAuthority, error) {
+func (p *Contributor) firstPasswordOriginalContext(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (otp.AttemptCommand, AttemptAuthority, error) {
 	bad := func() (otp.AttemptCommand, AttemptAuthority, error) {
+		return otp.AttemptCommand{}, AttemptAuthority{}, countedRestoreFailure(ctx)
+	}
+	if ctx == nil {
 		return otp.AttemptCommand{}, AttemptAuthority{}, ErrInvalidCommand
 	}
 	if p == nil || p.codec == nil || p.firstPasswordConfirmation == nil || plan.Mode != kernel.OTPConsume {
@@ -502,17 +505,17 @@ func (p *Contributor) firstPasswordOriginal(command identity.Command, plan kerne
 	if !selected || !custody || p.firstPasswordConfirmation.matches(spec) != nil {
 		return bad()
 	}
-	original, err := p.codec.restoreCustody(spec)
+	original, err := p.codec.restoreCustodyContext(ctx, spec)
 	if err != nil || original.authority == nil || *original.authority != p.firstPasswordConfirmation.original || !firstPasswordAttemptRecord(original.record) || !sameFirstPasswordContinuation(original.record.Attempt.Continuation, p.firstPasswordConfirmation.issued.Continuation) {
 		return bad()
 	}
-	attempt, err := p.codec.restoreAttempt(command, plan)
+	attempt, err := p.codec.restoreAttemptContext(ctx, command, plan)
 	if err != nil {
 		return bad()
 	}
-	ctx, stop := context.WithTimeout(context.Background(), p.codec.maximumDuration)
+	bounded, stop := context.WithTimeout(ctx, p.codec.maximumDuration)
 	defer stop()
-	if _, err := p.firstPasswordConfirmation.authenticate(ctx, spec, bearer); err != nil {
+	if _, err := p.firstPasswordConfirmation.authenticate(bounded, spec, bearer); err != nil {
 		return bad()
 	}
 	return attempt, *original.authority, nil

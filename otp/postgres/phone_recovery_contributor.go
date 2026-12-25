@@ -247,9 +247,9 @@ func (p *Contributor) phoneRecoveryCurrent(command identity.Command, plan kernel
 	return phoneRecoveryUse{phoneRecoveryCustody: *s, source: s}, nil
 }
 
-func (p *Contributor) executionOriginal(command identity.Command, plan kernel.OTPAttemptPlan) (otp.AttemptCommand, AttemptAuthority, error) {
+func (p *Contributor) executionOriginal(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (otp.AttemptCommand, AttemptAuthority, error) {
 	if p.phoneRecovery == nil {
-		return p.original(command, plan)
+		return p.originalContext(ctx, command, plan)
 	}
 	s, err := p.phoneRecoveryCurrent(command, plan, nil)
 	if err != nil {

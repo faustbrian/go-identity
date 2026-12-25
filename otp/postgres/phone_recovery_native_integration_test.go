@@ -323,12 +323,12 @@ CREATE TABLE public.native_otp_lifecycle(command_id text PRIMARY KEY,event_id te
 				cookie, _ := command.PhonePasswordResetPreAuthCookie()
 				clone, _ := identity.NewFeaturePhonePasswordResetCommand(spec, "$fixture$replacement", proof, sms, totp)
 				clone, _ = identity.BindPhonePasswordResetPreAuth(clone, cookie)
-				if _, _, err := owner.executionOriginal(clone, attempt); err == nil {
+				if _, _, err := owner.executionOriginal(ctx, clone, attempt); err == nil {
 					t.Fatal("reconstructed command borrowed final preparation")
 				}
 				changed := attempt
 				changed.ExpectedVersion++
-				if _, _, err := owner.executionOriginal(command, changed); err == nil {
+				if _, _, err := owner.executionOriginal(ctx, command, changed); err == nil {
 					t.Fatal("foreign attempt plan borrowed final preparation")
 				}
 			}

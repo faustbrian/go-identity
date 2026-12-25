@@ -141,10 +141,20 @@ func (p *Contributor) ValidateOTPAttemptCommand(command identity.Command, plan k
 }
 
 func (p *Contributor) original(command identity.Command, plan kernel.OTPAttemptPlan) (otp.AttemptCommand, AttemptAuthority, error) {
+	// Reached from the kernel's context-free validation callbacks; the
+	// decryption and authentication are bounded by the codec maximum.
+	//glippy:ignore context/no-background -- context-free kernel validation path, bounded by codec maximum
+	return p.originalContext(context.Background(), command, plan)
+}
+
+func (p *Contributor) originalContext(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (otp.AttemptCommand, AttemptAuthority, error) {
 	if p != nil && p.firstPasswordConfirmation != nil {
-		return p.firstPasswordOriginal(command, plan)
+		return p.firstPasswordOriginalContext(ctx, command, plan)
 	}
 	bad := func() (otp.AttemptCommand, AttemptAuthority, error) {
+		return otp.AttemptCommand{}, AttemptAuthority{}, countedRestoreFailure(ctx)
+	}
+	if ctx == nil {
 		return otp.AttemptCommand{}, AttemptAuthority{}, ErrInvalidCommand
 	}
 	if p == nil || p.codec == nil || plan.Mode != kernel.OTPConsume && plan.Mode != kernel.OTPCheck {
@@ -157,25 +167,25 @@ func (p *Contributor) original(command identity.Command, plan kernel.OTPAttemptP
 	if plan.Mode == kernel.OTPCheck && spec.Operation != checkOperation(spec.Operation.SubjectRequirement) {
 		return bad()
 	}
-	authority, err := p.codec.restoreAuthority(spec)
+	authority, err := p.codec.restoreAuthorityContext(ctx, spec)
 	if err != nil || authority.Directory.Query.GlobalAuthorityID != p.global || spec.Binding.UserID != "" && authority.UserAuthorization.Scope.PolicyNamespace != p.namespace {
 		return bad()
 	}
-	a, err := p.codec.restoreAttempt(command, plan)
+	a, err := p.codec.restoreAttemptContext(ctx, command, plan)
 	if err != nil {
 		return bad()
 	}
-	ctx, stop := context.WithTimeout(context.Background(), p.codec.maximumDuration)
+	bounded, stop := context.WithTimeout(ctx, p.codec.maximumDuration)
 	defer stop()
 	if _, present := command.SessionToken(); present {
 		if p.session == nil {
 			return bad()
 		}
-		original, e := p.codec.authenticateSession(ctx, p.session.keys, command, plan)
+		original, e := p.codec.authenticateSession(bounded, p.session.keys, command, plan)
 		if e != nil || p.sessionAuthority(original, spec.Binding, authority) != nil {
 			return bad()
 		}
-	} else if _, err = p.codec.authenticatePreAuth(ctx, p.preauth, command, plan); err != nil {
+	} else if _, err = p.codec.authenticatePreAuth(bounded, p.preauth, command, plan); err != nil {
 		return bad()
 	}
 	if _, err := p.executionAuthority(spec, authority); err != nil {
@@ -219,7 +229,7 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 	if err != nil {
 		return 0, err
 	}
-	a, authority, err := p.executionOriginal(command, b.Plan)
+	a, authority, err := p.executionOriginal(ctx, command, b.Plan)
 	if err != nil {
 		return 0, err
 	}
