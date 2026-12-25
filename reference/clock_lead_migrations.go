@@ -142,9 +142,12 @@ func proxyPreviewLeadRetirementMigrationHistory(ctx context.Context, schema stri
 
 // proxyPreviewPlainRetirementInstalled reports whether schema already has the
 // plain preview retirement: its stages recorded in identity_social_oauth, or
-// its shape check installed outside the catalog. Such a deployment keeps the
-// plain history, which the clock lead then swaps. Offline composition has no
-// installed state and selects the lead retirement.
+// its shape check installed outside the catalog. The catalog then keeps the
+// plain stages instead of the lead retirement. Recorded stages are compatible
+// and the clock lead swaps their shape check. Hand-installed stages are not
+// recorded while their objects exist, so Check and Apply report them as
+// incompatible; the lead retirement would refuse that shape too. Offline
+// composition has no installed state and selects the lead retirement.
 func (s StoreSet) proxyPreviewPlainRetirementInstalled(ctx context.Context, schema string) (bool, error) {
 	if s.state == nil || s.state.pool == nil || s.state.pool.Raw() == nil {
 		return false, nil

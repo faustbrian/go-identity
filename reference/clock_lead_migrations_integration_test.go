@@ -350,8 +350,10 @@ func TestProxyPreviewClockLeadThenRetirement(t *testing.T) {
 
 // TestProxyPreviewRetirementThenClockLead installs the plain preview
 // retirement first, through the catalog's recorded stages or outside it.
-// The catalog keeps the plain stages and no lead retirement, and the clock
-// lead swaps the retirement shape check.
+// The catalog keeps the plain stages and no lead retirement. Recorded stages
+// are compatible; hand-installed ones are an unmanaged collision while
+// retirement is selected. Either way the clock lead swaps the retirement
+// shape check.
 func TestProxyPreviewRetirementThenClockLead(t *testing.T) {
 	for _, path := range []string{"catalog", "outside the catalog"} {
 		t.Run(path, func(t *testing.T) {
@@ -391,6 +393,50 @@ func TestProxyPreviewRetirementThenClockLead(t *testing.T) {
 			}
 			if path == "catalog" && !slices.ContainsFunc(namedHistory(t, selected, "identity_social_oauth").history, func(step migrations.Migration) bool { return step.Version() == 4 }) {
 				t.Fatal("recorded plain retirement dropped from the catalog")
+			}
+			if path == "outside the catalog" {
+				// Selecting retirement keeps the plain stages, whose objects
+				// exist although version 4 is not recorded: Check and Apply's
+				// discovery report the hand-installed retirement as incompatible,
+				// not a pending step.
+				state.proxyPreviewRetirement = &oauthpg.ProxyRetirementAuthority{}
+				retired, err := StoreSet{state: state}.socialOAuthMigrationCatalog(ctx, base[:1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.ContainsFunc(namedHistory(t, retired, "identity_social_oauth").history, func(step migrations.Migration) bool { return step.Version() == 4 }) {
+					t.Fatal("hand-installed plain retirement did not keep the plain stages")
+				}
+				// Check and Apply's discovery mark a history incompatible when a
+				// collision guard of an unrecorded selected step finds its
+				// objects. Apply that same rule to the plain retirement guard.
+				backend, err := migrationdb.New(db)
+				if err != nil {
+					t.Fatal(err)
+				}
+				owned, err := backend.ForNamespace("identity_social_oauth")
+				if err != nil {
+					t.Fatal(err)
+				}
+				records, err := owned.ReadLedger(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				collision := false
+				for _, guard := range namedHistory(t, retired, "identity_social_oauth").guards {
+					if guard.version != 4 || guard.readinessOnly || slices.ContainsFunc(records, func(r migrations.Record) bool { return r.Version() == guard.version }) {
+						continue
+					}
+					exists, err := guard.exists(ctx, state)
+					if err != nil {
+						t.Fatal(err)
+					}
+					collision = collision || exists
+				}
+				if !collision {
+					t.Fatal("hand-installed plain retirement not reported as an unmanaged collision")
+				}
+				state.proxyPreviewRetirement = nil
 			}
 			applyClockLeadHistories(t, ctx, db, []migrationHistory{namedHistory(t, selected, proxyPreviewClockLeadHistory)})
 			requirePreviewRetirementWithLead(t, ctx, db, checks)
