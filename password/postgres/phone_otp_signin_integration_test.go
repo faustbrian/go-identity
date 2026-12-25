@@ -215,9 +215,11 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 					t.Fatalf("actual phone signin SMS initiation: outcome=%v command-present=%t error=%v", sent.Outcome, sent.CommandID != "", err)
 				}
 				if mode == "unknown" || mode == "unverified" || mode == "suspended" || mode == "missing-profile" || mode == "foreign-profile" {
-					var codes, deliveries int
-					if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM phone_codes.challenges WHERE purpose='signin'),(SELECT count(*) FROM identity.delivery_intents WHERE command_id=$1)`, mustPhoneOTPCommandBytes(t, sent.CommandID)).Scan(&codes, &deliveries); err != nil || codes != 0 || deliveries != 0 {
-						t.Fatal("ineligible phone produced a login code or SMS", codes, deliveries, err)
+					// An ineligible phone gets no real code and no SMS, only the
+					// one never-delivered decoy a real send's challenge stands for.
+					var codes, decoys, deliveries int
+					if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM phone_codes.challenges WHERE purpose='signin' AND NOT decoy),(SELECT count(*) FROM phone_codes.challenges WHERE purpose='signin' AND decoy),(SELECT count(*) FROM identity.delivery_intents WHERE command_id=$1)`, mustPhoneOTPCommandBytes(t, sent.CommandID)).Scan(&codes, &decoys, &deliveries); err != nil || codes != 0 || decoys != 1 || deliveries != 0 {
+						t.Fatal("ineligible phone produced a login code or SMS", codes, decoys, deliveries, err)
 					}
 					assertPhoneOTPNoSuccess(t, ctx, pool, id, "", 0, 0)
 					return
@@ -328,6 +330,11 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 					used, failed := 0, 0
 					if mode == "exhausted" {
 						used, failed = 5, 5
+					}
+					if mode == "enrolled-factor" || mode == "missing-factor" || mode == "late-factor" {
+						// A factor state that forbids single-factor signin is
+						// charged and answered exactly like a wrong code.
+						used, failed = 1, 1
 					}
 					if mode == "late-profile" || mode == "late-account" || mode == "late-phone" || mode == "rollback" {
 						// The OTP owner's reservation durably counts its real correct
