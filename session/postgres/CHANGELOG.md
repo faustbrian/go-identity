@@ -15,9 +15,6 @@
 - Session anonymization completion now returns a recorded acknowledgement
   even when a hold was placed after it; a hold blocks only a first erasure.
 
-- Add `MFAClockLeadMigrationSource`: a three-stage, rerunnable migration that
-  replaces the installed session record CHECK with
-
 - `RequireMFAClockLeadSessionSchema` checks only the clock-lead check names
   and their validation, no longer the marker's predicate digest, so a
   PostgreSQL major upgrade that deparses the predicate differently stays
