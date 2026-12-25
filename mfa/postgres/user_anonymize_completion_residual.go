@@ -16,12 +16,14 @@ type userAnonymizeMFAStorage struct {
 	totp, otp, totpVerifications, otpVerifications, recovery bool
 	trustedDevices, trustedDeviceErasure, continuations      bool
 	securityKeys, totpReveal, commandOutputs                 bool
+	requestMappings, requestInputs                           bool
 }
 
 func readUserAnonymizeMFAStorage(ctx context.Context, tx pgx.Tx) (userAnonymizeMFAStorage, error) {
 	var s userAnonymizeMFAStorage
 	err := tx.QueryRow(ctx, userAnonymizeMFAStorageSQL).Scan(&s.totp, &s.otp, &s.totpVerifications, &s.otpVerifications, &s.recovery,
-		&s.trustedDevices, &s.trustedDeviceErasure, &s.continuations, &s.securityKeys, &s.totpReveal, &s.commandOutputs)
+		&s.trustedDevices, &s.trustedDeviceErasure, &s.continuations, &s.securityKeys, &s.totpReveal, &s.commandOutputs,
+		&s.requestMappings, &s.requestInputs)
 	return s, err
 }
 
@@ -61,7 +63,11 @@ func (s userAnonymizeMFAStorage) residualSQL() (string, error) {
 	if origins := s.outputOrigins(); len(origins) != 0 {
 		checks = append(checks, `EXISTS(SELECT 1 FROM (`+strings.Join(origins, " UNION ALL ")+`) o
  JOIN identity.commands c ON c.tenant_id=$1 AND c.purpose=o.purpose AND c.command_id=o.command_id
- WHERE c.state='committed' AND c.preparation_ciphertext IS NOT NULL AND o.purpose IN(`+userAnonymizeMFAOutputPurposesSQL+`))`)
+ WHERE c.preparation_ciphertext IS NOT NULL AND (c.state='committed' AND o.purpose IN(`+userAnonymizeMFAOutputPurposesSQL+`)
+ OR c.purpose='identity.mfa.enable' AND c.state IN ('aborted','pending')))`)
+	}
+	if s.requestInputs {
+		checks = append(checks, userAnonymizeMFAResidualRequestInputSQL)
 	}
 	if len(checks) == 0 {
 		return `SELECT false`, nil
@@ -79,16 +85,25 @@ func (s userAnonymizeMFAStorage) outputOrigins() []string {
 		origins = append(origins, `SELECT created_command_id AS command_id,created_purpose AS purpose FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`)
 	}
 	if s.totpReveal {
-		origins = append(origins, `SELECT reveal_command_id,reveal_purpose FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND reveal_command_id IS NOT NULL`)
+		origins = append(origins, `SELECT reveal_command_id AS command_id,reveal_purpose AS purpose FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND reveal_command_id IS NOT NULL`)
 	}
 	if s.otp {
-		origins = append(origins, `SELECT created_command_id,created_purpose FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2`)
+		origins = append(origins, `SELECT created_command_id AS command_id,created_purpose AS purpose FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2`)
 	}
 	if s.recovery {
-		origins = append(origins, `SELECT created_command_id,created_purpose FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2`)
+		origins = append(origins, `SELECT created_command_id AS command_id,created_purpose AS purpose FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2`)
 	}
 	if s.totpVerifications {
 		origins = append(origins, `SELECT command_id,purpose FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2`)
+	}
+	if s.otpVerifications {
+		origins = append(origins, `SELECT command_id,purpose FROM identity_mfa.otp_factor_verifications WHERE tenant_id=$1 AND user_id=$2`)
+	}
+	if s.requestMappings {
+		// Keyed commands without a native origin, such as aborted enrollments
+		// and OTP sends, are found on the subject's own mappings.
+		origins = append(origins, `SELECT m.command_id AS command_id,m.route_id AS purpose FROM identity.request_key_mappings m JOIN identity.request_key_namespaces n USING(namespace)
+ WHERE m.tenant_id=$1 AND m.actor_id=$2 AND m.actor_kind='user' AND m.method='POST' AND m.route_id IN(`+userAnonymizeMFAOutputPurposesSQL+`)`)
 	}
 	return origins
 }
@@ -119,7 +134,9 @@ const userAnonymizeMFAStorageSQL = `SELECT pg_catalog.to_regclass('identity_mfa.
  pg_catalog.to_regclass('identity_mfa.continuations') IS NOT NULL,
  pg_catalog.to_regclass('identity_mfa.security_key_enrollments') IS NOT NULL,
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity_mfa.totp_factors') AND attname='reveal_command_id' AND NOT attisdropped),
- EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity.commands') AND attname='preparation_ciphertext' AND NOT attisdropped)`
+ EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity.commands') AND attname='preparation_ciphertext' AND NOT attisdropped),
+ pg_catalog.to_regclass('identity.request_key_mappings') IS NOT NULL,
+ EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity.request_key_mappings') AND attname='request_preparation_ciphertext' AND NOT attisdropped)`
 
 // The management label is optional storage, so it is read through the row's
 // JSON shape: an absent column holds no label.
@@ -145,5 +162,15 @@ const userAnonymizeMFAResidualContinuationSQL = `EXISTS(SELECT 1 FROM identity_m
 const userAnonymizeMFAResidualSecurityKeySQL = `EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2)`
 
 // The committed output purposes the kernel MFA output erasers own: enrollment
-// (TOTP and OTP), replacement, recovery regeneration, TOTP URI and step-up.
-const userAnonymizeMFAOutputPurposesSQL = `'identity.mfa.enable','identity.mfa.factor-update','identity.mfa.recovery-regenerate','identity.mfa.totp-uri','identity.mfa.totp-verify'`
+// (TOTP and OTP), replacement, recovery regeneration, TOTP URI, TOTP step-up,
+// and OTP send and verify (active step-up, enrollment send and confirmation).
+// Aborted and unattached TOTP enrollments keep output in aborted or expired
+// pending identity.mfa.enable commands, which their erasers settle.
+const userAnonymizeMFAOutputPurposesSQL = `'identity.mfa.enable','identity.mfa.factor-update','identity.mfa.recovery-regenerate','identity.mfa.totp-uri','identity.mfa.totp-verify','identity.mfa.otp-send','identity.mfa.otp-verify'`
+
+// Sealed request inputs of the subject's terminal keyed MFA commands; a
+// pending command keeps its input for its own retry.
+const userAnonymizeMFAResidualRequestInputSQL = `EXISTS(SELECT 1 FROM identity.request_key_mappings m JOIN identity.request_key_namespaces n USING(namespace)
+ JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(m.tenant_id,m.route_id,m.command_id)
+ WHERE m.tenant_id=$1 AND m.actor_id=$2 AND m.actor_kind='user' AND m.method='POST' AND m.route_id IN (` + userAnonymizeMFARequestInputRoutesSQL + `)
+ AND m.request_preparation_ciphertext IS NOT NULL AND c.state IN ('committed','aborted'))`

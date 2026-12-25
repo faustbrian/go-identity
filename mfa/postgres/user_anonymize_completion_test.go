@@ -123,22 +123,29 @@ func TestUserAnonymizeMFAResidualSQLFollowsInstalledStorage(t *testing.T) {
 		t.Fatal("trusted devices without erasure storage passed the residual check", err)
 	}
 	all := userAnonymizeMFAStorage{totp: true, otp: true, totpVerifications: true, otpVerifications: true, recovery: true,
-		trustedDevices: true, trustedDeviceErasure: true, continuations: true, securityKeys: true, totpReveal: true, commandOutputs: true}
+		trustedDevices: true, trustedDeviceErasure: true, continuations: true, securityKeys: true, totpReveal: true, commandOutputs: true,
+		requestMappings: true, requestInputs: true}
 	sql, err := all.residualSQL()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"identity_mfa.totp_factors", "identity_mfa.otp_factors", "identity_mfa.factor_verifications",
 		"identity_mfa.otp_factor_verifications", "identity_mfa.recovery_codes", "identity_mfa.trusted_devices", "identity_mfa.continuations",
-		"identity_mfa.security_key_enrollments", "reveal_command_id", "identity.commands"} {
+		"identity_mfa.security_key_enrollments", "reveal_command_id", "identity.commands", "identity.request_key_mappings",
+		"request_preparation_ciphertext", "'identity.mfa.otp-send'", "c.state IN ('aborted','pending')"} {
 		if !strings.Contains(sql, want) {
 			t.Fatal("residual check omitted an installed material kind", want)
 		}
 	}
 	noOutputs := all
 	noOutputs.commandOutputs = false
-	if sql, _ := noOutputs.residualSQL(); strings.Contains(sql, "identity.commands") {
+	if sql, _ := noOutputs.residualSQL(); strings.Contains(sql, "c.preparation_ciphertext") {
 		t.Fatal("residual check read command output storage that is not installed")
+	}
+	noInputs := all
+	noInputs.requestInputs = false
+	if sql, _ := noInputs.residualSQL(); strings.Contains(sql, "request_preparation_ciphertext") {
+		t.Fatal("residual check read request input storage that is not installed")
 	}
 	noReveal := all
 	noReveal.totpReveal = false

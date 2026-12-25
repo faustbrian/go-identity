@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add EraseUserAnonymizeRequestInputPage and EraseUserAnonymizeOTPOutputPage:
+  identity/mfa erases the subject's sealed keyed MFA request inputs and the
+  generated output of its committed OTP send and verify commands, each
+  through the owning kernel eraser.
+
+- The MFA anonymization completion residual also covers OTP send and verify
+  outputs, aborted and unattached TOTP enrollment outputs found on the
+  subject's own keyed mappings, and the sealed inputs of terminal keyed MFA
+  commands.
+
 - Add UserAnonymizeMFACompletion, the native identity/mfa anonymization
   completion source: Complete locks the pending admission and hold, checks
   every installed MFA material kind for a remaining row in the same
