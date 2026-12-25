@@ -17,6 +17,7 @@ import (
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
+	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 	"github.com/jackc/pgx/v5"
@@ -64,8 +65,14 @@ func (p *referenceOAuthProxyPreviewProof) proveGlobalCompromise(t *testing.T, ct
 		if role.preview {
 			pool = p.previewPool
 		}
-		applyReferenceProxyMaintenanceSource(t, ctx, pool, oauthpg.ProxyRetirementMigrationSource{Schema: role.schema, Version: 100, Kind: role.kind})
-		applyReferenceProxyMaintenanceSource(t, ctx, pool, oauthpg.ProxyRetirementDrainMigrationSource{Schema: role.schema, Version: 102})
+		// The preview table carries the clock lead, so preview retirement uses
+		// the lead retirement source; the plain one drops the base check.
+		var retirement migrations.Source = oauthpg.ProxyRetirementMigrationSource{Schema: role.schema, Version: 100, Kind: role.kind}
+		if role.preview {
+			retirement = oauthpg.ProxyPreviewLeadRetirementMigrationSource{Schema: role.schema, Version: 100}
+		}
+		applyReferenceProxyMaintenanceSource(t, ctx, pool, retirement)
+		applyReferenceProxyMaintenanceSource(t, ctx, pool, oauthpg.ProxyRetirementDrainMigrationSource{Schema: role.schema, Version: 103})
 	}
 	maintenance, err := features.OAuthProxyGlobalCompromise(production, f.pool)
 	if err != nil {

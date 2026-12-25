@@ -14,7 +14,6 @@ import (
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/oauth"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
-	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	outbox "github.com/faustbrian/go-transactional-outbox/v2"
 )
@@ -38,7 +37,9 @@ func proveReferenceProxyUnlinkRetirementJourney(t *testing.T, replacement string
 		oauthProxyPreviewConsumer: func(t *testing.T, ctx context.Context, p *referenceOAuthProxyPreviewProof, c reference.StoreConfiguration, f reference.FeatureSet, server *httptest.Server, origin string, user identity.UserID) {
 			provider = p.provider
 			applyReferenceProxyMaintenanceSource(t, ctx, p.previewPool, oauthpg.ProxyPreviewAssociationMigrationSource{Schema: c.SocialOAuth.Schema, Version: 100})
-			applyReferenceProxyMaintenanceSource(t, ctx, p.previewPool, oauthpg.ProxyRetirementMigrationSource{Schema: c.SocialOAuth.Schema, Version: 101, Kind: kernel.OAuthProxyRetirePreview})
+			// The preview table carries the clock lead: enable retirement with
+			// the lead retirement source.
+			applyReferenceProxyMaintenanceSource(t, ctx, p.previewPool, oauthpg.ProxyPreviewLeadRetirementMigrationSource{Schema: c.SocialOAuth.Schema, Version: 101})
 			p.prove(t, ctx, c, f, server.Client(), server.URL, origin, user)
 			p.prove(t, ctx, c, f, server.Client(), server.URL, origin, user)
 		},

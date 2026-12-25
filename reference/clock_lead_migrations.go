@@ -96,17 +96,14 @@ func clockLeadHistory(ctx context.Context, namespace, schema string, stages []cl
 }
 
 // proxyPreviewClockLeadMigrationHistory follows identity_social_oauth, after
-// its preview binding, preview retirement and maintenance stages, and swaps
-// whichever preview shape check they installed. It is its own namespace so
-// that a later maintenance phase still appends to identity_social_oauth's own
-// ledger instead of landing below an applied clock-lead version. Preview
-// retirement drops the base check by name and fails after this history, and
-// an operator may install it outside the catalog, so the catalog selects this
-// history only when it also selects preview retirement (directly or through
-// maintenance). A preview deployment without retirement keeps the exact
-// preview shape check. It is allocated above every
-// identity/oauth/postgres version the preview history uses, so schema export
-// orders it after the table.
+// its preview binding, any plain preview retirement and maintenance stages,
+// and swaps whichever preview shape check they installed. It is its own
+// namespace so that a later maintenance phase still appends to
+// identity_social_oauth's own ledger instead of landing below an applied
+// clock-lead version. Every preview deployment selects it: the base preview
+// shape orders settled_at after issued_at across two databases' clocks. It is
+// allocated above every identity/oauth/postgres version the preview history
+// uses, so schema export orders it after the table.
 func proxyPreviewClockLeadMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	steps, err := (oauthpg.ProxyPreviewClockLeadMigrationSource{Schema: schema, Version: clockLeadVersionBase}).Load(ctx)
 	if err != nil {
@@ -120,10 +117,53 @@ func proxyPreviewClockLeadMigrationHistory(ctx context.Context, schema string) (
 	return h, nil
 }
 
+// proxyPreviewLeadRetirementMigrationHistory enables preview retirement after
+// the clock lead, in its own namespace. The plain preview retirement drops
+// the base shape check by name and fails once the clock lead replaced it;
+// this source accepts either the base or the clock-lead check and leaves the
+// retirement shape with the lead under the clock-lead name. It serves every
+// deployment that has not installed the plain retirement (fresh, or preview
+// enabled before retirement). It is allocated directly above the clock lead,
+// so schema export orders it after the lead.
+func proxyPreviewLeadRetirementMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
+	const version = clockLeadVersionBase + 3
+	steps, err := (oauthpg.ProxyPreviewLeadRetirementMigrationSource{Schema: schema, Version: version}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	const table = "proxy_preview_bindings"
+	h := migrationHistory{namespace: proxyPreviewLeadRetirementHistory, history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
+		guards: []migrationGuard{{version: version, schema: schema, columns: []string{table + ".retirement_source_command_id", table + ".retirement_source_version", table + ".retired_at"}}}}
+	for _, step := range steps {
+		h.owners[step.Version()] = "identity/oauth/postgres"
+	}
+	return h, nil
+}
+
+// proxyPreviewPlainRetirementInstalled reports whether schema already has the
+// plain preview retirement: its stages recorded in identity_social_oauth, or
+// its shape check installed outside the catalog. Such a deployment keeps the
+// plain history, which the clock lead then swaps. Offline composition has no
+// installed state and selects the lead retirement.
+func (s StoreSet) proxyPreviewPlainRetirementInstalled(ctx context.Context, schema string) (bool, error) {
+	if s.state == nil || s.state.pool == nil || s.state.pool.Raw() == nil {
+		return false, nil
+	}
+	var installed, ledger bool
+	err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.proxy_preview_bindings') AND c.conname='proxy_preview_bindings_retirement_shape'),
+ pg_catalog.to_regclass('public.golib_migrations_identity_social_oauth') IS NOT NULL`, schema).Scan(&installed, &ledger)
+	if err != nil || installed || !ledger {
+		return installed, err
+	}
+	err = s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT FROM public.golib_migrations_identity_social_oauth WHERE version=4)`).Scan(&installed)
+	return installed, err
+}
+
 const (
-	proxyPreviewClockLeadHistory    = "identity_social_oauth_preview_clock_lead"
-	proxyPreviewRetirementShapeName = "proxy_preview_bindings.proxy_preview_bindings_retirement_shape"
-	proxyPreviewClockLeadShapeName  = "proxy_preview_bindings.proxy_preview_bindings_clock_lead_shape"
+	proxyPreviewClockLeadHistory      = "identity_social_oauth_preview_clock_lead"
+	proxyPreviewLeadRetirementHistory = "identity_social_oauth_preview_lead_retirement"
+	proxyPreviewRetirementShapeName   = "proxy_preview_bindings.proxy_preview_bindings_retirement_shape"
+	proxyPreviewClockLeadShapeName    = "proxy_preview_bindings.proxy_preview_bindings_clock_lead_shape"
 )
 
 // proxyPreviewClockLeadReadinessGuards requires the preview clock-lead shape

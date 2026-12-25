@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 // The risk clock-lead swaps follow the shared history and are allocated above
@@ -41,39 +44,61 @@ func TestRiskClockLeadHistoryFollowsSharedTables(t *testing.T) {
 	}
 }
 
-// The OAuth preview clock lead is selected only with preview retirement,
-// which it must follow. It then directly follows identity_social_oauth in its
-// own namespace, above every identity/oauth/postgres version that history
-// uses, including the activated maintenance suffix. Without retirement it is
-// absent, so a retirement installed later never follows it.
+// Every OAuth preview deployment selects the preview clock lead: the base
+// preview shape orders settled_at after issued_at across two databases'
+// clocks. It directly follows identity_social_oauth in its own namespace,
+// above every identity/oauth/postgres version that history uses. Preview
+// retirement, selected directly or through maintenance, follows the lead as
+// the lead retirement history instead of the plain retirement stages, which
+// drop the base check by name and fail after the lead.
 func TestProxyPreviewClockLeadFollowsThePreviewHistory(t *testing.T) {
-	for _, phase := range []OAuthProxyMaintenanceSchema{0, OAuthProxyMaintenanceExpand, OAuthProxyMaintenanceActivate} {
-		stores := StoreSet{state: &storeState{
-			config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: phase,
+	for _, tc := range []struct {
+		name       string
+		retirement bool
+		phase      OAuthProxyMaintenanceSchema
+	}{
+		{"preview only", false, 0},
+		{"preview with retirement", true, 0},
+		{"maintenance expand", false, OAuthProxyMaintenanceExpand},
+		{"maintenance activate", true, OAuthProxyMaintenanceActivate},
+	} {
+		state := &storeState{
+			config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: tc.phase,
 			features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
-		}}
+		}
+		if tc.retirement {
+			state.proxyPreviewRetirement = &oauthpg.ProxyRetirementAuthority{}
+		}
 		base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		catalog, err := stores.socialOAuthMigrationCatalog(t.Context(), base[:1])
+		catalog, err := StoreSet{state: state}.socialOAuthMigrationCatalog(t.Context(), base[:1])
 		if err != nil {
-			t.Fatal(err)
+			t.Fatal(tc.name, err)
 		}
 		preview := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth" })
-		if phase == 0 {
-			if preview < 0 || slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth_preview_clock_lead" }) {
-				t.Fatal("preview clock lead selected without preview retirement")
-			}
-			continue
+		if preview < 0 || preview+1 >= len(catalog) || catalog[preview+1].namespace != proxyPreviewClockLeadHistory {
+			t.Fatal("preview clock lead does not directly follow the preview history", tc.name)
 		}
-		if preview < 0 || preview+1 >= len(catalog) || catalog[preview+1].namespace != "identity_social_oauth_preview_clock_lead" {
-			t.Fatal("preview clock lead does not directly follow the preview history", phase)
+		if slices.ContainsFunc(catalog[preview].history, func(step migrations.Migration) bool { return step.Version() == 4 || step.Version() == 5 }) {
+			t.Fatal("plain preview retirement selected", tc.name)
 		}
 		lead := catalog[preview+1]
 		highest := catalog[preview].history[len(catalog[preview].history)-1].Version()
 		if len(lead.history) != 3 || lead.history[0].Version() <= highest || len(lead.guards) != 1 {
-			t.Fatal("preview clock lead not allocated above the preview history", phase, highest)
+			t.Fatal("preview clock lead not allocated above the preview history", tc.name, highest)
+		}
+		retire := tc.retirement || tc.phase.valid()
+		follows := preview+2 < len(catalog) && catalog[preview+2].namespace == "identity_social_oauth_preview_lead_retirement"
+		if follows != retire || slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth_preview_lead_retirement" }) != retire {
+			t.Fatal("lead retirement selection", tc.name, follows)
+		}
+		if retire {
+			retirement := catalog[preview+2]
+			if len(retirement.history) != 3 || retirement.history[0].Version() <= lead.history[2].Version() || retirement.owners[retirement.history[0].Version()] != "identity/oauth/postgres" {
+				t.Fatal("lead retirement not allocated above the clock lead", tc.name)
+			}
 		}
 	}
 }
@@ -166,28 +191,26 @@ func TestMFAClockLeadReadinessClassification(t *testing.T) {
 	}
 }
 
-// Once the preview clock lead is selected, readiness requires its shape check
-// in place of the preview retirement shape check its cutover replaced.
+// A deployment that installed the plain preview retirement keeps its stages,
+// and the clock lead swaps their shape check. Readiness then requires the
+// clock-lead shape check in place of the retirement shape check.
 func TestProxyPreviewClockLeadReadinessReplacesRetirementShape(t *testing.T) {
-	stores := StoreSet{state: &storeState{
-		config: VelocityStoreConfiguration{Schema: "preview_risk"}, proxyMaintenance: OAuthProxyMaintenanceExpand,
-		features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
-	}}
-	base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(t.Context())
+	retirement, guard, err := proxyRetirementMigrationSuffix(t.Context(), "preview_oauth", kernel.OAuthProxyRetirePreview)
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := stores.socialOAuthMigrationCatalog(t.Context(), base[:1])
+	preview := migrationHistory{namespace: "identity_social_oauth", history: retirement, owners: map[migrations.Version]ModuleID{}, guards: []migrationGuard{guard}}
+	lead, err := proxyPreviewClockLeadMigrationHistory(t.Context(), "preview_oauth")
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview := catalog[slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth" })]
-	retirement, lead := false, false
+	catalog := []migrationHistory{preview, lead}
+	retired, leading := false, false
 	for _, guard := range proxyPreviewClockLeadReadinessGuards(catalog, preview, preview.guards) {
-		retirement = retirement || slices.Contains(guard.constraints, proxyPreviewRetirementShapeName)
-		lead = lead || slices.Contains(guard.constraints, proxyPreviewClockLeadShapeName)
+		retired = retired || slices.Contains(guard.constraints, proxyPreviewRetirementShapeName)
+		leading = leading || slices.Contains(guard.constraints, proxyPreviewClockLeadShapeName)
 	}
-	if retirement || !lead {
-		t.Fatal("readiness still requires the replaced retirement shape", retirement, lead)
+	if retired || !leading {
+		t.Fatal("readiness still requires the replaced retirement shape", retired, leading)
 	}
 }

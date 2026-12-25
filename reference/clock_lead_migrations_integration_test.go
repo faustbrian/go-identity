@@ -16,6 +16,8 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
@@ -236,4 +238,179 @@ func releaseCreatedAuditRoles(t *testing.T, ctx context.Context, db *sql.DB) {
 			t.Error("release created audit roles", err)
 		}
 	})
+}
+
+// previewClockLeadFixture is a fresh database with the shared history and the
+// preview binding step of identity_social_oauth; the earlier OAuth steps need
+// the full social account prefix. It returns the catalog the preview
+// composition selects offline, a pool on the database, and a reader of the
+// preview table's shape CHECK constraints.
+func previewClockLeadFixture(t *testing.T, ctx context.Context) (*sql.DB, *database.Pool, *storeState, []migrationHistory, migrationHistory, func() string) {
+	t.Helper()
+	db, dsn := clockLeadFreshDatabase(t, ctx)
+	state := &storeState{
+		config:   VelocityStoreConfiguration{Schema: "preview_risk"},
+		features: &featureState{socialOAuth: &socialOAuthState{schema: "preview_oauth"}, oauthProxyPreview: &oauthProxyPreviewState{}},
+	}
+	base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := StoreSet{state: state}.socialOAuthMigrationCatalog(ctx, base[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	oauth := catalog[slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth" })]
+	binding := slices.IndexFunc(oauth.history, func(step migrations.Migration) bool { return step.Version() == 3 })
+	if binding < 0 {
+		t.Fatal("preview binding step missing")
+	}
+	oauth.history = oauth.history[binding : binding+1]
+	if _, err := db.ExecContext(ctx, "CREATE SCHEMA preview_oauth"); err != nil {
+		t.Fatal(err)
+	}
+	applyClockLeadHistories(t, ctx, db, []migrationHistory{base[0], oauth})
+	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_ = pool.Close(cleanup)
+	})
+	checks := func() string {
+		var defs string
+		if err := db.QueryRowContext(ctx, `SELECT coalesce(string_agg(c.conname||(CASE WHEN c.convalidated THEN '' ELSE ' NOT VALID' END),';' ORDER BY c.conname),'') FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('preview_oauth.proxy_preview_bindings') AND c.contype='c'
+ AND (c.conname IN ('proxy_preview_bindings_check2','proxy_preview_bindings_retirement_shape') OR c.conname LIKE '%lead%')`).Scan(&defs); err != nil {
+			t.Fatal(err)
+		}
+		return defs
+	}
+	if checks() != "proxy_preview_bindings_check2" {
+		t.Fatal("preview binding fixture shape", checks())
+	}
+	return db, pool, state, catalog, oauth, checks
+}
+
+func namedHistory(t *testing.T, catalog []migrationHistory, namespace string) migrationHistory {
+	t.Helper()
+	index := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == namespace })
+	if index < 0 {
+		t.Fatal("history not selected", namespace)
+	}
+	return catalog[index]
+}
+
+// TestProxyPreviewClockLeadThenRetirement installs the clock lead with a
+// preview-only selection, then enables preview retirement. The catalog
+// selects the lead retirement after the lead, and an out-of-catalog lead
+// retirement also accepts the clock-lead check. Both end with the retirement
+// shape under the clock-lead name.
+func TestProxyPreviewClockLeadThenRetirement(t *testing.T) {
+	for _, path := range []string{"catalog", "outside the catalog"} {
+		t.Run(path, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db, pool, state, catalog, _, checks := previewClockLeadFixture(t, ctx)
+			applyClockLeadHistories(t, ctx, db, []migrationHistory{namedHistory(t, catalog, proxyPreviewClockLeadHistory)})
+			if checks() != "proxy_preview_bindings_clock_lead_shape" {
+				t.Fatal("preview-only selection did not install the clock lead", checks())
+			}
+			if path == "catalog" {
+				state.pool = pool
+				state.proxyPreviewRetirement = &oauthpg.ProxyRetirementAuthority{}
+				base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				retired, err := StoreSet{state: state}.socialOAuthMigrationCatalog(ctx, base[:1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if slices.ContainsFunc(namedHistory(t, retired, "identity_social_oauth").history, func(step migrations.Migration) bool { return step.Version() == 4 }) {
+					t.Fatal("plain preview retirement selected after the clock lead")
+				}
+				applyClockLeadHistories(t, ctx, db, []migrationHistory{namedHistory(t, retired, "identity_social_oauth_preview_lead_retirement")})
+			} else {
+				steps, err := (oauthpg.ProxyPreviewLeadRetirementMigrationSource{Schema: "preview_oauth", Version: 101}).Load(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, step := range steps {
+					if _, err := db.ExecContext(ctx, step.UpSQL()); err != nil {
+						t.Fatal("out-of-catalog lead retirement", step.Name(), err)
+					}
+				}
+			}
+			requirePreviewRetirementWithLead(t, ctx, db, checks)
+		})
+	}
+}
+
+// TestProxyPreviewRetirementThenClockLead installs the plain preview
+// retirement first, through the catalog's recorded stages or outside it.
+// The catalog keeps the plain stages and no lead retirement, and the clock
+// lead swaps the retirement shape check.
+func TestProxyPreviewRetirementThenClockLead(t *testing.T) {
+	for _, path := range []string{"catalog", "outside the catalog"} {
+		t.Run(path, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db, pool, state, _, oauth, checks := previewClockLeadFixture(t, ctx)
+			plain, _, err := proxyRetirementMigrationSuffix(ctx, "preview_oauth", kernel.OAuthProxyRetirePreview)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if path == "catalog" {
+				recorded := oauth
+				recorded.history = append(slices.Clone(oauth.history), plain...)
+				applyClockLeadHistories(t, ctx, db, []migrationHistory{recorded})
+				state.proxyPreviewRetirement = &oauthpg.ProxyRetirementAuthority{}
+			} else {
+				for _, step := range plain {
+					if _, err := db.ExecContext(ctx, step.UpSQL()); err != nil {
+						t.Fatal("out-of-catalog plain retirement", step.Name(), err)
+					}
+				}
+			}
+			if checks() != "proxy_preview_bindings_retirement_shape" {
+				t.Fatal("plain retirement fixture shape", checks())
+			}
+			state.pool = pool
+			base, err := (StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "preview_risk"}}}).migrationCatalog(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected, err := StoreSet{state: state}.socialOAuthMigrationCatalog(ctx, base[:1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.ContainsFunc(selected, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth_preview_lead_retirement" }) {
+				t.Fatal("lead retirement selected over the installed plain retirement")
+			}
+			if path == "catalog" && !slices.ContainsFunc(namedHistory(t, selected, "identity_social_oauth").history, func(step migrations.Migration) bool { return step.Version() == 4 }) {
+				t.Fatal("recorded plain retirement dropped from the catalog")
+			}
+			applyClockLeadHistories(t, ctx, db, []migrationHistory{namedHistory(t, selected, proxyPreviewClockLeadHistory)})
+			requirePreviewRetirementWithLead(t, ctx, db, checks)
+		})
+	}
+}
+
+// requirePreviewRetirementWithLead requires the single validated clock-lead
+// check carrying the retirement shape: a retired row whose retirement trails
+// its issue time within the lead is admitted, and one beyond it is refused.
+func requirePreviewRetirementWithLead(t *testing.T, ctx context.Context, db *sql.DB, checks func() string) {
+	t.Helper()
+	if checks() != "proxy_preview_bindings_clock_lead_shape" {
+		t.Fatal("preview table does not end with the clock-lead check alone", checks())
+	}
+	var def string
+	if err := db.QueryRowContext(ctx, `SELECT pg_catalog.pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass('preview_oauth.proxy_preview_bindings') AND c.conname='proxy_preview_bindings_clock_lead_shape'`).Scan(&def); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(def, "retired_at") || !strings.Contains(def, "settled_at") || !strings.Contains(def, "00:00:05") {
+		t.Fatal("clock-lead check does not carry the retirement shape with the lead", def)
+	}
 }

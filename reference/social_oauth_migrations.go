@@ -107,6 +107,7 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		return nil, err
 	}
 	oauthHistory := migrationHistory{namespace: "identity_social_oauth", history: append(rp, vault...), owners: map[migrations.Version]ModuleID{1: "identity/oauth/postgres", 2: "identity/oauth/postgres"}, guards: []migrationGuard{{version: 1, schema: schema}, {version: 2, schema: schema, tables: []string{"token_sets"}}}}
+	leadRetirement := false
 	if f.oauthProxyPreview != nil {
 		const previewVersion = 3
 		bindings, err := (oauthpg.ProxyPreviewBindingMigrationSource{Schema: schema, Version: previewVersion}).Load(ctx)
@@ -117,6 +118,13 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		oauthHistory.owners[previewVersion] = "identity/oauth/postgres"
 		oauthHistory.guards = append(oauthHistory.guards, migrationGuard{version: previewVersion, schema: schema, tables: []string{"proxy_preview_bindings"}})
 		if s.state.proxyPreviewRetirement != nil || s.state.proxyMaintenance.valid() {
+			plain, err := s.proxyPreviewPlainRetirementInstalled(ctx, schema)
+			if err != nil {
+				return nil, err
+			}
+			leadRetirement = !plain
+		}
+		if !leadRetirement && (s.state.proxyPreviewRetirement != nil || s.state.proxyMaintenance.valid()) {
 			retirement, guard, err := proxyRetirementMigrationSuffix(ctx, schema, kernel.OAuthProxyRetirePreview)
 			if err != nil {
 				return nil, err
@@ -143,16 +151,23 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	catalog = append(catalog, oauthHistory)
-	// Preview retirement drops the base shape check by name, so it cannot
-	// follow the clock lead, and it may be installed outside this catalog.
-	// The clock lead is selected only together with the retirement stages,
-	// which this catalog then orders before it.
-	if f.oauthProxyPreview != nil && (s.state.proxyPreviewRetirement != nil || s.state.proxyMaintenance.valid()) {
+	// Every preview deployment gets the clock lead. Preview retirement follows
+	// it as the lead retirement history, unless the plain retirement is
+	// already installed, which keeps its recorded stages and which the clock
+	// lead then swaps.
+	if f.oauthProxyPreview != nil {
 		lead, err := proxyPreviewClockLeadMigrationHistory(ctx, schema)
 		if err != nil {
 			return nil, err
 		}
 		catalog = append(catalog, lead)
+		if leadRetirement {
+			retirement, err := proxyPreviewLeadRetirementMigrationHistory(ctx, schema)
+			if err != nil {
+				return nil, err
+			}
+			catalog = append(catalog, retirement)
+		}
 	}
 	if h := f.socialOAuth.http; h != nil && h.FormPost {
 		formPost, err := (oauthpg.FormPostMigrationSource{Schema: schema, Version: 1}).Load(ctx)

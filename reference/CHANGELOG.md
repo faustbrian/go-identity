@@ -35,12 +35,16 @@
   sessions stay excluded. HTTPS journeys prove a TOTP and a security-key
   session revoke the same user's sessions by ID and cannot revoke another
   user's.
-- Select the OAuth preview clock lead only together with preview retirement
-  (directly or through proxy maintenance), which the catalog then orders
-  before it, and require its shape check at readiness in place of the
-  retirement shape check its cutover replaces. Preview retirement drops the
-  base shape check by name and may be installed outside the catalog, so a
-  preview deployment without retirement keeps the exact preview shape check.
+- Select the OAuth preview clock lead for every preview deployment, and
+  require its shape check at readiness in every case. Preview retirement,
+  selected directly or through proxy maintenance, now installs
+  `oauthpg.ProxyPreviewLeadRetirementMigrationSource` after the clock lead in
+  the `identity_social_oauth_preview_lead_retirement` namespace (versions
+  2004–2006), which accepts the base or the clock-lead shape check. A
+  deployment that already installed the plain preview retirement keeps its
+  recorded stages, and the clock lead swaps their shape check. To enable
+  preview retirement outside the catalog after the clock lead, apply the lead
+  retirement source; the plain one drops the base check by name and fails.
 
 - Add `UserAnonymization.ImpersonationReasons` and
   `FeatureSet.UserAnonymizationImpersonationReasons`. A composition with the
