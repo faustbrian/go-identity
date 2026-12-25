@@ -565,6 +565,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationLocalePreferences(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the locale worker")
 	}
+	if c.UserAnonymization.ImpersonationReasons != nil {
+		proveReferenceImpersonationReasonAnonymization(t, ctx, f, features, result)
+	} else if worker, err := features.UserAnonymizationImpersonationReasons(); err == nil || worker != nil {
+		t.Fatal("account anonymization alone enabled the impersonation reason worker")
+	}
 	if c.UserAnonymization.OAuth != nil {
 		proveReferenceOAuthAnonymization(t, ctx, f, features, owner, admin, result)
 	} else if worker, err := features.UserAnonymizationOAuth(); err == nil || worker != nil {

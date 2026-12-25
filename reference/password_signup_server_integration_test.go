@@ -440,6 +440,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCompletion              bool
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
+	anonymizeImpersonationReasons           bool
 	anonymizeOAuth                          bool
 	anonymizeAPIKey                         bool
 	anonymizePendingStatus                  bool
@@ -2663,6 +2664,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.anonymizeLocalePreferences {
 			configureReferenceLocaleAnonymization(t, &c)
+		}
+		if extensions.anonymizeImpersonationReasons {
+			configureReferenceImpersonationAnonymization(t, &c)
 		}
 		if extensions.anonymizeAPIKey {
 			configureReferenceAPIKeyAnonymization(t, &c)

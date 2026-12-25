@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `UserAnonymization.ImpersonationReasons` and
+  `FeatureSet.UserAnonymizationImpersonationReasons`. A composition with the
+  impersonation store and user anonymization must select it. Selecting user
+  anonymization now installs the full v1-v13 impersonation chain for every
+  impersonation profile. Run the worker's `Resume` pass on a bounded schedule,
+  at least once per approval lifetime, so scopes held pending by live grants
+  complete.
 - Breaking: `OrganizationDeletionConfiguration.Profile.Consumers` must name
   exactly the deletion consumers this graph composes
   (`FeatureSet.OrganizationDeletionComposedConsumers`, today only

@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.oauthApplication != nil || n.apiKeyApplication != nil || n.emailApplication
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.apiKeyApplication != nil || n.emailApplication
 }
 
 // requireEmailOwnerApplication refuses a composition whose shared owner chain
@@ -98,6 +98,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	}
 	if n.localePreferences != nil {
 		modules = append(modules, "identity/i18n")
+	}
+	if n.impersonationReasons != nil {
+		modules = append(modules, "identity/impersonation/postgres")
 	}
 	if n.queuedDelivery != nil {
 		modules = append(modules, "identity/delivery/postgres")
@@ -214,6 +217,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.localePreferences != nil {
 		if err := s.requireUserAnonymizationLocalePreferenceStorage(ctx); err != nil {
 			return err
+		}
+	}
+	if n.impersonationReasons != nil {
+		if err := n.impersonationReasons.CheckSchema(ctx); err != nil {
+			return identity.UnavailableError{}
 		}
 	}
 	if n.apiKey != nil {
@@ -474,6 +482,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			guards: []migrationGuard{{version: 1, schema: issuanceSchema, tables: []string{"session_issuances_subject_order"}}}})
 	}
 	catalog, err = s.userAnonymizationLocalePreferenceMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.userAnonymizationImpersonationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

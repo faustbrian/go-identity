@@ -14,6 +14,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	i18npg "github.com/faustbrian/go-identity/i18n/postgres"
+	impersonationpg "github.com/faustbrian/go-identity/impersonation/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	"github.com/faustbrian/go-identity/password"
@@ -95,6 +96,11 @@ type UserAnonymizationConfiguration struct {
 	// LocalePreferences selects the trusted native locale cleanup worker and
 	// its history. It adds no routes or automatic dispatch.
 	LocalePreferences *UserAnonymizationLocalePreferenceConfig
+	// ImpersonationReasons selects the trusted identity/impersonation reason
+	// erasure worker and its history. It requires the impersonation store and
+	// installs the full v1-v13 impersonation chain. It adds no routes; the
+	// deployment runs its Resume pass on a bounded schedule.
+	ImpersonationReasons *UserAnonymizationImpersonationReasonConfig
 	// OAuth selects the trusted identity/oauth custody erasure worker, its
 	// owner application and its history. It is required whenever SocialOAuth
 	// is composed, needs unlink revocation history, and adds no routes or
@@ -370,6 +376,8 @@ type userAnonymizationState struct {
 	localePreferences                     *i18npg.UserAnonymizePreferenceContributor
 	localeOwnerApplicationHistory         bool
 	localeApplication                     *kernel.UserAnonymizeLocaleApplication
+	impersonationReasons                  *impersonationpg.UserAnonymizeReasonContributor
+	impersonationApplication              *kernel.UserAnonymizeImpersonationApplication
 	oauthSchema                           string
 	oauth                                 *oauthpg.UserAnonymization
 	oauthApplication                      *kernel.UserAnonymizeOAuthApplication
@@ -594,6 +602,11 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 		c.LocalePreferences == nil && !c.RetainLocalePreferenceHistory {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_locale_preferences"}
 	}
+	// Settlement needs every frozen consumer, so a composition with an
+	// impersonation store must select its reason erasure worker.
+	if (c.UserAnonymization.ImpersonationReasons != nil) != (c.Impersonation != nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_impersonation_reasons"}
+	}
 	if (c.UserAnonymization.QueuedDelivery != nil || c.UserAnonymization.RetainQueuedDeliveryHistory || c.UserAnonymization.RetainExpiredDeliveryHistory) &&
 		(c.Delivery == nil || !c.Delivery.Enqueue.StateTracking) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_queued_delivery"}
@@ -762,6 +775,26 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			}
 		}
 	}
+	var impersonationReasons *impersonationpg.UserAnonymizeReasonContributor
+	var impersonationApplication *kernel.UserAnonymizeImpersonationApplication
+	if keys := n.ImpersonationReasons; keys != nil {
+		impersonationReasons, err = impersonationpg.NewUserAnonymizeReasonContributor(d.PostgreSQL, impersonationpg.UserAnonymizeReasonConfig{
+			MaximumDuration: min(config.MaximumDuration, 5*time.Second), ConsumerContract: n.ConsumerContracts["identity/impersonation"],
+			RetentionPolicyVersion: n.RetentionPolicyVersion, CurrentKeyVersion: keys.CurrentKeyVersion, RetainedKeys: keys.RetainedKeys,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if keys.EnableOwnerApplication {
+			impersonationApplication, err = kernel.NewUserAnonymizeImpersonationApplication(d.PostgreSQL, kernel.UserAnonymizeImpersonationApplicationConfig{
+				ConsumerContract: n.ConsumerContracts["identity/impersonation"], RetentionPolicyVersion: n.RetentionPolicyVersion,
+				MaximumDuration: config.MaximumDuration, Completion: impersonationReasons,
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	oauthSchema, oauth, oauthApplication, err := composeUserAnonymizationOAuth(c, d, config.MaximumDuration)
 	if err != nil {
 		return nil, err
@@ -901,6 +934,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
+		impersonationReasons: impersonationReasons, impersonationApplication: impersonationApplication,
 		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication,
 		emailApplication:      n.EnableEmailOwnerApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
