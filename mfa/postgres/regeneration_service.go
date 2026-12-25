@@ -184,8 +184,8 @@ func (s *RecoveryRegenerationService) RecoveryRegenerate(ctx context.Context, r 
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			for _, code := range out.RecoveryCodes.Codes {

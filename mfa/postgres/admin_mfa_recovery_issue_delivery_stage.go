@@ -81,7 +81,7 @@ func RestoreAdminMFARecoveryIssueDelivery(ctx context.Context, command identity.
 	if ctx == nil || generation == 0 || c.Issuer == nil || c.Codec == nil || c.Delivery == nil || plan.CapabilityIssuance == nil || plan.Delivery == nil {
 		return out, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	b, err := adminMFARecoveryIssueDeliveryCommand(command, intent, original)
@@ -112,7 +112,7 @@ func RestoreAdminMFARecoveryIssueDelivery(ctx context.Context, command identity.
 	if err != nil || !reflect.DeepEqual(declared, *plan.Delivery) || !adminMFARecoveryIssueDeliveryPair(b, original.ExpiresAt, *plan.CapabilityIssuance, declared) {
 		return out, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	native.issuanceWire, native.deliveryWire = bytes.Clone(issuanceWire), bytes.Clone(deliveryWire)
@@ -152,7 +152,7 @@ func StageAdminMFARecoveryIssueDelivery(ctx context.Context, w kernel.Work, owne
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {

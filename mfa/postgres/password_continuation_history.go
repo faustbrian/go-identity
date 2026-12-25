@@ -33,7 +33,7 @@ func VerifyHistoricalPasswordContinuation(ctx context.Context, tx pgx.Tx, bindin
 	if ctx == nil {
 		return identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if tx == nil || primaryDigest == ([32]byte{}) || plan.ScopeDigest == ([32]byte{}) || plan.PolicyVersion == 0 || plan.FactorVersion == 0 {
@@ -90,15 +90,15 @@ WHERE c.tenant_id=$1 AND c.origin_purpose=$2 AND c.origin_command_id=$3`, string
 	defer clear(wire)
 	defer clear(erasedPrimaryDigest)
 	if err != nil {
-		if bounded.Err() != nil {
-			return bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return identity.ForbiddenError{}
 		}
 		return identity.UnavailableError{}
 	}
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return err
 	}
 	if !original || child != string(plan.ID) || user != string(plan.UserID) || source != binding.AnonymousFlowID || !bytes.Equal(digest, plan.ScopeDigest[:]) {
@@ -119,7 +119,7 @@ WHERE c.tenant_id=$1 AND c.origin_purpose=$2 AND c.origin_command_id=$3`, string
 		if err != nil || generation == 0 || strconv.FormatUint(generation, 10) != erasedGeneration || !bytes.Equal(erasedPrimaryDigest, expectedPrimaryHistory[:]) {
 			return identity.ForbiddenError{}
 		}
-		return bounded.Err()
+		return identity.CallerCause(bounded)
 	}
 	// original_scope is always the canonical initial pending projection. Restore
 	// that projection only; current state and remaining attempts cannot change
@@ -143,5 +143,5 @@ WHERE c.tenant_id=$1 AND c.origin_purpose=$2 AND c.origin_command_id=$3`, string
 	if string(s.PrimaryProofID) != string(binding.CommandID) || s.PrimaryProofDigest != primaryDigest || !s.PrimaryProofExpiresAt.Equal(plan.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
-	return bounded.Err()
+	return identity.CallerCause(bounded)
 }

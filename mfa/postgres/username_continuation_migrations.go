@@ -2,6 +2,7 @@ package mfapostgres
 
 import (
 	"context"
+	identity "github.com/faustbrian/go-identity"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -24,7 +25,7 @@ func (s UsernameContinuationMigrationSource) Load(ctx context.Context) ([]migrat
 	if ctx == nil {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	constraint := "continuations_origin_purpose_check"

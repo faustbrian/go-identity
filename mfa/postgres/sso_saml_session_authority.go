@@ -48,7 +48,7 @@ func RequireSSOSAMLSessionFactors(ctx context.Context, w kernel.Work, owner kern
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := ssoSAMLSessionFactors(record)
@@ -67,7 +67,7 @@ func RequireSSOSAMLLogoutStartFactors(ctx context.Context, w kernel.Work, owner 
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := ssoSAMLSessionFactors(record)

@@ -20,7 +20,7 @@ func RequireImpersonationActorTOTPSessionFactor(ctx context.Context, w kernel.Wo
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	binding, registration, _, err := w.FeatureScope(owner)

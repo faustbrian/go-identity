@@ -64,8 +64,8 @@ func (s *TOTPConfirmationService) EnrollmentConfirmationRateSource(ctx context.C
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			lifetime, until = 0, time.Time{}
@@ -162,8 +162,8 @@ func (s *TOTPConfirmationService) TotpVerify(ctx context.Context, r mfa.TotpVeri
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.Enrollment = mfa.Enrollment{}

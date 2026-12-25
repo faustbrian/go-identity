@@ -26,7 +26,7 @@ func RecoverPasskeyContinuation(ctx context.Context, w kernel.RecoveryWork, owne
 	if ctx == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	challenge, err := w.PasskeyMFAChallenge(owner)
@@ -44,7 +44,7 @@ func recoverPasskeyContinuation(ctx context.Context, query func(context.Context,
 	if ctx == nil || query == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	id, err := base64.RawURLEncoding.DecodeString(string(b.CommandID))
@@ -66,8 +66,8 @@ LEFT JOIN identity.commands j ON j.command_id=c.origin_command_id AND j.tenant_i
 WHERE c.tenant_id=$1 AND c.origin_purpose='identity.passkey.signin-verify' AND c.origin_command_id=$2`, []any{string(b.TenantID), id}, &child, &user, &source, &digest, &wire, &attempts, &issued, &expires, &original)
 	defer clear(wire)
 	if err != nil {
-		if ctx.Err() != nil {
-			return kernel.RecoveryUnknown, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return kernel.RecoveryUnknown, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return kernel.RecoveryNotCommitted, nil
@@ -87,7 +87,7 @@ WHERE c.tenant_id=$1 AND c.origin_purpose='identity.passkey.signin-verify' AND c
 	if source != string(s.SourcePreAuthID) {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	return kernel.RecoveryCommitted, nil

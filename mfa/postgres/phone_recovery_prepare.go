@@ -142,7 +142,7 @@ func (v *PhoneRecoveryTOTPVerifier) Prepare(ctx context.Context, snapshot TOTPFa
 	if ctx == nil || v == nil || v.crypto == nil || v.keyVersion == 0 || snapshot.custody == nil {
 		return PreparedPhoneRecoveryTOTP{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return PreparedPhoneRecoveryTOTP{}, err
 	}
 	m, err := snapshot.Metadata()
@@ -169,8 +169,8 @@ func (v *PhoneRecoveryTOTPVerifier) Prepare(ctx context.Context, snapshot TOTPFa
 	defer cancel()
 	plain, err := v.crypto.Decrypt(bounded, envelope.DecryptRequest{Envelope: sealed, Context: binding})
 	defer clear(plain)
-	if bounded.Err() != nil {
-		return PreparedPhoneRecoveryTOTP{}, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return PreparedPhoneRecoveryTOTP{}, cause
 	}
 	if err != nil || len(plain) < 20 || len(plain) > 128 {
 		return PreparedPhoneRecoveryTOTP{}, identity.UnavailableError{}

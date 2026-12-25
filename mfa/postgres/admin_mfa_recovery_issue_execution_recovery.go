@@ -36,7 +36,7 @@ func RecoverAdminMFARecoveryIssueParticipant(ctx context.Context, w kernel.Recov
 	if ctx == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	binding, registration, life, err := w.FeatureScope(owner)
@@ -50,7 +50,7 @@ func recoverAdminMFARecoveryIssueParticipant(ctx context.Context, query func(con
 	if ctx == nil || query == nil || !adminMFARecoveryIssueExecutionRecoveryScope(binding, registration, life, reference, intent) {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	// The existing original reader requires a complete store, but this borrowed
@@ -75,8 +75,8 @@ func recoverAdminMFARecoveryIssueParticipant(ctx context.Context, query func(con
 	}
 	var reserved []byte
 	err = query(ctx, adminMFARecoveryIssueExecutionOriginalSQL, args, &reserved)
-	if ctx.Err() != nil {
-		return kernel.RecoveryUnknown, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return kernel.RecoveryUnknown, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.RecoveryUnknown, nil
@@ -95,8 +95,8 @@ func recoverAdminMFARecoveryIssueParticipant(ctx context.Context, query func(con
 	}
 	var associated bool
 	err = query(ctx, adminMFARecoveryIssueExecutionAssociationSQL, []any{string(binding.TenantID), id}, &associated)
-	if ctx.Err() != nil {
-		return kernel.RecoveryUnknown, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return kernel.RecoveryUnknown, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.RecoveryNotCommitted, nil

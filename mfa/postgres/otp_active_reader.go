@@ -66,7 +66,7 @@ func (r *OTPFactorReader) ReadForStepUp(ctx context.Context, original session.Ge
 	if ctx == nil || r == nil || r.continuation == nil || r.directory == nil || r.continuation.pool == nil || r.continuation.pool.Raw() == nil {
 		return zero, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil || original.ValidateAt(time.Now()) != nil {
@@ -89,8 +89,8 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND f.state=2 AND f.con
 AND f.channel='email' AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'
 AND i.kind='email' AND i.verified AND i.verification_state=2 AND i.verified_at IS NOT NULL
 AND i.version=f.identifier_version AND i.verification_version=f.verification_version`, string(spec.TenantID), string(spec.UserID), factorID).Scan(&enrollment, &row, &authority, &identifier, &iv, &vv, &destination)
-	if bounded.Err() != nil {
-		return zero, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return zero, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, identity.ForbiddenError{}
@@ -114,7 +114,7 @@ AND i.version=f.identifier_version AND i.verification_version=f.verification_ver
 	if recipient.Suppressed || recipient.Identifier.ID != metadata.IdentifierID || recipient.Identifier.Version != metadata.IdentifierVersion || recipient.Verification.Version != metadata.VerificationVersion || original.ValidateAt(time.Now()) != nil {
 		return zero, identity.ForbiddenError{}
 	}
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return zero, err
 	}
 	owned := otpActiveFactorCustody{metadata: OTPActiveFactorMetadata{Factor: metadata, SessionID: spec.SessionID, SessionVersion: spec.Version, ValidUntil: original.ValidUntil()}, recipient: recipient}

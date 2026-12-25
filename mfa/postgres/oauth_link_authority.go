@@ -31,7 +31,7 @@ func RequireOAuthLinkStartFactors(ctx context.Context, w kernel.Work, owner kern
 	if ctx == nil || owner == nil || expectedVersion == 0 {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	s, ok := original.Feature()
@@ -61,7 +61,7 @@ func RequireOAuthLinkPreparationFactors(ctx context.Context, w kernel.AccountLin
 	if ctx == nil || owner == nil || expectedVersion == 0 {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	s, err := w.Command(owner)
@@ -81,7 +81,7 @@ func RequireOAuthLinkFactors(ctx context.Context, w kernel.AccountLinkWork, owne
 	if ctx == nil || owner == nil || expectedVersion == 0 {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	s, _, err := w.Command(owner)

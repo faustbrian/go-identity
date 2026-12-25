@@ -188,8 +188,8 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 	proof := auth.ReauthenticationProof{Proof: r.FactorProof, SessionID: s.SessionID, SessionVersion: s.Version, Action: p.operation().OperationID}
 	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: auth.Purpose(p.operation().OperationID), Audience: p.state.evidenceProfile().audience}, SessionID: s.SessionID, SessionVersion: s.Version, Action: p.operation().OperationID, MaximumAge: p.state.config.MaximumAge}
 	if err := p.state.validator.ValidateReauthenticationProof(ctx, proof, use); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return nil, cause
 		}
 		if factorProofDenial(err) {
 			return nil, identity.ProofDeniedError{}
@@ -492,8 +492,8 @@ func (a *factorUpdateAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a == nil || a.phase == nil || a.phase.input == nil {
 		return invalidAuthority()
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if !time.Now().Before(a.phase.input.Until) {
 		return identity.ForbiddenError{}

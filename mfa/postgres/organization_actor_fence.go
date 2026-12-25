@@ -24,7 +24,7 @@ func RequireOrganizationActorTOTPSessionFactor(ctx context.Context, w kernel.Wor
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	binding, registration, _, err := w.FeatureScope(owner)
@@ -63,7 +63,7 @@ func RequireOrganizationActorPasskeySessionFactors(ctx context.Context, w kernel
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := passkeySessionFactorRecord(record)
@@ -75,8 +75,8 @@ func RequireOrganizationActorPasskeySessionFactors(ctx context.Context, w kernel
 		return invalidAuthority()
 	}
 	_, err = readKnownEmptyFactors(ctx, w, binding, spec.UserID, version)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	return err
 }

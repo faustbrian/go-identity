@@ -82,8 +82,8 @@ func (s *OTPEnrollmentConfirmationService) OtpVerify(ctx context.Context, r mfa.
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.Enrollment = mfa.Enrollment{}

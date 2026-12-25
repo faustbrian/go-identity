@@ -102,7 +102,7 @@ func (r *TOTPFactorReader) Read(ctx context.Context, grant capability.Grant, iss
 	if ctx == nil || r == nil || r.continuation == nil {
 		return TOTPFactorSnapshot{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return TOTPFactorSnapshot{}, err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {
@@ -139,8 +139,8 @@ AND c.continuation_id=$5 AND c.scope_digest=$6 AND c.version=$7::numeric
 AND c.state IN(1,2) AND c.attempts_remaining>0 AND c.expires_at>clock_timestamp()`, string(s.TenantID), string(s.SubjectID), factorID, strconv.FormatUint(s.FactorVersion, 10), string(s.ID), digest[:], strconv.FormatUint(s.Version, 10)).Scan(&wire, &enrollmentVersion, &rowVersion, &last, &algorithm, &digits, &period, &skew, &profileIssuer)
 	defer clear(wire)
 	if err != nil {
-		if bounded.Err() != nil {
-			return TOTPFactorSnapshot{}, bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return TOTPFactorSnapshot{}, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return TOTPFactorSnapshot{}, identity.ForbiddenError{}
@@ -174,7 +174,7 @@ AND c.state IN(1,2) AND c.attempts_remaining>0 AND c.expires_at>clock_timestamp(
 	if _, err := envelope.ParseEnvelope(wire); err != nil {
 		return TOTPFactorSnapshot{}, identity.ForbiddenError{}
 	}
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return TOTPFactorSnapshot{}, err
 	}
 	owned := totpFactorCustody{metadata: TOTPFactorMetadata{TenantID: s.TenantID, UserID: identity.UserID(s.SubjectID), FactorID: factorID, EnrollmentVersion: ev, RowVersion: rv, FactorAuthorityVersion: s.FactorVersion, ContinuationID: s.ID, ContinuationVersion: s.Version, ScopeDigest: digest, Profile: profile, Replay: replay}, wire: append([]byte(nil), wire...), binding: binding}

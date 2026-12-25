@@ -31,7 +31,7 @@ func RequireActionPrimaryFactors(ctx context.Context, w kernel.Work, owner kerne
 	if ctx == nil || owner == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, ok := command.Feature()
@@ -48,7 +48,7 @@ func RequireActionPrimaryFactors(ctx context.Context, w kernel.Work, owner kerne
 			return err
 		}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 type actionPrimaryFactorSubject struct {
@@ -137,7 +137,7 @@ func RequireActionPrimaryTOTPFactors(ctx context.Context, w kernel.Work, owner k
 	if ctx == nil || owner == nil || actor.EnrollmentVersion == 0 || actor.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {
@@ -165,7 +165,7 @@ func RequireActionPrimaryTOTPFactors(ctx context.Context, w kernel.Work, owner k
 			return err
 		}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // RequireOwnerTransferFactors is RequireActionPrimaryFactors for a
@@ -179,7 +179,7 @@ func RequireOwnerTransferFactors(ctx context.Context, w kernel.Work, owner kerne
 	if ctx == nil || owner == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, ok := command.Feature()
@@ -201,5 +201,5 @@ func RequireOwnerTransferFactors(ctx context.Context, w kernel.Work, owner kerne
 			return err
 		}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

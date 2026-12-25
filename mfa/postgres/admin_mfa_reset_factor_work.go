@@ -47,7 +47,7 @@ func (r AdminMFAResetSecurityKeyRemovals) Check(ctx context.Context, w kernel.Wo
 			return err
 		}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // StageAdminMFAResetFactorWorkWithSecurityKeys is StageAdminMFAResetFactorWork

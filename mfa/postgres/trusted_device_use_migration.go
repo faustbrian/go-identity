@@ -22,7 +22,7 @@ func (s TrustedDeviceUseMigrationSource) Load(ctx context.Context) ([]migrations
 	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64)-2 {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	var result []migrations.Migration

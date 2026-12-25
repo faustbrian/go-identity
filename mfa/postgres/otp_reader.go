@@ -94,7 +94,7 @@ func (r *OTPFactorReader) Read(ctx context.Context, grant capability.Grant, issu
 	if ctx == nil || r == nil || r.continuation == nil || r.directory == nil {
 		return OTPFactorSnapshot{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return OTPFactorSnapshot{}, err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {
@@ -129,8 +129,8 @@ AND i.verified AND i.verification_state=2 AND i.verified_at IS NOT NULL
 AND i.version=f.identifier_version AND i.verification_version=f.verification_version
 AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phone'))`, string(s.TenantID), string(s.SubjectID), factorID, strconv.FormatUint(s.FactorVersion, 10), string(s.ID), digest[:], strconv.FormatUint(s.Version, 10)).Scan(&enrollment, &row, &identifier, &identifierVersion, &verificationVersion, &channel, &canonical)
 	if err != nil {
-		if ctx.Err() != nil {
-			return OTPFactorSnapshot{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return OTPFactorSnapshot{}, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return OTPFactorSnapshot{}, identity.ForbiddenError{}
@@ -171,7 +171,7 @@ AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phon
 		return OTPFactorSnapshot{}, identity.ForbiddenError{}
 	}
 	state := otpFactorCustody{metadata: metadata, recipient: recipient}
-	return OTPFactorSnapshot{custody: func() otpFactorCustody { return state }}, ctx.Err()
+	return OTPFactorSnapshot{custody: func() otpFactorCustody { return state }}, identity.CallerCause(ctx)
 }
 
 // Format redacts correlated factor/recipient metadata.

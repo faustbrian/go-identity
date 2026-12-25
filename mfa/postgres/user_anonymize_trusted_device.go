@@ -61,7 +61,7 @@ func EraseUserAnonymizeTrustedDevicePage(ctx context.Context, tx pgx.Tx, scope k
 	if ctx == nil || selection.ID != "identity/mfa" || page.Limit < 1 || page.Limit > 64 {
 		return zero, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	if _, ok := ctx.Deadline(); !ok {
@@ -118,7 +118,7 @@ func eraseUserAnonymizeTrustedDevices(ctx context.Context, tx pgx.Tx, scope kern
 		result.Erased++
 		result.NextAfter = device
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	return result, nil

@@ -107,7 +107,7 @@ func LockTOTPAttempt(ctx context.Context, w kernel.MFATOTPAttemptWork, owner ker
 	if ctx == nil {
 		return LockedTOTPAttempt{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return LockedTOTPAttempt{}, err
 	}
 	b, err := w.Binding(owner)
@@ -134,7 +134,7 @@ func RecordTOTPAttemptDenial(ctx context.Context, w kernel.MFATOTPAttemptWork, o
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, err := a.live()
@@ -157,8 +157,8 @@ func RecordTOTPAttemptDenial(ctx context.Context, w kernel.MFATOTPAttemptWork, o
 }
 
 func attemptStoreError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.ForbiddenError{}
@@ -271,7 +271,7 @@ func spendMFAAttempt(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuthC
 	if ctx == nil || method != "totp" && method != "otp" && method != "recovery-code" && method != "security-key" {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, err := c.Bindings()

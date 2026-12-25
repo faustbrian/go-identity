@@ -21,7 +21,7 @@ func RequireAPIKeyDeleteExpiredActorTOTPSessionFactor(ctx context.Context, w ker
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	binding, registration, lifecycle, err := w.FeatureScope(owner)

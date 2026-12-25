@@ -92,7 +92,7 @@ func withTOTPEnrollmentCustodyOwner[R any](ctx context.Context, service *TOTPEnr
 	if ctx == nil || service == nil || service.state == nil {
 		return zero, invalidEnrollment()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	if _, bounded := ctx.Deadline(); !bounded {
@@ -120,7 +120,7 @@ func (p *totpEnrollmentPhase) MatchTOTPEnrollmentCustody(ctx context.Context, re
 	if ctx == nil || p == nil || p.state == nil || p.state.method != "totp" || p.state.crypto == nil {
 		return false, invalidEnrollment()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return false, err
 	}
 	config := p.state.config
@@ -150,7 +150,7 @@ func (p *totpEnrollmentPhase) MatchTOTPEnrollmentCustody(ctx context.Context, re
 	if err := decodeEnrollmentJSON(plain, &input); err != nil {
 		return false, err
 	}
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return false, err
 	}
 	meta := input.Meta

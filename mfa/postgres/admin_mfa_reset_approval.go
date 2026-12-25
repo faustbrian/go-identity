@@ -168,7 +168,7 @@ func reserveOriginalAdminMFAResetApproval(ctx context.Context, store adminMFARes
 		if identity.CommandID(base64.RawURLEncoding.EncodeToString(reserved)) != command.CommandID {
 			return identity.ForbiddenError{}
 		}
-		return ctx.Err()
+		return identity.CallerCause(ctx)
 	}
 	args, err := original.args()
 	if err != nil {
@@ -183,14 +183,14 @@ func reserveOriginalAdminMFAResetApproval(ctx context.Context, store adminMFARes
 	if n != 1 {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func adminMFAResetApprovalStoreReady(ctx context.Context, store adminMFAResetApprovalStore) error {
 	if ctx == nil || store.sql.query == nil || store.sql.exec == nil {
 		return invalidAuthority()
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 const adminMFAResetApprovalInsertSQL = `INSERT INTO identity_mfa.admin_reset_approvals(

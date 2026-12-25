@@ -31,7 +31,7 @@ func RequireEmailVerificationSigninFactors(ctx context.Context, w kernel.Work, o
 	if ctx == nil || owner == nil || expectedVersion == 0 {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	s, ok := command.Feature()

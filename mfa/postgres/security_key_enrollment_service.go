@@ -779,7 +779,7 @@ func (s *securityKeyEnrollmentState) open(ctx context.Context, aad envelope.Cont
 		return nil, invalidEnrollment()
 	}
 	plain, err := s.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
-	if cause := ctx.Err(); cause != nil {
+	if cause := identity.CallerCause(ctx); cause != nil {
 		clear(plain)
 		return nil, cause
 	}

@@ -67,8 +67,8 @@ JOIN identity.identity_command_id_claims k ON k.command_id=j.command_id AND k.te
 WHERE c.tenant_id=$1 AND c.user_id=$2 AND c.continuation_id=$3 AND c.scope_digest=$4 AND c.version=$5::numeric
 AND c.state IN(1,2) AND c.attempts_remaining>0 AND c.expires_at>clock_timestamp()`, string(s.TenantID), string(s.SubjectID), string(s.ID), digest[:], strconv.FormatUint(s.Version, 10)).Scan(&id, &factor)
 	if err != nil {
-		if ctx.Err() != nil {
-			return OTPLoginSendSource{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return OTPLoginSendSource{}, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return OTPLoginSendSource{}, identity.ForbiddenError{}
@@ -113,5 +113,5 @@ AND state IN(1,2) AND attempts_remaining>0 AND expires_at>clock_timestamp()`, st
 	if n != 1 {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

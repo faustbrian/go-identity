@@ -110,15 +110,15 @@ type phoneOTPMFAFactorObservation struct {
 func requirePhoneOTPMFAFactors(ctx context.Context, query factorAuthorityQuery, b identity.CommandBinding, scope kernel.MFAContinuationPlan) error {
 	observed, err := readPhoneOTPMFAFactorObservation(ctx, query, b, scope)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		return err
 	}
 	if err := requirePhoneOTPMFAFactorObservation(b, scope, observed); err != nil {
 		return err
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func readPhoneOTPMFAFactorObservation(ctx context.Context, query factorAuthorityQuery, b identity.CommandBinding, scope kernel.MFAContinuationPlan) (phoneOTPMFAFactorObservation, error) {
@@ -146,7 +146,7 @@ func readPhoneOTPMFAFactorObservation(ctx context.Context, query factorAuthority
 	if rows.Scan(&o.totp) != nil || rows.Next() || rows.Err() != nil {
 		return phoneOTPMFAFactorObservation{}, identity.UnavailableError{}
 	}
-	return o, ctx.Err()
+	return o, identity.CallerCause(ctx)
 }
 
 func requirePhoneOTPMFAFactorObservation(b identity.CommandBinding, scope kernel.MFAContinuationPlan, o phoneOTPMFAFactorObservation) error {

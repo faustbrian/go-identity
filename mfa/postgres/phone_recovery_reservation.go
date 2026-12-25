@@ -22,7 +22,7 @@ func RequirePhoneRecoveryTOTPReservation(ctx context.Context, w kernel.OTPReserv
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	b, err := w.Binding(owner)
@@ -59,7 +59,7 @@ func RequirePhoneRecoveryTOTPApply(ctx context.Context, w kernel.OTPApplyWork, o
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	b, err := w.Binding(owner)

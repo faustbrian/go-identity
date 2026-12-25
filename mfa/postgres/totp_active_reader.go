@@ -79,7 +79,7 @@ func (r *TOTPFactorReader) ReadForStepUp(ctx context.Context, original session.G
 	if ctx == nil || r == nil || r.continuation == nil || r.continuation.pool == nil || r.continuation.pool.Raw() == nil {
 		return zero, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil || original.ValidateAt(time.Now()) != nil {
@@ -107,8 +107,8 @@ WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.factor_id=$3 AND t.state=2
 AND t.confirmed_at IS NOT NULL AND t.encrypted_secret IS NOT NULL
 AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'`, string(spec.TenantID), string(spec.UserID), factorID).Scan(&wire, &enrollment, &row, &authority, &last, &algorithm, &digits, &period, &skew, &issuer)
 	defer clear(wire)
-	if bounded.Err() != nil {
-		return zero, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return zero, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, identity.ForbiddenError{}
@@ -141,7 +141,7 @@ AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'`, string(spec.Tenant
 	if _, err := envelope.ParseEnvelope(wire); err != nil || original.ValidateAt(time.Now()) != nil {
 		return zero, identity.ForbiddenError{}
 	}
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return zero, err
 	}
 	meta := TOTPFactorMetadata{TenantID: spec.TenantID, UserID: spec.UserID, FactorID: factorID, EnrollmentVersion: ev, RowVersion: rv, FactorAuthorityVersion: av, Profile: profile, Replay: replay}

@@ -164,7 +164,7 @@ func lockAdminMFAResetFactorEffectKeys(ctx context.Context, store adminMFAResetF
 	if ctx == nil || store.query == nil || store.exec == nil || intent.Validate() != nil {
 		return adminMFAResetFactorEffect{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return adminMFAResetFactorEffect{}, err
 	}
 	s := intent.Spec()
@@ -312,7 +312,7 @@ func stageAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFact
 	if ctx == nil || store.exec == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if err := effect.validate(); err != nil {
@@ -371,7 +371,7 @@ func stageAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFact
 	if n != 1 {
 		return identity.ConflictError{CommandID: b.CommandID}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func stageAdminMFAResetEffectRow(ctx context.Context, store adminMFAResetFactorEffectStore, sql string, b identity.CommandBinding, row adminMFAResetEffectRow) error {

@@ -45,7 +45,7 @@ func RequireAdminMFARecoveryIssueActorTOTP(ctx context.Context, w kernel.Work, o
 	if ctx == nil || intent.Validate() != nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {

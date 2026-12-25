@@ -18,7 +18,7 @@ func readTrustedDeviceRevokeResult(ctx context.Context, query trustedDeviceRevok
 	if ctx == nil {
 		return mfa.TrustedDeviceRevokeResult{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.TrustedDeviceRevokeResult{}, err
 	}
 	operation := identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.trusted-device-revoke", SchemaID: "mfa-trusted-device-revoke", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
@@ -36,8 +36,8 @@ func readTrustedDeviceRevokeResult(ctx context.Context, query trustedDeviceRevok
 		var err error
 		effect, err = recoverTrustedDeviceRevokeRows(ctx, query, original.Binding, "")
 		if err != nil {
-			if ctx.Err() != nil {
-				return mfa.TrustedDeviceRevokeResult{}, ctx.Err()
+			if cause := identity.CallerCause(ctx); cause != nil {
+				return mfa.TrustedDeviceRevokeResult{}, cause
 			}
 			return mfa.TrustedDeviceRevokeResult{}, identity.UnavailableError{}
 		}

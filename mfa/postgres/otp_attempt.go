@@ -69,7 +69,7 @@ func LockOTPCompletionAttempt(ctx context.Context, w kernel.MFAOTPAttemptWork, o
 	if ctx == nil {
 		return LockedOTPCompletionAttempt{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return LockedOTPCompletionAttempt{}, err
 	}
 	b, err := w.Binding(owner)
@@ -94,7 +94,7 @@ func RecordOTPCompletionAttemptDenial(ctx context.Context, w kernel.MFAOTPAttemp
 	if ctx == nil || locked.custody == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	a := locked.custody()

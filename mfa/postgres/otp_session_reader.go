@@ -42,7 +42,7 @@ func (r *OTPSessionFactorReader) Read(ctx context.Context, tenant identity.Tenan
 	if ctx == nil || r == nil || r.pool == nil || r.pool.Raw() == nil || r.maximumDuration <= 0 {
 		return OTPSessionFactorState{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return OTPSessionFactorState{}, err
 	}
 	if _, err := identity.ParseIdentifierID(string(tenant)); err != nil {
@@ -68,8 +68,8 @@ AND i.verified AND i.verification_state=2 AND i.verified_at IS NOT NULL
 AND i.version=f.identifier_version AND i.verification_version=f.verification_version
 AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phone'))`, string(tenant), string(user), factor).Scan(&enrollment, &epoch)
 	if err != nil {
-		if ctx.Err() != nil {
-			return OTPSessionFactorState{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return OTPSessionFactorState{}, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return OTPSessionFactorState{}, identity.ForbiddenError{}

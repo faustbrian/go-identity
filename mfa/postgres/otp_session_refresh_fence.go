@@ -29,7 +29,7 @@ func RequirePasswordOTPSessionRefreshFactor(ctx context.Context, w kernel.Work, 
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	binding, feature, life, err := w.FeatureScope(owner)
@@ -43,7 +43,7 @@ func RequirePasswordOTPSessionRefreshFactor(ctx context.Context, w kernel.Work, 
 	err = requireOTPSessionFactor(ctx, w, binding, spec.UserID, factor.FactorID, OTPSessionFactorState{
 		EnrollmentVersion: factor.EnrollmentVersion, AuthorityVersion: factor.FactorAuthorityVersion,
 	})
-	if contextErr := ctx.Err(); contextErr != nil {
+	if contextErr := identity.CallerCause(ctx); contextErr != nil {
 		return contextErr
 	}
 	return err

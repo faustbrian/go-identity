@@ -68,7 +68,7 @@ func EraseUserAnonymizeTOTPURIOutputPage(ctx context.Context, tx pgx.Tx, scope k
 	if ctx == nil || selection.ID != "identity/mfa" || page.Limit == 0 || page.Limit > 64 {
 		return zero, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	if _, ok := ctx.Deadline(); !ok {
@@ -113,7 +113,7 @@ func EraseUserAnonymizeTOTPURIOutputPage(ctx context.Context, tx pgx.Tx, scope k
 		}
 		result.Staged++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	return result, nil

@@ -24,7 +24,7 @@ func (s AdminMFAResetApprovalMigrationSource) Load(ctx context.Context) ([]migra
 	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "mfa_admin_reset_approval_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	step, err := newAdminMFAResetApprovalMigration(s.Version)

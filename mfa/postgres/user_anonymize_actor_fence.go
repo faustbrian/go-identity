@@ -62,7 +62,7 @@ func validateUserAnonymizeActorTOTP(ctx context.Context, factorID string, expect
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {

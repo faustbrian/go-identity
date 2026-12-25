@@ -48,7 +48,7 @@ func RequireSSOOAuth2SessionFactors(ctx context.Context, w kernel.Work, owner ke
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := ssoOAuth2SessionFactors(record)

@@ -83,8 +83,8 @@ func (r *TOTPListReader) ReadFactors(ctx context.Context, q mfa.FactorListQuery)
 	}
 	bounded, stop := context.WithTimeout(ctx, r.shared.config.MaximumDuration)
 	defer stop()
-	if bounded.Err() != nil {
-		return zero, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return zero, cause
 	}
 	var version string
 	var active int32
@@ -99,8 +99,8 @@ func (r *TOTPListReader) ReadFactors(ctx context.Context, q mfa.FactorListQuery)
 		dest = append(dest, &deviceWire)
 	}
 	err := r.shared.pool.Raw().QueryRow(bounded, r.query, args...).Scan(dest...)
-	if bounded.Err() != nil {
-		return zero, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return zero, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, identity.ForbiddenError{}
@@ -138,8 +138,8 @@ func (r *TOTPListReader) ReadFactors(ctx context.Context, q mfa.FactorListQuery)
 	if _, err := snapshot.Projection(q, observed); err != nil {
 		return zero, err
 	}
-	if bounded.Err() != nil {
-		return zero, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return zero, cause
 	}
 	return snapshot, nil
 }

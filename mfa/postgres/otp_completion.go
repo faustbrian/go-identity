@@ -45,7 +45,7 @@ func (c LockedOTPCompletion) live(ctx context.Context, recorded bool) (*lockedOT
 	if ctx == nil || c.custody == nil {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	p := c.custody()
@@ -176,7 +176,7 @@ AND otp_send_command_id=$10 AND otp_send_factor_id=$11 AND expires_at>clock_time
 		return identity.ForbiddenError{}
 	}
 	p.recorded = true
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // RequireRecordedOTPCompletion proves this same live Work's provisional shared
@@ -223,5 +223,5 @@ AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectI
 	if err != nil {
 		return bad(identity.ForbiddenError{})
 	}
-	return s, p.metadata, id, ctx.Err()
+	return s, p.metadata, id, identity.CallerCause(ctx)
 }

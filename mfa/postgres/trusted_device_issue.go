@@ -114,7 +114,7 @@ func (i *TrustedDeviceTOTPCompletionIssuer) Issue(ctx context.Context, w kernel.
 	if ctx == nil || i == nil {
 		return TrustedDeviceIssueReceipt{}, identity.InvalidInputError{Field: "trusted_device_issue"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return TrustedDeviceIssueReceipt{}, err
 	}
 	feature, ok := command.Feature()

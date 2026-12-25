@@ -88,7 +88,7 @@ func compareRecoveryCodes(ctx context.Context, keys RecoveryVerificationKeys, co
 	if ctx == nil || keys.key == nil || len(rows) > 4096 {
 		return 0, false, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return 0, false, err
 	}
 	matched, count := 0, 0
@@ -96,7 +96,7 @@ func compareRecoveryCodes(ctx context.Context, keys RecoveryVerificationKeys, co
 	var digest [32]byte
 	defer clear(digest[:])
 	for i, row := range rows {
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			return 0, false, err
 		}
 		if i == 0 || row.set != previous {

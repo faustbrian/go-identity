@@ -30,7 +30,7 @@ func (s TOTPFactorMigrationSource) Load(ctx context.Context) ([]migrations.Migra
 			return nil, invalidAuthority()
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

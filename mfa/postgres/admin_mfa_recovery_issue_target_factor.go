@@ -25,7 +25,7 @@ func RequireAdminMFARecoveryIssueTargetFactor(ctx context.Context, w kernel.Work
 	if ctx == nil || intent.Validate() != nil {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	if err := w.RequireFeatureExecutionCommand(ctx, owner, command); err != nil {
@@ -39,7 +39,7 @@ func RequireAdminMFARecoveryIssueTargetFactor(ctx context.Context, w kernel.Work
 	if err != nil {
 		return mfa.FactorAuthority{}, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	return state, nil

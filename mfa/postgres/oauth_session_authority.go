@@ -54,7 +54,7 @@ func RequireOAuthSessionFactors(ctx context.Context, w kernel.Work, owner kernel
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := oauthSessionFactors(record)
@@ -85,7 +85,7 @@ func RequireOAuthLocaleSessionFactors(ctx context.Context, w kernel.Work, owner 
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := oauthSessionFactors(record)

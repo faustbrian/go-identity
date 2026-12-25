@@ -52,7 +52,7 @@ func RequireAdminMFARecoveryIssuePreparationApproval(ctx context.Context, w kern
 	if err := adminMFARecoveryIssuePreparationApprovalTime(original, now); err != nil {
 		return err
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func adminMFARecoveryIssuePreparationApprovalTime(original adminMFARecoveryIssueApprovalOriginal, now time.Time) error {

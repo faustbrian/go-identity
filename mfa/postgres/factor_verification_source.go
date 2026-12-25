@@ -78,7 +78,7 @@ func (s *FactorVerificationSource) readRecord(ctx context.Context, id auth.Proof
 	}
 	bounded, stop := context.WithTimeout(ctx, s.maximumDuration)
 	defer stop()
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return zero, err
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(string(id))
@@ -89,8 +89,8 @@ func (s *FactorVerificationSource) readRecord(ctx context.Context, id auth.Proof
 		table, purpose = "identity_mfa.otp_factor_verifications", "identity.mfa.otp-verify"
 	}
 	err := s.pool.Raw().QueryRow(bounded, factorVerificationSourceProjectionSQL+table+factorVerificationSourcePredicateSQL, string(id), raw, purpose).Scan(&tenant, &user, &factor, &enrollment, &authority, &payload)
-	if bounded.Err() != nil {
-		return zero, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return zero, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, auth.ErrInvalidProof

@@ -2,6 +2,7 @@ package mfapostgres
 
 import (
 	"context"
+	identity "github.com/faustbrian/go-identity"
 	"math"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -32,7 +33,7 @@ func (s SecurityKeyFactorMigrationSource) Load(ctx context.Context) ([]migration
 	if ctx == nil || nilEnrollmentPrimary(s.Base) || s.IndexVersion == 0 || s.Version <= s.IndexVersion || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)
@@ -65,7 +66,7 @@ func (s SecurityKeyFactorMigrationSource) Load(ctx context.Context) ([]migration
 	if err != nil {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return append(append([]migrations.Migration(nil), history...), index, step), nil

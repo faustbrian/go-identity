@@ -25,7 +25,7 @@ func RequireMFAPasskeySessionFactors(ctx context.Context, w kernel.Work, owner k
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, err := record.Bindings()

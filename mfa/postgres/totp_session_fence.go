@@ -23,7 +23,7 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	b, f, life, err := w.FeatureScope(owner)
@@ -119,7 +119,7 @@ func requireTOTPSessionFactor(ctx context.Context, w totpSessionFactorQueryer, b
 	if current != strconv.FormatUint(expected.EnrollmentVersion, 10) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func readSessionFactorRow(rows *kernel.WorkRows, value *string) error {

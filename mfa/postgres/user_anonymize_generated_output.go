@@ -122,7 +122,7 @@ func EraseUserAnonymizeTOTPEnrollmentOutputPage(ctx context.Context, tx pgx.Tx, 
 		}
 		result.Staged++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return UserAnonymizeEnrollmentOutputPageResult{}, err
 	}
 	return result, nil
@@ -159,7 +159,7 @@ func EraseUserAnonymizeOTPEnrollmentOutputPage(ctx context.Context, tx pgx.Tx, s
 		}
 		result.Staged++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return UserAnonymizeEnrollmentOutputPageResult{}, err
 	}
 	return result, nil
@@ -200,7 +200,7 @@ func EraseUserAnonymizeRecoveryRegenerationOutputPage(ctx context.Context, tx pg
 		}
 		result.Staged++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return UserAnonymizeRecoveryRegenerationOutputPageResult{}, err
 	}
 	return result, nil
@@ -223,7 +223,7 @@ func admitUserAnonymizeGeneratedOutputPage(ctx context.Context, tx pgx.Tx, scope
 	if ctx == nil || selection.ID != "identity/mfa" || limit == 0 || limit > 64 {
 		return zero, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	if _, ok := ctx.Deadline(); !ok {

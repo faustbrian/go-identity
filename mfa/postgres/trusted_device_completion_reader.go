@@ -37,7 +37,7 @@ func (e *TrustedDeviceCompletion) ReadTrustedDeviceCompletion(ctx context.Contex
 	if ctx == nil {
 		return TrustedDeviceCompletionMetadata{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return TrustedDeviceCompletionMetadata{}, err
 	}
 	if e == nil || pool == nil || pool.Raw() == nil {
@@ -99,7 +99,7 @@ func (e *TrustedDeviceCompletion) ReadTrustedDeviceCompletion(ctx context.Contex
 		return TrustedDeviceCompletionMetadata{}, err
 	}
 	out.LookupKeyVersion = uint32(key)
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return TrustedDeviceCompletionMetadata{}, err
 	}
 	return out, nil

@@ -80,7 +80,7 @@ func (c LockedSecurityKeyCompletion) live(ctx context.Context, w kernel.Work, ow
 	if ctx == nil || c.custody == nil {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	p := c.custody()
@@ -218,7 +218,7 @@ WHERE tenant_id=$1 AND user_id=$2 AND continuation_id=$3 AND scope_digest=$6 AND
 		return identity.ForbiddenError{}
 	}
 	p.recorded = true
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // RequireRecordedSecurityKeyCompletion proves this same live Work's completed
@@ -265,7 +265,7 @@ AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectI
 	}
 	factor := p.factor
 	factor.CredentialID = bytes.Clone(factor.CredentialID)
-	return s, factor, id, ctx.Err()
+	return s, factor, id, identity.CallerCause(ctx)
 }
 
 // SpendSecurityKeyOptionsAttempt spends one attempt of the original pending

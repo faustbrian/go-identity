@@ -45,7 +45,7 @@ func (a LockedTOTPCompletion) live(ctx context.Context) (*lockedTOTPCompletion, 
 	if ctx == nil || a.custody == nil {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	s := a.custody()
@@ -85,7 +85,7 @@ func LockTOTPCompletion(ctx context.Context, w kernel.Work, owner kernel.MFAComp
 	if ctx == nil {
 		return LockedTOTPCompletion{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return LockedTOTPCompletion{}, err
 	}
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
@@ -154,7 +154,7 @@ func RequireRecordedTOTPCompletion(ctx context.Context, w kernel.Work, owner ker
 	if ctx == nil || a.custody == nil {
 		return deny(invalidAuthority())
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return deny(err)
 	}
 	s := a.custody()
@@ -231,7 +231,7 @@ func completeTOTP(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuthCont
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	m, err := snapshot.Metadata()

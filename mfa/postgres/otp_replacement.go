@@ -124,7 +124,7 @@ func (p *factorUpdatePhase) restoreOTPReplacementMaterial(ctx context.Context, g
 		}
 		seen[digest] = true
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if p.replacement != nil {

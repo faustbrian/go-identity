@@ -173,7 +173,7 @@ func (a *totpEnrollmentAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a == nil || a.phase == nil || a.phase.input == nil || a.phase.arm == nil {
 		return invalidEnrollment()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	deadline, err := a.phase.primary.Deadline()
@@ -406,7 +406,7 @@ func (p *totpEnrollmentPhase) CheckFeatureCommit(ctx context.Context, w kernel.W
 
 func (p *totpEnrollmentPhase) recoveryDelivery(ctx context.Context) (mfa.RevealOnceCodes, error) {
 	var out mfa.RevealOnceCodes
-	if p == nil || p.output == nil || !p.applied || ctx == nil || ctx.Err() != nil {
+	if p == nil || p.output == nil || !p.applied || ctx == nil || identity.CallerCause(ctx) != nil {
 		return out, enrollmentReadError(ctx)
 	}
 	return enrollmentRecoveryDelivery(ctx, p.output.stored.Codes)
@@ -416,7 +416,7 @@ func (p *totpEnrollmentPhase) recoveryDelivery(ctx context.Context) (mfa.RevealO
 // known commitment. This helper grants no factor or transaction authority.
 func enrollmentRecoveryDelivery(ctx context.Context, codes [][]byte) (mfa.RevealOnceCodes, error) {
 	var out mfa.RevealOnceCodes
-	if ctx == nil || ctx.Err() != nil {
+	if ctx == nil || identity.CallerCause(ctx) != nil {
 		return out, enrollmentReadError(ctx)
 	}
 	for _, raw := range codes {

@@ -55,7 +55,9 @@ func TestFactorMutationWithheldRecoveryCustodyIsDestroyed(t *testing.T) {
 					panic("synthetic final-delivery failure")
 				}
 			}()
-			if mode == "fresh" {
+			// A committed update is final: a cancellation after the commit
+			// keeps the result and its reveal-once custody.
+			if mode == "fresh" || mode == "cancel" {
 				if failure != nil || out.CommandID != command || out.Outcome != identity.CommitOutcomeCommitted || out.Replacement != pending || len(pending.RecoveryMaterial.Codes) != 2 || first.Use(func([]byte) error { return nil }) != nil || second.Use(func([]byte) error { return nil }) != nil {
 					t.Fatal("fresh native delivery lost usable ownership or committed observation")
 				}

@@ -88,7 +88,7 @@ func EraseUserAnonymizeTOTPReplacementOutputPage(ctx context.Context, tx pgx.Tx,
 		}
 		result.Staged++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return UserAnonymizeReplacementOutputPageResult{}, err
 	}
 	return result, nil
@@ -121,7 +121,7 @@ func EraseUserAnonymizeOTPReplacementOutputPage(ctx context.Context, tx pgx.Tx, 
 		}
 		result.Staged++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return UserAnonymizeReplacementOutputPageResult{}, err
 	}
 	return result, nil
@@ -133,7 +133,7 @@ func admitUserAnonymizeReplacementOutputPage(ctx context.Context, tx pgx.Tx, sco
 	if ctx == nil || selection.ID != "identity/mfa" || limit == 0 || limit > 64 {
 		return zero, nil, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, nil, err
 	}
 	if _, ok := ctx.Deadline(); !ok {

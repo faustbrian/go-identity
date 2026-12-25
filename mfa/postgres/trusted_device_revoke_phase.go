@@ -156,8 +156,8 @@ func (p *trustedDeviceRevokePhase) load(ctx context.Context) error {
 	proof := auth.ReauthenticationProof{Proof: p.request.FactorProof, SessionID: s.SessionID, SessionVersion: s.Version, Action: trustedDeviceRevokeOperation().OperationID}
 	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "identity.mfa.trusted-device-revoke", Audience: p.state.stepup.config.Audience}, SessionID: s.SessionID, SessionVersion: s.Version, Action: trustedDeviceRevokeOperation().OperationID, MaximumAge: p.state.config.MaximumAge}
 	if err := p.state.validator.ValidateReauthenticationProof(ctx, proof, use); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		if errors.Is(err, auth.ErrAuthenticationUnavailable) {
 			return identity.UnavailableError{}
@@ -337,7 +337,7 @@ func (a *trustedDeviceRevokeAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a == nil || a.phase == nil || a.phase.input == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	now := time.Now().UTC()

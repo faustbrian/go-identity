@@ -44,7 +44,7 @@ func (r *SecurityKeySessionFactorReader) Read(ctx context.Context, tenant identi
 	if ctx == nil || r == nil || r.pool == nil || r.pool.Raw() == nil || r.maximumDuration <= 0 {
 		return SecurityKeySessionFactorState{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return SecurityKeySessionFactorState{}, err
 	}
 	if _, err := identity.ParseIdentifierID(string(tenant)); err != nil {
@@ -65,8 +65,8 @@ JOIN identity_mfa.factor_authorities a ON a.tenant_id=f.tenant_id AND a.user_id=
 JOIN identity.users u ON u.tenant_id=f.tenant_id AND u.user_id=f.user_id
 WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'`, string(tenant), string(user), factor).Scan(&row, &epoch)
 	if err != nil {
-		if ctx.Err() != nil {
-			return SecurityKeySessionFactorState{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return SecurityKeySessionFactorState{}, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return SecurityKeySessionFactorState{}, identity.ForbiddenError{}
@@ -103,7 +103,7 @@ func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner k
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	b, f, _, err := w.FeatureScope(owner)
@@ -145,7 +145,7 @@ func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner k
 	if current != strconv.FormatUint(expected.EnrollmentVersion, 10) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func nativeSecurityKeySessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration) bool {

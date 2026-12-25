@@ -33,8 +33,8 @@ func ReadPasswordSigninFactors(ctx context.Context, pool *database.Pool, tenant 
 	var version string
 	var active int32
 	if err := pool.Raw().QueryRow(bounded, `SELECT version::text,active_factors FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, string(tenant), string(user)).Scan(&version, &active); err != nil {
-		if bounded.Err() != nil {
-			return 0, false, bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return 0, false, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, false, identity.ForbiddenError{}
@@ -48,7 +48,7 @@ func ReadPasswordSigninFactors(ctx context.Context, pool *database.Pool, tenant 
 	if _, err := mfa.NewFactorAuthority(mfa.AuthorityRecord{TenantID: tenant, UserID: user, Version: v, ActiveFactors: uint32(active)}); err != nil {
 		return 0, false, invalidAuthority()
 	}
-	return v, active > 0, bounded.Err()
+	return v, active > 0, identity.CallerCause(bounded)
 }
 
 // RequirePasswordSigninFactors locks the exact current generation through the
@@ -89,7 +89,7 @@ func requirePasswordSigninFactors(ctx context.Context, w kernel.Work, owner kern
 	if ctx == nil || owner == nil || version == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, ok := command.PasswordSigninFeature()
@@ -156,7 +156,7 @@ LIMIT 1 FOR SHARE OF f,i`
 	if !found {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // passwordSigninSecurityKeySQL selects the account's confirmed security key
@@ -186,8 +186,8 @@ func ReadPasswordSigninSecurityKey(ctx context.Context, pool *database.Pool, ten
 	defer stop()
 	var id string
 	err := pool.Raw().QueryRow(bounded, passwordSigninSecurityKeySQL, string(tenant), string(user), strconv.FormatUint(version, 10)).Scan(&id)
-	if bounded.Err() != nil {
-		return false, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return false, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -209,7 +209,7 @@ func passwordSigninFactorPresent(ctx context.Context, w kernel.Work, query strin
 	defer rows.Close()
 	var id string
 	if !rows.Next() {
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			return false, err
 		}
 		if rows.Err() != nil {
@@ -223,5 +223,5 @@ func passwordSigninFactorPresent(ctx context.Context, w kernel.Work, query strin
 	if _, err := identity.ParseCommandID(id); err != nil {
 		return false, identity.ForbiddenError{}
 	}
-	return true, ctx.Err()
+	return true, identity.CallerCause(ctx)
 }

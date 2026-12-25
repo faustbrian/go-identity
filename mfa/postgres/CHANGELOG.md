@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Classify the caller's cause with identity.CallerCause: a store failure
+  after the caller's deadline has passed reports the deadline even before
+  the context's timer fires, never an outage. A committed result is final:
+  a deadline or cancellation after the commit no longer replaces the
+  result or withholds its reveal-once delivery.
+
 - The TOTP and OTP session factor fences also admit native session
   revoke-other and revoke-all, so a password MFA caller's recorded factor
   is fenced in the set's Work.

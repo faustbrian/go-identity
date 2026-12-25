@@ -23,7 +23,7 @@ func (s MigrationSource) Load(ctx context.Context) ([]migrations.Migration, erro
 	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	m, err := migrations.NewMigration(s.Version, "identity_mfa_factor_authorities", migrations.TransactionModeDefault, authoritySQL, "")

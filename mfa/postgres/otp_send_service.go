@@ -145,8 +145,8 @@ func (s *OTPEnrollmentSendService) OtpSend(ctx context.Context, r mfa.OtpSendReq
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.ChallengeID = ""

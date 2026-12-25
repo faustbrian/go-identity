@@ -183,7 +183,7 @@ func reserveOriginalAdminMFARecoveryIssueApproval(ctx context.Context, store adm
 		if identity.CommandID(base64.RawURLEncoding.EncodeToString(reserved)) != command.CommandID {
 			return identity.ForbiddenError{}
 		}
-		return ctx.Err()
+		return identity.CallerCause(ctx)
 	}
 	args, err := original.args()
 	if err != nil {
@@ -198,14 +198,14 @@ func reserveOriginalAdminMFARecoveryIssueApproval(ctx context.Context, store adm
 	if n != 1 {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func adminMFARecoveryIssueApprovalStoreReady(ctx context.Context, store adminMFARecoveryIssueApprovalStore) error {
 	if ctx == nil || store.sql.query == nil || store.sql.exec == nil {
 		return invalidAuthority()
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 const adminMFARecoveryIssueApprovalInsertSQL = `INSERT INTO identity_mfa.admin_recovery_issue_approvals(

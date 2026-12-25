@@ -29,7 +29,7 @@ func (s MagicLinkSignupMigrationSource) Load(ctx context.Context) ([]migrations.
 			return nil, invalidAuthority()
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

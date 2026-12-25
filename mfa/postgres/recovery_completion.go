@@ -108,7 +108,7 @@ func completeRecovery(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuth
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	m := row.set

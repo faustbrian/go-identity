@@ -114,8 +114,8 @@ func (s *TOTPURIService) TotpUriRateSource(ctx context.Context, r mfa.TotpUriReq
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			lifetime, until = 0, time.Time{}
@@ -163,8 +163,8 @@ func (s *TOTPURIService) TotpUri(ctx context.Context, r mfa.TotpUriRequest) (out
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out.URI = mfa.RevealOnceURI{}

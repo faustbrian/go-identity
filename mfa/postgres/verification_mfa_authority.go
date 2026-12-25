@@ -30,7 +30,7 @@ func RequireEmailVerificationTOTPChallenge(ctx context.Context, w kernel.Work, o
 	if ctx == nil || owner == nil || version == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, ok := command.Feature()
@@ -53,5 +53,5 @@ func RequireEmailVerificationTOTPChallenge(ctx context.Context, w kernel.Work, o
 	if !present {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

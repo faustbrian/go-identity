@@ -114,7 +114,7 @@ func validateOTPSigninFactorRequest(ctx context.Context, user identity.UserID, e
 	if ctx == nil || expectedVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if _, err := identity.ParseIdentifierID(string(user)); err != nil {

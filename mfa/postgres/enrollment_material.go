@@ -57,7 +57,7 @@ func generateEnrollmentRecovery(ctx context.Context, state *totpEnrollmentState,
 	if ctx == nil || state == nil || output == nil || count == 0 || count > 64 {
 		return invalidEnrollment()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	key := state.config.recoveryKey()
@@ -68,7 +68,7 @@ func generateEnrollmentRecovery(ctx context.Context, state *totpEnrollmentState,
 	}
 	defer clear(binding)
 	for range count {
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			return err
 		}
 		raw := make([]byte, 16)
@@ -92,5 +92,5 @@ func generateEnrollmentRecovery(ctx context.Context, state *totpEnrollmentState,
 		output.Codes = append(output.Codes, encoded)
 		output.Digests = append(output.Digests, digest)
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

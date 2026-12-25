@@ -28,7 +28,7 @@ func (r *TOTPFactorReader) SelectForPhoneRecovery(ctx context.Context, tenant id
 	if ctx == nil || r == nil || r.continuation == nil || r.continuation.pool == nil || r.continuation.pool.Raw() == nil || r.continuation.maximumDuration <= 0 || r.continuation.maximumDuration > 5*time.Second {
 		return TOTPFactorSnapshot{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return TOTPFactorSnapshot{}, err
 	}
 	for _, id := range []string{string(tenant), string(user)} {
@@ -44,8 +44,8 @@ FROM identity_mfa.totp_factors
 WHERE tenant_id=$1 AND user_id=$2 AND state=2
 AND confirmed_at IS NOT NULL AND encrypted_secret IS NOT NULL
 ORDER BY factor_id LIMIT 1`, string(tenant), string(user)).Scan(&factorID)
-	if bounded.Err() != nil {
-		return TOTPFactorSnapshot{}, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return TOTPFactorSnapshot{}, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TOTPFactorSnapshot{}, identity.ForbiddenError{}
@@ -67,7 +67,7 @@ func (r *TOTPFactorReader) ReadForPhoneRecovery(ctx context.Context, tenant iden
 	if ctx == nil || r == nil || r.continuation == nil || r.continuation.pool == nil || r.continuation.pool.Raw() == nil {
 		return TOTPFactorSnapshot{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return TOTPFactorSnapshot{}, err
 	}
 	for _, id := range []string{string(tenant), string(user)} {
@@ -96,8 +96,8 @@ WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.factor_id=$3 AND t.state=2
 AND t.confirmed_at IS NOT NULL AND t.encrypted_secret IS NOT NULL
 AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'`, string(tenant), string(user), factorID).Scan(&wire, &enrollment, &row, &authority, &last, &algorithm, &digits, &period, &skew, &issuer)
 	defer clear(wire)
-	if bounded.Err() != nil {
-		return TOTPFactorSnapshot{}, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return TOTPFactorSnapshot{}, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TOTPFactorSnapshot{}, identity.ForbiddenError{}
@@ -127,7 +127,7 @@ AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'`, string(tenant), st
 	if _, err := envelope.ParseEnvelope(wire); err != nil {
 		return TOTPFactorSnapshot{}, identity.UnavailableError{}
 	}
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return TOTPFactorSnapshot{}, err
 	}
 	owned := totpFactorCustody{metadata: m, wire: append([]byte(nil), wire...), binding: binding}

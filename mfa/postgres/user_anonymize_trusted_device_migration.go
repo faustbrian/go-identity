@@ -45,7 +45,7 @@ func (s UserAnonymizeTrustedDeviceMigrationSource) Load(ctx context.Context) ([]
 			return nil, invalid
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

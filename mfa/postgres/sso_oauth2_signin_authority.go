@@ -33,7 +33,7 @@ func RequireSSOOAuth2SigninFactors(ctx context.Context, w kernel.Work, owner ker
 	if ctx == nil || owner == nil || expectedVersion == 0 {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	if _, err := w.RequireSSOOAuth2SigninProviderAccount(ctx, owner, command); err != nil {

@@ -52,7 +52,7 @@ func (r *TOTPSessionFactorReader) Read(ctx context.Context, tenant identity.Tena
 	if ctx == nil || r == nil || r.pool == nil || r.pool.Raw() == nil || r.maximumDuration <= 0 {
 		return TOTPSessionFactorState{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return TOTPSessionFactorState{}, err
 	}
 	if _, err := identity.ParseIdentifierID(string(tenant)); err != nil {
@@ -75,8 +75,8 @@ WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.factor_id=$3 AND t.state=2
 AND t.confirmed_at IS NOT NULL AND t.encrypted_secret IS NOT NULL
 AND f.active_factors BETWEEN 1 AND 64 AND u.status='active'`, string(tenant), string(user), factorID).Scan(&enrollment, &version)
 	if err != nil {
-		if bounded.Err() != nil {
-			return TOTPSessionFactorState{}, bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return TOTPSessionFactorState{}, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return TOTPSessionFactorState{}, identity.ForbiddenError{}

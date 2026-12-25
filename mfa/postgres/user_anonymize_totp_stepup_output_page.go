@@ -62,7 +62,7 @@ func EraseUserAnonymizeTOTPStepUpOutputPage(ctx context.Context, tx pgx.Tx, scop
 	if ctx == nil || selection.ID != "identity/mfa" || page.Limit == 0 || page.Limit > 64 {
 		return zero, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	if _, ok := ctx.Deadline(); !ok {
@@ -100,7 +100,7 @@ func EraseUserAnonymizeTOTPStepUpOutputPage(ctx context.Context, tx pgx.Tx, scop
 		}
 		result.Staged++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	result.Examined = uint16(len(origins))

@@ -133,8 +133,8 @@ func (s *EmailChangeFactorSource) Prepare(ctx context.Context, proof auth.Reauth
 	ctx, stop := context.WithTimeout(ctx, s.source.maximumDuration)
 	defer stop()
 	if err := s.validator.ValidateReauthenticationProof(ctx, proof, use); err != nil {
-		if ctx.Err() != nil {
-			return EmailChangeFactorAdmission{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return EmailChangeFactorAdmission{}, cause
 		}
 		return EmailChangeFactorAdmission{}, identity.ForbiddenError{}
 	}
@@ -223,7 +223,7 @@ func (a EmailChangeFactorAdmission) scope(ctx context.Context, w kernel.Work, ow
 	if ctx == nil || a.custody == nil || owner == nil {
 		return emailChangeFactorCustody{}, identity.CommandBinding{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return emailChangeFactorCustody{}, identity.CommandBinding{}, err
 	}
 	spec, ok := command.Feature()
@@ -394,8 +394,8 @@ func (s *EmailChangeFactorSource) CheckCurrent(ctx context.Context, a EmailChang
 		string(r.Original.Proof.Proof.ID), r.Original.Proof.Proof.Tenant, r.Original.Proof.Proof.Subject, r.Original.CredentialID,
 		strconv.FormatUint(r.Original.CredentialVersion, 10), strconv.FormatUint(r.FactorAuthorityVersion, 10), id,
 		sourceFactor.FactorID, strconv.FormatUint(sourceFactor.EnrollmentVersion, 10), strconv.FormatUint(sourceFactor.FactorAuthorityVersion, 10), state.action).Scan(&now, &valid)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if err != nil {
 		return identity.UnavailableError{}

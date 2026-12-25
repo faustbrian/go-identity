@@ -52,8 +52,8 @@ func readPrimaryFactorState(ctx context.Context, pool *database.Pool, tenant ide
 	var version string
 	var active int32
 	err := pool.Raw().QueryRow(ctx, `SELECT version::text,active_factors FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, string(tenant), string(user)).Scan(&version, &active)
-	if ctx.Err() != nil {
-		return mfa.FactorAuthority{}, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return mfa.FactorAuthority{}, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mfa.FactorAuthority{}, identity.ForbiddenError{}
@@ -82,7 +82,7 @@ func RequireEmailOTPFactors(ctx context.Context, w kernel.Work, owner kernel.Fea
 	if ctx == nil || owner == nil || expectedVersion == 0 {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	s, ok := command.Feature()

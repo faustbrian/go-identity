@@ -22,7 +22,7 @@ func RecordMissingTOTPAttemptDenial(ctx context.Context, w kernel.MFATOTPAttempt
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {

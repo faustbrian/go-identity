@@ -292,8 +292,8 @@ func finishFactorMutation(ctx context.Context, out *mfa.FactorUpdateResult, err 
 	if recover() != nil {
 		*err = identity.UnavailableError{}
 	}
-	if ctx.Err() != nil {
-		*err = ctx.Err()
+	if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		*err = cause
 	}
 	if *err != nil {
 		out.Factor = mfa.FactorProjection{}

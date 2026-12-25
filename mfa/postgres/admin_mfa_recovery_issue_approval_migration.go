@@ -25,7 +25,7 @@ func (s AdminMFARecoveryIssueApprovalMigrationSource) Load(ctx context.Context) 
 	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "mfa_admin_recovery_issue_approval_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	step, err := migrations.NewMigration(s.Version, "identity_mfa_admin_recovery_issue_approval_custody", migrations.TransactionModeDefault, adminMFARecoveryIssueApprovalSchemaSQL, "")

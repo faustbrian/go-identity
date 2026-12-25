@@ -31,7 +31,7 @@ func (s ContinuationMigrationSource) Load(ctx context.Context) ([]migrations.Mig
 			return nil, invalidAuthority()
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

@@ -83,7 +83,7 @@ func eraseUserAnonymizeOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kerne
 	var version string
 	var active int32
 	err := tx.QueryRow(ctx, userAnonymizeFactorRootSQL, tenant, user).Scan(&version, &active)
-	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+	if errors.Is(err, pgx.ErrNoRows) && identity.CallerCause(ctx) == nil {
 		// Native OTP rows reference this authority through factor_references.
 		// Its absence is factorless, not permission to create new authority.
 		return zero, nil
@@ -152,7 +152,7 @@ func eraseUserAnonymizeOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kerne
 			return zero, identity.ConflictError{}
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	result.Examined = uint16(len(selected))

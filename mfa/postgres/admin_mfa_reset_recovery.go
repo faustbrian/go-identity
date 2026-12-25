@@ -29,7 +29,7 @@ func RecoverAdminMFAResetParticipant(ctx context.Context, w kernel.RecoveryWork,
 	if ctx == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	binding, registration, life, err := w.FeatureScope(owner)
@@ -43,7 +43,7 @@ func recoverAdminMFAResetParticipant(ctx context.Context, query func(context.Con
 	if ctx == nil || query == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	if !adminMFAResetRecoveryScope(binding, registration, life) {
@@ -55,8 +55,8 @@ func recoverAdminMFAResetParticipant(ctx context.Context, query func(context.Con
 	}
 	var present bool
 	err = query(ctx, adminMFAResetRecoveryReservationSQL, []any{string(binding.TenantID), id}, &present)
-	if ctx.Err() != nil {
-		return kernel.RecoveryUnknown, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return kernel.RecoveryUnknown, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.RecoveryNotCommitted, nil

@@ -25,7 +25,7 @@ func RequireOAuthUnlinkPreparationFactors(ctx context.Context, w kernel.AccountU
 	if ctx == nil {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	intent, err := w.Command(owner)
@@ -42,7 +42,7 @@ func RequireOAuthUnlinkFactors(ctx context.Context, w kernel.AccountUnlinkWork, 
 	if ctx == nil {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	generation, err := w.OriginalFactorAuthorityVersion(owner)

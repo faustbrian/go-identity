@@ -93,7 +93,7 @@ func (p *totpEnrollmentPhase) seal(ctx context.Context, aad envelope.Context, pl
 	if ctx == nil || len(plain) == 0 || len(plain) > maximumEnrollmentCustody {
 		return nil, invalidEnrollment()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sealed, err := p.state.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, Context: aad, KeyReference: p.state.config.ActiveEnvelopeKeyID})
@@ -105,7 +105,7 @@ func (p *totpEnrollmentPhase) seal(ctx context.Context, aad envelope.Context, pl
 		clear(wire)
 		return nil, identity.UnavailableError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		clear(wire)
 		return nil, err
 	}
@@ -116,7 +116,7 @@ func (p *totpEnrollmentPhase) open(ctx context.Context, aad envelope.Context, wi
 	if ctx == nil || len(wire) == 0 || len(wire) > maximumEnrollmentCustody {
 		return nil, invalidEnrollment()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sealed, err := envelope.ParseEnvelope(wire)
@@ -124,7 +124,7 @@ func (p *totpEnrollmentPhase) open(ctx context.Context, aad envelope.Context, wi
 		return nil, invalidEnrollment()
 	}
 	plain, err := p.state.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
-	if cause := ctx.Err(); cause != nil {
+	if cause := identity.CallerCause(ctx); cause != nil {
 		clear(plain)
 		return nil, cause
 	}
@@ -297,8 +297,10 @@ func (s *totpEnrollmentState) originalOTPRecipient(ctx context.Context, common P
 }
 
 func enrollmentReadError(ctx context.Context) error {
-	if ctx != nil && ctx.Err() != nil {
-		return ctx.Err()
+	if ctx != nil {
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
+		}
 	}
 	return identity.UnavailableError{}
 }

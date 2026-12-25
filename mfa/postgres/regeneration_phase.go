@@ -124,8 +124,8 @@ func (p *recoveryRegenerationPhase) load(ctx context.Context) error {
 	proof := auth.ReauthenticationProof{Proof: p.request.FactorProof, SessionID: s.SessionID, SessionVersion: s.Version, Action: "identity.mfa.recovery-regenerate"}
 	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "identity.mfa.recovery-regenerate", Audience: p.state.evidenceProfile().audience}, SessionID: s.SessionID, SessionVersion: s.Version, Action: "identity.mfa.recovery-regenerate", MaximumAge: p.state.config.MaximumAge}
 	if err := p.state.validator.ValidateReauthenticationProof(ctx, proof, use); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		if errors.Is(err, auth.ErrAuthenticationUnavailable) {
 			return identity.UnavailableError{}
@@ -330,7 +330,7 @@ func (a *regenerationAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a == nil || a.phase == nil || a.phase.input == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if !time.Now().Before(a.phase.input.Until) {
@@ -381,7 +381,7 @@ func (a *regenerationAdmission) Generate(ctx context.Context, generation uint64)
 	key := p.state.shared.config.recoveryKey()
 	defer clear(key[:])
 	for range p.state.config.CodeCount {
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			return nil, err
 		}
 		raw := make([]byte, 16)
@@ -700,7 +700,7 @@ func (p *recoveryRegenerationPhase) delivery(ctx context.Context) (mfa.RevealOnc
 	}
 	out := mfa.RevealOnceCodes{Codes: make([]primitive.Secret, 0, len(p.output.Codes))}
 	for _, raw := range p.output.Codes {
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			for _, code := range out.Codes {
 				code.Destroy()
 			}

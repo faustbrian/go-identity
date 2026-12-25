@@ -102,7 +102,7 @@ func eraseUserAnonymizeTOTPVerificationPage(ctx context.Context, tx pgx.Tx, scop
 		}
 		result.Erased++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	result.Examined = uint16(len(selected))

@@ -22,7 +22,7 @@ func RequireSSOOAuth2GrantRefreshFactors(ctx context.Context, w kernel.Work, own
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 

@@ -37,7 +37,7 @@ func (a PhoneRecoveryTOTPAttempt) Accepted(ctx context.Context, w kernel.OTPAtte
 	if ctx == nil || a.custody == nil {
 		return false, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return false, err
 	}
 	s := a.custody()
@@ -65,7 +65,7 @@ func VerifyPhoneRecoveryTOTPAttempt(ctx context.Context, w kernel.OTPAttemptWork
 	if ctx == nil {
 		return PhoneRecoveryTOTPAttempt{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return PhoneRecoveryTOTPAttempt{}, err
 	}
 	b, err := w.Binding(owner)
@@ -217,7 +217,7 @@ func (a PhoneRecoveryTOTPCompletion) RequireOTPApplyRecorded(ctx context.Context
 	if ctx == nil || a.custody == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s := a.custody()
@@ -291,7 +291,7 @@ func lockPhoneRecoveryTOTP(ctx context.Context, sql totpAttemptSQL, snapshot TOT
 	if ctx == nil || snapshot.custody == nil {
 		return time.Time{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return time.Time{}, err
 	}
 	f := snapshot.custody()

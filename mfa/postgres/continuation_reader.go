@@ -44,7 +44,7 @@ func (r *ContinuationReader) Read(ctx context.Context, grant capability.Grant, i
 	if ctx == nil || r == nil || r.pool == nil || r.pool.Raw() == nil || r.maximumDuration <= 0 || r.maximumDuration > 5*time.Second {
 		return deny()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.PartialAuthContinuation{}, err
 	}
 	p := grant.Payload()
@@ -78,8 +78,8 @@ AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint
 AND u.status='active'`, p.Tenant, p.ID, p.Subject).Scan(&wire, &digestBytes, &state, &version, &maximum, &remaining, &source, &issued, &expires, &factorVersion, &active, &now)
 	defer clear(wire)
 	if err != nil {
-		if bounded.Err() != nil {
-			return mfa.PartialAuthContinuation{}, bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return mfa.PartialAuthContinuation{}, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return deny()
@@ -106,7 +106,7 @@ AND u.status='active'`, p.Tenant, p.ID, p.Subject).Scan(&wire, &digestBytes, &st
 	if err := c.Authorize(grant, issuer, now); err != nil {
 		return deny()
 	}
-	if err := bounded.Err(); err != nil {
+	if err := identity.CallerCause(bounded); err != nil {
 		return mfa.PartialAuthContinuation{}, err
 	}
 	return c, nil

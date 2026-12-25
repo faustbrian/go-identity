@@ -49,7 +49,7 @@ func RequirePasskeySessionFactors(ctx context.Context, w kernel.Work, owner kern
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := passkeySessionFactorRecord(record)
@@ -127,8 +127,8 @@ func RequirePasskeySessionFactors(ctx context.Context, w kernel.Work, owner kern
 		return invalidAuthority()
 	}
 	_, err = readKnownEmptyFactors(ctx, w, b, spec.UserID, version)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	return err
 }

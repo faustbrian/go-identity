@@ -25,7 +25,7 @@ func RecoverPhoneOTPContinuation(ctx context.Context, w kernel.RecoveryWork, own
 	if ctx == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	challenge, err := w.PhoneOTPMFAChallenge(owner)
@@ -81,7 +81,7 @@ func readPhoneOTPContinuation(ctx context.Context, query func(context.Context, s
 	if ctx == nil || query == nil {
 		return deny(invalidAuthority())
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return deny(err)
 	}
 	b := primary.Command
@@ -108,8 +108,8 @@ func readPhoneOTPContinuation(ctx context.Context, query func(context.Context, s
 	err = query(ctx, phoneOTPContinuationHistorySQL, []any{string(b.TenantID), id, committed}, &child, &user, &source, &digest, &wire, &attempts, &issued, &expires, &original)
 	defer clear(wire)
 	if err != nil {
-		if ctx.Err() != nil {
-			return deny(ctx.Err())
+		if identity.CallerCause(ctx) != nil {
+			return deny(identity.CallerCause(ctx))
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return mfa.PartialAuthContinuation{}, false, nil
@@ -123,7 +123,7 @@ func readPhoneOTPContinuation(ctx context.Context, query func(context.Context, s
 	if err != nil || !phoneOTPContinuationMatches(c, primary, challenge) {
 		return deny(identity.UnavailableError{})
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return deny(err)
 	}
 	return c, true, nil

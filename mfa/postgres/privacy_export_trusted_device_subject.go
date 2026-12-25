@@ -47,7 +47,7 @@ func (s PrivacyExportTrustedDeviceSubjectMigrationSource) Load(ctx context.Conte
 			return nil, invalid
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

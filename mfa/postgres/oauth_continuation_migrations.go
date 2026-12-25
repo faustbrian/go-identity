@@ -145,15 +145,15 @@ func RequireOAuthContinuationSchema(ctx context.Context, pool *database.Pool) er
 	if ctx == nil || pool == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	var count int64
 	var admits bool
 	err := pool.Raw().QueryRow(ctx, oauthContinuationReadinessSQL).Scan(&count, &admits)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return cause
 		}
 		return identity.UnavailableError{}
 	}

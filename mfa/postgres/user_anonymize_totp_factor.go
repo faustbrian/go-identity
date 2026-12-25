@@ -83,7 +83,7 @@ func eraseUserAnonymizeTOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kern
 	var version string
 	var active int32
 	err := tx.QueryRow(ctx, userAnonymizeFactorRootSQL, tenant, user).Scan(&version, &active)
-	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+	if errors.Is(err, pgx.ErrNoRows) && identity.CallerCause(ctx) == nil {
 		// Native TOTP rows reference this authority. Its complete absence is
 		// factorless, not permission to initialize a replacement authority.
 		return zero, nil
@@ -152,7 +152,7 @@ func eraseUserAnonymizeTOTPFactorPage(ctx context.Context, tx pgx.Tx, scope kern
 			return zero, identity.ConflictError{}
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	result.Examined = uint16(len(selected))

@@ -52,7 +52,7 @@ func observeOriginalAdminMFAResetApproval(ctx context.Context, store adminMFARes
 	if err != nil || out.validate() != nil {
 		return zero, identity.UnavailableError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	return out, nil

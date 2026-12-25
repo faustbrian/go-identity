@@ -103,7 +103,7 @@ func eraseUserAnonymizeOTPVerificationPage(ctx context.Context, tx pgx.Tx, scope
 		}
 		result.Erased++
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	result.Examined = uint16(len(selected))

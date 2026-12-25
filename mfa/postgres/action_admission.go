@@ -14,7 +14,7 @@ func authorizeNativeMFAAction(ctx context.Context, s *totpEnrollmentState, calle
 	if ctx == nil || s == nil || s.config.Coordinator.AdmissionPolicy == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	p := s.config.Coordinator.AdmissionPolicy
@@ -29,8 +29,8 @@ func authorizeNativeMFAAction(ctx context.Context, s *totpEnrollmentState, calle
 	}
 	dc.Request.Environment.Time = now.UTC()
 	decision, err := p.Authorization.Decide(ctx, dc)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if err != nil {
 		return identity.UnavailableError{}

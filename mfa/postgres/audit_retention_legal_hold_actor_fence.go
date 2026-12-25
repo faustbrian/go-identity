@@ -19,7 +19,7 @@ func RequireAuditLegalHoldActorTOTPSessionFactor(ctx context.Context, w kernel.W
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if err := w.RequireFeatureExecutionCommand(ctx, owner, command); err != nil {

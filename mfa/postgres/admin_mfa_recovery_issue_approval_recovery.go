@@ -31,7 +31,7 @@ func RecoverAdminMFARecoveryIssueApprovalCapture(ctx context.Context, pool *data
 	if ctx == nil || pool == nil || pool.Raw() == nil || !adminMFARecoveryIssueApprovalRecoveryBinding(binding, intent) {
 		return zero, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	bounded, stop := context.WithTimeout(ctx, 5*time.Second)
@@ -86,7 +86,7 @@ func recoverAdminMFARecoveryIssueApprovalCapture(ctx context.Context, store admi
 	if !ok || spec.Binding != binding {
 		return zero, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	return capture, nil
@@ -103,7 +103,7 @@ func RecoverAdminMFARecoveryIssueApprovalCaptureParticipant(ctx context.Context,
 	if ctx == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	binding, registration, life, err := w.FeatureScope(owner)
@@ -117,7 +117,7 @@ func recoverAdminMFARecoveryIssueApprovalCaptureParticipant(ctx context.Context,
 	if ctx == nil || query == nil || !adminMFARecoveryIssueApprovalRecoveryBinding(binding, intent) {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	want := kernel.FeatureRegistration{Contributor: kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}, Operation: adminMFARecoveryIssueApprovalActorOperation()}
@@ -130,8 +130,8 @@ func recoverAdminMFARecoveryIssueApprovalCaptureParticipant(ctx context.Context,
 	}
 	var present bool
 	err = query(ctx, adminMFARecoveryIssueApprovalCapturePresenceSQL, []any{string(binding.TenantID), id}, &present)
-	if ctx.Err() != nil {
-		return kernel.RecoveryUnknown, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return kernel.RecoveryUnknown, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.RecoveryNotCommitted, nil

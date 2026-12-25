@@ -100,7 +100,7 @@ func (p *TOTPEnrollmentPreparer) Prepare(ctx context.Context, r TOTPEnrollmentPr
 	if ctx == nil || p == nil || p.crypto == nil {
 		return PreparedTOTPEnrollment{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return PreparedTOTPEnrollment{}, err
 	}
 	for _, id := range []string{string(r.TenantID), string(r.UserID)} {
@@ -125,7 +125,7 @@ func (p *TOTPEnrollmentPreparer) Prepare(ctx context.Context, r TOTPEnrollmentPr
 		return PreparedTOTPEnrollment{}, identity.UnavailableError{}
 	}
 	sealed, err := p.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: secret, KeyReference: p.key, Context: binding})
-	if cause := ctx.Err(); cause != nil {
+	if cause := identity.CallerCause(ctx); cause != nil {
 		return PreparedTOTPEnrollment{}, cause
 	}
 	if err != nil {
@@ -138,7 +138,7 @@ func (p *TOTPEnrollmentPreparer) Prepare(ctx context.Context, r TOTPEnrollmentPr
 	}
 	owned := preparedTOTPEnrollment{metadata: PendingTOTPMetadata{TenantID: r.TenantID, UserID: r.UserID, FactorID: r.FactorID, AuthorityVersion: r.AuthorityVersion, Profile: r.Profile, CreatedAt: r.CreatedAt.UTC(), ExpiresAt: expires.UTC()}, wire: slices.Clone(wire), binding: binding}
 	clear(wire)
-	if cause := ctx.Err(); cause != nil {
+	if cause := identity.CallerCause(ctx); cause != nil {
 		clear(owned.wire)
 		return PreparedTOTPEnrollment{}, cause
 	}

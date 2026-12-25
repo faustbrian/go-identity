@@ -50,7 +50,7 @@ func (s TrustedDeviceRevokeProofOriginIndexMigrationSource) Load(ctx context.Con
 		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Array, reflect.String, reflect.Struct, reflect.UnsafePointer:
 		// Matches the sibling migration sources; s.Base == nil already rejected Invalid.
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

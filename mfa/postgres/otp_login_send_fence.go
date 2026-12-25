@@ -25,7 +25,7 @@ func RequireOTPLoginSendFactor(ctx context.Context, w kernel.Work, owner kernel.
 	if ctx == nil || owner == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	b, feature, _, err := w.FeatureScope(owner)
@@ -105,5 +105,5 @@ AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phon
 	if now.Before(original.IssuedAt) || !now.Before(original.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

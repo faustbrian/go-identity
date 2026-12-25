@@ -21,7 +21,7 @@ func RequireAdministrativeEmailFactors(ctx context.Context, w kernel.Work, owner
 	if ctx == nil || owner == nil || actorVersion == 0 || targetVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s, ok := command.Feature()
@@ -58,5 +58,5 @@ func RequireAdministrativeEmailFactors(ctx context.Context, w kernel.Work, owner
 			return err
 		}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

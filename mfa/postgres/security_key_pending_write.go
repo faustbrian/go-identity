@@ -144,7 +144,7 @@ func (p *SecurityKeyEnrollmentWrite) scope(ctx context.Context, w kernel.Work, o
 	if ctx == nil || !p.usable() || owner == nil {
 		return identity.CommandBinding{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return identity.CommandBinding{}, err
 	}
 	b, feature, life, err := w.FeatureScope(owner)

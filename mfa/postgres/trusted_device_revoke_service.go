@@ -142,8 +142,8 @@ func (s *TrustedDeviceRevokeService) TrustedDeviceRevoke(ctx context.Context, r 
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+			err = cause
 		}
 	}()
 	p.coordinator, p.registry, err = state.shared.coordinator(p)

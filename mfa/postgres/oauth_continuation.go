@@ -86,7 +86,7 @@ func RequireOAuthChallengeFactors(ctx context.Context, w kernel.Work, owner kern
 			return invalidAuthority()
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, ok := command.Feature()
@@ -128,7 +128,7 @@ LIMIT 1 FOR SHARE OF f,i`,
 	if !found {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // continuationOrigin is a committed origin command's journal identity.
@@ -159,7 +159,7 @@ AND j.preparation_ciphertext IS NOT NULL AND j.preparation_ciphertext_generation
 	var fingerprint []byte
 	var generation string
 	if !rows.Next() {
-		if err := ctx.Err(); err != nil {
+		if err := identity.CallerCause(ctx); err != nil {
 			return continuationOrigin{}, err
 		}
 		if rows.Err() != nil {
@@ -176,7 +176,7 @@ AND j.preparation_ciphertext IS NOT NULL AND j.preparation_ciphertext_generation
 	}
 	origin := continuationOrigin{purpose: oauthSigninPurpose, generation: n}
 	copy(origin.fingerprint[:], fingerprint)
-	return origin, ctx.Err()
+	return origin, identity.CallerCause(ctx)
 }
 
 // RecoverOAuthContinuation compares retained MFA-owned evidence with the
@@ -191,7 +191,7 @@ func RecoverOAuthContinuation(ctx context.Context, w kernel.RecoveryWork, owner 
 	if ctx == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	challenge, err := w.OAuthMFAChallenge(owner)
@@ -209,7 +209,7 @@ func recoverOAuthContinuation(ctx context.Context, query func(context.Context, s
 	if ctx == nil || query == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	var user, source string
@@ -225,8 +225,8 @@ LEFT JOIN identity.commands j ON j.command_id=c.origin_command_id AND j.tenant_i
 WHERE c.tenant_id=$1 AND c.continuation_id=$2 AND c.origin_purpose='identity.oauth.callback'`, []any{string(b.TenantID), string(challenge.ID)}, &user, &source, &origin, &digest, &wire, &attempts, &issued, &expires, &original)
 	defer clear(wire)
 	if err != nil {
-		if ctx.Err() != nil {
-			return kernel.RecoveryUnknown, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return kernel.RecoveryUnknown, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return kernel.RecoveryNotCommitted, nil
@@ -244,7 +244,7 @@ WHERE c.tenant_id=$1 AND c.continuation_id=$2 AND c.origin_purpose='identity.oau
 	if source != string(s.SourcePreAuthID) || base64.RawURLEncoding.EncodeToString(origin) != string(s.OAuthCommandID) {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	return kernel.RecoveryCommitted, nil

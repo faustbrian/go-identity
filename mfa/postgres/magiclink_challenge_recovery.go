@@ -56,7 +56,7 @@ func RecoverMagicLinkChallenge(ctx context.Context, w kernel.RecoveryWork, owner
 	if err != nil || identity.CommandID(s.ID) != m.ID || identity.UserID(s.SubjectID) != m.UserID || s.PolicyVersion != m.PolicyVersion || s.FactorVersion != m.FactorVersion || !s.IssuedAt.Equal(m.IssuedAt) || !s.ExpiresAt.Equal(m.ExpiresAt) {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	return kernel.RecoveryCommitted, ctx.Err()
+	return kernel.RecoveryCommitted, identity.CallerCause(ctx)
 }
 
 // ReadMagicLinkChallengeOutcome classifies a previously authorized committed
@@ -79,5 +79,5 @@ func ReadMagicLinkChallengeOutcome(ctx context.Context, pool *database.Pool, r i
 	if err != nil {
 		return false, identity.UnavailableError{}
 	}
-	return found, bounded.Err()
+	return found, identity.CallerCause(bounded)
 }

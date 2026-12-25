@@ -26,7 +26,7 @@ func RequireMFAPasswordLocaleSessionFactors(ctx context.Context, w kernel.Work, 
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	binding, feature, life, err := w.FeatureScope(owner)

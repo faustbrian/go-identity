@@ -180,7 +180,7 @@ func (a *otpActiveAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a == nil || a.phase == nil || a.phase.input == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	now := time.Now().UTC()

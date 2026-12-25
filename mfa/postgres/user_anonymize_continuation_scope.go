@@ -115,7 +115,7 @@ func eraseUserAnonymizeContinuationScopes(ctx context.Context, tx pgx.Tx, scope 
 		result.Erased++
 		result.NextAfter = row.id
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	return result, nil

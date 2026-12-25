@@ -376,7 +376,7 @@ func (a LockedTrustedDeviceCompletion) live(ctx context.Context, w kernel.Work, 
 	if ctx == nil {
 		return nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	if a.custody == nil {

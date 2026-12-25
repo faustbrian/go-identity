@@ -31,8 +31,8 @@ func ReadMagicLinkChallengeRequired(ctx context.Context, pool *database.Pool, gr
 	var version string
 	var active int32
 	if err := pool.Raw().QueryRow(bounded, `SELECT version::text,active_factors FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, p.Tenant, p.Subject).Scan(&version, &active); err != nil {
-		if bounded.Err() != nil {
-			return false, bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return false, cause
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, identity.ForbiddenError{}
@@ -42,7 +42,7 @@ func ReadMagicLinkChallengeRequired(ctx context.Context, pool *database.Pool, gr
 	if version != strconv.FormatUint(v, 10) || active < 0 || active > 64 {
 		return false, identity.ForbiddenError{}
 	}
-	return active > 0, bounded.Err()
+	return active > 0, identity.CallerCause(bounded)
 }
 
 // RequireMagicLinkTOTPChallenge fences enrolled authority and an actually
@@ -81,5 +81,5 @@ func RequireMagicLinkTOTPChallenge(ctx context.Context, w kernel.Work, owner ker
 	if rows.Scan(&id) != nil || rows.Next() || rows.Err() != nil {
 		return identity.UnavailableError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

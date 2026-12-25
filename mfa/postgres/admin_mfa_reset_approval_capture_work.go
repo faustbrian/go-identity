@@ -104,7 +104,7 @@ func StageAdminMFAResetApprovalCapture(ctx context.Context, w kernel.Work, owner
 	if ctx == nil {
 		return deny(invalidAuthority())
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return deny(err)
 	}
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
@@ -226,5 +226,5 @@ func insertAdminMFAResetApprovalCapture(ctx context.Context, store adminMFAReset
 	if reserved != nil {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

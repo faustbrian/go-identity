@@ -222,7 +222,7 @@ func insertAdminMFARecoveryIssueApprovalCapture(ctx context.Context, store admin
 	if !adminMFAResetApprovalTime(now) || now.Before(original.capturedAt) || !now.Before(original.validUntil) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // AdminMFARecoveryIssueApprovalObservation is original row correlation, not an
@@ -488,7 +488,7 @@ func observeOriginalAdminMFARecoveryIssueApproval(ctx context.Context, store adm
 	if out.validate() != nil {
 		return zero, identity.UnavailableError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	return out, nil

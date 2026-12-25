@@ -64,7 +64,7 @@ func RequireSSOOIDCSessionFactors(ctx context.Context, w kernel.Work, owner kern
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := ssoOIDCSessionFactors(record)
@@ -86,7 +86,7 @@ func RequireSSOOIDCLogoutFactors(ctx context.Context, w kernel.Work, owner kerne
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, version, err := ssoOIDCSessionFactors(record)

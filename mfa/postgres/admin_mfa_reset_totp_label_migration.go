@@ -50,7 +50,7 @@ func (s AdminMFAResetTOTPLabelMigrationSource) Load(ctx context.Context) ([]migr
 			return nil, invalid
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)
@@ -114,7 +114,7 @@ func (s AdminMFAResetTOTPLabelMigrationSource) Load(ctx context.Context) ([]migr
 	if !totp || !proof || !email {
 		return nil, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	expansion, err := migrations.NewMigration(s.Version, "identity_mfa_admin_reset_totp_label_expand", migrations.TransactionModeDefault, adminMFAResetTOTPLabelExpansionSQL, "")

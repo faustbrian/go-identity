@@ -22,7 +22,7 @@ func RequireOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.Fe
 	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	b, f, life, err := w.FeatureScope(owner)
@@ -79,7 +79,7 @@ FOR UPDATE OF f FOR SHARE OF i`, string(b.TenantID), string(user), factorID)
 	if current != strconv.FormatUint(expected.EnrollmentVersion, 10) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func nativeOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration) bool {

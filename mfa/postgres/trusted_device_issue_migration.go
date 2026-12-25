@@ -22,7 +22,7 @@ func (s TrustedDeviceIssueMigrationSource) Load(ctx context.Context) ([]migratio
 	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "trusted_device_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	step, err := migrations.NewMigration(s.Version, "identity_mfa_trusted_device_issuance", migrations.TransactionModeDefault, trustedDeviceIssueSQL, "")

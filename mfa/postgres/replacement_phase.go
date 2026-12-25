@@ -215,7 +215,7 @@ func (p *factorUpdatePhase) checkReplacement(ctx context.Context, w kernel.Work,
 }
 
 func (p *factorUpdatePhase) replacementDelivery(ctx context.Context) (*mfa.TOTPReplacementEnrollment, error) {
-	if ctx == nil || ctx.Err() != nil || !p.applied || p.replacement == nil || !time.Now().Before(p.input.Until) {
+	if ctx == nil || identity.CallerCause(ctx) != nil || !p.applied || p.replacement == nil || !time.Now().Before(p.input.Until) {
 		return nil, identity.ForbiddenError{}
 	}
 	m := p.replacement.Meta

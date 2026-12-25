@@ -21,7 +21,7 @@ func (s OTPLoginSendMigrationSource) Load(ctx context.Context) ([]migrations.Mig
 	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "mfa_otp_login_send_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	m, err := migrations.NewMigration(s.Version, "identity_mfa_otp_login_send", migrations.TransactionModeDefault, otpLoginSendSQL, "")

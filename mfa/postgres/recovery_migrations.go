@@ -2,6 +2,7 @@ package mfapostgres
 
 import (
 	"context"
+	identity "github.com/faustbrian/go-identity"
 	"math"
 	"reflect"
 
@@ -32,7 +33,7 @@ func (s RecoveryMigrationSource) Load(ctx context.Context) ([]migrations.Migrati
 			return nil, invalidAuthority()
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	history, err := s.Base.Load(ctx)

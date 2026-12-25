@@ -338,7 +338,7 @@ func (a *totpURIAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a == nil || a.phase == nil || a.phase.pending == nil {
 		return invalidEnrollment()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	until, err := a.phase.deadline()

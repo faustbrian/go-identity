@@ -129,7 +129,7 @@ func trustedDeviceRevokeStoreScope(ctx context.Context, binding identity.Command
 	if ctx == nil {
 		return trustedDeviceRevokeEffect{}, nil, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return trustedDeviceRevokeEffect{}, nil, err
 	}
 	effect := trustedDeviceRevokeEffect{Binding: binding, DeviceID: device}

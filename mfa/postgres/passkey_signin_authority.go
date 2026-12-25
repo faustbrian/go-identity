@@ -21,7 +21,7 @@ func RequirePasskeySigninFactors(ctx context.Context, w kernel.Work, owner kerne
 	if ctx == nil || owner == nil || version == 0 {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, ok := command.Feature()
@@ -46,5 +46,5 @@ func RequirePasskeySigninFactors(ctx context.Context, w kernel.Work, owner kerne
 	if !present {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

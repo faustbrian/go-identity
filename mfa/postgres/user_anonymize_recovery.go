@@ -80,7 +80,7 @@ func eraseUserAnonymizeRecoveryPage(ctx context.Context, tx pgx.Tx, scope kernel
 	var version string
 	var active int32
 	err := tx.QueryRow(ctx, userAnonymizeFactorRootSQL, tenant, user).Scan(&version, &active)
-	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+	if errors.Is(err, pgx.ErrNoRows) && identity.CallerCause(ctx) == nil {
 		return zero, nil
 	}
 	if err != nil {
@@ -140,7 +140,7 @@ func eraseUserAnonymizeRecoveryPage(ctx context.Context, tx pgx.Tx, scope kernel
 	if tag.RowsAffected() != 1 {
 		return zero, identity.ConflictError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return zero, err
 	}
 	result.Retired, result.ErasedCodes = set.state != 3, uint16(present)

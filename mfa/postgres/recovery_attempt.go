@@ -3,6 +3,7 @@ package mfapostgres
 import (
 	"context"
 	"fmt"
+	identity "github.com/faustbrian/go-identity"
 
 	"github.com/faustbrian/go-identity/mfa"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -95,7 +96,7 @@ func RecordRecoveryAttemptDenial(ctx context.Context, w kernel.MFARecoveryAttemp
 	if ctx == nil || a.custody == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	s := a.custody()

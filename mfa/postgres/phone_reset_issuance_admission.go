@@ -36,7 +36,7 @@ func requirePhoneResetIssuance(ctx context.Context, w kernel.Work, owner kernel.
 	if ctx == nil || owner == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	spec, ok := command.Feature()

@@ -76,8 +76,10 @@ func prepareAdminMFARecoveryIssueDelivery(ctx context.Context, b identity.Comman
 		if recover() != nil {
 			err = invalidAuthority()
 		}
-		if ctx != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if ctx != nil {
+			if cause := identity.CallerCause(ctx); cause != nil {
+				err = cause
+			}
 		}
 		if err != nil {
 			// Dispose only unpublished proof custody; checkpointed custody is
@@ -92,7 +94,7 @@ func prepareAdminMFARecoveryIssueDelivery(ctx context.Context, b identity.Comman
 	if ctx == nil || generation == 0 || c.issuer == nil || c.codec == nil || c.owner == nil || c.renderer == nil || c.resolver == nil || c.scopeKey == ([32]byte{}) || c.templateVersion == 0 || c.providerVersion == 0 || c.template == "" || len(c.template) > 128 || len(c.locales) == 0 || len(c.locales) > 16 || c.timeout <= 0 || c.timeout > 5*time.Second {
 		return out, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	if !adminMFARecoveryIssueDeliveryScope(b, intent, original, recipient) {

@@ -24,7 +24,7 @@ func RequireSSOBreakGlassIssueActorTOTP(ctx context.Context, w kernel.Work, owne
 	if ctx == nil {
 		return invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if err := w.RequireFeatureExecutionCommand(ctx, owner, command); err != nil {

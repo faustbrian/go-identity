@@ -20,7 +20,7 @@ func RequireMagicLinkFactors(ctx context.Context, w kernel.Work, owner kernel.Fe
 	if ctx == nil || owner == nil {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	spec, ok := command.Feature()
@@ -46,7 +46,7 @@ func ReadMagicLinkRequestFactors(ctx context.Context, w kernel.Work, owner kerne
 	if ctx == nil || owner == nil {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return mfa.FactorAuthority{}, err
 	}
 	spec, ok := command.Feature()

@@ -74,7 +74,7 @@ func (r *SecurityKeyFactorReader) ReadAssertion(ctx context.Context, grant capab
 	if ctx == nil || r == nil || r.continuation == nil {
 		return SecurityKeyFactorMetadata{}, invalidAuthority()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return SecurityKeyFactorMetadata{}, err
 	}
 	ctx, stop := context.WithTimeout(ctx, r.continuation.maximumDuration)
@@ -118,11 +118,11 @@ func (r *SecurityKeyFactorReader) ReadAssertion(ctx context.Context, grant capab
 		return SecurityKeyFactorMetadata{}, identity.ForbiddenError{}
 	}
 	out.CredentialID, out.UserHandle = bytes.Clone(out.CredentialID), bytes.Clone(out.UserHandle)
-	return out, ctx.Err()
+	return out, identity.CallerCause(ctx)
 }
 
 func securityKeyReadError(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.UnavailableError{}
