@@ -302,9 +302,16 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 		t.Fatal("native-counted suppression shape", err)
 	}
 	assertOTPGraphCounts(t, ctx, f, 2, 1, 1, 4, 2)
-	var decoys int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges WHERE decoy`).Scan(&decoys); err != nil || decoys != 1 {
-		t.Fatal("the suppressed send did not keep exactly one decoy", decoys, err)
+	decoys := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges WHERE decoy`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := decoys(); n != 1 {
+		t.Fatal("the suppressed send did not keep exactly one decoy", n)
 	}
 	third := missing
 	third.Destination, _ = otp.NewDestinationInput("third@example.invalid")
@@ -312,6 +319,9 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 	denied, err := service.Send(ctx, third)
 	if err == nil || denied.Outcome == identity.CommitOutcomeCommitted {
 		t.Fatal("real N+1 counters did not deny")
+	}
+	if n := decoys(); n != 1 {
+		t.Fatal("a denied send kept a decoy", n)
 	}
 	// The pre-start risk refusal is journaled: beside the risk decision it
 	// records the request's terminal failure audit, and a same-key replay
@@ -371,7 +381,7 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 		t.Fatal("unactivated graph fabricated native mutation")
 	}
 	var protected int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy)+(SELECT count(*) FROM identity.delivery_intents)+(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&protected); err != nil || protected != 4 {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges WHERE NOT decoy)+(SELECT count(*) FROM identity.delivery_intents)+(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&protected); err != nil || protected != 4 || decoys() != 1 {
 		t.Fatal("unactivated graph produced protected effects", err)
 	}
 	if err := stores.Close(ctx); err != nil {
