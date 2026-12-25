@@ -408,7 +408,7 @@ func (service *PhoneSignupVerifyService) RecoverVerify(ctx context.Context, r ot
 		if recover() != nil {
 			out, err = otp.SigninResult{}, ErrUnavailable
 		}
-		if cause := uncommittedCause(ctx, out.Issuance.CommitOutcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Issuance.CommitOutcome); cause != nil {
 			out, err = otp.SigninResult{}, cause
 		}
 	}()
