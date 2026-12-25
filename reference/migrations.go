@@ -35,6 +35,9 @@ import (
 // identity_http_rate history through Check/Plan/Apply, not this shared source.
 // Audit and outbox independent histories are not part of this shared source;
 // their installation remains required before enabling the selected workflow.
+// The risk clock-lead swaps are likewise an independent history
+// (RiskClockLeadMigrationSource); install them after this source, or use
+// Check/Plan/Apply, before identity/risk/postgres reports compatible.
 func (s StoreSet) MigrationSource() migrations.Source {
 	return storeMigrationSource{state: s.state}
 }

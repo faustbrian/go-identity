@@ -72,16 +72,25 @@ func TestReferenceMigrationPlanNativeReadOnly(t *testing.T) {
 		t.Fatal("missing read-only native plan", err)
 	}
 	plan := result.Plan
-	if len(plan.Steps) != 21 || !reflect.DeepEqual(plan.Modules, []reference.ModuleVersion{{Module: "identity/postgres"}, {Module: "identity/risk/postgres"}}) {
-		t.Fatal("wrong empty-history plan", plan.Modules, len(plan.Steps))
-	}
 	history, err := f.stores.MigrationSource().Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+	lead, err := f.stores.RiskClockLeadMigrationSource().Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The shared history is followed by the independent risk clock-lead
+	// history, whose from-versions start at zero in its own ledger.
+	if len(plan.Steps) != len(history)+len(lead) || len(history) != 21 || len(lead) != 9 || !reflect.DeepEqual(plan.Modules, []reference.ModuleVersion{{Module: "identity/postgres"}, {Module: "identity/risk/postgres"}}) {
+		t.Fatal("wrong empty-history plan", plan.Modules, len(plan.Steps))
+	}
 	previous := map[reference.ModuleID]uint64{}
 	for i, step := range plan.Steps {
-		want := history[i]
+		if i == len(history) {
+			previous["identity/risk/postgres"] = 0
+		}
+		want := append(slices.Clone(history), lead...)[i]
 		owner := reference.ModuleID("identity/postgres")
 		if want.Version() >= 1000 {
 			owner = "identity/risk/postgres"
@@ -138,11 +147,12 @@ func TestReferenceMigrationPlanNativeReadOnly(t *testing.T) {
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.pool.Raw().Exec(ctx, "GRANT SELECT ON public.migrations TO "+role); err != nil {
+	installRiskClockLead(t, ctx, db, f.stores)
+	if _, err := f.pool.Raw().Exec(ctx, "GRANT SELECT ON public.migrations, public.golib_migrations_"+reference.RiskClockLeadMigrationNamespace+" TO "+role); err != nil {
 		t.Fatal(err)
 	}
 	complete, err := stores.ReferenceMigrationPlan(ctx, request)
-	if err != nil || complete.Plan.Digest == ([32]byte{}) || len(complete.Plan.Steps) != 0 || complete.Plan.BaseLedgerDigest == plan.BaseLedgerDigest || complete.Plan.CatalogDigest != plan.CatalogDigest || complete.Plan.Modules[0].Version != 9 || complete.Plan.Modules[1].Version != 1011 {
+	if err != nil || complete.Plan.Digest == ([32]byte{}) || len(complete.Plan.Steps) != 0 || complete.Plan.BaseLedgerDigest == plan.BaseLedgerDigest || complete.Plan.CatalogDigest != plan.CatalogDigest || complete.Plan.Modules[0].Version != 9 || complete.Plan.Modules[1].Version != 2009 {
 		t.Fatal("installed native history is not a bound no-op plan", complete, err)
 	}
 	if _, err := f.pool.Raw().Exec(ctx, "UPDATE public.migrations SET dirty=true,finished_at=NULL WHERE version=1011"); err != nil {
@@ -200,6 +210,10 @@ func TestReferenceMigrationPlanFeaturePrerequisites(t *testing.T) {
 	previous := map[reference.ModuleID]uint64{}
 	seenNamespaces := map[reference.ModuleID]bool{}
 	for _, step := range full.Plan.Steps {
+		// The risk clock-lead history is its own ledger after the shared one.
+		if step.Owner == "identity/risk/postgres" && step.ToVersion == 2001 {
+			previous[step.Owner] = 0
+		}
 		if step.FromVersion != previous[step.Owner] {
 			t.Fatal("from-version belongs to another owner", step)
 		}
