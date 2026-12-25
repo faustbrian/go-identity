@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A request or consume that fails at the caller's deadline is reported as a
+  deadline, and a CAPTCHA or risk call failing there counts as an outage,
+  even when the driver cancels before the context's timer fires, through
+  `identity.CallerCause`; it was reported as unavailable or unknown. A call
+  that succeeded keeps its result while the context is live.
+
 - A request whose origin, callback or browser flow is refused before any
   command exists, including an unknown or foreign flow, returns
   `magiclink.FlowRefusedError`. Forbidden answers after the request key is

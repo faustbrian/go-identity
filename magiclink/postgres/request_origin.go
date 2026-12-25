@@ -89,8 +89,8 @@ func (s *RequestService) ReadMFAMagicLinkPrimary(ctx context.Context, parent iss
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := failureCause(ctx, err); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = MFAMagicLinkPrimary{}

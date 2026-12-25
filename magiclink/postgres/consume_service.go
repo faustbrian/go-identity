@@ -171,11 +171,11 @@ func (s *ConsumeService) Consume(ctx context.Context, r magiclink.ConsumeRequest
 			out = magiclink.ConsumeResult{}
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
+		if cause := failureCause(ctx, err); cause != nil {
 			out.Session.Token = session.Token{}
 			out.Session.Cookie = emptyCookie()
 			out.CSRFToken = session.CSRFToken{}
-			err = ctx.Err()
+			err = cause
 		}
 		if err != nil {
 			out.Challenge = magiclink.MFAChallengeResult{}

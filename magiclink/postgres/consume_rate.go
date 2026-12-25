@@ -36,8 +36,8 @@ func (s *ConsumeService) ConsumeRateSource(ctx context.Context, r magiclink.Cons
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := failureCause(ctx, err); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			user, challenge, lifetime = "", "", 0

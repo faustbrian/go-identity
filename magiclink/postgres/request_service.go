@@ -126,6 +126,20 @@ type RequestService struct {
 }
 
 func invalid() error { return identity.InvalidInputError{Field: "magiclink_work"} }
+
+// failureCause reports a cancelled caller's error, and for a failed call the
+// caller's cause once its deadline has passed by the wall clock: the driver
+// cancels at the deadline before ctx.Err is set. A successful call whose
+// context is still live keeps its result.
+func failureCause(ctx context.Context, err error) error {
+	if cause := ctx.Err(); cause != nil {
+		return cause
+	}
+	if err != nil {
+		return identity.CallerCause(ctx)
+	}
+	return nil
+}
 func visible(s string, max int) bool {
 	if len(s) == 0 || len(s) > max {
 		return false
@@ -313,9 +327,9 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 			out.Accepted = out.Outcome == identity.CommitOutcomeCommitted
 			err = identity.UnavailableError{}
 		}
-		if ctx.Err() != nil {
+		if cause := failureCause(ctx, err); cause != nil {
 			out.Accepted = out.Outcome == identity.CommitOutcomeCommitted
-			err = ctx.Err()
+			err = cause
 		}
 	}()
 	c := s.config()

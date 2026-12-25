@@ -75,7 +75,7 @@ func (p *requestPhase) issueCaptchaUse(ctx context.Context, attempt identity.Com
 		}
 	})
 	switch {
-	case ctx.Err() != nil:
+	case failureCause(ctx, err) != nil:
 		verdict.outage = true
 		return zero, risk.ErrEvidenceUnavailable
 	case issued.Outcome == risk.EvidenceDenied:
