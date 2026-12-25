@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add UserAnonymizeMFACompletion, the native identity/mfa anonymization
+  completion source: Complete locks the pending admission and hold, checks
+  every installed MFA material kind for a remaining row in the same
+  transaction, and only then records the sole signed acknowledgement.
+  ReadUserAnonymizeMFACompletion implements
+  postgres.UserAnonymizeMFACompletionSource; Status reads retained evidence.
+  Install UserAnonymizeMFACompletionMigrationSource first.
+
+- Add EraseUserAnonymizeSecurityKeyPage: under the exact anonymization
+  admission it removes the subject's confirmed security-key mappings and
+  pending enrollments, with exact factor authority accounting. WebAuthn
+  credentials stay with identity/webauthn.
+
 - Classify the caller's cause with identity.CallerCause: a store failure
   after the caller's deadline has passed reports the deadline even before
   the context's timer fires, never an outage. Post-commit service defers use
