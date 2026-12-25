@@ -221,7 +221,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b) || mfaEnrollmentPreparationDenial(b) || mfaSecurityKeyOptionsPreparationDenial(b) || mfaOTPEnrollmentSendPreparationDenial(b) || anonymousDeletionPreparationDenial(b) || oneTapLinkStartPreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b) || mfaEnrollmentPreparationDenial(b) || mfaSecurityKeyOptionsPreparationDenial(b) || mfaOTPEnrollmentSendPreparationDenial(b) || anonymousDeletionPreparationDenial(b) || oneTapLinkStartPreparationDenial(b) || otpSessionSendPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -367,6 +367,16 @@ func generatePhonePasswordResetRequestPreparation(ctx context.Context, owner Pho
 // link start owner, whose preparation returns ProofDeniedError for a genuine
 // session, CSRF or actor mismatch, a stale primary authentication or an
 // explicit policy Deny.
+// otpSessionSendPreparationDenial admits only the exact native OTP send for an
+// authenticated session, whose preparation returns ProofDeniedError for an
+// expired flow or a stale or expired session.
+func otpSessionSendPreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.otp.send" && b.Feature == FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "identity/otp/postgres", ContractID: "identity.otp.store", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectUser},
+	}
+}
+
 func oauthLinkStartPreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.account.link-start" && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.rp-initiation", Version: 1},

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Request-key preparation passes the session OTP send owner's
+  `ProofDeniedError` through as a typed denial.
 - Add `ExemptionVersion` to
   `UserAnonymizeAbortedPasswordPreparationMigrationSource`: a forward step
   that moves the aborted preparation exemption into
