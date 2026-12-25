@@ -552,3 +552,31 @@ func phoneResetIssuanceFactorOrder(t *testing.T, ctx context.Context, pool *data
 		return identity.CommandResult{}, ctx.Err()
 	}
 }
+
+// A dedicated phone reset store without decoy storage would fail a
+// suppressed reset where a real one succeeds, so Initialize refuses it.
+func TestPhoneResetIssuerInitializeRequiresDecoyStorage(t *testing.T) {
+	ctx, db, pool, issuer, _, _ := phoneResetIssuanceNativeFixture(t)
+	install := func(sources ...migrations.Source) {
+		t.Helper()
+		for _, source := range sources {
+			history, err := source.Load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range history {
+				if _, err := db.Exec(ctx, m.UpSQL()); err != nil {
+					t.Fatal("install", m.Name(), err)
+				}
+			}
+		}
+	}
+	install(MigrationSource{Schema: "otp_store", Version: 100}, LockoutMigrationSource{Schema: "otp_store", Version: 101}, SendFamilyMigrationSource{Schema: "otp_store", Version: 102}, IssuanceMigrationSource{Schema: "otp_store", Version: 103})
+	if err := issuer.Initialize(ctx, pool); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("a reset store without decoy storage initialized", err)
+	}
+	install(DecoyChallengeMigrationSource{Schema: "otp_store", Version: 104})
+	if err := issuer.Initialize(ctx, pool); err != nil {
+		t.Fatal("a reset store with decoy storage did not initialize", err)
+	}
+}
