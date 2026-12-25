@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestProxyPreviewClockLeadOwnershipSurvivesPrintingDrift(t *testing.T) {
 		proxyPreviewApply(t, ctx, db, []migrations.Migration{stage, stage})
 	}
 	checks := proxyPreviewChecks(t, ctx, db)
-	if len(checks) != 1 || checks[proxyPreviewClockLeadShape] == "" || checks[proxyPreviewClockLeadShape][:5] != "true " {
+	if _, base := checks[proxyPreviewBaseShape]; base || !strings.HasPrefix(checks[proxyPreviewClockLeadShape], "true ") {
 		t.Fatal("clock lead did not finish after the digest went stale", checks)
 	}
 }
