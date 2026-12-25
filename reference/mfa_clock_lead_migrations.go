@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 
@@ -183,7 +184,11 @@ func (s StoreSet) requireFrozenRecordLineage(ctx context.Context, catalog []migr
 		}
 		versions := make([]int64, 0, len(history.history))
 		for _, step := range history.history {
-			versions = append(versions, int64(step.Version()))
+			version := step.Version()
+			if version > math.MaxInt64 {
+				return identity.InvalidInputError{Field: "reference_mfa_clock_lead_frozen"}
+			}
+			versions = append(versions, int64(version))
 		}
 		var complete bool
 		ledger := "golib_migrations_" + history.namespace
