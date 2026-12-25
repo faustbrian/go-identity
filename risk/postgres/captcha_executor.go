@@ -210,6 +210,8 @@ func (e *CaptchaExecutor) afterSubmission(ctx context.Context, i risk.CaptchaEvi
 		return risk.CaptchaEvidenceExecution{}, risk.ErrEvidenceUnavailable
 	case captchaRecoveredNotCommitted:
 		return risk.NewCaptchaEvidenceExecution(i, risk.EvidenceFailed, risk.CaptchaEvidenceRecord{})
+	case captchaRecoveryFailure:
+		return e.failure(i, err)
 	}
 	return e.failure(i, err)
 }
