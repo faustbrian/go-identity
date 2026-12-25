@@ -27,7 +27,7 @@ import (
 )
 
 func TestReferencePostgresEmailOTPVerification(t *testing.T) {
-	for _, mode := range []string{"otp-verification", "otp-verification-factor-missing", "otp-verification-factor-enrolled", "otp-verification-factor-generation", "otp-verification-rollback", "otp-verification-contention", "otp-verification-link-race", "otp-verification-unknown", "otp-verification-no-otp-signin", "otp-verification-https", "otp-verification-reference-https", "otp-verification-exhaustion", "otp-verification-recovery-withdrawal"} {
+	for _, mode := range []string{"otp-verification", "otp-verification-factor-missing", "otp-verification-factor-enrolled", "otp-verification-factor-generation", "otp-verification-rollback", "otp-verification-contention", "otp-verification-link-race", "otp-verification-unknown", "otp-verification-no-otp-signin", "otp-verification-https", "otp-verification-reference-https", emailOTPStaleSessionMode, "otp-verification-exhaustion", "otp-verification-recovery-withdrawal"} {
 		t.Run(mode, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailManagementResend: true, emailChangeCase: mode, completionCommitFault: mode == "otp-verification-unknown"})
 		})
@@ -88,7 +88,7 @@ func proveReferenceEmailOTPVerification(t *testing.T, ctx context.Context, f liv
 	if err != nil {
 		t.Fatal("actual original possession", err)
 	}
-	if mode == "otp-verification-https" || mode == "otp-verification-reference-https" {
+	if mode == "otp-verification-https" || mode == "otp-verification-reference-https" || mode == emailOTPStaleSessionMode {
 		proveReferenceEmailOTPHTTPS(t, ctx, f, service, workers, messages, user, pending, cookies, readSession, config, csrf, binding.SessionID, selected...)
 		return
 	}

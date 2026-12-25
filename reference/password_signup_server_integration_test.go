@@ -3044,7 +3044,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			if extensions.emailChangeCase == "otp-verification-no-otp-signin" {
 				c.OTP.Signin = nil
 			}
-			if extensions.emailChangeCase == "otp-verification-reference-https" || extensions.emailChangeCase == localizedEmailOTPMode {
+			if extensions.emailChangeCase == emailOTPStaleSessionMode {
+				// A short freshness limit lets the original session go stale.
+				c.Email.OTPVerification.FreshnessLimit = time.Second
+			}
+			if extensions.emailChangeCase == "otp-verification-reference-https" || extensions.emailChangeCase == emailOTPStaleSessionMode || extensions.emailChangeCase == localizedEmailOTPMode {
 				c.HTTPEmailOTPVerification = &reference.HTTPEmailOTPVerificationConfiguration{Origin: origin, Device: *c.HTTPPreAuth.Device, PolicyRevision: 9}
 			}
 		}
@@ -7221,8 +7225,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						proveReferenceLocalizedEmailOTPDelivery(t, ctx, managementFeatures, workers, messages, client, network.URL, origin, managementConfig, user, pending, current, currentCSRF)
 						return
 					}
-					if extensions.emailChangeCase == "otp-verification-reference-https" {
-						proveReferenceEmailOTPVerification(t, ctx, f, managementFeatures, workers, messages, user, pending, current, readSession, extensions.emailChangeCase, old, callback, managementConfig, currentCSRF, emailOTPHTTPSSelection{client: client, base: network.URL, origin: origin, server: server})
+					if extensions.emailChangeCase == "otp-verification-reference-https" || extensions.emailChangeCase == emailOTPStaleSessionMode {
+						proveReferenceEmailOTPVerification(t, ctx, f, managementFeatures, workers, messages, user, pending, current, readSession, extensions.emailChangeCase, old, callback, managementConfig, currentCSRF, emailOTPHTTPSSelection{client: client, base: network.URL, origin: origin, server: server, stale: extensions.emailChangeCase == emailOTPStaleSessionMode})
 						return
 					}
 					proveReferenceEmailOTPVerification(t, ctx, f, managementFeatures, workers, messages, user, pending, current, readSession, extensions.emailChangeCase, old, callback, managementConfig, currentCSRF)

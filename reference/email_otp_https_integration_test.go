@@ -27,7 +27,13 @@ type emailOTPHTTPSSelection struct {
 	base, origin string
 	server       *reference.Server
 	network      *httptest.Server
+	stale        bool
 }
+
+// emailOTPStaleSessionMode sends from a session older than the OTP freshness
+// limit: the native preparation refuses it definitely, so it is a typed 403,
+// never 503 unavailable.
+const emailOTPStaleSessionMode = "otp-verification-stale-session-https"
 
 func proveReferenceEmailOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, owner *reference.EmailOTPVerificationService, workers reference.WorkerSet, messages <-chan string, user identity.UserID, pending identity.IdentifierID, cookies []*http.Cookie, readSession func([]*http.Cookie) bool, config reference.StoreConfiguration, csrf, sessionID string, selected ...emailOTPHTTPSSelection) {
 	t.Helper()
@@ -184,6 +190,14 @@ func proveReferenceEmailOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 		if status != 403 || out.Accepted || out.Verified {
 			t.Fatal("send escaped original session CSRF/origin")
 		}
+	}
+	if len(selected) == 1 && selected[0].stale {
+		time.Sleep(1100 * time.Millisecond)
+		status, out := invoke("/v1/otp/send", sendBody, "http-stale-send", nil)
+		if status != http.StatusForbidden || out.Error != "denied" || out.Accepted || out.CommandID != "" {
+			t.Fatal("a send from a stale session was not the typed 403", status, out.Error)
+		}
+		return
 	}
 	status, sent := invoke("/v1/otp/send", sendBody, "http-original-send", nil)
 	if status != 202 || !sent.Accepted || sent.Verified || sent.CommitOutcome != "committed" || sent.CommandID == "" {
