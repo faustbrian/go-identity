@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: the clock-lead check swaps bind their replacement check to the
+  migration with a comment holding its expression digest. A same-named check
+  without that binding is refused with SQLSTATE 55000 by every stage instead
+  of being adopted, so the original check is never dropped for it. A genuine
+  rerun of a stage still changes nothing.
+
 - A failure at the caller's deadline is reported as a deadline even when the
   driver cancels before the context's timer fires, through
   `identity.CallerCause`; it was reported as unavailable.

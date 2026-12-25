@@ -135,6 +135,10 @@ type clockLeadSwap struct {
 	table, original, name, predicate, stagePrefix string
 }
 
+// clockLeadMarker prefixes the comment that binds a replacement check to the
+// migration that added it; the digest of its expression follows.
+const clockLeadMarker = "identity.risk.clock-lead.v1:"
+
 // clockLeadInterval is identity.MaximumStampLead as a PostgreSQL interval.
 var clockLeadInterval = "interval '" + strconv.FormatInt(identity.MaximumStampLead.Microseconds(), 10) + " microseconds'"
 
@@ -145,7 +149,10 @@ var clockLeadInterval = "interval '" + strconv.FormatInt(identity.MaximumStampLe
 //
 //   - expand adds the replacement CHECK NOT VALID while the original still
 //     holds. ADD CONSTRAINT takes ACCESS EXCLUSIVE for the catalog change only
-//     and scans nothing. When the replacement already exists it does nothing.
+//     and scans nothing, and binds the replacement to this migration with a
+//     comment holding the digest of its expression. When the bound
+//     replacement already exists it does nothing; a same-named check without
+//     the binding is foreign, and every stage refuses it with SQLSTATE 55000.
 //   - validate runs VALIDATE CONSTRAINT, which scans under SHARE UPDATE
 //     EXCLUSIVE and so allows concurrent reads and writes. Validating an
 //     already validated constraint does nothing.
@@ -168,22 +175,30 @@ func clockLeadMigrations(ctx context.Context, schema string, version migrations.
 	const lock = "SET LOCAL lock_timeout = '2s';\nSET LOCAL search_path = pg_catalog;\n"
 	// originals counts the validated original CHECKs; replacement reports
 	// whether the named replacement exists and whether it is validated.
-	declare := "DECLARE originals integer; original text; present boolean; validated boolean;\nBEGIN\n" +
+	// owned reports whether the named replacement carries this source's
+	// binding: a comment holding the digest of its own expression, written
+	// when expand added it. A same-named check without it is foreign and every
+	// stage refuses it instead of adopting it.
+	declare := "DECLARE originals integer; original text; present boolean; validated boolean; owned boolean;\nBEGIN\n" +
 		"SELECT count(*), min(c.conname) INTO originals, original FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.convalidated AND pg_catalog.pg_get_constraintdef(c.oid)='" + strings.ReplaceAll(swap.original, "'", "''") + "';\n" +
-		"SELECT count(*)=1, coalesce(bool_and(c.convalidated),false) INTO present, validated FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.conname='" + swap.name + "';\n" +
-		"IF originals>1 THEN RAISE EXCEPTION 'identity risk clock lead: more than one original check on %', '" + table + "'; END IF;\n"
+		"SELECT count(*)=1, coalesce(bool_and(c.convalidated),false), coalesce(bool_and(pg_catalog.obj_description(c.oid,'pg_constraint')='" + clockLeadMarker + "' || pg_catalog.md5(pg_catalog.pg_get_expr(c.conbin,c.conrelid))),false) INTO present, validated, owned FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.conname='" + swap.name + "';\n" +
+		"IF originals>1 THEN RAISE EXCEPTION 'identity risk clock lead: more than one original check on %', '" + table + "'; END IF;\n" +
+		"IF present AND NOT owned THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE=pg_catalog.format('identity risk clock lead: %s on %s is not the check this migration installed', '" + swap.name + "', '" + table + "'); END IF;\n"
 	block := func(body string) string {
 		return "DO $identity_clock_lead$\n" + declare + body + "END\n$identity_clock_lead$;\n"
 	}
 	expand := block("IF NOT present THEN\n" +
 		"IF originals<>1 THEN RAISE EXCEPTION 'identity risk clock lead: original check missing on %', '" + table + "'; END IF;\n" +
 		"EXECUTE 'ALTER TABLE " + table + " ADD CONSTRAINT " + swap.name + " CHECK(" + strings.ReplaceAll(predicate, "'", "''") + ") NOT VALID';\n" +
+		"EXECUTE pg_catalog.format('COMMENT ON CONSTRAINT " + swap.name + " ON " + table + " IS %L', '" + clockLeadMarker + "' || (SELECT pg_catalog.md5(pg_catalog.pg_get_expr(c.conbin,c.conrelid)) FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.conname='" + swap.name + "'));\n" +
 		"END IF;\n")
+	validate := block("IF NOT present THEN RAISE EXCEPTION 'identity risk clock lead: replacement check missing on %', '" + table + "'; END IF;\n" +
+		"EXECUTE 'ALTER TABLE " + table + " VALIDATE CONSTRAINT " + swap.name + "';\n")
 	cutover := block("IF NOT present OR NOT validated THEN RAISE EXCEPTION 'identity risk clock lead: replacement check not validated on %', '" + table + "'; END IF;\n" +
 		"IF originals=1 THEN EXECUTE pg_catalog.format('ALTER TABLE " + table + " DROP CONSTRAINT %I',original); END IF;\n")
 	stages := []struct{ name, sql string }{
 		{swap.stagePrefix + "_expand", lock + expand},
-		{swap.stagePrefix + "_validate", lock + "ALTER TABLE " + table + " VALIDATE CONSTRAINT " + swap.name + ";\n"},
+		{swap.stagePrefix + "_validate", lock + validate},
 		{swap.stagePrefix + "_cutover", lock + cutover},
 	}
 	history := make([]migrations.Migration, 0, len(stages))
