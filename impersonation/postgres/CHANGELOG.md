@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeReasonContributor`, the identity/impersonation user
+  anonymization consumer. It erases the encrypted reasons of every terminal
+  grant that names the user, and never denies or revokes a grant. A live grant
+  keeps the scope pending until it expires or is decided, and a grant with a
+  held participant keeps it pending and held. `Resume` is the bounded
+  scheduled pass over pending scopes; `CheckSchema` refuses a reason predicate
+  replaced without the anonymization branch. `UserAnonymizeReasonMigrationSource`
+  installs its storage in its own namespace and refuses any chain narrower
+  than v1-v13.
 - Revoke every fixed-one grant and active derived session of a suspended or
   banned actor or target inside the original status Work. Use is denied at
   once, the terminal cause is recorded per grant, retries return the original
