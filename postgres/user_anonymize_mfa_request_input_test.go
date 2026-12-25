@@ -84,3 +84,28 @@ func TestUserAnonymizeMFARequestInputErasureRefusesBeforeStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestUserAnonymizeMFARetiredRequestInputMigration(t *testing.T) {
+	history, err := (UserAnonymizeMFARetiredRequestInputMigrationSource{Version: 35}).Load(t.Context())
+	if err != nil || len(history) != 1 {
+		t.Fatal("load retired MFA input disposition", err)
+	}
+	sql := history[0].UpSQL()
+	previous := previousMFARequestInputGuardBody()
+	next := mfaRetiredRequestInputGuardBody()
+	if previous == "" || next == previous || !strings.Contains(next, "k.mfa_preparation_retired_by IS NULL") ||
+		!strings.Contains(sql, "CREATE OR REPLACE FUNCTION identity.guard_mfa_request_input_disposition()") ||
+		!strings.Contains(sql, "CREATE FUNCTION identity.mfa_retired_preparation_admitted(original bytea,marker bytea)") {
+		t.Fatal("retired input step does not extend the installed MFA guard")
+	}
+	// Everything but the new branch is the installed body, unchanged.
+	if strings.Replace(next, previous[:strings.Index(previous, " -- Keyed MFA routes are self-user")], "", 1) == next {
+		t.Fatal("the replacement guard lost the installed body")
+	}
+	if strings.Contains(sql, "CREATE OR REPLACE FUNCTION identity.guard_password") || strings.Contains(sql, "scim_standalone_preparation_guard") {
+		t.Fatal("the retired input step touched a sibling guard")
+	}
+	if got, err := (UserAnonymizeMFARetiredRequestInputMigrationSource{}).Load(t.Context()); err == nil || got != nil {
+		t.Fatal("a zero version produced history")
+	}
+}

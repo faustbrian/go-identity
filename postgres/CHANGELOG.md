@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add UserAnonymizeMFARetiredRequestInputMigrationSource: identity/mfa
+  also erases the sealed input of a keyed MFA command ID that another owner
+  already retired, such as an expired request key, keeping that retirement.
+  StageUserAnonymizeMFAUnclaimedInputRetirement handles both cases.
+
 - Add StageUserAnonymizeMFARequestInputErasure and
   UserAnonymizeMFARequestInputMigrationSource: identity/mfa erases the
   sealed request input of a terminal keyed MFA command (enable,

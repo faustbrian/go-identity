@@ -135,9 +135,11 @@ const eraseUserAnonymizeMFARequestInputSQL = `UPDATE identity.request_key_mappin
 // lock: an existing claim means the command can start or has started, which
 // is a conflict, never an erasure. The retired claim and the erased input
 // commit together or not at all; the command ID can never start afterwards.
-// Held rolls back the speculative claim. Retry an uncertain outer commit with
-// the same scope and original. Install
-// UserAnonymizeMFARequestInputMigrationSource first.
+// A command ID another owner already retired, such as an expired request key,
+// keeps that refusal and has only its input erased; this needs
+// UserAnonymizeMFARetiredRequestInputMigrationSource. Held rolls back the
+// speculative claim. Retry an uncertain outer commit with the same scope and
+// original. Install UserAnonymizeMFARequestInputMigrationSource first.
 func StageUserAnonymizeMFAUnclaimedInputRetirement(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope, route string, original identity.CommandID, selection UserAnonymizeConsumerSelection) (UserAnonymizeMFARequestInputResult, error) {
 	var zero UserAnonymizeMFARequestInputResult
 	invalid := identity.InvalidInputError{Field: "user_anonymize_mfa_unclaimed_input_retirement"}
@@ -196,7 +198,10 @@ func StageUserAnonymizeMFAUnclaimedInputRetirement(ctx context.Context, tx pgx.T
 	if err := nested.QueryRow(call, lockMFARetirementClaimSQL, key).Scan(&retired, &retained); err != nil || identity.CallerCause(call) != nil {
 		return zero, readFailure(call, err)
 	}
-	if !retired || !bytes.Equal(retained, marker) {
+	// Another owner's earlier retirement (no MFA marker) also refuses the
+	// command forever; only its input is left to erase.
+	foreign := len(retained) == 0
+	if !retired || !foreign && !bytes.Equal(retained, marker) {
 		return zero, identity.ConflictError{}
 	}
 	admission, err := LockUserAnonymizeConsumerAdmission(call, nested, scope, selection)
@@ -222,11 +227,13 @@ func StageUserAnonymizeMFAUnclaimedInputRetirement(ctx context.Context, tx pgx.T
 	if err != nil || identity.CallerCause(call) != nil {
 		return zero, readFailure(call, err)
 	}
-	if inserted.RowsAffected() == 0 {
-		// Retry of this cascade's own durable retirement: the input is gone.
-		if present || !bytes.Equal(erased, marker) {
+	if !present {
+		// Retry of this cascade's own durable disposition: the input is gone.
+		if !bytes.Equal(erased, marker) {
 			return zero, identity.ConflictError{}
 		}
+	} else if inserted.RowsAffected() == 0 && !foreign {
+		return zero, identity.ConflictError{}
 	} else {
 		if !present || len(erased) != 0 {
 			return zero, identity.ConflictError{}
