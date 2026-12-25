@@ -66,8 +66,9 @@ func (s *PhonePasswordResetIssuer) state() *phonePasswordResetIssuer {
 }
 
 // NewPhonePasswordResetIssuer freezes only password-reset/SMS consuming-code
-// policy. Install existing OTP/send-family/issuance/delivery histories and call
-// Initialize before use. It performs no IO, entropy, rendering or admission.
+// policy. Install existing OTP/send-family/issuance/delivery histories and
+// DecoyChallengeMigrationSource, and call Initialize before use. It performs no
+// IO, entropy, rendering or admission.
 func NewPhonePasswordResetIssuer(c PhonePasswordResetIssuerConfig) (*PhonePasswordResetIssuer, error) {
 	profile, checks, err := c.Policy.Bindings()
 	if err != nil || profile.Purpose != otp.PurposePasswordReset || checks.Enabled || c.Delivery == nil {
@@ -129,14 +130,20 @@ func NewPhonePasswordResetIssuer(c PhonePasswordResetIssuerConfig) (*PhonePasswo
 }
 
 // Initialize binds existing digest keys and lockout policy with bounded startup
-// IO. Exact retries are idempotent; uncertainty never creates replacement codes.
-// The caller owns pool lifetime. No schema or business record is installed.
+// IO and requires decoy storage (RequireDecoyStorage). Exact retries are
+// idempotent; uncertainty never creates replacement codes. The caller owns
+// pool lifetime. No schema or business record is installed.
 func (s *PhonePasswordResetIssuer) Initialize(ctx context.Context, pool *database.Pool) error {
 	p := s.state()
 	if p == nil {
 		return ErrInvalidConfiguration
 	}
-	return initializeIssuanceKeys(ctx, pool, p.store, p.store.codec.maximumDuration, p.store.codec.codeVersions)
+	if err := initializeIssuanceKeys(ctx, pool, p.store, p.store.codec.maximumDuration, p.store.codec.codeVersions); err != nil {
+		return err
+	}
+	// A suppressed reset writes a decoy challenge; without decoy storage it
+	// would fail where a real reset succeeds, so startup fails closed instead.
+	return RequireDecoyStorage(ctx, pool, p.store.schema)
 }
 
 // Configuration is immutable preparation identity, never current permission.
@@ -221,6 +228,17 @@ func (s *PhonePasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	// No real phone reset send exists without a user, so the decoy keeps the
 	// suppressed request's own subjectless binding.
 	return denySendLimited(ctx, w, owner, root, p.store.issueDecoyChallenge(ctx, w, continuation, p.store.send.policy, f.Binding.ExpiresAt, b, recheck))
+}
+
+// RecoverSuppressedChallenge votes on a suppressed phone reset request b from
+// the decoy challenge ChargeSuppressed writes under b's command: a retained
+// challenge blocks a negative vote, as it does for a real issuance.
+func (s *PhonePasswordResetIssuer) RecoverSuppressedChallenge(ctx context.Context, w kernel.RecoveryWork, b identity.CommandBinding) (kernel.RecoveryStatus, error) {
+	p := s.state()
+	if ctx == nil || p == nil || p.store == nil {
+		return kernel.RecoveryUnknown, ErrInvalidCommand
+	}
+	return p.store.recoverRetainedChallenge(ctx, w, b)
 }
 
 // suppressedPhoneResetDecoyScope accepts only a decoy for a suppressed phone

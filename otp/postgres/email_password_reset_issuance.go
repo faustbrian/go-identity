@@ -60,7 +60,8 @@ func (s *EmailPasswordResetIssuer) state() *emailPasswordResetIssuer {
 
 // NewEmailPasswordResetIssuer freezes only consuming password-reset/email code
 // policy. Install the existing OTP/send-family/issuance/delivery histories and
-// Initialize before use. This creates no recovery or password authority.
+// DecoyChallengeMigrationSource, and Initialize before use. This creates no
+// recovery or password authority.
 func NewEmailPasswordResetIssuer(c EmailPasswordResetIssuerConfig) (*EmailPasswordResetIssuer, error) {
 	profile, checks, err := c.Policy.Bindings()
 	if err != nil || profile.Purpose != otp.PurposePasswordReset || checks.Enabled || c.Delivery == nil {
@@ -98,13 +99,19 @@ func NewEmailPasswordResetIssuer(c EmailPasswordResetIssuerConfig) (*EmailPasswo
 }
 
 // Initialize binds the existing retained digest/lockout namespace with bounded
-// startup IO. It installs no schema, challenge, delivery or business record.
+// startup IO and requires decoy storage (RequireDecoyStorage). It installs no
+// schema, challenge, delivery or business record.
 func (s *EmailPasswordResetIssuer) Initialize(ctx context.Context, pool *database.Pool) error {
 	p := s.state()
 	if p == nil {
 		return ErrInvalidConfiguration
 	}
-	return initializeIssuanceKeys(ctx, pool, p.store, p.store.codec.maximumDuration, p.store.codec.codeVersions)
+	if err := initializeIssuanceKeys(ctx, pool, p.store, p.store.codec.maximumDuration, p.store.codec.codeVersions); err != nil {
+		return err
+	}
+	// A suppressed reset writes a decoy challenge; without decoy storage it
+	// would fail where a real reset succeeds, so startup fails closed instead.
+	return RequireDecoyStorage(ctx, pool, p.store.schema)
 }
 
 // Configuration returns a private original-configuration commitment, not keys
@@ -361,6 +368,17 @@ func (s *EmailPasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kerne
 	// The decoy is the challenge a real reset send writes: the reset
 	// command's own binding, capped by the flow like a real challenge.
 	return denySendLimited(ctx, w, owner, root, p.store.issueDecoyChallenge(ctx, w, continuation, p.store.send.policy, f.Binding.ExpiresAt, b, recheck))
+}
+
+// RecoverSuppressedChallenge votes on a suppressed reset request b from the
+// decoy challenge ChargeSuppressed writes under b's command: a retained
+// challenge blocks a negative vote, as it does for a real issuance.
+func (s *EmailPasswordResetIssuer) RecoverSuppressedChallenge(ctx context.Context, w kernel.RecoveryWork, b identity.CommandBinding) (kernel.RecoveryStatus, error) {
+	p := s.state()
+	if ctx == nil || p == nil || p.store == nil {
+		return kernel.RecoveryUnknown, ErrInvalidCommand
+	}
+	return p.store.recoverRetainedChallenge(ctx, w, b)
 }
 
 // suppressedPasswordResetSubject stands in for the user and credential a

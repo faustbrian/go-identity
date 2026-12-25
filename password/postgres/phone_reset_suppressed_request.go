@@ -389,8 +389,8 @@ func (p *phoneResetSuppressedPhase) CheckFeatureCommit(ctx context.Context, w ke
 	return nil
 }
 
-// RecoverParticipant votes NotCommitted: this phase has no durable effect of
-// its own, and its send-family charge commits only with the journal. The
+// RecoverParticipant votes from the decoy challenge ChargeSuppressed writes
+// under this command: a retained decoy blocks a negative vote. The
 // coordinator still requires every other owner, including the risk
 // participant, to prove absence before terminalizing a rollback.
 func (p *phoneResetSuppressedPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
@@ -401,7 +401,10 @@ func (p *phoneResetSuppressedPhase) RecoverParticipant(ctx context.Context, w ke
 	if err := ctx.Err(); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	return kernel.RecoveryNotCommitted, nil
+	if p.sms == nil {
+		return kernel.RecoveryUnknown, password.ErrPasswordWork
+	}
+	return p.sms.RecoverSuppressedChallenge(ctx, w, b)
 }
 
 func (p *phoneResetSuppressedPhase) execute(ctx context.Context) (identity.CommandResult, error) {

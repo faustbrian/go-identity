@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Breaking: `EmailPasswordResetIssuer.Initialize` and
+  `PhonePasswordResetIssuer.Initialize` now require
+  `DecoyChallengeMigrationSource` in their schema and refuse to start without
+  it, because their suppressed resets write decoys.
 - Email and phone reset suppressions (`ChargeSuppressed`) and an occupied
   phone signup number now keep one never-delivered decoy challenge too,
   charged and limited exactly like the real send they stand in for, so

@@ -472,13 +472,18 @@ func (p *resetRequestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Wor
 	return nil
 }
 
-// This participant owns no independent durable mutation. Issuer, delivery,
-// audit and lifecycle participants must each prove absence in the same locked
-// recovery scope; this negative result cannot certify those owners' effects.
+// This participant owns no independent durable mutation except, for an email
+// OTP reset, the decoy challenge a suppressed request writes under this
+// command, which blocks a negative vote. Issuer, delivery, audit and
+// lifecycle participants must each prove absence in the same locked recovery
+// scope; this negative result cannot certify those owners' effects.
 func (p *resetRequestPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, f, l, err := w.FeatureScope(p)
 	if ctx == nil || err != nil || f != p.registration() || b.UserID != "" || b.AnonymousFlowID == "" || l.EventType != p.requestEvent() || l.BeforeVersion != 0 || l.AfterVersion != 0 {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
+	}
+	if selected := p.emailOTP(); selected != nil {
+		return selected.service.codes.RecoverSuppressedChallenge(ctx, w, b)
 	}
 	return kernel.RecoveryNotCommitted, nil
 }

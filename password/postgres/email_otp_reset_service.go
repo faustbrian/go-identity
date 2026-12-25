@@ -122,7 +122,9 @@ func NewEmailOTPResetService(base *ResetService, c EmailOTPResetConfig) (*EmailO
 }
 
 // Initialize binds the existing retained OTP digest/lockout namespace with
-// bounded startup IO, after selected migrations. It issues no code or proof.
+// bounded startup IO, after selected migrations, and requires the OTP store's
+// decoy storage (otppg.DecoyChallengeMigrationSource). It issues no code or
+// proof.
 func (s *EmailOTPResetService) Initialize(ctx context.Context) error {
 	if s == nil || s.codes == nil || s.base == nil {
 		return password.ErrPasswordWork
