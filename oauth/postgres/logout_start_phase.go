@@ -37,9 +37,13 @@ type logoutStartPhase struct {
 	csrfKey           session.CSRFKey
 	historical        bool
 	deniedPreparation bool
-	intent            [32]byte
-	input             *logoutStartInput
-	inputDigest       [32]byte
+	// definite marks the preparation's current ForbiddenError as a definite
+	// denial; any other ForbiddenError (a clock or integrity fault) stays the
+	// kernel's redacted outage.
+	definite    bool
+	intent      [32]byte
+	input       *logoutStartInput
+	inputDigest [32]byte
 }
 
 // logoutStartInput is the coordinator's encrypted request preparation. Raw
@@ -230,9 +234,10 @@ func (s *LogoutService) enabled(ctx context.Context, tenant identity.TenantID, p
 }
 
 func (p *logoutStartPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, request identity.RequestIntent) (wire []byte, err error) {
+	p.definite = false
 	defer func() {
 		var denied identity.ForbiddenError
-		p.deniedPreparation = errors.As(err, &denied)
+		p.deniedPreparation = p.definite && errors.As(err, &denied)
 	}()
 	aad, err := p.keyAAD(k)
 	if err != nil {
@@ -244,9 +249,13 @@ func (p *logoutStartPhase) PrepareRequestKey(ctx context.Context, k kernel.Reque
 	}
 	profile, err := p.selected()
 	if err != nil {
+		// An unconfigured provider or a session without a provider credential.
+		p.definite = true
 		return nil, err
 	}
 	if err := p.readLinked(ctx, profile); err != nil {
+		// No current link between the session and this provider.
+		p.definite = errors.As(err, new(identity.ForbiddenError))
 		return nil, err
 	}
 	remote := false
@@ -257,7 +266,13 @@ func (p *logoutStartPhase) PrepareRequestKey(ctx context.Context, k kernel.Reque
 	}
 	now := p.service.config().Session.Validation.Clock.Now().UTC().Truncate(time.Microsecond)
 	until := p.observed.ValidUntil().UTC().Truncate(time.Microsecond)
-	if !logoutTime(now) || p.observed.ValidateAt(now) != nil || !now.Before(until) {
+	if !logoutTime(now) {
+		// A clock outside the native range is an integrity fault.
+		return nil, identity.ForbiddenError{}
+	}
+	if p.observed.ValidateAt(now) != nil || !now.Before(until) {
+		// The admitted session expired or became invalid before preparation.
+		p.definite = true
 		return nil, identity.ForbiddenError{}
 	}
 	i := logoutStartInput{Command: rpStoredBinding(p.binding(k.Admission.CommandID)), Intent: p.intent, Provider: profile.ID,

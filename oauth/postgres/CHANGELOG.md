@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- RP-Initiated Logout start keeps only definite preparation denials as
+  `identity.ForbiddenError` (HTTP 403): an unconfigured provider, a session
+  without a current link to it, and a session that expired before
+  request-key preparation. A preparation clock outside the native range or
+  an internal intent mismatch now stays unavailable (HTTP 503) instead of
+  being reported as a denial.
+
 - A provider access-token whose admitted session expired or became invalid
   before request-key preparation, or whose account holds no stored provider
   grant, now reports `identity.ProofDeniedError` (HTTP 403) instead of

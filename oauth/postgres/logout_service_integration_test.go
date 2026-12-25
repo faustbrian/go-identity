@@ -479,24 +479,29 @@ func TestLogoutConcurrentDuplicateCompletionRedirectsOnce(t *testing.T) {
 
 // preparationExpiryClock reads the real time except inside one armed call from
 // the named request-key preparation, where it answers a day later (the session
-// admitted moments earlier has expired by then).
+// admitted moments earlier has expired by then) or the selected fault.
 type preparationExpiryClock struct {
 	armed  atomic.Bool
 	caller string
+	// answer replaces the armed reading; nil answers a day later.
+	answer func(time.Time) time.Time
 }
 
 func (c *preparationExpiryClock) Now() time.Time {
 	now := time.Now()
 	pc, _, _, ok := runtime.Caller(1)
 	if ok && c.armed.Load() && strings.HasSuffix(runtime.FuncForPC(pc).Name(), c.caller) && c.armed.CompareAndSwap(true, false) {
+		if c.answer != nil {
+			return c.answer(now)
+		}
 		return now.Add(24 * time.Hour)
 	}
 	return now
 }
 
 // A session that expires between admission and request-key preparation is a
-// definite denial: the start keeps the preparation's ForbiddenError (HTTP 403)
-// through its deniedPreparation mapping, never the kernel's redacted outage.
+// definite denial: the start keeps the preparation's ForbiddenError (HTTP 403),
+// never the kernel's redacted outage.
 func TestLogoutStartDeniesASessionExpiredBeforePreparation(t *testing.T) {
 	clock := &preparationExpiryClock{caller: "(*logoutStartPhase).PrepareRequestKey"}
 	f := newLogoutFixtureWith(t, logoutFixtureOptions{endpoint: true, version: 7, clock: clock})
@@ -512,5 +517,22 @@ func TestLogoutStartDeniesASessionExpiredBeforePreparation(t *testing.T) {
 	}
 	if !f.authenticated(t) {
 		t.Fatal("a denied start revoked the session")
+	}
+}
+
+// A clock outside the native range during preparation is an integrity fault:
+// it stays the kernel's redacted outage (HTTP 503), never a definite denial.
+func TestLogoutStartKeepsAPreparationClockFaultUnavailable(t *testing.T) {
+	clock := &preparationExpiryClock{caller: "(*logoutStartPhase).PrepareRequestKey", answer: func(time.Time) time.Time { return time.Unix(0, 0) }}
+	f := newLogoutFixtureWith(t, logoutFixtureOptions{endpoint: true, version: 7, clock: clock})
+	clock.armed.Store(true)
+	if _, err := f.start(t, "logout-clock-fault", logoutTestFinal, f.csrf); err != (identity.UnavailableError{}) {
+		t.Fatal("a preparation clock fault was not unavailable", err)
+	}
+	if clock.armed.Load() {
+		t.Fatal("preparation never read the session clock")
+	}
+	if total, _ := f.rows(t); total != 0 || !f.authenticated(t) {
+		t.Fatal("a clock fault recorded a transaction or revoked the session")
 	}
 }
