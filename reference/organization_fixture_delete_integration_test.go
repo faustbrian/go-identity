@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -26,8 +27,8 @@ import (
 // identitytest.OrganizationFixtureDeleter. It drives the real lifecycle
 // through the graph's own owners: archive and deletion-plan and admission over
 // HTTPS with fresh password action proofs, the privacy administrator's legal
-// hold in Go, then the deployment reconciler's closure. Test consumers seal the
-// manifest's applied acknowledgements, standing in for consumers not yet built.
+// hold in Go, then the deployment reconciler's closure. Test consumers seal
+// applied stand-ins only for composed consumers the reconciler does not produce.
 //
 // Fixture SQL does only two things: it reads the fixture organization's
 // lifecycle row to resume a repeat, and it moves the archive time past the
@@ -149,19 +150,28 @@ func (d referenceOrganizationFixtureDeleter) DeleteOrganizationFixture(ctx conte
 	return d.close(ctx, org, plan.CascadeID, plan.Generation)
 }
 
-// close plays every manifest consumer's applied acknowledgement of the
-// admission's own lifecycle event, the organization's own, then closure.
+// close seals a test-only applied stand-in for every composed consumer the
+// deployment reconciler does not produce yet, then runs the reconciler: the
+// reconciled consumers, the organization's own acknowledgement and closure.
 func (d referenceOrganizationFixtureDeleter) close(ctx context.Context, org organization.ID, cascade organization.CascadeID, generation uint64) (identitytest.OrganizationDeleteResult, error) {
 	closer, err := d.features.OrganizationDeletionClosure()
 	if err != nil || closer == nil {
 		return identitytest.OrganizationDeleteResult{}, errors.Join(identity.UnavailableError{}, err)
 	}
+	composed, err := d.features.OrganizationDeletionComposedConsumers()
+	if err != nil {
+		return identitytest.OrganizationDeleteResult{}, err
+	}
+	reconciled, err := d.features.OrganizationDeletionReconciledConsumers()
+	if err != nil {
+		return identitytest.OrganizationDeleteResult{}, err
+	}
 	profile, event, err := closer.AdmissionEvent(ctx, otpTenant, org, cascade, generation)
 	if err != nil {
 		return identitytest.OrganizationDeleteResult{}, err
 	}
-	for _, consumer := range organization.OrganizationDeletionConsumers() {
-		if consumer == "organization" {
+	for _, consumer := range composed {
+		if slices.Contains(reconciled, consumer) {
 			continue
 		}
 		ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(cascade), Generation: generation, ConsumerID: consumer, ContractVersion: 1,
@@ -182,14 +192,11 @@ func (d referenceOrganizationFixtureDeleter) close(ctx context.Context, org orga
 			return identitytest.OrganizationDeleteResult{}, err
 		}
 	}
-	if err := closer.AcknowledgeOrganization(ctx, otpTenant, org, cascade, generation, referenceDeletionEvidenceKey); err != nil {
-		return identitytest.OrganizationDeleteResult{}, err
-	}
-	got, err := closer.Close(ctx, organizationpg.DeletionCloseRequest{TenantID: otpTenant, OrganizationID: org, CascadeID: cascade, Generation: generation, CorrelationID: "fixture-delete-close"})
+	status, err := d.features.ReconcileOrganizationDeletion(ctx, reference.OrganizationDeletionReconcileRequest{OrganizationID: org, CascadeID: cascade, Generation: generation, CorrelationID: "fixture-delete-close"})
 	if err != nil {
 		return identitytest.OrganizationDeleteResult{}, err
 	}
-	if got.Status != organization.CascadeDeleted {
+	if status != organization.CascadeDeleted {
 		return identitytest.OrganizationDeleteResult{}, errReferenceFixtureDeletionPending
 	}
 	return identitytest.OrganizationDeleteResult{Outcome: identitytest.OrganizationDeleteCompleted}, nil
