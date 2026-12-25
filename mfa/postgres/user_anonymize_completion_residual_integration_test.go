@@ -37,22 +37,25 @@ INSERT INTO identity.request_key_namespaces(namespace,key_identity) VALUES('mfa-
 		purpose, state string
 		output, input  bool
 		actor          string
+		withoutCommand bool
 	}
 	seed := func(t *testing.T, tx pgx.Tx, n byte, it item) {
 		t.Helper()
 		key := make([]byte, 16)
 		key[0], key[15] = 0x5a, n
-		if _, err := tx.Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
- VALUES($1,'tenant-a',$2,decode(repeat('01',32),'hex'),1,decode('a0','hex'))`, key, it.purpose); err != nil {
-			t.Fatal(err)
-		}
 		terminal := it.state != "pending"
-		if _, err := tx.Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,
+		if !it.withoutCommand {
+			if _, err := tx.Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ VALUES($1,'tenant-a',$2,decode(repeat('01',32),'hex'),1,decode('a0','hex'))`, key, it.purpose); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,
  result_version,terminal_class,result,terminal_at,preparation_profile,preparation_started_generation,preparation_ciphertext_generation,preparation_ciphertext)
  VALUES($1,'tenant-a',$2,$3,1,1,$1,now()+interval '1 minute',now(),now(),now(),
  CASE WHEN $4 THEN 1 END,CASE WHEN $4 THEN CASE WHEN $3='aborted' THEN 'denied' ELSE 'committed' END END,CASE WHEN $4 THEN decode('a0','hex') END,CASE WHEN $4 THEN now() END,
  1,1,CASE WHEN $5 THEN 1 END,CASE WHEN $5 THEN decode(repeat('5f',32),'hex') END)`, key, it.purpose, it.state, terminal, it.output); err != nil {
-			t.Fatal("seed command", it, err)
+				t.Fatal("seed command", it, err)
+			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO identity.request_key_mappings(namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest,command_id,fingerprint,fingerprint_key_version,safe_fields,
  request_preparation_identity,request_preparation_ciphertext)
@@ -99,8 +102,17 @@ INSERT INTO identity.request_key_namespaces(namespace,key_identity) VALUES('mfa-
 			}
 		})
 	}
-	if remains(t, item{purpose: "identity.mfa.otp-send", state: "pending", input: true, actor: "user-a"}) {
-		t.Fatal("a pending command's input, kept for its retry, blocked completion")
+	// A pending command keeps its input for its retry, so the consumer stays
+	// pending until the command turns terminal and the input is erased.
+	if !remains(t, item{purpose: "identity.mfa.otp-send", state: "pending", input: true, actor: "user-a"}) {
+		t.Fatal("a pending command's sealed input did not leave the consumer pending")
+	}
+	if remains(t, item{purpose: "identity.mfa.otp-send", state: "aborted", actor: "user-a"}) {
+		t.Fatal("the same command, aborted with its input erased, still blocked completion")
+	}
+	// A key resolved without execution leaves a sealed input with no command.
+	if !remains(t, item{purpose: "identity.mfa.otp-send", input: true, actor: "user-a", withoutCommand: true}) {
+		t.Fatal("a sealed input without a command row was not counted")
 	}
 	if remains(t, item{purpose: "identity.mfa.otp-send", state: "committed", actor: "user-a"}) {
 		t.Fatal("an erased command and input reported remaining material")

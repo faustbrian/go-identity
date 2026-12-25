@@ -168,9 +168,10 @@ const userAnonymizeMFAResidualSecurityKeySQL = `EXISTS(SELECT 1 FROM identity_mf
 // pending identity.mfa.enable commands, which their erasers settle.
 const userAnonymizeMFAOutputPurposesSQL = `'identity.mfa.enable','identity.mfa.factor-update','identity.mfa.recovery-regenerate','identity.mfa.totp-uri','identity.mfa.totp-verify','identity.mfa.otp-send','identity.mfa.otp-verify'`
 
-// Sealed request inputs of the subject's terminal keyed MFA commands; a
-// pending command keeps its input for its own retry.
+// Every sealed request input on the subject's keyed MFA routes, whatever its
+// command's state and whether or not a command row exists yet: a pending
+// command keeps its input until it turns terminal and is erased, and a key
+// resolved without execution leaves an input with no command at all.
 const userAnonymizeMFAResidualRequestInputSQL = `EXISTS(SELECT 1 FROM identity.request_key_mappings m JOIN identity.request_key_namespaces n USING(namespace)
- JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(m.tenant_id,m.route_id,m.command_id)
  WHERE m.tenant_id=$1 AND m.actor_id=$2 AND m.actor_kind='user' AND m.method='POST' AND m.route_id IN (` + userAnonymizeMFARequestInputRoutesSQL + `)
- AND m.request_preparation_ciphertext IS NOT NULL AND c.state IN ('committed','aborted'))`
+ AND m.request_preparation_ciphertext IS NOT NULL)`
