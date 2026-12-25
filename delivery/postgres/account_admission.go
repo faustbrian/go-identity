@@ -42,24 +42,31 @@ const userDeliveryAdmissionSQL = `SELECT u.status,COALESCE(to_jsonb(u)->>'privac
 func requireUserDeliveryAccount(ctx context.Context, w identitypostgres.Work, binding identity.CommandBinding) error {
 	rows, err := w.Query(ctx, userDeliveryAdmissionSQL, string(binding.TenantID), string(binding.UserID))
 	if err != nil {
-		if cause := identity.CallerCause(ctx); cause != nil {
-			return cause
-		}
-		return delivery.ErrUnavailable
+		return admissionReadFailure(ctx)
 	}
 	defer rows.Close()
 	if !rows.Next() {
 		if rows.Err() != nil {
-			return delivery.ErrUnavailable
+			return admissionReadFailure(ctx)
 		}
 		return delivery.ErrForbidden
 	}
 	var status, disposition string
 	if err := rows.Scan(&status, &disposition); err != nil || rows.Next() || rows.Err() != nil {
-		return delivery.ErrUnavailable
+		return admissionReadFailure(ctx)
 	}
 	if !allowsNewUserDelivery(identity.Status(status), disposition) {
 		return delivery.ErrForbidden
 	}
 	return nil
+}
+
+// admissionReadFailure reports a failed admission read, the query, its
+// rows or their scan, as the caller's cause once its deadline has passed,
+// because the driver cancels at the deadline before ctx.Err is set.
+func admissionReadFailure(ctx context.Context) error {
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
+	}
+	return delivery.ErrUnavailable
 }

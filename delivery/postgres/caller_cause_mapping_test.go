@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/faustbrian/go-identity/delivery"
 )
 
 // pendingTimerContext has passed its deadline by the wall clock while its
@@ -42,5 +44,16 @@ func TestFailureMappingReportsAPassedDeadline(t *testing.T) {
 	}
 	if err := attemptFailure(alive, driver); errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("attemptFailure() with time left = %v, want no deadline", err)
+	}
+}
+
+func TestAdmissionReadFailureReportsAPassedDeadline(t *testing.T) {
+	expired := pendingTimerContext{Context: context.Background(), deadline: time.Now().Add(-time.Millisecond)}
+	alive := pendingTimerContext{Context: context.Background(), deadline: time.Now().Add(time.Minute)}
+	if err := admissionReadFailure(expired); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("admissionReadFailure(expired) = %v, want the deadline", err)
+	}
+	if err := admissionReadFailure(alive); !errors.Is(err, delivery.ErrUnavailable) {
+		t.Fatalf("admissionReadFailure(live) = %v, want unavailable", err)
 	}
 }

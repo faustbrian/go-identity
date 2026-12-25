@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- An attempt, account admission or authorization check that fails at the
-  caller's deadline is reported as a deadline even when the driver cancels
-  before the context's timer fires, through `identity.CallerCause`; it was
-  reported as unavailable.
+- An attempt, account admission read (query, rows or scan) or authorization
+  check that fails at the caller's deadline is reported as a deadline even
+  when the driver cancels before the context's timer fires, through
+  `identity.CallerCause`; it was reported as unavailable.
 
 - Add `ErrCommitUnknown` (`identity/delivery/postgres:commit-unknown`) for a
   worker claim, renewal or completion whose commit acknowledgement was lost,
