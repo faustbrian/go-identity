@@ -19,7 +19,10 @@ import (
 // decoy past its expiry and grace, which PurgeExpiredOTPDecoys removes.
 // Install after MigrationSource and ConsumingMigrationSource with two
 // distinct permanently allocated versions: Version, then Version+1 builds the
-// purge index concurrently. Load is pure, forward-only and bounded.
+// purge index concurrently. A failed concurrent build leaves an invalid index
+// that IF NOT EXISTS keeps; RequireDecoyStorage then fails closed until an
+// operator drops otp_decoy_expiry and reruns Version+1. Load is pure,
+// forward-only and bounded.
 type DecoyMigrationSource struct {
 	Schema  string
 	Version migrations.Version
