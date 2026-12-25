@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Add `ProxyPreviewAnonymization`, the identity/oauth/proxy consumer of user
+  anonymization in the preview deployment, and
+  `ProxyPreviewAnonymizationMigrationSource`. It locks the user's preview
+  account associations, fails closed as unavailable on an association over
+  an unsettled preview binding (an unreachable integrity fault), and
+  records one signed applied
+  acknowledgement; the pseudonymous associations stay unchanged as
+  retirement evidence. `ReadUserAnonymizeOAuthProxyCompletion` is the
+  completion source for the kernel application, with the kernel's pending
+  class while nothing is recorded.
+- Add `NewProxyPreviewAnonymizationNotApplicable` and the
+  `UserAnonymizationNotApplicable` state for a preview that retains no
+  account association and so keeps no user-keyed proxy state. It records a
+  not-applicable acknowledgement and refuses with `identity.ConflictError` a
+  user that has an association. `ProxyPreviewAnonymizationMigrationSource`
+  needs only the preview binding history; the applied consumer also needs
+  `ProxyPreviewAssociationMigrationSource`. Either variant returns an
+  acknowledgement already recorded by the other.
+
 - RP-Initiated Logout start keeps only definite preparation denials as
   `identity.ForbiddenError` (HTTP 403): an unconfigured provider, a session
   without a current link to it, and a session that expired before

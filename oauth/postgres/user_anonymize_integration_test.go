@@ -131,6 +131,12 @@ func (f oauthAnonymizationFixture) install(t *testing.T) {
 // cascade with a frozen "identity/oauth" consumer.
 func (f oauthAnonymizationFixture) admit(t *testing.T, user identity.UserID) kernel.UserAnonymizeCascadeScope {
 	t.Helper()
+	return f.admitFor(t, user, "identity/oauth")
+}
+
+// admitFor stages the cascade with the named frozen consumer.
+func (f oauthAnonymizationFixture) admitFor(t *testing.T, user identity.UserID, consumer string) kernel.UserAnonymizeCascadeScope {
+	t.Helper()
 	cascade, err := identity.NewCascadeID()
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +174,7 @@ func (f oauthAnonymizationFixture) admit(t *testing.T, user identity.UserID) ker
  FROM identity.users WHERE tenant_id='tenant' AND user_id=$1
  RETURNING tenant_id,cascade_id,generation
  ) INSERT INTO identity.user_anonymize_consumers(tenant_id,cascade_id,generation,ordinal,consumer_id,contract_version,contract_fingerprint)
- SELECT tenant_id,cascade_id,generation,0,'identity/oauth',1,decode(repeat('41',32),'hex') FROM admitted`, []any{string(user), string(cascade), raw, hex.EncodeToString(event[:])}},
+ SELECT tenant_id,cascade_id,generation,0,$5,1,decode(repeat('41',32),'hex') FROM admitted`, []any{string(user), string(cascade), raw, hex.EncodeToString(event[:]), consumer}},
 	} {
 		if _, err := f.db.Exec(f.ctx, statement.sql, statement.args...); err != nil {
 			t.Fatal("seed the pending cascade", err)
