@@ -15,6 +15,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	password "github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	primitive "github.com/faustbrian/go-password/v2"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
@@ -48,6 +49,65 @@ func TestNativeEmailOTPPasswordResetAbortedPreparation(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A completion whose commit is lost stays pending. The owner's reconciler
+// leaves it alone while its lease is live and rolls it back once the lease
+// expires: no new password, the journal aborted, nothing left to settle.
+func TestNativeEmailOTPPasswordResetAbandoned(t *testing.T) {
+	withNativeEmailOTPReset(t, func(f *nativeEmailOTPResetFixture) {
+		before, err := f.service.base.repository.ReadPasswordCredential(f.ctx, password.CredentialKey{TenantID: signinTestTenant, SubjectID: f.user})
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := testNativeEmailOTPPasswordReset(t, f, "abandoned")
+		key, _ := base64.RawURLEncoding.Strict().DecodeString(string(command))
+		state := func() string {
+			t.Helper()
+			var value string
+			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, signinTestTenant, key).Scan(&value); err != nil {
+				t.Fatal(err)
+			}
+			return value
+		}
+		if got := state(); got != "pending" {
+			t.Fatal("the lost commit did not leave the completion pending", got)
+		}
+		reconcile := func() AbandonedCompletionReconcileResult {
+			t.Helper()
+			var cursor kernel.AbandonedFeatureCursor
+			var total AbandonedCompletionReconcileResult
+			for range 64 {
+				got, page, err := f.service.ReconcileAbandonedEmailOTPResetCompletions(f.ctx, cursor, 8)
+				if err != nil {
+					t.Fatal("reconcile abandoned completions", err)
+				}
+				total.Settled, total.InProgress, total.Contended, total.Unsettleable = total.Settled+got.Settled, total.InProgress+got.InProgress, total.Contended+got.Contended, total.Unsettleable+got.Unsettleable
+				if !page.More {
+					return total
+				}
+				cursor = page.Next
+			}
+			t.Fatal("the reconcile pass did not end")
+			return total
+		}
+		if got := reconcile(); got.Settled != 0 || state() != "pending" {
+			t.Fatal("a live lease was reconciled", got, state())
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND command_id=$2`, signinTestTenant, key); err != nil {
+			t.Fatal(err)
+		}
+		if got := reconcile(); got.Settled != 1 || got.Contended != 0 || got.Unsettleable != 0 || state() != "aborted" {
+			t.Fatal("the abandoned completion was not rolled back", got, state())
+		}
+		after, err := f.service.base.repository.ReadPasswordCredential(f.ctx, password.CredentialKey{TenantID: signinTestTenant, SubjectID: f.user})
+		if err != nil || after.Authority() != before.Authority() || after.EncodedHash().String() != before.EncodedHash().String() {
+			t.Fatal("reconciling the abandoned completion changed the password", err)
+		}
+		if got := reconcile(); got.Settled != 0 {
+			t.Fatal("a settled completion was reconciled again", got)
+		}
+	})
 }
 
 func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture, mode string) identity.CommandID {
@@ -134,6 +194,22 @@ func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if mode == "abandoned" {
+		// The success audit's commit is lost after the journal claim, the
+		// way a crashed worker leaves a completion pending.
+		if _, err := f.pool.Raw().Exec(f.ctx, `CREATE FUNCTION public.email_reset_abandon() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost commit'; END $$;
+CREATE CONSTRAINT TRIGGER email_reset_abandon AFTER INSERT ON audit.records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.outcome=1) EXECUTE FUNCTION public.email_reset_abandon()`); err != nil {
+			t.Fatal(err)
+		}
+		result, err := executor.PasswordReset(f.ctx, request)
+		if _, dropErr := f.pool.Raw().Exec(f.ctx, `DROP TRIGGER email_reset_abandon ON audit.records; DROP FUNCTION public.email_reset_abandon()`); dropErr != nil {
+			t.Fatal(dropErr)
+		}
+		if err == nil || result.Outcome == identity.CommitOutcomeCommitted || result.CommandID == "" {
+			t.Fatal("the lost commit was reported committed", err, result.Outcome)
+		}
+		return result.CommandID
 	}
 	result, err := executor.PasswordReset(f.ctx, request)
 	if mode == "commit" {

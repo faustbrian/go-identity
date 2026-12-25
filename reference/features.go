@@ -2298,7 +2298,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		s.features.registerOTPConsumer("phonePasswordReset", true, phonePasswordResetOwner.owner)
 	}
 	s.features.emailOTPReset = emailOTPReset
-	s.features.registerOTPConsumer("emailOTPReset", emailOTPReset != nil, nil)
+	if emailOTPReset != nil {
+		s.features.registerOTPConsumer("emailOTPReset", true, emailOTPReset.owner)
+	}
 	s.features.httpEmailOTPReset = httpEmailOTPReset
 	s.features.resetCaptcha = resetCaptcha != nil
 	s.features.signinCaptcha = signinCaptcha != nil

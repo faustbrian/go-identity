@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `WorkerSet.ReconcileAbandonedEmailOTPResetCompletions`, and register
+  email OTP reset as an OTP anonymization recoverer.
 - Add `WorkerSet.ReconcileAbandonedPhoneResetCompletions`, and register
   phone password reset as an OTP anonymization recoverer, so a graph with
   phone password reset no longer refuses the OTP anonymization worker.

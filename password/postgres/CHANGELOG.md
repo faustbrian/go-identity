@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `EmailOTPResetService.ReconcileAbandonedEmailOTPResetCompletions`: a
+  trusted worker rolls back email OTP password reset completions abandoned
+  with an expired lease; it never commits a new effect. The service is also
+  an OTP anonymization consumer recoverer for its completions.
 - Keyed (definite) email-primary preparation answers a revoked, expired or
   absent session with `identity.ProofDeniedError`, a typed 403, instead of a
   `ForbiddenError` its request-key preparation redacted to 503. Non-definite
