@@ -1182,7 +1182,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			if profiles.totpStepUpOutputCleanup == nil && c.MFAEnrollment.ActiveStepUp != nil {
 				profiles.totpStepUpOutputCleanup = &TOTPStepUpOutputCleanupConfiguration{Enable: true}
 			}
-			if !profiles.totpProvisioningOutputCleanup.Enable || profiles.totpStepUpOutputCleanup != nil && !profiles.totpStepUpOutputCleanup.Enable {
+			if profiles.totpAbortedEnrollmentOutputCleanup == nil {
+				profiles.totpAbortedEnrollmentOutputCleanup = &TOTPAbortedEnrollmentOutputCleanupConfiguration{Enable: true}
+			}
+			if !profiles.totpProvisioningOutputCleanup.Enable || profiles.totpStepUpOutputCleanup != nil && !profiles.totpStepUpOutputCleanup.Enable ||
+				!profiles.totpAbortedEnrollmentOutputCleanup.Enable {
 				return identity.InvalidInputError{Field: "reference_user_anonymization_mfa_completion"}
 			}
 		}

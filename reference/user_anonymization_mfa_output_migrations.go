@@ -44,6 +44,24 @@ func (s StoreSet) userAnonymizationMFAOutputMigrationCatalog(ctx context.Context
 			}},
 		})
 	}
+	if completion := n.mfaCompletion; completion != nil && completion.otpOutputs {
+		history, err := mfaOTPOutputHistory{}.Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		h := migrationHistory{namespace: mfaOTPOutputNamespace, history: history, owners: make(map[migrations.Version]ModuleID, len(history))}
+		for _, step := range history {
+			h.owners[step.Version()] = "identity/postgres"
+		}
+		for i, marker := range []string{"otp_active", "otp_enrollment_send", "otp_enrollment_confirmation"} {
+			h.guards = append(h.guards, migrationGuard{version: migrations.Version(2*i + 1), schema: "identity",
+				columns:     []string{"commands." + marker + "_output_erased_cascade_id", "commands." + marker + "_output_erased_generation"},
+				functions:   []string{"guard_" + marker + "_output_disposition"},
+				constraints: []string{"commands.identity_" + marker + "_output_disposition_shape"},
+			})
+		}
+		catalog = append(catalog, h)
+	}
 	if selected := n.totpProvisioningOutputCleanup; selected != nil && !selected.UseInstalledHistory {
 		history, err := (kernel.UserAnonymizeTOTPURIOutputMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
 		if err != nil {
@@ -127,6 +145,28 @@ func (s StoreSet) userAnonymizationMFAOutputMigrationCatalog(ctx context.Context
 		})
 	}
 	return catalog, nil
+}
+
+// mfaOTPOutputNamespace owns the OTP send and verify output dispositions that
+// MFA completion needs: active step-up, enrollment send and confirmation.
+const mfaOTPOutputNamespace = "identity_mfa_otp_output_disposition"
+
+type mfaOTPOutputHistory struct{}
+
+func (mfaOTPOutputHistory) Load(ctx context.Context) ([]migrations.Migration, error) {
+	var history []migrations.Migration
+	for _, source := range []migrations.Source{
+		kernel.UserAnonymizeOTPActiveOutputMigrationSource{Version: 1, ValidationVersion: 2},
+		kernel.UserAnonymizeOTPEnrollmentSendOutputMigrationSource{Version: 3, ValidationVersion: 4},
+		kernel.UserAnonymizeOTPEnrollmentConfirmationOutputMigrationSource{Version: 5, ValidationVersion: 6},
+	} {
+		steps, err := source.Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, steps...)
+	}
+	return history, nil
 }
 
 type trustedDeviceOutputHistory struct{ revocation, indexOnly bool }

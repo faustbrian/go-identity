@@ -32,7 +32,7 @@ func (s StoreSet) UserAnonymizationPasswordChangeInputMigrationSource() (migrati
 
 func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	n := s.state.features.userAnonymization
-	if !n.passwordChangeInputHistory && !n.signupInputHistory && !n.passwordChangeUnclaimedHistory && !n.passwordChangeInputObservationHistory {
+	if !n.passwordChangeInputHistory && !n.signupInputHistory && !n.passwordChangeUnclaimedHistory && !n.passwordChangeInputObservationHistory && n.mfaCompletion == nil {
 		return catalog, nil
 	}
 	const first migrations.Version = 5200
@@ -62,9 +62,22 @@ func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx conte
 	if err != nil {
 		return nil, err
 	}
+	history := full[len(full)-size:]
+	if n.mfaCompletion != nil {
+		// MFA keyed inputs extend the split guard at a fixed version, whether
+		// or not signup input history is selected.
+		const mfaInput = first + 10
+		steps, err := (kernel.UserAnonymizeMFARequestInputMigrationSource{Version: mfaInput}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		history = append(append([]migrations.Migration(nil), history...), steps...)
+		owners[mfaInput] = "identity/postgres"
+		guards = append(guards, migrationGuard{version: mfaInput, schema: "identity", functions: []string{"guard_mfa_request_input_disposition"}})
+	}
 	return append(catalog, migrationHistory{
 		namespace: "identity_request_preparation_disposition",
-		history:   full[len(full)-size:],
+		history:   history,
 		owners:    owners,
 		guards:    guards,
 	}), nil

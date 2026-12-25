@@ -38,12 +38,12 @@ func TestUserAnonymizationMFACompletionRequiresMaterialCleanup(t *testing.T) {
 		{MFACompletion: &UserAnonymizationMFACompletionConfig{CurrentKeyVersion: 1}, EnableMFAContinuationScopeSweep: true},
 		{MFACompletion: &UserAnonymizationMFACompletionConfig{CurrentKeyVersion: 1}, EnableMFAMaterialCleanup: true},
 	} {
-		state, err := composeUserAnonymizationMFACompletion(ReferenceDependencies{}, selected, time.Second)
+		state, err := composeUserAnonymizationMFACompletion(ReferenceDependencies{}, selected, time.Second, false)
 		if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_user_anonymization_mfa_completion" || state != nil {
 			t.Fatal("MFA completion was composed without every MFA eraser", err)
 		}
 	}
-	if state, err := composeUserAnonymizationMFACompletion(ReferenceDependencies{}, &UserAnonymizationConfiguration{}, time.Second); err != nil || state != nil {
+	if state, err := composeUserAnonymizationMFACompletion(ReferenceDependencies{}, &UserAnonymizationConfiguration{}, time.Second, false); err != nil || state != nil {
 		t.Fatal("an unselected MFA completion was composed", err)
 	}
 	var worker *UserAnonymizationMFAMaterialWorker

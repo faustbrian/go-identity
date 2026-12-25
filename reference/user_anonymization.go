@@ -929,13 +929,22 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}}
 	}
-	mfaCompletion, err := composeUserAnonymizationMFACompletion(d, n, config.MaximumDuration)
+	mfaCompletion, err := composeUserAnonymizationMFACompletion(d, n, config.MaximumDuration, c.MFAOTPEnrollment != nil)
 	if err != nil {
 		return nil, err
 	}
 	var unattachedTOTP *TOTPUnattachedEnrollmentOutputCleanupConfiguration
 	var unattachedSelection kernel.UserAnonymizeConsumerSelection
-	if selected := n.TOTPUnattachedEnrollmentOutputs; selected != nil {
+	selectedUnattached := n.TOTPUnattachedEnrollmentOutputs
+	if mfaCompletion != nil && c.MFAEnrollment != nil {
+		// Completion records nothing while unattached TOTP output remains.
+		if selectedUnattached == nil {
+			selectedUnattached = &TOTPUnattachedEnrollmentOutputCleanupConfiguration{Enable: true}
+		} else if !selectedUnattached.Enable {
+			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_mfa_completion"}
+		}
+	}
+	if selected := selectedUnattached; selected != nil {
 		choice := *selected
 		unattachedTOTP = &choice
 		unattachedSelection = kernel.UserAnonymizeConsumerSelection{

@@ -28,9 +28,12 @@ type UserAnonymizationMFACompletionConfig struct {
 type mfaCompletionState struct {
 	completion  *mfapg.UserAnonymizeMFACompletion
 	application *kernel.UserAnonymizeMFAApplication
+	// otpOutputs selects the OTP send and verify output erasers, composed
+	// whenever the graph enrolls OTP factors.
+	otpOutputs bool
 }
 
-func composeUserAnonymizationMFACompletion(d ReferenceDependencies, n *UserAnonymizationConfiguration, maximum time.Duration) (*mfaCompletionState, error) {
+func composeUserAnonymizationMFACompletion(d ReferenceDependencies, n *UserAnonymizationConfiguration, maximum time.Duration, otp bool) (*mfaCompletionState, error) {
 	keys := n.MFACompletion
 	if keys == nil {
 		return nil, nil
@@ -54,7 +57,7 @@ func composeUserAnonymizationMFACompletion(d ReferenceDependencies, n *UserAnony
 	if err != nil {
 		return nil, err
 	}
-	return &mfaCompletionState{completion: completion, application: application}, nil
+	return &mfaCompletionState{completion: completion, application: application, otpOutputs: otp}, nil
 }
 
 func (s *mfaCompletionState) migration(ctx context.Context) ([]migrations.Migration, error) {
@@ -72,6 +75,36 @@ func (w *UserAnonymizationMFAMaterialWorker) SweepSecurityKeys(ctx context.Conte
 	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeSecurityKeyPageResult, error) {
 		return mfapg.EraseUserAnonymizeSecurityKeyPage(ctx, tx, scope, s.selection, page)
 	})
+}
+
+// SweepRequestInputs erases one bounded page of the subject's sealed keyed
+// MFA request inputs. Pending commands keep their inputs for their retry.
+func (w *UserAnonymizationMFAMaterialWorker) SweepRequestInputs(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeRequestInputPage) (mfapg.UserAnonymizeRequestInputPageResult, error) {
+	if w == nil {
+		return mfapg.UserAnonymizeRequestInputPageResult{}, identity.UnavailableError{}
+	}
+	return runSelectedUserAnonymizationCleanup(ctx, w.service, scope,
+		func(state *userAnonymizationState) bool {
+			return state.mfaMaterialCleanup != nil && state.mfaCompletion != nil
+		},
+		func(ctx context.Context, tx pgx.Tx, state *userAnonymizationState) (mfapg.UserAnonymizeRequestInputPageResult, error) {
+			return mfapg.EraseUserAnonymizeRequestInputPage(ctx, tx, scope, state.mfaMaterialCleanup.selection, page)
+		})
+}
+
+// SweepOTPOutputs erases one bounded page of the subject's OTP send and
+// verify outputs. It is selected when completion runs on an OTP graph.
+func (w *UserAnonymizationMFAMaterialWorker) SweepOTPOutputs(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeOTPOutputPage) (mfapg.UserAnonymizeOTPOutputPageResult, error) {
+	if w == nil {
+		return mfapg.UserAnonymizeOTPOutputPageResult{}, identity.UnavailableError{}
+	}
+	return runSelectedUserAnonymizationCleanup(ctx, w.service, scope,
+		func(state *userAnonymizationState) bool {
+			return state.mfaMaterialCleanup != nil && state.mfaCompletion != nil && state.mfaCompletion.otpOutputs
+		},
+		func(ctx context.Context, tx pgx.Tx, state *userAnonymizationState) (mfapg.UserAnonymizeOTPOutputPageResult, error) {
+			return mfapg.EraseUserAnonymizeOTPOutputPage(ctx, tx, scope, state.mfaMaterialCleanup.selection, page)
+		})
 }
 
 // Complete records the sole identity/mfa acknowledgement once every MFA

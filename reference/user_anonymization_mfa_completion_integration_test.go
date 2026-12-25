@@ -93,6 +93,14 @@ func proveReferenceMFACompletion(t *testing.T, ctx context.Context, f liveStores
 	if err != nil {
 		t.Fatal("MFA completion did not select the TOTP URI output eraser", err)
 	}
+	aborted, err := features.UserAnonymizationTOTPAbortedEnrollmentOutputs()
+	if err != nil {
+		t.Fatal("MFA completion did not select the aborted TOTP enrollment output eraser", err)
+	}
+	unattached, err := features.UserAnonymizationTOTPUnattachedEnrollmentOutputs()
+	if err != nil {
+		t.Fatal("MFA completion did not select the unattached TOTP enrollment output eraser", err)
+	}
 	for i, admitted := range admissions {
 		r := admitted.UserAnonymize
 		scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
@@ -124,6 +132,33 @@ func proveReferenceMFACompletion(t *testing.T, ctx context.Context, f liveStores
 		}
 		if page, err := worker.SweepRecoveryRegenerationOutputs(ctx, scope, mfapg.UserAnonymizeRecoveryRegenerationOutputPage{Limit: 64}); err != nil || page.Held || page.More {
 			t.Fatal("recovery regeneration output sweep", page.Held, page.More, err)
+		}
+		if page, err := worker.SweepOTPOutputs(ctx, scope, mfapg.UserAnonymizeOTPOutputPage{Limit: 64}); err != nil || page.Held || page.More {
+			t.Fatal("OTP output sweep", page.Held, page.More, err)
+		}
+		if page, err := worker.SweepRequestInputs(ctx, scope, mfapg.UserAnonymizeRequestInputPage{Limit: 64}); err != nil || page.Held || page.More {
+			t.Fatal("MFA request input sweep", page.Held, page.More, err)
+		}
+		found, err := aborted.Discover(ctx, scope, "", 16)
+		if err != nil || found.Held || found.More {
+			t.Fatal("aborted TOTP enrollment output discovery", found.Held, found.More, err)
+		}
+		for _, original := range found.Originals {
+			if _, err := aborted.Erase(ctx, scope, original); err != nil {
+				t.Fatal("aborted TOTP enrollment output erasure", err)
+			}
+		}
+		pending, err := unattached.Discover(ctx, scope, "", 16)
+		if err != nil || pending.Held || pending.More {
+			t.Fatal("unattached TOTP enrollment output discovery", pending.Held, pending.More, err)
+		}
+		for _, original := range pending.Originals {
+			if _, err := unattached.Recover(ctx, scope, original); err != nil {
+				t.Fatal("unattached TOTP enrollment recovery", err)
+			}
+			if _, err := unattached.Erase(ctx, scope, original); err != nil {
+				t.Fatal("unattached TOTP enrollment output erasure", err)
+			}
 		}
 		if page, err := stepUp.Sweep(ctx, scope, mfapg.UserAnonymizeTOTPStepUpOutputPage{Limit: 64}); err != nil || page.Held || page.More {
 			t.Fatal("TOTP step-up output sweep", page.Held, page.More, err)
