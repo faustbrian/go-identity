@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 
+	identity "github.com/faustbrian/go-identity"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -15,6 +16,36 @@ import (
 // the table it alters.
 const clockLeadVersionBase migrations.Version = 2001
 
+// RiskClockLeadMigrationNamespace is the independent native ledger for the
+// risk clock-lead swaps. The shared Reference prefix and its permanent
+// allocations are unchanged.
+const RiskClockLeadMigrationNamespace = "identity_risk_clock_lead"
+
+// RiskClockLeadMigrationSource returns the identity/risk/postgres clock-lead
+// swaps of the shared risk schema: three staged CHECK replacements each for
+// counter_charges, velocity_attempts and issued_evidence, versions 2001..2009.
+// Install it after MigrationSource with the native runner and
+// RiskClockLeadMigrationNamespace; each stage retains its own transaction.
+// ReferenceMigrationPlan and Apply include it, and Check reports
+// identity/risk/postgres as MigrationRequired until it is installed. Source
+// loading performs no IO.
+func (s StoreSet) RiskClockLeadMigrationSource() migrations.Source {
+	return riskClockLeadSource{stores: s}
+}
+
+type riskClockLeadSource struct{ stores StoreSet }
+
+func (s riskClockLeadSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	if s.stores.state == nil {
+		return nil, identity.InvalidInputError{Field: "reference_stores"}
+	}
+	h, err := s.stores.riskClockLeadMigrationHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return h.history, nil
+}
+
 // riskClockLeadMigrationHistory follows the shared history, which installs
 // issued_evidence (1000), counter_charges (1003) and velocity_attempts
 // (1004) in the risk schema. Its staged swaps let an application-clock
@@ -22,7 +53,7 @@ const clockLeadVersionBase migrations.Version = 2001
 // Each stage commits separately.
 func (s StoreSet) riskClockLeadMigrationHistory(ctx context.Context) (migrationHistory, error) {
 	schema := s.state.config.Schema
-	return clockLeadHistory(ctx, "identity_risk_clock_lead", schema, []clockLeadStage{
+	return clockLeadHistory(ctx, RiskClockLeadMigrationNamespace, schema, []clockLeadStage{
 		{riskpg.CounterChargeClockLeadMigrationSource{Schema: schema, Version: clockLeadVersionBase}, "counter_charges.counter_charges_prepared_at_lead_check"},
 		{riskpg.VelocityAttemptClockLeadMigrationSource{Schema: schema, Version: clockLeadVersionBase + 3}, "velocity_attempts.velocity_attempts_recorded_at_lead_check"},
 		{riskpg.IssuedEvidenceClockLeadMigrationSource{Schema: schema, Version: clockLeadVersionBase + 6}, "issued_evidence.issued_evidence_lifetime_lead_check"},
@@ -57,7 +88,7 @@ func clockLeadHistory(ctx context.Context, namespace, schema string, stages []cl
 		for _, step := range steps {
 			h.owners[step.Version()] = "identity/risk/postgres"
 		}
-		h.guards = append(h.guards, migrationGuard{version: steps[0].Version(), schema: schema, constraints: []string{stage.constraint}})
+		h.guards = append(h.guards, migrationGuard{version: steps[0].Version(), schema: schema, constraints: []string{stage.constraint}, readinessOnly: true})
 		h.history = append(h.history, steps...)
 	}
 	return h, nil
@@ -78,7 +109,7 @@ func proxyPreviewClockLeadMigrationHistory(ctx context.Context, schema string) (
 		return migrationHistory{}, err
 	}
 	h := migrationHistory{namespace: "identity_social_oauth_preview_clock_lead", history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
-		guards: []migrationGuard{{version: clockLeadVersionBase, schema: schema, constraints: []string{"proxy_preview_bindings.proxy_preview_bindings_clock_lead_shape"}}}}
+		guards: []migrationGuard{{version: clockLeadVersionBase, schema: schema, constraints: []string{"proxy_preview_bindings.proxy_preview_bindings_clock_lead_shape"}, readinessOnly: true}}}
 	for _, step := range steps {
 		h.owners[step.Version()] = "identity/oauth/postgres"
 	}
