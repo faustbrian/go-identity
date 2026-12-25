@@ -64,18 +64,39 @@ func TestReferenceMigrationApplyNativeExactPlanAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, err := backend.ReadLedger(ctx)
-	if err != nil || len(records) != len(planned.Plan.Steps) {
-		t.Fatal("missing original native history", err)
-	}
+	// The shared ledger holds the shared history and the risk clock-lead
+	// ledger holds its own; together they are exactly the plan.
 	source, err := stores.MigrationSource().Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, record := range records {
-		if record.Kind() != migrations.RecordKindMigration || record.Version() != source[i].Version() || record.Checksum() != source[i].Checksum() || record.Name() != source[i].Name() || record.Dirty() {
-			t.Fatal("native identity changed")
+	lead, err := stores.RiskClockLeadMigrationSource().Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leadBackend, err := backend.ForNamespace(reference.RiskClockLeadMigrationNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ledger := range []struct {
+		backend interface {
+			ReadLedger(context.Context) ([]migrations.Record, error)
 		}
+		history []migrations.Migration
+	}{{backend, source}, {leadBackend, lead}} {
+		records, err := ledger.backend.ReadLedger(ctx)
+		if err != nil || len(records) != len(ledger.history) {
+			t.Fatal("missing original native history", err)
+		}
+		for i, record := range records {
+			want := ledger.history[i]
+			if record.Kind() != migrations.RecordKindMigration || record.Version() != want.Version() || record.Checksum() != want.Checksum() || record.Name() != want.Name() || record.Dirty() {
+				t.Fatal("native identity changed")
+			}
+		}
+	}
+	if len(source)+len(lead) != len(planned.Plan.Steps) {
+		t.Fatal("plan is not the shared and clock-lead histories")
 	}
 	// Reconstruct the owner: replay cannot depend on an in-memory receipt.
 	reconstructed, err := reference.ComposeStores(f.config, reference.ReferenceDependencies{PostgreSQL: f.pool})
@@ -232,7 +253,7 @@ func TestReferenceMigrationApplyResumesCommittedPrefix(t *testing.T) {
 		t.Fatal("reconstructed prefix did not resume", err)
 	}
 	var count int
-	if err := f.pool.Raw().QueryRow(ctx, "SELECT count(*) FROM public.migrations").Scan(&count); err != nil || count != len(req.Plan.Steps) {
+	if err := f.pool.Raw().QueryRow(ctx, "SELECT (SELECT count(*) FROM public.migrations)+(SELECT count(*) FROM public.golib_migrations_"+reference.RiskClockLeadMigrationNamespace+")").Scan(&count); err != nil || count != len(req.Plan.Steps) {
 		t.Fatal("prefix replay or missing suffix", err)
 	}
 }

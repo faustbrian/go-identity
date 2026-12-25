@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -374,8 +375,31 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		if _, err := runner.Up(ctx); err != nil {
 			t.Fatal("owned upstream migrations failed", err)
 		}
+		installRiskClockLead(t, ctx, db, stores)
 	}
 	return liveStores{stores: stores, pool: pool, config: c}
+}
+
+// installRiskClockLead installs the independent risk clock-lead history after
+// the shared MigrationSource, as a deployment that uses the native runner
+// must before identity/risk/postgres reports compatible.
+func installRiskClockLead(t *testing.T, ctx context.Context, db *sql.DB, stores reference.StoreSet) {
+	t.Helper()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal("cannot construct owned migration backend", err)
+	}
+	owned, err := backend.ForNamespace(reference.RiskClockLeadMigrationNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(stores.RiskClockLeadMigrationSource(), owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("risk clock-lead migrations failed", err)
+	}
 }
 
 // Helpers share policy setup, not an overlapping runtime owner. This conversion

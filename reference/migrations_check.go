@@ -192,7 +192,7 @@ func (s StoreSet) discoverMigrations(ctx context.Context, ids []ModuleID) ([]mig
 		projection := h.project(records)
 		unmanaged := false
 		for _, guard := range h.guards {
-			if _, selected := h.owners[guard.version]; !selected {
+			if _, selected := h.owners[guard.version]; !selected || guard.readinessOnly {
 				continue
 			}
 			applied := false

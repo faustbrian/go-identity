@@ -131,7 +131,7 @@ func (s StoreSet) mfaClockLeadMigrationCatalog(ctx context.Context, catalog []mi
 		return nil, err
 	}
 	h := migrationHistory{namespace: mfaClockLeadHistory, history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
-		guards: []migrationGuard{{version: clockLeadVersionBase, schema: selected, constraints: []string{mfaClockLeadRecordGuard, mfaClockLeadGuardConstraint}}}}
+		guards: []migrationGuard{{version: clockLeadVersionBase, schema: selected, constraints: []string{mfaClockLeadRecordGuard, mfaClockLeadGuardConstraint}, readinessOnly: true}}}
 	for _, step := range steps {
 		h.owners[step.Version()] = "identity/session/postgres"
 	}
