@@ -34,7 +34,7 @@ func (f FeatureSet) UserAnonymizationOAuth() (*UserAnonymizationOAuthWorker, err
 	if f.state.closed || s == nil || !s.composed || s.userAnonymization == nil || s.userAnonymization.oauth == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return &UserAnonymizationOAuthWorker{service: UserAnonymizationService{state: f.state}}, nil
+	return &UserAnonymizationOAuthWorker{service: UserAnonymizationService(f)}, nil
 }
 
 // Complete erases the user's OAuth custody for the original scope from
