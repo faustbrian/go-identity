@@ -5841,7 +5841,10 @@ under `testenv -services=valkey-tls-cluster`.
 
 Construction performs no network IO or migration. Explicitly install the
 returned `MigrationSource()` using the existing `go-migrations/v3` PostgreSQL
-backend and runner before recovery. No private SQL runner or copied migration
+backend and runner before recovery. Then install the returned
+`RiskClockLeadMigrationSource()` with a second runner on the same backend's
+`ForNamespace(RiskClockLeadMigrationNamespace)`; its clock-lead swaps use the
+permanent allocation 2001–2009 in that ledger. No private SQL runner or copied migration
 history is provided. Kernel versions remain 1–9; reference velocity uses the
 permanent allocation 1000–1011. Do not silently adopt a differently allocated
 existing ledger. Prefer the explicit Check/Plan/Apply operations below for
@@ -6182,6 +6185,10 @@ APIs and full reference acceptance remain outstanding.
 - `ComposeStores`: the sole store construction entry point; validates without IO.
 - `StoreSet`: sealed shared-lifetime result, not caller-constructible.
 - `StoreSet.MigrationSource`: pure upstream-owned migration contributions.
+- `StoreSet.RiskClockLeadMigrationSource`: the risk clock-lead swaps, an
+  independent native history installed after `MigrationSource`.
+- `RiskClockLeadMigrationNamespace`: the native ledger namespace for
+  `RiskClockLeadMigrationSource`.
 - `StoreSet.ReferenceMigrationCheck`: authoritative read-only selected-owner
   compatibility, bounded by the store lifetime; no partial statuses on failure.
 - `StoreSet.ReferenceMigrationPlan`: deterministic read-only plan with complete
