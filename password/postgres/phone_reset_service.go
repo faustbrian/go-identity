@@ -257,7 +257,7 @@ func (s *PhonePasswordResetRequestService) RequestPasswordReset(ctx context.Cont
 		if recover() != nil {
 			out, err = phone.PasswordResetRequestResult{}, identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 	}()

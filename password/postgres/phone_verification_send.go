@@ -50,7 +50,7 @@ func (s *PhoneVerificationService) SendVerification(ctx context.Context, r phone
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, phoneEnrollmentOutcome(out)); cause != nil {
+		if cause := identity.UncommittedCause(ctx, phoneEnrollmentOutcome(out)); cause != nil {
 			err = cause
 		}
 	}()

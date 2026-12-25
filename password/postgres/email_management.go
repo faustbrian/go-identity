@@ -264,7 +264,7 @@ func (s *EmailManagementService) request(ctx context.Context, r EmailManagementR
 			out = EmailManagementResult{CommandID: r.Primary.CommandID, Outcome: out.Outcome}
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {

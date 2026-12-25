@@ -257,7 +257,7 @@ func resetRequestReceiptForOperation(id identity.CommandID, r identity.CommandRe
 // a request that did not commit, withdrawing acceptance. A committed request
 // is final: its acceptance survives a deadline that passes after the commit.
 func settleResetRequest(ctx context.Context, out *password.ResetRequestResult, err *error) {
-	if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+	if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 		*err = cause
 		out.Accepted = false
 	}

@@ -54,7 +54,7 @@ func (s *SignupService) confirmRegistrationVerification(ctx context.Context, pro
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, result.Outcome); cause != nil {
 			err = cause
 		}
 	}()
@@ -188,7 +188,7 @@ func (s *SignupService) RecoverRegistrationVerification(ctx context.Context, q i
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, result.Outcome); cause != nil {
 			err = cause
 		}
 	}()

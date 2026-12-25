@@ -240,7 +240,7 @@ func (s *PasswordChangeService) Change(ctx context.Context, r PasswordChangeRequ
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, result.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {
@@ -369,7 +369,7 @@ func (s *PasswordChangeService) Change(ctx context.Context, r PasswordChangeRequ
 	result.CommandID = id
 	reservation, receipt, err := coordinator.ReserveCommand(ctx, b, command, plan)
 	result.Outcome = receipt.Outcome
-	if cause := uncommittedCause(ctx, receipt.Outcome); cause != nil {
+	if cause := identity.UncommittedCause(ctx, receipt.Outcome); cause != nil {
 		err = cause
 	}
 	if err != nil || reservation == (kernel.Reservation{}) {
@@ -486,7 +486,7 @@ func (s *PasswordChangeService) Recover(ctx context.Context, q identity.Recovery
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, result.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {

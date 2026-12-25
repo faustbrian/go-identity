@@ -267,7 +267,7 @@ func (s *ResetService) ResetComplete(ctx context.Context, r password.ResetComple
 				err = identity.UnknownCommitError{CommandID: r.CommandID}
 			}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 	}()
@@ -443,7 +443,7 @@ func (s *ResetService) RecoverResetComplete(ctx context.Context, q identity.Reco
 			out = password.ResetCompleteResult{}
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 	}()

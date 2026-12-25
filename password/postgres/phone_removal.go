@@ -265,7 +265,7 @@ func (s *PhoneRemovalService) Remove(ctx context.Context, request phone.RemoveRe
 			}
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 	}()

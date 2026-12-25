@@ -302,7 +302,7 @@ func (s *KeyedOAuthFirstPasswordService) Set(ctx context.Context, r KeyedOAuthFi
 				err = identity.UnknownCommitError{CommandID: out.CommandID}
 			}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			out.CredentialVersion = 0
 			err = cause
 		}

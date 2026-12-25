@@ -159,7 +159,7 @@ func (s *PhoneVerificationService) Verify(ctx context.Context, r phone.Verificat
 				out = mapped
 			}
 		}
-		if cause := uncommittedCause(ctx, phoneVerificationOutcome(out)); cause != nil {
+		if cause := identity.UncommittedCause(ctx, phoneVerificationOutcome(out)); cause != nil {
 			err = cause
 		}
 	}()

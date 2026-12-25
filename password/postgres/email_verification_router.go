@@ -165,7 +165,7 @@ func (s *EmailVerificationRouter) VerificationConfirm(ctx context.Context, r ema
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {

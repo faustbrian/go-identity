@@ -232,7 +232,7 @@ func (s *AdminPasswordSetService) Set(ctx context.Context, r AdminPasswordSetReq
 				out.Outcome = identity.CommitOutcomeUnknown
 			}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {
@@ -427,7 +427,7 @@ func (s *AdminPasswordSetService) Recover(ctx context.Context, q identity.Recove
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {

@@ -177,7 +177,7 @@ func (s *UsernameRenameService) Rename(ctx context.Context, r username.RenameReq
 			}
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 	}()

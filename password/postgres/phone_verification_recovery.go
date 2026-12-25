@@ -43,7 +43,7 @@ func (s *PhoneVerificationService) RecoverVerification(ctx context.Context, r ph
 				out = mapped
 			}
 		}
-		if cause := uncommittedCause(ctx, phoneVerificationOutcome(out)); cause != nil {
+		if cause := identity.UncommittedCause(ctx, phoneVerificationOutcome(out)); cause != nil {
 			err = cause
 		}
 	}()

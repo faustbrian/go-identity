@@ -193,7 +193,7 @@ func (s *FirstPasswordService) Set(ctx context.Context, r FirstPasswordRequest) 
 				err = identity.UnknownCommitError{CommandID: r.CommandID}
 			}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {

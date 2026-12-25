@@ -307,7 +307,7 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if cause := uncommittedCause(ctx, out.Issuance.CommitOutcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Issuance.CommitOutcome); cause != nil {
 			err = cause
 		} else {
 			out, err = s.concealPostCredentialFailure(matched, rejected, out, err)
@@ -745,7 +745,7 @@ func (s *SigninService) RecoverSignin(ctx context.Context, r password.SigninReco
 		if recover() != nil {
 			out, err = password.SigninResult{}, password.ErrPasswordWork
 		}
-		if cause := uncommittedCause(ctx, out.Issuance.CommitOutcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Issuance.CommitOutcome); cause != nil {
 			out, err = password.SigninResult{}, cause
 		}
 	}()

@@ -371,7 +371,7 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
-		if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, result.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {
@@ -554,7 +554,7 @@ func (SignupService) MarshalJSON() ([]byte, error) { return nil, password.ErrPas
 // observation; any other uncommitted result is withheld. A recovered
 // committed result is final and survives a late deadline.
 func settleSignupRecovery(ctx context.Context, result *password.SignupResult, err *error) {
-	if cause := uncommittedCause(ctx, result.Outcome); cause != nil {
+	if cause := identity.UncommittedCause(ctx, result.Outcome); cause != nil {
 		if result.Outcome != identity.CommitOutcomeUnknown {
 			*result = password.SignupResult{}
 		}

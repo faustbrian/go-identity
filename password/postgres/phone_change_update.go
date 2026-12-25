@@ -182,7 +182,7 @@ func (s *PhoneChangeService) Update(ctx context.Context, r phone.UpdateRequest) 
 				out.Result = identity.CommandResult{Binding: out.Result.Binding, Outcome: identity.CommitOutcomeUnknown, Feature: out.Result.Feature}
 			}
 		}
-		if cause := uncommittedCause(ctx, out.Result.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Result.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {

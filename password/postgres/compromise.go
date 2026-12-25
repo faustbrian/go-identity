@@ -199,7 +199,7 @@ func (s *PasswordCompromiseService) MarkCompromised(ctx context.Context, r Passw
 				out.Outcome = identity.CommitOutcomeUnknown
 			}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {
@@ -328,7 +328,7 @@ func (s *PasswordCompromiseService) Recover(ctx context.Context, q identity.Reco
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {
