@@ -75,6 +75,9 @@ func TestFinishConsumeWithholdsLateCredentials(t *testing.T) {
 	committed := magiclink.ConsumeResult{Outcome: identity.CommitOutcomeCommitted, CSRFToken: csrf, Challenge: magiclink.MFAChallengeResult{Method: "totp"}}
 	committed.Session.CommitOutcome = identity.CommitOutcomeCommitted
 	committed.Session.Cookie = http.Cookie{Name: "session", Value: "secret"}
+	if committed.Session.Token, err = session.NewToken(32); err != nil {
+		t.Fatal(err)
+	}
 	got, err := finishConsume(expired, committed, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || got.Outcome != identity.CommitOutcomeCommitted || got.Session.CommitOutcome != identity.CommitOutcomeCommitted {
 		t.Fatalf("finishConsume(committed, expired) = %v, %v; want committed with the deadline", got.Outcome, err)
@@ -83,7 +86,7 @@ func TestFinishConsumeWithholdsLateCredentials(t *testing.T) {
 		t.Fatal("finishConsume delivered credentials after the deadline")
 	}
 	alive := pendingTimerContext{Context: context.Background(), deadline: time.Now().Add(time.Minute)}
-	if got, err := finishConsume(alive, committed, nil); err != nil || got.CSRFToken != csrf || got.Session.Cookie.Value != "secret" {
+	if got, err := finishConsume(alive, committed, nil); err != nil || got.CSRFToken != csrf || got.Session.Cookie.Value != "secret" || got.Session.Token != committed.Session.Token {
 		t.Fatalf("finishConsume(committed, live) = %v; want the credentials", err)
 	}
 }
