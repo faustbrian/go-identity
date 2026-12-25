@@ -19,3 +19,14 @@ func CallerCause(ctx context.Context) error {
 	}
 	return nil
 }
+
+// UncommittedCause reports CallerCause for an operation that did not commit,
+// and nil for a committed one. A committed result is final: a cancellation or
+// deadline that arrives after the commit never replaces or clears it, while
+// an Unknown or uncommitted operation reports the caller's cause.
+func UncommittedCause(ctx context.Context, outcome CommitOutcome) error {
+	if outcome == CommitOutcomeCommitted {
+		return nil
+	}
+	return CallerCause(ctx)
+}

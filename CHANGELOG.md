@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `UncommittedCause(ctx, outcome)`: nil for a committed outcome, otherwise
+  `CallerCause(ctx)`. A committed result is final; a cancellation or deadline
+  that arrives after the commit never replaces or clears it.
+
 - Add `CallerCause(ctx)`: ctx.Err when it is set, otherwise
   context.DeadlineExceeded once the wall clock reaches ctx's deadline,
   otherwise nil. A driver can cancel at the deadline before the context's
