@@ -17,21 +17,6 @@ type lateTimerContext struct{ context.Context }
 func (lateTimerContext) Deadline() (time.Time, bool) { return time.Now().Add(-time.Second), true }
 func (lateTimerContext) Err() error                  { return nil }
 
-func TestUncommittedCauseKeepsCommittedResults(t *testing.T) {
-	late := lateTimerContext{context.Background()}
-	if err := uncommittedCause(late, identity.CommitOutcomeCommitted); err != nil {
-		t.Fatal("a deadline after the commit replaced the committed result", err)
-	}
-	for _, outcome := range []identity.CommitOutcome{identity.CommitOutcomeUnknown, identity.CommitOutcomeInvalid, identity.CommitOutcomeInProgress} {
-		if err := uncommittedCause(late, outcome); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatal("a passed deadline was not the caller's cause for an uncommitted outcome", outcome, err)
-		}
-	}
-	if err := uncommittedCause(context.Background(), identity.CommitOutcomeUnknown); err != nil {
-		t.Fatal("a live context reported a cause", err)
-	}
-}
-
 func TestMFAReadFailuresReportAPassedDeadline(t *testing.T) {
 	late := lateTimerContext{context.Background()}
 	// Before CallerCause these mapped a driver cancel at the deadline to an

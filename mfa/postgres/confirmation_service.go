@@ -162,7 +162,7 @@ func (s *TOTPConfirmationService) TotpVerify(ctx context.Context, r mfa.TotpVeri
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if cause := uncommittedCause(ctx, out.Outcome); cause != nil {
+		if cause := identity.UncommittedCause(ctx, out.Outcome); cause != nil {
 			err = cause
 		}
 		if err != nil {
