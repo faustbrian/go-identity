@@ -129,14 +129,6 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 	caller.Request.Action = "identity.password.change"
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}
 	portable := password.ChangeRequest{TenantID: request.TenantID, Session: request.Session, Proof: request.Proof, Password: request.Password, Caller: caller, Network: request.Network, IdempotencyKey: key, RevokePolicy: session.NewRevokeAllPolicy()}
-	var authorityText string
-	if err := pool.Raw().QueryRow(ctx, `SELECT authority_version::text FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(request.TenantID), string(request.Caller.Request.Subject.ID)).Scan(&authorityText); err != nil {
-		t.Fatal("original authority version unavailable", err)
-	}
-	originalAuthority, err := strconv.ParseUint(authorityText, 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
 	before := calls.Load()
 	type completion struct {
 		result passworddb.PasswordChangeResult
@@ -213,13 +205,14 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 	// The portable result carries the native successor authority only inside
 	// its revocation observation, beside the original revoke-all selection.
 	revocation, bindErr := portableReplay.SessionRevocation.Bindings()
+	beforeAuthority, afterAuthority := changeAuthorityVersions(t, ctx, pool, result.CommandID)
 	nativeFields := result
 	nativeFields.AuthorityVersion, nativeFields.SessionDisposition = 0, 0
 	if err != nil || bindErr != nil || nativePortableResult(portableReplay) != nativeFields ||
 		result.SessionDisposition != sessionpg.PasswordChangeRevokeAllSessions ||
 		portableReplay.SessionDisposition != session.NewRevokeAllPolicy() || revocation.CommandID != result.CommandID ||
 		revocation.Outcome != identity.CommitOutcomeCommitted || revocation.Status != identity.RevocationCompleted ||
-		revocation.AuthorityVersion != result.AuthorityVersion || result.AuthorityVersion != originalAuthority+1 || calls.Load() != before+1 {
+		revocation.AuthorityVersion != result.AuthorityVersion || result.AuthorityVersion != afterAuthority || afterAuthority != beforeAuthority+1 || calls.Load() != before+1 {
 		t.Fatal("portable restart changed original result", err)
 	}
 	// RevocationResult is pointer custody, so compare its bindings.
@@ -510,4 +503,20 @@ func testKeyedPasswordSignalDeadline(t *testing.T, ctx context.Context, pool *da
 	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM password_risk.counter_snapshots WHERE command_id=$1`, rawID).Scan(&charged); err != nil || charged != 4 {
 		t.Fatal("keyed deadline lost its original charge", err)
 	}
+}
+
+// changeAuthorityVersions reads the authority versions the committed change
+// itself recorded, before and after, for exactly one command.
+func changeAuthorityVersions(t *testing.T, ctx context.Context, pool *database.Pool, command identity.CommandID) (before, after uint64) {
+	t.Helper()
+	var beforeText, afterText string
+	if err := pool.Raw().QueryRow(ctx, `SELECT before_authority_version::text,after_authority_version::text FROM identity.credential_replacements WHERE command_id=$1 AND operation='identity.password.change'`, string(command)).Scan(&beforeText, &afterText); err != nil {
+		t.Fatal("change authority versions unavailable", err)
+	}
+	before, e1 := strconv.ParseUint(beforeText, 10, 64)
+	after, e2 := strconv.ParseUint(afterText, 10, 64)
+	if e1 != nil || e2 != nil {
+		t.Fatal("change authority versions malformed")
+	}
+	return before, after
 }

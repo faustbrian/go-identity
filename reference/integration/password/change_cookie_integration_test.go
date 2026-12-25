@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -105,14 +104,6 @@ func testCookiePasswordChangeCommit(t *testing.T, ctx context.Context, pool *dat
 	if err != nil {
 		t.Fatal(err)
 	}
-	var authorityText string
-	if err := pool.Raw().QueryRow(ctx, `SELECT authority_version::text FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(request.TenantID), string(request.Caller.Request.Subject.ID)).Scan(&authorityText); err != nil {
-		t.Fatal("original authority version unavailable", err)
-	}
-	originalAuthority, err := strconv.ParseUint(authorityText, 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
 	before := calls.Load()
 	result := testCookiePasswordChangeHTTP(t, ctx, pool, sourceConfig, workflow, input)
 	if result.CommandID == "" || result.Outcome != identity.CommitOutcomeCommitted || result.CredentialVersion != 10 || !result.AuthorityInvalidated || calls.Load() != before+1 {
@@ -161,11 +152,12 @@ func testCookiePasswordChangeCommit(t *testing.T, ctx context.Context, pool *dat
 		// the replay must match its fields and add exactly the original
 		// preserve selection with a completed revocation of the same command.
 		revocation, bindErr := got.SessionRevocation.Bindings()
+		beforeAuthority, afterAuthority := changeAuthorityVersions(t, ctx, pool, result.CommandID)
 		if err != nil || bindErr != nil || got.CommandID != result.CommandID || got.Outcome != result.Outcome ||
 			got.CredentialVersion != result.CredentialVersion || got.AuthorityInvalidated != result.AuthorityInvalidated ||
 			got.SessionDisposition != session.NewPreserveSessionsPolicy() || revocation.CommandID != result.CommandID ||
 			revocation.Outcome != identity.CommitOutcomeCommitted || revocation.Status != identity.RevocationCompleted ||
-			revocation.AuthorityVersion != originalAuthority+1 || calls.Load() != before {
+			revocation.AuthorityVersion != afterAuthority || afterAuthority != beforeAuthority+1 || calls.Load() != before {
 			t.Fatal("cookie retained-key restart changed original outcome", err)
 		}
 		// RevocationResult is pointer custody, so compare its bindings.
