@@ -451,7 +451,7 @@ func (f FeatureSet) ReconcileOrganizationDeletion(ctx context.Context, r Organiz
 const maximumSessionPasses = 1024
 
 func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f FeatureSet, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string) error {
-	done, err := d.closure.AcknowledgedConsumers(ctx, d.tenant, r.OrganizationID, r.CascadeID, r.Generation)
+	done, err := d.closure.SettledConsumers(ctx, d.tenant, r.OrganizationID, r.CascadeID, r.Generation)
 	if err != nil {
 		return err
 	}

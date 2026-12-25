@@ -422,7 +422,7 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, err := closer.AcknowledgedConsumers(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
+	done, err := closer.SettledConsumers(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
 	if err != nil || !slices.Equal(done, reconciled) {
 		t.Fatal("the reconciler did not acknowledge exactly its consumers", done, reconciled, err)
 	}
