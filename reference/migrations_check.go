@@ -192,7 +192,9 @@ func (s StoreSet) discoverMigrations(ctx context.Context, ids []ModuleID) ([]mig
 		projection := h.project(records)
 		unmanaged := false
 		for _, guard := range h.guards {
-			if _, selected := h.owners[guard.version]; !selected || guard.readinessOnly {
+			// readinessOnly guards stay collision guards here: Check holds no
+			// command session, so it can read them through the pool.
+			if _, selected := h.owners[guard.version]; !selected {
 				continue
 			}
 			applied := false
