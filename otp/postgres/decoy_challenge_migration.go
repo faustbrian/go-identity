@@ -20,7 +20,9 @@ import (
 // custody or metered check on a decoy, and the marker cannot change. Challenge
 // DELETE stays refused by the unchanged guard_challenge except for a decoy
 // past its expiry and grace, which PurgeExpiredOTPDecoys removes through the
-// existing issued-expiry and terminal-retention indexes. Install after
+// existing issued-expiry and terminal-retention indexes from a persisted
+// watermark, so a page never rereads the permanent real challenges an
+// earlier page passed. Install after
 // MigrationSource with one permanently allocated version. Load is pure,
 // forward-only and bounded.
 type DecoyChallengeMigrationSource struct {
@@ -75,4 +77,15 @@ DROP TRIGGER otp_challenge_guard ON @schema@.challenges;
 CREATE TRIGGER otp_challenge_guard BEFORE INSERT OR UPDATE ON @schema@.challenges FOR EACH ROW EXECUTE FUNCTION @schema@.guard_challenge();
 CREATE TRIGGER otp_challenge_delete_guard BEFORE DELETE ON @schema@.challenges FOR EACH ROW
  WHEN (NOT (OLD.decoy AND OLD.expires_at < pg_catalog.clock_timestamp() - ` + decoyGraceSQL + `))
- EXECUTE FUNCTION @schema@.guard_challenge();`
+ EXECUTE FUNCTION @schema@.guard_challenge();
+
+-- One watermark per purge branch (1 issued by expires_at, 2 terminal by
+-- terminal_at). Real challenges are never deleted, so each purge page starts
+-- after the last row any earlier page read instead of rescanning them.
+CREATE TABLE @schema@.otp_decoy_purge_cursors (
+ branch smallint PRIMARY KEY CHECK (branch IN (1,2)),
+ position_at timestamptz NOT NULL,
+ tenant_id text COLLATE "C" NOT NULL CHECK (octet_length(tenant_id)<=256),
+ challenge_id text COLLATE "C" NOT NULL CHECK (octet_length(challenge_id)<=256)
+);
+INSERT INTO @schema@.otp_decoy_purge_cursors(branch,position_at,tenant_id,challenge_id) VALUES (1,'-infinity','',''),(2,'-infinity','','');`

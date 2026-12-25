@@ -10,6 +10,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // decoyGuardBody is guard_otp_decoy_challenge's exact installed body, which
@@ -24,7 +25,8 @@ func decoyGuardBody() string {
 // RequireDecoyStorage verifies DecoyChallengeMigrationSource in schema, and
 // only that source's shape: the decoy column, guard_otp_decoy_challenge's
 // exact body, its decoy guard trigger, the challenge
-// guard split into INSERT/UPDATE and a conditional DELETE trigger. Anything
+// guard split into INSERT/UPDATE, a conditional DELETE trigger and the purge
+// watermark table. Anything
 // else is ErrUnavailable; the pool is borrowed.
 func RequireDecoyStorage(ctx context.Context, pool *database.Pool, schema string) error {
 	if ctx == nil || pool == nil || pool.Raw() == nil || !validSchema(schema) {
@@ -45,7 +47,8 @@ func RequireDecoyStorage(ctx context.Context, pool *database.Pool, schema string
  ) required(name,fn,kind,conditional) WHERE EXISTS(SELECT 1 FROM pg_catalog.pg_trigger t
   WHERE t.tgrelid=pg_catalog.to_regclass($1||'.challenges') AND t.tgname=required.name
   AND t.tgfoid=pg_catalog.to_regprocedure($1||'.'||required.fn||'()') AND NOT t.tgisinternal AND t.tgenabled IN('O','A')
-  AND t.tgtype=required.kind AND (t.tgqual IS NOT NULL)=required.conditional))=3`,
+  AND t.tgtype=required.kind AND (t.tgqual IS NOT NULL)=required.conditional))=3
+ AND pg_catalog.to_regclass($1||'.otp_decoy_purge_cursors') IS NOT NULL`,
 		quoted, decoyGuardBody()).Scan(&ok)
 	if err != nil {
 		return challengeFailure(call)
@@ -56,11 +59,17 @@ func RequireDecoyStorage(ctx context.Context, pool *database.Pool, schema string
 	return nil
 }
 
-// PurgeExpiredOTPDecoys deletes at most limit (1..256) decoy challenges whose
-// expiry is past the retention grace, oldest first, skipping rows another
-// purge holds. It never touches a real challenge: the database refuses that
-// DELETE. Worker-only; the pool is borrowed and at most two bounded
-// statements run, one for issued decoys and one for terminal ones.
+// PurgeExpiredOTPDecoys reads at most limit (1..256) challenges per state
+// branch, issued by expires_at and terminal by terminal_at, starting after
+// that branch's persisted watermark, and deletes the decoys among them whose
+// expiry is past the retention grace. Real challenges are permanent, so the
+// watermark advances past every row a page read, in the same transaction as
+// its deletes; no page rereads them and every decoy is reached in order. A
+// terminal row is read only once terminal_at is past grace plus the longest
+// code TTL, which puts its expiry past grace too. Concurrent purges serialize
+// on the watermark. It returns the decoys deleted; the database refuses to
+// delete a real challenge. Worker-only; the pool is borrowed. Run it more
+// often than decoys accumulate past limit per call.
 func PurgeExpiredOTPDecoys(ctx context.Context, pool *database.Pool, schema string, limit int) (int, error) {
 	if ctx == nil || pool == nil || pool.Raw() == nil || !validSchema(schema) || limit < 1 || limit > 256 {
 		return 0, identity.InvalidInputError{Field: "otp_decoy_purge"}
@@ -68,25 +77,56 @@ func PurgeExpiredOTPDecoys(ctx context.Context, pool *database.Pool, schema stri
 	call, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	quoted := pgx.Identifier{schema}.Sanitize()
-	// A decoy is either still issued or terminal (exhausted, expired or
-	// revoked); each statement reads the existing partial index for its state.
 	purged := 0
-	for _, branch := range []string{
-		`state='issued' AND decoy AND expires_at < pg_catalog.clock_timestamp() - ` + decoyGraceSQL + ` ORDER BY expires_at,tenant_id,challenge_id`,
-		`state IN('finalized','released','expired','revoked','exhausted') AND decoy AND expires_at < pg_catalog.clock_timestamp() - ` + decoyGraceSQL + ` ORDER BY terminal_at,tenant_id,challenge_id`,
+	for _, branch := range []struct {
+		id         int16
+		key, where string
+	}{
+		{1, "expires_at", `state='issued' AND expires_at < pg_catalog.clock_timestamp() - ` + decoyGraceSQL},
+		{2, "terminal_at", `state IN('finalized','released','expired','revoked','exhausted') AND terminal_at < pg_catalog.clock_timestamp() - ` + decoyGraceSQL + ` - ` + decoyMaximumTTLSQL},
 	} {
-		if purged >= limit {
-			break
-		}
-		tag, err := pool.Raw().Exec(call, `DELETE FROM `+quoted+`.challenges c USING (
- SELECT tenant_id,challenge_id FROM `+quoted+`.challenges WHERE `+branch+` LIMIT $1 FOR UPDATE SKIP LOCKED) expired
- WHERE (c.tenant_id,c.challenge_id)=(expired.tenant_id,expired.challenge_id)`, limit-purged)
+		n, err := purgeDecoyPage(call, pool, quoted, branch.id, branch.key, branch.where, limit)
 		if err != nil {
 			return purged, challengeFailure(call)
 		}
-		purged += int(tag.RowsAffected())
+		purged += n
 	}
 	return purged, nil
+}
+
+// decoyMaximumTTLSQL is otp's longest code TTL: a challenge's expiry is at
+// most this long after it turned terminal.
+const decoyMaximumTTLSQL = `interval '10 minutes'`
+
+func purgeDecoyPage(ctx context.Context, pool *database.Pool, quoted string, branch int16, key, where string, limit int) (int, error) {
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var cursor pgtype.Timestamptz
+	var tenant, challenge string
+	if err := tx.QueryRow(ctx, `SELECT position_at,tenant_id,challenge_id FROM `+quoted+`.otp_decoy_purge_cursors WHERE branch=$1 FOR UPDATE`, branch).Scan(&cursor, &tenant, &challenge); err != nil {
+		return 0, err
+	}
+	var deleted int
+	if err := tx.QueryRow(ctx, `WITH page AS MATERIALIZED (
+ SELECT tenant_id,challenge_id,`+key+` AS position_at,decoy FROM `+quoted+`.challenges
+ WHERE `+where+` AND (`+key+`,tenant_id,challenge_id) > ($2::timestamptz,$3::text,$4::text)
+ ORDER BY `+key+`,tenant_id,challenge_id LIMIT $5),
+gone AS (DELETE FROM `+quoted+`.challenges c USING page WHERE page.decoy AND c.decoy
+ AND (c.tenant_id,c.challenge_id)=(page.tenant_id,page.challenge_id)
+ AND c.expires_at < pg_catalog.clock_timestamp() - `+decoyGraceSQL+` RETURNING 1),
+last AS (SELECT position_at,tenant_id,challenge_id FROM page ORDER BY position_at DESC,tenant_id DESC,challenge_id DESC LIMIT 1),
+moved AS (UPDATE `+quoted+`.otp_decoy_purge_cursors u SET position_at=last.position_at,tenant_id=last.tenant_id,challenge_id=last.challenge_id
+ FROM last WHERE u.branch=$1)
+SELECT count(*) FROM gone`, branch, cursor, tenant, challenge, limit).Scan(&deleted); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return deleted, nil
 }
 
 // issueDecoy persists a never-delivered decoy challenge for a suppressed send.
@@ -144,5 +184,10 @@ func (p *Contributor) issueDecoy(ctx context.Context, w kernel.Work, request sen
 	}
 	issued := binding
 	issued.SchemaID, issued.SchemaVersion, issued.RecordID = issuanceOperation(subject).SchemaID, issuanceOperation(subject).SchemaVersion, scope.ChallengeID
-	return p.lockout.persistIssuance(ctx, query, w.Exec, p.codec, family, draft, issued, now, true)
+	if err := p.lockout.persistIssuance(ctx, query, w.Exec, p.codec, family, draft, issued, now, true); err != nil {
+		return err
+	}
+	// Predecessor locking inside persistIssuance can wait as a real issuance's
+	// does; a flow refused after that wait rolls the decoy back with it.
+	return recheck()
 }

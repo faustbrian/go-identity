@@ -598,7 +598,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		}
 		catalog = append(catalog, migrationHistory{namespace: "identity_otp_decoy", history: steps,
 			owners: map[migrations.Version]ModuleID{1: "identity/otp/postgres"},
-			guards: []migrationGuard{{version: 1, schema: c.otpSchema, columns: []string{"challenges.decoy"}, functions: []string{"guard_otp_decoy_challenge"}}}})
+			guards: []migrationGuard{{version: 1, schema: c.otpSchema, tables: []string{"otp_decoy_purge_cursors"}, columns: []string{"challenges.decoy"}, functions: []string{"guard_otp_decoy_challenge"}}}})
 	}
 	if c.sessionSchema != "" {
 		catalog[0].guards = append(catalog[0].guards, migrationGuard{version: 1200, schema: c.sessionSchema})

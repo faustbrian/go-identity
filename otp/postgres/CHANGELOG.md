@@ -2,11 +2,23 @@
 
 ## Unreleased
 
-- Add `DecoyMigrationSource`, `RequireDecoyStorage` and
-  `PurgeExpiredOTPDecoys`: never-delivered decoy challenges for suppressed
-  sends. The database refuses to let a decoy reserve, carry consumer custody
-  or take a metered check, and only a decoy past its expiry and a one-day
-  grace can be deleted; `guard_challenge` keeps its body.
+- Breaking: every suppressed send now keeps one never-delivered decoy
+  challenge, charged and limited exactly like a real send, and
+  `SendService.Initialize` refuses to start until
+  `DecoyChallengeMigrationSource` is installed in its schema
+  (`RequireDecoyStorage` checks it). Install it with one permanently allocated
+  version after `MigrationSource`. The database refuses to let a decoy
+  reserve, carry consumer custody or take a metered check, and only a decoy
+  past its expiry and a one-day grace can be deleted; `guard_challenge` keeps
+  its body.
+- Add `PurgeExpiredOTPDecoys`: a bounded purge that pages from a persisted
+  watermark, so it never rereads the permanent real challenges. Run it on a
+  schedule.
+- `DecoyMigrationSource` is superseded and unsupported: its concurrent index
+  cannot run in an automatic migration. Never install it, and never together
+  with `DecoyChallengeMigrationSource`; `RequireDecoyStorage` refuses its shape.
+- A suppressed send's recovery vote now reads its decoy challenge like a real
+  issuance's challenge.
 - A session OTP send from an expired flow or a stale or expired session is
   refused with `identity.ProofDeniedError` (a typed 403) instead of a
   `ForbiddenError` the kernel redacted to unavailable.

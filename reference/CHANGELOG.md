@@ -2,12 +2,16 @@
 
 ## Unreleased
 
+- Breaking: every composition with the OTP schema installs the
+  `identity_otp_decoy` ledger (`otppg.DecoyChallengeMigrationSource`), which
+  every OTP send service requires at startup. Run the new
+  `WorkerSet.PurgeExpiredOTPDecoys` on a schedule so the decoy challenges that
+  suppressed sends keep do not accumulate.
 - HTTP self revoke-one, revoke-other and revoke-all now serve password MFA
   graphs (TOTP, OTP, recovery-code and security-key sessions). Trusted-device
   sessions stay excluded. HTTPS journeys prove a TOTP and a security-key
   session revoke the same user's sessions by ID and cannot revoke another
   user's.
-
 - Add `UserAnonymization.ImpersonationReasons` and
   `FeatureSet.UserAnonymizationImpersonationReasons`. A composition with the
   impersonation store and user anonymization must select it. Selecting user

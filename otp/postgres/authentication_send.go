@@ -615,12 +615,15 @@ func (p *authenticationSendContributor) CheckFeatureCommit(ctx context.Context, 
 var _ kernel.FeatureAdmissionPreparationContributor = (*authenticationSendContributor)(nil)
 
 func (p *authenticationSendContributor) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
-	_, registration, _, err := w.FeatureScope(p)
+	b, registration, _, err := w.FeatureScope(p)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	if registration.Operation == suppressedSendOperation(registration.Operation.SubjectRequirement) {
-		return kernel.RecoveryNotCommitted, nil
+		// A suppressed send's one durable effect is its decoy challenge,
+		// written under the suppressed command's ID and operation; it votes
+		// like a real issuance's challenge.
+		return p.store.recoverRetainedChallenge(ctx, w, b)
 	}
 	return (&issuanceContributor{store: p.store}).recoverIssuance(ctx, w, p)
 }

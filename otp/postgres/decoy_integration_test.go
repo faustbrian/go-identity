@@ -27,17 +27,17 @@ func TestNativeOTPDecoyStorage(t *testing.T) {
 func testNativeOTPDecoyStorage(t *testing.T, ctx context.Context, db *pgx.Conn, pool *database.Pool) {
 	t.Helper()
 	const tenant = "AAAAAAAAAAAAAAAAAAAAAQ"
-	// The public send scenario installs DecoyMigrationSource with its base
+	// The public send scenario installs DecoyChallengeMigrationSource with its base
 	// store: every send can be suppressed, so decoy storage is required.
 	if err := RequireDecoyStorage(ctx, pool, "otp_store"); err != nil {
 		var col, body bool
 		var triggers, index string
 		_ = db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='otp_store.challenges'::regclass AND a.attname='decoy' AND a.attnotnull),
- EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid='otp_store.guard_otp_decoy()'::regprocedure AND p.prosrc=$1),
+ EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid='otp_store.guard_otp_decoy_challenge()'::regprocedure AND p.prosrc=$1),
  (SELECT string_agg(t.tgname||':'||t.tgtype::text||':'||(t.tgqual IS NOT NULL)::text||':'||t.tgenabled::text,' ') FROM pg_catalog.pg_trigger t WHERE t.tgrelid='otp_store.challenges'::regclass AND NOT t.tgisinternal),
  (SELECT coalesce(string_agg(i.indisvalid::text||'/'||i.indisready::text,' '),'none') FROM pg_catalog.pg_index i WHERE i.indexrelid=pg_catalog.to_regclass('otp_store.otp_decoy_expiry'))`, decoyGuardBody()).Scan(&col, &body, &triggers, &index)
 		var src string
-		_ = db.QueryRow(ctx, `SELECT prosrc FROM pg_catalog.pg_proc WHERE oid='otp_store.guard_otp_decoy()'::regprocedure`).Scan(&src)
+		_ = db.QueryRow(ctx, `SELECT prosrc FROM pg_catalog.pg_proc WHERE oid='otp_store.guard_otp_decoy_challenge()'::regprocedure`).Scan(&src)
 		t.Fatal("installed decoy storage not verified", err, col, body, triggers, index, len(src), len(decoyGuardBody()), src[:20], decoyGuardBody()[:20])
 	}
 	clone := func(n byte, decoy bool, issued string) string {
@@ -93,6 +93,55 @@ func testNativeOTPDecoyStorage(t *testing.T, ctx context.Context, db *pgx.Conn, 
 	}
 	if again, err := PurgeExpiredOTPDecoys(ctx, pool, "otp_store", 256); err != nil || again != 0 {
 		t.Fatal("a repeated purge was not empty", again, err)
+	}
+	// Real challenges are permanent, so a long history of them precedes every
+	// due decoy. From a fresh watermark each call reads at most its limit per
+	// branch, never rereads a page, and reaches the decoys behind 200 real
+	// rows within ceil(200/64)+1 calls.
+	if _, err := db.Exec(ctx, `UPDATE otp_store.otp_decoy_purge_cursors SET position_at='-infinity',tenant_id='',challenge_id=''`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `WITH ids AS (SELECT g,substring(pg_catalog.sha256(('watermark-'||g)::bytea) FROM 1 FOR 16) AS id FROM pg_catalog.generate_series(1,200) g)
+ INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT id,$1,'identity.otp.send',pg_catalog.sha256(id),1,'\x01' FROM ids`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose)
+ SELECT substring(pg_catalog.sha256(('watermark-'||g)::bytea) FROM 1 FOR 16),$1,'identity.otp.send' FROM pg_catalog.generate_series(1,200) g`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := db.Exec(ctx, `INSERT INTO otp_store.challenges SELECT (pg_catalog.jsonb_populate_record(NULL::otp_store.challenges,
+ pg_catalog.to_jsonb(c) || pg_catalog.jsonb_build_object('challenge_id','watermark-'||pg_catalog.lpad(g::text,3,'0'),
+ 'issue_command_id','\x'||encode(substring(pg_catalog.sha256(('watermark-'||g)::bytea) FROM 1 FOR 16),'hex'),
+ 'scope_digest','\x'||encode(pg_catalog.sha256(('watermark-'||g)::bytea),'hex'),'state','issued','version',1,'used_attempts',0,'failed_attempts',0,'checks',0,
+ 'issued_at',pg_catalog.clock_timestamp()-interval '5 days'+g*interval '1 second','expires_at',pg_catalog.clock_timestamp()-interval '5 days'+g*interval '1 second'+interval '1 minute',
+ 'terminal_at',NULL,'reserved_at',NULL,'decoy',false,'consumer_command_id',NULL,'consumer_purpose',NULL,'consumer_fingerprint',NULL,'consumer_generation',NULL,
+ 'consumer_attempt_id',NULL,'consumer_attempt_fingerprint',NULL,'consumer_issuer_version',NULL))).*
+ FROM (SELECT * FROM otp_store.challenges WHERE tenant_id=$1 AND send_family_digest IS NOT NULL ORDER BY issued_at LIMIT 1) c, pg_catalog.generate_series(1,200) g`, tenant); err != nil || tag.RowsAffected() != 200 {
+		t.Fatal("seed real challenge history", err)
+	}
+	clone(130, true, now+"-interval '4 days'")
+	clone(131, true, now+"-interval '4 days'")
+	position := func() string {
+		t.Helper()
+		var id string
+		if err := db.QueryRow(ctx, `SELECT challenge_id FROM otp_store.otp_decoy_purge_cursors WHERE branch=1`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for call, want := range []string{"watermark-064", "watermark-128", "watermark-192"} {
+		if n, err := PurgeExpiredOTPDecoys(ctx, pool, "otp_store", 64); err != nil || n != 0 || position() != want {
+			t.Fatal("a purge page read past its limit or reread a page", call, n, err, position())
+		}
+	}
+	// The last page holds the history's tail, both decoys and the real
+	// challenge from three days ago, the newest row past its grace.
+	if n, err := PurgeExpiredOTPDecoys(ctx, pool, "otp_store", 64); err != nil || n != 2 || position() != real {
+		t.Fatal("the purge did not reach the decoys behind the real history", n, err, position())
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges WHERE challenge_id LIKE 'watermark-%'`).Scan(&remaining); err != nil || remaining != 200 {
+		t.Fatal("the paged purge removed a real challenge", remaining, err)
 	}
 	// Only DecoyChallengeMigrationSource's shape is ready: the superseded
 	// DecoyMigrationSource's object names are not accepted.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `NewDecoyChallenge`: an issued challenge for a suppressed send whose
+  random code is discarded at once, so nothing can verify it.
 - Add `SigninDeniedError`, wrapping `identity.NotCommittedError`, for a
   charged signin denial; a rollback after a server fault is never this error.
 - Add `Verifier.EvaluateSigninDenial`: a signin-purpose, consume-mode

@@ -304,14 +304,19 @@ func (p *issuanceContributor) recoverIssuance(ctx context.Context, w kernel.Reco
 	if err != nil || opErr != nil || registration.Operation != op {
 		return kernel.RecoveryUnknown, ErrInvalidCommand
 	}
+	return p.store.recoverRetainedChallenge(ctx, w, b)
+}
+
+// recoverRetainedChallenge votes on b's command from its challenge row. Any
+// retained effect blocks a negative vote. Challenge tombstones remain
+// durable through key retirement; absent delivery payload is not rollback
+// proof and no current flow, code or replacement may be reconstructed here.
+func (p *Contributor) recoverRetainedChallenge(ctx context.Context, w kernel.RecoveryWork, b identity.CommandBinding) (kernel.RecoveryStatus, error) {
 	id, ok := ownershipID(string(b.CommandID))
 	if !ok {
 		return kernel.RecoveryUnknown, ErrInvalidCommand
 	}
-	// Any retained effect blocks a negative vote. Challenge tombstones remain
-	// durable through key retirement; absent delivery payload is not rollback
-	// proof and no current flow, code or replacement may be reconstructed here.
-	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM `+pgx.Identifier{p.store.schema}.Sanitize()+`.challenges WHERE tenant_id=$1 AND issue_command_id=$2 AND issue_command_purpose=$3)`, string(b.TenantID), id, b.OperationID)
+	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM `+pgx.Identifier{p.schema}.Sanitize()+`.challenges WHERE tenant_id=$1 AND issue_command_id=$2 AND issue_command_purpose=$3)`, string(b.TenantID), id, b.OperationID)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}

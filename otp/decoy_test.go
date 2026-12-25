@@ -25,7 +25,7 @@ func TestDecoyChallengeIsAnIssuedChallengeWithAnUnheldCode(t *testing.T) {
 	if a.State != otp.ChallengeIssued || a.Version != 1 || a.UsedAttempts != 0 || a.Digest == (otp.StoredCodeDigest{}) || a.IssuedAt != s.IssuedAt || a.ExpiresAt != s.ExpiresAt {
 		t.Fatal("a decoy challenge lost the real issued shape")
 	}
-	if a.Digest == s.Digest && b.Digest == s.Digest {
+	if a.Digest == s.Digest || b.Digest == s.Digest || a.Digest == b.Digest {
 		t.Fatal("decoy codes were not drawn fresh")
 	}
 	if _, err := otp.NewDecoyChallenge(context.Background(), verifier, s.Continuation, s.Policy, s.IssuedAt, s.IssuedAt.Add(-time.Second)); err == nil {
