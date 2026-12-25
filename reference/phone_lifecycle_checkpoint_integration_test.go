@@ -54,7 +54,7 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 		`INSERT INTO identity.phone_verification_tracking(tenant_id,user_id,command_id) VALUES($1,$2,'phone-lifecycle-target'),($1,$3,'phone-lifecycle-neighbor')`,
 		`INSERT INTO identity.phone_verification_history(tenant_id,user_id,identifier_id,command_id,identifier_version,verification_version,state,removed,recorded_at,verified_at) VALUES
  ($1,$2,'email-lifecycle-phone-control','phone-lifecycle-target-1',1,1,1,false,clock_timestamp()-interval '2 hours',NULL),
- ($1,$2,'email-lifecycle-phone-control','phone-lifecycle-target-2',2,2,2,false,clock_timestamp()-interval '1 hour',clock_timestamp()-interval '1 hour'),
+ ($1,$2,'email-lifecycle-phone-control','phone-lifecycle-target-2',2,2,2,false,now()-interval '1 hour',now()-interval '1 hour'),
  ($1,$3,'phone-lifecycle-neighbor','phone-lifecycle-neighbor-1',1,1,1,false,clock_timestamp(),NULL)`,
 	} {
 		if _, err := f.pool.Raw().Exec(ctx, fixture, tenant, target, neighbor); err != nil {
