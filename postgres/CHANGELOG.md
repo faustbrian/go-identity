@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add StageUserAnonymizeMFARequestInputErasure and
+  UserAnonymizeMFARequestInputMigrationSource: identity/mfa erases the
+  sealed request input of a terminal keyed MFA command (enable,
+  factor-update, disable, totp-uri, otp-send, otp-verify and
+  security-key-register-options) on the admitted user's own mapping. A
+  pending command keeps its input. The migration adds its own guard and
+  preserves the installed sibling guards.
+
 - A duplicate command or counted attempt that arrives while the original
   holds the journal and has not attached its plan yet reports InProgress
   with the journal's retry-after; it was reported as unavailable. Once the
