@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A source read that fails once the caller's deadline has passed, including
+  a deadline passed by the wall clock before the context's timer fires, now
+  fails the evaluation or carrier assessment with the caller's cause through
+  `identity.CallerCause`. It used to become an unavailable signal that policy
+  turned into a definite denial, so a deadline could surface as a 403.
+
 - Add `Policy.WithPhoneOTPSigninCaptcha` and
   `Evaluator.EvaluatePhoneOTPSigninWithCaptcha`: one-use CAPTCHA for exactly
   `identity.phone.signin`, the SMS-code signin, with its own selection and

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 var (
@@ -267,6 +269,13 @@ func (e CarrierEvaluator) Assess(ctx context.Context, r CarrierRequest) (Carrier
 		stop()
 		if err := bounded.Err(); err != nil {
 			return CarrierAssessment{}, err
+		}
+		if readErr != nil || childErr != nil {
+			// A read that failed once the caller's deadline has passed is the
+			// caller's cause, never an unavailable fact that denies.
+			if cause := identity.CallerCause(bounded); cause != nil {
+				return CarrierAssessment{}, cause
+			}
 		}
 		now := e.state.clock()
 		if evaluationTime(now, last, start, e.state.timeLimit) != nil {

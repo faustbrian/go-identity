@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 // ErrUnsupportedIssuance means this development evaluator cannot issue durable
@@ -386,6 +388,14 @@ func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request Evalua
 		stop()
 		if err := bounded.Err(); err != nil {
 			return evaluationFailure(err)
+		}
+		if readErr != nil || childErr != nil {
+			// A read that failed once the caller's deadline has passed is the
+			// caller's cause, not an unavailable signal policy could turn into a
+			// definite denial: the driver can cancel before ctx.Err is set.
+			if cause := identity.CallerCause(bounded); cause != nil {
+				return evaluationFailure(cause)
+			}
 		}
 		now := e.state.clock()
 		if err := evaluationTime(now, last, start, e.state.timeout); err != nil {
