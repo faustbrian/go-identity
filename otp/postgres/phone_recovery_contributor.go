@@ -103,11 +103,11 @@ func (p *Contributor) PreparePhoneRecovery(ctx context.Context, command identity
 		(PhoneRecoveryCustody{state: old}).Destroy()
 	}
 	defer func() { profile.mu.Lock(); profile.preparing = false; profile.mu.Unlock() }()
-	attempt, authority, err := p.original(command, plan)
+	attempt, authority, err := p.originalContext(ctx, command, plan)
 	if err != nil {
 		return PhoneRecoveryCustody{}, err
 	}
-	native, err := p.codec.restoreCustody(spec)
+	native, err := p.codec.restoreCustodyContext(ctx, spec)
 	if err != nil || native.authority == nil || !phoneRecoveryAttemptRecord(native.record) {
 		return PhoneRecoveryCustody{}, ErrInvalidCommand
 	}
