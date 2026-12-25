@@ -90,8 +90,8 @@ func (s *MFAEnrollmentIssuer) prepareMFAGeneration(ctx context.Context, root ide
 		if recover() != nil {
 			generate, err = nil, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			generate, err = nil, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			generate, err = nil, cause
 		}
 	}()
 	if s.preferredLocale != nil {

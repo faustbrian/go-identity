@@ -408,8 +408,8 @@ func (service *PhoneSignupVerifyService) RecoverVerify(ctx context.Context, r ot
 		if recover() != nil {
 			out, err = otp.SigninResult{}, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			out, err = otp.SigninResult{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			out, err = otp.SigninResult{}, cause
 		}
 	}()
 	b, _ := r.Recovery.Bindings()

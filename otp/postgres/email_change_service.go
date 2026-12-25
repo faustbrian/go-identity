@@ -267,8 +267,8 @@ func (s *EmailChangeService) EmailChangeRequest(ctx context.Context, r otp.Email
 		if recover() != nil {
 			out, err = otp.SendResult{}, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 	}()
 	current, err := s.EmailChangeSession(ctx, r.TenantID, r.Flow)
@@ -377,8 +377,8 @@ func (s *EmailChangeService) EmailChangeConfirm(ctx context.Context, r otp.Email
 		if recover() != nil {
 			out.Address, err = identity.IdentifierProjection{}, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			out.Address, err = identity.IdentifierProjection{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			out.Address, err = identity.IdentifierProjection{}, cause
 		}
 	}()
 	base, err := s.completion(ctx, r.TenantID, r.UserID, r.Caller, r.Flow, r.SendCommandID)
@@ -404,8 +404,8 @@ func (s *EmailChangeService) RecoverEmailChange(ctx context.Context, r otp.Email
 		if recover() != nil {
 			out.Address, err = identity.IdentifierProjection{}, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			out.Address, err = identity.IdentifierProjection{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			out.Address, err = identity.IdentifierProjection{}, cause
 		}
 	}()
 	b, _ := r.Recovery.Bindings()

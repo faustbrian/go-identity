@@ -424,8 +424,8 @@ func (s *SigninService) authorizeRecipient(ctx context.Context, caller authoriza
 	c.Request.Attributes["identity.authentication.phase"] = authorization.StringValue("proposed")
 	c.Request.Attributes["identity.authentication.factor-count"] = authorization.IntValue(1)
 	decision, err := policy.Authorization.Decide(ctx, c)
-	if ctx.Err() != nil {
-		return 0, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return 0, cause
 	}
 	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != c.PolicyRevision {
 		return 0, identity.ForbiddenError{}

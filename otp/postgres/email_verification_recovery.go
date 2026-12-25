@@ -38,8 +38,8 @@ func (s *EmailVerificationService) recoverEmailVerify(ctx context.Context, r otp
 		if recover() != nil {
 			out.Address, err = identity.IdentifierProjection{}, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 	}()
 	b, _ := r.Recovery.Bindings()
@@ -118,8 +118,8 @@ func (s *EmailVerificationService) authorizeRecovery(ctx context.Context, caller
 	c.Request.Action = authorization.Action(s.operation().OperationID + ".recover")
 	c.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(binding.UserID)}
 	decision, err := s.queryPolicy.Authorization.Decide(ctx, c)
-	if ctx.Err() != nil {
-		return AttemptAuthority{}, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return AttemptAuthority{}, cause
 	}
 	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != c.PolicyRevision {
 		return AttemptAuthority{}, identity.ForbiddenError{}

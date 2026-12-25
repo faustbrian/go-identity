@@ -288,7 +288,7 @@ func (c *AttemptCodec) mapAttemptProfile(ctx context.Context, a otp.AttemptComma
 
 func otpField(name string) bool { return name == "otp" || strings.HasPrefix(name, "otp.") }
 func custodyFailure(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return ErrUnavailable

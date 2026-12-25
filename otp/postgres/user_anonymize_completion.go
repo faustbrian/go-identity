@@ -302,8 +302,8 @@ func (s *AnonymizedOTPCompletion) read(ctx context.Context, tx pgx.Tx, scope ker
  WHERE a.tenant_id=$1 AND a.cascade_id=$2 AND a.generation=$3::text::numeric AND c.user_id=$4 AND c.retention_policy_version=$5::text::numeric`,
 		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10)).Scan(
 		&wire, &occurred, &keyVersion, &event, &eventSchema, &contractVersion, &fingerprint)
-	if ctx.Err() != nil {
-		return zero, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return zero, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, ErrOTPAnonymizationCompletionAbsent

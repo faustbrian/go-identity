@@ -245,8 +245,8 @@ func (s *EmailVerificationService) SendEmailVerification(ctx context.Context, r 
 		if recover() != nil {
 			out, err = otp.SendResult{}, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 	}()
 	return s.sender.send(ctx, emailVerificationSendRequest(r), &r)

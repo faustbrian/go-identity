@@ -126,8 +126,8 @@ func (s *PhonePasswordResetIssuer) ReadOriginalMetadata(ctx context.Context, roo
 	ctx, stop := context.WithTimeout(ctx, p.store.codec.maximumDuration)
 	defer stop()
 	defer func() {
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 	}()
 	if err = ctx.Err(); err != nil {

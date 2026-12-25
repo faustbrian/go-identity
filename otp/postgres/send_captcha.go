@@ -218,7 +218,7 @@ func (a *authenticationSendAdmission) admitCaptcha(ctx context.Context) error {
 		read = e == nil
 		return use, e
 	})
-	if ctx.Err() != nil {
+	if identity.CallerCause(ctx) != nil {
 		verdict.outage = true
 	}
 	var admission risk.AuthenticationAdmission

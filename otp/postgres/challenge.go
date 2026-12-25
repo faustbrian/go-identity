@@ -155,7 +155,7 @@ func challengeState(state string) otp.ChallengeState {
 	return 0
 }
 func challengeFailure(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return ErrUnavailable

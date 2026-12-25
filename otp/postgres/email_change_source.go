@@ -23,8 +23,8 @@ func (s *EmailChangeService) EmailChangeSendDestination(ctx context.Context, r o
 		if recover() != nil {
 			err = ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = otp.DestinationInput{}
@@ -66,8 +66,8 @@ func (s *EmailChangeService) EmailChangeChallenge(ctx context.Context, r otp.Ema
 		if recover() != nil {
 			err = ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			err = cause
 		}
 		if err != nil {
 			out = otp.EmailChangeChallenge{}

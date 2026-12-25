@@ -249,15 +249,15 @@ func (p *Contributor) sendConfigurationForLocales(ctx context.Context, r sendReq
 	}
 	message, err := p.send.renderer.Render(ctx, delivery.Message{Purpose: "otp-" + string(profile.Purpose), Channel: channel, Recipient: delivery.Recipient{Channel: channel, Address: b.Scope.Destination.Value(), ScopeDigest: strings.Repeat("1", 64)}, TemplateID: p.send.template, TemplateVersion: uint64(p.send.templateVersion), LocaleChain: locales, Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", Sensitive: true, CodeValue: strings.Repeat(profile.Alphabet[:1], profile.Length)}}})
 	if err != nil {
-		if ctx.Err() != nil {
-			return [32]byte{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return [32]byte{}, cause
 		}
 		return [32]byte{}, ErrInvalidCommand
 	}
 	alternate, err := p.send.renderer.Render(ctx, delivery.Message{Purpose: "otp-" + string(profile.Purpose), Channel: channel, Recipient: delivery.Recipient{Channel: channel, Address: b.Scope.Destination.Value(), ScopeDigest: strings.Repeat("1", 64)}, TemplateID: p.send.template, TemplateVersion: uint64(p.send.templateVersion), LocaleChain: locales, Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", Sensitive: true, CodeValue: strings.Repeat(profile.Alphabet[1:2], profile.Length)}}})
 	if err != nil {
-		if ctx.Err() != nil {
-			return [32]byte{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return [32]byte{}, cause
 		}
 		return [32]byte{}, ErrInvalidCommand
 	}
@@ -323,8 +323,8 @@ func (p *Contributor) prepareLocalizedEmailSend(ctx context.Context, original id
 		if recover() != nil {
 			preparer, err = nil, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			preparer, err = nil, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			preparer, err = nil, cause
 		}
 	}()
 	r, _, err := p.originalPreparedSend(ctx, original)

@@ -73,8 +73,8 @@ func (p *issuanceContributor) sealSendOutputContext(ctx context.Context, command
 	}
 	delivery, err := p.delivery.CheckpointPreparation(ctx, p.prepared, generation)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return nil, cause
 		}
 		return nil, ErrInvalidCommand
 	}

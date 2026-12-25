@@ -67,8 +67,8 @@ func (s *PhoneEnrollmentIssuer) PrepareGeneration(ctx context.Context, root iden
 		if recover() != nil {
 			generation, err = PhoneEnrollmentGeneration{}, ErrUnavailable
 		}
-		if ctx.Err() != nil {
-			generation, err = PhoneEnrollmentGeneration{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			generation, err = PhoneEnrollmentGeneration{}, cause
 		}
 	}()
 	if p.preferredLocale != nil {

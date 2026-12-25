@@ -81,8 +81,8 @@ func (p *phoneSignupSendProfile) prepareOriginal(ctx context.Context, binding id
 		return deny()
 	}
 	if _, err := authenticateOriginalPreAuth(ctx, p.read().preauth, original, cookie); err != nil {
-		if ctx.Err() != nil {
-			return phoneSignupOriginalPreparation{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return phoneSignupOriginalPreparation{}, cause
 		}
 		return deny()
 	}
@@ -138,8 +138,8 @@ func (p *phoneSignupSendProfile) checkOriginalTarget(ctx context.Context, tenant
 	state := p.read()
 	number, err := state.numberPolicy.Canonicalize(ctx, destination.Value())
 	if err != nil {
-		if ctx.Err() != nil {
-			return session.PreAuthTransactionSpec{}, phone.Number{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return session.PreAuthTransactionSpec{}, phone.Number{}, cause
 		}
 		return deny()
 	}

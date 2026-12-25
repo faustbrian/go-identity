@@ -458,8 +458,8 @@ func (p *Contributor) authenticateIssuance(ctx context.Context, command identity
 	}
 	custody, err := p.codec.restoreIssuanceContext(ctx, spec)
 	if err != nil {
-		if ctx.Err() != nil {
-			return bad(ctx.Err())
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return bad(cause)
 		}
 		return bad(ErrInvalidCommand)
 	}
