@@ -55,12 +55,13 @@ type migrationGuard struct {
 	// constraintValue distinguishes a new allowance when the native migration
 	// deliberately reuses an existing CHECK name instead of creating an object.
 	constraintValue string
-	// readinessOnly guards are checked for presence at readiness, never as
-	// collision guards when discovery reads an unapplied step. Discovery under
-	// a retained command session reads constraints through another pool
-	// connection, which a single-connection pool cannot provide; the staged
-	// clock-lead swaps fail loudly on their own if a replacement already
-	// exists.
+	// readinessOnly guards are checked for presence at readiness and as
+	// collision guards by ReferenceMigrationCheck, which holds no command
+	// session. Apply's discovery skips them: under a retained command session
+	// it would read constraints through another pool connection, which a
+	// single-connection pool cannot provide. An unrecorded replacement found
+	// there is left to the staged clock-lead swap, whose expand must verify an
+	// existing replacement instead of accepting it by name.
 	readinessOnly bool
 }
 

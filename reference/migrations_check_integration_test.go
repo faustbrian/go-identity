@@ -125,6 +125,15 @@ func TestReferenceMigrationCheckNativeReadOnlySnapshots(t *testing.T) {
 	}
 	// The shared history alone leaves the risk clock lead pending.
 	checkEach([]reference.MigrationCompatibility{reference.MigrationCompatible, reference.MigrationRequired}, 9, 1011)
+	// An unrecorded clock-lead replacement is an unmanaged collision, not a
+	// pending step. Check holds no command session, so it reads it directly.
+	if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE risk_store.counter_charges ADD CONSTRAINT counter_charges_prepared_at_lead_check CHECK (true) NOT VALID"); err != nil {
+		t.Fatal(err)
+	}
+	checkEach([]reference.MigrationCompatibility{reference.MigrationCompatible, reference.MigrationIncompatible}, 9, 1011)
+	if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE risk_store.counter_charges DROP CONSTRAINT counter_charges_prepared_at_lead_check"); err != nil {
+		t.Fatal(err)
+	}
 	installRiskClockLead(t, ctx, db, f.stores)
 	if _, err := f.pool.Raw().Exec(ctx, "GRANT SELECT ON public.golib_migrations_"+reference.RiskClockLeadMigrationNamespace+" TO "+role); err != nil {
 		t.Fatal(err)
