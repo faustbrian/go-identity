@@ -947,8 +947,11 @@ func testPreparedFeature(t *testing.T, ctx context.Context, pool *database.Pool,
 		if out, err := recoverRebuilt(); err != nil || !out.Settled || state() != "aborted" || rebuiltPhase.generated.Load() != 0 {
 			t.Fatal("a rebuilt coordinator did not roll the command back", out, err, state())
 		}
-		if _, err := read(*plan.Feature); !errors.As(err, new(identity.ForbiddenError)) {
-			t.Fatal("a settled command still disclosed its binding", err)
+		if b, err := read(*plan.Feature); !errors.Is(err, ErrAbandonedFeatureSettled) || b != (identity.CommandBinding{}) {
+			t.Fatal("a settled command did not answer settled without its binding", err)
+		}
+		if _, err := read(foreign); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("another registration learned the command settled", err)
 		}
 	})
 	t.Run("abandoned pending commands reconcile without new effects", func(t *testing.T) {

@@ -3,11 +3,18 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
 )
+
+// ErrAbandonedFeatureSettled reports that the command of exactly the
+// requested feature already reached a terminal state, typically settled by
+// its owner's retry or another worker after it was selected. There is
+// nothing left to recover; it is neither a mismatch nor a live lease.
+var ErrAbandonedFeatureSettled = errors.New("postgres: abandoned feature command already settled")
 
 // ReadAbandonedFeatureBinding returns the retained binding of one abandoned
 // command, so its owner can rebuild the recovery-only coordinator the
@@ -19,7 +26,8 @@ import (
 // It refuses, with ForbiddenError, anything but a pending command of exactly
 // feature whose retained scope names original and whose plan, when one is
 // stored, is feature's own and consumes any OTP; such a command whose lease
-// is still live is refused with InProgressError and its remaining lease. The
+// is still live is refused with InProgressError and its remaining lease, and
+// one that already settled with ErrAbandonedFeatureSettled. The
 // binding grants nothing: the kernel recovery that follows still only rolls
 // the command back or replays a terminal stored before the call, and refuses
 // to commit a new effect under the rebuilt caller.
@@ -41,11 +49,19 @@ func ReadAbandonedFeatureBinding(ctx context.Context, tx pgx.Tx, original identi
 	if err != nil {
 		return zero, readFailure(call, err)
 	}
-	if o.retired || o.state == nil || *o.state != "pending" || o.until == nil {
+	if o.retired || o.state == nil {
 		return zero, identity.ForbiddenError{}
 	}
 	b, op, err := decodeObservedScope(o.scope)
 	if err != nil || op == nil || *op != feature.Operation || b.CommandID != original || string(b.TenantID) != o.tenant || b.OperationID != o.purpose {
+		return zero, identity.ForbiddenError{}
+	}
+	if *o.state != "pending" {
+		// Settled since it was selected: nothing is left to recover, and the
+		// stored terminal answers any replay.
+		return zero, ErrAbandonedFeatureSettled
+	}
+	if o.until == nil {
 		return zero, identity.ForbiddenError{}
 	}
 	if !o.until.Before(o.now) {

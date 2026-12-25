@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ReadAbandonedFeatureBinding` answers `ErrAbandonedFeatureSettled` for a
+  command of exactly the feature that already reached a terminal state, so
+  a worker that raced its settlement can stop instead of seeing a refusal.
 - Add `ReadAbandonedFeatureBinding`: a trusted worker reads an abandoned
   command's retained binding, only for a pending command of exactly the
   given feature whose lease has expired (a live lease is refused with
