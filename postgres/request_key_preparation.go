@@ -221,7 +221,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b) || mfaEnrollmentPreparationDenial(b) || mfaSecurityKeyOptionsPreparationDenial(b) || mfaOTPEnrollmentSendPreparationDenial(b) || anonymousDeletionPreparationDenial(b) || oneTapLinkStartPreparationDenial(b) || otpSessionSendPreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || oauthAccessTokenPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b) || mfaEnrollmentPreparationDenial(b) || mfaSecurityKeyOptionsPreparationDenial(b) || mfaOTPEnrollmentSendPreparationDenial(b) || anonymousDeletionPreparationDenial(b) || oneTapLinkStartPreparationDenial(b) || otpSessionSendPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -375,13 +375,23 @@ func otpSessionSendPreparationDenial(b RequestKeyPreparationBinding) bool {
 
 // oauthLinkStartPreparationDenial admits only the exact native OAuth account
 // link start owner, whose preparation returns ProofDeniedError for a genuine
-// session, CSRF or actor mismatch, a stale primary authentication or an
-// explicit policy Deny.
+// session, CSRF or actor mismatch, an unauthenticated or invalid session, a
+// stale primary authentication, enrolled or unknown MFA or an explicit policy
+// Deny.
 func oauthLinkStartPreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.account.link-start" && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.rp-initiation", Version: 1},
 		Operation:   identity.FeatureOperation{Owner: "identity/oauth", OperationID: "identity.account.link-start", SchemaID: "identity.account.link-start.rp-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	}
+}
+
+// oauthAccessTokenPreparationDenial admits only the exact native provider
+// access-token owner, whose preparation returns ProofDeniedError when its
+// already admitted session has expired or become invalid before preparation
+// or the account holds no stored provider grant.
+func oauthAccessTokenPreparationDenial(b RequestKeyPreparationBinding) bool {
+	f := OAuthAccountAccessTokenRegistration()
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == f.Operation.OperationID && b.Feature == f
 }
 
 // anonymousUpgradePreparationDenial admits only the exact native anonymous

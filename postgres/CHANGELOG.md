@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Request-key preparation now passes the native provider access-token owner's
+  `identity.ProofDeniedError` (HTTP 403) instead of redacting it to
+  unavailable (HTTP 503). Every other failure from that owner stays redacted.
 - Add `UserAnonymizeImpersonationApplication`, the owner application for the
   identity/impersonation anonymization consumer. It records the original
   acknowledgement from a trusted same-primary completion source and accepts
