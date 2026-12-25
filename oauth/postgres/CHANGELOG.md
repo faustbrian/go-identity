@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: `ProxyPreviewClockLeadMigrationSource` binds its replacement check
+  to the migration with a comment holding its expression digest. A same-named
+  check without that binding is refused with SQLSTATE 55000 by every stage
+  instead of being adopted, so the original shape check is never dropped for
+  it. A genuine rerun of a stage still changes nothing.
+
 - `UserAnonymization` reads back only an applied acknowledgement; a
   not-applicable record in its table is refused as unavailable. Only
   `ProxyPreviewAnonymization` accepts both statuses.

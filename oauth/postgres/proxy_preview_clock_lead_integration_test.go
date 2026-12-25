@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -334,4 +335,69 @@ func TestProxyPreviewRetirementAfterClockLeadFailsLoudly(t *testing.T) {
 			t.Fatal("failed retirement changed constraint", name, checksAfter[name])
 		}
 	}
+}
+
+// TestProxyPreviewClockLeadRefusesAForeignCheck installs a same-named check
+// that this migration did not add. Every stage refuses it with SQLSTATE 55000
+// and changes nothing, so the original shape check is never dropped. A genuine
+// history still reruns every stage.
+func TestProxyPreviewClockLeadRefusesAForeignCheck(t *testing.T) {
+	issued := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	install := func(t *testing.T) (context.Context, *pgx.Conn, []migrations.Migration) {
+		t.Helper()
+		ctx, db := rpMigrationDatabase(t)
+		var installed []migrations.Migration
+		for _, source := range []migrations.Source{MigrationSource{Schema: "oauth_rp", Version: 100}, ProxyPreviewBindingMigrationSource{Schema: "oauth_rp", Version: 101}} {
+			history, err := source.Load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := source.(MigrationSource); ok {
+				history = history[:1]
+			}
+			installed = append(installed, history...)
+		}
+		proxyPreviewApply(t, ctx, db, installed)
+		if _, err := db.Exec(ctx, proxyPreviewLeadInsert, proxyPreviewLeadRow(10, issued)...); err != nil {
+			t.Fatal("populate", err)
+		}
+		lead, err := (ProxyPreviewClockLeadMigrationSource{Schema: "oauth_rp", Version: 103}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ctx, db, lead
+	}
+	t.Run("foreign check", func(t *testing.T) {
+		ctx, db, lead := install(t)
+		if _, err := db.Exec(ctx, `ALTER TABLE oauth_rp.proxy_preview_bindings ADD CONSTRAINT proxy_preview_bindings_clock_lead_shape CHECK (true)`); err != nil {
+			t.Fatal(err)
+		}
+		before := proxyPreviewChecks(t, ctx, db)
+		for _, stage := range lead {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = tx.Exec(ctx, stage.UpSQL())
+			_ = tx.Rollback(ctx)
+			var refused *pgconn.PgError
+			if !errors.As(err, &refused) || refused.Code != "55000" || !strings.Contains(refused.Message, "is not the check this migration installed") {
+				t.Fatal("stage adopted a foreign replacement check", stage.Name(), err)
+			}
+			t.Logf("%s refused: %v", stage.Name(), err)
+		}
+		if after := proxyPreviewChecks(t, ctx, db); !maps.Equal(before, after) {
+			t.Fatal("refused stages changed the installed checks", before, after)
+		}
+	})
+	t.Run("genuine rerun", func(t *testing.T) {
+		ctx, db, lead := install(t)
+		for _, stage := range lead {
+			proxyPreviewApply(t, ctx, db, []migrations.Migration{stage, stage})
+		}
+		checks := proxyPreviewChecks(t, ctx, db)
+		if !strings.HasPrefix(checks[proxyPreviewClockLeadShape], "true ") || checks[proxyPreviewBaseShape] != "" {
+			t.Fatal("genuine history did not finish", checks)
+		}
+	})
 }
