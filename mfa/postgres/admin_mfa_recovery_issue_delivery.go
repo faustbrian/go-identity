@@ -169,8 +169,8 @@ func prepareAdminMFARecoveryIssueDelivery(ctx context.Context, b identity.Comman
 		out.deliveryWire, err = c.owner.CheckpointPreparation(ctx, out.delivery, generation)
 		return err
 	})
-	if work.Err() != nil {
-		return out, work.Err()
+	if cause := identity.CallerCause(work); cause != nil {
+		return out, cause
 	}
 	if err != nil || len(out.issuanceWire) == 0 || len(out.deliveryWire) == 0 {
 		return out, invalidAuthority()
