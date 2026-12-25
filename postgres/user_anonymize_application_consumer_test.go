@@ -18,6 +18,7 @@ func TestUserAnonymizeApplicationReadRefusesUnknownConsumer(t *testing.T) {
 		userAnonymizeAppliedEmailConsumer:        readUserAnonymizeEmailApplicationSQL,
 		userAnonymizeAppliedPhoneConsumer:        readUserAnonymizePhoneApplicationSQL,
 		userAnonymizeAppliedOAuthConsumer:        readUserAnonymizeOAuthApplicationSQL,
+		userAnonymizeAppliedOAuthProxyConsumer:   readUserAnonymizeOAuthProxyApplicationSQL,
 		userAnonymizeAppliedSSOConsumer:          readUserAnonymizeSSOApplicationSQL,
 	} {
 		if got, err := userAnonymizeApplicationReadSQL(consumer); err != nil || got != want {
@@ -25,7 +26,7 @@ func TestUserAnonymizeApplicationReadRefusesUnknownConsumer(t *testing.T) {
 		}
 	}
 	var invalid identity.InvalidInputError
-	for _, consumer := range []string{"", "scim", "identity/password", "identity/session/", "identity/oauth/proxy", "identity/oauth/onetap"} {
+	for _, consumer := range []string{"", "scim", "identity/password", "identity/session/", "identity/oauth/onetap"} {
 		if got, err := userAnonymizeApplicationReadSQL(consumer); got != "" || !errors.As(err, &invalid) {
 			t.Fatal("unknown consumer fell back to another read", consumer, err)
 		}

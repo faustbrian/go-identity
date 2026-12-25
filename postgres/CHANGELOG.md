@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeOAuthProxyApplication`, the kernel's application of the
+  identity/oauth/proxy anonymization acknowledgement. It applies only the
+  consumer's exact checkpoint 1, applied or not-applicable, read through a
+  trusted
+  `UserAnonymizeOAuthProxyCompletionSource` such as oauth/postgres
+  `ProxyPreviewAnonymization`, once under the original admission locks. It
+  needs `UserAnonymizeConsumerOwnerMigrationSource` and no migration of its
+  own.
+
 - Request-key preparation now passes the native provider access-token owner's
   `identity.ProofDeniedError` (HTTP 403) instead of redacting it to
   unavailable (HTTP 503). Every other failure from that owner stays redacted.
