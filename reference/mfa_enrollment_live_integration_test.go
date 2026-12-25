@@ -534,6 +534,11 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 			f.beforePasswordTOTP(cookies, csrfWire)
 		}
 		proveReferencePasswordMFAHTTP(t, ctx, f, features, client, base, origin, mfa.FactorID(pending.Enrollment.ID), secret)
+		// A hook that revoked the user's other sessions also revoked this
+		// enrollment session, so the journey ends here.
+		if f.afterPasswordTOTPEnds {
+			return
+		}
 	}
 	if f.afterTOTPEnrollment != nil {
 		f.afterTOTPEnrollment(mfa.FactorID(pending.Enrollment.ID), secret)

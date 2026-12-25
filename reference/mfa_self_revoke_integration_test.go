@@ -33,8 +33,17 @@ type referenceMFASelfRevokeFixture struct{ proven bool }
 // proveTOTP signs in a second time with the genuine factor for a sibling
 // session, registers a second user, then proves revoke-one from the
 // original TOTP session.
-func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, factor mfa.FactorID, secret []byte, caller []*http.Cookie, csrf string) {
+func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, factor mfa.FactorID, secret []byte, caller []*http.Cookie, csrf string, budget func()) {
 	t.Helper()
+	// The enrollment journey completes TOTP for more than one primary
+	// profile; prove self-revoke once, on the first.
+	if p.proven {
+		return
+	}
+	// Siblings sign in without the shared cookie jar, so the journey's own
+	// session cookie stays the one its later steps present.
+	jarless := *client
+	jarless.Jar = nil
 	post := func(path string, body any, cookies []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
 		wire, err := json.Marshal(body)
@@ -50,7 +59,7 @@ func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Cont
 		for _, cookie := range cookies {
 			request.AddCookie(cookie)
 		}
-		response, err := client.Do(request)
+		response, err := jarless.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,6 +74,8 @@ func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Cont
 	// instead of replaying a used code.
 	login := func() []*http.Cookie {
 		t.Helper()
+		// Let earlier completions leave the short credential-mutation window.
+		budget()
 		time.Sleep(time.Duration(30-time.Now().Unix()%30)*time.Second + 100*time.Millisecond)
 		response, data := post("/v1/session/preauth-issue", map[string]any{"method": "password"}, nil)
 		var flow sessionhttp.PreAuthResponse
@@ -86,18 +97,17 @@ func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Cont
 		return response.Cookies()
 	}
 	sibling := login()
-	foreign := registerReferenceOrganizationHuman(t, ctx, client, base, origin, features, workers, messages, "mfa-self-revoke-foreign")
-	// A third TOTP completion inside the fixture's window is refused by the
-	// shared completion budget, so the set route is proved by the
-	// security-key journey.
-	proveReferenceMFASelfRevoke(t, ctx, client, base, origin, caller, csrf, sibling, foreign.cookies, nil)
+	foreign := registerReferenceOrganizationHuman(t, ctx, &jarless, base, origin, features, workers, messages, "mfa-self-revoke-foreign")
+	// The harness ends the journey after this hook, since revoke-all ends
+	// every session of the user; the caller's own revocation is proved too.
+	proveReferenceMFASelfRevoke(t, ctx, client, base, origin, caller, csrf, sibling, foreign.cookies, login, true)
 	p.proven = true
 }
 
 // proveReferenceMFASelfRevoke proves that the MFA caller cannot revoke
 // another user's session by ID and does revoke its sibling by ID, leaving
 // itself and the other user signed in.
-func proveReferenceMFASelfRevoke(t *testing.T, ctx context.Context, client *http.Client, base, origin string, caller []*http.Cookie, csrf string, sibling, foreign []*http.Cookie, another func() []*http.Cookie) {
+func proveReferenceMFASelfRevoke(t *testing.T, ctx context.Context, client *http.Client, base, origin string, caller []*http.Cookie, csrf string, sibling, foreign []*http.Cookie, another func() []*http.Cookie, includeCurrent bool) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -203,9 +213,10 @@ func proveReferenceMFASelfRevoke(t *testing.T, ctx context.Context, client *http
 	if json.Unmarshal(payload, &other) != nil || other.SubjectVersion == "" {
 		t.Fatal("revoke-other reported no subject version")
 	}
-	// revoke-all, including the caller, ends every session of the same user.
+	// revoke-all ends every session of the same user, and the caller's own
+	// when includeCurrent is set.
 	third := another()
-	wire, err = json.Marshal(map[string]any{"currentSessionID": self.Session.ID, "includeCurrent": true, "expectedSubjectVersion": other.SubjectVersion})
+	wire, err = json.Marshal(map[string]any{"currentSessionID": self.Session.ID, "includeCurrent": includeCurrent, "expectedSubjectVersion": other.SubjectVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,8 +227,8 @@ func proveReferenceMFASelfRevoke(t *testing.T, ctx context.Context, client *http
 	if gone, _ := read(third); gone.Authenticated {
 		t.Fatal("revoke-all left a sibling signed in")
 	}
-	if gone, _ := read(caller); gone.Authenticated {
-		t.Fatal("revoke-all with the current session left the caller signed in")
+	if current, _ := read(caller); current.Authenticated == includeCurrent {
+		t.Fatal("revoke-all did not honour includeCurrent for the caller", includeCurrent)
 	}
 	if still, _ := read(foreign); !still.Authenticated {
 		t.Fatal("revoke-all signed another user out")

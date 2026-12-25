@@ -408,6 +408,9 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	}
 	if f.afterPasswordTOTP != nil {
 		f.afterPasswordTOTP(factor, secret, completedCookies, csrf)
+		if f.afterPasswordTOTPEnds {
+			return
+		}
 	}
 	if fixture, ok := ctx.Value(referenceEnforcementAdminContextKey{}).(*referenceEnforcementAdminFixture); ok {
 		fixture.proveAdmission(t, ctx, f, observed.Session, token, csrf)

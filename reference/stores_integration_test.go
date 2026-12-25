@@ -70,72 +70,76 @@ type liveStores struct {
 	anonymizeNativeTrustedDeviceRevokeOutput        bool
 	anonymizeNativeTOTPReplacementOutput            referenceNativeTOTPReplacementOutputWitness
 
-	recomposeMFAContinuationScopes     func(retain bool) (reference.StoreSet, reference.FeatureSet)
-	mfaContinuationScopeCommit         *referenceMFAContinuationScopeCommitFixture
-	passwordMFALatePolicy              *referencePasswordMFALatePolicy
-	passwordSigninLocalization         bool
-	passwordSignupLocalization         bool
-	passwordSigninPersistent           bool
-	passwordTOTPRefreshCheck           bool
-	passwordTOTPSessionRefresh         bool
-	passwordTOTPPersistent             bool
-	passwordRecoveryRotation           *referencePasswordRecoveryRotationWitness
-	passwordRecoveryRefresh            *referencePasswordRecoveryRefreshWitness
-	mfaOTPDisable                      bool
-	mfaOTPDisableAll                   bool
-	mfaOTPRemoval                      bool
-	mfaOTPRemovalRace                  bool
-	mfaOTPActiveCase                   string
-	mfaOTPEnrollment                   bool
-	mfaOTPEnrollmentOnly               bool
-	mfaOTPEnrollmentLocale             *referenceMFAOTPEnrollmentLocaleFixture
-	organizationMFARead                func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
-	organizationMFAReadHTTP            organizationMFAReadHTTPWitness
-	phoneTOTP                          bool
-	phoneTOTPOnly                      bool
-	phoneTOTPRollback                  bool
-	phoneTOTPCompleted                 *bool
-	phoneTrustedDeviceIssuance         *referencePhoneTrustedDeviceIssuanceFixture
-	phonePasswordReset                 bool
-	phoneResetRequestOutputs           bool
-	phoneResetRequestOutputDurable     *referencePhoneResetRequestOutputDurableFixture
-	phoneResetRequestInputs            bool
-	phoneResetRollback                 bool
-	phoneResetCompleted                *bool
-	phoneResetConsumer                 *phoneResetConsumer
-	usernameTOTPOnly                   bool
-	usernamePrimaryRecovery            func(passwordhttp.SigninResponse, []*http.Cookie)
-	usernameTOTPPersistent             bool
-	usernameTOTPWithdrawal             string
-	usernameTOTP                       bool
-	usernameStaleProof                 bool
-	emailStaleProof                    bool
-	confirmationHooks                  *confirmationHookProbe
-	operationHooks                     *referenceOperationHooksFixture
-	methodLastLogin                    *referenceLastLoginFixture
-	afterVerificationSignin            func(session.Credential)
-	verificationMFAOriginalExpiry      *verificationMFAOriginalExpiryPolicy
-	verificationMFALateAuthority       *verificationMFALateAuthorityPolicy
-	verificationMFAWithdrawnParent     *verificationMFAWithdrawnParentPolicy
-	verificationMFAHook                *verificationMFAEnrollmentTrace
-	adminEmailGrant                    *administrativeEmailGrant
-	afterManagedPending                func(capability.Proof, identity.IdentifierID, []*http.Cookie, string, string)
-	beforeManagedDelivery              func(context.Context, identity.UserID, []*http.Cookie, string)
-	afterEmailRemovalPreparation       func(capability.Proof, identity.IdentifierID, passwordpg.EmailManagementRequest, []*http.Cookie, string)
-	emailRemovalMode                   string
-	afterManagedConfirmation           func(email.VerificationConfirmRequest, identity.IdentifierID)
-	afterManagedChangeConfirmation     func(email.ChangeConfirmRequest, string)
-	emailRequestHTTP                   func(passwordpg.EmailManagementRequest, bool, bool) (passwordpg.EmailManagementResult, error)
-	afterEmailQueries                  func([]*http.Cookie, identity.UserID, identity.IdentifierID)
-	emailQueriesStandalone             bool
-	afterEmailSignin                   func(context.Context, identity.UserID, []*http.Cookie, string, func(...string) ([]*http.Cookie, string), func([]*http.Cookie) bool)
-	directoryGroupPreview              referenceDirectoryApplyBinding
-	freshLoginKeepsDevice              bool
-	emailTOTPChange                    bool
-	afterEmailFactor                   func(auth.ReauthenticationProof, []*http.Cookie, string, []string)
-	afterTOTPEnrollment                func(mfa.FactorID, []byte)
-	beforePasswordTOTP                 func([]*http.Cookie, string)
-	afterPasswordTOTP                  func(mfa.FactorID, []byte, []*http.Cookie, string)
+	recomposeMFAContinuationScopes func(retain bool) (reference.StoreSet, reference.FeatureSet)
+	mfaContinuationScopeCommit     *referenceMFAContinuationScopeCommitFixture
+	passwordMFALatePolicy          *referencePasswordMFALatePolicy
+	passwordSigninLocalization     bool
+	passwordSignupLocalization     bool
+	passwordSigninPersistent       bool
+	passwordTOTPRefreshCheck       bool
+	passwordTOTPSessionRefresh     bool
+	passwordTOTPPersistent         bool
+	passwordRecoveryRotation       *referencePasswordRecoveryRotationWitness
+	passwordRecoveryRefresh        *referencePasswordRecoveryRefreshWitness
+	mfaOTPDisable                  bool
+	mfaOTPDisableAll               bool
+	mfaOTPRemoval                  bool
+	mfaOTPRemovalRace              bool
+	mfaOTPActiveCase               string
+	mfaOTPEnrollment               bool
+	mfaOTPEnrollmentOnly           bool
+	mfaOTPEnrollmentLocale         *referenceMFAOTPEnrollmentLocaleFixture
+	organizationMFARead            func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
+	organizationMFAReadHTTP        organizationMFAReadHTTPWitness
+	phoneTOTP                      bool
+	phoneTOTPOnly                  bool
+	phoneTOTPRollback              bool
+	phoneTOTPCompleted             *bool
+	phoneTrustedDeviceIssuance     *referencePhoneTrustedDeviceIssuanceFixture
+	phonePasswordReset             bool
+	phoneResetRequestOutputs       bool
+	phoneResetRequestOutputDurable *referencePhoneResetRequestOutputDurableFixture
+	phoneResetRequestInputs        bool
+	phoneResetRollback             bool
+	phoneResetCompleted            *bool
+	phoneResetConsumer             *phoneResetConsumer
+	usernameTOTPOnly               bool
+	usernamePrimaryRecovery        func(passwordhttp.SigninResponse, []*http.Cookie)
+	usernameTOTPPersistent         bool
+	usernameTOTPWithdrawal         string
+	usernameTOTP                   bool
+	usernameStaleProof             bool
+	emailStaleProof                bool
+	confirmationHooks              *confirmationHookProbe
+	operationHooks                 *referenceOperationHooksFixture
+	methodLastLogin                *referenceLastLoginFixture
+	afterVerificationSignin        func(session.Credential)
+	verificationMFAOriginalExpiry  *verificationMFAOriginalExpiryPolicy
+	verificationMFALateAuthority   *verificationMFALateAuthorityPolicy
+	verificationMFAWithdrawnParent *verificationMFAWithdrawnParentPolicy
+	verificationMFAHook            *verificationMFAEnrollmentTrace
+	adminEmailGrant                *administrativeEmailGrant
+	afterManagedPending            func(capability.Proof, identity.IdentifierID, []*http.Cookie, string, string)
+	beforeManagedDelivery          func(context.Context, identity.UserID, []*http.Cookie, string)
+	afterEmailRemovalPreparation   func(capability.Proof, identity.IdentifierID, passwordpg.EmailManagementRequest, []*http.Cookie, string)
+	emailRemovalMode               string
+	afterManagedConfirmation       func(email.VerificationConfirmRequest, identity.IdentifierID)
+	afterManagedChangeConfirmation func(email.ChangeConfirmRequest, string)
+	emailRequestHTTP               func(passwordpg.EmailManagementRequest, bool, bool) (passwordpg.EmailManagementResult, error)
+	afterEmailQueries              func([]*http.Cookie, identity.UserID, identity.IdentifierID)
+	emailQueriesStandalone         bool
+	afterEmailSignin               func(context.Context, identity.UserID, []*http.Cookie, string, func(...string) ([]*http.Cookie, string), func([]*http.Cookie) bool)
+	directoryGroupPreview          referenceDirectoryApplyBinding
+	freshLoginKeepsDevice          bool
+	emailTOTPChange                bool
+	afterEmailFactor               func(auth.ReauthenticationProof, []*http.Cookie, string, []string)
+	afterTOTPEnrollment            func(mfa.FactorID, []byte)
+	beforePasswordTOTP             func([]*http.Cookie, string)
+	afterPasswordTOTP              func(mfa.FactorID, []byte, []*http.Cookie, string)
+	// afterPasswordTOTPEnds ends the password TOTP and enrollment journeys
+	// after the hook, for hooks that revoke the user's other sessions,
+	// including the enrollment session those journeys later sign out.
+	afterPasswordTOTPEnds              bool
 	beforeMFAEnrollment                func()
 	identitytestTOTPEnrollment         bool
 	afterEmailFactorHTTP               func(auth.ProofID)

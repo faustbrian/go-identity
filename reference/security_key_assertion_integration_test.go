@@ -284,7 +284,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	proveReferenceMFASelfRevoke(t, ctx, client, base, origin, issued, csrf, sibling, foreign.cookies, func() []*http.Cookie {
 		counter++
 		return keySession(fmt.Sprintf("reference-security-key-assert-o%d", counter), counter)
-	})
+	}, true)
 	// A further security-key session is unauthenticated by a factor
 	// generation bump.
 	counter++

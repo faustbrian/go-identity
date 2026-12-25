@@ -2321,7 +2321,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Velocity.Native.Policy = discoveryPolicy
 		}
 	}
-	if extensions.adminMFARecoveryIssueGo {
+	// Several genuine TOTP completions of one user exceed the native
+	// five-command credential-mutation budget; let them expire on its
+	// supported short window, as the recovery-issue fixture does.
+	if extensions.adminMFARecoveryIssueGo || extensions.mfaSelfRevoke != nil {
 		configureReferenceAdminMFARecoveryIssueSetupBudget(t, &c)
 	}
 	if extensions.mfaEnrollment || extensions.passkeyTOTP {
@@ -2549,6 +2552,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP || extensions.phoneOTPTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
+		if extensions.mfaSelfRevoke != nil {
+			// Sibling TOTP completions wait out the code step and the short
+			// credential-mutation window; keep the journey's own MFA
+			// authentication valid across them.
+			c.PasswordSignin.MFA.Lifetime = 5 * time.Minute
+			c.PasswordSignin.Native.ProofTTL = 5 * time.Minute
+		}
 		if extensions.anonymizeMFAMaterialCleanup || extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup {
 			c.PasswordSignin.MFA.AllowedMethods = []string{"otp", "totp"}
 		}
@@ -6094,12 +6104,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if fixture := extensions.mfaSelfRevoke; fixture != nil {
+		f.afterPasswordTOTPEnds = true
 		previous := f.afterPasswordTOTP
 		f.afterPasswordTOTP = func(factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrf string) {
 			if previous != nil {
 				previous(factor, secret, cookies, csrf)
 			}
-			fixture.proveTOTP(t, ctx, client, network.URL, origin, features, workers, messages, factor, secret, cookies, csrf)
+			fixture.proveTOTP(t, ctx, client, network.URL, origin, features, workers, messages, factor, secret, cookies, csrf, func() { waitReferenceAdminMFARecoveryIssueSetupBudget(t, ctx, c) })
 		}
 	}
 	if witness := extensions.emailOTPReset; witness != nil {
