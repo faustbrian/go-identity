@@ -346,8 +346,9 @@ arbitrary caller code that ignores it. Connection closure/cancellation never
 proves a domain mutation rolled back. Clients must read a write response's
 `commitOutcome`, not only its status code: a committed write can answer with a
 non-2xx status, for example impersonation stop answers 503 with
-`commitOutcome: "committed"` when the request was cancelled after commit. No hijacking or detached handler work is
-supported. `http.ResponseController.Flush` is supported inside the deadline;
+`commitOutcome: "committed"` when the request was cancelled after commit. No
+hijacking or detached handler work is supported.
+`http.ResponseController.Flush` is supported inside the deadline;
 the writer does not expose `Hijacker`, `ReaderFrom`, or `Unwrap` bypasses.
 Raw standard-library panic/connection diagnostics are discarded because they
 can disclose request values. No caller callback runs under the lifecycle lock.
