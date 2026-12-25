@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
@@ -230,7 +231,11 @@ func proveReferencePlatformAuthorityHTTP(t *testing.T, ctx context.Context, f li
 	}
 	kept := statementCreate("document.read", "statement-kept")
 	dropped := statementCreate("document.share", "statement-dropped")
-	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": []string{kept, dropped}}, "binder-create"); status != http.StatusOK {
+	// statement_ids is a set: sorted and duplicate-free. The statement IDs
+	// are digests of random command IDs, so sort them.
+	binderStatements := []string{kept, dropped}
+	slices.Sort(binderStatements)
+	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": binderStatements}, "binder-create"); status != http.StatusOK {
 		t.Fatal("platform role create", status, body)
 	}
 	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": dropped, "expected_version": 2, "detach_from_roles": true}, ""); status != http.StatusConflict || body["error"] != "conflict" || started(dropped) != 0 {
@@ -263,9 +268,9 @@ func proveReferencePlatformAuthorityHTTP(t *testing.T, ctx context.Context, f li
 		t.Fatal("statement delete did not remove and detach", status, removed)
 	}
 	var binderVersion int
-	var binderStatements string
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT r.version,v.statement_ids::text FROM identity.platform_roles r JOIN identity.platform_role_versions v USING(global_authority_id,role_id,version) WHERE r.role_id='reference.binder'`).Scan(&binderVersion, &binderStatements); err != nil || binderVersion != 2 || binderStatements != `["`+kept+`"]` {
-		t.Fatal("binding role was not detached to a new version", binderVersion, binderStatements, err)
+	var storedStatements string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT r.version,v.statement_ids::text FROM identity.platform_roles r JOIN identity.platform_role_versions v USING(global_authority_id,role_id,version) WHERE r.role_id='reference.binder'`).Scan(&binderVersion, &storedStatements); err != nil || binderVersion != 2 || storedStatements != `["`+kept+`"]` {
+		t.Fatal("binding role was not detached to a new version", binderVersion, storedStatements, err)
 	}
 	if status, again := call("/v1/platform/permission-statement/delete", detach, ""); status != http.StatusOK || !reflect.DeepEqual(again, removed) {
 		t.Fatal("repeat after statement delete", status, again, removed)
