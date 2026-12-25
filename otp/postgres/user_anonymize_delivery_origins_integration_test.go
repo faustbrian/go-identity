@@ -29,6 +29,7 @@ type nativeOTPDeliveryOriginScenario struct {
 	discovery                    bool
 	plans                        bool
 	erasure                      bool
+	decoy                        bool
 }
 
 func (s *nativeOTPDeliveryOriginScenario) configure(t *testing.T, ctx context.Context, db *pgx.Conn, config *SendConfig) {
@@ -153,6 +154,9 @@ func (s *nativeOTPDeliveryOriginScenario) run(t *testing.T, ctx context.Context,
 	}
 	if s.erasure {
 		testNativeOTPAnonymizeErasure(t, ctx, db, result.CommandID)
+	}
+	if s.decoy {
+		testNativeOTPDecoyStorage(t, ctx, db, service.pool)
 	}
 	if s.plans {
 		testNativeDeliveryOriginPlans(t, ctx, db, service, request, command)

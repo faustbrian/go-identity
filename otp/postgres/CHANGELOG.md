@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `DecoyMigrationSource`, `RequireDecoyStorage` and
+  `PurgeExpiredOTPDecoys`: never-delivered decoy challenges for suppressed
+  sends. The database refuses to let a decoy reserve, carry consumer custody
+  or take a metered check, and only a decoy past its expiry and a one-day
+  grace can be deleted; `guard_challenge` keeps its body.
 - A session OTP send from an expired flow or a stale or expired session is
   refused with `identity.ProofDeniedError` (a typed 403) instead of a
   `ForbiddenError` the kernel redacted to unavailable.
