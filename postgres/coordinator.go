@@ -518,9 +518,11 @@ func (c *Coordinator) reservePreparedCommand(ctx context.Context, binding identi
 	if journal.disposition == journalBusy {
 		pending, err := planPending(bounded, tx, q)
 		if err != nil {
+			//glippy:ignore callee-drops-context -- failedReservation must survive caller cancellation and bounds its rollback with maximumDuration.
 			return c.failedReservation(tx, binding, identity.CommandResult{}, err)
 		}
 		if pending {
+			//glippy:ignore callee-drops-context -- failedReservation must survive caller cancellation and bounds its rollback with maximumDuration.
 			return c.failedReservation(tx, binding, featureOutcome(binding, q.feature, identity.CommitOutcomeInProgress, journal.retryAfter), nil)
 		}
 	}
