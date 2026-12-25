@@ -110,6 +110,32 @@ func TestClockLeadSwapRefusesAForeignReplacementCheck(t *testing.T) {
 			t.Fatal("refused stages changed the installed checks", before, after)
 		}
 	})
+	t.Run("printing drift after expand", func(t *testing.T) {
+		// A PostgreSQL major upgrade may print the expression differently, so
+		// the digest in the binding goes stale; the marker still owns it.
+		ctx, db, schema := clockLeadForeignSchema(t)
+		history, err := (CounterChargeClockLeadMigrationSource{Schema: schema, Version: 900}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := clockLeadForeignRun(ctx, db, history[0]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, "COMMENT ON CONSTRAINT counter_charges_prepared_at_lead_check ON "+pgx.Identifier{schema, "counter_charges"}.Sanitize()+" IS '"+clockLeadMarker+"0123456789abcdef0123456789abcdef'"); err != nil {
+			t.Fatal(err)
+		}
+		for _, stage := range history {
+			for range 2 {
+				if err := clockLeadForeignRun(ctx, db, stage); err != nil {
+					t.Fatal("stage refused its own check after printing drift", stage.Name(), err)
+				}
+			}
+		}
+		checks := clockLeadForeignChecks(t, ctx, db, schema)
+		if len(checks) != 1 || !strings.HasPrefix(checks["counter_charges_prepared_at_lead_check"], "true ") {
+			t.Fatal("swap did not finish after printing drift", checks)
+		}
+	})
 	t.Run("genuine rerun", func(t *testing.T) {
 		ctx, db, schema := clockLeadForeignSchema(t)
 		history, err := (CounterChargeClockLeadMigrationSource{Schema: schema, Version: 900}).Load(ctx)

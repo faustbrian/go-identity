@@ -136,7 +136,9 @@ type clockLeadSwap struct {
 }
 
 // clockLeadMarker prefixes the comment that binds a replacement check to the
-// migration that added it; the digest of its expression follows.
+// migration that added it. The digest of its expression follows for
+// diagnosis only: ownership is read from the marker alone, because a
+// PostgreSQL major upgrade may print the expression differently.
 const clockLeadMarker = "identity.risk.clock-lead.v1:"
 
 // clockLeadInterval is identity.MaximumStampLead as a PostgreSQL interval.
@@ -150,8 +152,8 @@ var clockLeadInterval = "interval '" + strconv.FormatInt(identity.MaximumStampLe
 //   - expand adds the replacement CHECK NOT VALID while the original still
 //     holds. ADD CONSTRAINT takes ACCESS EXCLUSIVE for the catalog change only
 //     and scans nothing, and binds the replacement to this migration with a
-//     comment holding the digest of its expression. When the bound
-//     replacement already exists it does nothing; a same-named check without
+//     comment starting with clockLeadMarker. When the bound replacement
+//     already exists it does nothing; a same-named check without
 //     the binding is foreign, and every stage refuses it with SQLSTATE 55000.
 //   - validate runs VALIDATE CONSTRAINT, which scans under SHARE UPDATE
 //     EXCLUSIVE and so allows concurrent reads and writes. Validating an
@@ -176,12 +178,13 @@ func clockLeadMigrations(ctx context.Context, schema string, version migrations.
 	// originals counts the validated original CHECKs; replacement reports
 	// whether the named replacement exists and whether it is validated.
 	// owned reports whether the named replacement carries this source's
-	// binding: a comment holding the digest of its own expression, written
-	// when expand added it. A same-named check without it is foreign and every
-	// stage refuses it instead of adopting it.
+	// binding: a comment starting with clockLeadMarker, written when expand
+	// added it. The marker alone decides, so a printing change after a major
+	// upgrade cannot strand a rerun. A same-named check without it is foreign
+	// and every stage refuses it instead of adopting it.
 	declare := "DECLARE originals integer; original text; present boolean; validated boolean; owned boolean;\nBEGIN\n" +
 		"SELECT count(*), min(c.conname) INTO originals, original FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.convalidated AND pg_catalog.pg_get_constraintdef(c.oid)='" + strings.ReplaceAll(swap.original, "'", "''") + "';\n" +
-		"SELECT count(*)=1, coalesce(bool_and(c.convalidated),false), coalesce(bool_and(pg_catalog.obj_description(c.oid,'pg_constraint')='" + clockLeadMarker + "' || pg_catalog.md5(pg_catalog.pg_get_expr(c.conbin,c.conrelid))),false) INTO present, validated, owned FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.conname='" + swap.name + "';\n" +
+		"SELECT count(*)=1, coalesce(bool_and(c.convalidated),false), coalesce(bool_and(pg_catalog.starts_with(pg_catalog.obj_description(c.oid,'pg_constraint'),'" + clockLeadMarker + "')),false) INTO present, validated, owned FROM pg_catalog.pg_constraint c WHERE c.conrelid=" + relation + " AND c.contype='c' AND c.conname='" + swap.name + "';\n" +
 		"IF originals>1 THEN RAISE EXCEPTION 'identity risk clock lead: more than one original check on %', '" + table + "'; END IF;\n" +
 		"IF present AND NOT owned THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE=pg_catalog.format('identity risk clock lead: %s on %s is not the check this migration installed', '" + swap.name + "', '" + table + "'); END IF;\n"
 	block := func(body string) string {
