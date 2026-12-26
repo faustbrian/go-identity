@@ -35,7 +35,8 @@ type UserAnonymizeOwnerStorageTable struct {
 
 // UserAnonymizeOwnerStorageTrigger is one user trigger a table must carry, the
 // schema-qualified function it must execute and its pg_trigger.tgtype bits
-// (timing, level and events). The trigger must also be enabled.
+// (timing, level and events). The trigger must also fire in origin sessions
+// and carry no column list or WHEN condition.
 type UserAnonymizeOwnerStorageTrigger struct {
 	Name, Function string
 	Type           int16
@@ -61,13 +62,17 @@ type UserAnonymizeOwnerStorageReader interface {
 
 // RequireUserAnonymizeOwnerStorage verifies, through q, that each table
 // exists with exactly the named columns (no more, no fewer; dropped columns
-// ignored), that each named trigger exists on its table, is not disabled, has
-// exactly the named tgtype and executes exactly the named schema-qualified
-// function, that each index exists and that each
-// named constraint exists on its table. Column types, constraint definitions
-// and other objects are not compared. Owners call it inside the same
-// transaction as the operation it guards, so storage dropped or altered after
-// startup fails closed with no gap. It never installs or adopts storage.
+// ignored), that each named trigger exists on its table, fires in origin
+// sessions (enabled or always, not disabled or replica-only), has exactly the
+// named tgtype with no column list or WHEN condition and executes exactly the
+// named schema-qualified function, that each index exists and that each
+// named constraint exists on its table. Column types, constraint definitions,
+// trigger function bodies and other objects are not compared: a trigger
+// function replaced in place with a body that no longer refuses still
+// passes, so its definition stays the operator's responsibility. Owners
+// call it inside the same transaction as the operation it guards, so storage
+// dropped or altered after startup fails closed with no gap. It never
+// installs or adopts storage.
 func RequireUserAnonymizeOwnerStorage(ctx context.Context, q UserAnonymizeOwnerStorageReader, shape UserAnonymizeOwnerStorageShape) error {
 	if ctx == nil || nilQueryDependency(q) || shape.Consumer == "" || len(shape.Tables) == 0 {
 		return identity.InvalidInputError{Field: "user_anonymize_owner_storage"}
@@ -79,7 +84,7 @@ func RequireUserAnonymizeOwnerStorage(ctx context.Context, q UserAnonymizeOwnerS
   WHERE a.attrelid=to_regclass(pg_catalog.quote_ident($1)||'.'||pg_catalog.quote_ident($2)) AND a.attnum>0 AND NOT a.attisdropped),'{}'),
  COALESCE((SELECT array_agg(t.tgname::text||'='||n.nspname::text||'.'||p.proname::text||'/'||t.tgtype::text ORDER BY t.tgname) FROM pg_catalog.pg_trigger t
   JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-  WHERE t.tgrelid=to_regclass(pg_catalog.quote_ident($1)||'.'||pg_catalog.quote_ident($2)) AND NOT t.tgisinternal AND t.tgenabled<>'D'),'{}')`,
+  WHERE t.tgrelid=to_regclass(pg_catalog.quote_ident($1)||'.'||pg_catalog.quote_ident($2)) AND NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND cardinality(t.tgattr::int2[])=0 AND t.tgqual IS NULL),'{}')`,
 			table.Schema, table.Table).Scan(&columns, &triggers); err != nil {
 			return readFailure(ctx, err)
 		}

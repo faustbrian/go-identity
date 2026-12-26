@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The anonymize owner storage check now also requires each named trigger
+  to fire in origin sessions (enabled or always, not replica-only) and to
+  carry no column list or `WHEN` condition. Trigger function bodies are
+  not compared.
+
 - Add `Coordinator.SelectExpirableRequestKeys` and
   `Coordinator.ExpireAbandonedRequestKey`: a trusted worker pages, by
   command ID, the request-key mappings of one feature that hold a sealed
