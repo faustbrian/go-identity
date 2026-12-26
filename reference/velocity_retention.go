@@ -65,18 +65,22 @@ type VelocityRetentionResult struct {
 // whenever Valkey velocity is journaled.
 const VelocityPruneMigrationNamespace = "identity_risk_velocity_prune"
 
+// velocityPruneMigrationVersion sits above the risk module's selectable
+// prefix versions, so a target version within that prefix never includes it.
+const velocityPruneMigrationVersion = 2100
+
 func (s StoreSet) velocityPruneMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if s.state.durable {
 		return catalog, nil
 	}
-	steps, err := (riskpg.VelocityPruneMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
+	steps, err := (riskpg.VelocityPruneMigrationSource{Schema: s.state.config.Schema, Version: velocityPruneMigrationVersion}).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return append(catalog, migrationHistory{
 		namespace: VelocityPruneMigrationNamespace, history: steps,
-		owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres"},
-		guards: []migrationGuard{{version: 1, schema: s.state.config.Schema, tables: []string{"velocity_prune_watermarks"}}},
+		owners: map[migrations.Version]ModuleID{velocityPruneMigrationVersion: "identity/risk/postgres"},
+		guards: []migrationGuard{{version: velocityPruneMigrationVersion, schema: s.state.config.Schema, tables: []string{"velocity_prune_watermarks"}}},
 	}), nil
 }
 
@@ -92,7 +96,7 @@ const DurableCounterPruneMigrationNamespace = "identity_durable_admission_prune"
 const DurableCounterPruneIndexMigrationNamespace = "identity_durable_admission_prune_indexes"
 
 func durableCounterPruneSource(schema string) riskpg.DurableCounterPruneMigrationSource {
-	return riskpg.DurableCounterPruneMigrationSource{Schema: schema, ColumnVersion: 1, DefaultVersion: 2, AttemptIndex: 3, WindowIndex: 4}
+	return riskpg.DurableCounterPruneMigrationSource{Schema: schema, ColumnVersion: 2101, DefaultVersion: 2102, AttemptIndex: 2103, WindowIndex: 2104}
 }
 
 // DurableCounterPruneIndexMigrationSource returns the concurrent durable prune

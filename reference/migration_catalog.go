@@ -77,10 +77,6 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	catalog, err = s.velocityPruneMigrationCatalog(ctx, catalog)
-	if err != nil {
-		return nil, err
-	}
 	catalog, err = s.canonicalSessionLifecycleMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -523,6 +519,12 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		return nil, err
 	}
 	catalog = append(catalog, clockLead)
+	// The velocity prune watermark belongs with the risk base, ahead of the
+	// independently owned HTTP rate history.
+	catalog, err = s.velocityPruneMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	if s.state.durable {
 		steps, err := (riskpg.DurableCounterMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
 		if err != nil {
@@ -536,8 +538,8 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		// The retention column and legacy_through are transactional; the two
 		// prune indexes build concurrently and are applied separately.
 		catalog = append(catalog, migrationHistory{namespace: DurableCounterPruneMigrationNamespace, history: prune[:2],
-			owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres", 2: "identity/risk/postgres"},
-			guards: []migrationGuard{{version: 1, schema: s.state.config.Schema, columns: []string{"durable_counter_attempts.recorded_at"}}, {version: 2, schema: s.state.config.Schema, tables: []string{"durable_counter_retention"}}}})
+			owners: map[migrations.Version]ModuleID{2101: "identity/risk/postgres", 2102: "identity/risk/postgres"},
+			guards: []migrationGuard{{version: 2101, schema: s.state.config.Schema, columns: []string{"durable_counter_attempts.recorded_at"}}, {version: 2102, schema: s.state.config.Schema, tables: []string{"durable_counter_retention"}}}})
 	}
 	if s.state.httpRate != nil || s.state.features != nil && s.state.features.oauthDevice != nil {
 		// Keep the native owner's version/SQL and an independent ledger. Enabling

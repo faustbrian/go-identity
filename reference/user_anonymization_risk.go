@@ -186,13 +186,13 @@ func (s StoreSet) riskUserAnonymizationMigrationCatalog(ctx context.Context, cat
 	if n == nil || n.risk == nil {
 		return catalog, nil
 	}
-	steps, err := (riskpg.UserAnonymizeMigrationSource{Schema: n.risk.schema, Version: 1}).Load(ctx)
+	steps, err := (riskpg.UserAnonymizeMigrationSource{Schema: n.risk.schema, Version: 2105}).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return append(catalog, migrationHistory{
 		namespace: UserAnonymizationRiskMigrationNamespace, history: steps,
-		owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres"},
-		guards: []migrationGuard{{version: 1, schema: n.risk.schema, tables: []string{"user_anonymizations"}}},
+		owners: map[migrations.Version]ModuleID{2105: "identity/risk/postgres"},
+		guards: []migrationGuard{{version: 2105, schema: n.risk.schema, tables: []string{"user_anonymizations"}}},
 	}), nil
 }
