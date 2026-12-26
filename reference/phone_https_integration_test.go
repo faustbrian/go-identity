@@ -134,7 +134,12 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	if r.StatusCode != 200 || json.Unmarshal(wire, &current) != nil || !current.Authenticated || current.Session == nil || current.Principal == nil || current.Principal.UserID != user {
 		t.Fatal("phone journey lacks genuine initial session")
 	}
-	if os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY") != "" {
+	// The external consumer dials the deployment origin itself, so it runs
+	// only where that origin is the loopback listener. A graph served under a
+	// DNS origin (security-key relying parties) keeps the in-process journey;
+	// the phone verification tests own the external consumer.
+	externalConsumer := os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY") != "" && base == origin
+	if externalConsumer {
 		// Establish the transferred original cookie's positive authority before
 		// Send attaches a pending identifier and advances that session's epoch.
 		if r.TLS == nil || !r.TLS.HandshakeComplete || len(r.TLS.VerifiedChains) == 0 || r.Request == nil || r.Request.URL == nil ||
@@ -299,7 +304,7 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	wrong[0] = '0' + (wrong[0]-'0'+1)%10
 	completion := map[string]string{"flowID": flowID, "sendCommandID": string(sent.CommandID), "code": string(wrong)}
 	clear(wrong)
-	if binary := os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY"); binary != "" {
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY"); externalConsumer {
 		// Reuse the genuine original browser custody and observed TLS peer;
 		// the child replaces only this already-selected counted wrong attempt.
 		if r == nil || r.TLS == nil || !r.TLS.HandshakeComplete || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || r.TLS.PeerCertificates[0] == nil ||
