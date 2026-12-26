@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `UserAnonymizeOTPConsumerRoute` gains `SchemaVersion`, so two versions of
+  one schema are distinct routes. `ReadUserAnonymizePendingConsumers`
+  reports a pending consumer whose journal claim is missing, retired,
+  undecodable or disagrees with its challenge as
+  `UserAnonymizeOTPConsumerClaimError` naming the command (a
+  `ForbiddenError`), instead of an anonymous refusal.
+
 - `UserAnonymizeOTPConsumerRoute` gains `Schema`, which
   `UserAnonymizeOTPConsumerRouteOf` fills and `ReadUserAnonymizePendingConsumers`
   takes from the consumer's journal claim, refusing a claim that disagrees

@@ -347,15 +347,32 @@ type UserAnonymizeOTPConsumerRoute struct {
 	Owner       string
 	OperationID string
 	Schema      string
-	Record      identity.FeatureRecordRequirement
-	Subject     identity.FeatureSubjectRequirement
+	// SchemaVersion keeps two versions of one schema on distinct routes, so a
+	// recoverer for one never receives a command claimed under the other.
+	SchemaVersion uint32
+	Record        identity.FeatureRecordRequirement
+	Subject       identity.FeatureSubjectRequirement
 }
 
 // UserAnonymizeOTPConsumerRouteOf projects a feature operation onto the
 // identity its pending consumers are routed by.
 func UserAnonymizeOTPConsumerRouteOf(op identity.FeatureOperation) UserAnonymizeOTPConsumerRoute {
-	return UserAnonymizeOTPConsumerRoute{Owner: op.Owner, OperationID: string(op.OperationID), Schema: op.SchemaID, Record: op.RecordRequirement, Subject: op.SubjectRequirement}
+	return UserAnonymizeOTPConsumerRoute{Owner: op.Owner, OperationID: string(op.OperationID), Schema: op.SchemaID, SchemaVersion: op.SchemaVersion, Record: op.RecordRequirement, Subject: op.SubjectRequirement}
 }
+
+// UserAnonymizeOTPConsumerClaimError names a pending consuming command whose
+// journal claim is missing, retired, undecodable or disagrees with the
+// reserved challenge, so it can't be routed to a recoverer. The user's OTP
+// anonymization stays incomplete until that claim is repaired; a worker must
+// report it, not retry it as a transient failure. It is a ForbiddenError.
+type UserAnonymizeOTPConsumerClaimError struct{ CommandID identity.CommandID }
+
+func (e UserAnonymizeOTPConsumerClaimError) Error() string {
+	return "otp: pending consumer " + string(e.CommandID) + " has an unroutable journal claim"
+}
+
+// Unwrap keeps the definite refusal class.
+func (UserAnonymizeOTPConsumerClaimError) Unwrap() error { return identity.ForbiddenError{} }
 
 // UserAnonymizePendingConsumer names one pending consuming command and the
 // route whose recoverer must settle it.
@@ -403,14 +420,18 @@ func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.
 	// there, and require the claim to agree with everything the row retains.
 	for i := range out {
 		op, err := s.operationOf(call, tx, out[i].CommandID)
+		var forbidden identity.ForbiddenError
+		if errors.As(err, &forbidden) {
+			return nil, UserAnonymizeOTPConsumerClaimError{CommandID: out[i].CommandID}
+		}
 		if err != nil {
 			return nil, err
 		}
 		claimed := UserAnonymizeOTPConsumerRoute{Owner: op.Owner, OperationID: string(op.OperationID), Record: op.RecordRequirement, Subject: op.SubjectRequirement}
 		if claimed != out[i].Route {
-			return nil, ErrUnavailable
+			return nil, UserAnonymizeOTPConsumerClaimError{CommandID: out[i].CommandID}
 		}
-		out[i].Route.Schema = op.SchemaID
+		out[i].Route.Schema, out[i].Route.SchemaVersion = op.SchemaID, op.SchemaVersion
 	}
 	return out, nil
 }

@@ -49,4 +49,11 @@ func TestUserAnonymizeOTPConsumerRouteSeparatesRetainedIdentity(t *testing.T) {
 	if confirm != stepUp {
 		t.Fatal("the MFA routes differ by more than their schema", confirm, stepUp)
 	}
+	// Two versions of one schema are distinct routes too.
+	v1 := mfaEnrollmentConfirmationOperation()
+	v2 := v1
+	v2.SchemaVersion++
+	if UserAnonymizeOTPConsumerRouteOf(v1) == UserAnonymizeOTPConsumerRouteOf(v2) {
+		t.Fatal("two versions of one schema share a route")
+	}
 }

@@ -210,8 +210,9 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	}
 	// This fixture's consumer claim carries no real scope, so the kernel's
 	// reader refuses it: routing fails closed, never as a schema-less route.
-	if refused, err := pending(); !errors.As(err, new(identity.ForbiddenError)) || refused != nil {
-		t.Fatal("a pending consumer whose claim names no operation was routed", refused, err)
+	var unroutable UserAnonymizeOTPConsumerClaimError
+	if refused, err := pending(); !errors.As(err, &unroutable) || unroutable.CommandID != consumerID || !errors.As(err, new(identity.ForbiddenError)) || refused != nil {
+		t.Fatal("a pending consumer whose claim names no operation was not reported by name", refused, err)
 	}
 	// The claimed operation (read from the claim in production, proven in
 	// the kernel row) supplies the schema the challenge row does not keep.
@@ -223,14 +224,14 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 		return claimed, nil
 	}
 	pendingConsumers, err := pending()
-	if err != nil || len(pendingConsumers) != 1 || pendingConsumers[0] != (UserAnonymizePendingConsumer{CommandID: consumerID, Route: UserAnonymizeOTPConsumerRoute{Owner: "identity/otp", OperationID: "identity.otp.send", Schema: "identity-otp-send-consumer", Record: 1, Subject: 0}}) {
+	if err != nil || len(pendingConsumers) != 1 || pendingConsumers[0] != (UserAnonymizePendingConsumer{CommandID: consumerID, Route: UserAnonymizeOTPConsumerRoute{Owner: "identity/otp", OperationID: "identity.otp.send", Schema: "identity-otp-send-consumer", SchemaVersion: 1, Record: 1, Subject: 0}}) {
 		t.Fatal("the pending consumer list did not name the reservation's command and claimed schema", pendingConsumers, err)
 	}
 	// A claim that disagrees with what the reserved challenge retains is
 	// never routed.
 	claimed.Owner = "identity/mfa"
-	if mismatched, err := pending(); err == nil || mismatched != nil {
-		t.Fatal("a pending consumer whose claim disagrees with its challenge was routed", mismatched, err)
+	if mismatched, err := pending(); !errors.As(err, &unroutable) || unroutable.CommandID != consumerID || mismatched != nil {
+		t.Fatal("a pending consumer whose claim disagrees with its challenge was not reported by name", mismatched, err)
 	}
 	claimed.Owner = "identity/otp"
 	// The kernel recovery settles it (proven in the native consuming test);
