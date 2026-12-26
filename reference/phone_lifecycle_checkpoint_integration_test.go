@@ -240,6 +240,16 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	if _, err := owner.ApplyToOwner(ctx, scope); err != nil {
 		t.Fatal("restored phone storage still refused", err)
 	}
+	// A disabled immutability trigger fails closed too.
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.phone_lifecycle_checkpoints DISABLE TRIGGER keep_phone_lifecycle_checkpoint`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/phone" {
+		t.Fatal("disabled phone checkpoint trigger did not refuse the operation", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.phone_lifecycle_checkpoints ENABLE TRIGGER keep_phone_lifecycle_checkpoint`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // installReferencePhoneLifecycleSMSFactor installs the real MFA factor

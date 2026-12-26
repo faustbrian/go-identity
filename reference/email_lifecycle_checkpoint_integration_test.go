@@ -318,7 +318,15 @@ func proveReferenceEmailLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/email" {
 		t.Fatal("altered email storage did not refuse the operation", err)
 	}
-	if _, err := f.pool.Raw().Exec(ctx, `CREATE TRIGGER keep_email_lifecycle_checkpoint BEFORE UPDATE OR DELETE ON identity_email.lifecycle_checkpoints FOR EACH ROW EXECUTE FUNCTION identity_email.keep_lifecycle_checkpoint()`); err != nil {
+	// Re-created with other events, it still refuses.
+	if _, err := f.pool.Raw().Exec(ctx, `CREATE TRIGGER keep_email_lifecycle_checkpoint BEFORE DELETE ON identity_email.lifecycle_checkpoints FOR EACH ROW EXECUTE FUNCTION identity_email.keep_lifecycle_checkpoint()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/email" {
+		t.Fatal("email checkpoint trigger with other events did not refuse the operation", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER keep_email_lifecycle_checkpoint ON identity_email.lifecycle_checkpoints;
+CREATE TRIGGER keep_email_lifecycle_checkpoint BEFORE UPDATE OR DELETE ON identity_email.lifecycle_checkpoints FOR EACH ROW EXECUTE FUNCTION identity_email.keep_lifecycle_checkpoint()`); err != nil {
 		t.Fatal(err)
 	}
 	deny()
