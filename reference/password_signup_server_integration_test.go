@@ -451,6 +451,7 @@ type signupGraphExtensions struct {
 	anonymizeOAuthServer                    bool
 	anonymizeRisk                           bool
 	anonymizeCompositionAbsence             bool
+	compositionLedgerWithoutAnonymization   bool
 	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
@@ -8376,6 +8377,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			return
 		}
 		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput, extensions.anonymizeRisk)
+		return
+	}
+	if extensions.compositionLedgerWithoutAnonymization {
+		proveReferenceCompositionLedgerWithoutAnonymization(t, ctx, f)
 		return
 	}
 	if extensions.webauthnDevicePrivacyExport {

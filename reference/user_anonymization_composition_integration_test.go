@@ -27,6 +27,47 @@ func TestReferencePostgresUserAnonymizationCompositionAbsence(t *testing.T) {
 	}, true)
 }
 
+// TestReferencePostgresLifecycleCompositionWithoutAnonymization proves that a
+// graph which does not select user anonymization still records every
+// lifecycle consumer it composes, so a later anonymizing graph on the same
+// database can never take them for never composed.
+func TestReferencePostgresLifecycleCompositionWithoutAnonymization(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		compositionLedgerWithoutAnonymization: true,
+	}, true)
+}
+
+func proveReferenceCompositionLedgerWithoutAnonymization(t *testing.T, ctx context.Context, f liveStores) {
+	t.Helper()
+	rows, err := f.pool.Raw().Query(ctx, `SELECT consumer_id FROM identity.composed_lifecycle_consumers ORDER BY consumer_id`)
+	if err != nil {
+		t.Fatal("a graph without user anonymization has no composition ledger", err)
+	}
+	var recorded []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		recorded = append(recorded, id)
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		t.Fatal(rows.Err())
+	}
+	for _, want := range []string{"identity/session", "identity/password", "identity/mfa", "passkey", "webauthn"} {
+		if !slices.Contains(recorded, want) {
+			t.Fatal("a graph without user anonymization did not record a consumer it composes", want, recorded)
+		}
+	}
+	var composed bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT composed_at IS NOT NULL FROM identity.composition_ledger WHERE singleton`).Scan(&composed); err != nil || !composed {
+		t.Fatal("the composition write did not update the ledger row", err)
+	}
+	t.Logf("recorded without anonymization %v", recorded)
+}
+
 func proveReferenceUserAnonymizationCompositionAbsence(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet) {
 	t.Helper()
 	absence := reference.UserAnonymizationAbsenceForTest(stores)
@@ -123,17 +164,23 @@ func proveReferenceUserAnonymizationCompositionAbsence(t *testing.T, ctx context
 		t.Fatal("another user's row kept the consumer open")
 	}
 	exec(`DROP SCHEMA scim CASCADE`)
-	// (d) Off-database storage cannot be searched once the ledger predates
-	// the accounts.
-	const offPG = "authorization/valkey"
-	if slices.Contains(recorded, offPG) || !proveNow(offPG) {
-		t.Fatal("a never-composed off-database consumer on a fresh ledger was not proven absent")
+	// (d) Off-database storage cannot be searched, and a graph without user
+	// anonymization composes such a consumer without recording it in this
+	// ledger, so an off-database consumer is never proven absent: not on a
+	// fresh ledger, not on one that predates the accounts.
+	for _, offPG := range []string{"authorization/valkey", "identity/apikey/valkey", "identity/session/valkey", "identity/oauth/proxy"} {
+		if slices.Contains(recorded, offPG) {
+			continue
+		}
+		if proveNow(offPG) {
+			t.Fatal("an off-database consumer was proven absent on a fresh ledger", offPG)
+		}
+		exec(`UPDATE identity.composition_ledger SET predates_users=true WHERE singleton`)
+		if proveNow(offPG) {
+			t.Fatal("an off-database consumer was proven absent on a ledger that predates the accounts", offPG)
+		}
+		exec(`UPDATE identity.composition_ledger SET predates_users=false WHERE singleton`)
 	}
-	exec(`UPDATE identity.composition_ledger SET predates_users=true WHERE singleton`)
-	if proveNow(offPG) {
-		t.Fatal("an off-database consumer was proven absent on a ledger that predates the accounts")
-	}
-	exec(`UPDATE identity.composition_ledger SET predates_users=false WHERE singleton`)
 
 	// (e) A proof holding the lock makes a composition write wait for it.
 	proof := begin()

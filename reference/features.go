@@ -93,6 +93,9 @@ type DeliveryConfiguration struct {
 // featureState is immutable after construction except the fields explicitly
 // protected by storeState.mu. Startup and all requests share StoreSet's lifetime.
 type featureState struct {
+	// lifecycleComposition is the set of lifecycle consumers this graph
+	// composes; Initialize records it in the composition ledger.
+	lifecycleComposition               *userAnonymizationComposition
 	adminMFAReset                      *adminMFAResetState
 	adminMFARecoveryIssue              *adminMFARecoveryIssueState
 	httpAdminMFARecoveryIssue          *adminMFARecoveryIssueHTTPState
@@ -1155,8 +1158,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	// Every graph records the lifecycle consumers it composes, whether or not
+	// it selects user anonymization, so no graph's consumers can later be
+	// taken for never composed.
+	lifecycleComposition := newUserAnonymizationComposition(c, profiles)
 	if userAnonymization != nil {
-		userAnonymization.composition = newUserAnonymizationComposition(c, profiles)
+		userAnonymization.composition = lifecycleComposition
 	}
 	selfDeletion, err := composeSelfDeletion(c, d, passwordVerificationOwner, sessionOwner)
 	if err != nil {
@@ -2474,6 +2481,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.canonicalLifecycleOutboxHistory = c.CanonicalLifecycleOutboxHistory
 	s.features.passwordVerification = passwordVerificationOwner
 	s.features.userAnonymization = userAnonymization
+	s.features.lifecycleComposition = lifecycleComposition
 	s.features.selfDeletion = selfDeletion
 	s.features.anonymous = anonymousOwner
 	s.features.httpAnonymous = httpAnonymous
@@ -3068,6 +3076,15 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 				cache.Close()
 				return err
 			}
+		}
+	}
+	// Last, once every check passed and before any feature serves, every
+	// graph records what it composes, so the never-composed absence proof
+	// never closes a consumer this graph composes.
+	if s.features.lifecycleComposition != nil {
+		if err := (StoreSet{state: s}).recordUserAnonymizationComposition(w); err != nil {
+			cache.Close()
+			return err
 		}
 	}
 	s.mu.Lock()

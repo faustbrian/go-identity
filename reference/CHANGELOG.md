@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- User anonymization adds the composition ledger (history
-  `identity_user_anonymization_composition`, owner identity/postgres):
+- Every graph installs the lifecycle composition ledger (history
+  `identity_user_anonymization_composition`, owner identity/postgres, in the
+  base identity catalog) and records the consumers it composes at Initialize,
+  whether or not it selects user anonymization:
   `identity.composed_lifecycle_consumers` and the single-row
   `identity.composition_ledger`, whose `predates_users` records whether
   accounts existed when it was created. Initialize records every lifecycle
@@ -15,9 +17,9 @@
   it takes FOR SHARE on the ledger row, so a concurrent composition waits.
   Consumers whose storage lives in a configured schema with no default
   (identity/oauth, identity/oauth/onetap, oauth-server, oauth-server/oidc)
-  are never proven absent, nor are off-database consumers or consumers
-  without a witnessing native history once the ledger predates the
-  accounts.
+  are never proven absent, nor are off-database consumers (a graph without
+  user anonymization composes them unrecorded) or consumers without a
+  witnessing native history once the ledger predates the accounts.
   These limits fail closed: such a consumer stays open and named, so
   settlement stays pending rather than closing on an unproven absence.
   Owner application Apply and Status answer a consumer settlement closed

@@ -131,15 +131,15 @@ func writeUserAnonymizationComposition(ctx context.Context, tx pgx.Tx, consumers
 // recordUserAnonymizationComposition runs at startup, before any feature
 // serves, and records every consumer this graph composes in one transaction.
 func (s StoreSet) recordUserAnonymizationComposition(ctx context.Context) error {
-	n := s.state.features.userAnonymization
-	if n.composition == nil {
+	composition := s.state.features.lifecycleComposition
+	if composition == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_composition"}
 	}
 	catalog, err := s.migrationCatalog(ctx)
 	if err != nil {
 		return err
 	}
-	n.composition.addCatalog(catalog)
+	composition.addCatalog(catalog)
 	tx, err := s.state.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return checkFailure(ctx, err)
@@ -148,7 +148,7 @@ func (s StoreSet) recordUserAnonymizationComposition(ctx context.Context) error 
 	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout='5s'`); err != nil {
 		return checkFailure(ctx, err)
 	}
-	if err := writeUserAnonymizationComposition(ctx, tx, n.composition.list()); err != nil {
+	if err := writeUserAnonymizationComposition(ctx, tx, composition.list()); err != nil {
 		return checkFailure(ctx, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -171,7 +171,7 @@ func (s StoreSet) userAnonymizationAbsence() kernel.UserAnonymizeConsumerAbsence
 	if s.state == nil || s.state.features == nil || s.state.features.userAnonymization == nil {
 		return nil
 	}
-	return userAnonymizationAbsence{composition: s.state.features.userAnonymization.composition}
+	return userAnonymizationAbsence{composition: s.state.features.lifecycleComposition}
 }
 
 // ProveUserAnonymizeConsumerNeverComposed answers true only when this graph
@@ -208,9 +208,12 @@ func (a userAnonymizationAbsence) ProveUserAnonymizeConsumerNeverComposed(ctx co
 			return false, err
 		}
 	}
-	// Before this ledger existed, only a witnessing native history could show
-	// an earlier composition, and off-database storage cannot be searched.
-	if predatesUsers && (entry.offPG || !entry.witnessed) {
+	// Off-database storage cannot be searched, and a graph without user
+	// anonymization composes such a consumer without recording it here, so an
+	// off-database consumer is never proven absent. Before this ledger
+	// existed, only a witnessing native history could show an earlier
+	// composition.
+	if entry.offPG || predatesUsers && !entry.witnessed {
 		return false, nil
 	}
 	for _, probe := range entry.probes {

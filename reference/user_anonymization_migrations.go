@@ -379,12 +379,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if err := n.oauthProxy.requireAssociationStorage(ctx, s.state.pool); err != nil {
 		return err
 	}
-	if err := s.requireMFAOTPInputCleanupStorage(ctx, n.mfaOTPInputCleanup); err != nil {
-		return err
-	}
-	// Last, once every check passed and before any feature serves: record
-	// what this graph composes, so the absence proof never closes it.
-	return s.recordUserAnonymizationComposition(ctx)
+	return s.requireMFAOTPInputCleanupStorage(ctx, n.mfaOTPInputCleanup)
 }
 
 func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {

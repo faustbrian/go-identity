@@ -73,6 +73,15 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	// The lifecycle composition ledger is part of every graph's identity
+	// catalog: every Initialize records what it composes.
+	if s.state.features != nil && s.state.features.lifecycleComposition != nil {
+		composition, err := userAnonymizationCompositionHistory()
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, composition)
+	}
 	catalog, err = s.velocityPublicationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
