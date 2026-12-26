@@ -965,18 +965,21 @@ type signupGraphExtensions struct {
 	usernameSigninCaptcha                *referenceUsernameSigninCaptchaJourney
 	phoneTOTP                            bool
 	phoneTOTPOnly                        bool
-	phoneTrustedDeviceIssuance           *referencePhoneTrustedDeviceIssuanceFixture
-	phonePasswordReset                   bool
-	phoneResetRollback                   bool
-	phoneTOTPRollback                    bool
-	phoneOTP                             string
-	phoneOTPTOTP                         bool
-	phoneOTPCaptcha                      *referencePhoneOTPCaptchaJourney
-	phoneOTPToolkit                      string
-	phoneOTPSendLocalization             *referencePhoneOTPSendLocalizationFixture
-	phoneOTPSigninLocalization           *referencePhoneOTPSigninLocalizationFixture
-	phoneRemoval                         string
-	phoneChange                          bool
+	// phoneTOTPHTTP completes phone/password TOTP over HTTPS instead of the
+	// native owner.
+	phoneTOTPHTTP              bool
+	phoneTrustedDeviceIssuance *referencePhoneTrustedDeviceIssuanceFixture
+	phonePasswordReset         bool
+	phoneResetRollback         bool
+	phoneTOTPRollback          bool
+	phoneOTP                   string
+	phoneOTPTOTP               bool
+	phoneOTPCaptcha            *referencePhoneOTPCaptchaJourney
+	phoneOTPToolkit            string
+	phoneOTPSendLocalization   *referencePhoneOTPSendLocalizationFixture
+	phoneOTPSigninLocalization *referencePhoneOTPSigninLocalizationFixture
+	phoneRemoval               string
+	phoneChange                bool
 
 	oauthLegacyUserAPIKeyExchange bool
 
@@ -1156,6 +1159,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.emailStaleProof = extensions.emailStaleProof
 	f.phoneTOTP = extensions.phoneTOTP
 	f.phoneTOTPOnly = extensions.phoneTOTPOnly
+	f.phoneTOTPHTTP = extensions.phoneTOTPHTTP
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
 	f.phoneResetRollback = extensions.phoneResetRollback
@@ -2980,12 +2984,17 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.PhoneSignin.TOTP = &reference.PhoneTOTPConfiguration{Challenge: *c.PasswordSignin.MFA, Completion: *c.PasswordSignin.TOTP}
 			if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.phone {
 				c.PhoneSignin.TOTP.Challenge.AllowedMethods = []string{"totp", "security-key"}
+				// The no-usable-factor account enrolls a real email OTP factor.
+				c.MFAOTPEnrollment = referenceMFAOTPEnrollmentConfig(t, &c, 3)
 			}
 			if fixture := extensions.trustedDeviceUse; fixture != nil && fixture.phone {
 				c.PhoneSignin.TrustedDeviceUse = c.PasswordSignin.TrustedDeviceUse
 			}
 			if extensions.phoneTOTPOnly {
 				c.PasswordSignin.MFA, c.PasswordSignin.TOTP, c.HTTPMFA = nil, nil, nil
+			}
+			if extensions.phoneTOTPHTTP {
+				c.HTTPMFA.PhonePasswordTOTPVerify = true
 			}
 			if fixture := extensions.phoneTrustedDeviceIssuance; fixture != nil {
 				fixture.configure(t)
@@ -7149,7 +7158,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						return
 					}
 					if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.phone {
-						fixture.provePhone(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, *c.HTTPPreAuth.Device, c.HTTPPhoneSignin.ActorID, user, readSession)
+						// Enrollment needs the account's current single-factor session.
+						current, currentCSRF := fresh()
+						fixture.provePhone(t, ctx, f, features, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, current, currentCSRF, readSession)
 						return
 					}
 					if captcha := extensions.phoneSigninCaptcha; captcha != nil {

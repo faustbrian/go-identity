@@ -551,6 +551,9 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 		if fixture := f.phoneTrustedDeviceIssuance; fixture != nil {
 			proveReferencePhoneTrustedDeviceIssuance(t, ctx, f, features, origin, mfa.FactorID(pending.Enrollment.ID), secret, fixture)
 			*f.phoneTOTPCompleted = fixture.completed
+		} else if f.phoneTOTPHTTP {
+			proveReferencePasswordMFAHTTP(t, ctx, f, features, client, base, origin, mfa.FactorID(pending.Enrollment.ID), secret, "phone-password")
+			*f.phoneTOTPCompleted = true
 		} else {
 			proveReferencePhoneTOTP(t, ctx, f, features, origin, mfa.FactorID(pending.Enrollment.ID), secret)
 		}

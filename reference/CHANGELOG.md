@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Phone/password MFA over HTTPS: HTTPPhoneSignin delivers the challenge
+  whenever PhoneSignin.TOTP is selected, and HTTPMFA.PhonePasswordTOTPVerify
+  completes it with X-MFA-Variant: phone-password.
+
 - Register phone change as an OTP anonymization recoverer.
 - Register phone enrollment as an OTP anonymization recoverer, so a graph
   with phone enrollment no longer refuses the OTP anonymization worker.

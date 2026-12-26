@@ -5201,6 +5201,20 @@ general multi-factor replacement, trusted devices and administrative recovery
 remain unfinished. The reference acceptance crosses disable and actual emailed
 password reset/delivery/completion into replacement-password login.
 
+## Phone/password MFA over HTTPS
+
+With `PhoneSignin.TOTP` and `HTTPPhoneSignin` selected,
+`POST /v1/phone/password-signin` answers an enrolled account with a
+challenge-only result and a reveal-once `X-MFA-Token`; no session or
+synchronizer accompanies it. Select `HTTPMFA.PhonePasswordTOTPVerify` to
+complete it with TOTP through `POST /v1/mfa/totp-verify` and singleton
+`X-MFA-Variant: phone-password`, using the same `ActorID` as
+`HTTPPhoneSignin`. The variant is never a default: an absent, unknown or other
+primary's variant is refused, and another primary's challenge cannot reach the
+phone owner. When `PhoneSignin.TOTP.Challenge.AllowedMethods` also lists
+`"security-key"`, the existing security-key assertion routes complete the
+same continuation.
+
 ## Select trusted-device issuance during password/TOTP completion
 
 Select `PasswordSignin.TrustedDevice` alongside the existing password/TOTP

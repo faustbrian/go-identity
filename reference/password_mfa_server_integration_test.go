@@ -123,6 +123,9 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	if len(profile) == 1 && profile[0] == "username" {
 		method, path, identifierKey, identifierValue = "username", "/v1/username/signin", "username", "STRASSE"
 	}
+	if len(profile) == 1 && profile[0] == "phone-password" {
+		method, path, identifierKey, identifierValue = "phone-password", "/v1/phone/password-signin", "phoneNumber", "+12025550123"
+	}
 	invoke := func(path string, body any, cookies []*http.Cookie, variant string) (*http.Response, []byte) {
 		wire, err := json.Marshal(body)
 		if err != nil {
@@ -159,6 +162,10 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		return response, data
 	}
 	flowInput := map[string]any{"method": method}
+	if method == "phone-password" {
+		// The phone flow binds its canonical target at initiation.
+		flowInput["identifier"] = identifierValue
+	}
 	if method == "username" {
 		flowInput["remember"] = f.usernameTOTPPersistent
 	} else if f.passwordTOTPRefreshCheck {
@@ -202,7 +209,37 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 			t.Fatal("username challenge entered email-password completion", response.StatusCode)
 		}
 	}
-	foreign, _ := invoke("/v1/session/preauth-issue", map[string]string{"method": method}, nil, "")
+	if method == "phone-password" {
+		// The phone challenge cannot enter another primary's completion, and
+		// an absent or SMS-code variant never defaults to the phone owner.
+		for _, variant := range []string{"password", "phone-otp", ""} {
+			response, _ = invoke("/v1/mfa/totp-verify", body, cookies, variant)
+			if response.StatusCode == http.StatusOK || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+				t.Fatal("phone challenge entered another completion owner", variant, response.StatusCode)
+			}
+		}
+		// An email-password challenge cannot reach the phone completion owner.
+		emailFlow, emailData := invoke("/v1/session/preauth-issue", map[string]any{"method": "password"}, nil, "")
+		var email sessionhttp.PreAuthResponse
+		if emailFlow.StatusCode != http.StatusOK || json.Unmarshal(emailData, &email) != nil || !email.Issued {
+			t.Fatal("email password flow unavailable", emailFlow.StatusCode)
+		}
+		emailResponse, emailSignin := invoke("/v1/password/signin", map[string]any{"flowID": email.FlowID, "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, emailFlow.Cookies(), "")
+		var emailChallenge passwordhttp.SigninResponse
+		if emailResponse.StatusCode != http.StatusOK || json.Unmarshal(emailSignin, &emailChallenge) != nil || !emailChallenge.ChallengeRequired || emailResponse.Header.Get("X-MFA-Token") == "" {
+			t.Fatal("email password challenge unavailable", emailResponse.StatusCode)
+		}
+		emailCommand, _ := identity.NewCommandID()
+		emailBody := map[string]any{"commandID": emailCommand, "preAuthID": email.FlowID, "challengeID": emailChallenge.ChallengeID, "factorID": factor, "token": emailResponse.Header.Get("X-MFA-Token"), "code": code, "callbackURL": origin + "/reset", "trustDevice": false}
+		if response, _ := invoke("/v1/mfa/totp-verify", emailBody, emailFlow.Cookies(), "phone-password"); response.StatusCode != http.StatusForbidden || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+			t.Fatal("an email-password challenge reached the phone completion owner", response.StatusCode)
+		}
+	}
+	foreignFlow := map[string]any{"method": method}
+	if method == "phone-password" {
+		foreignFlow["identifier"] = identifierValue
+	}
+	foreign, _ := invoke("/v1/session/preauth-issue", foreignFlow, nil, "")
 	if foreign.StatusCode != http.StatusOK {
 		t.Fatal("foreign browser setup unavailable")
 	}
@@ -303,6 +340,9 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	owner, err := features.PasswordTOTP()
 	if method == "username" {
 		owner, err = features.UsernameTOTP()
+	}
+	if method == "phone-password" {
+		owner, err = features.PhoneTOTP()
 	}
 	if err != nil {
 		t.Fatal(err)

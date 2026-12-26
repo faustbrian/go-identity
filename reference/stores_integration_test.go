@@ -96,6 +96,7 @@ type liveStores struct {
 	organizationMFAReadHTTP        organizationMFAReadHTTPWitness
 	phoneTOTP                      bool
 	phoneTOTPOnly                  bool
+	phoneTOTPHTTP                  bool
 	phoneTOTPRollback              bool
 	phoneTOTPCompleted             *bool
 	phoneTrustedDeviceIssuance     *referencePhoneTrustedDeviceIssuanceFixture

@@ -14,21 +14,16 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
-	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
-	proofauth "github.com/faustbrian/go-authentication/v3"
-	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/reference"
-	"github.com/faustbrian/go-identity/session"
-	primitive "github.com/faustbrian/go-password/v2"
 )
 
-// Verified-phone password sign-in (native comparison, HTTPS ceremony) offers
-// a security key to an account whose only factor is a confirmed key, and the
-// key completes the login. A
+// Verified-phone password sign-in over HTTPS: an account whose only factor
+// is a real email OTP factor, which phone sign-in never offers, is answered
+// exactly like a wrong password; once it holds a confirmed key, the key is
+// offered and completes the login. A
 // continuation begun before a factor generation bump cannot complete, and an
 // account with no usable factor is answered exactly like a wrong password.
 func TestReferencePhonePasswordSecurityKeyHTTPS(t *testing.T) {
@@ -87,22 +82,10 @@ type referenceSecurityKeyStarted struct {
 	out                    map[string]json.RawMessage
 }
 
-// The phone HTTP route delivers no MFA continuation yet, so the phone
-// comparison runs on the native owner with the browser's own flow and
-// device cookies; the security-key ceremony then runs over HTTPS. A native
-// result is projected onto the HTTP fields the shared proof compares.
-func (p *referenceSecurityKeyAssertionFixture) provePhone(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin, callback string, device session.BrowserDeviceConfig, actor identity.ActorID, user identity.UserID, readSession func([]*http.Cookie) bool) {
+func (p *referenceSecurityKeyAssertionFixture) provePhone(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin, callback string, user identity.UserID, cookies []*http.Cookie, csrf string, readSession func([]*http.Cookie) bool) {
 	t.Helper()
 	invoke := referenceSecurityKeyInvoke(t, ctx, client, base, origin)
-	primary, err := features.PhoneSignin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	codec, err := session.NewBrowserDeviceCodec(device)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signin := func(secret string) referenceSecurityKeyStarted {
+	signin := func(password string) referenceSecurityKeyStarted {
 		t.Helper()
 		response, out := invoke("/v1/session/preauth-issue", map[string]any{"method": "phone-password", "identifier": "+12025550123", "remember": false}, "", nil)
 		var flow string
@@ -110,59 +93,31 @@ func (p *referenceSecurityKeyAssertionFixture) provePhone(t *testing.T, ctx cont
 			t.Fatal("phone flow unavailable", response.StatusCode)
 		}
 		cookies := response.Cookies()
-		var flowCookie, deviceCookie string
-		for _, cookie := range cookies {
-			if cookie.Name == "__Host-identity_flow" {
-				flowCookie = cookie.Value
-			} else {
-				deviceCookie = cookie.Value
-			}
-		}
-		browser, err := codec.Resolve(ctx, time.Now(), otpTenant, origin, deviceCookie)
-		if err != nil || flowCookie == "" {
-			t.Fatal("phone browser cookies unavailable", err)
-		}
-		id, err := identity.ParsePreAuthTransactionID(flow)
-		if err != nil {
-			t.Fatal(err)
-		}
-		candidate, err := primitive.NewSecret([]byte(secret))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer candidate.Destroy()
-		remember, err := session.ResolveRememberPolicy(session.BrowserSession, f.config.HTTPPreAuth.Lifetime)
-		if err != nil {
-			t.Fatal(err)
-		}
-		correlation, err := identity.NewCommandID()
-		if err != nil {
-			t.Fatal(err)
-		}
-		caller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(correlation), Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(actor)}, Action: "identity.phone.password-signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.phone.password-signin"}}}
-		result, err := primary.Signin(ctx, password.SigninRequest{TenantID: otpTenant, PreAuthID: id, Cookie: auth.NewBearerCredential(flowCookie), Identifier: "+12025550123", Password: candidate, Remember: remember, Origin: origin, CallbackURL: callback, Network: "127.0.0.1", Device: browser.DeviceID(), Caller: caller})
-		s := referenceSecurityKeyStarted{flow: flow, cookies: cookies, out: map[string]json.RawMessage{}}
-		projected := func(name string, value any) {
-			wire, _ := json.Marshal(value)
-			s.out[name] = wire
-		}
-		projected("signedIn", result.SessionID != "")
-		projected("commitOutcome", result.Issuance.CommitOutcome)
-		if err != nil {
-			projected("error", err.Error())
-		}
-		s.response = &http.Response{StatusCode: http.StatusForbidden}
-		if err == nil && result.State == proofauth.SignInStateChallengeRequired {
-			s.response.StatusCode, s.challenge = http.StatusOK, string(result.Challenge.ID)
-			projected("challengeRequired", true)
-			if err := result.Challenge.Proof.Transfer(ctx, func(_ context.Context, wire []byte) error {
-				s.token = string(wire)
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-		}
+		response, out = invoke("/v1/phone/password-signin", map[string]any{"flowID": flow, "phoneNumber": "+12025550123", "password": password, "callbackURL": callback, "remember": false}, "", cookies)
+		s := referenceSecurityKeyStarted{flow: flow, cookies: cookies, response: response, out: out, token: response.Header.Get("X-MFA-Token")}
+		_ = json.Unmarshal(out["challengeID"], &s.challenge)
 		return s
+	}
+	// Enroll a real email OTP factor through the composed enrollment flow.
+	// Phone sign-in never offers OTP, so the account requires MFA but holds
+	// no factor this owner can complete: the correct password must then be
+	// answered exactly like a wrong one over HTTPS.
+	var email identity.IdentifierID
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT identifier_id FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND kind='email'`, otpTenant, string(user)).Scan(&email); err != nil {
+		t.Fatal(err)
+	}
+	enrollment := f
+	enrollment.mfaOTPEnrollmentOnly = true
+	proveReferenceMFAOTPEnrollment(t, ctx, enrollment, features, workers, client, base, origin, cookies, csrf, messages, delivery.ChannelEmail, email, nil)
+	var active int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT active_factors FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)).Scan(&active); err != nil || active != 1 {
+		t.Fatal("the OTP-only account does not require MFA", active, err)
+	}
+	wrong := signin("synthetic-wrong-password")
+	right := signin("synthetic-registration-password")
+	if wrong.response.StatusCode != http.StatusForbidden || right.response.StatusCode != wrong.response.StatusCode || string(right.out["error"]) != string(wrong.out["error"]) || string(right.out["commitOutcome"]) != string(wrong.out["commitOutcome"]) ||
+		string(right.out["challengeRequired"]) != string(wrong.out["challengeRequired"]) || string(right.out["signedIn"]) != "false" || right.token != "" || len(right.response.Cookies()) != 0 {
+		t.Fatal("an account with no usable factor is told apart from a wrong password", right.response.StatusCode, wrong.response.StatusCode, string(right.out["error"]), string(wrong.out["error"]))
 	}
 	proveReferenceSecurityKeyPasswordLogin(t, ctx, f, invoke, origin, callback, user, readSession, signin)
 	// The shared journey signs this account in again by email afterwards:
@@ -174,10 +129,10 @@ func (p *referenceSecurityKeyAssertionFixture) provePhone(t *testing.T, ctx cont
 }
 
 // proveReferenceSecurityKeyPasswordLogin proves a password-first owner's
-// security-key login for an account whose only factor is a confirmed key:
-// the key completes the login, a continuation begun before a factor
-// generation bump cannot complete, and with no usable factor the correct
-// password is answered exactly like a wrong one.
+// security-key login for an account holding a confirmed key and no other
+// factor this owner offers: the key completes the login, a flow no lane began
+// cannot serve the continuation, and a continuation begun before a factor
+// generation bump cannot complete.
 func proveReferenceSecurityKeyPasswordLogin(t *testing.T, ctx context.Context, f liveStores, invoke func(string, any, string, []*http.Cookie) (*http.Response, map[string]json.RawMessage), origin, callback string, user identity.UserID, readSession func([]*http.Cookie) bool, signin func(string) referenceSecurityKeyStarted) {
 	t.Helper()
 	host, _ := url.Parse(origin)
@@ -192,7 +147,7 @@ func proveReferenceSecurityKeyPasswordLogin(t *testing.T, ctx context.Context, f
 	login := func(s referenceSecurityKeyStarted, key string, beforeVerify func()) (*http.Response, map[string]json.RawMessage) {
 		t.Helper()
 		if s.response.StatusCode != http.StatusOK || string(s.out["challengeRequired"]) != "true" || string(s.out["signedIn"]) != "false" || s.token == "" || s.challenge == "" {
-			t.Fatal("password sign-in of a security-key-only account did not offer the key", s.response.StatusCode, string(s.out["error"]))
+			t.Fatal("password sign-in of an account holding a key did not offer it", s.response.StatusCode, string(s.out["error"]))
 		}
 		request := map[string]any{"preAuthID": s.flow, "continuationID": s.challenge, "token": s.token, "callbackURL": callback}
 		response, out := invoke("/v1/mfa/security-key-assert-options", request, key, s.cookies)
@@ -258,20 +213,7 @@ func proveReferenceSecurityKeyPasswordLogin(t *testing.T, ctx context.Context, f
 	if response, out := login(signin("synthetic-registration-password"), "reference-security-key-login-c", nil); response.StatusCode != http.StatusOK || string(out["signedIn"]) != "true" {
 		t.Fatal("a fresh login after the bump did not complete", response.StatusCode, string(out["error"]))
 	}
-	// With the key gone and the account still requiring MFA, the correct
-	// password is answered exactly like a wrong one: nothing tells them apart.
-	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.security_key_factors SET authority_before=(SELECT version FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2) WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
-		t.Fatal(err)
-	}
-	wrong := signin("synthetic-wrong-password")
-	right := signin("synthetic-registration-password")
-	if wrong.response.StatusCode != http.StatusForbidden || right.response.StatusCode != wrong.response.StatusCode || string(right.out["error"]) != string(wrong.out["error"]) ||
-		string(right.out["challengeRequired"]) != string(wrong.out["challengeRequired"]) || string(right.out["commitOutcome"]) != string(wrong.out["commitOutcome"]) || string(right.out["signedIn"]) != "false" || right.token != "" || len(right.response.Cookies()) != 0 {
-		t.Fatal("an account with no usable factor is told apart from a wrong password", right.response.StatusCode, wrong.response.StatusCode, string(right.out["error"]), string(wrong.out["error"]))
-	}
+
 }
 
 // Username/password sign-in offers a security key under the same fences.

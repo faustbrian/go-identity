@@ -24,6 +24,12 @@ func TestReferencePostgresPhonePasswordTOTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, mfaEnrollment: true}, true)
 }
 
+// Verified-phone password sign-in delivers its challenge over HTTPS and the
+// phone-password variant of POST /v1/mfa/totp-verify completes it.
+func TestReferencePostgresPhonePasswordTOTPHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPHTTP: true, mfaEnrollment: true}, true)
+}
+
 func TestReferencePostgresPhonePasswordTOTPIndependent(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPOnly: true, mfaEnrollment: true}, true)
 }

@@ -19,7 +19,14 @@ func composePhoneSigninHTTP(c StoreConfiguration, native *phoneSigninState, orig
 	profile.MFA, profile.TOTP, profile.Recovery, profile.OTP, profile.TrustedDevice = nil, nil, nil, nil, nil
 	selected.PasswordSignin = &profile
 	selected.HTTPPasswordSignin = c.HTTPPhoneSignin
-	return composePasswordSigninHTTP(selected, original)
+	state, err := composePasswordSigninHTTP(selected, original)
+	if err != nil || state == nil {
+		return state, err
+	}
+	// A selected phone MFA owner always delivers its challenge-only
+	// continuation; enrolled accounts are otherwise unable to sign in.
+	state.mfaContinuation = c.PhoneSignin.TOTP != nil
+	return state, nil
 }
 
 func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f FeatureSet) (*identityhttp.Feature, error) {
@@ -45,7 +52,7 @@ func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f Featur
 	if _, selected := owner.(composedPhoneSigninCaptcha); selected {
 		selectFeature = passwordhttp.NewPhoneSigninFeatureWithCaptcha
 	}
-	feature, err := selectFeature(passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout})
+	feature, err := selectFeature(passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout, MFAContinuation: h.mfaContinuation})
 	if err != nil {
 		return nil, err
 	}
