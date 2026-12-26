@@ -13,9 +13,12 @@ import (
 // settles each unerased original of that provider, reading at most
 // r.ScanLimit (1..32) custody rows. A deployment that composes the
 // provider-disable cascade must schedule this call after every committed
-// disable, from one place, passing NextAfterFlowID back as AfterFlowID until
-// Exhausted; a transient outcome returns the request cursor unchanged, so the
-// same request is safe to run again. Until it is drained, a disabled
+// disable, from one place, passing the returned AfterFlowID back as the
+// request's AfterFlowID until Exhausted; a transient outcome returns the
+// request cursor unchanged, so the same request is safe to run again. An
+// original listed in Refused was denied twice and is skipped as the cursor
+// advances: it keeps its custody until it expires, so the deployment must
+// alert on or record every Refused original. Until it is drained, a disabled
 // provider's pending originals keep their custody and are refused only by the
 // epoch fence. It owns no background work, mounts no endpoint and keeps no
 // drain state; the caller keeps the cursor.
