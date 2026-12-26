@@ -141,7 +141,7 @@ func TestOneTapLinkCallbackFeatureDocumentsAndServesLinkMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := string(document.JSON()); !strings.Contains(text, "X-CSRF-Token") || !strings.Contains(text, `"linked"`) || !strings.Contains(text, "OneTapLinkSession") {
+	if text := string(document.JSON()); !strings.Contains(text, "X-CSRF-Token") || !strings.Contains(text, `"linked"`) || !strings.Contains(text, "OneTapLinkCallbackSession") {
 		t.Fatal("document omitted the link mode")
 	}
 	r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: strings.Repeat("A", 43)})
@@ -179,5 +179,28 @@ func TestOneTapLinkCallbackRecoversAConsumedFlow(t *testing.T) {
 	bad.RecoverLink = nil
 	if _, err := oauthhttp.NewAssertionOneTapCallbackHandler(bad); err == nil {
 		t.Fatal("link composed without recovery")
+	}
+}
+
+// The link start and link callback compose into one documented router: their
+// session schemes have distinct component names.
+func TestOneTapLinkStartAndCallbackDocumentTogether(t *testing.T) {
+	callback, _, _ := oneTapLinkCallbackFixture(t)
+	start, _, _, _ := oneTapLinkStartFixture(t)
+	startFeature, err := oauthhttp.NewOneTapStartFeature(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callbackFeature, err := oauthhttp.NewAssertionOneTapCallbackFeature(callback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations := append(startFeature.Operations(), callbackFeature.Operations()...)
+	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/oauth/onetap", Operations: operations})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "One Tap", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}}); err != nil {
+		t.Fatal("link start and callback do not document together", err)
 	}
 }

@@ -204,13 +204,13 @@ func wireOneTapLinkCallback(op *identityhttp.WireOperation, sessionCookie string
 				"commitOutcome": map[string]any{"type": "string", "enum": []string{"in_progress", "unknown"}}, "commandID": commandID}}}}}
 	}
 	security, _ := definition["security"].([]any)
-	definition["security"] = append(security, map[string]any{"OneTapLinkSession": []string{}})
+	definition["security"] = append(security, map[string]any{"OneTapLinkCallbackSession": []string{}})
 	encoded, err := json.Marshal(definition)
 	if err != nil {
 		return op
 	}
 	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": sessionCookie, "description": "Original signed-in session, required in link mode (with X-CSRF-Token); the native owner authenticates it and its CSRF token."})
-	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: append(op.SecuritySchemes, identityhttp.WireComponent{Name: "OneTapLinkSession", Definition: scheme})}
+	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: append(op.SecuritySchemes, identityhttp.WireComponent{Name: "OneTapLinkCallbackSession", Definition: scheme})}
 }
 
 // recoveringOneTapLink answers a refused link callback from the user's
