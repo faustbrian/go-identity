@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `ReplayHorizon`, the one-hour life of the velocity probe and replay
+  keys the mutation and recovery replay scripts write.
+
 - Tolerate a PostgreSQL-stamped replay boundary up to
   identity.MaximumStampLead ahead of Valkey TIME when judging replay
   publication. Lease expiry is unchanged.

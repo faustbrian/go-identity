@@ -84,6 +84,12 @@ type UserAnonymizeConfig struct {
 	RetentionPolicyVersion uint64
 	CurrentKeyVersion      uint32
 	RetainedKeys           map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+	// Velocity is the composed velocity journal, or the zero value when the
+	// graph journals no velocity. Its attempts carry keyed digests of the
+	// user's identifiers, which cannot be selected per user, so the
+	// acknowledgement also waits until Prune has removed every attempt
+	// recorded at or before admission.
+	Velocity VelocityJournal
 }
 
 // Format withholds evidence keys.
@@ -101,15 +107,16 @@ func (UserAnonymizeConfig) Format(s fmt.State, _ rune) {
 // sealed response is replaced: with a tombstone that never opens in issued
 // evidence and in still-issued CAPTCHA evidence, and removed in finished
 // CAPTCHA evidence. Live evidence is never touched; it keeps the consumer
-// pending until it expires. Valkey velocity state, keyed by digests that never
-// contain the user, is acknowledged only once VelocityWindow has passed since
-// admission. The issued evidence table must be installed, else the consumer is
+// pending until it expires. Valkey velocity state is acknowledged only once
+// VelocityWindow has passed since admission, and the velocity journal only
+// once Prune has removed every attempt recorded at or before admission. The issued evidence table must be installed, else the consumer is
 // unavailable; the CAPTCHA table is erased when installed.
 type UserAnonymizeContributor struct {
 	pool              *database.Pool
 	schema            string
 	rawSchema         string
 	velocity          time.Duration
+	journal           VelocityJournal
 	maximumDuration   time.Duration
 	selection         kernel.UserAnonymizeConsumerSelection
 	currentKeyVersion uint32
@@ -150,7 +157,7 @@ func NewUserAnonymizeContributor(pool *database.Pool, config UserAnonymizeConfig
 		return nil, invalid
 	}
 	return &UserAnonymizeContributor{pool: pool, schema: pgx.Identifier{config.Schema}.Sanitize(), rawSchema: config.Schema,
-		velocity: config.VelocityWindow, maximumDuration: config.MaximumDuration,
+		velocity: config.VelocityWindow, journal: config.Velocity, maximumDuration: config.MaximumDuration,
 		selection:         kernel.UserAnonymizeConsumerSelection{ID: userAnonymizeConsumer, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion},
 		currentKeyVersion: config.CurrentKeyVersion, keys: keys,
 		commit: func(ctx context.Context, tx pgx.Tx) error { return tx.Commit(ctx) }}, nil
@@ -265,7 +272,38 @@ func (s *UserAnonymizeContributor) stage(ctx context.Context, tx pgx.Tx, scope k
 		// checkpoint.
 		return zero, identity.UnavailableError{}
 	}
+	if wait, err := s.pruneVelocity(ctx, tx, scope, limit); err != nil || wait > 0 {
+		if err != nil {
+			return zero, err
+		}
+		return UserAnonymizeResult{State: UserAnonymizePending, RetryAfter: wait}, nil
+	}
 	return s.complete(ctx, tx, scope, admission, progress)
+}
+
+// pruneVelocity runs one bounded journal prune for the target's tenant and
+// reports how long until every attempt recorded at or before admission is
+// prunable; zero once none remains or no journal is composed. The prune is
+// tenant-wide retention, not erasure of the user's rows, so it never counts
+// toward the checkpoint.
+func (s *UserAnonymizeContributor) pruneVelocity(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) (time.Duration, error) {
+	if s.journal.state == nil {
+		return 0, nil
+	}
+	var admitted, now time.Time
+	if err := tx.QueryRow(ctx, `SELECT c.requested_at,pg_catalog.clock_timestamp() FROM identity.user_anonymize_cascades c WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.generation=$3::text::numeric AND c.user_id=$4`,
+		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), string(scope.UserID)).Scan(&admitted, &now); err != nil {
+		return 0, userAnonymizeFailure(ctx)
+	}
+	if _, err := s.journal.Prune(ctx, string(scope.TenantID), limit); err != nil {
+		return 0, err
+	}
+	oldest, retained, err := s.journal.RetainedThrough(ctx, string(scope.TenantID), admitted)
+	if err != nil || !retained {
+		return 0, err
+	}
+	// Unresolved or locked attempts are never pruned; retry after a second.
+	return max(oldest.Add(VelocityPruneAge).Sub(now), time.Second), nil
 }
 
 func (s *UserAnonymizeContributor) sql(template string) string {

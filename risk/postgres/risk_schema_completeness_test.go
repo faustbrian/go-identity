@@ -84,6 +84,7 @@ func riskCompletenessSchemaSources() []migrations.Source {
 		CounterKeyVersionMigrationSource{Schema: s, Version: 1},
 		DurableCounterMigrationSource{Schema: s, Version: 1},
 		UserAnonymizeMigrationSource{Schema: s, Version: 1},
+		VelocityPruneMigrationSource{Schema: s, Version: 1},
 		EmailChangeCounterMigrationSource{Schema: s, Version: 1},
 		MFACompletionCounterMigrationSource{Schema: s, Version: 1},
 		MFAOTPCompletionCounterMigrationSource{Schema: s, Version: 1},

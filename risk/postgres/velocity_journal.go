@@ -195,6 +195,13 @@ func (j VelocityJournal) RecordAttempt(ctx context.Context, c risk.CounterComman
 	if !preparedBy(now, prepared) {
 		return VelocityAttempt{}, risk.ErrInvalidCounterCommand
 	}
+	// Past its window plus the Valkey replay horizon an attempt can no longer
+	// change any counter, and its row may already be pruned (VelocityPruneAge
+	// is never shorter): a retry is stale, so refuse it rather than journal
+	// it afresh.
+	if now.Sub(prepared) >= b.Window+velocityReplayHorizon {
+		return VelocityAttempt{}, VelocityAttemptExpiredError{}
+	}
 	var sequence int64
 	err = tx.QueryRow(bounded, `INSERT INTO `+s.schema+`.velocity_attempts(tenant_id,namespace_digest,operation,phase,policy_version,attempt_digest,counter_fingerprint,prepared_at,recorded_at,window_us,attempt_limit,outcome) VALUES($1,$2,$3,$4,$5::numeric,$6,$7,$8,$9,$10,$11,'pending') ON CONFLICT(tenant_id,namespace_digest,operation,phase,attempt_digest) DO NOTHING RETURNING sequence`, b.Tenant, s.namespace, string(b.Operation), string(b.Phase), strconv.FormatUint(b.PolicyVersion, 10), digest[:], fingerprint, prepared, now, b.Window.Microseconds(), int64(b.Limit)).Scan(&sequence)
 	if err == pgx.ErrNoRows {

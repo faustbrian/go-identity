@@ -7,3 +7,12 @@
 // opaque activated connection; importing or constructing grants no admission.
 // Joint primary/native composition and release verification remain unfinished.
 package valkey
+
+import "time"
+
+// ReplayHorizon is how long the velocity mutation and recovery replay scripts
+// keep a committed attempt's probe and replay keys (mutation.lua and
+// recovery_replay.lua horizon), independent of any counter window. Velocity
+// state written for an attempt has expired from Valkey once this long has
+// passed after its latest counter window.
+const ReplayHorizon = time.Hour

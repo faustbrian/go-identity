@@ -149,8 +149,17 @@ func (r VelocityRecovery) primaryPublicationClosure(ctx context.Context, lease V
 	var maximum *int64
 	var recorded *time.Time
 	var unresolved bool
-	if err := tx.QueryRow(bounded, `SELECT max(replay_position),max(recorded_at),COALESCE(bool_or(replay_position IS NULL OR outcome IN('pending','unknown')),false) FROM `+s.journal.schema+`.velocity_attempts WHERE tenant_id=$1 AND namespace_digest=$2`, l.tenant, s.journal.namespace).Scan(&maximum, &recorded, &unresolved); err != nil || unresolved || maximum == nil && position != 0 || maximum != nil && *maximum != position {
+	if err := tx.QueryRow(bounded, `SELECT max(replay_position),max(recorded_at),COALESCE(bool_or(replay_position IS NULL OR outcome IN('pending','unknown')),false) FROM `+s.journal.schema+`.velocity_attempts WHERE tenant_id=$1 AND namespace_digest=$2`, l.tenant, s.journal.namespace).Scan(&maximum, &recorded, &unresolved); err != nil || unresolved {
 		return VelocityRecoveryClosure{}, identity.UnavailableError{}
+	}
+	if maximum == nil && position != 0 || maximum != nil && *maximum != position {
+		// The applied head may be gone only through the sealed prune: no row
+		// lies beyond applied and applied is within pruned_through. Any other
+		// gap, such as a row deleted outside the prune, stays unavailable.
+		pruned, err := s.journal.prunedThrough(bounded, tx, l.tenant)
+		if err != nil || maximum != nil && *maximum > position || position > pruned {
+			return VelocityRecoveryClosure{}, identity.UnavailableError{}
+		}
 	}
 	if through.Equal(from) {
 		if !prepare {

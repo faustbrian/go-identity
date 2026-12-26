@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `Policy.MaximumVelocityWindow`, the policy's bound on every counter
+  window (at most one hour). Valkey replay keys outlive it by
+  `risk/valkey.ReplayHorizon`.
+
 - A source or independent-factor read that fails once the evaluation's
   deadline has passed (the caller's or the evaluator's own), including a
   deadline passed by the wall clock before the context's timer fires, now

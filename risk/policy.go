@@ -808,3 +808,14 @@ func scopeID(s string) bool {
 	}
 	return true
 }
+
+// MaximumVelocityWindow returns the policy's bound on every counter window,
+// at most one hour. It bounds counter windows only: the Valkey replay keys
+// live for risk/valkey.ReplayHorizon regardless, so a wait for velocity state
+// to expire must cover both. A zero Policy returns zero.
+func (p Policy) MaximumVelocityWindow() time.Duration {
+	if p.state == nil {
+		return 0
+	}
+	return p.state.limits.MaxWindow
+}

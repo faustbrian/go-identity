@@ -452,6 +452,12 @@ var riskSchemaAllowlist = map[string]map[string]string{
 		"settings_digest":                 "bytea",
 		"tenant_id":                       "text",
 	},
+	"velocity_prune_watermarks": {
+		"namespace_digest": "bytea",
+		"pruned_through":   "bigint",
+		"seal":             "bytea",
+		"tenant_id":        "text",
+	},
 	"user_anonymizations": {
 		"acknowledgement":  "bytea",
 		"cascade_id":       "text",

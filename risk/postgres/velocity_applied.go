@@ -175,15 +175,24 @@ func (r VelocityRecovery) ResumeApplied(ctx context.Context, lease VelocityRecov
 				return VelocityReplayCursor{}, identity.UnavailableError{}
 			}
 			var sequence int64
-			if err := tx.QueryRow(bounded, `SELECT sequence FROM `+s.journal.schema+`.velocity_attempts WHERE tenant_id=$1 AND namespace_digest=$2 AND replay_position=$3`, l.tenant, s.journal.namespace, position).Scan(&sequence); err != nil {
-				return VelocityReplayCursor{}, identity.UnavailableError{}
-			}
-			record, err := s.readReplayRecord(bounded, tx, l.tenant, sequence, position)
-			if err != nil {
-				return VelocityReplayCursor{}, err
-			}
-			if outcome := record.state.projection.Outcome; outcome != VelocityReplayCommitted && outcome != VelocityReplayNotCommitted {
-				return VelocityReplayCursor{}, identity.UnavailableError{}
+			err := tx.QueryRow(bounded, `SELECT sequence FROM `+s.journal.schema+`.velocity_attempts WHERE tenant_id=$1 AND namespace_digest=$2 AND replay_position=$3`, l.tenant, s.journal.namespace, position).Scan(&sequence)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// Only the sealed prune removes resolved applied history.
+				pruned, err := s.journal.prunedThrough(bounded, tx, l.tenant)
+				if err != nil || position > pruned {
+					return VelocityReplayCursor{}, identity.UnavailableError{}
+				}
+			} else {
+				if err != nil {
+					return VelocityReplayCursor{}, identity.UnavailableError{}
+				}
+				record, err := s.readReplayRecord(bounded, tx, l.tenant, sequence, position)
+				if err != nil {
+					return VelocityReplayCursor{}, err
+				}
+				if outcome := record.state.projection.Outcome; outcome != VelocityReplayCommitted && outcome != VelocityReplayNotCommitted {
+					return VelocityReplayCursor{}, identity.UnavailableError{}
+				}
 			}
 		}
 	}

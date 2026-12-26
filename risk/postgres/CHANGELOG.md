@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add `VelocityJournal.Prune`, a bounded tenant retention prune of resolved
+  velocity journal attempts recorded at least `VelocityPruneAge` (2h) ago,
+  with their targets, aliases and snapshots. It takes the writers' shared
+  scope lock and skips locked rows, and each batch advances a sealed
+  per-namespace `pruned_through` watermark (`VelocityPruneMigrationSource`).
+  Recovery closure and resume accept a missing applied head only within that
+  watermark with no row beyond it; any other gap stays unavailable.
+  `RecordAttempt` refuses an attempt prepared longer ago than its window plus
+  the Valkey replay horizon with `VelocityAttemptExpiredError`. The
+  identity/risk anonymization contributor takes the journal as `Velocity`
+  and acknowledges only once every attempt recorded at or before admission
+  is pruned. `RetainedThrough` reports the oldest such attempt.
+
 - Add `UserAnonymizeContributor`, the `identity/risk` user anonymization
   consumer, with `UserAnonymizeMigrationSource` for its checkpoint. Expired
   issued and CAPTCHA evidence of the user keeps its digests, versions, state

@@ -1,0 +1,226 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/risk"
+)
+
+// testVelocityPrune proves the bounded journal prune: it removes only resolved
+// attempts past VelocityPruneAge, never waits on live writers, seals the
+// pruned_through watermark so recovery closure and resume accept a pruned
+// applied head, while a head deleted outside the prune still blocks closure;
+// and a stale retry of pruned history is refused.
+func testVelocityPrune(t *testing.T, ctx context.Context, journal VelocityJournal, cfg VelocityJournalConfig) {
+	t.Helper()
+	steps, err := (VelocityPruneMigrationSource{Schema: "risk_store", Version: 1}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.Pool.Raw().Exec(ctx, steps[0].UpSQL()); err != nil {
+		t.Fatal("prune watermark history", err)
+	}
+	var now time.Time
+	if err := cfg.Pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	coordinator := func(at time.Time) risk.CounterCoordinator {
+		c, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: cfg.Policy, Keys: cfg.Keys, Store: neverVelocityStore{}, Clock: func() time.Time { return at }, Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	prepare := func(at time.Time, tenant, attempt string) risk.CounterCommand {
+		command, err := coordinator(at).Prepare(risk.Context{Tenant: tenant, Operation: "identity.profile.get", Attempt: attempt}, risk.Subject{User: "prune-subject"}, risk.BeforeReturn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return command
+	}
+	issuer, _, native, verifier := risk.NewVelocityRecoveryAuthorities()
+	recovery, err := NewVelocityRecovery(VelocityRecoveryConfig{Journal: journal, MaximumWindow: time.Hour, LeaseDuration: 5 * time.Second, JournalIssuer: issuer, NativeVerifier: verifier})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// applyOne records one resolved attempt, replays and applies it under a
+	// new recovery epoch, and proves the epoch closes.
+	applyOne := func(tenant string, epoch byte) VelocityRecoveryLease {
+		t.Helper()
+		receipt, err := journal.RecordAttempt(ctx, prepare(now, tenant, "applied-head"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := journal.RecordResult(ctx, receipt, risk.CounterNotCommitted, nil); err != nil {
+			t.Fatal(err)
+		}
+		lease, err := recovery.Acquire(ctx, tenant, [16]byte{epoch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := recovery.ReadPage(ctx, lease, VelocityReplayCursor{}, 100)
+		if err != nil || len(page.Records()) != 1 {
+			t.Fatal("prune history missing", err)
+		}
+		owned, err := recovery.OwnedLease(ctx, lease)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history, err := recovery.OwnedHistory(ctx, lease, owned, page.Records()[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		ack, err := native.Acknowledge(ctx, owned, history)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recovery.RecordApplied(ctx, lease, owned, ack); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := recovery.PrepareClosure(ctx, lease); err != nil {
+			t.Fatal("applied history did not close", err)
+		}
+		return lease
+	}
+	age := func(tenant string) {
+		t.Helper()
+		if _, err := cfg.Pool.Raw().Exec(ctx, `UPDATE risk_store.velocity_attempts SET prepared_at=prepared_at-interval '3 hours',recorded_at=recorded_at-interval '3 hours' WHERE tenant_id=$1`, tenant); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A pruned applied head closes through the sealed watermark.
+	pruned := applyOne("prune-tenant", 91)
+	age("prune-tenant")
+	result, err := journal.Prune(ctx, "prune-tenant", 8)
+	if err != nil || result.Pruned != 1 || result.Remaining {
+		t.Fatal("expired resolved history not pruned", result, err)
+	}
+	var left int
+	if err := cfg.Pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM risk_store.velocity_attempts WHERE tenant_id='prune-tenant')+
+ (SELECT count(*) FROM risk_store.velocity_targets t WHERE NOT EXISTS(SELECT 1 FROM risk_store.velocity_attempts a WHERE a.sequence=t.sequence))+
+ (SELECT count(*) FROM risk_store.velocity_aliases x WHERE NOT EXISTS(SELECT 1 FROM risk_store.velocity_attempts a WHERE a.sequence=x.sequence))`).Scan(&left); err != nil || left != 0 {
+		t.Fatal("prune left journal rows or orphans", left, err)
+	}
+	if _, err := recovery.PrepareClosure(ctx, pruned); err != nil {
+		t.Fatal("a pruned applied head blocked closure", err)
+	}
+	if _, err := recovery.ResumeApplied(ctx, pruned); err != nil {
+		t.Fatal("a pruned applied head blocked resume", err)
+	}
+	// A tampered watermark proves nothing.
+	if _, err := cfg.Pool.Raw().Exec(ctx, `UPDATE risk_store.velocity_prune_watermarks SET seal=set_byte(seal,0,get_byte(seal,0)#1) WHERE tenant_id='prune-tenant'`); err != nil {
+		t.Fatal(err)
+	}
+	var unavailable identity.UnavailableError
+	if _, err := recovery.PrepareClosure(ctx, pruned); !errors.As(err, &unavailable) {
+		t.Fatal("a tampered watermark granted closure", err)
+	}
+	if _, err := cfg.Pool.Raw().Exec(ctx, `UPDATE risk_store.velocity_prune_watermarks SET seal=set_byte(seal,0,get_byte(seal,0)#1) WHERE tenant_id='prune-tenant'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// A head deleted outside the prune still blocks closure.
+	lost := applyOne("lost-tenant", 92)
+	for _, table := range []string{"velocity_aliases", "velocity_snapshots", "velocity_targets", "velocity_attempts"} {
+		if _, err := cfg.Pool.Raw().Exec(ctx, `DELETE FROM risk_store.`+table+` WHERE sequence IN(SELECT sequence FROM risk_store.velocity_attempts WHERE tenant_id='lost-tenant')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := recovery.PrepareClosure(ctx, lost); !errors.As(err, &unavailable) {
+		t.Fatal("a head lost outside the prune granted closure", err)
+	}
+
+	// Unresolved and recent history stays, and the prune never waits on a
+	// live writer holding the shared scope lock and a row lock.
+	pending, err := journal.RecordAttempt(ctx, prepare(now, "busy-tenant", "pending"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = pending // stays pending, so unresolved
+	resolved, err := journal.RecordAttempt(ctx, prepare(now, "busy-tenant", "resolved"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.RecordResult(ctx, resolved, risk.CounterNotCommitted, nil); err != nil {
+		t.Fatal(err)
+	}
+	locked, err := journal.RecordAttempt(ctx, prepare(now, "busy-tenant", "locked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.RecordResult(ctx, locked, risk.CounterNotCommitted, nil); err != nil {
+		t.Fatal(err)
+	}
+	age("busy-tenant")
+	writer, err := cfg.Pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(context.Background()) }()
+	if err := journal.state.scopeLock(ctx, writer, "busy-tenant", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Exec(ctx, `SELECT 1 FROM risk_store.velocity_attempts WHERE tenant_id='busy-tenant' AND sequence=$1 FOR UPDATE`, locked.state.sequence); err != nil {
+		t.Fatal(err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+	busy, err := journal.Prune(bounded, "busy-tenant", 8)
+	cancel()
+	if err != nil || busy.Pruned != 1 {
+		t.Fatal("prune waited on a live writer or pruned unresolved or locked history", busy, err)
+	}
+	if err := writer.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	oldest, retained, err := journal.RetainedThrough(ctx, "busy-tenant", now)
+	if err != nil || !retained || oldest.After(now) {
+		t.Fatal("unresolved history not reported as retained", err)
+	}
+
+	// The candidate scan is index-backed.
+	tx, err := cfg.Pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan=off`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(ctx, `EXPLAIN SELECT sequence,replay_position FROM risk_store.velocity_attempts
+ WHERE tenant_id=$1 AND namespace_digest=$2 AND recorded_at<=$3
+ AND replay_position IS NOT NULL AND outcome IN('committed','not_committed') ORDER BY recorded_at,sequence LIMIT 9 FOR UPDATE SKIP LOCKED`, "busy-tenant", journal.state.namespace, now.Add(-VelocityPruneAge))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, line)
+	}
+	rows.Close()
+	_ = tx.Rollback(ctx)
+	t.Logf("velocity prune candidate plan:\n%s", strings.Join(plan, "\n"))
+	if text := strings.Join(plan, "\n"); !strings.Contains(text, "risk_velocity_replay") || !strings.Contains(text, "recorded_at <=") || strings.Contains(text, "Sort") {
+		t.Fatal("prune candidates are not read through the replay index")
+	}
+
+	// A stale retry of possibly pruned history fails closed.
+	var expired VelocityAttemptExpiredError
+	if attempt, err := journal.RecordAttempt(ctx, prepare(now.Add(-2*time.Hour), "stale-tenant", "stale")); !errors.As(err, &expired) || !errors.Is(err, risk.ErrInvalidCounterCommand) || attempt != (VelocityAttempt{}) {
+		t.Fatal("a stale retry was journaled afresh", err)
+	}
+	if _, err := journal.Prune(ctx, "Bad Tenant", 8); err == nil {
+		t.Fatal("prune accepted an invalid tenant")
+	}
+}
