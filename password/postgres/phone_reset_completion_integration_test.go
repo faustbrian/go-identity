@@ -143,8 +143,8 @@ ALTER TABLE audit.records ADD CONSTRAINT phone_reset_complete_stop CHECK(outcome
 			t.Fatal(err)
 		}
 	}
-	if profile == phoneResetAbandonedProfile {
-		proveAbandonedPhoneResetCompletion(t, ctx, pool, completion, input, command, kernel.UserAnonymizeCascadeScope{TenantID: request.TenantID, UserID: source.recipient.User.ID}, before, func() (password.CredentialSnapshot, error) {
+	if profile == phoneResetAbandonedProfile || profile == phoneResetAbandonedBeforeRetentionProfile {
+		proveAbandonedPhoneResetCompletion(t, ctx, pool, completion, input, command, profile == phoneResetAbandonedBeforeRetentionProfile, kernel.UserAnonymizeCascadeScope{TenantID: request.TenantID, UserID: source.recipient.User.ID}, before, func() (password.CredentialSnapshot, error) {
 			return fresh().read().source.passwords.ReadPasswordCredential(ctx, password.CredentialKey{TenantID: request.TenantID, SubjectID: source.recipient.User.ID})
 		})
 		return
@@ -298,14 +298,22 @@ func testPhoneResetInvalidTOTP(t *testing.T, secret []byte, now time.Time) auth.
 // proves the owner's reconciler leaves a live lease alone, then rolls the
 // expired command back with a coordinator rebuilt from its retained binding:
 // no new password, sessions untouched, the journal aborted.
-func proveAbandonedPhoneResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, completion func() *PhonePasswordResetService, input phone.PasswordResetCompleteRequest, command identity.CommandID, scope kernel.UserAnonymizeCascadeScope, before password.CredentialSnapshot, current func() (password.CredentialSnapshot, error)) {
+func proveAbandonedPhoneResetCompletion(t *testing.T, ctx context.Context, pool *database.Pool, completion func() *PhonePasswordResetService, input phone.PasswordResetCompleteRequest, command identity.CommandID, beforeRetention bool, scope kernel.UserAnonymizeCascadeScope, before password.CredentialSnapshot, current func() (password.CredentialSnapshot, error)) {
 	t.Helper()
-	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.phone_reset_abandon() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost commit'; END $$;
-CREATE CONSTRAINT TRIGGER phone_reset_abandon AFTER INSERT ON audit.records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.outcome=1) EXECUTE FUNCTION public.phone_reset_abandon()`); err != nil {
+	// The success audit's commit is lost, or, before retention, the output
+	// retention's commit, so only the start marker and declaration remain.
+	abandon, drop := `CREATE FUNCTION public.phone_reset_abandon() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost commit'; END $$;
+CREATE CONSTRAINT TRIGGER phone_reset_abandon AFTER INSERT ON audit.records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.outcome=1) EXECUTE FUNCTION public.phone_reset_abandon()`, `DROP TRIGGER phone_reset_abandon ON audit.records; DROP FUNCTION public.phone_reset_abandon()`
+	if beforeRetention {
+		abandon = `CREATE FUNCTION public.phone_reset_abandon() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost retention'; END $$;
+CREATE CONSTRAINT TRIGGER phone_reset_abandon AFTER UPDATE OF preparation_ciphertext ON identity.commands DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.purpose='identity.phone.password-reset-complete' AND NEW.preparation_ciphertext IS NOT NULL) EXECUTE FUNCTION public.phone_reset_abandon()`
+		drop = `DROP TRIGGER phone_reset_abandon ON identity.commands; DROP FUNCTION public.phone_reset_abandon()`
+	}
+	if _, err := pool.Raw().Exec(ctx, abandon); err != nil {
 		t.Fatal(err)
 	}
 	result, err := completion().PasswordResetComplete(ctx, input)
-	if _, dropErr := pool.Raw().Exec(ctx, `DROP TRIGGER phone_reset_abandon ON audit.records; DROP FUNCTION public.phone_reset_abandon()`); dropErr != nil {
+	if _, dropErr := pool.Raw().Exec(ctx, drop); dropErr != nil {
 		t.Fatal(dropErr)
 	}
 	if err == nil || result.Outcome == identity.CommitOutcomeCommitted {
@@ -322,6 +330,13 @@ CREATE CONSTRAINT TRIGGER phone_reset_abandon AFTER INSERT ON audit.records DEFE
 	}
 	if got := state(); got != "pending" {
 		t.Fatal("the lost commit did not leave the completion pending", got)
+	}
+	if beforeRetention {
+		var profile int16
+		var started, held, planned bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT preparation_profile,preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL,command_plan IS NOT NULL FROM identity.commands WHERE command_id=$1`, key).Scan(&profile, &started, &held, &planned); err != nil || profile != 4 || !started || held || planned {
+			t.Fatal("the lost retention did not leave a started, unattached, declared preparation", profile, started, held, planned, err)
+		}
 	}
 	reconcile := func() AbandonedCompletionReconcileResult {
 		t.Helper()

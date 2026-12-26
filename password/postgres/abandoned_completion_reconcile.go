@@ -17,10 +17,13 @@ import (
 // their retained preparation is erased in the same write); InProgress ones
 // held a live lease again. Unsettleable ones were refused with a typed
 // error (a would-be new commit, a scope or plan that is not this
-// registration's) and stay unchanged. Contended ones failed with anything
-// else: lock contention or a transient error, but also refusals kernel
-// recovery reports as unavailable, such as a command with no attached plan
-// or a registry admission mismatch, which a later pass will not settle.
+// registration's, or a registry admission or missing owner this
+// coordinator decides) and stay unchanged; a registration refusal can
+// settle on a later pass once a rolling upgrade registers the owner.
+// Contended ones failed with anything else: lock contention or a transient
+// error, but also a completion with no attached plan that kept no
+// declaration (prepared without kernel RetainResetCompletionDeclarations),
+// which a later pass will not settle.
 type AbandonedCompletionReconcileResult struct {
 	Settled, InProgress, Contended, Unsettleable int
 }

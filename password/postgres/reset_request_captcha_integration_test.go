@@ -49,8 +49,14 @@ func testNativeResetRequestCaptcha(t *testing.T, ctx context.Context, previous *
 	if err != nil {
 		t.Fatal("reset CAPTCHA preparation migration", err)
 	}
+	// The completion disconnect fixture's retention row may already have
+	// installed the counter step for its retained declarations.
+	var installed bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='identity.commands'::pg_catalog.regclass AND attname='preparation_declaration' AND NOT attisdropped)`).Scan(&installed); err != nil {
+		t.Fatal(err)
+	}
 	for _, migration := range history {
-		if migration.Version() == 31 {
+		if migration.Version() == 31 && !installed {
 			if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
 				t.Fatal("reset CAPTCHA preparation installation", err)
 			}

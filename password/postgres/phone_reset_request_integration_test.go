@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"net/url"
 	"strings"
 	"testing"
@@ -53,6 +54,24 @@ func TestNativePhonePasswordRecoveryKeyedRequestAnonymizationPending(t *testing.
 // delivery, audit and outbox effects use real owners and one kernel Work.
 func testPhonePasswordRecoveryRequest(t *testing.T, ctx context.Context, pool *database.Pool, config SigninConfig, selected phonePasswordRecoverySelection, input phone.PasswordResetRequestRequestSpec, admission *phonePasswordRecoveryRisk, original risk.PhoneEvidenceRequest, use risk.EvidenceUse, signup SignupConfig, keys *keyring.Provider, rollback, keyed bool, numbers *phone.NumberPolicy, riskConfig phonePasswordRecoveryRiskConfig, complete nativePhoneResetProfile, totpSecret []byte) {
 	t.Helper()
+	if complete == phoneResetAbandonedBeforeRetentionProfile {
+		// Only a completion that retained its declaration can be rolled back
+		// once lost before its output was retained.
+		var declared bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='identity.commands'::pg_catalog.regclass AND attname='preparation_declaration' AND NOT attisdropped)`).Scan(&declared); err != nil {
+			t.Fatal(err)
+		}
+		if !declared {
+			counter, err := (kernel.CounterPreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 900}).Load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Raw().Exec(ctx, counter[len(counter)-1].UpSQL()); err != nil {
+				t.Fatal("install the retained declaration column", err)
+			}
+		}
+		config.Coordinator.RetainResetCompletionDeclarations = true
+	}
 	if testPhonePasswordRecoveryLocalized(t, ctx, pool, config, selected, input, signup, keys, numbers, riskConfig, complete, totpSecret) {
 		return
 	}

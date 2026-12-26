@@ -18,6 +18,13 @@
   password comparison; an enrolled account's challenge consumes the CAPTCHA
   use with its continuation, and completion asks for no CAPTCHA.
 
+- With kernel `CoordinatorConfig.RetainResetCompletionDeclarations` on
+  their coordinator, reset, phone reset and email-OTP reset completions
+  retain their declaration, so the abandoned completion reconcilers can
+  roll back one lost before its final plan attached. Limitation: a
+  completion prepared without that opt-in, including every one prepared
+  before it, keeps no declaration and cannot be reconciled once abandoned
+  before plan attachment.
 - Add `AdminPasswordSetService.ReconcileAbandonedAdminPasswordSets` and the
   keyed service's forwarder: a trusted worker settles one bounded page of
   administrative password sets whose lease expired with no retry, rolling

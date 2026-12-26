@@ -110,6 +110,39 @@ func TestNativeEmailOTPPasswordResetAbandoned(t *testing.T) {
 	})
 }
 
+// A completion lost before its output was retained keeps only its retained
+// declaration (preparation profile 4); the reconciler rolls it back.
+func TestNativeEmailOTPPasswordResetAbandonedBeforeRetention(t *testing.T) {
+	withNativeEmailOTPReset(t, func(f *nativeEmailOTPResetFixture) {
+		before, err := f.service.base.repository.ReadPasswordCredential(f.ctx, password.CredentialKey{TenantID: signinTestTenant, SubjectID: f.user})
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := testNativeEmailOTPPasswordReset(t, f, "abandoned-retention")
+		key, _ := base64.RawURLEncoding.Strict().DecodeString(string(command))
+		var started, held, planned bool
+		var profile int16
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT preparation_profile,preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL,command_plan IS NOT NULL FROM identity.commands WHERE tenant_id=$1 AND command_id=$2 AND state='pending'`, signinTestTenant, key).Scan(&profile, &started, &held, &planned); err != nil || profile != 4 || !started || held || planned {
+			t.Fatal("the lost retention did not leave a started, unattached, declared preparation", profile, started, held, planned, err)
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND command_id=$2`, signinTestTenant, key); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := f.service.ReconcileAbandonedEmailOTPResetCompletions(f.ctx, kernel.AbandonedFeatureCursor{}, 64)
+		if err != nil || got.Settled != 1 || got.Contended != 0 || got.Unsettleable != 0 {
+			t.Fatal("the declared abandoned completion was not rolled back", got, err)
+		}
+		var state string
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, signinTestTenant, key).Scan(&state); err != nil || state != "aborted" {
+			t.Fatal("the declared abandoned completion did not end aborted", state, err)
+		}
+		after, err := f.service.base.repository.ReadPasswordCredential(f.ctx, password.CredentialKey{TenantID: signinTestTenant, SubjectID: f.user})
+		if err != nil || after.Authority() != before.Authority() || after.EncodedHash().String() != before.EncodedHash().String() {
+			t.Fatal("rolling back the declared completion changed the password", err)
+		}
+	})
+}
+
 func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture, mode string) identity.CommandID {
 	t.Helper()
 	oldSession, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password "))
@@ -194,6 +227,45 @@ func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if mode == "abandoned-retention" {
+		// Only the start marker commits: the retention write fails at commit,
+		// so the completion keeps its declaration and no output or plan.
+		var declared bool
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='identity.commands'::pg_catalog.regclass AND attname='preparation_declaration' AND NOT attisdropped)`).Scan(&declared); err != nil {
+			t.Fatal(err)
+		}
+		if !declared {
+			counter, err := (kernel.CounterPreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 518}).Load(f.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.pool.Raw().Exec(f.ctx, counter[len(counter)-1].UpSQL()); err != nil {
+				t.Fatal("install the retained declaration column", err)
+			}
+		}
+		config := f.config
+		config.Coordinator.RetainResetCompletionDeclarations = true
+		base, err := NewResetService(f.pool, config, f.keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		retaining, err := NewEmailOTPResetService(base, f.selected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `CREATE FUNCTION public.email_reset_lose_retention() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost retention'; END $$;
+CREATE CONSTRAINT TRIGGER email_reset_lose_retention AFTER UPDATE OF preparation_ciphertext ON identity.commands DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.purpose='identity.otp.password-reset' AND NEW.preparation_ciphertext IS NOT NULL) EXECUTE FUNCTION public.email_reset_lose_retention()`); err != nil {
+			t.Fatal(err)
+		}
+		result, err := retaining.PasswordReset(f.ctx, request)
+		if _, dropErr := f.pool.Raw().Exec(f.ctx, `DROP TRIGGER email_reset_lose_retention ON identity.commands; DROP FUNCTION public.email_reset_lose_retention()`); dropErr != nil {
+			t.Fatal(dropErr)
+		}
+		if err == nil || result.Outcome == identity.CommitOutcomeCommitted || result.CommandID == "" {
+			t.Fatal("the lost retention was reported committed", err, result.Outcome)
+		}
+		return result.CommandID
 	}
 	if mode == "abandoned" {
 		// The success audit's commit is lost after the journal claim, the

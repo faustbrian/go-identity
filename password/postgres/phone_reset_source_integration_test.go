@@ -54,6 +54,10 @@ func TestNativePhonePasswordRecoveryCompleteAbandoned(t *testing.T) {
 	testNativePhonePasswordRecoveryRequest(t, false, phoneResetAbandonedProfile)
 }
 
+func TestNativePhonePasswordRecoveryCompleteAbandonedBeforeRetention(t *testing.T) {
+	testNativePhonePasswordRecoveryRequest(t, false, phoneResetAbandonedBeforeRetentionProfile)
+}
+
 func TestNativePhonePasswordRecoveryCompleteWrongTOTP(t *testing.T) {
 	testNativePhonePasswordRecoveryRequest(t, false, phoneResetWrongTOTPProfile)
 }

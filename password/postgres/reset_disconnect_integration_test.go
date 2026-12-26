@@ -25,11 +25,16 @@ import (
 // Fault only the final protected transaction: request issuance, retained hash
 // preparation and reservation still use the real unmodified PostgreSQL owners.
 func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *ResetService, keys *keyring.Provider, mail resetRequestDeliveryPreparation, mailCrypto *envelope.Service, request password.ResetRequestRequest, signin *SigninService, signinConfig SigninConfig) {
-	for _, before := range []bool{true, false} {
-		name := "after-commit"
-		if before {
-			name = "before-commit"
-		}
+	// before-retention loses the preparation output's retention write after
+	// the start marker committed, so no output or plan is ever attached.
+	// The commit rows run first, without the counter preparation column, as a
+	// plain reset composition does; only before-retention installs it.
+	// after-retention loses only the retention write's acknowledgement: a
+	// retry with the same command ID resumes from the retained output.
+	// A committed row replaces the password; later rows sign in with it.
+	current := "synthetic-full-public-reset"
+	for _, name := range []string{"before-commit", "after-commit", "after-retention", "before-retention"} {
+		before, retention, retained := name != "after-commit" && name != "after-retention", name == "before-retention", name == "after-retention"
 		t.Run(name, func(t *testing.T) {
 			issued := request
 			issued.CommandID, _ = identity.NewCommandID()
@@ -54,6 +59,22 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			caller.Request.Resource.ID = authorization.ResourceID(user)
 			config := service.config()
 			config.Coordinator.LeaseDuration = 500 * time.Millisecond
+			// Only a completion that retained its declaration can be rolled
+			// back once lost before its final plan attached.
+			config.Coordinator.RetainResetCompletionDeclarations = retention
+			var declared bool
+			if err := service.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='identity.commands'::pg_catalog.regclass AND attname='preparation_declaration' AND NOT attisdropped)`).Scan(&declared); err != nil || declared {
+				t.Fatal("the commit rows must run without the declaration column", declared, err)
+			}
+			if retention {
+				counter, err := (kernel.CounterPreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 20}).Load(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := service.pool.Raw().Exec(ctx, counter[len(counter)-1].UpSQL()); err != nil {
+					t.Fatal("install the retained declaration column", err)
+				}
+			}
 			collected := 0
 			if config.CollectReset != nil {
 				collect := config.CollectReset
@@ -69,6 +90,9 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 				}
 			}
 			fault := &signinCommitFault{before: before, marker: "INSERT INTO identity_password.replacements"}
+			if retention || retained {
+				fault.marker = "SET preparation_ciphertext=$4"
+			}
 			pool, err := database.Connect(ctx, database.Config{DSN: service.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.DialFunc = fault.dial; return nil }})
 			if err != nil {
 				t.Fatal("completion disconnect pool unavailable")
@@ -93,6 +117,9 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 					t.Fatal(err)
 				}
 				for _, step := range history {
+					if kernel.RequireAbortedPasswordPreparationErasure(ctx, service.pool) == nil {
+						break
+					}
 					if _, err := service.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
 						t.Fatal("install the aborted preparation exemption", step.Name(), err)
 					}
@@ -115,7 +142,8 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			if err != nil {
 				t.Fatal(err)
 			}
-			if login, err := resetTestSignin(t, ctx, service.pool, signin, signinConfig, string(request.Identifier), []byte("synthetic-full-public-reset")); err != nil || login.State != auth.SignInStateAuthenticated {
+			replacement := "synthetic-disconnected-reset-" + name
+			if login, err := resetTestSignin(t, ctx, service.pool, signin, signinConfig, string(request.Identifier), []byte(current)); err != nil || login.State != auth.SignInStateAuthenticated {
 				t.Fatal("completion disconnect predecessor signin", err)
 			}
 			sessions := pgx.Identifier{config.Session.Schema, "sessions"}.Sanitize()
@@ -124,13 +152,35 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			if err := service.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM `+sessions+` WHERE tenant_id=$1 AND user_id=$2 AND state='active'`, request.TenantID, user).Scan(&activeBefore); err != nil || activeBefore == 0 {
 				t.Fatal("completion disconnect lacks active predecessor sessions", err)
 			}
-			secret, _ := primitive.NewSecret([]byte("synthetic-disconnected-reset-password"))
+			secret, _ := primitive.NewSecret([]byte(replacement))
 			defer secret.Destroy()
 			original, err := interrupted.ResetComplete(ctx, password.ResetCompleteRequest{TenantID: request.TenantID, CommandID: id, Token: proof, NewPassword: secret, Caller: caller, Origin: request.Origin, Network: request.Network, Device: request.Device})
 			if err == nil || !fault.hit.Load() || original.CommandID != id || original.Outcome != identity.CommitOutcomeUnknown || original.Validate() != nil || collected != 1 {
 				t.Fatal("completion disconnect fabricated commitment or lost original identity", err)
 			}
 			command, _ := base64.RawURLEncoding.DecodeString(string(id))
+			if retained {
+				// The original's lease answers InProgress until it lapses; the
+				// retry then resumes from the retained output and completes.
+				retryBound, stopRetry := context.WithTimeout(ctx, 5*time.Second)
+				defer stopRetry()
+				for {
+					retrySecret, _ := primitive.NewSecret([]byte(replacement))
+					retry, err := restarted.ResetComplete(retryBound, password.ResetCompleteRequest{TenantID: request.TenantID, CommandID: id, Token: proof, NewPassword: retrySecret, Caller: caller, Origin: request.Origin, Network: request.Network, Device: request.Device})
+					retrySecret.Destroy()
+					if err == nil && retry.CommandID == id && retry.Outcome == identity.CommitOutcomeCommitted {
+						break
+					}
+					if retry.Outcome != identity.CommitOutcomeInProgress {
+						t.Fatal("a completion retried after its retained output did not complete", retry.Outcome, err)
+					}
+					select {
+					case <-retryBound.Done():
+						t.Fatal("the retried completion stayed in progress")
+					case <-time.After(25 * time.Millisecond):
+					}
+				}
+			}
 			want, outcome := 1, identity.CommitOutcomeCommitted
 			if before {
 				want, outcome = 0, identity.CommitOutcomeNotCommitted
@@ -155,6 +205,36 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 				}
 			}
 			assertEffects(want, want)
+			if retention {
+				// Only the start marker committed: the allowlisted reset
+				// declaration lets the worker abort it with no effect.
+				var started, held, planned bool
+				if err := service.pool.Raw().QueryRow(ctx, `SELECT preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL,command_plan IS NOT NULL FROM identity.commands WHERE command_id=$1 AND state='pending'`, command).Scan(&started, &held, &planned); err != nil || !started || held || planned {
+					t.Fatal("the lost retention did not leave a started, unattached preparation", started, held, planned, err)
+				}
+				bounded, stop := context.WithTimeout(ctx, 5*time.Second)
+				defer stop()
+				for {
+					reconciled, _, err := restarted.ReconcileAbandonedResetCompletions(bounded, kernel.AbandonedFeatureCursor{}, 64)
+					if err == nil && reconciled.Settled == 1 {
+						break
+					}
+					if err != nil || reconciled.Unsettleable != 0 || reconciled.Contended != 0 {
+						t.Fatal("the unattached reset preparation was refused", reconciled, err)
+					}
+					select {
+					case <-bounded.Done():
+						t.Fatal("the unattached reset preparation was not reconciled")
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+				var state string
+				if err := service.pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, command).Scan(&state); err != nil || state != "aborted" {
+					t.Fatal("the unattached reset preparation did not end aborted", state, err)
+				}
+				assertEffects(1, 2)
+				return
+			}
 			query := identity.RecoveryQuery{CommandID: id, TenantID: request.TenantID, UserID: identity.UserID(user), ActorID: identity.ActorID(signinTestActor), ActorKind: authorization.SubjectServiceAccount, OperationID: resetOperation().OperationID, RecordID: string(credential)}
 			bounded, stop := context.WithTimeout(ctx, 3*time.Second)
 			defer stop()
@@ -287,12 +367,13 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 				if terminal.CredentialVersion != predecessor.Authority().Credential.Version+1 || !terminal.SessionsRevoked {
 					t.Fatal("recovered completion lost successors")
 				}
-				if login, err := resetTestSignin(t, ctx, service.pool, signin, signinConfig, string(request.Identifier), []byte("synthetic-full-public-reset")); err != nil || login.State != auth.SignInStateRejected {
+				if login, err := resetTestSignin(t, ctx, service.pool, signin, signinConfig, string(request.Identifier), []byte(current)); err != nil || login.State != auth.SignInStateRejected {
 					t.Fatal("recovered completion retained old-password signin", err)
 				}
-				if login, err := resetTestSignin(t, ctx, service.pool, signin, signinConfig, string(request.Identifier), []byte("synthetic-disconnected-reset-password")); err != nil || login.State != auth.SignInStateAuthenticated {
+				if login, err := resetTestSignin(t, ctx, service.pool, signin, signinConfig, string(request.Identifier), []byte(replacement)); err != nil || login.State != auth.SignInStateAuthenticated {
 					t.Fatal("recovered completion cannot use replacement password", err)
 				}
+				current = replacement
 			}
 		})
 	}

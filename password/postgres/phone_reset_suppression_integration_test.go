@@ -290,6 +290,10 @@ const phoneResetSuppressionProfile nativePhoneResetProfile = phoneResetModernInp
 
 const phoneResetAbandonedProfile nativePhoneResetProfile = phoneResetSuppressionProfile + 1
 
+// phoneResetAbandonedBeforeRetentionProfile loses the completion's output
+// retention, so only its retained declaration (profile 4) remains.
+const phoneResetAbandonedBeforeRetentionProfile nativePhoneResetProfile = phoneResetAbandonedProfile + 1
+
 // phoneResetSuppressionInitiations counts the fresh initiations the
 // suppression proof evaluates beyond the harness's eligible one.
 const phoneResetSuppressionInitiations = 3
