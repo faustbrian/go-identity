@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add `ProxyPreviewExpiryMigrationSource` and
+  `ProxyPreviewService.EraseExpiredBindings`. The source adds `expired_at` and
+  the terminal expired binding version 4 to the retirement clock-lead check,
+  in three rerunnable stages (expand NOT VALID, validate, cutover), keeping
+  the clock-lead marker and appending `ProxyPreviewExpiryMarker`; it refuses a
+  clock-lead check without retirement with SQLSTATE 55000, so install the lead
+  retirement schema first. A later lead retirement or clock lead finds its
+  own check and changes nothing. The sweep pages expired version-1 bindings by
+  a watermark cursor and erases their sealed proof, skipping any whose
+  callback claim has no terminal journal; it needs no authentication of the
+  binding, so one that no longer opens never stalls later passes. Retirement
+  discovery and the global-compromise preview listing treat an expired
+  binding as nothing to retire. `ProxyPreviewExpiryStorageSQL` reports
+  whether the expired branch is installed.
 - Every caller-cause check now uses `identity.CallerCause`: a passed deadline
   whose timer has not yet set the context error is reported as the caller's
   deadline, not as an outage or a denial. The commit decision of a bind,

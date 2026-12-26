@@ -308,7 +308,9 @@ func (g *proxyGlobalOrigin) list(ctx context.Context, after identity.PreAuthTran
 		if i == int(limit)-1 && len(data) > int(limit) {
 			page.NextAfterFlowID = flow
 		}
-		if r.version == "3" {
+		// A retired original, or an expired preview binding whose proof is
+		// already erased, has nothing left to retire.
+		if r.version == "3" || r.version == "4" && g.kind == kernel.OAuthProxyRetirePreview {
 			continue
 		}
 		if r.version != "1" && r.version != "2" {

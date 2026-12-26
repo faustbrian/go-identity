@@ -198,6 +198,12 @@ func (d proxyRetirementDiscovery) match(ctx context.Context, disable ProviderAut
 	switch row.version {
 	case "3":
 		return ProxyRetirementOrigin{}, false, nil
+	case "4":
+		// An expired preview binding has no proof left to retire.
+		if d.preview != "" {
+			return ProxyRetirementOrigin{}, false, nil
+		}
+		return ProxyRetirementOrigin{}, false, identity.UnavailableError{}
 	case "1", "2":
 	default:
 		return ProxyRetirementOrigin{}, false, identity.UnavailableError{}
