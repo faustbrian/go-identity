@@ -215,6 +215,11 @@ func (a OAuthPublicOIDCAdministration) InstallSigningKey(ctx context.Context, ki
 	return a.native.InstallSigningKey(ctx, kid, key)
 }
 
+// PublishSigningKeys durably publishes every installed key.
+func (a OAuthPublicOIDCAdministration) PublishSigningKeys(ctx context.Context) ([]oauth.PublicSigningKey, error) {
+	return a.native.PublishSigningKeys(ctx)
+}
+
 // ActivateSigningKey selects an already published key through native authority.
 func (a OAuthPublicOIDCAdministration) ActivateSigningKey(ctx context.Context, kid string) error {
 	return a.native.ActivateSigningKey(ctx, kid)

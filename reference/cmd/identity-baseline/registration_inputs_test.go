@@ -89,6 +89,14 @@ func registrationInputFixture(t *testing.T) registrationInputs {
 }
 
 func TestBaselineRegistrationSelectsTheNativePublicRouteWithoutProvisioning(t *testing.T) {
+	// The default (JWT) and opaque access formats both compose the issuer.
+	for _, format := range []string{"", "opaque"} {
+		t.Run("access-format-"+format, func(t *testing.T) { proveBaselineRegistrationSelection(t, format) })
+	}
+}
+
+func proveBaselineRegistrationSelection(t *testing.T, format string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	directory := filepath.Join(t.TempDir(), "baseline")
@@ -101,6 +109,7 @@ func TestBaselineRegistrationSelectsTheNativePublicRouteWithoutProvisioning(t *t
 		t.Fatal(err)
 	}
 	input := registrationInputFixture(t)
+	input.AccessFormat = format
 	raw, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal("fixture encoding unavailable")
@@ -242,4 +251,26 @@ func registrationByteSequence(length int) []any {
 		sequence[index] = index + 1
 	}
 	return sequence
+}
+
+func TestBaselineRegistrationDefaultsToJWTAccess(t *testing.T) {
+	const origin = "https://baseline.example"
+	for selected, want := range map[string]struct {
+		format oauth.AccessFormat
+		jwks   string
+	}{
+		"":       {oauth.AccessFormatJWT, origin + "/.well-known/jwks.json"},
+		"jwt":    {oauth.AccessFormatJWT, origin + "/.well-known/jwks.json"},
+		"opaque": {oauth.AccessFormatOpaque, ""},
+	} {
+		format, jwks, ok := baselineAccessFormat(selected, origin)
+		if !ok || format != want.format || jwks != want.jwks {
+			t.Fatal("baseline access format selection", selected, format, jwks)
+		}
+	}
+	for _, refused := range []string{"JWT", "at+jwt", "none", " opaque"} {
+		if _, _, ok := baselineAccessFormat(refused, origin); ok {
+			t.Fatal("baseline accepted an unknown access format", refused)
+		}
+	}
 }

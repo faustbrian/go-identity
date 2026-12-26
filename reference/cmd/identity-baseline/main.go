@@ -171,6 +171,13 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 		if err := admin.BootstrapInitialAccessToken(bounded, graph.registrationExpiry); err != nil {
 			return err
 		}
+		// JWT access requires a durable active signing key that this process
+		// also holds: install, publish and activate the original key.
+		if graph.signing.jwt {
+			if err := provisionBaselineSigning(bounded, graph); err != nil {
+				return err
+			}
+		}
 		_, err = io.WriteString(output, "original local registration token provisioned; no token renewed or listener opened\n")
 		return err
 	}
@@ -417,4 +424,25 @@ func serveBaselineOnListener(ctx context.Context, graph *baselineGraph, o option
 		servingErr = nil
 	}
 	return errors.Join(servingErr, shutdownErr)
+}
+
+// provisionBaselineSigning makes the original issuer key the durable active
+// signing key. Installing the same original key again is the native owner's
+// idempotent replay; any other durable state is refused there.
+func provisionBaselineSigning(ctx context.Context, graph *baselineGraph) error {
+	// The native signing lifecycle runs only in an initialized graph.
+	if err := graph.features.Initialize(ctx); err != nil {
+		return err
+	}
+	admin, err := graph.features.OAuthPublicOIDCAdministration()
+	if err != nil {
+		return err
+	}
+	if err := admin.InstallSigningKey(ctx, graph.signing.kid, graph.signing.key); err != nil {
+		return err
+	}
+	if _, err := admin.PublishSigningKeys(ctx); err != nil {
+		return err
+	}
+	return admin.ActivateSigningKey(ctx, graph.signing.kid)
 }

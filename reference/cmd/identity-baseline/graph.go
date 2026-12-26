@@ -47,6 +47,9 @@ type baselineGraph struct {
 	http               *httpclient.Client
 	audits             *localAuditCustody
 	registrationExpiry time.Time
+	// signing is the original issuer key; JWT access makes it the durable
+	// active signing key at provisioning.
+	signing baselineSigning
 	// lifecycle is set only by -hibp-lifecycle; password screening then goes
 	// through the native configuration, risk-policy and directory owners.
 	lifecycle     *reference.ManagedHIBPLifecycleControls
@@ -449,10 +452,11 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 	configured.HTTPSession = &reference.HTTPSessionConfiguration{Transport: session.CredentialCookie, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(o.origin)}, RateNamespace: "local-session", EmergencyMaximumKeys: 128, Degraded: func(ctx context.Context, _ identityhttp.SafeRateEvent) error { return ctx.Err() }}
 	dependencies := reference.ReferenceDependencies{PostgreSQL: pool, EnvelopeKeys: envelope, DeliverySender: sender}
 	if o.registrationFile != "" {
-		selection, selectionErr := configureBaselineRegistration(ctx, &configured, o, secrets, registration)
+		selection, signing, selectionErr := configureBaselineRegistration(ctx, &configured, o, secrets, registration)
 		if selectionErr != nil {
 			return nil, selectionErr
 		}
+		g.signing = signing
 		// The store set owns a lifetime that outlives startup and ends with
 		// graph.close, so it must not derive from this startup context.
 		//glippy:ignore callee-drops-context -- stores own a lifetime independent of the startup context; graph.close ends it.

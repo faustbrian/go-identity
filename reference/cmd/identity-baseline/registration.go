@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/json"
@@ -43,20 +44,24 @@ func (key *registrationKey) UnmarshalJSON(raw []byte) error {
 // Original issuer custody is supplied by the operator. This command never
 // creates, replaces or persists these credentials, including during init.
 type registrationInputs struct {
-	Owner                  string                     `json:"owner"`
-	Environment            string                     `json:"environment"`
-	Resource               string                     `json:"resource"`
-	Redirects              []string                   `json:"redirects"`
-	Scopes                 []string                   `json:"scopes"`
-	AllowedScopes          []string                   `json:"allowedScopes"`
-	PolicyVersion          uint64                     `json:"policyVersion"`
-	ConfiguredClientID     string                     `json:"configuredClientID"`
-	ConfiguredClientSecret string                     `json:"configuredClientSecret"`
-	InitialAccessToken     string                     `json:"initialAccessToken"`
-	SigningKeyID           string                     `json:"signingKeyID"`
-	SigningKeyPEM          string                     `json:"signingKeyPEM"`
-	Keys                   map[string]registrationKey `json:"keys"`
-	ExpiresAt              time.Time                  `json:"expiresAt"`
+	Owner                  string   `json:"owner"`
+	Environment            string   `json:"environment"`
+	Resource               string   `json:"resource"`
+	Redirects              []string `json:"redirects"`
+	Scopes                 []string `json:"scopes"`
+	AllowedScopes          []string `json:"allowedScopes"`
+	PolicyVersion          uint64   `json:"policyVersion"`
+	ConfiguredClientID     string   `json:"configuredClientID"`
+	ConfiguredClientSecret string   `json:"configuredClientSecret"`
+	InitialAccessToken     string   `json:"initialAccessToken"`
+	SigningKeyID           string   `json:"signingKeyID"`
+	SigningKeyPEM          string   `json:"signingKeyPEM"`
+	// AccessFormat selects the issuer's access tokens: "jwt" (the default when
+	// empty) issues RFC 9068 ES256 JWT access with a jwks_uri, "opaque" keeps
+	// opaque tokens. Any other value is refused.
+	AccessFormat string                     `json:"accessFormat,omitempty"`
+	Keys         map[string]registrationKey `json:"keys"`
+	ExpiresAt    time.Time                  `json:"expiresAt"`
 }
 
 func (registrationInputs) Format(w fmt.State, _ rune) {
@@ -101,9 +106,17 @@ func loadRegistrationInputs(path string) (registrationInputs, error) {
 	return out, nil
 }
 
-func configureBaselineRegistration(ctx context.Context, c *reference.StoreConfiguration, o options, secrets credentials, input registrationInputs) (reference.OAuthDynamicRegistrationConfiguration, error) {
-	invalid := func() (reference.OAuthDynamicRegistrationConfiguration, error) {
-		return reference.OAuthDynamicRegistrationConfiguration{}, errCredentials
+// baselineSigning is the original issuer key provisioning must make the
+// durable active signing key when the issuer uses JWT access.
+type baselineSigning struct {
+	kid string
+	key *ecdsa.PrivateKey
+	jwt bool
+}
+
+func configureBaselineRegistration(ctx context.Context, c *reference.StoreConfiguration, o options, secrets credentials, input registrationInputs) (reference.OAuthDynamicRegistrationConfiguration, baselineSigning, error) {
+	invalid := func() (reference.OAuthDynamicRegistrationConfiguration, baselineSigning, error) {
+		return reference.OAuthDynamicRegistrationConfiguration{}, baselineSigning{}, errCredentials
 	}
 	for _, value := range input.Keys {
 		for _, baseline := range secrets.Keys {
@@ -114,6 +127,10 @@ func configureBaselineRegistration(ctx context.Context, c *reference.StoreConfig
 	}
 	issuer, err := oauth.NewIssuer(o.origin)
 	if err != nil {
+		return invalid()
+	}
+	accessFormat, jwksURI, ok := baselineAccessFormat(input.AccessFormat, o.origin)
+	if !ok {
 		return invalid()
 	}
 	owner, err := oauth.NewPlatformOwner(input.Owner)
@@ -174,15 +191,30 @@ func configureBaselineRegistration(ctx context.Context, c *reference.StoreConfig
 	counters.EnforceLockouts = true
 	counters.CommandCounters = &risk.CommandCounterPolicyConfig{Policy: counters.CommandCounters.Policy}
 	c.OAuthPublicOIDC = &reference.OAuthPublicOIDCConfiguration{
-		Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: input.Environment, Resource: input.Resource, Scopes: scopes, OIDCScopes: openid,
+		Protocol: oauth.Config{AccessFormat: accessFormat, Issuer: issuer, Environment: input.Environment, Resource: input.Resource, Scopes: scopes, OIDCScopes: openid,
 			Clients: []oauth.Client{{ID: input.ConfiguredClientID, Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: input.Redirects, Scopes: input.Scopes, Resource: input.Resource}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier},
 			ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, TenantID: baselineTenant, Redirects: input.Redirects, Scopes: scopes, PublicClients: true, PublicOIDC: true,
 				DynamicRegistration: &oauth.DynamicRegistrationPolicy{Audience: o.origin + "/oauth2/register", Version: input.PolicyVersion, AllowedScopes: input.AllowedScopes}},
-			Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: o.origin + "/oauth2/authorize", TokenEndpoint: o.origin + "/oauth2/token", RevocationEndpoint: o.origin + "/oauth2/revoke"},
+			Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: o.origin + "/oauth2/authorize", TokenEndpoint: o.origin + "/oauth2/token", RevocationEndpoint: o.origin + "/oauth2/revoke", JWKSURI: jwksURI},
 			Clock:     clock.System{}, MaximumDuration: c.OTP.Timeout, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour},
 		Schema: "oauth_store", TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: input.Keys["intent"], ActiveEnvelopeKeyID: "delivery-envelope",
 		Coordinator: c.PasswordSignup.Native.Coordinator, RequestKeys: requestKeys, PolicyID: input.Owner, Counters: counters, SigningAuthority: signing, SubjectKey: input.Keys["subject"],
 	}
 	c.HTTPOAuthPublicOIDC = &reference.HTTPOAuthPublicOIDCConfiguration{Namespace: "local-oauth", EmergencyMaximumKeys: 128, Degraded: func(ctx context.Context, _ identityhttp.SafeRateEvent) error { return ctx.Err() }}
-	return reference.OAuthDynamicRegistrationConfiguration{Enabled: true, InitialAccessToken: input.InitialAccessToken}, nil
+	return reference.OAuthDynamicRegistrationConfiguration{Enabled: true, InitialAccessToken: input.InitialAccessToken},
+		baselineSigning{kid: input.SigningKeyID, key: private, jwt: accessFormat == oauth.AccessFormatJWT}, nil
+}
+
+// baselineAccessFormat selects the baseline issuer's access tokens. JWT
+// access is the default, advertised through the canonical jwks_uri; opaque
+// stays selectable and advertises none. Any other selection is refused.
+func baselineAccessFormat(selected, origin string) (oauth.AccessFormat, string, bool) {
+	switch selected {
+	case "", "jwt":
+		return oauth.AccessFormatJWT, origin + "/.well-known/jwks.json", true
+	case "opaque":
+		return oauth.AccessFormatOpaque, "", true
+	default:
+		return 0, "", false
+	}
 }

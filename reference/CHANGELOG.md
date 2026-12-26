@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The local baseline OAuth registration issues RFC 9068 ES256 JWT access by
+  default and advertises `jwks_uri`; set `accessFormat` to `opaque` in the
+  registration file to keep opaque access. With JWT access,
+  `provision-oauth-registration` makes the original signing key the durable
+  active key, so readiness holds once serving restores it. Public and
+  confidential OIDC administration gain `PublishSigningKeys`.
+
 - Breaking: organization deletion now reconciles the authorization,
   authorization/valkey and audit consumers. `OrganizationDeletionClosureConfiguration`
   requires `AuthorizationEvidenceKey`, `AuthorizationBatchLimit` (1..1000),

@@ -769,6 +769,17 @@ func (a OAuthConfidentialOIDCAdministration) InstallSigningKey(ctx context.Conte
 	return a.state.features.oauthConfidentialOIDC.signing.Install(work, kid, key)
 }
 
+// PublishSigningKeys durably publishes every installed key and returns the
+// published public keys, as the JWKS route does on read.
+func (a OAuthConfidentialOIDCAdministration) PublishSigningKeys(ctx context.Context) ([]oauth.PublicSigningKey, error) {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return a.state.features.oauthConfidentialOIDC.signing.PublicKeys(work)
+}
+
 // ActivateSigningKey selects an already published key through the native
 // lifecycle. It cannot activate out of order or bypass durable authority.
 func (a OAuthConfidentialOIDCAdministration) ActivateSigningKey(ctx context.Context, kid string) error {

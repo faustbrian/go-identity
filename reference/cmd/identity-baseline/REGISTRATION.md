@@ -21,6 +21,7 @@ Supply a separate, operator-owned `0600` JSON file, at most 32 KiB, containing:
 | `configuredClientID`, `configuredClientSecret` | The existing configured Basic client identifier and original native token-shaped secret |
 | `initialAccessToken` | The original native registration token, distinct from the Basic secret |
 | `signingKeyID`, `signingKeyPEM` | Original key identifier and SEC1 `EC PRIVATE KEY` PEM for the native P-256 owner |
+| `accessFormat` | Optional: `jwt` (the default) issues RFC 9068 ES256 JWT access tokens and advertises `jwks_uri`; `opaque` keeps opaque access tokens |
 | `keys` | Four independent nonzero 32-byte JSON byte arrays named `token`, `intent`, `request`, `subject`; none may reuse baseline entropy |
 | `expiresAt` | The original token expiry in RFC 3339 format, with microsecond precision, for explicit provisioning |
 
