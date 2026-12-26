@@ -41,7 +41,6 @@
   existing registration file without `accessFormat` now selects JWT access;
   run `provision-oauth-registration` again before `serve`, or set
   `accessFormat` to `opaque` to keep opaque access.
-||||||| parent of 82ce418d0 (docs(reference): note API-key deletion reconcile)
 
 - Breaking: organization deletion now reconciles the authorization,
   authorization/valkey and audit consumers. `OrganizationDeletionClosureConfiguration`
@@ -94,7 +93,6 @@
 - Register phone change as an OTP anonymization recoverer.
 - Register phone enrollment as an OTP anonymization recoverer, so a graph
   with phone enrollment no longer refuses the OTP anonymization worker.
-||||||| parent of 5960393e2 (feat(reference): reconcile authorization and audit)
 - Username and verified-phone password sign-in can offer security keys:
   list "security-key" in Username.TOTP.Challenge.AllowedMethods or
   PhoneSignin.TOTP.Challenge.AllowedMethods with SecurityKeys.Assertion
