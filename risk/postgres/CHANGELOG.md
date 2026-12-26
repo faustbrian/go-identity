@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeContributor`, the `identity/risk` user anonymization
+  consumer, with `UserAnonymizeMigrationSource` for its checkpoint. Expired
+  issued and CAPTCHA evidence of the user keeps its digests, versions, state
+  and command, while its sealed response is replaced by a tombstone that
+  never opens (or removed from finished CAPTCHA evidence); a replay that
+  reaches it fails closed. Live evidence keeps the consumer pending, and the
+  acknowledgement waits until `VelocityWindow` (1s..1h) has passed since
+  admission, so Valkey velocity state has expired; pending results carry a
+  `RetryAfter`. The schema vetting allowlist covers the checkpoint.
+
 - Fix: the clock-lead swaps decide ownership of their replacement check from
   the comment marker alone. The expression digest after it is still written
   but no longer compared, so a PostgreSQL major upgrade that prints the
