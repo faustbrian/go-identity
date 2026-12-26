@@ -94,7 +94,7 @@ jobs:
           psql -h 127.0.0.1 -U test -d test -v ON_ERROR_STOP=1 -qc "SELECT pg_reload_conf()"
       - env:
           SERVICES: ${{ matrix.shard.services }}
-          COVER_DIR: ${{ runner.temp }}/cover
+          COVER_DIR: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/cover', runner.temp) || '' }}
         run: |
           if [[ -z "$SERVICES" ]]; then
             exec scripts/check.sh
@@ -199,7 +199,7 @@ jobs:
           PG_BIN: /usr/lib/postgresql/18/bin
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
-          COVER_DIR: ${{ runner.temp }}/cover
+          COVER_DIR: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/cover', runner.temp) || '' }}
         run: |
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
           "$RUNNER_TEMP/testenv" -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
@@ -243,7 +243,7 @@ jobs:
           CI_MODULE: password/postgres
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
-          COVER_DIR: ${{ runner.temp }}/cover
+          COVER_DIR: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/cover', runner.temp) || '' }}
         run: scripts/reference-ci.sh "$SHARD" "$SHARDS"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -312,7 +312,7 @@ jobs:
           CI_MODULE: ${{ matrix.module }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ matrix.shards }}
-          COVER_DIR: ${{ runner.temp }}/cover
+          COVER_DIR: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/cover', runner.temp) || '' }}
         run: |
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
           "$RUNNER_TEMP/testenv" -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
@@ -411,10 +411,11 @@ jobs:
 
   # Statement coverage per module, merged from every test job's profile.
   # Report-only: the per-module table goes to the step summary and the merged
-  # profiles to an artifact. Floors in .coverage-floors become a ratchet in
+  # profiles to an artifact. Profiling runs only on scheduled and dispatched
+  # runs: on every push it cost the slowest check shard its timeout headroom. Floors in .coverage-floors become a ratchet in
   # Required in a later change.
   coverage:
-    if: always()
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: [check, password-postgres, integration-required, reference]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
