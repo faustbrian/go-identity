@@ -142,7 +142,7 @@ func activateReferenceDeviceJWT(t *testing.T, ctx context.Context, server *refer
 		}
 		sub, _ := claims["sub"].(string)
 		// The keyed subject is opaque: never a raw internal user ID.
-		if len(sub) != 43 || claims["client_id"] != referenceDeviceClient || claims["iss"] != origin || claims["aud"] != "https://resource.example" || claims["scope"] != "identity:read" {
+		if len(sub) != 43 || claims["client_id"] != referenceDeviceClient || claims["iss"] != origin || !jwtAudience(claims["aud"], "https://resource.example") || claims["scope"] != "identity:read" {
 			t.Fatal("device JWT claims", claims)
 		}
 		signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
@@ -151,4 +151,11 @@ func activateReferenceDeviceJWT(t *testing.T, ctx context.Context, server *refer
 			t.Fatal("device JWT signature does not verify with the served JWKS key")
 		}
 	}
+}
+
+// jwtAudience reports whether aud is exactly the one resource, which RFC 9068
+// access tokens carry as a single-element array.
+func jwtAudience(aud any, resource string) bool {
+	list, ok := aud.([]any)
+	return ok && len(list) == 1 && list[0] == resource
 }
