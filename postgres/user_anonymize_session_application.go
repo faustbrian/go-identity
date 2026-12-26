@@ -176,6 +176,12 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 	case userAnonymizeAppliedRiskConsumer:
 		insert = insertUserAnonymizeRiskApplicationSQL
 		accepted = validUserAnonymizeRiskApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAuthorizationConsumer:
+		insert = insertUserAnonymizeAuthorizationApplicationSQL
+		accepted = validUserAnonymizeAuthorizationApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAuthorizationCacheConsumer:
+		insert = insertUserAnonymizeAuthorizationCacheApplicationSQL
+		accepted = validUserAnonymizeAuthorizationCacheApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
 	default:
 		return zero, identity.InvalidInputError{Field: "user_anonymize_application_consumer"}
 	}
@@ -372,6 +378,10 @@ func userAnonymizeApplicationReadSQL(consumer string) (string, error) {
 		return readUserAnonymizeOIDCApplicationSQL, nil
 	case userAnonymizeAppliedRiskConsumer:
 		return readUserAnonymizeRiskApplicationSQL, nil
+	case userAnonymizeAuthorizationConsumer:
+		return readUserAnonymizeAuthorizationApplicationSQL, nil
+	case userAnonymizeAuthorizationCacheConsumer:
+		return readUserAnonymizeAuthorizationCacheApplicationSQL, nil
 	}
 	return "", identity.InvalidInputError{Field: "user_anonymize_application_consumer"}
 }

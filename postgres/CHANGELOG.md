@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeAuthorization`, the owner of the `authorization` and
+  `authorization/valkey` anonymization consumers. `Erase` deletes, in one
+  transaction under the admission locks, the user's role assignment, the
+  role-set evidence whose subject is the user and the user's authority epoch
+  in every policy namespace of the tenant (through go-authorization
+  `EraseSubjectAuthorities`), and records `authorization` as Applied; a role-set
+  replay whose evidence was erased no longer has a receipt. `CompleteCache`
+  records `authorization/valkey` as cited NotApplicable. Add
+  `UserAnonymizeAuthorizationApplication` for both consumers,
+  `UserAnonymizeAuthorizationMigrationSource` (acknowledgements plus a
+  concurrent role-set evidence index) and
+  `RequireUserAnonymizeAuthorizationStorage`, which also requires the
+  go-authorization authority subject index.
+
 - `UserAnonymizeService.Request` answers a same-key replay of a committed
   admission from its journal even when the target's identity-self authority
   is absent, as it is once the authorization consumer erases it. A new
