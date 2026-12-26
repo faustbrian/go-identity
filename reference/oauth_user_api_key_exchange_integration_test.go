@@ -408,7 +408,11 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 	if introspect(child.AccessToken, child.Scope, true) != subject {
 		t.Fatal("child access changed the USER owner's keyed access subject")
 	}
-	// The external consumer pins the opaque access format.
+	// The external consumer pins the opaque access format, so JWT access runs
+	// natively and says so.
+	if os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_BINARY") != "" && f.jwt {
+		t.Log("JWT access: external USER-key exchange consumer skipped; it pins the opaque access format")
+	}
 	if binary := os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_BINARY"); binary != "" && !f.jwt {
 		if !referenceAdminInventoryLoopbackOrigin(base) || !referenceAdminInventoryLoopbackOrigin(origin) || response.TLS == nil ||
 			len(response.TLS.VerifiedChains) == 0 || len(response.TLS.PeerCertificates) == 0 {
