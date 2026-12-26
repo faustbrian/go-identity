@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"slices"
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -67,9 +68,15 @@ func TestModernPhoneResetSelectionNativeRecipientWindow(t *testing.T) {
 	if err != nil || len(last.Originals) != 0 || last.More || last.NextAfter != "" {
 		t.Fatalf("end of native recipient range leaked another subject: %+v %v", last, err)
 	}
-	for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+	// Each plan mode runs with and without index-only scans, so the bound
+	// cannot depend on whether VACUUM could mark the heap all-visible.
+	for _, mode := range []string{"force_custom_plan", "force_generic_plan", "index-only-off/force_custom_plan", "index-only-off/force_generic_plan"} {
 		tx := begin()
-		if _, err := tx.Exec(f.ctx, "SET LOCAL plan_cache_mode="+mode+`; SET LOCAL statement_timeout='2s'`); err != nil {
+		indexOnly, cache := "on", mode
+		if after, off := strings.CutPrefix(mode, "index-only-off/"); off {
+			indexOnly, cache = "off", after
+		}
+		if _, err := tx.Exec(f.ctx, "SET LOCAL enable_indexonlyscan="+indexOnly+"; SET LOCAL plan_cache_mode="+cache+`; SET LOCAL statement_timeout='2s'`); err != nil {
 			t.Fatal(err)
 		}
 		plan, raw, _, _, _ := probeHistoricalPhoneRetirementQuery(t, f.ctx, tx, observeModernPhoneResetInputsSQL,
@@ -130,6 +137,16 @@ func seedModernPhoneResetSelectionRows(t *testing.T, f historicalPhoneRetirement
  SELECT decode(lpad(to_hex(n),32,'0'),'hex'),$1,'identity.phone.password-reset-request',decode(repeat('03',32),'hex'),1,decode('a0','hex')
  FROM generate_series(1,6400) n WHERE n NOT IN (103,104)`, string(f.scope.TenantID)); err != nil {
 		t.Fatal("seed existing live claims for the populated range", err)
+	}
+	// Production-shaped density: one recipient's inputs are a small share of
+	// all mappings, so a command_id scan with a filter costs what it reads
+	// even when the heap is not all-visible and no index-only scan applies.
+	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.request_key_mappings
+ (namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest,command_id,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT $1,'unrelated-tenant-'||(n%50),'test-phone-initiator','service-account','POST','identity.unrelated',decode(lpad(to_hex(n),64,'f'),'hex'),
+ decode('02'||lpad(to_hex(n),30,'0'),'hex'),decode(repeat('03',32),'hex'),1,decode('a0','hex')
+ FROM generate_series(1,60000) n`, f.coordinator.requestKeys.Namespace); err != nil {
+		t.Fatal("seed unrelated tenant mappings", err)
 	}
 }
 

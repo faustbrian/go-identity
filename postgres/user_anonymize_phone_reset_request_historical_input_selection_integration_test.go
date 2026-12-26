@@ -400,7 +400,15 @@ func TestHistoricalPhoneResetInputSelectionBoundedPlan(t *testing.T) {
  INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
  SELECT command_id,tenant_id,route_id,fingerprint,fingerprint_key_version,safe_fields FROM identity.request_key_mappings
  WHERE command_id>=decode('01000000000000000000000000000001','hex') AND command_id<=decode('01000000000000000000000000001770','hex')
- AND get_byte(command_id,15)%3=0`, pgx.QueryExecModeSimpleProtocol, f.key); err != nil {
+ AND get_byte(command_id,15)%3=0;
+ -- Production-shaped density: 60000 mappings of other tenants and routes, so
+ -- a command_id scan with a filter costs what it reads even when the heap is
+ -- not all-visible and no index-only scan is available.
+ INSERT INTO identity.request_key_mappings
+ (namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest,command_id,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT m.namespace,'unrelated-tenant-'||(n%50),m.actor_id,m.actor_kind,m.method,'identity.unrelated',decode(lpad(to_hex(n),64,'f'),'hex'),
+ decode('02'||lpad(to_hex(n),30,'0'),'hex'),m.fingerprint,m.fingerprint_key_version,m.safe_fields
+ FROM identity.request_key_mappings m CROSS JOIN generate_series(1,60000) n WHERE m.command_id=$1`, pgx.QueryExecModeSimpleProtocol, f.key); err != nil {
 			t.Fatal("seed pre-cutoff historical input range and claimed neighbors", err)
 		}
 	})
@@ -417,43 +425,76 @@ func TestHistoricalPhoneResetInputSelectionBoundedPlan(t *testing.T) {
  FROM information_schema.columns WHERE table_schema='identity' AND table_name IN ('request_key_mappings','identity_command_id_claims','commands'))`).Scan(&engine, &indexes, &columns); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("engine=%s indexes=%s columns=%s; 12001 native mappings; 6000 historical range inputs, 60 sparse and 5940 dense; 6000 unrelated mappings; every third low-byte original claimed", engine, indexes, columns)
+	t.Logf("engine=%s indexes=%s columns=%s; 72001 native mappings; 6000 historical range inputs, 60 sparse and 5940 dense; 66000 unrelated mappings; every third low-byte original claimed", engine, indexes, columns)
 	t.Log("New query incremental cost with no predecessor. Actual bytea/string/int bindings, one discarded warmup and three warm samples per normal/custom/generic plan. Setup, pool acquisition, cold cache, concurrent load, codec and full consumer operation are excluded; plans measure the raw bounded native range, not a production workload.")
+	// A heap VACUUM could not mark all-visible makes the partial index pay heap
+	// fetches like any other index. Each plan mode runs with and without
+	// index-only scans, so the bound cannot depend on visibility-map state.
 	for _, mode := range []string{"auto", "force_custom_plan", "force_generic_plan"} {
-		for _, tc := range []struct {
-			name, tenant string
-			after        []byte
-		}{
-			{"dense-start", "selection-dense", []byte{}},
-			{"dense-deep", "selection-dense", historicalPhoneSelectionPlanKey(3000)},
-			{"sparse", "selection-sparse", []byte{}},
-			{"absent-tenant", "selection-absent", []byte{}},
-			{"exhausted", "selection-dense", bytes.Repeat([]byte{0xff}, 16)},
-		} {
-			t.Run(mode+"/"+tc.name, func(t *testing.T) {
-				for sample := range 4 {
-					func() {
-						tx, err := f.pool.Raw().Begin(f.ctx)
-						if err != nil {
-							t.Fatal(err)
-						}
-						defer func() { _ = rollbackPreparation(tx) }()
-						if _, err := tx.Exec(f.ctx, "SET LOCAL plan_cache_mode="+mode+`; SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='1s'`); err != nil {
-							t.Fatal(err)
-						}
-						args := []any{f.coordinator.requestKeys.Namespace, tc.tenant, tc.after, 17}
-						plan, raw, elapsed, types, oids := probeHistoricalPhoneRetirementQuery(t, f.ctx, tx, historicalPhoneResetInputPageSQL, args)
-						if !historicalPhoneSelectionBoundedPlan(plan, 17) {
-							t.Fatalf("raw historical range was not bounded by the installed partial index: %s", raw)
-						}
-						if sample != 0 {
-							t.Logf("sample=%d SQL=%s typed_bindings=%v native_OIDs=%v client_explain=%s plan=%s", sample, historicalPhoneResetInputPageSQL, types, oids, elapsed, raw)
-						}
-					}()
-				}
-			})
+		for _, indexOnly := range []string{"on", "off"} {
+			testHistoricalPhoneSelectionPlanMode(t, f, mode, indexOnly)
 		}
 	}
+}
+
+func testHistoricalPhoneSelectionPlanMode(t *testing.T, f historicalPhoneRetirementNativeFixture, mode, indexOnly string) {
+	t.Helper()
+	for _, tc := range []struct {
+		name, tenant string
+		after        []byte
+	}{
+		{"dense-start", "selection-dense", []byte{}},
+		{"dense-deep", "selection-dense", historicalPhoneSelectionPlanKey(3000)},
+		{"sparse", "selection-sparse", []byte{}},
+		{"absent-tenant", "selection-absent", []byte{}},
+		{"exhausted", "selection-dense", bytes.Repeat([]byte{0xff}, 16)},
+	} {
+		t.Run(mode+"/index-only-"+indexOnly+"/"+tc.name, func(t *testing.T) {
+			for sample := range 4 {
+				func() {
+					tx, err := f.pool.Raw().Begin(f.ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = rollbackPreparation(tx) }()
+					if _, err := tx.Exec(f.ctx, "SET LOCAL enable_indexonlyscan="+indexOnly+"; SET LOCAL plan_cache_mode="+mode+`; SET LOCAL statement_timeout='2s'; SET LOCAL lock_timeout='1s'`); err != nil {
+						t.Fatal(err)
+					}
+					args := []any{f.coordinator.requestKeys.Namespace, tc.tenant, tc.after, 17}
+					plan, raw, elapsed, types, oids := probeHistoricalPhoneRetirementQuery(t, f.ctx, tx, historicalPhoneResetInputPageSQL, args)
+					// A cursor past every key has an empty range in any
+					// command_id index; it must read nothing at all.
+					if tc.name == "exhausted" && !historicalPhoneSelectionEmptyPlan(plan) || tc.name != "exhausted" && !historicalPhoneSelectionBoundedPlan(plan, 17) {
+						t.Fatalf("raw historical range was not bounded by the installed partial index: %s", raw)
+					}
+					if sample != 0 {
+						t.Logf("sample=%d SQL=%s typed_bindings=%v native_OIDs=%v client_explain=%s plan=%s", sample, historicalPhoneResetInputPageSQL, types, oids, elapsed, raw)
+					}
+				}()
+			}
+		})
+	}
+}
+
+// historicalPhoneSelectionEmptyPlan accepts an exhausted page whose every
+// scan is a command_id range index scan that read no row.
+func historicalPhoneSelectionEmptyPlan(root phonePreparationRootPlanNode) bool {
+	var visit func(phonePreparationRootPlanNode) bool
+	visit = func(n phonePreparationRootPlanNode) bool {
+		if n.Node == "Seq Scan" || n.Node == "Sort" || n.Node == "Bitmap Heap Scan" || n.Node == "Bitmap Index Scan" || n.Rows+n.Removed+n.Rechecked != 0 {
+			return false
+		}
+		if n.Relation == "request_key_mappings" && (n.Node != "Index Scan" && n.Node != "Index Only Scan" || !strings.Contains(n.Condition, "command_id >")) {
+			return false
+		}
+		for _, child := range n.Plans {
+			if !visit(child) {
+				return false
+			}
+		}
+		return true
+	}
+	return visit(root) && root.SharedHits+root.SharedReads <= 16
 }
 
 func historicalPhoneSelectionPlanKey(n uint64) []byte {
