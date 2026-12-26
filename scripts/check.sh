@@ -130,12 +130,15 @@ for module in "${checked[@]}"; do
       test)
         race=()
         selected "$module" ${RACE_MODULES[@]+"${RACE_MODULES[@]}"} && race=(-race)
+        # COVER_DIR collects one statement-coverage profile per module.
+        cover=()
+        [[ -n "${COVER_DIR:-}" ]] && mkdir -p "$COVER_DIR" && cover=(-covermode=atomic -coverprofile="$COVER_DIR/unit-${module//\//_}.out")
         if selected "$module" ${TEST_MODULES[@]+"${TEST_MODULES[@]}"}; then
           echo "== $module: go test ${race[*]-}"
-          (cd "$module" && go test ${tags[@]+"${tags[@]}"} ${race[@]+"${race[@]}"} ${count[@]+"${count[@]}"} ./...)
+          (cd "$module" && go test ${tags[@]+"${tags[@]}"} ${race[@]+"${race[@]}"} ${cover[@]+"${cover[@]}"} ${count[@]+"${count[@]}"} ./...)
         elif selected "$module" ${UNIT_MODULES[@]+"${UNIT_MODULES[@]}"}; then
           echo "== $module: go test (unit) ${race[*]-}"
-          (cd "$module" && go test ${race[@]+"${race[@]}"} ${count[@]+"${count[@]}"} ./...)
+          (cd "$module" && go test ${race[@]+"${race[@]}"} ${cover[@]+"${cover[@]}"} ${count[@]+"${count[@]}"} ./...)
         fi ;;
       lint)
         echo "== $module: glippy"

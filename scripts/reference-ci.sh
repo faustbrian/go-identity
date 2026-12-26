@@ -210,4 +210,7 @@ echo "shard $shard of $count: ${#selected[@]} of $total tests"
 pattern="^($(IFS='|'; echo "${selected[*]}"))\$"
 # REFERENCE_RUN narrows a local check to one named test.
 [[ -n "${REFERENCE_RUN:-}" ]] && pattern="^(${REFERENCE_RUN})\$"
-GOWORK=off go test -tags=integration -count=1 -p=1 -timeout=30m -run "$pattern" ./...
+# COVER_DIR collects this shard's statement coverage of the module's packages.
+cover=()
+[[ -n "${COVER_DIR:-}" ]] && mkdir -p "$COVER_DIR" && cover=(-coverpkg=./... -covermode=atomic -coverprofile="$COVER_DIR/integration-${module//\//_}-$shard.out")
+GOWORK=off go test -tags=integration -count=1 -p=1 -timeout=30m ${cover[@]+"${cover[@]}"} -run "$pattern" ./...
