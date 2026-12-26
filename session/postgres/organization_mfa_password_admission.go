@@ -16,9 +16,9 @@ import (
 // explicitly unselected records are both supported. A password primary
 // completed with TOTP, OTP or a security key is admitted; recovery-code
 // completions, single-factor, passkey, OAuth, trusted-device and cookie-bound
-// selected records deny. A session record carries a selected organization only
-// for TOTP today, so OTP and security-key sessions can clear an organization
-// but not select one.
+// selected records deny. OTP and security-key sessions select an organization
+// once OrganizationMFAPasswordFactorRecordMigrationSource is installed; before
+// it, storage lets them only clear one.
 //
 // It retains the password-primary linkage and the original factor authority
 // dimension. The caller must authenticate possession, fence this same

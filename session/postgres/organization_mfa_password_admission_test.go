@@ -42,10 +42,10 @@ func organizationMFAPasswordFixture(t *testing.T, method string) (session.Sessio
 	b.TenantID, b.UserID, b.ActorID, b.RecordID = s.TenantID, s.UserID, identity.ActorID(s.UserID), s.SessionID
 	op := session.OrganizationSelectionOperation()
 	b.OperationID, b.SchemaID, b.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
-	if method != "totp" {
-		// Only a TOTP completion can carry a selected organization.
+	if method == "recovery-code" {
+		// A recovery-code completion cannot carry a selected organization.
 		if _, err := session.NewOrganizationSelectionCommand(b, record, session.ActiveOrganizationSelection{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: session.SessionVersion(s.Version), OrganizationID: "organization", Authority: session.AuthorityBinding{ScopeKey: "organization:selected", Version: 9}}); err == nil {
-			t.Fatal("non-TOTP password/MFA session selected an organization", method)
+			t.Fatal("a recovery-code password/MFA session selected an organization")
 		}
 		return record, session.Session{}, b, profile
 	}
@@ -156,12 +156,10 @@ func TestOrganizationMFAPasswordSelectionRequiresBothProfiles(t *testing.T) {
 	}
 }
 
-func TestOrganizationMFAPasswordSessionFactorFencesTOTPOnly(t *testing.T) {
-	for _, method := range []string{"otp", "recovery-code"} {
-		record, _, _, _ := organizationMFAPasswordFixture(t, method)
-		if err := RequireOrganizationMFAPasswordSessionFactor(t.Context(), kernel.Work{}, &Repository{}, record); err == nil {
-			t.Fatal("non-TOTP factor reached the organization selection fence", method)
-		}
+func TestOrganizationMFAPasswordSessionFactorRefusesRecoveryCodes(t *testing.T) {
+	record, _, _, _ := organizationMFAPasswordFixture(t, "recovery-code")
+	if err := RequireOrganizationMFAPasswordSessionFactor(t.Context(), kernel.Work{}, &Repository{}, record); err == nil {
+		t.Fatal("a recovery-code factor reached the organization selection fence")
 	}
 	single, _, _ := identifierSessionFixture(t)
 	if err := RequireOrganizationMFAPasswordSessionFactor(t.Context(), kernel.Work{}, &Repository{}, single); err == nil {

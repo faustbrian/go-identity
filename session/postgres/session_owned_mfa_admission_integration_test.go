@@ -91,6 +91,8 @@ func newSessionOwnedMFAFixture(t *testing.T) *sessionOwnedMFAFixture {
 		MFARecoveryMigrationSource{Schema: schema, Version: 56},
 		MFAOTPRecordMigrationSource{Schema: schema, Version: 57},
 		SecurityKeyMFARecordMigrationSource{Schema: schema, PreviousConstraint: "session_record_binding_v9", Version: 58},
+		OrganizationMFAPasswordRecordMigrationSource{Schema: schema, PreviousConstraint: "session_record_binding_security_key_mfa_v1", Version: 64},
+		OrganizationMFAPasswordFactorRecordMigrationSource{Schema: schema, Version: 67},
 	} {
 		install(source, 0)
 	}
@@ -112,6 +114,10 @@ func newSessionOwnedMFAFixture(t *testing.T) *sessionOwnedMFAFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	totp, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	key, err := identity.NewCommandID()
 	if err != nil {
 		t.Fatal(err)
@@ -127,13 +133,19 @@ func newSessionOwnedMFAFixture(t *testing.T) *sessionOwnedMFAFixture {
  FROM (VALUES('01','identity.password.signup'),('03','identity.mfa.enable'),('04','identity.mfa.otp-verify'),
  ('05','identity.mfa.security-key-register-options'),('06','identity.mfa.security-key-register-verify')) p(code,purpose)`, sessionOwnedMFATenant)
 	exec(`INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,initialized_purpose)
- VALUES($1,$2,9,2,decode(repeat('01',16),'hex'),'identity.password.signup')`, sessionOwnedMFATenant, sessionOwnedMFAUser)
+ VALUES($1,$2,9,3,decode(repeat('01',16),'hex'),'identity.password.signup')`, sessionOwnedMFATenant, sessionOwnedMFAUser)
 	exec(`INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at)
  VALUES($1,$2,'otp-recipient','email','mfa-owned@example.invalid',true,true,3,2,5,'2026-01-01T00:00:00Z')`, sessionOwnedMFATenant, sessionOwnedMFAUser)
 	exec(`INSERT INTO identity_mfa.otp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,identifier_id,identifier_version,verification_version,
  created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at,activation_command_id,activation_before_version,activation_authority_before)
  VALUES($1,$2,$3,2,7,8,'email','otp-recipient',3,5,decode(repeat('03',16),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z','2026-01-01T00:05:00Z','2026-01-01T00:01:00Z',decode(repeat('04',16),'hex'),7,8)`,
 		sessionOwnedMFATenant, sessionOwnedMFAUser, string(otp))
+	// A confirmed TOTP enrollment the recovery-code row names: the old
+	// end-session path sent recovery codes to the TOTP fence, which this row
+	// would pass, so only the end-session refusal can deny it.
+	exec(`INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
+ VALUES($1,$2,$3,2,1,1,'SHA1',6,30,0,'Fixture',decode('01','hex'),decode(repeat('03',16),'hex'),'identity.mfa.enable',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '4 minutes',clock_timestamp())`,
+		sessionOwnedMFATenant, sessionOwnedMFAUser, string(totp))
 	exec(`INSERT INTO identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id,row_version,authority_version,rp_id,origin,rp_version,user_handle,created_command_id,created_purpose,created_at,expires_at)
  VALUES($1,$2,$3,1,8,'example.com','https://login.example.com',1,decode(repeat('09',32),'hex'),decode(repeat('05',16),'hex'),'identity.mfa.security-key-register-options',clock_timestamp()-interval '10 minutes',clock_timestamp()-interval '6 minutes')`,
 		sessionOwnedMFATenant, sessionOwnedMFAUser, string(key))
@@ -161,7 +173,7 @@ func newSessionOwnedMFAFixture(t *testing.T) *sessionOwnedMFAFixture {
 		ctx: ctx, pool: pool, repository: Config{Schema: schema, MaximumDuration: time.Second}, profile: profile,
 		validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: profile.Audience, Clock: clock.System{}, MaximumDuration: time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{lookup}},
 		lookup:     lookup, csrfKey: csrfKey, policyKey: policyKey, authority: 9,
-		factors: map[string]sessionOwnedMFAFactor{"otp": {id: string(otp), enrollment: 7}, "security-key": {id: string(key), enrollment: 2}},
+		factors: map[string]sessionOwnedMFAFactor{"otp": {id: string(otp), enrollment: 7}, "security-key": {id: string(key), enrollment: 2}, "recovery-code": {id: string(totp), enrollment: 1}},
 	}
 }
 
@@ -222,7 +234,11 @@ func (f *sessionOwnedMFAFixture) store(t *testing.T, method string, withCSRF, fo
 	if foreignEnrollment {
 		enrollment++
 	}
-	completed, err := session.NewMFAAuthentication(session.MFAAuthenticationSpec{CommandID: newID(), PrimaryCommandID: primary, ContinuationID: newID(), ContinuationScopeDigest: [32]byte{1}, Method: method, FactorID: factor.id, EnrollmentVersion: enrollment, FactorAuthorityVersion: f.authority, ContinuationVersion: 1, Remember: remember, VerifiedAt: now.Add(-time.Second), ValidUntil: now.Add(time.Minute)})
+	completedSpec := session.MFAAuthenticationSpec{CommandID: newID(), PrimaryCommandID: primary, ContinuationID: newID(), ContinuationScopeDigest: [32]byte{1}, Method: method, FactorID: factor.id, EnrollmentVersion: enrollment, FactorAuthorityVersion: f.authority, ContinuationVersion: 1, Remember: remember, VerifiedAt: now.Add(-time.Second), ValidUntil: now.Add(time.Minute)}
+	if method == "recovery-code" {
+		completedSpec.RecoverySetID, completedSpec.RecoverySetVersion = "BwcHBwcHBwcHBwcHBwcHBw", 1
+	}
+	completed, err := session.NewMFAAuthentication(completedSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,14 +542,18 @@ func testSessionOwnedMFAOrganizationSelection(t *testing.T, f *sessionOwnedMFAFi
 		t.Fatal(err)
 	}
 	op := session.OrganizationSelectionOperation()
-	// A password/MFA record carries an organization only for TOTP, so the
-	// selection these sessions reach is the explicit clear of their unselected
-	// record: it still runs the whole admission, factor fence and CAS.
-	run := func(source session.Session) (identity.CommandResult, session.Session, error) {
+	// With the organization factor record history installed, OTP and
+	// security-key sessions select an organization like TOTP ones; the stale
+	// rows clear, the committed row selects.
+	run := func(source session.Session, organization string) (identity.CommandResult, session.Session, error) {
 		t.Helper()
 		s, _ := source.Bindings()
 		b := sessionOwnedSelfBinding(t, s, op)
-		transition, err := session.NewOrganizationSelectionCommand(b, source, session.ActiveOrganizationSelection{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: session.SessionVersion(s.Version)})
+		selection := session.ActiveOrganizationSelection{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: session.SessionVersion(s.Version)}
+		if organization != "" {
+			selection.OrganizationID, selection.Authority = organization, session.AuthorityBinding{ScopeKey: "organization:owner-seam-a", Version: 9}
+		}
+		transition, err := session.NewOrganizationSelectionCommand(b, source, selection)
 		if err != nil {
 			t.Fatal(method, "organization selection command", err)
 		}
@@ -558,7 +578,7 @@ func testSessionOwnedMFAOrganizationSelection(t *testing.T, f *sessionOwnedMFAFi
 			t.Fatal(err)
 		}
 		restore := change()
-		result, _, err := run(source)
+		result, _, err := run(source, "")
 		restore()
 		var denied identity.ForbiddenError
 		if !errors.As(err, &denied) || result.Outcome == identity.CommitOutcomeCommitted {
@@ -572,9 +592,14 @@ func testSessionOwnedMFAOrganizationSelection(t *testing.T, f *sessionOwnedMFAFi
 	}
 	source, _, _ := f.store(t, method, false, false)
 	s, _ := source.Bindings()
-	result, successor, err := run(source)
+	result, successor, err := run(source, "selected-a")
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal(method, "organization selection refused a session at its recorded factor", result.Outcome, err)
+	}
+	if next, _ := successor.Bindings(); true {
+		if vector, _ := next.Authority.Bindings(); !vector.Organization.Present || vector.ActiveOrganizationID != "selected-a" {
+			t.Fatal(method, "the committed selection did not select the organization")
+		}
 	}
 	stored, err := native.Get(f.ctx, s.TenantID, s.SessionID)
 	if err != nil {
@@ -630,20 +655,11 @@ func testSessionOwnedMFAOIDCEndSession(t *testing.T, f *sessionOwnedMFAFixture, 
 		}
 	}
 	if method == "otp" {
-		// A recovery-code completion never reaches end-session.
-		stored, _, _ := f.store(t, method, false, false)
-		spec, _ := stored.Bindings()
-		metadata, _ := stored.MFAAuthentication().Bindings()
-		metadata.Method, metadata.RecoverySetID, metadata.RecoverySetVersion = "recovery-code", "BwcHBwcHBwcHBwcHBwcHBw", 1
-		recovery, err := session.NewMFAAuthentication(metadata)
-		if err != nil {
-			t.Fatal(err)
-		}
-		source, err := session.NewSessionWithPasswordMFA(spec, recovery)
-		if err != nil {
-			t.Fatal("recovery-code password/MFA record", err)
-		}
-		result, err := run(source)
+		// A stored recovery-code session never reaches end-session, even
+		// though the TOTP enrollment it names is confirmed and current.
+		recovery, _, _ := f.store(t, "recovery-code", false, false)
+		spec, _ := recovery.Bindings()
+		result, err := run(recovery)
 		var denied identity.ForbiddenError
 		if !errors.As(err, &denied) || result.Outcome == identity.CommitOutcomeCommitted {
 			t.Fatal("end-session admitted a recovery-code session", result.Outcome, err)

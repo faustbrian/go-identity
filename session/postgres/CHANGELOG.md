@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add OrganizationMFAPasswordFactorRecordMigrationSource: storage admits
+  password/OTP (schema 19) and password/security-key (schema 23) bearer
+  session records that carry a selected organization. Install it right
+  after OrganizationMFAPasswordRecordMigrationSource; it extends exactly
+  the organization MFA password constraint pair in three zero-downtime
+  stages (expand NOT VALID, validate, cutover) at Version..Version+2 and
+  refuses to expand unless that pair is installed and validated. Selected
+  recovery-code, cookie and trusted-device records stay refused.
+
 - Add NewTrustedDeviceCompletionEffectWithLastLoginMethod and its phone
   variant: a remembered-device sign-in records its primary method
   ("password", "username" or "phone-password"), never a factor. The
@@ -17,8 +26,8 @@
   and `NewOIDCEndSessionEffect` admit sessions completed with OTP or a
   security key as well as TOTP, fencing the recorded factor through that
   factor's own fence. Recovery-code and other completions stay refused.
-  Organization selection is clear-only for OTP and security-key sessions:
-  their records cannot carry a selected organization yet.
+  With OrganizationMFAPasswordFactorRecordMigrationSource installed, OTP and
+  security-key sessions can also select an organization, not only clear one.
 
 - Add NewMFAPhonePasswordSecurityKeyCompletionEffect: verified-phone
   password sign-in completed with a security key persists the

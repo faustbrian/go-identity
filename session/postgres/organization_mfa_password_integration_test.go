@@ -32,11 +32,19 @@ func testOrganizationMFAPasswordSession(t *testing.T, ctx context.Context, pool 
 	vector.Organization = session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: "organization:owner-seam-mfa", Version: 4}}
 	selectedSpec.Authority, _ = session.NewAuthoritySnapshot(vector)
 	selected, err := session.NewSessionWithPasswordMFA(selectedSpec, factor)
-	if m.Method != "totp" {
-		// Only TOTP completions may carry an organization: the record refuses
-		// others before storage, whose CHECK refuses them too.
+	if m.Method == "recovery-code" {
+		// A recovery-code completion may not carry an organization.
 		if err == nil {
-			t.Fatal("non-TOTP selected password/MFA record constructed", m.Method)
+			t.Fatal("selected recovery-code password/MFA record constructed")
+		}
+		return
+	}
+	if m.Method != "totp" {
+		// OTP and security-key completions may carry an organization; storage
+		// admits them only after OrganizationMFAPasswordFactorRecordMigrationSource,
+		// which its own PG test proves.
+		if err != nil {
+			t.Fatal("selected password/MFA record refused", m.Method, err)
 		}
 		return
 	}
