@@ -107,23 +107,35 @@ func TestReferencePostgresPasswordSigninCaptchaLastLoginHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, signinCaptcha: &referenceSigninCaptchaJourney{lastLogin: true}})
 }
 
-// A CAPTCHA-verified email/password sign-in of a TOTP account continues to a
-// challenge that consumes the CAPTCHA use; the TOTP completion records the
-// last-login method.
 // A CAPTCHA-verified email/password attempt continues to MFA that a recovery
 // code completes, asking for no CAPTCHA.
 func TestReferencePostgresPasswordSigninCaptchaRecoveryHTTPS(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, passwordRecovery: true, signinCaptcha: &referenceSigninCaptchaJourney{recovery: true}}, true)
+	journey := &referenceSigninCaptchaJourney{recovery: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, passwordRecovery: true, signinCaptcha: journey}, true)
+	if !journey.mfaStarted.Load() {
+		t.Fatal("the CAPTCHA MFA journey was not reached")
+	}
 }
 
 // A CAPTCHA-verified email/password attempt continues to MFA that a sent OTP
 // completes, asking for no CAPTCHA.
 func TestReferencePostgresPasswordSigninCaptchaOTPHTTPS(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true, signinCaptcha: &referenceSigninCaptchaJourney{otp: true}}, true)
+	journey := &referenceSigninCaptchaJourney{otp: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true, signinCaptcha: journey}, true)
+	if !journey.mfaStarted.Load() {
+		t.Fatal("the CAPTCHA MFA journey was not reached")
+	}
 }
 
+// A CAPTCHA-verified email/password sign-in of a TOTP account continues to a
+// challenge that consumes the CAPTCHA use; the TOTP completion records the
+// last-login method.
 func TestReferencePostgresPasswordSigninCaptchaTOTPLastLoginHTTPS(t *testing.T) {
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, signinCaptcha: &referenceSigninCaptchaJourney{lastLogin: true, lastLoginTOTP: true}}, true)
+	journey := &referenceSigninCaptchaJourney{lastLogin: true, lastLoginTOTP: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, signinCaptcha: journey}, true)
+	if !journey.mfaStarted.Load() {
+		t.Fatal("the CAPTCHA MFA journey was not reached")
+	}
 }
 
 func TestReferencePostgresLocalizedPasswordSigninCaptchaHTTPS(t *testing.T) {
