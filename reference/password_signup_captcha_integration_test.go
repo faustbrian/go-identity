@@ -30,6 +30,7 @@ import (
 const (
 	referenceSignupCaptchaToken    = "loopback-reference-captcha-response"
 	referenceFreshCaptchaToken     = "loopback-reference-fresh-captcha-response"
+	referenceLaterCaptchaToken     = "loopback-reference-later-captcha-response"
 	referenceWrongActionToken      = "loopback-reference-other-action"
 	referenceWrongHostnameToken    = "loopback-reference-other-host"
 	referenceLowScoreToken         = "loopback-reference-below-threshold"
@@ -179,7 +180,7 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 		}
 		token := r.PostForm.Get("response")
 		switch {
-		case token == referenceSignupCaptchaToken || token == referenceFreshCaptchaToken:
+		case token == referenceSignupCaptchaToken || token == referenceFreshCaptchaToken || token == referenceLaterCaptchaToken:
 		case token == referenceWrongActionToken && config.ExpectedAction != "":
 			facts["action"] = "signin"
 		case token == referenceWrongHostnameToken && config.ExpectedAction == "":

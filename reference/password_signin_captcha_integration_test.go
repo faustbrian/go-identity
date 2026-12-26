@@ -5,6 +5,9 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -35,6 +38,10 @@ import (
 
 type referenceSigninCaptchaJourney struct {
 	localized                     bool
+	// mfa selects a security-key MFA continuation after the CAPTCHA-verified
+	// comparison; mfaStarted marks the MFA part of the journey.
+	mfa        bool
+	mfaStarted atomic.Bool
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
 	providerCalls                 func() int32
@@ -75,6 +82,12 @@ func TestReferencePostgresPasswordSigninCaptchaHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, signinCaptcha: &referenceSigninCaptchaJourney{}})
 }
 
+// A CAPTCHA-verified email/password attempt of an enrolled account continues
+// to MFA; the challenge consumes the CAPTCHA use and completion needs none.
+func TestReferencePostgresPasswordSigninCaptchaMFAHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, signinCaptcha: &referenceSigninCaptchaJourney{mfa: true}})
+}
+
 func TestReferencePostgresLocalizedPasswordSigninCaptchaHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, passwordSigninLocalization: true,
@@ -102,7 +115,7 @@ func (j *referenceSigninCaptchaJourney) configure(t *testing.T, c *reference.Sto
 	}
 	now := c.PasswordSignin.Native.Verifier.Now
 	c.PasswordSignin.Native.Verifier.Now = func() time.Time {
-		if j.verifies.Load() != 2 {
+		if !j.mfaStarted.Load() && j.verifies.Load() != 2 {
 			t.Error("password comparison preceded the valid selected CAPTCHA")
 		}
 		j.comparisons.Add(1)
@@ -231,6 +244,12 @@ func (j *referenceSigninCaptchaJourney) prove(t *testing.T, ctx context.Context,
 	var emptyFactors int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2 AND active_factors=0 AND version=1`, otpTenant, string(confirmed.Address.UserID)).Scan(&emptyFactors); err != nil || emptyFactors != 1 {
 		t.Fatal("native registration did not establish known-empty factor authority", err)
+	}
+	if j.mfa {
+		// The enrolled-account journey keeps the identifier's sign-in budget
+		// for its own attempts; the single-factor journey proves the rest.
+		j.proveMFA(t, ctx, f, invoke, issue, origin, confirmed.Address.UserID, address, candidate)
+		return
 	}
 
 	flow, cookies := issue("password")
@@ -426,4 +445,138 @@ func (j *referenceSigninCaptchaJourney) prove(t *testing.T, ctx context.Context,
 	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &current) != nil || current.Authenticated || current.Session != nil || current.Principal != nil {
 		t.Fatal("signed-out CAPTCHA session still authenticates through the shared HTTPS owner")
 	}
+}
+
+// proveMFA proves a CAPTCHA-verified password attempt of an enrolled account:
+// the challenge consumes the CAPTCHA use with the continuation, completion
+// asks for no CAPTCHA, a consumed flow cannot mint another continuation, an
+// aborted challenge leaves the use unconsumed, and an expired continuation
+// fails closed without re-opening the use.
+func (j *referenceSigninCaptchaJourney) proveMFA(t *testing.T, ctx context.Context, f liveStores, invoke func(string, string, any, string, string, []*http.Cookie) (*http.Response, []byte), issue func(string) (sessionhttp.PreAuthResponse, []*http.Cookie), origin string, user identity.UserID, address, candidate string) {
+	t.Helper()
+	j.mfaStarted.Store(true)
+	host, _ := url.Parse(origin)
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := seedReferenceConfirmedSecurityKeyWith(t, ctx, f, user, host.Hostname(), origin, referenceSecurityKeyCOSE(signer))
+	evidence := func(flow identity.PreAuthTransactionID) string {
+		t.Helper()
+		var state string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT COALESCE(max(state),'') FROM signin_captcha.captcha_issued_evidence WHERE tenant_id=$1 AND anonymous_flow_id=$2`, otpTenant, string(flow)).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	type started struct {
+		flow     sessionhttp.PreAuthResponse
+		cookies  []*http.Cookie
+		response *http.Response
+		out      passwordhttp.SigninResponse
+		body     map[string]any
+	}
+	signin := func(token string) started {
+		t.Helper()
+		flow, cookies := issue("password")
+		j.originalFlow.Store(string(flow.FlowID))
+		body := map[string]any{"flowID": flow.FlowID, "identifier": address, "password": candidate, "callbackURL": origin + "/reset"}
+		if token != "" {
+			body["captchaToken"] = token
+		}
+		response, wire := invoke(http.MethodPost, "/v1/password/signin", body, "", "", cookies)
+		var out passwordhttp.SigninResponse
+		_ = json.Unmarshal(wire, &out)
+		return started{flow: flow, cookies: cookies, response: response, out: out, body: body}
+	}
+	counter := uint32(1)
+	complete := func(s started) (*http.Response, []byte) {
+		t.Helper()
+		token := s.response.Header.Get("X-MFA-Token")
+		request := map[string]any{"preAuthID": s.flow.FlowID, "continuationID": s.out.ChallengeID, "token": token, "callbackURL": origin + "/reset"}
+		response, wire := invoke(http.MethodPost, "/v1/mfa/security-key-assert-options", request, string(commandIDForReference(t)), "", s.cookies)
+		var options struct {
+			CommandID string          `json:"commandID"`
+			Options   json.RawMessage `json:"options"`
+		}
+		var publicKey struct {
+			PublicKey struct {
+				Challenge string `json:"challenge"`
+			} `json:"publicKey"`
+		}
+		if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &options) != nil || json.Unmarshal(options.Options, &publicKey) != nil {
+			return response, wire
+		}
+		counter++
+		assertion := referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), publicKey.PublicKey.Challenge, origin, host.Hostname(), counter)
+		return invoke(http.MethodPost, "/v1/mfa/security-key-assert-verify", map[string]any{"commandID": string(commandIDForReference(t)), "preAuthID": s.flow.FlowID, "continuationID": s.out.ChallengeID, "token": token, "ceremonyID": options.CommandID, "credential": json.RawMessage(assertion), "callbackURL": origin + "/reset"}, "", "", s.cookies)
+	}
+	// No CAPTCHA response is refused before any comparison or continuation.
+	comparisons := j.comparisons.Load()
+	if missing := signin(""); missing.response.StatusCode != http.StatusBadRequest || missing.out.ChallengeRequired || j.comparisons.Load() != comparisons {
+		t.Fatal("an MFA sign-in without CAPTCHA reached the comparison", missing.response.StatusCode)
+	}
+	// The CAPTCHA-verified attempt continues to MFA; the challenge consumes
+	// the CAPTCHA use and no session or synchronizer accompanies it.
+	verifies := j.verifies.Load()
+	first := signin(referenceSignupCaptchaToken)
+	if first.response.StatusCode != http.StatusOK || !first.out.ChallengeRequired || first.out.SignedIn || first.response.Header.Get("X-MFA-Token") == "" || len(first.response.Cookies()) != 0 || first.response.Header.Get("X-CSRF-Token") != "" {
+		t.Fatal("a CAPTCHA-verified enrolled sign-in did not continue to MFA", first.response.StatusCode, first.out.Error)
+	}
+	if j.verifies.Load() <= verifies || j.comparisons.Load() <= comparisons {
+		t.Fatal("the MFA continuation was not preceded by CAPTCHA verification and comparison")
+	}
+	if state := evidence(first.flow.FlowID); state != "finalized" {
+		t.Fatal("the challenge did not consume the CAPTCHA use", state)
+	}
+	// The consumed flow cannot mint a second continuation.
+	response, wire := invoke(http.MethodPost, "/v1/password/signin", first.body, "", "", first.cookies)
+	var duplicate passwordhttp.SigninResponse
+	if response.StatusCode == http.StatusOK || json.Unmarshal(wire, &duplicate) != nil || duplicate.ChallengeRequired || response.Header.Get("X-MFA-Token") != "" {
+		t.Fatal("a consumed CAPTCHA flow minted another continuation", response.StatusCode)
+	}
+	// Completion asks for no CAPTCHA and signs in.
+	if response, wire := complete(first); response.StatusCode != http.StatusOK || len(response.Cookies()) == 0 || !bytes.Contains(wire, []byte(`"signedIn":true`)) {
+		t.Fatal("security-key completion of a CAPTCHA-verified challenge failed", response.StatusCode, string(wire))
+	}
+	// An aborted challenge commits nothing and leaves the CAPTCHA use open.
+	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION public.captcha_mfa_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic challenge abort'; END $$; CREATE TRIGGER captcha_mfa_fixture_fail BEFORE INSERT ON identity_mfa.continuations FOR EACH ROW EXECUTE FUNCTION public.captcha_mfa_fixture_fail()`); err != nil {
+		t.Fatal(err)
+	}
+	aborted := signin(referenceFreshCaptchaToken)
+	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER captcha_mfa_fixture_fail ON identity_mfa.continuations; DROP FUNCTION public.captcha_mfa_fixture_fail()`); err != nil {
+		t.Fatal(err)
+	}
+	if aborted.response.StatusCode == http.StatusOK || aborted.out.ChallengeRequired || aborted.response.Header.Get("X-MFA-Token") != "" {
+		t.Fatal("an aborted challenge delivered a continuation", aborted.response.StatusCode)
+	}
+	if state := evidence(aborted.flow.FlowID); state == "finalized" {
+		t.Fatal("an aborted challenge consumed the CAPTCHA use")
+	}
+	// An expired continuation fails closed: no session, and the consumed
+	// CAPTCHA use is not re-opened for the flow.
+	expiring := signin(referenceLaterCaptchaToken)
+	if expiring.response.StatusCode != http.StatusOK || !expiring.out.ChallengeRequired {
+		t.Fatal("a CAPTCHA-verified enrolled sign-in did not continue to MFA", expiring.response.StatusCode, expiring.out.Error)
+	}
+	time.Sleep(time.Until(referenceParseRFC3339(t, expiring.out.ChallengeExpiresAt)) + time.Second)
+	if response, _ := complete(expiring); response.StatusCode == http.StatusOK || len(response.Cookies()) != 0 {
+		t.Fatal("an expired continuation completed", response.StatusCode)
+	}
+	if state := evidence(expiring.flow.FlowID); state != "finalized" {
+		t.Fatal("an expired continuation re-opened the CAPTCHA use", state)
+	}
+	response, _ = invoke(http.MethodPost, "/v1/password/signin", expiring.body, "", "", expiring.cookies)
+	if response.StatusCode == http.StatusOK {
+		t.Fatal("the expired continuation's flow signed in again", response.StatusCode)
+	}
+}
+
+func referenceParseRFC3339(t *testing.T, value string) time.Time {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
 }

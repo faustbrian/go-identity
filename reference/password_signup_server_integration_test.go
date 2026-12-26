@@ -1312,7 +1312,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	network := httptest.NewUnstartedServer(nil)
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa {
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
@@ -2657,6 +2657,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.securityKeyEnrollment != nil {
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
+	}
+	if fixture := extensions.signinCaptcha; fixture != nil && fixture.mfa {
+		// The CAPTCHA-verified enrolled account completes with its security
+		// key; a short continuation lets the journey expire one.
+		configureReferenceSecurityKeyAssertion(t, &c, origin)
+		c.PasswordSignin.MFA.Lifetime = 3 * time.Second
 	}
 	if fixture := extensions.securityKeyAssertion; fixture != nil {
 		if fixture.username {
@@ -4472,7 +4478,7 @@ END $$`); err != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
 	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit || extensions.passkeyRemovalToolkit || extensions.passkeyLoginToolkit {
@@ -5532,7 +5538,7 @@ END $$`); err != nil {
 		t.Cleanup(target.Close)
 		bearerTarget = referenceBearerHTTPSEndpoint{client: target.Client(), base: target.URL, origin: referenceBearerTargetOrigin}
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa {
 		if extensions.oauthProxyPreviewConsumer != nil {
 			client.Transport = referenceOAuthProxyPreviewConsumerTransport{next: client.Transport, host: strings.TrimPrefix(origin, "https://")}
 		} else {
