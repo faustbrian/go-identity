@@ -71,6 +71,13 @@ func scimStandaloneLegacyPresenceFeature(feature FeatureRegistration) bool {
 		feature.Contributor == scimConnectionDeletionSettlementDescriptor() {
 		return true
 	}
+	// The organization deletion service actor reads the same boundary before
+	// its own SCIM acknowledgement and settlement.
+	for _, step := range []string{"scim-ack", "settle"} {
+		if feature == (FeatureRegistration{Contributor: SCIMConnectionOrganizationDeletionDescriptor(), Operation: scimOrganizationDeletionStepOperation(step)}) {
+			return true
+		}
+	}
 	// This identifies the native consumer's read boundary only. It does not
 	// register that operation or create acknowledgement/settlement authority.
 	ack := identity.FeatureOperation{Owner: "scim", OperationID: "identity.scim.connection-delete.scim-ack",

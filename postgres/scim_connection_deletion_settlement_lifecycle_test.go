@@ -24,14 +24,28 @@ func scimConnectionDeletionSettlementAPI(t *testing.T, w Work) scimConnectionDel
 
 func scimConnectionDeletionSettlementTestWork(t *testing.T) (Work, *providerDeletionLifecycleParticipant, identity.Command) {
 	t.Helper()
+	return scimSettlementTestWork(t, false)
+}
+
+// scimSettlementTestWork is the administrator's settlement Work, or with
+// service the organization deletion service actor's.
+func scimSettlementTestWork(t *testing.T, service bool) (Work, *providerDeletionLifecycleParticipant, identity.Command) {
+	t.Helper()
 	spec := featureCodecSpec()
 	op := identity.FeatureOperation{Owner: "scim", OperationID: "identity.scim.connection-delete.settle",
 		SchemaID: "scim-connection-deletion-settlement-v1", SchemaVersion: 1,
 		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectUser,
 		VersionPolicy: identity.FeatureVersionSequential}
+	descriptor := ContributorDescriptor{Owner: "scim/postgres", ContractID: "scim.connection-deletion-settlement", Version: 1}
+	if service {
+		op, descriptor = scimOrganizationDeletionStepOperation("settle"), SCIMConnectionOrganizationDeletionDescriptor()
+	}
 	spec.Operation = op
 	spec.Binding.OperationID, spec.Binding.SchemaID, spec.Binding.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
 	spec.Binding.ActorID = identity.ActorID(spec.Binding.UserID)
+	if service {
+		spec.Binding.UserID, spec.Binding.ActorID, spec.Binding.ActorKind = "", "reconciler", authorization.SubjectServiceAccount
+	}
 	spec.Binding.RecordID = "AAAAAAAAAAAAAAAAAAAAAQ"
 	spec.Fields = []identity.FeatureField{
 		{Name: "connection-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: spec.Binding.RecordID}},
@@ -40,7 +54,7 @@ func scimConnectionDeletionSettlementTestWork(t *testing.T) (Work, *providerDele
 		{Name: "expected-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: 3}},
 	}
 	command := featureCodecCommand(t, spec)
-	owner := &providerDeletionLifecycleParticipant{descriptor: ContributorDescriptor{Owner: "scim/postgres", ContractID: "scim.connection-deletion-settlement", Version: 1}}
+	owner := &providerDeletionLifecycleParticipant{descriptor: descriptor}
 	owner.operations = []identity.FeatureOperation{op}
 	feature := &FeatureRegistration{Operation: op, Contributor: owner.Descriptor()}
 	lifecycle := &LifecyclePlan{EventType: "scim_connection.deleted.v1", EventIndex: 2, BeforeVersion: 3, AfterVersion: 4}
@@ -342,5 +356,30 @@ func TestSCIMConnectionDeletionSettlementRejectsLifecyclePlanChangedAfterBinding
 				t.Fatal("changed lifecycle plan reused frozen settlement correlation")
 			}
 		})
+	}
+}
+
+// The organization deletion service actor's settlement binds the cascade to
+// the connection's deleted event exactly as the administrator's does, with no
+// user; the administrator's settlement run by a service actor is refused.
+func TestSCIMOrganizationDeletionSettlementBindsTheDeletedEvent(t *testing.T) {
+	w, owner, command := scimSettlementTestWork(t, true)
+	eventID, err := scimConnectionDeletionSettlementAPI(t, w).StageSCIMConnectionDeletionSettlement(t.Context(), owner, command, testSCIMDeleteCascade, 1)
+	if err != nil || eventID == "" {
+		t.Fatal("the service actor's settlement did not bind its cascade", err)
+	}
+	w.state.featureInvocation, w.state.featureApplyCommand, w.state.featureApplying = nil, nil, false
+	if err := w.StageLifecycle(2, providerDeletionLifecycleTime()); err != nil {
+		t.Fatal(err)
+	}
+	records, err := w.StagedLifecycle()
+	if err != nil || len(records) != 1 || records[0].ID != eventID || records[0].EventType != "scim_connection.deleted.v1" || records[0].UserID != "" ||
+		records[0].CascadeID != testSCIMDeleteCascade || records[0].OperationID != scimOrganizationDeletionStepOperation("settle").OperationID {
+		t.Fatalf("the service actor's deleted event lost its cascade or gained a user: %#v %v", records, err)
+	}
+	human, humanOwner, humanCommand := scimSettlementTestWork(t, false)
+	human.state.binding.UserID, human.state.binding.ActorID, human.state.binding.ActorKind = "", "reconciler", authorization.SubjectServiceAccount
+	if _, err := scimConnectionDeletionSettlementAPI(t, human).StageSCIMConnectionDeletionSettlement(t.Context(), humanOwner, humanCommand, testSCIMDeleteCascade, 1); err == nil {
+		t.Fatal("a service actor ran the administrator's settlement")
 	}
 }

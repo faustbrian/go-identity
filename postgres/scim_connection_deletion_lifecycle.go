@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 
-	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -35,23 +34,14 @@ func (w Work) StageSCIMConnectionDeletionCascade(ctx context.Context, owner Feat
 	return w.bindLifecycleCascade(ctx, id, 1)
 }
 
+// validSCIMConnectionDeletionLifecycle admits the administrator's managed
+// connection deletion and the organization deletion service actor's
+// admission, each recording the connection's deletion request.
 func validSCIMConnectionDeletionLifecycle(w Work) bool {
-	feature, lifecycle := w.state.feature, w.state.lifecycle
 	operation := identity.FeatureOperation{Owner: "scim", OperationID: scimConnectionDeletionPurpose,
 		SchemaID: scimConnectionDeletionPurpose + ".managed-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	descriptor := ContributorDescriptor{Owner: "scim/postgres", ContractID: "identity.scim.managed-connection-delete", Version: 1}
-	if feature == nil || lifecycle == nil || feature.Operation != operation || feature.Contributor != descriptor || w.state.subjectType != "scim_connection" {
-		return false
-	}
-	binding, plan := w.state.binding, lifecycle.plan
-	if binding.ValidateFor(operation) != nil || binding.ActorKind != authorization.SubjectUser || binding.ActorID != identity.ActorID(binding.UserID) {
-		return false
-	}
-	if _, err := identity.ParseSubjectID(binding.RecordID); err != nil {
-		return false
-	}
-	return plan.EventType == scimConnectionDeletionRequestedEvent && plan.BeforeVersion > 0 &&
-		operation.ValidateRecordVersions(plan.BeforeVersion, plan.AfterVersion) == nil
+	return scimDeletionTerminalLifecycle(w, FeatureRegistration{Contributor: descriptor, Operation: operation}, scimConnectionDeletionRequestedEvent, "admit")
 }
 
 func scimConnectionDeletionVersionMatches(spec identity.FeatureCommandSpec, expected uint64) bool {

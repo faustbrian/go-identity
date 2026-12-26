@@ -284,6 +284,14 @@ func lifecycleCascadeForEvent(w Work) (identity.CascadeID, uint64, error) {
 		if !validSCIMConnectionDeletionSettlementLifecycle(w) {
 			return "", 0, invalidLifecycle()
 		}
+	case scimOrganizationDeletionStepOperation("admit").OperationID:
+		if !validSCIMConnectionDeletionLifecycle(w) {
+			return "", 0, invalidLifecycle()
+		}
+	case scimOrganizationDeletionStepOperation("settle").OperationID:
+		if !validSCIMConnectionDeletionSettlementLifecycle(w) {
+			return "", 0, invalidLifecycle()
+		}
 	default:
 		switch lifecycle.plan.EventType {
 		case providerDeletionRequestedEvent, providerDeletedEvent, scimConnectionDeletionRequestedEvent, scimConnectionDeletedEvent:

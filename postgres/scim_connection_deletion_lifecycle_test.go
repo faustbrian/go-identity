@@ -3,6 +3,7 @@ package postgres
 import (
 	"testing"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -129,4 +130,30 @@ func scimDeletionTestWork(t *testing.T, action, event string) (Work, *providerDe
 		t.Fatal(err)
 	}
 	return w, owner, command
+}
+
+// The organization deletion service actor's admission binds the cascade to the
+// connection's deletion-requested event like the administrator's, with no
+// user; a service actor on the administrator's admission is refused.
+func TestSCIMOrganizationDeletionAdmissionBindsTheRequestedEvent(t *testing.T) {
+	w, owner, command := scimDeletionTestWork(t, "identity.scim.connection-delete", "scim_connection.deletion_requested.v1")
+	op := scimOrganizationDeletionStepOperation("admit")
+	spec, _ := command.Feature()
+	spec.Operation = op
+	spec.Binding.OperationID, spec.Binding.SchemaID, spec.Binding.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
+	spec.Binding.UserID, spec.Binding.ActorID, spec.Binding.ActorKind = "", "reconciler", authorization.SubjectServiceAccount
+	service := featureCodecCommand(t, spec)
+	owner.descriptor, owner.operations = SCIMConnectionOrganizationDeletionDescriptor(), []identity.FeatureOperation{op}
+	feature := &FeatureRegistration{Operation: op, Contributor: owner.Descriptor()}
+	w.state.binding, w.state.feature, w.state.featureApplyCommand = spec.Binding, feature, &service
+	w.state.execution.reservation.plan.binding, w.state.execution.reservation.plan.feature = spec.Binding, feature
+	eventID, err := w.StageSCIMConnectionDeletionCascade(t.Context(), owner, service, testSCIMDeleteCascade)
+	if err != nil || eventID == "" {
+		t.Fatal("the service actor's admission did not bind its cascade", err)
+	}
+	other, otherOwner, otherCommand := scimDeletionTestWork(t, "identity.scim.connection-delete", "scim_connection.deletion_requested.v1")
+	other.state.binding.UserID, other.state.binding.ActorID, other.state.binding.ActorKind = "", "reconciler", authorization.SubjectServiceAccount
+	if _, err := other.StageSCIMConnectionDeletionCascade(t.Context(), otherOwner, otherCommand, testSCIMDeleteCascade); err == nil {
+		t.Fatal("a service actor ran the administrator's admission")
+	}
 }

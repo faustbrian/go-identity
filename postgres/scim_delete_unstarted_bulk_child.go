@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 
-	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -41,11 +40,9 @@ func (w Work) RequireSCIMDeletionUnstartedBulkChild(ctx context.Context, owner F
 	binding, feature, transition, err := w.FeatureScope(owner)
 	spec, present := command.Feature()
 	op := SCIMDeletionUnstartedBulkChildOperation()
-	if err != nil || !present || spec.Binding != binding || spec.Operation != op ||
-		feature != (FeatureRegistration{Contributor: SCIMDeletionUnstartedBulkChildDescriptor(), Operation: op}) ||
-		transition != (LifecyclePlan{EventType: scimDeletionUnstartedBulkChildEvent, AfterVersion: 1}) ||
-		w.state.subjectType != scimDeletionUnstartedBulkChildSubject ||
-		binding.ActorKind != authorization.SubjectUser || binding.UserID == "" || binding.ActorID != identity.ActorID(binding.UserID) ||
+	step := scimDeletionStep{human: FeatureRegistration{Contributor: SCIMDeletionUnstartedBulkChildDescriptor(), Operation: op},
+		lifecycle: LifecyclePlan{EventType: scimDeletionUnstartedBulkChildEvent, AfterVersion: 1}, subject: scimDeletionUnstartedBulkChildSubject, serviceKey: "bulk-child-settle-unstarted"}
+	if err != nil || !present || spec.Binding != binding || !step.admits(w, binding, feature, transition, spec) ||
 		child == binding.CommandID || !matchesSCIMDeletionBulkCommandID(spec.Fields, "scim.bulk.original-child", child) {
 		return w.fail(ctx, identity.ForbiddenError{})
 	}

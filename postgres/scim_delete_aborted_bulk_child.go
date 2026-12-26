@@ -40,12 +40,7 @@ func (w Work) RequireSCIMDeletionAbortedBulkChild(ctx context.Context, owner Fea
 	}
 	binding, feature, transition, err := w.FeatureScope(owner)
 	spec, ok := command.Feature()
-	op := SCIMDeletionAbortedBulkChildOperation()
-	if err != nil || !ok || spec.Binding != binding || spec.Operation != op ||
-		feature != (FeatureRegistration{Contributor: SCIMDeletionAbortedBulkChildDescriptor(), Operation: op}) ||
-		transition != (LifecyclePlan{EventType: scimDeletionUnstartedBulkChildEvent, AfterVersion: 1}) ||
-		w.state.subjectType != scimDeletionAbortedBulkChildSubject ||
-		binding.ActorKind != authorization.SubjectUser || binding.UserID == "" || binding.ActorID != identity.ActorID(binding.UserID) ||
+	if err != nil || !ok || spec.Binding != binding || !scimDeletionAbortedChildStep().admits(w, binding, feature, transition, spec) ||
 		parentID == childID || parentID == binding.CommandID || childID == binding.CommandID ||
 		(allocatedRecordID != "" && !queryScopeText(allocatedRecordID)) ||
 		!matchesSCIMDeletionBulkCommandID(spec.Fields, "scim.bulk.parent", parentID) ||

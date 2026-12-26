@@ -155,11 +155,9 @@ func (w Work) requireSCIMStandalonePreparation(ctx context.Context, owner Featur
 	b, feature, transition, err := w.FeatureScope(owner)
 	spec, ok := command.Feature()
 	op := SCIMStandalonePreparationDispositionOperation()
-	if err != nil || !ok || spec.Binding != b || spec.Operation != op ||
-		feature != (FeatureRegistration{Contributor: SCIMStandalonePreparationDispositionDescriptor(), Operation: op}) ||
-		transition != (LifecyclePlan{EventType: scimStandalonePreparationEvent, AfterVersion: 1}) ||
-		w.state.subjectType != scimStandalonePreparationSubject || b.ActorKind != authorization.SubjectUser || b.UserID == "" ||
-		b.ActorID != identity.ActorID(b.UserID) || original == b.CommandID || !matchesSCIMDeletionBulkCommandID(spec.Fields, scimStandalonePreparationField, original) {
+	step := scimDeletionStep{human: FeatureRegistration{Contributor: SCIMStandalonePreparationDispositionDescriptor(), Operation: op},
+		lifecycle: LifecyclePlan{EventType: scimStandalonePreparationEvent, AfterVersion: 1}, subject: scimStandalonePreparationSubject, serviceKey: "dispose-standalone-preparation"}
+	if err != nil || !ok || spec.Binding != b || !step.admits(w, b, feature, transition, spec) || original == b.CommandID || !matchesSCIMDeletionBulkCommandID(spec.Fields, scimStandalonePreparationField, original) {
 		return zero, w.fail(ctx, identity.ForbiddenError{})
 	}
 	if _, err := identity.ParseCommandID(string(original)); err != nil {

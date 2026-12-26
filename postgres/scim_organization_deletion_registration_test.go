@@ -115,3 +115,80 @@ func TestSCIMConnectionOrganizationDeletionMiddleStepPlanAndReceiptRoundTrip(t *
 		t.Fatal("a middle step's plan advanced the connection")
 	}
 }
+
+// The kernel's SCIM deletion step guards admit the human step run by its
+// user and exactly its organization deletion variant run by a service actor
+// against the connection at an unchanged version, and nothing in between.
+func TestSCIMDeletionStepGuardsAdmitTheServiceActorVariant(t *testing.T) {
+	for _, step := range []scimDeletionStep{
+		{human: FeatureRegistration{Contributor: SCIMConnectionDeletionAuditAcknowledgementDescriptor(), Operation: SCIMConnectionDeletionAuditAcknowledgementOperation()},
+			lifecycle: LifecyclePlan{EventType: "scim.connection_deletion_audit.acknowledged.v1", AfterVersion: 1}, subject: scimConnectionDeletionAuditSubject, serviceKey: "audit-ack"},
+		{human: FeatureRegistration{Contributor: SCIMDeletionUnstartedBulkChildDescriptor(), Operation: SCIMDeletionUnstartedBulkChildOperation()},
+			lifecycle: LifecyclePlan{EventType: scimDeletionUnstartedBulkChildEvent, AfterVersion: 1}, subject: scimDeletionUnstartedBulkChildSubject, serviceKey: "bulk-child-settle-unstarted"},
+		scimDeletionAbortedChildStep(),
+		{human: FeatureRegistration{Contributor: SCIMStandalonePreparationDispositionDescriptor(), Operation: SCIMStandalonePreparationDispositionOperation()},
+			lifecycle: LifecyclePlan{EventType: scimStandalonePreparationEvent, AfterVersion: 1}, subject: scimStandalonePreparationSubject, serviceKey: "dispose-standalone-preparation"},
+	} {
+		op := scimOrganizationDeletionStepOperation(step.serviceKey)
+		if op == (identity.FeatureOperation{}) {
+			t.Fatal("no organization deletion operation for", step.serviceKey)
+		}
+		service := identity.CommandBinding{TenantID: "tenant-a", ActorID: "reconciler", ActorKind: authorization.SubjectServiceAccount, RecordID: "connection-a"}
+		registration := FeatureRegistration{Contributor: SCIMConnectionOrganizationDeletionDescriptor(), Operation: op}
+		unchanged := LifecyclePlan{EventType: scimOrganizationDeletionEvent(op), BeforeVersion: 5, AfterVersion: 5}
+		work := Work{state: &workState{subjectType: scimOrganizationDeletionSubject}}
+		if !step.admits(work, service, registration, unchanged, identity.FeatureCommandSpec{Operation: op}) {
+			t.Fatal("the service-actor step was refused", step.serviceKey)
+		}
+		human := identity.CommandBinding{TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", ActorKind: authorization.SubjectUser, RecordID: "connection-a"}
+		if !step.admits(Work{state: &workState{subjectType: step.subject}}, human, step.human, step.lifecycle, identity.FeatureCommandSpec{Operation: step.human.Operation}) {
+			t.Fatal("the human step was refused", step.serviceKey)
+		}
+		for name, c := range map[string]struct {
+			b         identity.CommandBinding
+			reg       FeatureRegistration
+			lifecycle LifecyclePlan
+			subject   string
+			op        identity.FeatureOperation
+		}{
+			"user actor":        {human, registration, unchanged, scimOrganizationDeletionSubject, op},
+			"user beside":       {func() identity.CommandBinding { b := service; b.UserID = "user-a"; return b }(), registration, unchanged, scimOrganizationDeletionSubject, op},
+			"no record":         {func() identity.CommandBinding { b := service; b.RecordID = ""; return b }(), registration, unchanged, scimOrganizationDeletionSubject, op},
+			"advancing":         {service, registration, LifecyclePlan{EventType: unchanged.EventType, BeforeVersion: 5, AfterVersion: 6}, scimOrganizationDeletionSubject, op},
+			"created":           {service, registration, LifecyclePlan{EventType: unchanged.EventType, AfterVersion: 1}, scimOrganizationDeletionSubject, op},
+			"other event":       {service, registration, LifecyclePlan{EventType: step.lifecycle.EventType, BeforeVersion: 5, AfterVersion: 5}, scimOrganizationDeletionSubject, op},
+			"human contributor": {service, FeatureRegistration{Contributor: step.human.Contributor, Operation: op}, unchanged, scimOrganizationDeletionSubject, op},
+			"other subject":     {service, registration, unchanged, step.subject, op},
+			"other step":        {service, registration, unchanged, scimOrganizationDeletionSubject, scimOrganizationDeletionStepOperation("settle")},
+			"service on human":  {service, step.human, step.lifecycle, step.subject, step.human.Operation},
+		} {
+			if step.admits(Work{state: &workState{subjectType: c.subject}}, c.b, c.reg, c.lifecycle, identity.FeatureCommandSpec{Operation: c.op}) {
+				t.Fatal("a guard admitted", name, step.serviceKey)
+			}
+		}
+	}
+}
+
+// The standalone PATCH legacy presence read admits the service actor's SCIM
+// acknowledgement and settlement beside the administrator's, and no other
+// step or contributor.
+func TestSCIMStandaloneLegacyPresenceAdmitsTheServiceActorSteps(t *testing.T) {
+	service := SCIMConnectionOrganizationDeletionDescriptor()
+	for _, step := range []string{"scim-ack", "settle"} {
+		if !scimStandaloneLegacyPresenceFeature(FeatureRegistration{Contributor: service, Operation: scimOrganizationDeletionStepOperation(step)}) {
+			t.Fatal("the service actor's step was refused the legacy presence read", step)
+		}
+	}
+	if !scimStandaloneLegacyPresenceFeature(FeatureRegistration{Contributor: scimConnectionDeletionSettlementDescriptor(), Operation: scimConnectionDeletionSettlementOperation()}) {
+		t.Fatal("the administrator's settlement was refused the legacy presence read")
+	}
+	for name, reg := range map[string]FeatureRegistration{
+		"human contributor":   {Contributor: scimConnectionDeletionSettlementDescriptor(), Operation: scimOrganizationDeletionStepOperation("settle")},
+		"other service step":  {Contributor: service, Operation: scimOrganizationDeletionStepOperation("sso-ack")},
+		"service on human op": {Contributor: service, Operation: scimConnectionDeletionSettlementOperation()},
+	} {
+		if scimStandaloneLegacyPresenceFeature(reg) {
+			t.Fatal("the legacy presence read admitted", name)
+		}
+	}
+}

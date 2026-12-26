@@ -11,7 +11,12 @@ import (
 
 func settlementEvidenceFixture(t *testing.T, connection string, commandID identity.CommandID) (SCIMConnectionDeletionSettlementExpectation, SCIMConnectionDeletionSettlementEvidence) {
 	t.Helper()
-	w, owner, command := scimConnectionDeletionSettlementTestWork(t)
+	return settlementEvidenceFixtureFor(t, connection, commandID, false)
+}
+
+func settlementEvidenceFixtureFor(t *testing.T, connection string, commandID identity.CommandID, service bool) (SCIMConnectionDeletionSettlementExpectation, SCIMConnectionDeletionSettlementEvidence) {
+	t.Helper()
+	w, owner, command := scimSettlementTestWork(t, service)
 	spec, _ := command.Feature()
 	spec.Binding.RecordID, spec.Binding.CommandID = connection, commandID
 	spec.Binding.CorrelationID = string(commandID)
@@ -185,5 +190,26 @@ func TestSCIMConnectionDeletionSettlementEvidenceRejectsMalformedBounds(t *testi
 				}
 			})
 		}
+	}
+}
+
+// The organization deletion service actor's retained settlement is terminal
+// evidence for its connection like the administrator's.
+func TestSCIMOrganizationDeletionSettlementEvidenceIsAccepted(t *testing.T) {
+	expected, evidence := settlementEvidenceFixtureFor(t, "AAAAAAAAAAAAAAAAAAAAAQ", "AAAAAAAAAAAAAAAAAAAAAg", true)
+	if err := ValidateSCIMConnectionDeletionSettlementEvidence(expected, evidence); err != nil {
+		t.Fatal("the service actor's settlement was refused as terminal evidence", err)
+	}
+	human, _ := settlementEvidenceFixtureFor(t, "AAAAAAAAAAAAAAAAAAAAAQ", "AAAAAAAAAAAAAAAAAAAAAg", false)
+	_, humanEvidence := settlementEvidenceFixtureFor(t, "AAAAAAAAAAAAAAAAAAAAAQ", "AAAAAAAAAAAAAAAAAAAAAg", false)
+	if err := ValidateSCIMConnectionDeletionSettlementEvidence(human, humanEvidence); err != nil {
+		t.Fatal("the administrator's settlement evidence changed", err)
+	}
+	// A service settlement's plan under the administrator's audit digest is
+	// refused: the actor kind is bound.
+	mixed := evidence
+	mixed.AuditBindingDigest = humanEvidence.AuditBindingDigest
+	if err := ValidateSCIMConnectionDeletionSettlementEvidence(expected, mixed); err == nil {
+		t.Fatal("a service settlement was accepted with another audit binding")
 	}
 }

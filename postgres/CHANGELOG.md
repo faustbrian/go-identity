@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The SCIM connection deletion Work guards admit the organization deletion
+  service actor's steps beside the administrator's: the original-audit,
+  unstarted and aborted bulk child, pending group recovery, standalone
+  preparation and standalone PATCH legacy presence guards, the admission and settlement lifecycle bindings and
+  the retained admission and settlement evidence each accept exactly the
+  step's record operation under the SCIM service-actor contributor, run by
+  a service actor with no user against the connection. Admission and
+  settlement record the connection's deletion-requested and deleted
+  events, like the administrator's; every other step records the
+  connection at its unchanged version.
+
 - Add `SCIMConnectionOrganizationDeletionRegistrations` and
   `SCIMConnectionOrganizationDeletionDescriptor`, the record-feature
   registrations of the SCIM organization deletion steps: contributor

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 
-	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -24,12 +23,7 @@ func (w Work) RecoverSCIMDeletionBulkGroupCreate(ctx context.Context, owner Feat
 	}
 	b, feature, transition, err := w.FeatureScope(owner)
 	spec, ok := command.Feature()
-	op := SCIMDeletionAbortedBulkChildOperation()
-	if err != nil || !ok || spec.Binding != b || spec.Operation != op || w.state.rows != nil ||
-		feature != (FeatureRegistration{Contributor: SCIMDeletionAbortedBulkChildDescriptor(), Operation: op}) ||
-		transition != (LifecyclePlan{EventType: scimDeletionUnstartedBulkChildEvent, AfterVersion: 1}) ||
-		w.state.subjectType != scimDeletionAbortedBulkChildSubject ||
-		b.ActorKind != authorization.SubjectUser || b.UserID == "" || b.ActorID != identity.ActorID(b.UserID) ||
+	if err != nil || !ok || spec.Binding != b || w.state.rows != nil || !scimDeletionAbortedChildStep().admits(w, b, feature, transition, spec) ||
 		parentID == childID || parentID == b.CommandID || childID == b.CommandID || !queryScopeText(allocation) ||
 		!matchesSCIMDeletionBulkCommandID(spec.Fields, "scim.bulk.parent", parentID) ||
 		!matchesSCIMDeletionBulkCommandID(spec.Fields, "scim.bulk.original-child", childID) || !scimDeletionBulkRecoversGroup(spec.Fields) {

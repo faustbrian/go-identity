@@ -89,15 +89,22 @@ func ValidateSCIMConnectionDeletionSettlementEvidence(expected SCIMConnectionDel
 	}
 
 	binding, feature, err := decodeObservedScope(evidence.Scope)
+	// The terminal settlement is the administrator's, or the organization
+	// deletion service actor's settlement of the connection.
+	descriptor, actorKind := scimConnectionDeletionSettlementDescriptor(), audit.ActorHuman
+	actor := binding.ActorKind == authorization.SubjectUser && binding.ActorID == identity.ActorID(binding.UserID)
+	if service := scimOrganizationDeletionStepOperation("settle"); feature != nil && *feature == service {
+		operation, descriptor, actorKind = service, SCIMConnectionOrganizationDeletionDescriptor(), audit.ActorService
+		actor = binding.ActorKind == authorization.SubjectServiceAccount && binding.UserID == "" && binding.ActorID != ""
+	}
 	if err != nil || feature == nil || *feature != operation || binding.ValidateFor(operation) != nil ||
 		binding.TenantID != expected.TenantID || binding.CommandID != expected.CommandID || binding.RecordID != expected.ConnectionID ||
-		binding.ActorKind != authorization.SubjectUser || binding.ActorID != identity.ActorID(binding.UserID) ||
-		binding.CorrelationID != string(binding.CommandID) {
+		!actor || binding.CorrelationID != string(binding.CommandID) {
 		return invalid
 	}
 	plan, err := decodeFeaturePlan(binding, [32]byte(evidence.Fingerprint), evidence.Plan)
 	if err != nil || plan.Feature == nil ||
-		*plan.Feature != (FeatureRegistration{Operation: operation, Contributor: scimConnectionDeletionSettlementDescriptor()}) ||
+		*plan.Feature != (FeatureRegistration{Operation: operation, Contributor: descriptor}) ||
 		plan.SubjectType != "scim_connection" || plan.Lifecycle == nil || len(plan.Audits) != 1 {
 		return invalid
 	}
@@ -110,7 +117,7 @@ func ValidateSCIMConnectionDeletionSettlementEvidence(expected SCIMConnectionDel
 	}
 
 	primary := plan.Audits[0]
-	digest := securityAuditScopeDigest(binding, &operation, "scim_connection", expected.ConnectionID, audit.ActorHuman, "identity-feature-audit-binding-v1")
+	digest := securityAuditScopeDigest(binding, &operation, "scim_connection", expected.ConnectionID, actorKind, "identity-feature-audit-binding-v1")
 	if primary.EventType != operation.OperationID || primary.EventIndex != 0 || primary.SchemaVersion != 1 ||
 		primary.RetentionClass != "protected" || primary.RetentionPolicyVersion != 1 || primary.RequiredRecordCount != 1 || !primary.Required ||
 		primary.BindingDigest != digest || evidence.AuditEventIndex != primary.EventIndex ||

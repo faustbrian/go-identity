@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 
-	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 )
 
@@ -45,21 +44,12 @@ func (w Work) StageSCIMConnectionDeletionSettlement(ctx context.Context, owner F
 	return w.bindLifecycleCascade(ctx, id, generation)
 }
 
+// validSCIMConnectionDeletionSettlementLifecycle admits the administrator's
+// settlement and the organization deletion service actor's settlement, each
+// recording the connection's deletion.
 func validSCIMConnectionDeletionSettlementLifecycle(w Work) bool {
-	feature, lifecycle := w.state.feature, w.state.lifecycle
-	operation := scimConnectionDeletionSettlementOperation()
-	if feature == nil || lifecycle == nil || feature.Operation != operation || feature.Contributor != scimConnectionDeletionSettlementDescriptor() || w.state.subjectType != "scim_connection" {
-		return false
-	}
-	binding, plan := w.state.binding, lifecycle.plan
-	if binding.ValidateFor(operation) != nil || binding.ActorKind != authorization.SubjectUser || binding.ActorID != identity.ActorID(binding.UserID) {
-		return false
-	}
-	if _, err := identity.ParseSubjectID(binding.RecordID); err != nil {
-		return false
-	}
-	return plan.EventType == scimConnectionDeletedEvent && plan.BeforeVersion > 0 &&
-		operation.ValidateRecordVersions(plan.BeforeVersion, plan.AfterVersion) == nil
+	return scimDeletionTerminalLifecycle(w, FeatureRegistration{Contributor: scimConnectionDeletionSettlementDescriptor(), Operation: scimConnectionDeletionSettlementOperation()},
+		scimConnectionDeletedEvent, "settle")
 }
 
 func scimConnectionDeletionSettlementMatches(spec identity.FeatureCommandSpec, id identity.CascadeID, generation, expectedVersion uint64) bool {

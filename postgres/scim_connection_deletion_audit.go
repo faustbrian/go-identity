@@ -62,11 +62,9 @@ func (w Work) SCIMConnectionDeletionOriginalAudit(ctx context.Context, owner Fea
 	binding, feature, lifecycle, err := w.FeatureScope(owner)
 	spec, ok := command.Feature()
 	op := SCIMConnectionDeletionAuditAcknowledgementOperation()
-	if err != nil || !ok || spec.Binding != binding || spec.Operation != op ||
-		feature != (FeatureRegistration{Contributor: SCIMConnectionDeletionAuditAcknowledgementDescriptor(), Operation: op}) ||
-		lifecycle != (LifecyclePlan{EventType: "scim.connection_deletion_audit.acknowledged.v1", AfterVersion: 1}) ||
-		w.state.subjectType != scimConnectionDeletionAuditSubject || binding.RecordID != scope.ConnectionID ||
-		binding.ActorKind != authorization.SubjectUser || binding.UserID == "" || binding.ActorID != identity.ActorID(binding.UserID) ||
+	step := scimDeletionStep{human: FeatureRegistration{Contributor: SCIMConnectionDeletionAuditAcknowledgementDescriptor(), Operation: op},
+		lifecycle: LifecyclePlan{EventType: "scim.connection_deletion_audit.acknowledged.v1", AfterVersion: 1}, subject: scimConnectionDeletionAuditSubject, serviceKey: "audit-ack"}
+	if err != nil || !ok || spec.Binding != binding || !step.admits(w, binding, feature, lifecycle, spec) || binding.RecordID != scope.ConnectionID ||
 		binding.CorrelationID != string(binding.CommandID) || scope.Generation != 1 || scope.AggregateVersion < 2 ||
 		scope.OriginalCommandID == binding.CommandID || len(scope.TriggerEventID) != 64 || !scope.matchesFields(spec.Fields) {
 		return zero, w.fail(ctx, identity.ForbiddenError{})
@@ -142,7 +140,8 @@ func (s SCIMConnectionDeletionOriginalAuditScope) matchesFields(fields []identit
 
 func (s SCIMConnectionDeletionOriginalAuditScope) evidence(observed commandObservation, tenant identity.TenantID) (SCIMConnectionDeletionOriginalAuditEvidence, bool) {
 	var zero SCIMConnectionDeletionOriginalAuditEvidence
-	if observed.retired || observed.tenant != string(tenant) || observed.purpose != scimConnectionDeletionPurpose ||
+	service := scimOrganizationDeletionStepOperation("admit")
+	if observed.retired || observed.tenant != string(tenant) || observed.purpose != scimConnectionDeletionPurpose && observed.purpose != service.OperationID ||
 		observed.state == nil || *observed.state != "committed" || observed.class == nil || *observed.class != "committed" ||
 		observed.resultVersion == nil || *observed.resultVersion != 1 || observed.fingerprintKeyVersion <= 0 ||
 		observed.until == nil || !postgresExactTime(*observed.until) || !postgresExactTime(observed.now) {
@@ -151,14 +150,21 @@ func (s SCIMConnectionDeletionOriginalAuditScope) evidence(observed commandObser
 	binding, operation, err := decodeObservedScope(observed.scope)
 	original := identity.FeatureOperation{Owner: "scim", OperationID: scimConnectionDeletionPurpose,
 		SchemaID: scimConnectionDeletionPurpose + ".managed-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	descriptor := ContributorDescriptor{Owner: "scim/postgres", ContractID: "identity.scim.managed-connection-delete", Version: 1}
+	// The original admission is the administrator's managed deletion, or the
+	// organization deletion service actor's admission of the connection.
+	auditEvent := "identity.scim.delete_connection"
+	actor := binding.ActorKind == authorization.SubjectUser && binding.UserID != "" && binding.ActorID == identity.ActorID(binding.UserID)
+	if operation != nil && *operation == service {
+		original, descriptor, auditEvent = service, SCIMConnectionOrganizationDeletionDescriptor(), service.OperationID
+		actor = binding.ActorKind == authorization.SubjectServiceAccount && binding.UserID == "" && binding.ActorID != ""
+	}
 	if err != nil || operation == nil || *operation != original || binding.ValidateFor(original) != nil ||
 		binding.CommandID != s.OriginalCommandID || binding.TenantID != tenant || binding.RecordID != s.ConnectionID ||
-		binding.ActorKind != authorization.SubjectUser || binding.UserID == "" || binding.ActorID != identity.ActorID(binding.UserID) ||
-		binding.CorrelationID != string(binding.CommandID) {
+		!actor || binding.CorrelationID != string(binding.CommandID) {
 		return zero, false
 	}
 	plan, preparationOnly, err := observedCommandPlan(binding, operation, observed)
-	descriptor := ContributorDescriptor{Owner: "scim/postgres", ContractID: "identity.scim.managed-connection-delete", Version: 1}
 	if err != nil || preparationOnly || plan.Feature == nil || *plan.Feature != (FeatureRegistration{Contributor: descriptor, Operation: original}) ||
 		plan.SubjectType != "scim_connection" || plan.Lifecycle == nil || len(plan.Audits) != 1 {
 		return zero, false
@@ -166,7 +172,7 @@ func (s SCIMConnectionDeletionOriginalAuditScope) evidence(observed commandObser
 	lifecycle, audit := *plan.Lifecycle, plan.Audits[0]
 	if lifecycle.EventType != scimConnectionDeletionRequestedEvent || lifecycle.BeforeVersion == 0 || lifecycle.AfterVersion != s.AggregateVersion ||
 		original.ValidateRecordVersions(lifecycle.BeforeVersion, lifecycle.AfterVersion) != nil || lifecycleEventID(binding.CommandID, lifecycle.EventIndex) != s.TriggerEventID ||
-		audit.EventType != "identity.scim.delete_connection" || audit.EventIndex != 0 || audit.SchemaVersion != 1 || !audit.Required ||
+		audit.EventType != auditEvent || audit.EventIndex != 0 || audit.SchemaVersion != 1 || !audit.Required ||
 		audit.RetentionClass != "protected" || audit.RetentionPolicyVersion != 1 || audit.RequiredRecordCount != 1 || audit.BindingDigest == ([32]byte{}) {
 		return zero, false
 	}
