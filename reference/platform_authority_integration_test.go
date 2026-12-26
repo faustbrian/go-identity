@@ -231,12 +231,28 @@ func proveReferencePlatformAuthorityHTTP(t *testing.T, ctx context.Context, f li
 	}
 	kept := statementCreate("document.read", "statement-kept")
 	dropped := statementCreate("document.share", "statement-dropped")
-	// A role's statement IDs are a bytewise sorted set (authorization.NewRole);
-	// the two random IDs come back in either order.
-	binder := []string{kept, dropped}
-	slices.Sort(binder)
-	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": binder}, "binder-create"); status != http.StatusOK {
-		t.Fatal("platform role create", status, body)
+	// A role's statement IDs are a bytewise sorted set. The client sends them
+	// deliberately out of order; the HTTP layer sorts them and the role keeps
+	// the sorted set. Repeating one is refused.
+	sorted := []string{kept, dropped}
+	slices.Sort(sorted)
+	if status, body := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": []string{sorted[0], sorted[1], sorted[0]}}, "binder-repeat"); status != http.StatusBadRequest || body["error"] != "invalid_request" || body["field"] != "statement_ids" {
+		t.Fatal("a repeated statement ID was not refused", status, body)
+	}
+	status, binder := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": []string{sorted[1], sorted[0]}}, "binder-create")
+	stored, _ := binder["role"].(map[string]any)["statement_ids"].([]any)
+	if status != http.StatusOK || len(stored) != 2 || stored[0] != sorted[0] || stored[1] != sorted[1] {
+		t.Fatal("unsorted statement IDs were not accepted and stored sorted", status, binder)
+	}
+	// The request-key fingerprint covers the canonical request: the same key
+	// with the IDs permuted replays the original result instead of conflicting.
+	replayStatus, replay := call("/v1/platform/role/create", map[string]any{"role_id": "reference.binder", "name": "Binder", "statement_ids": []string{sorted[0], sorted[1]}}, "binder-create")
+	if replayStatus != http.StatusOK || replay["policy_version"] != binder["policy_version"] || text(replay, "role", "role_id") != "reference.binder" || number(replay, "role", "version") != 1 {
+		t.Fatal("same-key create with permuted statement IDs did not replay", replayStatus, replay)
+	}
+	var persisted string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT statement_ids::text FROM identity.platform_role_versions WHERE role_id='reference.binder' AND version=1`).Scan(&persisted); err != nil || persisted != `["`+sorted[0]+`", "`+sorted[1]+`"]` {
+		t.Fatal("the persisted role does not keep the sorted set", persisted, err)
 	}
 	if status, body := call("/v1/platform/permission-statement/delete", map[string]any{"statement_id": dropped, "expected_version": 2, "detach_from_roles": true}, ""); status != http.StatusConflict || body["error"] != "conflict" || started(dropped) != 0 {
 		t.Fatal("stale statement delete was not a 409 that starts nothing", status, body, started(dropped))
