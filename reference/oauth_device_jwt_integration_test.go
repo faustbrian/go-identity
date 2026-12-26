@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-clock"
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/reference"
 	oauth "github.com/faustbrian/go-oauth-server"
@@ -69,6 +71,31 @@ func proveReferenceDeviceJWTRefusals(t *testing.T, c reference.StoreConfiguratio
 	unsigned.OAuthDevice = &unsignedIssuer
 	if _, err := compose(unsigned, d); err == nil {
 		t.Fatal("JWT access device issuer composed without a signing authority")
+	}
+	// No other JWT access issuer can share the device signing schema: the
+	// graph refuses the workload and both OIDC issuers beside the device
+	// issuer outright, before any signing lifecycle is composed.
+	for name, share := range map[string]struct {
+		field  string
+		choose func(*reference.StoreConfiguration)
+	}{
+		"workload": {"reference_oauth_device", func(s *reference.StoreConfiguration) {
+			s.OAuthWorkload = &reference.OAuthWorkloadConfiguration{Schema: c.OAuthDevice.Schema}
+		}},
+		"confidential-oidc": {"reference_oauth_confidential_oidc", func(s *reference.StoreConfiguration) {
+			s.OAuthConfidentialOIDC = &reference.OAuthConfidentialOIDCConfiguration{Schema: c.OAuthDevice.Schema}
+		}},
+		"public-oidc": {"reference_oauth_public_oidc", func(s *reference.StoreConfiguration) {
+			s.OAuthPublicOIDC = &reference.OAuthPublicOIDCConfiguration{Schema: c.OAuthDevice.Schema}
+		}},
+	} {
+		shared := c
+		share.choose(&shared)
+		_, err := compose(shared, d)
+		var invalid identity.InvalidInputError
+		if !errors.As(err, &invalid) || invalid.Field != share.field {
+			t.Fatal("a second JWT access issuer composed beside the device issuer", name, err)
+		}
 	}
 	unrated := c
 	unratedHTTP := *c.HTTPOAuthDevice

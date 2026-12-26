@@ -157,11 +157,6 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 		!jwt && c.HTTPOAuthDevice != nil && (c.HTTPOAuthDevice.Degraded != nil || c.HTTPOAuthDevice.EmergencyMaximumKeys != 0) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_access_signing"}
 	}
-	// One signing lifecycle per schema: another JWT access issuer in the same
-	// schema would share its signing tables and selection.
-	if jwt && (c.OAuthWorkload != nil && c.OAuthWorkload.Schema == p.Schema || c.OAuthConfidentialOIDC != nil && c.OAuthConfidentialOIDC.Schema == p.Schema) {
-		return nil, identity.InvalidInputError{Field: "reference_oauth_device_access_signing"}
-	}
 	storeConfig := oauthpg.Config{
 		Schema: p.Schema, Protocol: protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion,
