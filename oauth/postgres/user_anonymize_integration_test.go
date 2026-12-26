@@ -460,7 +460,9 @@ func TestUserAnonymizationRefusesANotApplicableRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := forged.complete(f.ctx, scope, func(ctx context.Context, _ pgx.Tx, _ kernel.UserAnonymizeCascadeScope, _ []byte) error { return ctx.Err() }); err != nil {
+	if _, err := forged.complete(f.ctx, scope, func(ctx context.Context, _ pgx.Tx, _ kernel.UserAnonymizeCascadeScope, _ []byte) error {
+		return ctx.Err()
+	}); err != nil {
 		t.Fatal("seal a not-applicable record with the consumer's own keys", err)
 	}
 	worker, err := NewUserAnonymization(f.pool, oauthAnonymizationConfig(t))
