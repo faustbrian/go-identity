@@ -20,7 +20,11 @@ shard="${1:?shard index required}"; count="${2:?shard count required}"
 (( shard >= 0 && shard < count )) || { echo "shard must be in [0, $count)" >&2; exit 2; }
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 module="${CI_MODULE:-reference}"
-[[ -f "$root/$module/go.mod" ]] || { echo "CI_MODULE must name a module directory" >&2; exit 2; }
+# Only modules built for this fixture contract; anything else fails closed.
+case "$module" in
+  reference | password/postgres) ;;
+  *) echo "CI_MODULE must be reference or password/postgres" >&2; exit 2 ;;
+esac
 pg_bin="${PG_BIN:?PG_BIN must name the PostgreSQL bin directory}"
 # The tests require a clean absolute root, so drop TMPDIR's trailing slash.
 temp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
