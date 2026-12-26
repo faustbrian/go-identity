@@ -1048,6 +1048,50 @@ func testPreparedFeature(t *testing.T, ctx context.Context, pool *database.Pool,
 		if _, found, _ := reconcile(c, command, *plan.Feature); found {
 			t.Fatal("a settled command was selected again")
 		}
+		// A coordinator that lacks one of the plan's contributors, as during a
+		// rolling upgrade, refuses as forbidden and keeps the command; once
+		// the contributor is registered, a later pass settles it.
+		{
+			full, phase, command, plan := newCase(t)
+			commits := 0
+			full.preparationCommit = func(ctx context.Context, tx pgx.Tx) error {
+				commits++
+				if err := tx.Commit(ctx); err != nil {
+					return err
+				}
+				if commits == 3 {
+					return identity.UnavailableError{}
+				}
+				return nil
+			}
+			if _, err := full.ExecutePreparedFeature(ctx, command, plan); !errors.As(err, new(identity.UnknownCommitError)) {
+				t.Fatal("upgrade fixture", err)
+			}
+			full.preparationCommit = nil
+			expire(command)
+			registry, err := NewContributorRegistry([]Contributor{repo, &featureExecutionAuditPhase{}, phase})
+			if err != nil {
+				t.Fatal(err)
+			}
+			partial, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if out, found, err := reconcile(partial, command, *plan.Feature); !found || !errors.As(err, new(identity.ForbiddenError)) || out.Settled {
+					t.Fatal("a missing contributor was not a retained forbidden refusal", found, out, err)
+				}
+				if value, retained := state(command); value != "pending" || !retained {
+					t.Fatal("a refused upgrade pass changed the command", value, retained)
+				}
+			}
+			if out, found, err := reconcile(full, command, *plan.Feature); !found || err != nil || !out.Settled {
+				t.Fatal("the registered contributor did not settle the retained command", found, out, err)
+			}
+			if value, _ := state(command); value != "aborted" {
+				t.Fatal("the upgraded pass did not end aborted", value)
+			}
+		}
 		// More refused commands than one page, then one recoverable command:
 		// walking the pass by cursor still reaches it.
 		var refused []identity.Command

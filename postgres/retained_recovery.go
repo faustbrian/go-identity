@@ -88,9 +88,15 @@ func retainedRecoverySettlement(storedCommitted bool, result identity.CommandRes
 }
 
 // retainedRecoveryFailure keeps a typed refusal (a refused new commit, a
-// check mismatch, invalid input) so a worker can skip it rather than retry;
-// context and database failures stay unavailable.
+// check mismatch, invalid input) so a worker can skip it rather than retry,
+// and reports this coordinator's registration refusal as forbidden. The
+// command stays retained either way, so a later pass examines it again, for
+// example after a rolling upgrade registers the missing owner. Context and
+// database failures stay unavailable.
 func retainedRecoveryFailure(ctx context.Context, err error) error {
+	if errors.As(err, new(recoveryRefusal)) {
+		return identity.ForbiddenError{}
+	}
 	var conflict identity.ConflictError
 	var forbidden identity.ForbiddenError
 	var invalid identity.InvalidInputError
@@ -98,4 +104,27 @@ func retainedRecoveryFailure(ctx context.Context, err error) error {
 		return err
 	}
 	return readFailure(ctx, err)
+}
+
+// recoveryRefusal is a recovery refusal decided by this coordinator's
+// registration: the retained plan does not admit (including an account-link
+// candidate), the admitted plan lacks its account-link, unlink or identifier
+// attach owner, or a required recovery, release, OTP or CAPTCHA owner is not
+// registered. Public recovery still reports it as unavailable, since a
+// rolling upgrade can register the owner later; retainedRecoveryFailure
+// reports it as forbidden. The retained account-link refusal read stays
+// unavailable: it mixes database reads with decoding.
+type recoveryRefusal struct{}
+
+func (recoveryRefusal) Error() string { return identity.UnavailableError{}.Error() }
+
+// Is and As keep every UnavailableError check on public recovery paths true.
+func (recoveryRefusal) Is(target error) bool { return target == error(identity.UnavailableError{}) }
+
+func (recoveryRefusal) As(target any) bool {
+	unavailable, ok := target.(*identity.UnavailableError)
+	if ok {
+		*unavailable = identity.UnavailableError{}
+	}
+	return ok
 }

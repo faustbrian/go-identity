@@ -238,7 +238,7 @@ func (c *Coordinator) recoverCommandInTransactionForTOTPUnattached(bounded conte
 		// negative evidence here. Other unattached exchanges keep pending custody.
 		candidate, failure := c.registry.admitKernelPlanMode(result.Binding, fingerprint, plan, true)
 		if failure != nil {
-			return result, identity.UnavailableError{}
+			return result, recoveryRefusal{}
 		}
 		refusal, failure := retainedAccountLinkRefusal(bounded, tx, candidate)
 		if failure != nil {
@@ -256,7 +256,7 @@ func (c *Coordinator) recoverCommandInTransactionForTOTPUnattached(bounded conte
 		admitted, e = c.registry.admitKernelPlanMode(result.Binding, fingerprint, plan, preparationOnly)
 	}
 	if e != nil {
-		return result, identity.UnavailableError{}
+		return result, recoveryRefusal{}
 	}
 	if admitted.scimBulkDenial != 0 {
 		// The native participant must prove the exact denial under its
@@ -264,18 +264,18 @@ func (c *Coordinator) recoverCommandInTransactionForTOTPUnattached(bounded conte
 		return result, nil
 	}
 	if q.OperationID == "identity.account.link-token" && admitted.accountLink == nil {
-		return result, identity.UnavailableError{}
+		return result, recoveryRefusal{}
 	}
 	if q.OperationID == "identity.account.unlink" && admitted.accountUnlink == nil {
-		return result, identity.UnavailableError{}
+		return result, recoveryRefusal{}
 	}
 	if !preparationOnly && admitted.otp != nil && otpExecutionOwner(admitted) == nil {
-		return result, identity.UnavailableError{}
+		return result, recoveryRefusal{}
 	}
 	// No expiry-based release: reservation-only owners cannot supply the complete
 	// proof-bound consuming protocol, so their unresolved custody stays reserved.
 	if !preparationOnly && admitted.captchaUse != nil && captchaExecutionParticipant(admitted) == nil {
-		return result, identity.UnavailableError{}
+		return result, recoveryRefusal{}
 	}
 	// An old persistence-only registration remains readable, but cannot supply
 	// evidence. No takeover or prefix callback occurs without the full phase set.
@@ -287,21 +287,21 @@ func (c *Coordinator) recoverCommandInTransactionForTOTPUnattached(bounded conte
 			continue
 		}
 		if _, ok := entry.contributor.(RecoveryContributor); !ok {
-			return result, identity.UnavailableError{}
+			return result, recoveryRefusal{}
 		}
 		if entry.descriptor.Owner == "capability/postgres" && entry.descriptor.ContractID == "capability.one-use" {
 			if _, ok := entry.contributor.(CapabilityReleaseContributor); !ok {
-				return result, identity.UnavailableError{}
+				return result, recoveryRefusal{}
 			}
 		}
 		if admitted.risk != nil && entry.descriptor.Owner == "identity/risk/postgres" {
 			if _, ok := entry.contributor.(RiskReleaseContributor); !ok {
-				return result, identity.UnavailableError{}
+				return result, recoveryRefusal{}
 			}
 		}
 	}
 	if q.OperationID == "identity.identifier.attach" && (admitted.capability == nil || admitted.lifecycle == nil || admitted.lifecycle.BeforeVersion != 0) {
-		return result, identity.UnavailableError{}
+		return result, recoveryRefusal{}
 	}
 	if proof != nil {
 		// Exact admission already protects the subject. Do not wait on a tenant

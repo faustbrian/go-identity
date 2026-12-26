@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -32,5 +33,19 @@ func TestRetainedRecoverySettlement(t *testing.T) {
 		if name == "new commit refused" && !errors.As(err, new(identity.ConflictError)) {
 			t.Error("a new commit was not refused as a conflict", err)
 		}
+	}
+}
+
+func TestRecoveryRefusalStaysUnavailableOutsideWorkers(t *testing.T) {
+	var err error = recoveryRefusal{}
+	var unavailable identity.UnavailableError
+	if !errors.As(err, &unavailable) || !errors.Is(err, identity.UnavailableError{}) || errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("a registration refusal changed the public recovery error")
+	}
+	if !errors.As(retainedRecoveryFailure(context.Background(), err), new(identity.ForbiddenError)) {
+		t.Fatal("a worker did not see a registration refusal as forbidden")
+	}
+	if errors.As(retainedRecoveryFailure(context.Background(), identity.UnavailableError{}), new(identity.ForbiddenError)) {
+		t.Fatal("a plain outage became a forbidden refusal")
 	}
 }
