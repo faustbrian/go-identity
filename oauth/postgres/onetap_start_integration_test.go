@@ -52,8 +52,9 @@ func (oneTapStartApplicationPolicy) Evaluate(ctx context.Context, r authorizatio
 		return deny, err
 	}
 	service := r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == oneTapStartActor
-	// The signed-in link profile acts as the linking user itself.
-	user := r.Subject.Kind == authorization.SubjectUser && r.Subject.ID == oneTapLinkUser
+	// The signed-in link profile acts as the linking user itself; both
+	// signed-in test users may link their own accounts.
+	user := r.Subject.Kind == authorization.SubjectUser && (r.Subject.ID == oneTapLinkUser || r.Subject.ID == oneTapLinkOtherUser)
 	if r.Tenant != oneTapStartTenant || !service && !user {
 		return deny, nil
 	}

@@ -3,6 +3,7 @@
 package postgres
 
 import (
+	"errors"
 	"context"
 	"encoding/base64"
 	"sync/atomic"
@@ -146,15 +147,29 @@ func TestOneTapLinkRecoveryReportsAnUnfinishedLink(t *testing.T) {
 	}
 }
 
-// Flow-bound recovery refuses the first user's own cookie once its flow has
-// expired: possession is bound to the flow's original lifetime.
-func TestOneTapLinkFlowRecoveryRefusesAnExpiredFlow(t *testing.T) {
+// Flow-bound recovery refuses a second user's own link-flow cookie for the
+// first user's committed link, and the first user's own cookie once its flow
+// has expired: possession is bound to the exact flow and its original life.
+func TestOneTapLinkFlowRecoveryRefusesAnotherUsersFlowAndExpiry(t *testing.T) {
 	f := newOneTapLinkCallbackFixture(t)
 	ctx := f.ctx
 	started, err := f.link.StartLink(ctx, f.request(t, "flow-recovery-first"))
 	flow, delivered := started.Browser()
 	if err != nil || !delivered {
 		t.Fatal("start the link flow", err)
+	}
+	// The second user starts before the first user's link commits, which
+	// ends the first user's session.
+	otherRequest := f.request(t, "flow-recovery-second")
+	otherRequest.Session, otherRequest.CSRFToken = auth.NewBearerCredential(f.other.bearer), f.other.csrf
+	other, err := f.link.StartLink(ctx, otherRequest)
+	otherFlow, delivered := other.Browser()
+	if err != nil || !delivered {
+		t.Fatal("start the second user's link flow", err)
+	}
+	otherCookie, err := otherFlow.Token.Reveal()
+	if err != nil {
+		t.Fatal(err)
 	}
 	request := f.callback(t, flow, "flow-recovery-subject")
 	if result, err := f.completion.Link(ctx, request); err != nil || result.Outcome != identity.CommitOutcomeCommitted {
@@ -163,17 +178,32 @@ func TestOneTapLinkFlowRecoveryRefusesAnExpiredFlow(t *testing.T) {
 	if own, err := f.completion.RecoverFlowLink(ctx, flow.FlowID, request.FlowCookie); err != nil || own.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("the flow's own cookie did not recover the commit", own.Outcome, err)
 	}
-	late := f.start
-	late.Issuance.Clock = oneTapCallbackGrantClock{now: flow.ExpiresAt.Add(time.Second)}
-	lateLink, err := NewAssertionOneTapLinkStartService(f.pool, oneTapLinkStartConfig(late, f.oneTapLinkSignedIn.completion))
-	if err != nil {
-		t.Fatal(err)
+	var crossed identity.ForbiddenError
+	if stolen, err := f.completion.RecoverFlowLink(ctx, flow.FlowID, auth.NewBearerCredential(otherCookie)); !errors.As(err, &crossed) || stolen.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a second user's link-flow cookie recovered the first user's link", stolen.Outcome, err)
 	}
-	lateCompletion, err := NewAssertionOneTapLinkCompletionService(lateLink, OneTapLinkCompletionConfig{ConfigurationID: "onetap-link-completion-v1", FlowKeys: map[uint32]session.DigestKey{1: late.Issuance.LookupKey}})
-	if err != nil {
-		t.Fatal(err)
+	// A service whose clock sits just inside the flow's life still recovers
+	// it, and the same service past the expiry refuses it as forbidden, so the
+	// refusal is the flow's expiry, not a misconfigured service.
+	at := func(now time.Time) *OneTapLinkCompletionService {
+		t.Helper()
+		late := f.start
+		late.Issuance.Clock = oneTapCallbackGrantClock{now: now}
+		lateLink, err := NewAssertionOneTapLinkStartService(f.pool, oneTapLinkStartConfig(late, f.oneTapLinkSignedIn.completion))
+		if err != nil {
+			t.Fatal(err)
+		}
+		completion, err := NewAssertionOneTapLinkCompletionService(lateLink, OneTapLinkCompletionConfig{ConfigurationID: "onetap-link-completion-v1", FlowKeys: map[uint32]session.DigestKey{1: late.Issuance.LookupKey}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return completion
 	}
-	if expired, err := lateCompletion.RecoverFlowLink(ctx, flow.FlowID, request.FlowCookie); err == nil || expired.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("an expired flow's cookie recovered the link", expired.Outcome, err)
+	if inside, err := at(flow.ExpiresAt.Add(-time.Second)).RecoverFlowLink(ctx, flow.FlowID, request.FlowCookie); err != nil || inside.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("a flow inside its life was not recovered by the shifted service", inside.Outcome, err)
+	}
+	var forbidden identity.ForbiddenError
+	if expired, err := at(flow.ExpiresAt.Add(time.Second)).RecoverFlowLink(ctx, flow.FlowID, request.FlowCookie); !errors.As(err, &forbidden) || expired.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("an expired flow's cookie was not refused as forbidden", expired.Outcome, err)
 	}
 }
