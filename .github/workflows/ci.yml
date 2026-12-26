@@ -48,6 +48,7 @@ jobs:
                 | if ($tls - $modules) != [] then error("not modules: \($tls - $modules)") else . end
                 | if ($slow - $modules) != [] then error("not modules: \($slow - $modules)") else . end
                 | if ($slow | length) > $n then error("more slow modules than shards") else . end
+                | if ($slow - ($slow - $tls)) != [] then error("slow modules also in the Valkey TLS shard: \($slow - ($slow - $tls))") else . end
                 | ($slow + ($modules - $tls - $slow)) as $rest
                 | [range($n) as $i | {
                     name: "\($i + 1)/\($n)",
