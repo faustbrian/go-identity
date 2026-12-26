@@ -378,7 +378,9 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		t.Fatal(err)
 	}
 	_ = revoked.Body.Close()
-	if revoked.StatusCode == http.StatusOK || !readSession(afterBump) {
+	// The stale caller is no longer an authenticated session, so revoke-one
+	// refuses it before any revoke fence runs.
+	if revoked.StatusCode != http.StatusUnauthorized || !readSession(afterBump) {
 		t.Fatal("a session left unauthenticated by a factor generation bump revoked a sibling", revoked.StatusCode)
 	}
 	p.proven = true
