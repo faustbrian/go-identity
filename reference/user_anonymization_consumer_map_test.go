@@ -57,6 +57,15 @@ func TestUserAnonymizationCompositionFollowsConfigurationAndCatalog(t *testing.T
 	if !composition.composes("capability/postgres") || composition.composes("organization") {
 		t.Fatal("the catalog did not select exactly the consumer whose history it installs")
 	}
+	// Password signup writes the email verification ledger in its
+	// identity_registration history without any email configuration.
+	if composition.composes("identity/email") {
+		t.Fatal("identity/email composed before its registration history")
+	}
+	composition.addCatalog([]migrationHistory{{namespace: "identity_registration"}})
+	if !composition.composes("identity/email") {
+		t.Fatal("the signup email verification history did not compose identity/email")
+	}
 	if list := composition.list(); !slices.IsSorted(list) || !slices.Contains(list, "audit") {
 		t.Fatal("the recorded list is not the sorted composed set", list)
 	}
