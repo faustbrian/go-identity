@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `PhoneEnrollmentIssuer.NewConfirmationRecoveryContributor`: the
+  native OTP owner for kernel recovery of a phone confirmation only, without
+  live source, session or code custody; it cannot admit a submission.
 - Breaking: `EmailPasswordResetIssuer.Initialize` and
   `PhonePasswordResetIssuer.Initialize` now require
   `DecoyChallengeMigrationSource` in their schema and refuse to start without

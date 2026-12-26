@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `PhoneVerificationService` is an OTP anonymization consumer recoverer for
+  pending phone enrollment confirmations, through a recovery-only
+  coordinator.
 - NewUsernameMFASigninService and NewPhoneMFASigninService accept
   AllowedMethods holding "totp", "security-key" or both. Security-key is
   offered only to an account holding a confirmed key, and a failure after
