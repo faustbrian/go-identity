@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Add `OrganizationDeletionDeliveryConsumer`, the `identity/delivery`
+  organization deletion consumer. `Apply` runs in the caller's transaction
+  and retires, Limit (1..16) per pass, the payloads of the deleted
+  organization's invitation deliveries (every intent of its invitation send
+  and resend commands, so a send a resend replaced is included):
+  a queued payload is cancelled or expired with its payload erased and retry
+  scheduling cleared, and one already with the provider is erased once its
+  expiry has passed, each with its protected delivery audit transition. A
+  payload with the provider before its expiry leaves the consumer Waiting.
+  Once none is left it seals the acknowledgement at the organization's
+  credential epoch: applied when the organization ever had an invitation
+  delivery, not-applicable otherwise. It refuses an organization that is not
+  archived or deleted as forbidden, and missing delivery or organization
+  invitation storage, including go-organization's
+  `organization_command_effects_invitation_delivery` index, at construction
+  or in `Apply`, as unavailable. No provider is contacted.
+
 - An attempt, account admission read (query, rows or scan) or authorization
   check that fails at the caller's deadline is reported as a deadline even
   when the driver cancels before the context's timer fires, through
