@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -26,6 +27,9 @@ type UserAnonymizeSettlementServiceConfig struct {
 	PolicyID               string
 	PolicyVersion          uint64
 	RetentionPolicyVersion uint64
+	// Absence, when set, closes frozen consumers this graph never composed
+	// as never-composed. Without it every consumer needs an application.
+	Absence UserAnonymizeConsumerAbsence
 }
 
 // UserAnonymizeSettlementService terminalizes admitted anonymization cascades
@@ -68,7 +72,7 @@ func NewUserAnonymizeSettlementService(c UserAnonymizeSettlementServiceConfig) (
 	if err != nil {
 		return nil, err
 	}
-	owner := UserAnonymizeSettlement{}
+	owner := UserAnonymizeSettlement{absence: c.Absence}
 	registry, err := NewContributorRegistry([]Contributor{domain, owner, c.Audit, c.Lifecycle})
 	if err != nil {
 		return nil, err
@@ -130,11 +134,28 @@ func (s *UserAnonymizeSettlementService) observe(ctx context.Context, scope User
 	if err != nil {
 		return UserAnonymizeOpenClosure{}, 0, readFailure(ctx, err)
 	}
-	open, err := openUserAnonymizeClosure(ctx, func(ctx context.Context, sql string, args []any, dest ...any) error {
+	read := func(ctx context.Context, sql string, args []any, dest ...any) error {
 		return tx.QueryRow(ctx, sql, args...).Scan(dest...)
-	}, scope, held)
+	}
+	open, err := openUserAnonymizeClosure(ctx, read, scope, held)
 	if err != nil {
 		return UserAnonymizeOpenClosure{}, 0, err
+	}
+	// A consumer this graph never composed does not block settlement; the
+	// settlement records it under the composition record's lock.
+	proven, err := neverComposed(ctx, s.owner.absence, read, scope, open.ConsumerIDs, false)
+	if err != nil {
+		return UserAnonymizeOpenClosure{}, 0, err
+	}
+	if len(proven) != 0 {
+		remaining := open.ConsumerIDs[:0:0]
+		for _, id := range open.ConsumerIDs {
+			if !slices.Contains(proven, id) {
+				remaining = append(remaining, id)
+			}
+		}
+		open.Consumers -= len(proven)
+		open.ConsumerIDs = remaining
 	}
 	v, err := strconv.ParseUint(version, 10, 64)
 	if err != nil {

@@ -287,18 +287,27 @@ type sessionApplicationReader interface {
 func (s *UserAnonymizeSessionApplication) read(ctx context.Context, reader sessionApplicationReader, scope UserAnonymizeCascadeScope) (AppliedUserAnonymizeSession, error) {
 	var result AppliedUserAnonymizeSession
 	var digest []byte
-	var version int64
+	var stored *int64
 	query, err := userAnonymizeApplicationReadSQL(s.selection.ID)
 	if err != nil {
 		return AppliedUserAnonymizeSession{}, err
 	}
 	err = reader.QueryRow(ctx, query, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
-		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10), int64(s.selection.Contract.Version), s.selection.Contract.Fingerprint[:]).Scan(&digest, &version, &result.AppliedAt)
+		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10), int64(s.selection.Contract.Version), s.selection.Contract.Fingerprint[:]).Scan(&digest, &stored, &result.AppliedAt)
 	if ctx.Err() == nil && errors.Is(err, pgx.ErrNoRows) {
 		return AppliedUserAnonymizeSession{}, ErrUserAnonymizeSessionApplicationAbsent
 	}
 	if err != nil || ctx.Err() != nil {
 		return AppliedUserAnonymizeSession{}, readFailure(ctx, err)
+	}
+	// Settlement closed this consumer as never composed: its row carries no
+	// acknowledgement, and no owner application can be recorded over it.
+	if stored == nil && digest == nil {
+		return AppliedUserAnonymizeSession{}, ErrUserAnonymizeConsumerNeverComposed
+	}
+	var version int64
+	if stored != nil {
+		version = *stored
 	}
 	if len(digest) != len(result.AcknowledgementDigest) || version <= 0 || version > math.MaxUint32 || !postgresExactTime(result.AppliedAt) {
 		return AppliedUserAnonymizeSession{}, identity.UnavailableError{}

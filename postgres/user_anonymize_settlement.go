@@ -47,7 +47,10 @@ var ErrUserAnonymizeSettlementPending = errors.New("postgres: user anonymization
 // permits it, as LIFECYCLE_CASCADES and LIFECYCLE_CONSUMERS require), so
 // settlement never reinterprets an acknowledgement. Limited outcomes and
 // waivers are not accepted yet.
-type UserAnonymizeSettlement struct{}
+type UserAnonymizeSettlement struct {
+	// absence proves never-composed consumers; nil proves none.
+	absence UserAnonymizeConsumerAbsence
+}
 
 // Descriptor selects the identity owner's settlement participant.
 func (UserAnonymizeSettlement) Descriptor() ContributorDescriptor {
@@ -199,6 +202,21 @@ func (o UserAnonymizeSettlement) ApplyFeature(ctx context.Context, w Work, c ide
 	held, err := lockUserAnonymizeSettlement(ctx, w, scope)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	// Consumers this graph never composed close as never-composed, proven
+	// under the composition record's share lock in this same Work.
+	if o.absence != nil {
+		pending, err := openUserAnonymizeClosure(ctx, workScan(w), scope.Cascade, held)
+		if err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		proven, err := neverComposed(ctx, o.absence, UserAnonymizeAbsenceRead(workScan(w)), scope.Cascade, pending.ConsumerIDs, true)
+		if err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		if err := recordNeverComposed(ctx, w, scope.Cascade, proven); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if open, err := openUserAnonymizeClosure(ctx, workScan(w), scope.Cascade, held); err != nil {
 		return identity.FeatureReceipt{}, err

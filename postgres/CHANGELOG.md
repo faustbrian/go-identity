@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeConsumerAbsenceMigrationSource` and
+  `UserAnonymizeConsumerAbsence`. With `UserAnonymizeSettlementServiceConfig.Absence`
+  set, settlement closes a frozen consumer the composition owner proves was
+  never composed and holds no rows for the user, recording an application
+  with `absence_reason = 'never-composed'` and no acknowledgement. That is
+  evidence of absence, not erasure. Owner application reads and applies for such
+  a row return `ErrUserAnonymizeConsumerNeverComposed`.
+
 - Add `SelectPendingUserAnonymizeCascades` with `UserAnonymizePendingCursor`
   and `UserAnonymizePendingPage`: a trusted settlement worker reads up to 64
   pending anonymization cascades per call, in any tenant, keyset-paged in
