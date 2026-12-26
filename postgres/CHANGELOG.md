@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Breaking: the admin password set success audit no longer carries the
+  free-text reason in the record. `admin.reason` holds
+  `AuditFreeTextReference`, and `StagedAudit.FreeText` carries the original
+  reason and its subject user beside the record, so the audit store can keep
+  it outside the digest-bound record and erase it on anonymization. Staging
+  a reason requires a registered `AuditFreeTextContributor`; without one it
+  fails closed.
 - Add `RequireUserAnonymizeOwnerStorage`, `UserAnonymizeOwnerStorageShape`
   and the typed `UserAnonymizeOwnerStorageError` (unwraps to unavailable) to
   verify an anonymize consumer's operator-installed storage: exact column

@@ -74,7 +74,7 @@ func adminPasswordSetCommandReason(command identity.Command) (string, bool, erro
 }
 
 func buildAdminPasswordSetSuccessAudit(ctx context.Context, b identity.CommandBinding, lifecycle LifecyclePlan, now time.Time, reason string) ([]audit.Record, bool, error) {
-	attributes := map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "retention.class": "protected", "aggregate.type": "credential", "aggregate.id": b.RecordID, "aggregate.before_version": strconv.FormatUint(lifecycle.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(lifecycle.AfterVersion, 10), "admin.reason": reason}
+	attributes := map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "retention.class": "protected", "aggregate.type": "credential", "aggregate.id": b.RecordID, "aggregate.before_version": strconv.FormatUint(lifecycle.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(lifecycle.AfterVersion, 10), "admin.reason": AuditFreeTextReference}
 	builder, err := audit.NewBuilder(audit.BuilderConfig{Limits: securityAuditLimits(), IDGenerator: func() (string, error) { id, err := identity.NewSubjectID(); return string(id), err }})
 	if err != nil {
 		return nil, true, invalidAudit()
@@ -98,19 +98,48 @@ func validAdminPasswordSetAuditAttribute(r audit.Record, subject, reason string)
 	return r.Action() == identity.AdminPasswordSetOperation().OperationID && r.Outcome() == audit.OutcomeSucceeded && r.ReasonCode() == "completed" && subject == "credential" && r.Subject().Type() == subject && r.Attributes()["retention.class"] == "protected" && len(reason) > 0 && len(reason) <= 1024 && utf8.ValidString(reason)
 }
 
-func validAdminPasswordSetStagedReason(w Work, reason string) bool {
-	if w.state == nil || w.state.feature == nil || w.state.feature.Operation != identity.AdminPasswordSetOperation() || w.state.counterCommand == nil {
+// validAdminPasswordSetStagedReason admits only the free-text reference, for
+// a command that carries a reason, in a composition whose audit contributor
+// stores free text beside the record.
+func validAdminPasswordSetStagedReason(w Work, reference string) bool {
+	if reference != AuditFreeTextReference || !workHasAuditFreeTextContributor(w) {
 		return false
+	}
+	_, ok := stagedAdminPasswordSetReason(w)
+	return ok
+}
+
+// stagedAdminPasswordSetReason returns the original command's reason.
+func stagedAdminPasswordSetReason(w Work) (string, bool) {
+	if w.state == nil || w.state.feature == nil || w.state.feature.Operation != identity.AdminPasswordSetOperation() || w.state.counterCommand == nil {
+		return "", false
 	}
 	command := *w.state.counterCommand
 	spec, ok := command.AdminPasswordSetFeature()
 	if !ok || spec.Binding != w.state.binding {
-		return false
+		return "", false
 	}
 	var entries []registeredContributor
 	if w.state.registry != nil {
 		entries = w.state.registry.entries
 	}
 	original, present, err := selectedAdminPasswordSetCommandReason(entries, w.state.feature, command)
-	return err == nil && present && original == reason
+	return original, err == nil && present
+}
+
+// stagedAuditFreeText returns the text for each free-text reference the
+// record carries. A reference without its original text fails closed.
+func stagedAuditFreeText(w Work, record audit.Record) ([]AuditFreeText, error) {
+	var free []AuditFreeText
+	for _, key := range auditFreeTextKeys {
+		if record.Attributes()[key] != AuditFreeTextReference {
+			continue
+		}
+		reason, ok := stagedAdminPasswordSetReason(w)
+		if key != "admin.reason" || !ok || !workHasAuditFreeTextContributor(w) {
+			return nil, invalidAudit()
+		}
+		free = append(free, AuditFreeText{Key: key, SubjectID: w.state.binding.UserID, Text: reason})
+	}
+	return free, nil
 }

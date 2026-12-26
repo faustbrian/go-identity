@@ -29,6 +29,10 @@ type StagedAudit struct {
 	// kernel commands; this projection is not current authority or a receipt.
 	Feature     identity.FeatureOperation
 	SubjectType string
+	// FreeText holds the text of each attribute the record carries as
+	// AuditFreeTextReference. The audit contributor stores it beside the
+	// record in the same transaction; it is never part of the record.
+	FreeText []AuditFreeText
 }
 
 // StagedAudits returns an owned snapshot only after every declared index has
@@ -50,6 +54,11 @@ func (w Work) StagedAudits() ([]StagedAudit, error) {
 			result[i].Feature = w.state.feature.Operation
 			result[i].SubjectType = w.state.subjectType
 		}
+		free, err := stagedAuditFreeText(w, a.records[i])
+		if err != nil {
+			return nil, err
+		}
+		result[i].FreeText = free
 	}
 	return result, nil
 }

@@ -28,12 +28,16 @@ func TestAdminPasswordSetAuditRetainsOnlyOriginalBoundedReason(t *testing.T) {
 	}
 	plan := &admittedKernelPlan{binding: spec.Binding, feature: &FeatureRegistration{Operation: spec.Operation}, subjectType: "credential", lifecycle: &LifecyclePlan{EventType: "password.changed.v1", BeforeVersion: 1, AfterVersion: 2}, audits: []AuditPlan{{EventType: spec.Operation.OperationID, RetentionClass: "protected"}}}
 	records, selected, err := adminPasswordSetSuccessAudit(context.Background(), plan, command, time.Now().UTC())
-	if err != nil || !selected || len(records) != 1 || records[0].Attributes()["admin.reason"] != reason || !validSecurityAuditRecord(records[0], "credential") {
-		t.Fatal("canonical exact reason projection failed", err)
+	if err != nil || !selected || len(records) != 1 || records[0].Attributes()["admin.reason"] != AuditFreeTextReference || !validSecurityAuditRecord(records[0], "credential") {
+		t.Fatal("the record did not carry the free-text reference instead of the reason", err)
 	}
+	// Without a free-text audit contributor the reference is refused.
 	work := Work{state: &workState{binding: spec.Binding, feature: plan.feature, counterCommand: &command}}
-	if !validAdminPasswordSetStagedReason(work, reason) || validAdminPasswordSetStagedReason(work, "changed") {
-		t.Fatal("staging lost original command binding")
+	if validAdminPasswordSetStagedReason(work, AuditFreeTextReference) {
+		t.Fatal("a reference staged without a free-text audit contributor")
+	}
+	if _, err := stagedAuditFreeText(work, records[0]); err == nil {
+		t.Fatal("free text was released without a free-text audit contributor")
 	}
 	if validAdminPasswordSetAuditAttribute(records[0], "user", reason) {
 		t.Fatal("reason broadened to another audit subject")

@@ -53,7 +53,27 @@ func TestForcedAdminPasswordSetAuditRequiresExactRegisteredNativeMapping(t *test
 	}
 	p := &admittedKernelPlan{binding: s.Binding, feature: f, subjectType: "credential", contributors: entries, lifecycle: &LifecyclePlan{EventType: "password.changed.v1", BeforeVersion: i.Credential.Version, AfterVersion: i.Credential.Version + 1}, audits: []AuditPlan{{EventType: s.Operation.OperationID, RetentionClass: "protected"}}}
 	records, selected, err := adminPasswordSetSuccessAudit(context.Background(), p, c, time.Now().UTC())
-	if err != nil || !selected || len(records) != 1 || records[0].Attributes()["admin.reason"] != reason {
-		t.Fatal("canonical forced audit changed original reason", err)
+	if err != nil || !selected || len(records) != 1 || records[0].Attributes()["admin.reason"] != AuditFreeTextReference {
+		t.Fatal("canonical forced audit did not carry the free-text reference", err)
+	}
+	// With a free-text audit contributor registered, the reference stages and
+	// the original reason travels beside the record for the target user.
+	registry := &contributorRegistryState{entries: append(append([]registeredContributor(nil), entries...),
+		registeredContributor{descriptor: ContributorDescriptor{Owner: "audit/postgres", ContractID: "identity.security_audit", Version: 1}, contributor: freeTextAuditFixture{}})}
+	work := Work{state: &workState{binding: s.Binding, feature: f, counterCommand: &c, registry: registry}}
+	if !validAdminPasswordSetStagedReason(work, AuditFreeTextReference) || validAdminPasswordSetStagedReason(work, "mandatory password renewal") {
+		t.Fatal("only the reference may stage, and only with a free-text contributor")
+	}
+	free, err := stagedAuditFreeText(work, records[0])
+	if err != nil || len(free) != 1 || free[0] != (AuditFreeText{Key: "admin.reason", SubjectID: s.Binding.UserID, Text: "mandatory password renewal"}) {
+		t.Fatal("staged free text lost the original reason or its subject", free, err)
 	}
 }
+
+type freeTextAuditFixture struct{}
+
+func (freeTextAuditFixture) Descriptor() ContributorDescriptor {
+	return ContributorDescriptor{Owner: "audit/postgres", ContractID: "identity.security_audit", Version: 1}
+}
+func (freeTextAuditFixture) PersistAudits(context.Context, Work) error { return nil }
+func (freeTextAuditFixture) PersistsAuditFreeText()                    {}
