@@ -430,7 +430,7 @@ func installOTPGraphFixture(t *testing.T, ctx context.Context, f liveStores, sto
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("selected native source upgrade", err)
 	}
-	installRiskClockLead(t, ctx, db, stores)
+	installIndependentHistories(t, ctx, db, stores)
 	for _, owner := range []struct {
 		namespace string
 		files     fs.FS

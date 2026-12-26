@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+- `StoreSet.UserAnonymizationCompositionMigrationSource` and
+  `UserAnonymizationCompositionMigrationNamespace` install the composition
+  ledger after `MigrationSource` with the native runner. Until it is
+  installed, Check reports identity/postgres as MigrationRequired.
 - Every graph installs the lifecycle composition ledger (history
-  `identity_user_anonymization_composition`, owner identity/postgres, in the
-  base identity catalog) and records the consumers it composes at Initialize,
-  whether or not it selects user anonymization:
+  `identity_user_anonymization_composition`, owner identity/postgres, right
+  after the shared history in the base identity catalog) and records the
+  consumers it composes at Initialize, whether or not it selects user
+  anonymization:
   `identity.composed_lifecycle_consumers` and the single-row
   `identity.composition_ledger`, whose `predates_users` records whether
   accounts existed when it was created. Initialize records every lifecycle

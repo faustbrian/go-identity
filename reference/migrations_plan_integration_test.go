@@ -147,7 +147,7 @@ func TestReferenceMigrationPlanNativeReadOnly(t *testing.T) {
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	installRiskClockLead(t, ctx, db, f.stores)
+	installIndependentHistories(t, ctx, db, f.stores)
 	if _, err := f.pool.Raw().Exec(ctx, "GRANT SELECT ON public.migrations, public.golib_migrations_"+reference.RiskClockLeadMigrationNamespace+" TO "+role); err != nil {
 		t.Fatal(err)
 	}

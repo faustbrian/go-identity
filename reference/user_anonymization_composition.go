@@ -21,6 +21,30 @@ const userAnonymizationCompositionNamespace = "identity_user_anonymization_compo
 
 const userAnonymizationCompositionVersion migrations.Version = 1
 
+// UserAnonymizationCompositionMigrationNamespace is the native ledger
+// namespace of the lifecycle composition ledger.
+const UserAnonymizationCompositionMigrationNamespace = userAnonymizationCompositionNamespace
+
+// UserAnonymizationCompositionMigrationSource returns the identity/postgres
+// lifecycle composition ledger every graph records its consumers in. Install
+// it after MigrationSource with the native runner and
+// UserAnonymizationCompositionMigrationNamespace. ReferenceMigrationPlan and
+// Apply include it, and Check reports identity/postgres as MigrationRequired
+// until it is installed.
+func (s StoreSet) UserAnonymizationCompositionMigrationSource() migrations.Source {
+	return userAnonymizationCompositionSource{}
+}
+
+type userAnonymizationCompositionSource struct{}
+
+func (userAnonymizationCompositionSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	history, err := userAnonymizationCompositionHistory()
+	if err != nil {
+		return nil, err
+	}
+	return history.history, ctx.Err()
+}
+
 // userAnonymizationCompositionSQL creates the ledger and its single row.
 // predates_users records whether accounts already existed, so earlier
 // compositions this ledger never saw cannot be ruled out.

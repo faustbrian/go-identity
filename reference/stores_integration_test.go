@@ -391,15 +391,16 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		if _, err := runner.Up(ctx); err != nil {
 			t.Fatal("owned upstream migrations failed", err)
 		}
-		installRiskClockLead(t, ctx, db, stores)
+		installIndependentHistories(t, ctx, db, stores)
 	}
 	return liveStores{stores: stores, pool: pool, config: c}
 }
 
-// installRiskClockLead installs the independent risk clock-lead history after
-// the shared MigrationSource, as a deployment that uses the native runner
-// must before identity/risk/postgres reports compatible.
-func installRiskClockLead(t *testing.T, ctx context.Context, db *sql.DB, stores reference.StoreSet) {
+// installIndependentHistories installs the risk clock-lead history and the
+// composition ledger after the shared MigrationSource, as a deployment that
+// uses the native runner must before identity/risk/postgres and
+// identity/postgres report compatible.
+func installIndependentHistories(t *testing.T, ctx context.Context, db *sql.DB, stores reference.StoreSet) {
 	t.Helper()
 	backend, err := migrationdb.New(db)
 	if err != nil {
@@ -415,6 +416,17 @@ func installRiskClockLead(t *testing.T, ctx context.Context, db *sql.DB, stores 
 	}
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("risk clock-lead migrations failed", err)
+	}
+	ledger, err := backend.ForNamespace(reference.UserAnonymizationCompositionMigrationNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err = migrations.NewRunner(stores.UserAnonymizationCompositionMigrationSource(), ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("composition ledger migration failed", err)
 	}
 }
 

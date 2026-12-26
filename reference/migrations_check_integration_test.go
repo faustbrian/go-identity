@@ -134,7 +134,7 @@ func TestReferenceMigrationCheckNativeReadOnlySnapshots(t *testing.T) {
 	if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE risk_store.counter_charges DROP CONSTRAINT counter_charges_prepared_at_lead_check"); err != nil {
 		t.Fatal(err)
 	}
-	installRiskClockLead(t, ctx, db, f.stores)
+	installIndependentHistories(t, ctx, db, f.stores)
 	if _, err := f.pool.Raw().Exec(ctx, "GRANT SELECT ON public.golib_migrations_"+reference.RiskClockLeadMigrationNamespace+" TO "+role); err != nil {
 		t.Fatal(err)
 	}
