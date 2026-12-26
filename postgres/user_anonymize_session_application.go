@@ -104,6 +104,15 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 		_ = tx.Rollback(release)
 	}()
 	admission, err := LockUserAnonymizeConsumerAdmission(call, tx, scope, s.selection)
+	if errors.As(err, new(identity.ConflictError)) {
+		// A settled generation admits no new application, but committed is
+		// final: an exact retry replays the recorded application.
+		if replay, ok, replayErr := s.settledReplay(call, tx, scope); replayErr != nil {
+			return zero, replayErr
+		} else if ok {
+			return replay, nil
+		}
+	}
 	if err != nil {
 		return zero, err
 	}
@@ -184,6 +193,40 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 		return zero, ErrUserAnonymizeSessionApplicationOutcomeUnknown
 	}
 	return AppliedUserAnonymizeSession{AcknowledgementDigest: proof.Digest, EvidenceKeyVersion: proof.EvidenceKeyVersion, AppliedAt: appliedAt.UTC()}, nil
+}
+
+// settledReplay answers an exact retry after settlement with the recorded
+// application. It needs a settled generation of this user, a recorded
+// application of this consumer, and the source's acknowledgement matching
+// it exactly; a different acknowledgement is ConflictError. Anything else
+// reports no replay, so the admission's own error stands.
+func (s *UserAnonymizeSessionApplication) settledReplay(ctx context.Context, tx pgx.Tx, scope UserAnonymizeCascadeScope) (AppliedUserAnonymizeSession, bool, error) {
+	var settled bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.user_anonymize_cascades
+ WHERE tenant_id=$1 AND cascade_id=$2 AND generation=$3::text::numeric AND user_id=$4 AND state IN ('anonymized','anonymized-held'))`,
+		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), string(scope.UserID)).Scan(&settled)
+	if err != nil {
+		return AppliedUserAnonymizeSession{}, false, readFailure(ctx, err)
+	}
+	if !settled {
+		return AppliedUserAnonymizeSession{}, false, nil
+	}
+	prior, err := s.read(ctx, tx, scope)
+	if errors.Is(err, ErrUserAnonymizeSessionApplicationAbsent) {
+		return AppliedUserAnonymizeSession{}, false, nil
+	}
+	if err != nil {
+		return AppliedUserAnonymizeSession{}, false, err
+	}
+	ack, err := s.completion(ctx, tx, scope)
+	if err != nil {
+		return AppliedUserAnonymizeSession{}, false, err
+	}
+	proof := ack.Record()
+	if prior.AcknowledgementDigest != proof.Digest || prior.EvidenceKeyVersion != proof.EvidenceKeyVersion {
+		return AppliedUserAnonymizeSession{}, false, identity.ConflictError{}
+	}
+	return prior, true, nil
 }
 
 // Status returns the owner's exact retained application for trusted dispatch.

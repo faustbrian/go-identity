@@ -86,8 +86,8 @@ func settlementFixtureRecovery(ctx context.Context, w RecoveryWork, sql string) 
 }
 
 func TestUserAnonymizeSettlementNativeAdmission(t *testing.T) {
-	proveUserAnonymizeServiceAdmission(t, func(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, _ map[string]StatusConsumerContract) {
-		proveUserAnonymizeSettlement(t, ctx, pool, result)
+	proveUserAnonymizeServiceAdmission(t, func(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contracts map[string]StatusConsumerContract) {
+		proveUserAnonymizeSettlement(t, ctx, pool, result, contracts)
 	})
 }
 
@@ -96,7 +96,7 @@ func TestUserAnonymizeSettlementNativeAdmission(t *testing.T) {
 // stale user version conflicts; once every consumer is applied it commits the
 // user and cascade transition with one audit and one identity.anonymized.v1;
 // a replay recovers it, and the settled generation cannot settle again.
-func proveUserAnonymizeSettlement(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult) {
+func proveUserAnonymizeSettlement(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contracts map[string]StatusConsumerContract) {
 	t.Helper()
 	// The all-consumer widening refuses any predecessor but the validated
 	// MFA allowance: here the locale history is still the live one.
@@ -285,6 +285,45 @@ DROP FUNCTION public.identity_test_reopen_settlement();
 UPDATE identity.privacy_export_objects SET status='retained-encrypted-under-hold' WHERE object_id='`+reopened+`'`); err != nil {
 		t.Fatal("remove the reopen barrier", err)
 	}
+	// The harness recorded the session, session-cache and locale owner
+	// applications through this exact native source; every committed
+	// receipt must survive settlement.
+	sourceKey, err := identity.NewLifecycleAcknowledgementEvidenceKey(5, [32]byte{0x5E})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := testUserAnonymizeNativeSessionSource{key: sourceKey}
+	retention := result.UserAnonymize.RetentionPolicyVersion
+	sessionApplication, err := NewUserAnonymizeSessionApplication(pool, UserAnonymizeSessionApplicationConfig{
+		ConsumerContract: contracts["identity/session"], RetentionPolicyVersion: retention, MaximumDuration: 4 * time.Second, Completion: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheApplication, err := NewUserAnonymizeSessionCacheApplication(pool, UserAnonymizeSessionCacheApplicationConfig{
+		ConsumerContract: contracts["identity/session/valkey"], RetentionPolicyVersion: retention, MaximumDuration: 4 * time.Second, Completion: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	localeApplication, err := NewUserAnonymizeLocaleApplication(pool, UserAnonymizeLocaleApplicationConfig{
+		ConsumerContract: contracts["identity/i18n"], RetentionPolicyVersion: retention, MaximumDuration: 4 * time.Second, Completion: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type receipt struct {
+		consumer      string
+		status, apply func() (any, error)
+		recorded      any
+	}
+	receipts := []receipt{
+		{consumer: "identity/session", status: func() (any, error) { return sessionApplication.Status(ctx, scope) }, apply: func() (any, error) { return sessionApplication.Apply(ctx, scope) }},
+		{consumer: "identity/session/valkey", status: func() (any, error) { return cacheApplication.Status(ctx, scope) }, apply: func() (any, error) { return cacheApplication.Apply(ctx, scope) }},
+		{consumer: "identity/i18n", status: func() (any, error) { return localeApplication.Status(ctx, scope) }, apply: func() (any, error) { return localeApplication.Apply(ctx, scope) }},
+	}
+	for i := range receipts {
+		if receipts[i].recorded, err = receipts[i].status(); err != nil {
+			t.Fatal("read the recorded application before settlement", receipts[i].consumer, err)
+		}
+	}
 	command := id()
 	settled, err := service.Settle(ctx, command, settle)
 	if err != nil || settled.Outcome != identity.CommitOutcomeCommitted {
@@ -292,6 +331,14 @@ UPDATE identity.privacy_export_objects SET status='retained-encrypted-under-hold
 	}
 	if state, status, userVersion := terminal(); state != "anonymized-held" || status != "anonymized" || userVersion != "5" {
 		t.Fatal("held settlement terminal state", state, status, userVersion)
+	}
+	// Committed is final: every consumer's late exact retry replays its
+	// recorded application instead of conflicting with the settled
+	// generation, so a source that quietly needs a pending cascade fails here.
+	for _, r := range receipts {
+		if replayed, err := r.apply(); err != nil || replayed != r.recorded {
+			t.Fatal("an exact retry after settlement lost its committed application", r.consumer, replayed, r.recorded, err)
+		}
 	}
 	// The stale-version and reopened-closure attempts above each left only
 	// their own conflict audit; the settlement adds exactly one audit and one

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+<<<<<<< HEAD
 - `Coordinator.RecoverAbandonedFeatureCommand` and
   `Coordinator.RecoverUserAnonymizeOTPConsumer` return
   `identity.ForbiddenError` instead of `identity.UnavailableError` when this
@@ -11,6 +12,13 @@
   its account-link, unlink or identifier-attach owner is missing. The
   command stays retained and settles on a later pass once the owner is
   registered. Public recovery still reports these as unavailable.
+||||||| parent of bf9ea865f (fix(postgres): replay applications after settlement)
+=======
+- After settlement, an owner application's exact retry replays its
+  recorded application instead of returning ConflictError. A different
+  acknowledgement still conflicts.
+
+>>>>>>> bf9ea865f (fix(postgres): replay applications after settlement)
 - Add `UserAnonymizeSettlementMigrationSource`, the
   `UserAnonymizeSettlement` record contributor and
   `UserAnonymizeSettlementService`. Settlement terminalizes one pending
