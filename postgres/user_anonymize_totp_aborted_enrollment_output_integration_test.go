@@ -37,8 +37,8 @@ func TestTOTPAbortedEnrollmentOutputNativeTransaction(t *testing.T) {
  VALUES($1,$2,'identity.mfa.enable',$3,1,$4);
 INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,
  result_version,terminal_class,result,terminal_at,command_plan,preparation_profile,preparation_started_generation,preparation_ciphertext_generation,preparation_ciphertext,preparation_declaration)
- VALUES($1,$2,'identity.mfa.enable','aborted',3,3,$1,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),
- 1,'denied',$5,clock_timestamp(),$6,4,2,2,decode(repeat('5a',64),'hex'),$6);
+ VALUES($1,$2,'identity.mfa.enable','aborted',3,3,$1,now(),now(),now(),now(),
+ 1,'denied',$5,now(),$6,4,2,2,decode(repeat('5a',64),'hex'),$6);
 INSERT INTO identity.request_key_namespaces(namespace,key_identity) VALUES($7,$8);
 INSERT INTO identity.request_key_mappings(namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest,command_id,
  fingerprint,fingerprint_key_version,safe_fields,request_preparation_identity,request_preparation_ciphertext)
@@ -161,7 +161,7 @@ INSERT INTO identity.request_key_mappings(namespace,tenant_id,actor_id,actor_kin
  VALUES($1,$2,'identity.mfa.enable',$3,1,$4);
 INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,
  command_plan,preparation_profile,preparation_started_generation,preparation_ciphertext_generation,preparation_ciphertext,preparation_declaration)
- VALUES($1,$2,'identity.mfa.enable','pending',3,3,$1,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),
+ VALUES($1,$2,'identity.mfa.enable','pending',3,3,$1,now(),now(),now(),now(),
  $5,4,2,2,decode(repeat('5a',64),'hex'),$5)`, pgx.QueryExecModeSimpleProtocol, pendingKey, string(scope.TenantID), pending.fingerprint, pending.scope, pending.plan); err != nil {
 			t.Fatal(err)
 		}
