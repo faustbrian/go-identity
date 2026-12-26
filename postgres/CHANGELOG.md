@@ -9,12 +9,16 @@
   in every policy namespace of the tenant (through go-authorization
   `EraseSubjectAuthorities`), and records `authorization` as Applied; a role-set
   replay whose evidence was erased no longer has a receipt. `CompleteCache`
-  records `authorization/valkey` as cited NotApplicable. Add
+  records `authorization/valkey` as cited NotApplicable. Role assignments
+  are erased wherever their tables exist. Add
   `UserAnonymizeAuthorizationApplication` for both consumers,
-  `UserAnonymizeAuthorizationMigrationSource` (acknowledgements plus a
-  concurrent role-set evidence index) and
+  `UserAnonymizeAuthorizationMigrationSource` (acknowledgements),
+  `UserAnonymizeAuthorizationRoleEvidenceIndexMigrationSource` (a concurrent
+  role-set evidence index where role assignments are installed) and
   `RequireUserAnonymizeAuthorizationStorage`, which also requires the
-  go-authorization authority subject index.
+  go-authorization authority subject index. A role-set replay whose evidence
+  anonymization erased answers `AdminUserRoleSetForbidden`; evidence where
+  the anonymized user was only the acting administrator stays.
 
 - `UserAnonymizeService.Request` answers a same-key replay of a committed
   admission from its journal even when the target's identity-self authority

@@ -30,11 +30,11 @@ func TestUserAnonymizeAuthorizationNative(t *testing.T) {
 func proveUserAnonymizeAuthorization(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contracts map[string]StatusConsumerContract) {
 	t.Helper()
 	scope := UserAnonymizeCascadeScope{TenantID: result.Binding.TenantID, UserID: result.Binding.UserID, CascadeID: result.UserAnonymize.CascadeID, Generation: 1}
-	if err := RequireUserAnonymizeAuthorizationStorage(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
+	if err := RequireUserAnonymizeAuthorizationStorage(ctx, pool, true); !errors.As(err, new(identity.ForbiddenError)) {
 		t.Fatal("authorization storage readiness passed before installation", err)
 	}
 	installUserAnonymizeAuthorizationHistory(t, ctx, pool)
-	if err := RequireUserAnonymizeAuthorizationStorage(ctx, pool); err != nil {
+	if err := RequireUserAnonymizeAuthorizationStorage(ctx, pool, true); err != nil {
 		t.Fatal("installed authorization storage did not pass readiness", err)
 	}
 	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.user_role_assignments(tenant_id,user_id,role_ids,statement_ids,updated_at)
@@ -207,7 +207,8 @@ func installUserAnonymizeAuthorizationHistory(t *testing.T, ctx context.Context,
 	for _, source := range []migrations.Source{
 		UserAnonymizeMFAApplicationMigrationSource{Version: 22, ValidationVersion: 23},
 		UserAnonymizeConsumerOwnerMigrationSource{Version: 24, ValidationVersion: 25},
-		UserAnonymizeAuthorizationMigrationSource{Version: 26, IndexVersion: 27},
+		UserAnonymizeAuthorizationMigrationSource{Version: 26},
+		UserAnonymizeAuthorizationRoleEvidenceIndexMigrationSource{Version: 27},
 	} {
 		loaded, err := source.Load(ctx)
 		if err != nil {

@@ -137,10 +137,19 @@ func (s *UserAnonymizeAuthorization) begin(ctx context.Context) (context.Context
 // live hold before the first erasure changes nothing.
 func (s *UserAnonymizeAuthorization) Erase(ctx context.Context, scope UserAnonymizeCascadeScope) (UserAnonymizeAuthorizationResult, error) {
 	return s.complete(ctx, scope, s.selection, func(call context.Context, tx pgx.Tx) error {
+		// Role assignments exist only where administrative authorization was
+		// ever installed; any that exist are erased, composed or not.
+		var roles bool
+		if err := tx.QueryRow(call, `SELECT pg_catalog.to_regclass('identity.user_role_assignments') IS NOT NULL`).Scan(&roles); err != nil {
+			return readFailure(call, err)
+		}
 		for _, statement := range []string{
 			`DELETE FROM identity.user_role_assignments WHERE tenant_id=$1 AND user_id=$2`,
 			`DELETE FROM identity.user_role_assignment_updates WHERE tenant_id=$1 AND user_id=$2`,
 		} {
+			if !roles {
+				break
+			}
 			if _, err := tx.Exec(call, statement, string(scope.TenantID), string(scope.UserID)); err != nil {
 				return readFailure(call, err)
 			}
@@ -331,22 +340,20 @@ func (s *UserAnonymizeAuthorization) readCompletion(ctx context.Context, tx pgx.
 	return ack, err
 }
 
-// UserAnonymizeAuthorizationMigrationSource adds, after the role assignment
-// history, the authority table and the kernel's user anonymization consumer
-// history, the immutable signed acknowledgements of the authorization and
-// authorization/valkey consumers (Version) and a role-set evidence index by
-// subject (IndexVersion, above Version), built concurrently outside a
-// transaction. Drop an invalid concurrent build before retrying it. Install
-// the go-authorization authority subject index separately.
+// UserAnonymizeAuthorizationMigrationSource adds, after the authority table
+// and the kernel's user anonymization consumer history, the immutable signed
+// acknowledgements of the authorization and authorization/valkey consumers.
+// Install the go-authorization authority subject index separately, and
+// UserAnonymizeAuthorizationRoleEvidenceIndexMigrationSource where role
+// assignments are installed.
 type UserAnonymizeAuthorizationMigrationSource struct {
-	Version      migrations.Version
-	IndexVersion migrations.Version
+	Version migrations.Version
 }
 
-// Load returns the acknowledgement table and the evidence index without I/O.
+// Load returns the acknowledgement table without I/O.
 func (s UserAnonymizeAuthorizationMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
 	invalid := identity.InvalidInputError{Field: "user_anonymize_authorization_migration"}
-	if ctx == nil || s.Version == 0 || s.IndexVersion <= s.Version || s.IndexVersion > migrations.Version(math.MaxInt64) {
+	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, invalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -356,23 +363,43 @@ func (s UserAnonymizeAuthorizationMigrationSource) Load(ctx context.Context) ([]
 	if err != nil {
 		return nil, invalid
 	}
-	index, err := migrations.NewMigration(s.IndexVersion, "identity_user_role_assignment_updates_subject", migrations.TransactionModeNone, userAnonymizeAuthorizationIndexSQL, "")
+	return []migrations.Migration{table}, nil
+}
+
+// UserAnonymizeAuthorizationRoleEvidenceIndexMigrationSource adds, after the
+// role assignment history, a role-set evidence index by subject, built
+// concurrently outside a transaction, so the erasure finds the user's
+// evidence without a table scan. Drop an invalid build before retrying it.
+type UserAnonymizeAuthorizationRoleEvidenceIndexMigrationSource struct {
+	Version migrations.Version
+}
+
+// Load returns the concurrent index without I/O.
+func (s UserAnonymizeAuthorizationRoleEvidenceIndexMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	invalid := identity.InvalidInputError{Field: "user_anonymize_authorization_role_index_migration"}
+	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
+		return nil, invalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	index, err := migrations.NewMigration(s.Version, "identity_user_role_assignment_updates_subject", migrations.TransactionModeNone, userAnonymizeAuthorizationIndexSQL, "")
 	if err != nil {
 		return nil, invalid
 	}
-	return []migrations.Migration{table, index}, nil
+	return []migrations.Migration{index}, nil
 }
 
 // RequireUserAnonymizeAuthorizationStorage reports whether the
-// acknowledgement table, the role-set evidence index and the authority
-// subject index are installed and valid. A missing or invalid object is
-// ForbiddenError, so readiness refuses the graph.
-func RequireUserAnonymizeAuthorizationStorage(ctx context.Context, pool *database.Pool) error {
+// acknowledgement table and the authority subject index are installed and
+// valid, and, when roleEvidence is set, the role-set evidence index. A
+// missing or invalid object is ForbiddenError, so readiness refuses the graph.
+func RequireUserAnonymizeAuthorizationStorage(ctx context.Context, pool *database.Pool, roleEvidence bool) error {
 	if ctx == nil || pool == nil || pool.Raw() == nil {
 		return identity.InvalidInputError{Field: "user_anonymize_authorization_storage"}
 	}
 	var ready bool
-	if err := pool.Raw().QueryRow(ctx, userAnonymizeAuthorizationReadySQL).Scan(&ready); err != nil {
+	if err := pool.Raw().QueryRow(ctx, userAnonymizeAuthorizationReadySQL, roleEvidence).Scan(&ready); err != nil {
 		return readFailure(ctx, err)
 	}
 	if !ready {
@@ -382,9 +409,10 @@ func RequireUserAnonymizeAuthorizationStorage(ctx context.Context, pool *databas
 }
 
 const userAnonymizeAuthorizationReadySQL = `SELECT pg_catalog.to_regclass('identity.user_anonymize_authorization_acknowledgements') IS NOT NULL
- AND (SELECT count(*) FROM pg_catalog.pg_index i WHERE i.indisvalid AND i.indisready AND i.indislive AND (
-  (i.indexrelid=pg_catalog.to_regclass('identity.identity_user_role_assignment_updates_subject') AND i.indrelid=pg_catalog.to_regclass('identity.user_role_assignment_updates'))
-  OR (i.indexrelid=pg_catalog.to_regclass('public.authorization_subject_authorities_subject') AND i.indrelid=pg_catalog.to_regclass('public.authorization_subject_authorities'))))=2`
+ AND EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indisvalid AND i.indisready AND i.indislive
+  AND i.indexrelid=pg_catalog.to_regclass('public.authorization_subject_authorities_subject') AND i.indrelid=pg_catalog.to_regclass('public.authorization_subject_authorities'))
+ AND (NOT $1::boolean OR EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indisvalid AND i.indisready AND i.indislive
+  AND i.indexrelid=pg_catalog.to_regclass('identity.identity_user_role_assignment_updates_subject') AND i.indrelid=pg_catalog.to_regclass('identity.user_role_assignment_updates')))`
 
 const userAnonymizeAuthorizationIndexSQL = `CREATE INDEX CONCURRENTLY identity_user_role_assignment_updates_subject
  ON identity.user_role_assignment_updates(tenant_id,user_id);`
