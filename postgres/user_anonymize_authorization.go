@@ -392,7 +392,8 @@ func (s UserAnonymizeAuthorizationRoleEvidenceIndexMigrationSource) Load(ctx con
 
 // RequireUserAnonymizeAuthorizationStorage reports whether the
 // acknowledgement table and the authority subject index are installed and
-// valid, and, when roleEvidence is set, the role-set evidence index. A
+// valid (the authority table resolved through the search_path, as the
+// erasure resolves it), and, when roleEvidence is set, the role-set evidence index. A
 // missing or invalid object is ForbiddenError, so readiness refuses the graph.
 func RequireUserAnonymizeAuthorizationStorage(ctx context.Context, pool *database.Pool, roleEvidence bool) error {
 	if ctx == nil || pool == nil || pool.Raw() == nil {
@@ -410,7 +411,7 @@ func RequireUserAnonymizeAuthorizationStorage(ctx context.Context, pool *databas
 
 const userAnonymizeAuthorizationReadySQL = `SELECT pg_catalog.to_regclass('identity.user_anonymize_authorization_acknowledgements') IS NOT NULL
  AND EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indisvalid AND i.indisready AND i.indislive
-  AND i.indexrelid=pg_catalog.to_regclass('public.authorization_subject_authorities_subject') AND i.indrelid=pg_catalog.to_regclass('public.authorization_subject_authorities'))
+  AND i.indexrelid=pg_catalog.to_regclass('authorization_subject_authorities_subject') AND i.indrelid=pg_catalog.to_regclass('authorization_subject_authorities'))
  AND (NOT $1::boolean OR EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indisvalid AND i.indisready AND i.indislive
   AND i.indexrelid=pg_catalog.to_regclass('identity.identity_user_role_assignment_updates_subject') AND i.indrelid=pg_catalog.to_regclass('identity.user_role_assignment_updates')))`
 
