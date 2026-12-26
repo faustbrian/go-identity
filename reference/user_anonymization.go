@@ -135,6 +135,10 @@ type UserAnonymizationConfiguration struct {
 	// anonymization needs; a self-service APIKey graph refuses MFA and so
 	// cannot select anonymization. It adds no routes or automatic dispatch.
 	APIKey *UserAnonymizationAPIKeyConfig
+	// Authorization holds the authorization and authorization/valkey
+	// consumers' evidence keys. It is required: authorization is always
+	// composed, so every cascade stays pending on it without its owner.
+	Authorization *UserAnonymizationAuthorizationConfig
 	// RetainQueuedDeliveryHistory keeps the native migrations selected
 	// without making the queued delivery worker available.
 	RetainQueuedDeliveryHistory bool
@@ -416,6 +420,9 @@ type userAnonymizationState struct {
 	apiKey                                *apikeypg.UserAnonymization
 	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
 	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
+	authorization                         *kernel.UserAnonymizeAuthorization
+	authorizationApplication              *kernel.UserAnonymizeAuthorizationApplication
+	authorizationCacheApplication         *kernel.UserAnonymizeAuthorizationApplication
 	oauthServer                           *userAnonymizationOAuthServerState
 	risk                                  *userAnonymizationRiskState
 	emailApplication                      bool
@@ -977,6 +984,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	authorizationOwner, authorizationApplication, authorizationCacheApplication, err := composeUserAnonymizationAuthorization(d, n, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	var unattachedTOTP *TOTPUnattachedEnrollmentOutputCleanupConfiguration
 	var unattachedSelection kernel.UserAnonymizeConsumerSelection
 	selectedUnattached := n.TOTPUnattachedEnrollmentOutputs
@@ -1050,6 +1061,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		mfaMaterialCleanupHistory:     n.EnableMFAMaterialCleanup || n.RetainMFAMaterialCleanupHistory,
 		mfaMaterialCleanup:            mfaMaterial,
 		mfaCompletion:                 mfaCompletion,
+		authorization:                 authorizationOwner, authorizationApplication: authorizationApplication, authorizationCacheApplication: authorizationCacheApplication,
 		totpUnattachedOutputCleanup:   unattachedTOTP,
 		totpUnattachedOutputSelection: unattachedSelection,
 		passwordChangeOutputs:         passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{

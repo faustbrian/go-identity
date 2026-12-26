@@ -203,10 +203,11 @@ func observeReferenceNativeTOTPFactorSnapshot(t *testing.T, ctx context.Context,
 func assertReferenceNativeTOTPPending(t *testing.T, ctx context.Context, q referenceNativeTOTPQuery, scope kernel.UserAnonymizeCascadeScope) {
 	t.Helper()
 	var pending bool
-	// This profile selects admission and TOTP storage, not the independent
-	// acknowledgement/application history. Keep that boundary absent.
+	// The mandatory authorization owner composes the owner-application chain,
+	// but TOTP-only erasure applies nothing for identity/mfa.
 	err := q.QueryRow(ctx, `SELECT a.state='pending' AND
- pg_catalog.to_regclass('identity.user_anonymize_consumer_applications') IS NULL AND
+ NOT EXISTS(SELECT 1 FROM identity.user_anonymize_consumer_applications x
+  WHERE (x.tenant_id,x.cascade_id,x.generation)=(a.tenant_id,a.cascade_id,a.generation) AND x.consumer_id='identity/mfa') AND
  EXISTS(SELECT 1 FROM identity.user_anonymize_consumers p
   WHERE (p.tenant_id,p.cascade_id,p.generation)=(a.tenant_id,a.cascade_id,a.generation)
   AND p.consumer_id='identity/mfa')

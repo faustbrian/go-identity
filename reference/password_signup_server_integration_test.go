@@ -4413,6 +4413,7 @@ END $$`); err != nil {
 		// Operator-installed email and phone owner storage, before any
 		// composition that selects their owner applications starts.
 		installReferenceLaneOwnerStorage(t, ctx, f)
+		installReferenceAuthorizationAnonymizationHistory(t, ctx, f, stores)
 	}
 	installReferenceOrganizationDeletionIndex(t, ctx, stores, f.pool)
 	if extensions.adminUserDeleteHTTP && !extensions.adminUserDeleteAbsentOrganizations || extensions.selfDeletionHTTP {

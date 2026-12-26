@@ -17,6 +17,25 @@
   and readiness reports `durable_counter_prune_index_missing` as degraded
   until they exist.
 
+- Breaking: `UserAnonymizationConfiguration.Authorization` is required with
+  user anonymization, because authorization is always composed; a graph
+  without it is refused. It composes the kernel authorization owner and the
+  `authorization` and `authorization/valkey` owner applications through the
+  `UserAnonymizationAuthorization` worker (`Erase`, `CompleteCache`,
+  `ApplyToOwner`, `ApplyCacheToOwner` and their status reads). `Erase`
+  deletes the user's role assignment, the role-set evidence whose subject is
+  the user and the user's authority epoch in every namespace of the tenant;
+  `authorization/valkey` is cited NotApplicable. Apply
+  `UserAnonymizationAuthorizationMigrationSource` with the native runner
+  after Reference's plan, in namespace
+  `identity_authorization_user_anonymization`: the acknowledgements, the
+  concurrent go-authorization authority subject index and, with
+  administrative authorization, the concurrent role-set evidence index.
+  `Initialize` and readiness refuse until they are installed and valid. The
+  owner-application chain is now composed with every user anonymization, so
+  every such graph needs the identity/email and identity/phone owner
+  applications and their operator-installed storage.
+
 - Remembered-device sign-in, email and phone, records the durable
   last-login method of its primary, and remembered-device issuance and use
   no longer refuse durable last-login history. Remembered-device sessions

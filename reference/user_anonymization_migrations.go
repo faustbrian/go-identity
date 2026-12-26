@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.oauthServer != nil || n.emailApplication ||
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.emailApplication ||
 		n.phoneApplication || n.mfaCompletion != nil
 }
 
@@ -241,6 +241,12 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.impersonationReasons != nil {
 		if err := n.impersonationReasons.CheckSchema(ctx); err != nil {
 			return identity.UnavailableError{}
+		}
+	}
+	if n.authorization != nil {
+		// The acknowledgements and both concurrent indexes are native-only.
+		if err := kernel.RequireUserAnonymizeAuthorizationStorage(ctx, s.state.pool, s.state.features.adminAuthorization != nil); err != nil {
+			return err
 		}
 	}
 	if n.apiKey != nil {
@@ -531,6 +537,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.apiKeyUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.authorizationUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}
