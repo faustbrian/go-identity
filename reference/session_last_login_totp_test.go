@@ -58,7 +58,9 @@ func TestPasswordTOTPDurableLastLoginRequiresBothOriginalWriters(t *testing.T) {
 			case "trusted use":
 				c.PasswordSignin.TrustedDeviceUse = &PasswordTrustedDeviceUseConfiguration{}
 			}
-			want := variant == "selected" || variant == "explicit totp"
+			// A remembered device records its primary method through the device
+			// completion, so issuance and use compose with durable history.
+			want := variant == "selected" || variant == "explicit totp" || variant == "trusted issuance" || variant == "trusted use"
 			if got := passwordTOTPLastLoginSelected(c); got != want {
 				t.Fatalf("durable original writer selection=%t wanted=%t", got, want)
 			}

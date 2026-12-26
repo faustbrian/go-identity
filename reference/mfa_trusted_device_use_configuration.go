@@ -82,10 +82,22 @@ func composePasswordTrustedDeviceUse(c StoreConfiguration, original *magicLinkTO
 	if err != nil {
 		return nil, err
 	}
+	// Durable last-login history records the remembered-device sign-in's
+	// primary method when the policy allows it.
+	var history *session.LastLoginMethodPolicy
+	if c.Session != nil && c.Session.LastLoginMethodHistory && c.Session.LastLoginMethod != nil {
+		history = c.Session.LastLoginMethod
+	}
 	var effect *sessionpg.TrustedDeviceCompletionEffect
 	if phone := c.PasswordSignin.Native.Phone; phone != nil {
 		profile := phone.Profile()
-		effect, err = sessionpg.NewTrustedDevicePhonePasswordCompletionEffect(base.config.Session, sessionpg.TrustedDevicePhonePasswordAdmissionConfig{Profile: c.PasswordSignin.Native.Profile, NormalizationProfile: profile.ID, NormalizationVersion: profile.Version}, base.password, devices, base.config.CookieKeys)
+		if history != nil && history.Allows(PhonePasswordLoginMethod) {
+			effect, err = sessionpg.NewTrustedDevicePhonePasswordCompletionEffectWithLastLoginMethod(base.config.Session, sessionpg.TrustedDevicePhonePasswordAdmissionConfig{Profile: c.PasswordSignin.Native.Profile, NormalizationProfile: profile.ID, NormalizationVersion: profile.Version}, base.password, devices, base.config.CookieKeys, *history)
+		} else {
+			effect, err = sessionpg.NewTrustedDevicePhonePasswordCompletionEffect(base.config.Session, sessionpg.TrustedDevicePhonePasswordAdmissionConfig{Profile: c.PasswordSignin.Native.Profile, NormalizationProfile: profile.ID, NormalizationVersion: profile.Version}, base.password, devices, base.config.CookieKeys)
+		}
+	} else if history != nil && (history.Allows("password") || history.Allows(UsernameLoginMethod)) {
+		effect, err = sessionpg.NewTrustedDeviceCompletionEffectWithLastLoginMethod(base.config.Session, c.PasswordSignin.Native.Profile, base.password, devices, base.config.CookieKeys, *history)
 	} else {
 		effect, err = sessionpg.NewTrustedDeviceCompletionEffect(base.config.Session, c.PasswordSignin.Native.Profile, base.password, devices, base.config.CookieKeys)
 	}

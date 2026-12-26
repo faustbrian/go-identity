@@ -59,8 +59,11 @@ type referenceTrustedDeviceUseFixture struct {
 	phone bool
 	// phoneHTTPS proves phone remembered-device use at HTTPS sign-in;
 	// phoneCaptcha additionally selects phone sign-in CAPTCHA.
-	phoneHTTPS               bool
-	phoneCaptcha             *referencePhoneSigninCaptchaJourney
+	phoneHTTPS   bool
+	phoneCaptcha *referencePhoneSigninCaptchaJourney
+	// phoneLastLogin proves the phone remembered-device session records
+	// "phone-password".
+	phoneLastLogin           *referenceDeviceLastLoginFixture
 	browser                  *referenceTrustedDeviceUseHTTPSFixture
 	historical               *referenceTrustedDeviceUseHistoricalFixture
 	faultMode                string
@@ -217,7 +220,7 @@ func (p *referenceTrustedDeviceUseFixture) prove(t *testing.T, ctx context.Conte
 		return
 	}
 	if p.phone && p.phoneHTTPS {
-		p.provePhoneHTTPS(t, ctx, stores, client, base, origin)
+		p.provePhoneHTTPS(t, ctx, stores, features, client, base, origin)
 		p.completed = true
 		return
 	}

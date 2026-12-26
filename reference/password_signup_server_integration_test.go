@@ -982,7 +982,10 @@ type signupGraphExtensions struct {
 	phoneTOTPHTTP bool
 	// identifierLastLogin selects durable last-login history for the
 	// username and phone password methods.
-	identifierLastLogin        *referenceIdentifierLastLoginFixture
+	identifierLastLogin *referenceIdentifierLastLoginFixture
+	// deviceLastLogin selects durable last-login history for the
+	// remembered-device journeys.
+	deviceLastLogin            *referenceDeviceLastLoginFixture
 	phoneTrustedDeviceIssuance *referencePhoneTrustedDeviceIssuanceFixture
 	phonePasswordReset         bool
 	phoneResetRollback         bool
@@ -2691,6 +2694,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
 	}
 	if fixture := extensions.identifierLastLogin; fixture != nil {
+		fixture.configure(t, &c)
+	}
+	if fixture := extensions.deviceLastLogin; fixture != nil {
 		fixture.configure(t, &c)
 	}
 	if fixture := extensions.signinCaptcha; fixture != nil && fixture.lastLoginTOTP {

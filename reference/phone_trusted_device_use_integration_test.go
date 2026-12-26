@@ -58,6 +58,17 @@ func TestReferencePhonePasswordTrustedDeviceUseHTTPS(t *testing.T) {
 
 // With phone sign-in CAPTCHA selected, the CAPTCHA-verified attempt still
 // completes with the remembered device; no CAPTCHA is asked for again.
+// A phone remembered-device sign-in of a consenting account records
+// "phone-password".
+func TestReferencePhonePasswordTrustedDeviceLastLoginHTTPS(t *testing.T) {
+	record := &referenceDeviceLastLoginFixture{method: "phone-password", methods: []session.LoginMethodID{"password", "totp", "phone-password"}}
+	fixture := &referenceTrustedDeviceUseFixture{phone: true, phoneHTTPS: true, phoneLastLogin: record}
+	proveReferenceTrustedDeviceUseWithLastLogin(t, fixture, record)
+	if !record.proven {
+		t.Fatal("phone remembered-device last-login journey was not reached")
+	}
+}
+
 func TestReferencePhonePasswordCaptchaTrustedDeviceUseHTTPS(t *testing.T) {
 	journey := &referencePhoneSigninCaptchaJourney{deviceUse: true}
 	fixture := &referenceTrustedDeviceUseFixture{phone: true, phoneHTTPS: true, phoneCaptcha: journey}
@@ -77,7 +88,7 @@ func proveReferencePhoneTrustedDeviceUseHTTPS(t *testing.T, fixture *referenceTr
 	}
 }
 
-func (p *referenceTrustedDeviceUseFixture) provePhoneHTTPS(t *testing.T, ctx context.Context, stores liveStores, client *http.Client, base, origin string) {
+func (p *referenceTrustedDeviceUseFixture) provePhoneHTTPS(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, client *http.Client, base, origin string) {
 	t.Helper()
 	p.mu.Lock()
 	device, expectedUser := p.device, p.authorizationOwner
@@ -122,6 +133,9 @@ func (p *referenceTrustedDeviceUseFixture) provePhoneHTTPS(t *testing.T, ctx con
 	if response.StatusCode != http.StatusOK || !out.ChallengeRequired || out.SignedIn || response.Header.Get("X-MFA-Token") == "" {
 		t.Fatal("an enrolled phone sign-in without its device was not challenged", response.StatusCode, out.Error)
 	}
+	if p.phoneLastLogin != nil {
+		p.phoneLastLogin.consentUser(t, ctx, stores, expectedUser)
+	}
 	// With it, the same route completes the continuation at sign-in.
 	response, out = signin(referenceFreshCaptchaToken, true)
 	if response.StatusCode != http.StatusOK || !out.SignedIn || out.SessionID == "" || out.ChallengeRequired || response.Header.Get("X-MFA-Token") != "" || response.Header.Get("X-CSRF-Token") == "" {
@@ -130,6 +144,9 @@ func (p *referenceTrustedDeviceUseFixture) provePhoneHTTPS(t *testing.T, ctx con
 	var owner string
 	if err := stores.pool.Raw().QueryRow(ctx, `SELECT user_id FROM session_store.sessions WHERE tenant_id=$1 AND session_id=$2`, otpTenant, out.SessionID).Scan(&owner); err != nil || owner != string(expectedUser) {
 		t.Fatal("the remembered-device phone session belongs to another account", err)
+	}
+	if p.phoneLastLogin != nil {
+		p.phoneLastLogin.check(t, ctx, stores, features, response)
 	}
 	if p.phoneCaptcha != nil {
 		p.phoneCaptcha.proved.Store(true)

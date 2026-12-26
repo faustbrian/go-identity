@@ -53,6 +53,9 @@ type referenceTrustedDeviceUseHTTPSFixture struct {
 	selected, due, completed bool
 	deny                     atomic.Bool
 	afterSession             func(*testing.T, context.Context, *reference.StoreConfiguration, reference.FeatureSet, *http.Client, string, referenceDeviceHTTPSResponse) func()
+	// lastLogin, when set, proves the remembered-device session records the
+	// sign-in's primary method for a consenting account.
+	lastLogin *referenceDeviceLastLoginFixture
 }
 
 type referenceDeviceHTTPSResponse struct {
@@ -302,9 +305,15 @@ func (p *referenceTrustedDeviceUseHTTPSFixture) prove(t *testing.T, ctx context.
 		p.completed = true
 		return
 	}
+	if p.lastLogin != nil {
+		p.lastLogin.consent(t, ctx, stores, factor)
+	}
 	requestStarted := time.Now()
 	result := referenceDeviceHTTPSSignin(t, ctx, client, base, origin, value, nil)
 	successor := requireReferenceDeviceHTTPSSession(t, ctx, stores, features, factor, result, before, p.due, fixture.configuration.Session.Native.Cookie)
+	if p.lastLogin != nil {
+		p.lastLogin.check(t, ctx, stores, features, result.response)
+	}
 	if p.due {
 		original.requireClaimed(t, ctx, stores)
 		// Max-Age is floored from the actual send time. Serializing Expires
