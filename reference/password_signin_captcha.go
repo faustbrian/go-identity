@@ -79,16 +79,73 @@ func selectPasswordSigninCaptchaRisk(c StoreConfiguration) (StoreConfiguration, 
 		if err != nil {
 			return StoreConfiguration{}, invalidPasswordSigninCaptcha()
 		}
+		original := copy.Policy
 		copy.Policy = policy
 		c.DurableAdmission = &copy
-		return c, nil
+		return rebindPasswordMFACounters(c, original, policy), nil
 	}
-	policy, err := c.Velocity.Native.Policy.WithPasswordSigninCaptcha()
+	original := c.Velocity.Native.Policy
+	policy, err := original.WithPasswordSigninCaptcha()
 	if err != nil {
 		return StoreConfiguration{}, invalidPasswordSigninCaptcha()
 	}
 	c.Velocity.Native.Policy = policy
-	return c, nil
+	return rebindPasswordMFACounters(c, original, policy), nil
+}
+
+// rebindPasswordMFACounters moves every password-first MFA counter that still
+// holds the original admission policy onto the CAPTCHA-selected one, so the
+// MFA completions and enrollment keep the graph's single counter policy. A
+// counter selected with another policy is left for its owner to refuse.
+func rebindPasswordMFACounters(c StoreConfiguration, original, selected risk.Policy) StoreConfiguration {
+	if selected == original {
+		return c
+	}
+	rebind := func(config riskpg.Config) riskpg.Config {
+		if config.CommandCounters != nil && config.CommandCounters.Policy == original {
+			counters := *config.CommandCounters
+			counters.Policy = selected
+			config.CommandCounters = &counters
+		}
+		return config
+	}
+	if p := c.PasswordSignin; p != nil {
+		signin := *p
+		if p.TOTP != nil {
+			totp := *p.TOTP
+			totp.Counters = rebind(totp.Counters)
+			signin.TOTP = &totp
+		}
+		if p.Recovery != nil {
+			recovery := *p.Recovery
+			recovery.Counters = rebind(recovery.Counters)
+			signin.Recovery = &recovery
+		}
+		if p.OTP != nil {
+			otp := *p.OTP
+			otp.Counters = rebind(otp.Counters)
+			signin.OTP = &otp
+		}
+		c.PasswordSignin = &signin
+	}
+	if u := c.Username; u != nil && u.TOTP != nil {
+		username, totp := *u, *u.TOTP
+		totp.Completion.Counters = rebind(totp.Completion.Counters)
+		username.TOTP = &totp
+		c.Username = &username
+	}
+	if p := c.PhoneSignin; p != nil && p.TOTP != nil {
+		phone, totp := *p, *p.TOTP
+		totp.Completion.Counters = rebind(totp.Completion.Counters)
+		phone.TOTP = &totp
+		c.PhoneSignin = &phone
+	}
+	if e := c.MFAEnrollment; e != nil {
+		enrollment := *e
+		enrollment.Native.Counters = rebind(enrollment.Native.Counters)
+		c.MFAEnrollment = &enrollment
+	}
+	return c
 }
 
 func (c PasswordSigninCaptchaConfiguration) compose(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration) (passwordpg.SigninCaptchaConfig, error) {

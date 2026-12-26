@@ -56,7 +56,7 @@ func selectUsernameSigninCaptchaRisk(c StoreConfiguration) (StoreConfiguration, 
 	} else {
 		c.Velocity.Native.Policy = policy
 	}
-	return carryUsernameRenamePolicy(c, original, policy), nil
+	return rebindPasswordMFACounters(carryUsernameRenamePolicy(c, original, policy), original, policy), nil
 }
 
 func carryUsernameRenamePolicy(c StoreConfiguration, original, selected risk.Policy) StoreConfiguration {

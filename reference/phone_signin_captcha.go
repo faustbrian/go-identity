@@ -51,16 +51,18 @@ func selectPhoneSigninCaptchaRisk(c StoreConfiguration) (StoreConfiguration, err
 		if err != nil {
 			return StoreConfiguration{}, invalidPhoneSigninCaptcha()
 		}
+		original := copy.Policy
 		copy.Policy = policy
 		c.DurableAdmission = &copy
-		return c, nil
+		return rebindPasswordMFACounters(c, original, policy), nil
 	}
-	policy, err := c.Velocity.Native.Policy.WithPhonePasswordSigninCaptcha()
+	original := c.Velocity.Native.Policy
+	policy, err := original.WithPhonePasswordSigninCaptcha()
 	if err != nil {
 		return StoreConfiguration{}, invalidPhoneSigninCaptcha()
 	}
 	c.Velocity.Native.Policy = policy
-	return c, nil
+	return rebindPasswordMFACounters(c, original, policy), nil
 }
 
 func (c PasswordSigninCaptchaConfiguration) composePhone(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration) (passwordpg.SigninCaptchaConfig, error) {
