@@ -333,6 +333,14 @@ CREATE TRIGGER keep_email_lifecycle_checkpoint BEFORE UPDATE OR DELETE ON identi
 	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/email" {
 		t.Fatal("conditional email checkpoint trigger did not refuse the operation", err)
 	}
+	// A column list keeps the same timing and events but skips other updates.
+	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER keep_email_lifecycle_checkpoint ON identity_email.lifecycle_checkpoints;
+CREATE TRIGGER keep_email_lifecycle_checkpoint BEFORE UPDATE OF retired_count OR DELETE ON identity_email.lifecycle_checkpoints FOR EACH ROW EXECUTE FUNCTION identity_email.keep_lifecycle_checkpoint()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/email" {
+		t.Fatal("column-list email checkpoint trigger did not refuse the operation", err)
+	}
 	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER keep_email_lifecycle_checkpoint ON identity_email.lifecycle_checkpoints;
 CREATE TRIGGER keep_email_lifecycle_checkpoint BEFORE UPDATE OR DELETE ON identity_email.lifecycle_checkpoints FOR EACH ROW EXECUTE FUNCTION identity_email.keep_lifecycle_checkpoint()`); err != nil {
 		t.Fatal(err)
