@@ -22,6 +22,11 @@
   the policy revision, and construction refuses a caller with a tenant or
   resource ID set. A policy can deny one tenant while others settle.
 
+- Add `UserAnonymizeOneTapApplication`: the kernel records the
+  identity/oauth/onetap consumer's owner application from the acknowledgement
+  oauth/postgres stored for the exact scope and frozen contract, without
+  signing again or erasing anything. Only the first-checkpoint applied
+  acknowledgement closes the consumer.
 - Add `UserAnonymizeConsumerAbsenceMigrationSource` and
   `UserAnonymizeConsumerAbsence`. With `UserAnonymizeSettlementServiceConfig.Absence`
   set, settlement closes a frozen consumer the composition owner proves was
