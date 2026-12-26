@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,9 @@ func referenceDNSOriginProfile(origin string) bool {
 // real graph and HTTPS. The only provider substitution is the declared sender.
 func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, server *reference.Server, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, afterVerified func(), locales *phoneVerificationLocaleFixture, selectedRemoval ...bool) {
 	t.Helper()
+	// The advisory last-login hint is display state, not a credential: the
+	// phone journey and its external consumer carry only session cookies.
+	cookies = slices.DeleteFunc(slices.Clone(cookies), func(c *http.Cookie) bool { return c.Name == "__Host-identity_last_method" })
 	document := string(server.OpenAPI().JSON())
 	for _, path := range []string{"/v1/phone/send-verification", "/v1/phone/verify", "/v1/phone/verify/recover"} {
 		if !strings.Contains(document, path) {

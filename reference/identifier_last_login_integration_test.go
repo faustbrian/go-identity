@@ -164,20 +164,23 @@ func (p *referenceIdentifierLastLoginFixture) assertHint(t *testing.T, ctx conte
 	if p.hint == nil {
 		t.Fatal("identifier last-login journey has no hint codec")
 	}
+	var hints []*http.Cookie
 	for _, cookie := range response.Cookies() {
-		if cookie.Name != "__Host-identity_last_method" {
-			continue
+		if cookie.Name == "__Host-identity_last_method" {
+			hints = append(hints, cookie)
 		}
-		if !cookie.Secure || !cookie.HttpOnly || cookie.Domain != "" || cookie.Path != "/" || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge <= 0 {
-			t.Fatal("identifier sign-in hint is not host-only, secure and bounded")
-		}
-		method, err := p.hint.Read(ctx, time.Now(), otpTenant, origin, cookie.Value)
-		if err != nil || method != p.method {
-			t.Fatal("identifier sign-in hint names another method", method, err)
-		}
-		return
 	}
-	t.Fatal("identifier sign-in delivered no last-login hint")
+	if len(hints) != 1 {
+		t.Fatal("identifier sign-in did not deliver exactly one last-login hint", len(hints))
+	}
+	cookie := hints[0]
+	if !cookie.Secure || !cookie.HttpOnly || cookie.Domain != "" || cookie.Path != "/" || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge <= 0 {
+		t.Fatal("identifier sign-in hint is not host-only, secure and bounded")
+	}
+	method, err := p.hint.Read(ctx, time.Now(), otpTenant, origin, cookie.Value)
+	if err != nil || method != p.method {
+		t.Fatal("identifier sign-in hint names another method", method, err)
+	}
 }
 
 // consent seeds the account's explicit consent, the precondition the durable

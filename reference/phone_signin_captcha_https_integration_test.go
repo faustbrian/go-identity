@@ -362,6 +362,12 @@ func (j *referencePhoneSigninCaptchaJourney) prove(t *testing.T, ctx context.Con
 		t.Fatal("valid phone/password CAPTCHA did not commit native authentication", response.StatusCode, signed.Error)
 	}
 	sessionCookies, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
+	if j.lastLogin != nil && j.lastLogin.hint != nil {
+		// Beside the one session credential, a selected last-login hint adds
+		// exactly its advisory host-only cookie naming the primary's method.
+		j.lastLogin.assertHint(t, ctx, response, origin)
+		sessionCookies = slices.DeleteFunc(sessionCookies, func(c *http.Cookie) bool { return c.Name == "__Host-identity_last_method" })
+	}
 	if j.lastLogin != nil {
 		if method := j.lastLogin.recorded(t, ctx, f, user); method != string(j.lastLogin.method) {
 			t.Fatal("the CAPTCHA-verified phone session did not record its last-login method", method)
