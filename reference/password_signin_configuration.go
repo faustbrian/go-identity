@@ -72,20 +72,38 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 		return nil, err
 	}
 	if captcha != nil {
+		// A CAPTCHA-verified attempt for an enrolled account continues to the
+		// selected MFA challenge, which consumes the CAPTCHA use.
+		m := c.PasswordSignin.MFA
+		if m != nil && slices.Contains(m.AllowedMethods, "otp") != (c.PasswordSignin.OTP != nil) {
+			return nil, invalid
+		}
 		if username {
-			if c.Username == nil || !c.Username.Signin || c.Username.TOTP != nil || c.PasswordSignin.MFA != nil {
+			if c.Username == nil || !c.Username.Signin || (c.Username.TOTP != nil) != (m != nil) {
 				return nil, invalidUsernameSigninCaptcha()
+			}
+			if m != nil {
+				return passwordpg.NewUsernameMFASigninServiceWithCaptcha(d.PostgreSQL, n, *m, *captcha)
 			}
 			return passwordpg.NewUsernameSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
 		}
 		if n.Phone != nil {
-			if c.PhoneSignin == nil || c.PhoneSignin.TOTP != nil || c.PhoneSignin.TrustedDeviceUse != nil {
+			if c.PhoneSignin == nil || c.PhoneSignin.TrustedDeviceUse != nil || (c.PhoneSignin.TOTP != nil) != (m != nil) {
 				return nil, invalidPhoneSigninCaptcha()
+			}
+			if m != nil {
+				return passwordpg.NewPhoneMFASigninServiceWithCaptcha(d.PostgreSQL, n, *m, *captcha)
 			}
 			return passwordpg.NewPhoneSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
 		}
 		if err := validatePasswordSigninCaptchaSelection(c); err != nil {
 			return nil, err
+		}
+		if (c.PasswordSignin.TOTP != nil || c.PasswordSignin.Recovery != nil || c.PasswordSignin.OTP != nil) && m == nil {
+			return nil, invalid
+		}
+		if m != nil {
+			return passwordpg.NewMFASigninServiceWithCaptcha(d.PostgreSQL, n, *m, *captcha)
 		}
 		return passwordpg.NewSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
 	}

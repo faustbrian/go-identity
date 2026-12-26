@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- CAPTCHA and MFA can be selected together on email, username and phone
+  password sign-in. The CAPTCHA-verified attempt of an enrolled account
+  continues to the selected MFA challenge, which consumes the CAPTCHA use;
+  completion asks for no CAPTCHA.
+
 - The local baseline OAuth registration issues RFC 9068 ES256 JWT access by
   default and advertises `jwks_uri`; set `accessFormat` to `opaque` in the
   registration file to keep opaque access. With JWT access,
@@ -40,18 +45,6 @@
   `access_signing_custody` until a held key is active, and
   `FeatureSet.OAuthUserAPIKeyExchangeAdministration` installs, publishes and
   activates keys. Opaque access is unchanged.
-||||||| parent of 332bd4c7c (feat(reference): reconcile authorization and audit)
-
-- Breaking: every OAuth proxy preview deployment now carries the preview
-  retirement schema, the `identity_social_oauth_preview_lead_retirement`
-  history (or the plain retirement already installed), with or without the
-  retirement writer, so every preview binding table gains the three nullable
-  retirement columns. The `identity_social_oauth_preview_expiry` history
-  (versions 2007-2009) follows it and adds the terminal expired binding state;
-  readiness requires its expired branch in the clock-lead check.
-  `FeatureSet.OAuthProxyPreviewExpiry().Sweep` erases the sealed proof of
-  preview bindings whose expiry has passed; schedule it, paging with its
-  cursor.
 - Add `WorkerSet.ReconcileAbandonedEmailOTPChanges` for abandoned email OTP
   primary change confirmations.
 - Register email OTP primary change as an OTP anonymization recoverer.

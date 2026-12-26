@@ -26,7 +26,7 @@ func ComposeStoresWithUsernameSigninCaptcha(c StoreConfiguration, d ReferenceDep
 
 func validateUsernameSigninCaptchaSelection(c StoreConfiguration) error {
 	selected, signin := c.Username, c.PasswordSignin
-	if selected == nil || !selected.Signin || selected.Policy == nil || selected.TOTP != nil ||
+	if selected == nil || !selected.Signin || selected.Policy == nil ||
 		signin == nil || signin.PreAuth == nil || c.Session == nil {
 		return invalidUsernameSigninCaptcha()
 	}

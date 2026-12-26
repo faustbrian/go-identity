@@ -35,7 +35,7 @@ func validatePhoneSigninCaptchaSelection(c StoreConfiguration) error {
 	if native.Transport != password.CookieSignin || native.Phone != nil || native.Username != nil {
 		return invalidPhoneSigninCaptcha()
 	}
-	if selected.TOTP != nil || selected.TrustedDeviceUse != nil || c.Session.LastLoginMethod != nil {
+	if selected.TrustedDeviceUse != nil || c.Session.LastLoginMethod != nil {
 		return invalidPhoneSigninCaptcha()
 	}
 	return nil
