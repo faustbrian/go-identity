@@ -27,7 +27,7 @@ func (s *ReauthenticationService) loadFirstPasswordOrigin(ctx context.Context, w
 	if _, err := identity.ParseCommandID(string(callback)); err != nil || string(callback) == origin {
 		return reauthenticationBinding{}, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return reauthenticationBinding{}, err
 	}
 
@@ -115,7 +115,7 @@ func (s *ReauthenticationService) loadFirstPasswordOrigin(ctx context.Context, w
 	if plan.Purpose != kernel.OAuthReauthenticationCallbackPurpose || plan.MaxUses != 1 || plan.ProofFingerprint == ([32]byte{}) || plan.ReplayDigest == ([32]byte{}) || plan.ReplayKeyVersion != v.ReplayKeyVersion || !plan.ExpiresAt.Equal(v.ExpiresAt) {
 		return reauthenticationBinding{}, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return reauthenticationBinding{}, err
 	}
 	return v, nil

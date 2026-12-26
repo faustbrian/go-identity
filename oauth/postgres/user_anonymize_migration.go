@@ -34,7 +34,7 @@ func (s UserAnonymizeMigrationSource) Load(ctx context.Context) ([]migrations.Mi
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_user_anonymize_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	statements := []struct{ name, sql string }{

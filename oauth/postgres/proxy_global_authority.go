@@ -62,7 +62,7 @@ func (a *ProxyProductionAuthority) require(ctx context.Context, b oauth.ProxyOID
 	work, stop := context.WithTimeout(ctx, a.duration)
 	defer stop()
 	current, err := a.directory.GetDirectoryAuthority(work, kernel.DirectoryAuthorityQuery{TenantID: a.tenant, GlobalAuthorityID: a.authority})
-	if err != nil || work.Err() != nil {
+	if err != nil || identity.CallerCause(work) != nil {
 		return identity.UnavailableError{}
 	}
 	if !current.Enabled || current.GlobalVersion != b.ProductionGlobalVersion {

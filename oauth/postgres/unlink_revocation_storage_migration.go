@@ -25,7 +25,7 @@ func (s UnlinkRevocationMigrationSource) Load(ctx context.Context) ([]migrations
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_unlink_revocation_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(unlinkRevocationSchema, "@schema@", rpQuotedSchema(s.Schema))

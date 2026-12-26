@@ -71,7 +71,7 @@ func compareAndSetProviderRefreshVault(ctx context.Context, exec func(context.Co
 	if ctx == nil || exec == nil || !rpSchemaName(schema) || !providerRefreshVaultTransition(original, next) {
 		return identity.InvalidInputError{Field: "oauth_refresh_vault"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	b := original.Binding
@@ -104,7 +104,7 @@ func retireRejectedProviderRefreshVault(ctx context.Context, exec func(context.C
 		len(original.Ciphertext) == 0 || len(original.Ciphertext) > rpMaximumTokenCiphertext || original.AccessExpiresAt.IsZero() {
 		return identity.InvalidInputError{Field: "oauth_refresh_retirement"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	statement := strings.ReplaceAll(providerRefreshVaultRetirement, "@schema@", rpQuotedSchema(schema))

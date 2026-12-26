@@ -152,7 +152,7 @@ func (p *rpStartPhase) check(ctx context.Context, w kernel.Work, command identit
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func (p *rpStartPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, command identity.Command) error {

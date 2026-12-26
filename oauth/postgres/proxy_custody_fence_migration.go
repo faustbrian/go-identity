@@ -51,7 +51,7 @@ func proxyCustodyFenceHistory(ctx context.Context, schema string, version migrat
 	if ctx == nil || !providerAuthoritySchema(schema) || version == 0 || version > migrations.Version(math.MaxInt64) {
 		return nil, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	custody, fence, role := proxyCustodyFenceStorage(kind)

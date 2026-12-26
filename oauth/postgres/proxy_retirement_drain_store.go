@@ -122,7 +122,7 @@ func (s proxyRetirementDrainStore) read(ctx context.Context) (proxyRetirementDra
 	if errors.Is(err, pgx.ErrNoRows) {
 		return proxyRetirementDrainState{}, nil
 	}
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return proxyRetirementDrainState{}, providerAuthorityFailure(ctx)
 	}
 	sourceCommand, sourceProvider, sourceVersion := s.key.sourceValues()
@@ -169,7 +169,7 @@ func (s proxyRetirementDrainStore) save(ctx context.Context, state *proxyRetirem
 	}
 	args = append(args, string(state.after), page, state.confirmed, state.retired, state.exhausted)
 	tag, err := s.pool.Exec(ctx, statement, args...)
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return providerAuthorityFailure(ctx)
 	}
 	if tag.RowsAffected() != 1 {

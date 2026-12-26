@@ -129,7 +129,7 @@ func (s *LinkService) openProviderRefreshOutput(ctx context.Context, binding ide
 			return providerRefreshOutput{}, err
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		if output.Successor != nil {
 			clear(output.Successor.Ciphertext)
 		}
@@ -142,7 +142,7 @@ func (s *LinkService) decodeProviderRefreshOutput(ctx context.Context, binding i
 	if ctx == nil {
 		return providerRefreshOutput{}, identity.InvalidInputError{Field: "oauth_refresh_output"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return providerRefreshOutput{}, err
 	}
 	aad, err := s.providerRefreshOutputCommitmentAAD(binding, digest, generation)

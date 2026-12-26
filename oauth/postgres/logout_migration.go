@@ -33,7 +33,7 @@ func (s LogoutMigrationSource) Load(ctx context.Context) ([]migrations.Migration
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_logout_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(logoutTransactionSchema, "@schema@", pgx.Identifier{s.Schema}.Sanitize())

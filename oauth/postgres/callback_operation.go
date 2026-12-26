@@ -35,7 +35,7 @@ func (s *LinkService) CallbackOperation(ctx context.Context, tenant identity.Ten
 			operation, err = "", identity.UnavailableError{}
 		}
 	}()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return "", err
 	}
 	profile := callback.Profile()
@@ -54,8 +54,8 @@ func (s *LinkService) CallbackOperation(ctx context.Context, tenant identity.Ten
 	})
 	defer clear(raw)
 	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return "", cause
 		}
 		return "", identity.ForbiddenError{}
 	}
@@ -87,7 +87,7 @@ func (s *LinkService) CallbackOperation(ctx context.Context, tenant identity.Ten
 	if rows.Err() != nil {
 		return "", identity.UnavailableError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return "", err
 	}
 	if operation != "identity.account.link-start" && operation != "identity.oauth.signin-start" {

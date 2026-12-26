@@ -157,7 +157,7 @@ func (s *ProxyForwardService) coordinator(phase *proxyForwardPhase) (*kernel.Coo
 // generation is single-use and runs only after acknowledged reservation. The
 // service never reloads a prior artifact for delivery or retries an exchange.
 func (s *ProxyForwardService) ExecuteOAuthProxyForward(ctx context.Context, lookup oauthproxy.CallbackLookup, generate oauthproxy.CallbackGeneration) (err error) {
-	if s == nil || s.pool == nil || ctx == nil || ctx.Err() != nil || generate == nil {
+	if s == nil || s.pool == nil || ctx == nil || identity.CallerCause(ctx) != nil || generate == nil {
 		return oauthproxy.CallbackReconcile
 	}
 	defer func() {
@@ -180,7 +180,7 @@ func (s *ProxyForwardService) ExecuteOAuthProxyForward(ctx context.Context, look
 	defer row.clear()
 	if err != nil {
 		var denied identity.ForbiddenError
-		if ctx.Err() == nil && errors.As(err, &denied) {
+		if identity.CallerCause(ctx) == nil && errors.As(err, &denied) {
 			return oauthproxy.ErrOriginalUnavailable
 		}
 		return oauthproxy.CallbackReconcile
@@ -229,7 +229,7 @@ func (s *ProxyForwardService) ExecuteOAuthProxyForward(ctx context.Context, look
 		return oauthproxy.CallbackReconcile
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, command, phase.plan)
-	if err != nil || ctx.Err() != nil || result.Outcome != identity.CommitOutcomeCommitted {
+	if err != nil || identity.UncommittedCause(ctx, result.Outcome) != nil || result.Outcome != identity.CommitOutcomeCommitted {
 		return oauthproxy.CallbackReconcile
 	}
 	if !phase.generatedHere {
@@ -240,7 +240,7 @@ func (s *ProxyForwardService) ExecuteOAuthProxyForward(ctx context.Context, look
 	if err := requireProxyProviderAuthority(ctx, s.providerAuthority, original.Evidence); err != nil {
 		return proxyForwardAuthorityError(err)
 	}
-	if ctx.Err() != nil || !time.Now().Before(original.Evidence.ExpiresAt) {
+	if identity.CallerCause(ctx) != nil || !time.Now().Before(original.Evidence.ExpiresAt) {
 		return oauthproxy.CallbackReconcile
 	}
 	return nil

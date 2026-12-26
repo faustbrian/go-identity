@@ -77,7 +77,7 @@ func (s *LinkService) ProviderInfo(ctx context.Context, r ProviderInfoRequest) (
 			out, err = ProviderInfoResult{}, identity.UnavailableError{}
 		}
 	}()
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	if r.Caller.PolicyRevision != authorization.Revision(c.Coordinator.AdmissionPolicy.PolicyVersion) {
@@ -93,8 +93,8 @@ func (s *LinkService) ProviderInfo(ctx context.Context, r ProviderInfoRequest) (
 	}
 	observed, err := s.sessions.Get(ctx, session.GetRequest{TenantID: r.TenantID, Credential: credential})
 	if err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, cause
 		}
 		if errors.Is(err, session.ErrUnavailable) {
 			return out, identity.UnavailableError{}
@@ -134,14 +134,14 @@ func (s *LinkService) ProviderInfo(ctx context.Context, r ProviderInfoRequest) (
 	if observed.ValidateAt(c.Session.Validation.Clock.Now()) != nil {
 		return out, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	return ProviderInfoResult{ProviderID: account.Account.Provider, ProviderSubject: account.Account.Subject, TokenVersion: version}, nil
 }
 
 func (s *LinkService) authorizeProviderInfo(ctx context.Context, caller authorization.DecisionContext, observed session.GetResult, now time.Time) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	// now is database time, while the session was accepted on the session
@@ -155,8 +155,8 @@ func (s *LinkService) authorizeProviderInfo(ctx context.Context, caller authoriz
 	caller = caller.Clone()
 	caller.Request.Environment.Time = now
 	decision, err := s.config().Coordinator.AdmissionPolicy.Authorization.Decide(ctx, caller)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != caller.PolicyRevision {
 		return identity.ForbiddenError{}
@@ -194,8 +194,8 @@ func parseProviderInfoTokenVersion(raw string) (uint64, error) {
 }
 
 func providerInfoReadError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.ForbiddenError{}

@@ -72,8 +72,8 @@ func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.Signi
 		})
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return identity.Command{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return identity.Command{}, cause
 		}
 		return identity.Command{}, identity.ForbiddenError{}
 	}

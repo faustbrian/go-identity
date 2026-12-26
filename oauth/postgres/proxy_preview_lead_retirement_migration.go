@@ -63,7 +63,7 @@ func (s ProxyPreviewLeadRetirementMigrationSource) Load(ctx context.Context) ([]
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64)-2 {
 		return nil, identity.InvalidInputError{Field: "oauth_proxy_preview_lead_retirement_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	table := rpQuotedSchema(s.Schema) + ".proxy_preview_bindings"

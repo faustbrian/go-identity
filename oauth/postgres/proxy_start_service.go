@@ -119,10 +119,16 @@ func (r ProxyStartResult) Binding() (oauth.ProxyOIDCEvidenceBinding, bool) {
 }
 
 // Start verifies the configured preview credential and commits its original
-// state and one-use capability atomically. A known replay cannot disclose its
-// authorization URL again. An unavailable result conveys no commit decision.
+// state and one-use capability atomically. An unavailable result conveys no
+// commit decision: when the start committed but its delivery is cut off by
+// the caller's deadline or the evidence expiry, the first answer is
+// InitiationUnavailable. A later exact replay of a committed start answers
+// InitiationDenied and never discloses its authorization URL again: this
+// command will never deliver one, so start a new command. A provider-authority
+// epoch change after the commit is a real refusal and answers
+// InitiationDenied.
 func (s *ProxyStartService) Start(ctx context.Context, request oauthproxy.InitiationRequest) (out ProxyStartResult, err error) {
-	if s == nil || s.admission == nil || s.forward == nil || ctx == nil || ctx.Err() != nil {
+	if s == nil || s.admission == nil || s.forward == nil || ctx == nil || identity.CallerCause(ctx) != nil {
 		return out, oauthproxy.InitiationInvalid
 	}
 	defer func() {
@@ -161,7 +167,7 @@ func (s *ProxyStartService) Start(ctx context.Context, request oauthproxy.Initia
 		return out, oauthproxy.InitiationUnavailable
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, phase.command, phase.basePlan)
-	if err != nil || ctx.Err() != nil || result.Outcome != identity.CommitOutcomeCommitted {
+	if err != nil || identity.UncommittedCause(ctx, result.Outcome) != nil || result.Outcome != identity.CommitOutcomeCommitted {
 		return out, oauthproxy.InitiationUnavailable
 	}
 	if !phase.generated || phase.response.URL() == "" {
@@ -170,10 +176,22 @@ func (s *ProxyStartService) Start(ctx context.Context, request oauthproxy.Initia
 	if err := requireProxyProviderAuthority(ctx, s.forward.providerAuthority, phase.evidence); err != nil {
 		return out, proxyStartAuthorityError(err)
 	}
-	if ctx.Err() != nil || !time.Now().Before(phase.evidence.ExpiresAt) {
-		return out, oauthproxy.InitiationDenied
+	if err := proxyStartDeliveryCutoff(ctx, phase.evidence.ExpiresAt); err != nil {
+		return out, err
 	}
 	return ProxyStartResult{authorization: phase.response, binding: phase.evidence}, nil
+}
+
+// proxyStartDeliveryCutoff withholds the one-use authorization URL of a start
+// that already committed once the caller's deadline or the evidence expiry
+// has passed. The start is committed, so this is never a denial: it conveys
+// no commit decision. A later exact replay answers InitiationDenied without
+// the URL.
+func proxyStartDeliveryCutoff(ctx context.Context, expiresAt time.Time) error {
+	if identity.CallerCause(ctx) != nil || !time.Now().Before(expiresAt) {
+		return oauthproxy.InitiationUnavailable
+	}
+	return nil
 }
 
 func proxyStartAuthorityError(err error) error {

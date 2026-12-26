@@ -131,7 +131,7 @@ func freezeSigninMFAMethods(input []string) ([]string, error) {
 // for every other refusal, which keeps its ordinary account refusal.
 func (p *signinCallbackPhase) mfaRequired(ctx context.Context, generation uint64, user identity.UserID, cause error) ([]byte, bool, error) {
 	var forbidden identity.ForbiddenError
-	if !p.refusalSelected(preparationRefusalMFA) || ctx.Err() != nil || !errors.As(cause, &forbidden) {
+	if !p.refusalSelected(preparationRefusalMFA) || identity.CallerCause(ctx) != nil || !errors.As(cause, &forbidden) {
 		return nil, false, nil
 	}
 	f, _ := p.original.Feature()
@@ -139,7 +139,7 @@ func (p *signinCallbackPhase) mfaRequired(ctx context.Context, generation uint64
 	s := p.service.start
 	factors, err := mfapg.ReadOAuthSigninEnrolledFactors(ctx, s.pool, tenant, user, min(s.config.MaximumDuration, 5*time.Second))
 	if err != nil {
-		if ctx.Err() == nil && errors.As(err, &forbidden) {
+		if identity.CallerCause(ctx) == nil && errors.As(err, &forbidden) {
 			return nil, false, nil
 		}
 		return nil, true, err
@@ -195,8 +195,8 @@ AND preparation_ciphertext IS NOT NULL AND preparation_ciphertext_generation=gen
 		return 0, nil, false, nil
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return 0, nil, false, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return 0, nil, false, cause
 		}
 		return 0, nil, false, identity.UnavailableError{}
 	}

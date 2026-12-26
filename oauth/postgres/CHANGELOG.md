@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Every caller-cause check now uses `identity.CallerCause`: a passed deadline
+  whose timer has not yet set the context error is reported as the caller's
+  deadline, not as an outage or a denial. The commit decision of a bind,
+  proxy start, forward or preview completion, anonymization acknowledgement
+  or unlink revocation claim no longer depends on a deadline that arrives
+  after the commit; delivery of the one-use artifact still stops at the
+  caller's deadline. A committed proxy start whose delivery is cut off by
+  the deadline or the evidence expiry now answers
+  `oauthproxy.InitiationUnavailable` instead of `InitiationDenied`. A later
+  exact replay of that committed start still answers `InitiationDenied`
+  without a URL, meaning the command will never deliver one and the caller
+  starts a new command; a provider-authority epoch change after the commit
+  stays `InitiationDenied`.
 - A preview handoff whose verified subject has no admissible account, such as
   a disabled credential or a user whose anonymization is admitted, is now the
   same sealed definite account refusal as a direct signin. It answers

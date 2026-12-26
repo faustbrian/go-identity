@@ -146,7 +146,7 @@ func (p *rpUnlinkPhase) EligibleAccountUnlinkMethods(ctx context.Context, w kern
 	if _, _, err := w.Command(p); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	markIndependentUnlinkPassword(methods, p.password)

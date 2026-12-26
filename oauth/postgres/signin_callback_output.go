@@ -94,7 +94,7 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 			// the one-use transaction, so a token cannot be probed and retried.
 			// Only outages and cancellation stay unknown.
 			var native *oauth.Error
-			if ctx.Err() == nil && errors.As(err, &native) && (native.Kind() == oauth.InvalidProof || native.Kind() == oauth.InvalidInput) {
+			if identity.CallerCause(ctx) == nil && errors.As(err, &native) && (native.Kind() == oauth.InvalidProof || native.Kind() == oauth.InvalidInput) {
 				return p.sealPreparationRefusal(ctx, generation, preparationRefusalToken)
 			}
 			return nil, err
@@ -136,7 +136,7 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 			front, err = formPost.VerifyFormPostIDToken(ctx, p.request.Callback, v.Nonce, v.IssuedAt)
 			if err != nil {
 				var native *oauth.Error
-				if ctx.Err() == nil && errors.As(err, &native) && (native.Kind() == oauth.InvalidProof || native.Kind() == oauth.InvalidInput) {
+				if identity.CallerCause(ctx) == nil && errors.As(err, &native) && (native.Kind() == oauth.InvalidProof || native.Kind() == oauth.InvalidInput) {
 					return p.sealPreparationRefusal(ctx, generation, preparationRefusalFormPost)
 				}
 				return nil, err
@@ -456,7 +456,7 @@ func (p *signinCallbackPhase) restore(ctx context.Context, generation uint64, wi
 // cancellation stay unknown and keep the transaction for reconciliation.
 func (p *signinCallbackPhase) refuseAccount(ctx context.Context, generation uint64, err error) ([]byte, error) {
 	var forbidden identity.ForbiddenError
-	if ctx.Err() == nil && errors.As(err, &forbidden) && p.refusalSelected(preparationRefusalAccount) {
+	if identity.CallerCause(ctx) == nil && errors.As(err, &forbidden) && p.refusalSelected(preparationRefusalAccount) {
 		return p.sealPreparationRefusal(ctx, generation, preparationRefusalAccount)
 	}
 	return nil, err

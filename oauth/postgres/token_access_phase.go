@@ -174,7 +174,7 @@ func (p *providerAccessTokenPhase) requireCurrent(ctx context.Context, w kernel.
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func (p *providerAccessTokenPhase) ApplyFeature(ctx context.Context, w kernel.Work, command identity.Command) (identity.FeatureReceipt, error) {
@@ -199,7 +199,7 @@ func (p *providerAccessTokenPhase) RecoverParticipant(ctx context.Context, w ker
 	if err != nil || p.input == nil || b != p.input.binding() || feature != kernel.OAuthAccountAccessTokenRegistration() || lifecycle != (kernel.LifecyclePlan{}) {
 		return kernel.RecoveryUnknown, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return kernel.RecoveryUnknown, err
 	}
 	// This participant owns no durable mutation or secret/result projection.

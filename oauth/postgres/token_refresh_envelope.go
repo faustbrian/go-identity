@@ -125,7 +125,7 @@ func (s *LinkService) openStoredProviderTokenFrame(ctx context.Context, current 
 		}
 		remaining = remaining[int(n):]
 	}
-	if len(remaining) != 0 || ctx.Err() != nil {
+	if len(remaining) != 0 || identity.CallerCause(ctx) != nil {
 		return plain, nil, nil, profile, rpTokenVaultFailure(ctx, false)
 	}
 	complete = true
@@ -154,8 +154,8 @@ func (s *LinkService) openStoredProviderRefresh(ctx context.Context, current rpP
 	if ctx == nil {
 		return out, identity.InvalidInputError{Field: "oauth_token_vault"}
 	}
-	if ctx.Err() != nil {
-		return out, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, cause
 	}
 	plain, refresh, profile, err := s.openStoredProviderRefreshFrame(ctx, current)
 	defer clear(plain)
@@ -166,9 +166,9 @@ func (s *LinkService) openStoredProviderRefresh(ctx context.Context, current rpP
 	if err != nil {
 		return oauth.RefreshToken{}, rpTokenVaultFailure(ctx, false)
 	}
-	if ctx.Err() != nil {
+	if identity.CallerCause(ctx) != nil {
 		out.Destroy()
-		return oauth.RefreshToken{}, ctx.Err()
+		return oauth.RefreshToken{}, identity.CallerCause(ctx)
 	}
 	return out, nil
 }
@@ -187,8 +187,8 @@ func (s *LinkService) sealStoredProviderRefresh(ctx context.Context, current rpP
 	if ctx == nil {
 		return out, identity.InvalidInputError{Field: "oauth_token_vault"}
 	}
-	if ctx.Err() != nil {
-		return out, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, cause
 	}
 	if current.Version == ^uint64(0) || current.SocialConnectionVersion == ^uint64(0) || current.Binding.SocialLinkVersion == ^uint64(0) {
 		return out, identity.ForbiddenError{}
@@ -253,8 +253,8 @@ func (s *LinkService) sealStoredProviderRefresh(ctx context.Context, current rpP
 	if err != nil {
 		return out, rpTokenVaultFailure(ctx, true)
 	}
-	if ctx.Err() != nil {
-		return out, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, cause
 	}
 	return next, nil
 }

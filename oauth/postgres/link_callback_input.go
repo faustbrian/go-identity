@@ -58,7 +58,7 @@ func (s *LinkService) loadRPLinkCallback(ctx context.Context, r oauth.CallbackRe
 	if ctx == nil || s == nil || s.pool == nil || s.pool.Raw() == nil || s.config == nil || r.Validate() != nil {
 		return out, identity.InvalidInputError{Field: "oauth_callback_input"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	defer func() {
@@ -89,8 +89,8 @@ func (s *LinkService) loadRPLinkCallback(ctx context.Context, r oauth.CallbackRe
 		return nil
 	}); err != nil {
 		clear(decoded)
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, cause
 		}
 		return out, identity.ForbiddenError{}
 	}
@@ -213,7 +213,7 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 	if ctx == nil || s == nil || s.config == nil || s.issuer == nil || r.Validate() != nil || !rpUTCTime(now) {
 		return out, identity.InvalidInputError{Field: "oauth_callback_input"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	defer func() {
@@ -249,8 +249,8 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 		}
 		return nil
 	}); err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, cause
 		}
 		return out, identity.ForbiddenError{}
 	}
@@ -274,8 +274,8 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 	}
 	grant, err := crypto.Verify(ctx, out.stateProof, "identity.oauth.callback", s.config().Capability.Audience)
 	if err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, cause
 		}
 		if errors.Is(err, capability.ErrInvalidConfiguration) || errors.Is(err, capability.ErrKeyResolution) || errors.Is(err, capability.ErrRevocationUnknown) {
 			return out, identity.UnavailableError{}
@@ -299,8 +299,8 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 	if plan.ProofFingerprint != grant.EnvelopeDigest() || !plan.ExpiresAt.Equal(binding.ExpiresAt) {
 		return out, identity.ForbiddenError{}
 	}
-	if ctx.Err() != nil {
-		return out, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, cause
 	}
 	out.binding, out.original, out.stateGrant, out.statePlan = binding, original, grant, plan
 	return out, nil

@@ -173,7 +173,7 @@ func (o *ProxyCustodyFenceOperator) sealLocal(ctx context.Context, source Provid
 		err = tx.QueryRow(ctx, proxyCustodyFenceFloorSQL(o.fence), tenant, provider).Scan(&observed)
 	}
 	floor, parseErr := strconv.ParseUint(observed, 10, 64)
-	if err != nil || parseErr != nil || floor < cutoff || ctx.Err() != nil {
+	if err != nil || parseErr != nil || floor < cutoff || identity.CallerCause(ctx) != nil {
 		return 0, providerAuthorityFailure(ctx)
 	}
 	if err := tx.Commit(ctx); err != nil {

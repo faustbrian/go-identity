@@ -205,7 +205,7 @@ func readRetirementCustody(ctx context.Context, w kernel.Work, statement string,
 }
 
 func providerRetirementCustodyDenial(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.ForbiddenError{}

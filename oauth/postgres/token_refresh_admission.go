@@ -115,8 +115,8 @@ func providerRefreshReadError(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.ForbiddenError{}

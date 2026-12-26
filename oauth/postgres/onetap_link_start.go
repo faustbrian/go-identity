@@ -145,8 +145,8 @@ func (s *OneTapStartService) authenticateLinkSession(ctx context.Context, tenant
 	}
 	observed, err := s.link.sessions.Get(ctx, session.GetRequest{TenantID: tenant, Credential: credential})
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return nil, cause
 		}
 		return nil, identity.ForbiddenError{}
 	}
@@ -292,7 +292,7 @@ func (p *oneTapStartPhase) checkLinkSession(ctx context.Context, w kernel.Work, 
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // requireLinkSubject verifies that the frozen flow commits to the

@@ -20,7 +20,7 @@ import (
 // Unavailable originals return ErrOriginalUnavailable; uncertain reads or
 // authentication return CallbackReconcile. Every error returns zero attribution.
 func (s *ProxyForwardService) ProxyCallbackRateSource(ctx context.Context, tenant identity.TenantID, lookup oauthproxy.CallbackLookup) (out oauth.CallbackRateContext, err error) {
-	if s == nil || s.pool == nil || ctx == nil || ctx.Err() != nil {
+	if s == nil || s.pool == nil || ctx == nil || identity.CallerCause(ctx) != nil {
 		return oauth.CallbackRateContext{}, oauthproxy.CallbackReconcile
 	}
 	defer func() {
@@ -43,7 +43,7 @@ func (s *ProxyForwardService) ProxyCallbackRateSource(ctx context.Context, tenan
 	defer row.clear()
 	if err != nil {
 		var denied identity.ForbiddenError
-		if ctx.Err() == nil && errors.As(err, &denied) {
+		if identity.CallerCause(ctx) == nil && errors.As(err, &denied) {
 			return oauth.CallbackRateContext{}, oauthproxy.ErrOriginalUnavailable
 		}
 		return oauth.CallbackRateContext{}, oauthproxy.CallbackReconcile
@@ -56,7 +56,7 @@ func (s *ProxyForwardService) ProxyCallbackRateSource(ctx context.Context, tenan
 		return oauth.CallbackRateContext{}, oauthproxy.CallbackReconcile
 	}
 	original, err := openProxyOriginalBinding(ctx, s.envelopes, locator, row.binding)
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return oauth.CallbackRateContext{}, oauthproxy.CallbackReconcile
 	}
 	if original.Evidence.Issuer != lookup.Issuer || original.Evidence.ClientID != lookup.ClientID ||

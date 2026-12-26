@@ -69,7 +69,7 @@ func (o *ProxyCustodyFenceOperator) requireLocalCutoff(ctx context.Context, cust
 		return identity.ForbiddenError{}
 	}
 	floor, parseErr := strconv.ParseUint(raw, 10, 64)
-	if err != nil || parseErr != nil || ctx.Err() != nil {
+	if err != nil || parseErr != nil || identity.CallerCause(ctx) != nil {
 		return providerAuthorityFailure(ctx)
 	}
 	if floor < disable.ExpectedVersion {

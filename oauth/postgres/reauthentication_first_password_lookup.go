@@ -54,7 +54,7 @@ func (s *ReauthenticationService) LookupFirstPasswordReauthentication(ctx contex
 	if ctx == nil || !scope.valid() {
 		return auth.SignedReauthenticationRecord{}, auth.ErrInvalidProof
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return auth.SignedReauthenticationRecord{}, err
 	}
 	if !s.ready() || !s.config.RetainFirstPasswordOrigin {
@@ -83,7 +83,7 @@ func (s *ReauthenticationService) LookupFirstPasswordReauthentication(ctx contex
 	if err != nil || !s.matchesFirstPasswordLookup(scope, origin, record, retained, spec) {
 		return auth.SignedReauthenticationRecord{}, auth.ErrInvalidProof
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return auth.SignedReauthenticationRecord{}, err
 	}
 	return record, nil
@@ -93,7 +93,7 @@ func (s *ReauthenticationService) readFirstPasswordLookupRecord(ctx context.Cont
 	if ctx == nil || reader == nil || s == nil || !rpSchemaName(s.config.Schema) || !scope.valid() {
 		return auth.SignedReauthenticationRecord{}, "", auth.ErrInvalidProof
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return auth.SignedReauthenticationRecord{}, "", err
 	}
 	command, _ := base64.RawURLEncoding.Strict().DecodeString(string(scope.proof))
@@ -103,7 +103,7 @@ func (s *ReauthenticationService) readFirstPasswordLookupRecord(ctx context.Cont
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		if rows.Err() != nil || ctx.Err() != nil {
+		if rows.Err() != nil || identity.CallerCause(ctx) != nil {
 			return auth.SignedReauthenticationRecord{}, "", reauthenticationReadError(ctx)
 		}
 		return auth.SignedReauthenticationRecord{}, "", auth.ErrInvalidProof
@@ -114,7 +114,7 @@ func (s *ReauthenticationService) readFirstPasswordLookupRecord(ctx context.Cont
 	err = rows.Scan(&wire, &origin, &version)
 	defer clear(wire)
 	extra := rows.Next()
-	if rows.Err() != nil || ctx.Err() != nil {
+	if rows.Err() != nil || identity.CallerCause(ctx) != nil {
 		return auth.SignedReauthenticationRecord{}, "", reauthenticationReadError(ctx)
 	}
 	if err != nil || extra || origin == nil || *origin == string(scope.proof) {

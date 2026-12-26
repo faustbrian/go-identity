@@ -58,7 +58,7 @@ func (s *ProxyPreviewService) Bind(ctx context.Context, r ProxyPreviewBindReques
 	if err != nil {
 		return err
 	}
-	if receipt.Outcome != identity.CommitOutcomeCommitted || ctx.Err() != nil {
+	if receipt.Outcome != identity.CommitOutcomeCommitted || identity.UncommittedCause(ctx, receipt.Outcome) != nil {
 		return oauthproxy.CompletionUnavailable
 	}
 	return s.requireAuthorities(ctx, r.Binding)
@@ -269,7 +269,7 @@ type proxyPreviewBindAdmission struct {
 
 func (a proxyPreviewBindAdmission) Check(ctx context.Context) error {
 	now := a.phase.service.config.Clock.Now().UTC()
-	if ctx.Err() != nil || now.Before(a.phase.readStarted) || !now.Before(a.phase.readStarted.Add(20*time.Second)) || !now.Before(a.phase.locator.ExpiresAt) {
+	if identity.CallerCause(ctx) != nil || now.Before(a.phase.readStarted) || !now.Before(a.phase.readStarted.Add(20*time.Second)) || !now.Before(a.phase.locator.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return a.admission.CheckAt(ctx, now)

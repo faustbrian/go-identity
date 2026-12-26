@@ -59,7 +59,7 @@ func (s *LinkService) authenticateProviderAccessToken(ctx context.Context, r Pro
 	if ctx == nil || s == nil || s.config == nil || s.sessions == nil || s.pool == nil || r.validateScope(s.config().Origin) != nil {
 		return deny(identity.InvalidInputError{Field: "oauth_token_access_request"})
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return deny(err)
 	}
 	c := s.config()
@@ -79,8 +79,8 @@ func (s *LinkService) authenticateProviderAccessToken(ctx context.Context, r Pro
 	}
 	observed, err := s.sessions.Get(ctx, session.GetRequest{TenantID: r.TenantID, Credential: credential})
 	if err != nil {
-		if ctx.Err() != nil {
-			return deny(ctx.Err())
+		if identity.CallerCause(ctx) != nil {
+			return deny(identity.CallerCause(ctx))
 		}
 		if errors.Is(err, session.ErrUnavailable) {
 			return deny(identity.UnavailableError{})
@@ -108,8 +108,8 @@ func (s *LinkService) authenticateProviderAccessToken(ctx context.Context, r Pro
 		Action: "identity.account.access-token", Resource: authorization.Resource{Type: "identity.account", ID: authorization.ResourceID(r.Access.Account)}, Environment: authorization.Environment{Time: now},
 	}}
 	decision, err := c.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, caller)
-	if ctx.Err() != nil {
-		return deny(ctx.Err())
+	if identity.CallerCause(ctx) != nil {
+		return deny(identity.CallerCause(ctx))
 	}
 	if err != nil {
 		return deny(identity.UnavailableError{})

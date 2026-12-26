@@ -23,7 +23,7 @@ func (s ProviderAuthorityMigrationSource) Load(ctx context.Context) ([]migration
 	if ctx == nil || !providerAuthoritySchema(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, providerAuthorityInvalid()
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(providerAuthoritySchemaSQL, "@schema@", rpQuotedSchema(s.Schema))

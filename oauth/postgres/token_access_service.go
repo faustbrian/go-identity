@@ -121,7 +121,7 @@ func (s *ProviderAccessTokenService) admitRate(ctx context.Context, account kern
 	if ctx == nil || s == nil || s.link == nil || nilProviderAccessTokenRate(s.rate) {
 		return identity.UnavailableError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	a := account.Account
@@ -130,8 +130,8 @@ func (s *ProviderAccessTokenService) admitRate(ctx context.Context, account kern
 		return identity.ForbiddenError{}
 	}
 	err := s.rate.AdmitProviderAccessToken(ctx, ProviderAccessTokenRateScope{TenantID: a.TenantID, UserID: a.UserID, Account: a.ID, ProviderID: a.Provider, ConfigurationVersion: profile.Version})
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	if err == nil {
 		return nil

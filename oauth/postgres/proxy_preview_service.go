@@ -262,7 +262,7 @@ func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPha
 		return out, err
 	}
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
-	if err == nil && receipt.Outcome == identity.CommitOutcomeNotCommitted && ctx.Err() == nil {
+	if err == nil && receipt.Outcome == identity.CommitOutcomeNotCommitted && identity.CallerCause(ctx) == nil {
 		// A same-key replay of the sealed account refusal ends as the first
 		// call did; any other not-committed terminal stays unavailable.
 		if refused, e := s.replayedAccountRefusal(ctx, p); e != nil || refused {
@@ -272,7 +272,7 @@ func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPha
 			return out, e
 		}
 	}
-	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || ctx.Err() != nil {
+	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || identity.UncommittedCause(ctx, receipt.Outcome) != nil {
 		if err == nil {
 			err = oauthproxy.CompletionUnavailable
 		}
@@ -309,7 +309,7 @@ func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPha
 	if err := s.requireAuthorities(ctx, p.preview.binding.Evidence); err != nil {
 		return out, err
 	}
-	if ctx.Err() != nil || !s.config.Clock.Now().Before(spec.Authentication.Proof.ExpiresAt) {
+	if identity.CallerCause(ctx) != nil || !s.config.Clock.Now().Before(spec.Authentication.Proof.ExpiresAt) {
 		return out, oauthproxy.CompletionUnavailable
 	}
 	// Unlike a plain signin result, preview handoff delivery is limited by the

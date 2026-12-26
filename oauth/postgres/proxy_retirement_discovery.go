@@ -148,7 +148,7 @@ func (d proxyRetirementDiscovery) page(ctx context.Context, authority *ProxyReti
 			page.Origins = append(page.Origins, origin)
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return ProxyRetirementDiscoveryPage{}, err
 	}
 	return page, nil

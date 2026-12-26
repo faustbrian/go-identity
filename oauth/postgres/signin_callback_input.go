@@ -60,7 +60,7 @@ func (s *SigninService) authenticateSigninBrowser(ctx context.Context, r oauth.S
 	if ctx == nil || s == nil || !validSigninCallbackRequest(r) || !rpUTCTime(now) || s.config.Coordinator.AdmissionPolicy == nil {
 		return out, identity.InvalidInputError{Field: "oauth_signin_callback"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	v := stored.Binding
@@ -142,8 +142,8 @@ func (s *SigninService) authenticateSigninCallback(ctx context.Context, r oauth.
 	}
 	grant, err := crypto.Verify(ctx, out.stateProof, "identity.oauth.callback", s.config.Capability.Audience)
 	if err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, cause
 		}
 		if errors.Is(err, capability.ErrInvalidConfiguration) || errors.Is(err, capability.ErrKeyResolution) || errors.Is(err, capability.ErrRevocationUnknown) {
 			return out, identity.UnavailableError{}
@@ -167,7 +167,7 @@ func (s *SigninService) authenticateSigninCallback(ctx context.Context, r oauth.
 	if plan != kernel.CapabilityPlan(stored.State) || plan.ProofFingerprint != grant.EnvelopeDigest() {
 		return out, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	out.binding, out.original, out.stateGrant, out.statePlan = v, original, grant, plan

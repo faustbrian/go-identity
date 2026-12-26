@@ -86,7 +86,7 @@ func proxyPreviewBindingAAD(l proxyPreviewBindingLocator, key string) (envelope.
 }
 
 func sealProxyPreviewBinding(ctx context.Context, service *envelope.Service, key string, l proxyPreviewBindingLocator, b proxyPreviewBinding) ([]byte, [32]byte, error) {
-	if ctx == nil || ctx.Err() != nil || service == nil {
+	if ctx == nil || identity.CallerCause(ctx) != nil || service == nil {
 		return nil, [32]byte{}, proxyBindingFailure(ctx)
 	}
 	aad, err := proxyPreviewBindingAAD(l, key)
@@ -109,11 +109,11 @@ func sealProxyPreviewBinding(ctx context.Context, service *envelope.Service, key
 	work, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	sealed, err := service.Encrypt(work, envelope.EncryptRequest{Plaintext: plain, KeyReference: key, Context: aad})
-	if err != nil || sealed.KeyReference() != key || work.Err() != nil {
+	if err != nil || sealed.KeyReference() != key || identity.CallerCause(work) != nil {
 		return nil, [32]byte{}, proxyBindingFailure(work)
 	}
 	wire, err := sealed.MarshalBinary()
-	if err != nil || len(wire) == 0 || len(wire) > proxyBindingMaximumWire || work.Err() != nil {
+	if err != nil || len(wire) == 0 || len(wire) > proxyBindingMaximumWire || identity.CallerCause(work) != nil {
 		clear(wire)
 		return nil, [32]byte{}, proxyBindingFailure(work)
 	}
@@ -121,7 +121,7 @@ func sealProxyPreviewBinding(ctx context.Context, service *envelope.Service, key
 }
 
 func openProxyPreviewBinding(ctx context.Context, service *envelope.Service, l proxyPreviewBindingLocator, wire []byte) (proxyPreviewBinding, [32]byte, error) {
-	if ctx == nil || ctx.Err() != nil || service == nil || len(wire) == 0 || len(wire) > proxyBindingMaximumWire {
+	if ctx == nil || identity.CallerCause(ctx) != nil || service == nil || len(wire) == 0 || len(wire) > proxyBindingMaximumWire {
 		return proxyPreviewBinding{}, [32]byte{}, proxyBindingFailure(ctx)
 	}
 	sealed, err := envelope.ParseEnvelope(wire)
@@ -136,7 +136,7 @@ func openProxyPreviewBinding(ctx context.Context, service *envelope.Service, l p
 	defer stop()
 	plain, err := service.Decrypt(work, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
-	if err != nil || len(plain) == 0 || len(plain) > proxyBindingMaximumPlain || work.Err() != nil {
+	if err != nil || len(plain) == 0 || len(plain) > proxyBindingMaximumPlain || identity.CallerCause(work) != nil {
 		return proxyPreviewBinding{}, [32]byte{}, proxyBindingFailure(work)
 	}
 	var record proxyPreviewBindingRecord
@@ -145,7 +145,7 @@ func openProxyPreviewBinding(ctx context.Context, service *envelope.Service, l p
 	}
 	canonical, err := json.Marshal(record)
 	defer clear(canonical)
-	if err != nil || !bytes.Equal(plain, canonical) || work.Err() != nil {
+	if err != nil || !bytes.Equal(plain, canonical) || identity.CallerCause(work) != nil {
 		return proxyPreviewBinding{}, [32]byte{}, proxyBindingFailure(work)
 	}
 	b, err := record.original(l)

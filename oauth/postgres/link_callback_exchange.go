@@ -128,7 +128,7 @@ func (p *rpLinkPhase) generateTokenLink(ctx context.Context, command identity.Co
 		// An unproven or malformed token is a definite refusal that closes the
 		// one-use transaction; key-set outages and cancellation stay retryable.
 		var failure *oauth.Error
-		if ctx.Err() == nil && errors.As(err, &failure) && (failure.Kind() == oauth.InvalidProof || failure.Kind() == oauth.InvalidInput) {
+		if identity.CallerCause(ctx) == nil && errors.As(err, &failure) && (failure.Kind() == oauth.InvalidProof || failure.Kind() == oauth.InvalidInput) {
 			return p.sealProviderRefusal(ctx, command, generation)
 		}
 		return nil, err

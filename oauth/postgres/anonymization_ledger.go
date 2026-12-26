@@ -98,7 +98,7 @@ func (l *anonymizationLedger) complete(ctx context.Context, scope kernel.UserAno
 		return zero, oauthAnonymizationFailure(call)
 	}
 	if admission.Held {
-		return UserAnonymizationResult{State: UserAnonymizationHeld}, call.Err()
+		return UserAnonymizationResult{State: UserAnonymizationHeld}, identity.CallerCause(call)
 	}
 	if err := work(call, tx, scope, source); err != nil {
 		return zero, err
@@ -118,10 +118,10 @@ func (l *anonymizationLedger) complete(ctx context.Context, scope kernel.UserAno
 	tag, err := tx.Exec(call, `INSERT INTO `+rpQuotedSchema(l.schema)+`.`+l.table+`(tenant_id,cascade_id,generation,occurred_at,key_version,acknowledgement)
  VALUES($1,$2,$3::text::numeric,$4,$5,$6)`, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
 		time.UnixMicro(ack.Record().OccurredAtMicroseconds).UTC(), int64(l.currentKeyVersion), wire)
-	if err != nil || call.Err() != nil || tag.RowsAffected() != 1 {
+	if err != nil || identity.CallerCause(call) != nil || tag.RowsAffected() != 1 {
 		return zero, oauthAnonymizationFailure(call)
 	}
-	if err := tx.Commit(call); err != nil || call.Err() != nil {
+	if err := tx.Commit(call); err != nil {
 		return zero, ErrUserAnonymizationOutcomeUnknown
 	}
 	return l.result(ack), nil

@@ -396,7 +396,7 @@ func (s *LogoutService) Start(ctx context.Context, request LogoutStartRequest, b
 	defer clear(wire)
 	if err != nil {
 		var unavailable identity.UnavailableError
-		if p.deniedPreparation && errors.As(err, &unavailable) && ctx.Err() == nil {
+		if p.deniedPreparation && errors.As(err, &unavailable) && identity.CallerCause(ctx) == nil {
 			return out, identity.ForbiddenError{}
 		}
 		return out, err

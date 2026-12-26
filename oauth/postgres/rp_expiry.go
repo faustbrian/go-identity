@@ -56,8 +56,8 @@ func (s *LinkService) EraseExpiredUnused(ctx context.Context, maximum int, curso
 	ctx, stop := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer stop()
 	failure := func() (int, string, error) {
-		if ctx.Err() != nil {
-			return 0, "", ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return 0, "", cause
 		}
 		return 0, "", identity.UnavailableError{}
 	}

@@ -13,7 +13,7 @@ import (
 // outage is unavailable and a stale revision or inapplicable decision stays a
 // retryable ForbiddenError.
 func keyedDecisionFailure(ctx context.Context, decision authorization.Decision, err error, revision uint64) error {
-	if e := ctx.Err(); e != nil {
+	if e := identity.CallerCause(ctx); e != nil {
 		return e
 	}
 	switch {

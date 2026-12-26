@@ -42,8 +42,8 @@ func (s *LinkService) RecoverExpiredAttached(ctx context.Context, tenant identit
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
-		if err != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if err != nil && identity.CallerCause(ctx) != nil {
+			err = identity.CallerCause(ctx)
 		}
 	}()
 	rows, err := s.pool.Raw().Query(ctx, `SELECT expires_at,tenant_id,transaction_id,provider_id,origin_command_id,state_digest,binding_ciphertext,issued_at

@@ -20,7 +20,7 @@ func (s *LinkService) useStoredProviderAccess(ctx context.Context, current rpPre
 	if ctx == nil || use == nil || !rpUTCTime(now) {
 		return identity.InvalidInputError{Field: "oauth_token_access"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if !rpTokenVaultScopes(heldScopes) || !slices.IsSorted(heldScopes) {
@@ -45,11 +45,11 @@ func (s *LinkService) useStoredProviderAccess(ctx context.Context, current rpPre
 	defer clear(borrowed)
 	copy(borrowed, access)
 	clear(plain)
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	if err := use(ctx, borrowed); err != nil {
 		return err
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

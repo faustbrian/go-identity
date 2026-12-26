@@ -52,8 +52,8 @@ func (rpPreparedTokenSet) Format(s fmt.State, _ rune) {
 }
 
 func rpTokenVaultFailure(ctx context.Context, unavailable bool) error {
-	if ctx != nil && ctx.Err() != nil {
-		return ctx.Err()
+	if ctx != nil && identity.CallerCause(ctx) != nil {
+		return identity.CallerCause(ctx)
 	}
 	if unavailable {
 		return identity.UnavailableError{}
@@ -169,8 +169,8 @@ func (s *LinkService) sealProviderTokens(ctx context.Context, b rpTokenVaultBind
 	if ctx == nil {
 		return out, identity.InvalidInputError{Field: "oauth_token_vault"}
 	}
-	if ctx.Err() != nil {
-		return out, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, cause
 	}
 	p := rpPreparedTokenSet{Schema: 1, Binding: b, RequestedScopes: tokens.RequestedScopes(), GrantedScopes: tokens.GrantedScopes(), ScopeReported: tokens.ScopeReported(), ReceivedAt: tokens.ReceivedAt().UTC(), AccessExpiresAt: tokens.ExpiresAt().UTC(), Version: 1, SocialConnectionVersion: 1}
 	profile, err := s.tokenVaultMetadata(p)
@@ -208,8 +208,8 @@ func (s *LinkService) sealProviderTokens(ctx context.Context, b rpTokenVaultBind
 	if err != nil {
 		return out, rpTokenVaultFailure(ctx, true)
 	}
-	if ctx.Err() != nil {
-		return out, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return out, cause
 	}
 	return p, nil
 }
@@ -225,8 +225,8 @@ func (s *LinkService) validatePreparedProviderTokens(ctx context.Context, p rpPr
 	if ctx == nil {
 		return identity.InvalidInputError{Field: "oauth_token_vault"}
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	profile, err := s.tokenVaultMetadata(p)
 	if err != nil {
@@ -262,7 +262,7 @@ func (s *LinkService) validatePreparedProviderTokens(ctx context.Context, p rpPr
 	if len(remaining) != 0 {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // The kernel has already inserted/advanced the authoritative account when its
@@ -272,8 +272,8 @@ func (s *LinkService) persistProviderTokens(ctx context.Context, w kernel.Accoun
 	if ctx == nil {
 		return identity.InvalidInputError{Field: "oauth_token_vault"}
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return cause
 	}
 	command, terminal, err := w.Command(owner)
 	if err != nil {
@@ -317,7 +317,7 @@ func (s *LinkService) persistProviderTokens(ctx context.Context, w kernel.Accoun
 	if n != 1 {
 		return identity.ConflictError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // #nosec G101 -- SQL statement naming token columns, not a credential.

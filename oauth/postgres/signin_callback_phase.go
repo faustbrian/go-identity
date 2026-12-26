@@ -368,7 +368,7 @@ func (p *signinCallbackPhase) RecoverParticipant(ctx context.Context, w kernel.R
 	return p.service.effect.Recover(ctx, w, p)
 }
 func (p *signinCallbackPhase) ExecuteIssue(ctx context.Context, r session.IssueRequest) (session.IssueExecution, error) {
-	if ctx == nil || ctx.Err() != nil || p == nil || !p.deliverable || p.execution == nil {
+	if ctx == nil || identity.CallerCause(ctx) != nil || p == nil || !p.deliverable || p.execution == nil {
 		return session.IssueExecution{}, identity.ForbiddenError{}
 	}
 	c, record, ok := r.OAuthCommand()

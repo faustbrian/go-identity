@@ -138,7 +138,7 @@ func (p *proxyForwardPhase) ValidateOAuthProxyForward(c identity.Command, proof 
 }
 
 func (p *proxyForwardPhase) Check(ctx context.Context) error {
-	if ctx == nil || ctx.Err() != nil || p == nil || p.startedAt.IsZero() || time.Since(p.startedAt) >= proxyAuthorityLifetime ||
+	if ctx == nil || identity.CallerCause(ctx) != nil || p == nil || p.startedAt.IsZero() || time.Since(p.startedAt) >= proxyAuthorityLifetime ||
 		p.row.observed.Before(p.locator.IssuedAt) || !p.row.observed.Before(p.locator.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}

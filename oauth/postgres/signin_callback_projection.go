@@ -104,7 +104,7 @@ func (p *signinCallbackPhase) committedProjection(ctx context.Context) (*signinE
 	if policy.Version != vector.Authorization.Version || time.Since(started) >= 20*time.Second {
 		return nil, identity.ForbiddenError{}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	return &signinExecution{record: record, account: account}, nil

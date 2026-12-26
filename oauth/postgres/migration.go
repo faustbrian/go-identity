@@ -30,7 +30,7 @@ func (s MigrationSource) Load(ctx context.Context) ([]migrations.Migration, erro
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(rpTransactionSchema, "@schema@", pgx.Identifier{s.Schema}.Sanitize())

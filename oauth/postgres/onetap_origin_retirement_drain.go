@@ -150,7 +150,7 @@ func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, op
 		}
 		page.Origins = append(page.Origins, origin)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return OneTapRetirementDiscoveryPage{}, err
 	}
 	return page, nil

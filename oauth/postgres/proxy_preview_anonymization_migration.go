@@ -28,7 +28,7 @@ func (s ProxyPreviewAnonymizationMigrationSource) Load(ctx context.Context) ([]m
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_proxy_preview_anonymization_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	m, err := migrations.NewMigration(s.Version, "identity_oauth_proxy_user_anonymize", migrations.TransactionModeDefault,

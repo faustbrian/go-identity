@@ -40,7 +40,7 @@ func readProxyProviderDisable(ctx context.Context, reader *auditpg.Store, actor 
 	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	page, err := reader.Query(bounded, query)
-	if err != nil || bounded.Err() != nil {
+	if err != nil || identity.CallerCause(bounded) != nil {
 		return providerAuthorityFailure(bounded)
 	}
 	if len(page.Records) != 1 || !page.Next.IsZero() {

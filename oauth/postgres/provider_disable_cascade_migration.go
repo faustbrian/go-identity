@@ -25,7 +25,7 @@ func (s ProviderDisableCascadeMigrationSource) Load(ctx context.Context) ([]migr
 	if ctx == nil || !providerAuthoritySchema(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_provider_disable_cascade_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(providerDisableCascadeSchemaSQL, "@schema@", rpQuotedSchema(s.Schema))

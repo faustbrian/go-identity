@@ -27,7 +27,7 @@ func (s OneTapCallbackGrantMigrationSource) Load(ctx context.Context) ([]migrati
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_onetap_grant_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(oneTapCallbackGrantSchema, "@schema@", rpQuotedSchema(s.Schema))
@@ -79,7 +79,7 @@ func (s OneTapLinkCallbackGrantMigrationSource) Load(ctx context.Context) ([]mig
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_onetap_link_grant_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(oneTapLinkCallbackGrantSchema, "@schema@", rpQuotedSchema(s.Schema))

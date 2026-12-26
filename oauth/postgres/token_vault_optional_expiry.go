@@ -31,7 +31,7 @@ func (s TokenVaultOptionalExpiryMigrationSource) Load(ctx context.Context) ([]mi
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_token_vault_optional_expiry_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	statements := []struct{ name, sql string }{

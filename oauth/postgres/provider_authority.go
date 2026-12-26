@@ -81,8 +81,8 @@ func (a *ProviderAuthority) Current(ctx context.Context, key ProviderAuthorityKe
 	var raw, profileRaw string
 	var enabled bool
 	err := a.pool.Raw().QueryRow(ctx, a.currentQuery(), string(key.TenantID), key.ProviderID).Scan(&raw, &profileRaw, &enabled)
-	if ctx.Err() != nil {
-		return ProviderAuthorityState{}, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return ProviderAuthorityState{}, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProviderAuthorityState{}, identity.ForbiddenError{}
@@ -176,7 +176,7 @@ func (o *ProviderAuthorityOperator) apply(ctx context.Context, c ProviderAuthori
 	if err != nil {
 		return ProviderAuthorityState{}, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return ProviderAuthorityState{}, err
 	}
 	if acceptedAt.IsZero() { // The existing state was an exact replay.
@@ -196,7 +196,7 @@ func (o *ProviderAuthorityOperator) apply(ctx context.Context, c ProviderAuthori
 	if err := o.stage(ctx, tx, c, acceptedAt); err != nil {
 		return ProviderAuthorityState{}, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return ProviderAuthorityState{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -336,7 +336,7 @@ func providerAuthorityVersion(version uint64) pgtype.Numeric {
 }
 
 func providerAuthorityFailure(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.UnavailableError{}

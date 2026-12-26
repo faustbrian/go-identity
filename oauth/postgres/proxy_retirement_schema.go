@@ -30,7 +30,7 @@ func (s ProxyRetirementMigrationSource) Load(ctx context.Context) ([]migrations.
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
 		return nil, invalid
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	var table, previousCheck, name, custodyShape string

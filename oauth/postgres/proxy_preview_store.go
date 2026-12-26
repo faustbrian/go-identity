@@ -89,7 +89,7 @@ func readProxyPreviewRow(ctx context.Context, db proxyLookupQueryer, schema stri
 	if ctx == nil || db == nil || !rpSchemaName(schema) || !rpDirectoryID(string(tenant)) || flowErr != nil {
 		return row, identity.InvalidInputError{Field: "oauth_proxy_preview_custody"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return row, err
 	}
 	defer func() {
@@ -114,8 +114,8 @@ func readProxyPreviewRow(ctx context.Context, db proxyLookupQueryer, schema stri
 	if rows.Scan(&origin, &callback, &row.locator.IssuedAt, &row.locator.ExpiresAt, &row.binding, &row.proof, &row.observed) != nil || rows.Next() || rows.Err() != nil {
 		return row, proxyPreviewStoreFailure(work)
 	}
-	if work.Err() != nil {
-		return row, work.Err()
+	if cause := identity.CallerCause(work); cause != nil {
+		return row, cause
 	}
 	row.locator.Tenant, row.locator.Flow = tenant, flow
 	row.locator.OriginCommand = identity.CommandID(base64.RawURLEncoding.EncodeToString(origin))
@@ -139,7 +139,7 @@ func insertProxyPreviewRow(ctx context.Context, w kernel.Work, schema string, ro
 	if ctx == nil || !rpSchemaName(schema) || !validProxyPreviewRow(row) {
 		return identity.InvalidInputError{Field: "oauth_proxy_preview_custody"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	args := proxyPreviewOriginalArgs(row)
@@ -165,7 +165,7 @@ func requireProxyPreviewRow(ctx context.Context, w kernel.Work, schema string, r
 	if ctx == nil || !rpSchemaName(schema) || !validProxyPreviewRow(row) {
 		return identity.InvalidInputError{Field: "oauth_proxy_preview_custody"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	args := proxyPreviewOriginalArgs(row)
@@ -224,7 +224,7 @@ func settleProxyPreviewRow(ctx context.Context, w kernel.Work, schema string, ro
 	if ctx == nil || !rpSchemaName(schema) || !validProxyPreviewRow(row) {
 		return identity.InvalidInputError{Field: "oauth_proxy_preview_custody"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	count, err := w.Exec(ctx, settleProxyPreviewSQL(schema), proxyPreviewOriginalArgs(row)...)
@@ -259,7 +259,7 @@ func proxyPreviewOriginalArgs(row proxyPreviewRow) []any {
 }
 
 func proxyPreviewStoreFailure(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.UnavailableError{}

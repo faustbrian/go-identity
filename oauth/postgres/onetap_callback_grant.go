@@ -55,7 +55,7 @@ func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original ses
 	if ctx == nil || s == nil || s.config == nil || s.pool == nil || s.pool.Raw() == nil || s.envelopes == nil || (s.link != nil) != (user != "") {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_callback_grant"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
 	defer func() {
@@ -97,8 +97,8 @@ func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original ses
 		return out, identity.ForbiddenError{}
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return out, cause
 		}
 		return out, identity.UnavailableError{}
 	}
@@ -131,8 +131,8 @@ func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original ses
 	var stored oneTapStoredCallbackGrant
 	defer func() { clear(stored.Proof) }()
 	if err := s.openOneTap(bounded, aad, ciphertext, 65536, &stored); err != nil {
-		if bounded.Err() != nil {
-			return out, bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return out, cause
 		}
 		return out, err
 	}
@@ -166,8 +166,8 @@ func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original ses
 	}
 	grant, err := crypto.Verify(bounded, out.Proof, purpose, c.Capability.Audience)
 	if err != nil {
-		if bounded.Err() != nil {
-			return out, bounded.Err()
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return out, cause
 		}
 		if errors.Is(err, capability.ErrInvalidConfiguration) || errors.Is(err, capability.ErrKeyResolution) || errors.Is(err, capability.ErrRevocationUnknown) {
 			return out, identity.UnavailableError{}
@@ -188,8 +188,8 @@ func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original ses
 	if !rpUTCTime(now) || now.Before(flow.IssuedAt) || !now.Before(flow.ExpiresAt) {
 		return out, identity.ForbiddenError{}
 	}
-	if bounded.Err() != nil {
-		return out, bounded.Err()
+	if cause := identity.CallerCause(bounded); cause != nil {
+		return out, cause
 	}
 	if stored.GlobalVersion == 0 || stored.TenantVersion == 0 {
 		// Custody sealed before the start recorded its authority versions

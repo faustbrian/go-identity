@@ -32,7 +32,7 @@ func (s ReauthenticationMigrationSource) Load(ctx context.Context) ([]migrations
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.ValidationVersion <= s.Version || s.ValidationVersion > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_reauthentication_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	schema := rpQuotedSchema(s.Schema)

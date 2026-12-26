@@ -22,7 +22,7 @@ func (s ProxyPreviewAssociationMigrationSource) Load(ctx context.Context) ([]mig
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_proxy_preview_association_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	m, err := migrations.NewMigration(s.Version, "identity_oauth_proxy_preview_account_associations", migrations.TransactionModeDefault,

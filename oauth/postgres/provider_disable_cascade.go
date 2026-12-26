@@ -132,8 +132,8 @@ func decodeProviderDisableAdmission(ctx context.Context, row pgx.Row, tenant ide
 	var admitted, deadline time.Time
 	err := row.Scan(&provider, &actor, &previous, &disabled, &profile, &rawID, &generation, &manifest, &topic, &version,
 		&contracts, &status, &hold, &admitted, &deadline)
-	if ctx.Err() != nil {
-		return ProviderDisableAdmission{}, ctx.Err()
+	if cause := identity.CallerCause(ctx); cause != nil {
+		return ProviderDisableAdmission{}, cause
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ProviderDisableAdmission{}, nil

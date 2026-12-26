@@ -119,7 +119,7 @@ func (c logoutEnvelope) sealFrame(ctx context.Context, aad envelope.Context, fra
 	if ctx == nil || c.service == nil || c.currentKey == "" {
 		return nil, identity.InvalidInputError{Field: "oauth_logout_envelope"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sealed, err := c.service.Encrypt(ctx, envelope.EncryptRequest{Plaintext: frame, KeyReference: c.currentKey, Context: aad})
@@ -137,7 +137,7 @@ func (c logoutEnvelope) openFrame(ctx context.Context, aad envelope.Context, wir
 	if ctx == nil || c.service == nil {
 		return nil, identity.InvalidInputError{Field: "oauth_logout_envelope"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	if len(wire) == 0 || len(wire) > wireLimit {
@@ -194,7 +194,7 @@ func (c logoutEnvelope) open(ctx context.Context, row logoutRow, wire []byte) (l
 }
 
 func contextOr(ctx context.Context, fallback error) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return fallback

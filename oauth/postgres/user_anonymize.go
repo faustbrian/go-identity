@@ -170,7 +170,7 @@ func (s *UserAnonymization) erase(ctx context.Context, tx pgx.Tx, scope kernel.U
 			return oauthAnonymizationFailure(ctx)
 		}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // oauthAnonymizationSource validates the scope and returns the cascade's
@@ -188,7 +188,7 @@ func oauthAnonymizationSource(ctx context.Context, scope kernel.UserAnonymizeCas
 }
 
 func oauthAnonymizationFailure(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.UnavailableError{}

@@ -34,7 +34,7 @@ func (s ReauthenticationConsumptionMigrationSource) Load(ctx context.Context) ([
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.ValidationVersion <= s.Version || s.ValidationVersion > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_reauthentication_consumption_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	schema := rpQuotedSchema(s.Schema)

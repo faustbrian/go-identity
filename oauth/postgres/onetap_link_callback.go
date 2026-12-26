@@ -291,8 +291,8 @@ func (s *OneTapLinkCompletionService) LinkRecoveryQuery(ctx context.Context, flo
 		return identity.RecoveryQuery{}, identity.ForbiddenError{}
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return identity.RecoveryQuery{}, ctx.Err()
+		if cause := identity.CallerCause(ctx); cause != nil {
+			return identity.RecoveryQuery{}, cause
 		}
 		return identity.RecoveryQuery{}, identity.UnavailableError{}
 	}

@@ -137,7 +137,7 @@ func (s *ProxyPreviewAnonymization) settled(ctx context.Context, tx pgx.Tx, scop
 		// Integrity fault: an association over an unsettled binding.
 		return identity.UnavailableError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // unassociated proves the not-applicable selection: a schema that holds an
@@ -149,7 +149,7 @@ func (s *ProxyPreviewAnonymization) unassociated(ctx context.Context, tx pgx.Tx,
 		return oauthAnonymizationFailure(ctx)
 	}
 	if !retained {
-		return ctx.Err()
+		return identity.CallerCause(ctx)
 	}
 	var associated bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+rpQuotedSchema(s.ledger.schema)+`.proxy_preview_account_associations
@@ -159,5 +159,5 @@ func (s *ProxyPreviewAnonymization) unassociated(ctx context.Context, tx pgx.Tx,
 	if associated {
 		return identity.ConflictError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }

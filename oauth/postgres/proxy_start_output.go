@@ -63,7 +63,7 @@ func proxyStartOutputAAD(b identity.CommandBinding, request [32]byte, generation
 }
 
 func sealProxyStartOutput(ctx context.Context, svc *secretenvelope.Service, key string, b identity.CommandBinding, request [32]byte, generation uint64, output proxyStartOutput) ([]byte, error) {
-	if ctx == nil || ctx.Err() != nil || svc == nil || !output.valid(b) {
+	if ctx == nil || identity.CallerCause(ctx) != nil || svc == nil || !output.valid(b) {
 		return nil, identity.ForbiddenError{}
 	}
 	aad, err := proxyStartOutputAAD(b, request, generation, key)
@@ -80,7 +80,7 @@ func sealProxyStartOutput(ctx context.Context, svc *secretenvelope.Service, key 
 		return nil, identity.UnavailableError{}
 	}
 	wire, err := sealed.MarshalBinary()
-	if err != nil || len(wire) > proxyStartOutputLimit || ctx.Err() != nil {
+	if err != nil || len(wire) > proxyStartOutputLimit || identity.CallerCause(ctx) != nil {
 		clear(wire)
 		return nil, identity.UnavailableError{}
 	}
@@ -89,7 +89,7 @@ func sealProxyStartOutput(ctx context.Context, svc *secretenvelope.Service, key 
 
 func openProxyStartOutput(ctx context.Context, svc *secretenvelope.Service, b identity.CommandBinding, request [32]byte, generation uint64, wire []byte) (proxyStartOutput, error) {
 	var out proxyStartOutput
-	if ctx == nil || ctx.Err() != nil || svc == nil || len(wire) == 0 || len(wire) > proxyStartOutputLimit {
+	if ctx == nil || identity.CallerCause(ctx) != nil || svc == nil || len(wire) == 0 || len(wire) > proxyStartOutputLimit {
 		return out, identity.ForbiddenError{}
 	}
 	sealed, err := secretenvelope.ParseEnvelope(wire)
@@ -102,7 +102,7 @@ func openProxyStartOutput(ctx context.Context, svc *secretenvelope.Service, b id
 	}
 	plain, err := svc.Decrypt(ctx, secretenvelope.DecryptRequest{Context: aad, Envelope: sealed})
 	defer clear(plain)
-	if err != nil || ctx.Err() != nil || len(plain) >= proxyStartOutputLimit || decodeRPOutput(plain, &out) != nil || !out.valid(b) {
+	if err != nil || identity.CallerCause(ctx) != nil || len(plain) >= proxyStartOutputLimit || decodeRPOutput(plain, &out) != nil || !out.valid(b) {
 		out.clear()
 		return out, identity.ForbiddenError{}
 	}

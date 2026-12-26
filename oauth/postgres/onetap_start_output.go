@@ -287,7 +287,7 @@ func (p *oneTapStartPhase) deliverRedirect(result OneTapStartResult, issued sess
 
 func (p *oneTapStartPhase) ExecutePreAuthIssuance(ctx context.Context, command session.PreAuthIssueCommand) (session.PreAuthIssueExecution, error) {
 	original, ok := p.generated.Command()
-	if ctx == nil || ctx.Err() != nil || p.delivery == nil || !ok || original != command {
+	if ctx == nil || identity.CallerCause(ctx) != nil || p.delivery == nil || !ok || original != command {
 		return session.PreAuthIssueExecution{}, identity.ForbiddenError{}
 	}
 	// A link flow is released only to its own authenticated session user.

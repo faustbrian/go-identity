@@ -137,7 +137,7 @@ func claimUnlinkRevocation(ctx context.Context, link *LinkService, scope unlinkR
 	if err != nil {
 		return out, rpTokenVaultFailure(bounded, true)
 	}
-	if err := tx.Commit(bounded); err != nil || bounded.Err() != nil {
+	if err := tx.Commit(bounded); err != nil {
 		return out, rpTokenVaultFailure(bounded, true)
 	}
 	out.State, out.Claimed = UnlinkProviderRevocationInvoking, true

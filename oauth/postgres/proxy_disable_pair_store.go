@@ -54,10 +54,10 @@ func readProxyDisablePair(ctx context.Context, reader proxyDisablePairReader, ta
 	var at pgtype.Timestamptz
 	err := reader.QueryRow(ctx, proxyDisablePairReadSQL(table), string(admission.Disable.Key.TenantID), string(admission.Disable.CommandID)).
 		Scan(&cascade, &generation, &retained.productionSchema, &retained.productionDeployment, &retained.previewSchema, &retained.previewDeployment, &at)
-	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+	if errors.Is(err, pgx.ErrNoRows) && identity.CallerCause(ctx) == nil {
 		return time.Time{}, identity.ForbiddenError{}
 	}
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return time.Time{}, providerAuthorityFailure(ctx)
 	}
 	if cascade != string(admission.CascadeID) || generation != generationArgument(admission.Generation) || retained != scope {
@@ -84,7 +84,7 @@ func confirmProxyDisablePair(ctx context.Context, pool *pgxpool.Pool, table stri
 	args := append(proxyDisablePairArgs(admission, scope), admission.AdmittedAt)
 	var at time.Time
 	err = tx.QueryRow(ctx, proxyDisablePairConfirmSQL(table), args...).Scan(&at)
-	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+	if errors.Is(err, pgx.ErrNoRows) && identity.CallerCause(ctx) == nil {
 		// An exact concurrent acknowledgement can win the one-row CAS.
 		// Reread and accept only the original scope and its persisted result.
 		at, err = readProxyDisablePair(ctx, tx, table, admission, scope)
@@ -96,7 +96,7 @@ func confirmProxyDisablePair(ctx context.Context, pool *pgxpool.Pool, table stri
 		}
 		return at, nil
 	}
-	if err != nil || ctx.Err() != nil || at.IsZero() || at.Before(admission.AdmittedAt) {
+	if err != nil || identity.CallerCause(ctx) != nil || at.IsZero() || at.Before(admission.AdmittedAt) {
 		return time.Time{}, providerAuthorityFailure(ctx)
 	}
 	if err := tx.Commit(ctx); err != nil {

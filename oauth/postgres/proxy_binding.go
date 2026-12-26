@@ -77,7 +77,7 @@ type proxyBindingRecord struct {
 }
 
 func sealProxyOriginalBinding(ctx context.Context, service *secretenvelope.Service, keyRef string, l proxyBindingLocator, original proxyOriginalBinding) ([]byte, error) {
-	if ctx == nil || ctx.Err() != nil || service == nil {
+	if ctx == nil || identity.CallerCause(ctx) != nil || service == nil {
 		return nil, proxyBindingFailure(ctx)
 	}
 	aad, err := proxyBindingAAD(l, keyRef)
@@ -100,11 +100,11 @@ func sealProxyOriginalBinding(ctx context.Context, service *secretenvelope.Servi
 	work, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	envelope, err := service.Encrypt(work, secretenvelope.EncryptRequest{Plaintext: plain, KeyReference: keyRef, Context: aad})
-	if err != nil || envelope.KeyReference() != keyRef || work.Err() != nil {
+	if err != nil || envelope.KeyReference() != keyRef || identity.CallerCause(work) != nil {
 		return nil, proxyBindingFailure(work)
 	}
 	wire, err := envelope.MarshalBinary()
-	if err != nil || len(wire) == 0 || len(wire) > proxyBindingMaximumWire || work.Err() != nil {
+	if err != nil || len(wire) == 0 || len(wire) > proxyBindingMaximumWire || identity.CallerCause(work) != nil {
 		clear(wire)
 		return nil, proxyBindingFailure(work)
 	}
@@ -135,7 +135,7 @@ func freezeProxyEvidence(b oauth.ProxyOIDCEvidenceBinding) (proxyBindingRecord, 
 }
 
 func openProxyOriginalBinding(ctx context.Context, service *secretenvelope.Service, l proxyBindingLocator, ciphertext []byte) (proxyOriginalBinding, error) {
-	if ctx == nil || ctx.Err() != nil || service == nil || len(ciphertext) == 0 || len(ciphertext) > proxyBindingMaximumWire {
+	if ctx == nil || identity.CallerCause(ctx) != nil || service == nil || len(ciphertext) == 0 || len(ciphertext) > proxyBindingMaximumWire {
 		return proxyOriginalBinding{}, proxyBindingFailure(ctx)
 	}
 	envelope, err := secretenvelope.ParseEnvelope(ciphertext)
@@ -152,7 +152,7 @@ func openProxyOriginalBinding(ctx context.Context, service *secretenvelope.Servi
 	defer cancel()
 	plain, err := service.Decrypt(work, secretenvelope.DecryptRequest{Envelope: envelope, Context: aad})
 	defer clear(plain)
-	if err != nil || len(plain) == 0 || len(plain) > proxyBindingMaximumPlain || work.Err() != nil {
+	if err != nil || len(plain) == 0 || len(plain) > proxyBindingMaximumPlain || identity.CallerCause(work) != nil {
 		return proxyOriginalBinding{}, proxyBindingFailure(work)
 	}
 	var record proxyBindingRecord
@@ -161,7 +161,7 @@ func openProxyOriginalBinding(ctx context.Context, service *secretenvelope.Servi
 	}
 	canonical, err := json.Marshal(record)
 	defer clear(canonical)
-	if err != nil || !bytes.Equal(plain, canonical) || work.Err() != nil {
+	if err != nil || !bytes.Equal(plain, canonical) || identity.CallerCause(work) != nil {
 		return proxyOriginalBinding{}, proxyBindingFailure(work)
 	}
 	return record.original(l)
@@ -302,8 +302,8 @@ func (e proxyBindingContextError) Is(target error) bool {
 }
 
 func proxyBindingFailure(ctx context.Context) error {
-	if ctx != nil && ctx.Err() != nil {
-		return proxyBindingContextError{cause: ctx.Err()}
+	if ctx != nil && identity.CallerCause(ctx) != nil {
+		return proxyBindingContextError{cause: identity.CallerCause(ctx)}
 	}
 	return errProxyBinding
 }

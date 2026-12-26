@@ -216,7 +216,7 @@ func (p *rpLinkPhase) PersistAccountLink(ctx context.Context, w kernel.AccountLi
 	}
 	// Kernel account insertion follows this phase. Token-vault FK insertion
 	// belongs in Finalize, still in this same transaction after that insertion.
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func (p *rpLinkPhase) FinalizeAccountLink(ctx context.Context, w kernel.AccountLinkWork) error {

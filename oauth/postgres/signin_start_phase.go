@@ -185,7 +185,7 @@ func (a *signinStartAdmission) Check(ctx context.Context) error {
 	if !signinStartWindowOpen(time.Now().UTC(), a.owner.input.Started, a.owner.input.ValidUntil) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 // signinStartWindowOpen judges the start window's deadline from the

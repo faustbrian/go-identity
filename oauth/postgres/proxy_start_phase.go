@@ -77,7 +77,7 @@ func (p *proxyStartPhase) ValidateFeatureCommand(c identity.Command, plan kernel
 }
 
 func (p *proxyStartPhase) Check(ctx context.Context) error {
-	if ctx == nil || ctx.Err() != nil || p.startedAt.IsZero() || time.Since(p.startedAt) >= proxyAuthorityLifetime {
+	if ctx == nil || identity.CallerCause(ctx) != nil || p.startedAt.IsZero() || time.Since(p.startedAt) >= proxyAuthorityLifetime {
 		return identity.ForbiddenError{}
 	}
 	return nil

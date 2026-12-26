@@ -25,7 +25,7 @@ func eraseUnlinkProviderTokens(ctx context.Context, exec func(context.Context, s
 		change.AccountID == "" || change.ExpectedAccountVersion == 0 || change.ExpectedSocialLinkVersion == 0 {
 		return identity.InvalidInputError{Field: "oauth_unlink_vault"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	sql := strings.ReplaceAll(unlinkProviderTokensSQL, "@schema@", rpQuotedSchema(schema))

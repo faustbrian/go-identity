@@ -64,7 +64,7 @@ func (s ProxyPreviewClockLeadMigrationSource) Load(ctx context.Context) ([]migra
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64)-2 {
 		return nil, identity.InvalidInputError{Field: "oauth_proxy_preview_clock_lead_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	table := rpQuotedSchema(s.Schema) + ".proxy_preview_bindings"

@@ -44,7 +44,7 @@ func proxyPartAAD(l proxyBindingLocator, key string, part proxyCustodyPart, gene
 }
 
 func sealProxyPart(ctx context.Context, svc *secretenvelope.Service, key string, l proxyBindingLocator, part proxyCustodyPart, generation uint64, plain []byte, limit int) ([]byte, error) {
-	if ctx == nil || ctx.Err() != nil || svc == nil || len(plain) == 0 || len(plain) >= limit {
+	if ctx == nil || identity.CallerCause(ctx) != nil || svc == nil || len(plain) == 0 || len(plain) >= limit {
 		return nil, identity.UnavailableError{}
 	}
 	aad, err := proxyPartAAD(l, key, part, generation)
@@ -56,7 +56,7 @@ func sealProxyPart(ctx context.Context, svc *secretenvelope.Service, key string,
 		return nil, identity.UnavailableError{}
 	}
 	wire, err := value.MarshalBinary()
-	if err != nil || len(wire) > limit || ctx.Err() != nil {
+	if err != nil || len(wire) > limit || identity.CallerCause(ctx) != nil {
 		clear(wire)
 		return nil, identity.UnavailableError{}
 	}
@@ -64,7 +64,7 @@ func sealProxyPart(ctx context.Context, svc *secretenvelope.Service, key string,
 }
 
 func openProxyPart(ctx context.Context, svc *secretenvelope.Service, l proxyBindingLocator, part proxyCustodyPart, generation uint64, wire []byte, limit int) ([]byte, error) {
-	if ctx == nil || ctx.Err() != nil || svc == nil || len(wire) == 0 || len(wire) > limit {
+	if ctx == nil || identity.CallerCause(ctx) != nil || svc == nil || len(wire) == 0 || len(wire) > limit {
 		return nil, identity.ForbiddenError{}
 	}
 	value, err := secretenvelope.ParseEnvelope(wire)
@@ -76,7 +76,7 @@ func openProxyPart(ctx context.Context, svc *secretenvelope.Service, l proxyBind
 		return nil, identity.ForbiddenError{}
 	}
 	plain, err := svc.Decrypt(ctx, secretenvelope.DecryptRequest{Context: aad, Envelope: value})
-	if err != nil || len(plain) == 0 || len(plain) >= limit || ctx.Err() != nil {
+	if err != nil || len(plain) == 0 || len(plain) >= limit || identity.CallerCause(ctx) != nil {
 		clear(plain)
 		return nil, identity.ForbiddenError{}
 	}

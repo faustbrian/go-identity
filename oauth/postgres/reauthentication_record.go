@@ -116,7 +116,7 @@ func (s *ReauthenticationService) Reauthentication(ctx context.Context, id auth.
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		if rows.Err() != nil || ctx.Err() != nil {
+		if rows.Err() != nil || identity.CallerCause(ctx) != nil {
 			return auth.SignedReauthenticationRecord{}, reauthenticationReadError(ctx)
 		}
 		return auth.SignedReauthenticationRecord{}, auth.ErrInvalidProof
@@ -127,14 +127,14 @@ func (s *ReauthenticationService) Reauthentication(ctx context.Context, id auth.
 		return auth.SignedReauthenticationRecord{}, reauthenticationReadError(ctx)
 	}
 	defer clear(wire)
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return auth.SignedReauthenticationRecord{}, err
 	}
 	return decodeOAuthReauthenticationRecord(id, tenant, user, wire)
 }
 
 func reauthenticationReadError(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return err
 	}
 	return identity.UnavailableError{}

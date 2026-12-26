@@ -125,7 +125,7 @@ func (p *providerRefreshPhase) requireCurrentSession(ctx context.Context, w kern
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func (p *providerRefreshPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, command identity.Command) error {
@@ -145,7 +145,7 @@ func (a providerRefreshAdmission) Check(ctx context.Context) error {
 	if ctx == nil || a.phase == nil || a.phase.input == nil || !a.phase.input.validAcross(time.Now().UTC()) {
 		return identity.ForbiddenError{}
 	}
-	return ctx.Err()
+	return identity.CallerCause(ctx)
 }
 
 func (a providerRefreshAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {

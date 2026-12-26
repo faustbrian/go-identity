@@ -23,7 +23,7 @@ func (s ProxyRetirementDrainMigrationSource) Load(ctx context.Context) ([]migrat
 	if ctx == nil || !providerAuthoritySchema(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_proxy_retirement_drain_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	sql := strings.ReplaceAll(proxyRetirementDrainSchema, "@schema@", rpQuotedSchema(s.Schema))

@@ -155,7 +155,7 @@ func newRPVerifierCustody(c rpVerifierKeyConfig) (*rpVerifierCustody, error) {
 // every earlier native deadline already applied. Context expiry never refreshes
 // those times; no new clock, flow TTL, state capability or replay owner exists.
 func (c *rpVerifierCustody) seal(ctx context.Context, b rpVerifierBinding, verifier []byte, issued, expires time.Time) (rpSealedVerifier, error) {
-	if !c.ready() || ctx == nil || ctx.Err() != nil || !rpVerifierBytes(verifier) || !rpVerifierLifetime(issued, expires) {
+	if !c.ready() || ctx == nil || identity.CallerCause(ctx) != nil || !rpVerifierBytes(verifier) || !rpVerifierLifetime(issued, expires) {
 		return rpSealedVerifier{}, rpVerifierFailure(ctx)
 	}
 	aad, err := b.aad()
@@ -165,7 +165,7 @@ func (c *rpVerifierCustody) seal(ctx context.Context, b rpVerifierBinding, verif
 	plain := bytes.Clone(verifier)
 	defer clear(plain)
 	envelope, err := c.envelopes.Encrypt(ctx, secretenvelope.EncryptRequest{Plaintext: plain, KeyReference: c.envelopeKey, Context: aad})
-	if err != nil || ctx.Err() != nil {
+	if err != nil || identity.CallerCause(ctx) != nil {
 		return rpSealedVerifier{}, rpVerifierFailure(ctx)
 	}
 	wire, err := envelope.MarshalBinary()
@@ -184,7 +184,7 @@ func (c *rpVerifierCustody) seal(ctx context.Context, b rpVerifierBinding, verif
 // reset freshness. Every plaintext copy is cleared before returning real core
 // PKCE custody. Errors retain no envelope/provider/input diagnostics.
 func (c *rpVerifierCustody) open(ctx context.Context, b rpVerifierBinding, sealed rpSealedVerifier, issued, expires, now time.Time) (oauth.PKCEVerifier, error) {
-	if !c.ready() || ctx == nil || ctx.Err() != nil || !rpVerifierLifetime(issued, expires) || !rpUTCTime(now) || now.Before(issued) || !now.Before(expires) || len(sealed.ciphertext) == 0 || len(sealed.ciphertext) > 4096 || len(c.commitmentKeys[sealed.keyVersion]) == 0 || sealed.commitment == [32]byte{} {
+	if !c.ready() || ctx == nil || identity.CallerCause(ctx) != nil || !rpVerifierLifetime(issued, expires) || !rpUTCTime(now) || now.Before(issued) || !now.Before(expires) || len(sealed.ciphertext) == 0 || len(sealed.ciphertext) > 4096 || len(c.commitmentKeys[sealed.keyVersion]) == 0 || sealed.commitment == [32]byte{} {
 		return oauth.PKCEVerifier{}, rpVerifierFailure(ctx)
 	}
 	aad, err := b.aad()
@@ -197,7 +197,7 @@ func (c *rpVerifierCustody) open(ctx context.Context, b rpVerifierBinding, seale
 	}
 	plain, err := c.envelopes.Decrypt(ctx, secretenvelope.DecryptRequest{Envelope: envelope, Context: aad})
 	defer clear(plain)
-	if err != nil || ctx.Err() != nil || !rpVerifierBytes(plain) {
+	if err != nil || identity.CallerCause(ctx) != nil || !rpVerifierBytes(plain) {
 		return oauth.PKCEVerifier{}, rpVerifierFailure(ctx)
 	}
 	want := rpVerifierCommitment(c.commitmentKeys[sealed.keyVersion], sealed.keyVersion, aad, plain, issued, expires)
@@ -301,10 +301,10 @@ func (e rpVerifierContextError) Is(target error) bool {
 }
 func rpVerifierFailure(ctx context.Context) error {
 	if ctx != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
+		if errors.Is(identity.CallerCause(ctx), context.Canceled) {
 			return rpVerifierContextError{context.Canceled}
 		}
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if errors.Is(identity.CallerCause(ctx), context.DeadlineExceeded) {
 			return rpVerifierContextError{context.DeadlineExceeded}
 		}
 	}

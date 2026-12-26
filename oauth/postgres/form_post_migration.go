@@ -36,7 +36,7 @@ func (s FormPostMigrationSource) Load(ctx context.Context) ([]migrations.Migrati
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_form_post_migration"}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
 	schema := pgx.Identifier{s.Schema}.Sanitize()

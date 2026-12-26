@@ -329,7 +329,7 @@ func (p *oneTapCallbackPhase) RecoverParticipant(ctx context.Context, w kernel.R
 }
 
 func (p *oneTapCallbackPhase) ExecuteIssue(ctx context.Context, r session.IssueRequest) (session.IssueExecution, error) {
-	if ctx == nil || ctx.Err() != nil || p == nil || !p.deliverable || p.execution == nil {
+	if ctx == nil || identity.CallerCause(ctx) != nil || p == nil || !p.deliverable || p.execution == nil {
 		return session.IssueExecution{}, identity.ForbiddenError{}
 	}
 	c, record, ok := r.OneTapCommand()
