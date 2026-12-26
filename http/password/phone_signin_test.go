@@ -13,6 +13,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	"github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // This is the transport/native-owner seam. The reference PostgreSQL journey
@@ -148,5 +149,39 @@ func TestPhonePasswordSigninTrustedDeviceSelection(t *testing.T) {
 	c.MFAContinuation = false
 	if feature, err := passwordhttp.NewPhoneSigninFeature(c); err == nil || feature.ID() != "" {
 		t.Fatal("phone route accepted a remembered-device owner without its MFA continuation")
+	}
+}
+
+// The phone route carries the last-login hint only under an explicit method
+// its codec allows.
+func TestPhonePasswordSigninLastLoginHintSelection(t *testing.T) {
+	_, c, _, _ := newSignin(t)
+	key, err := session.NewLastLoginMethodKey(1, []byte(strings.Repeat("a", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-identity_last_method", SameSite: http.SameSiteLaxMode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	codec, err := session.NewLastLoginMethodCookieCodec(session.LastLoginMethodCookieConfig{
+		Namespace: "identity.signin.test", NoticeVersion: "login-hint.en.1",
+		Keys: []session.LastLoginMethodKey{key}, ActiveVersion: 1,
+		Methods: []session.LoginMethodID{"phone-password"}, Cookie: cookie,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.LastLoginMethod = codec
+	if feature, err := passwordhttp.NewPhoneSigninFeature(c); err == nil || feature.ID() != "" {
+		t.Fatal("phone route accepted a last-login hint without its method")
+	}
+	c.LastLoginMethodID = "phone-password"
+	if feature, err := passwordhttp.NewPhoneSigninFeature(c); err != nil || feature.ID() == "" {
+		t.Fatal("phone route refused its last-login hint", err)
+	}
+	c.LastLoginMethodID = "username"
+	if feature, err := passwordhttp.NewPhoneSigninFeature(c); err == nil || feature.ID() != "" {
+		t.Fatal("phone route accepted a hint method its codec does not allow")
 	}
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- SigninConfig.LastLoginMethodID names the last-login hint method; the
+  username and phone routes carry the hint under an explicit method their
+  codec allows.
+
 - The phone/password route accepts a remembered-device owner
   (WithTrustedDeviceSignin) with its MFA continuation, as the email route
   does, with or without CAPTCHA.

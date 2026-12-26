@@ -61,10 +61,14 @@ type SigninConfig struct {
 	// RequiredPasswordChange explicitly permits the native browser-bound
 	// change-only result. It never authenticates an MFA factor or a session.
 	RequiredPasswordChange bool
-	// LastLoginMethod optionally records the advisory password hint after a new
-	// direct email-password signin commits and delivers its original cookies.
+	// LastLoginMethod optionally records the advisory method hint after a new
+	// direct password signin commits and delivers its original cookies.
 	// A selected notice must already have been presented. It is not auth state.
 	LastLoginMethod *session.LastLoginMethodCookieCodec
+	// LastLoginMethodID is the hint's method: empty or "password" for email
+	// signin, and required for username and phone signin. The codec must
+	// allow it.
+	LastLoginMethodID session.LoginMethodID
 }
 
 // Format redacts runtime composition.
@@ -199,11 +203,17 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 	if err != nil || cookie.Name == flowCookie.Name || cookie.Name == "__Host-identity_device" || trustedDevice != nil && cookie.Name == trustedDeviceSigninCookie {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	hintMethod := c.LastLoginMethodID
+	if profile == emailSigninProfile && hintMethod == "" {
+		hintMethod = "password"
+	}
 	if c.LastLoginMethod != nil {
 		hint, err := c.LastLoginMethod.ClearAttributes()
-		if profile != emailSigninProfile || err != nil || hint.Name == cookie.Name || trustedDevice != nil && hint.Name == trustedDeviceSigninCookie || !c.LastLoginMethod.Allows("password") {
+		if profile == emailSigninProfile && hintMethod != "password" || hintMethod == "" || err != nil || hint.Name == cookie.Name || trustedDevice != nil && hint.Name == trustedDeviceSigninCookie || !c.LastLoginMethod.Allows(hintMethod) {
 			return nil, identityhttp.ErrInvalidInput
 		}
+	} else if c.LastLoginMethodID != "" {
+		return nil, identityhttp.ErrInvalidInput
 	}
 	if csrfCookie != nil {
 		attributes, err := csrfCookie.DeletionAttributes()
@@ -533,7 +543,7 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 			if c.LastLoginMethod != nil {
 				// The optional display hint must never undo a committed signin.
 				// Its cookie joins the same protected, cancellation-aware delivery.
-				if hint, err := c.LastLoginMethod.Issue(r.Context(), now, s.facts.TenantID(), s.facts.Origin(), "password"); err == nil {
+				if hint, err := c.LastLoginMethod.Issue(r.Context(), now, s.facts.TenantID(), s.facts.Origin(), hintMethod); err == nil {
 					a.lastLoginMethod = hint.String()
 				}
 			}
