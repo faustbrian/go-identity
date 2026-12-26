@@ -135,8 +135,10 @@ func (f FeatureSet) UserAnonymizationOTPCompletion() (*UserAnonymizationOTPCompl
 // one of the user's challenges, it first settles each through the recoverer
 // owning its operation (a live lease stays pending), then retries once.
 // Remaining means a lease is still live; call again after it ends (at most
-// one minute). An operation without a recoverer is a definite error. Use a
-// scope from trusted dispatch, not from an HTTP request.
+// one minute). An operation without a recoverer is a definite error, and a
+// pending consumer whose journal claim can't be routed returns
+// otppg.UserAnonymizeOTPConsumerClaimError naming it: report it, it does not
+// clear on retry. Use a scope from trusted dispatch, not from an HTTP request.
 func (w *UserAnonymizationOTPCompletionWorker) Complete(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (otppg.OTPAnonymizationCompletionResult, error) {
 	var zero otppg.OTPAnonymizationCompletionResult
 	if w == nil {
