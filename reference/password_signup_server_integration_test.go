@@ -990,6 +990,11 @@ type signupGraphExtensions struct {
 	// identifierLastLogin selects durable last-login history for the
 	// username and phone password methods.
 	identifierLastLogin *referenceIdentifierLastLoginFixture
+	// anonymizeWebAuthnAbsent leaves the anonymization target without
+	// WebAuthn state.
+	anonymizeWebAuthnAbsent bool
+	// anonymizeWebAuthn runs the webauthn consumer proof.
+	anonymizeWebAuthn bool
 	// deviceLastLogin selects durable last-login history for the
 	// remembered-device journeys.
 	deviceLastLogin            *referenceDeviceLastLoginFixture
@@ -1191,6 +1196,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.phoneTOTPHTTP = extensions.phoneTOTPHTTP
 	f.identifierLastLogin = extensions.identifierLastLogin
 	f.deviceLastLogin = extensions.deviceLastLogin
+	f.webauthnAbsent = extensions.anonymizeWebAuthnAbsent
+	f.webauthnAnonymization = extensions.anonymizeWebAuthn
 	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && (extensions.phoneSigninCaptcha.mfa || extensions.phoneSigninCaptcha.totp)
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
@@ -3791,6 +3798,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.PasswordSignin.Native.SigninPolicy = ssopg.EnforcementSigninPolicy{}
 		c.OTP.Signin, c.HTTPEmailSignin = nil, nil
 	}
+	if c.UserAnonymization != nil && (c.Passkey != nil || c.SecurityKeys != nil) && c.UserAnonymization.WebAuthn == nil {
+		// The short-lease composition below needs the required webauthn worker too.
+		configureReferenceWebAuthnAnonymization(t, &c)
+	}
 	if extensions.privacyArchiveErasure {
 		shortLeaseConfig := c
 		shortOTP := *c.OTP
@@ -3929,6 +3940,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.emailOTPReset; witness != nil {
 		witness.expand(t, ctx, c, deps)
+	}
+	if c.UserAnonymization != nil && (c.Passkey != nil || c.SecurityKeys != nil) && c.UserAnonymization.WebAuthn == nil {
+		// A composed WebAuthn store requires the webauthn anonymization worker.
+		configureReferenceWebAuthnAnonymization(t, &c)
 	}
 	var stores reference.StoreSet
 	var err error
@@ -4429,6 +4444,9 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+		if c.UserAnonymization.WebAuthn != nil {
+			installReferenceUserAnonymizationWebAuthnHistory(t, ctx, stores, f.pool)
+		}
 		// Operator-installed email and phone owner storage, before any
 		// composition that selects their owner applications starts.
 		installReferenceLaneOwnerStorage(t, ctx, f)

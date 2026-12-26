@@ -110,7 +110,12 @@ type liveStores struct {
 	afterRecoveryCode func(string)
 	// afterOTPEnrollment receives the confirmed OTP factor instead of the
 	// enrollment journey\'s own OTP sign-in.
-	afterOTPEnrollment             func(mfa.FactorID)
+	afterOTPEnrollment func(mfa.FactorID)
+	// webauthnAbsent leaves the anonymization target without WebAuthn state.
+	webauthnAbsent bool
+	// webauthnAnonymization runs the webauthn consumer proof, ending the
+	// anonymization journey.
+	webauthnAnonymization          bool
 	phoneTOTPRollback              bool
 	phoneTOTPCompleted             *bool
 	phoneTrustedDeviceIssuance     *referencePhoneTrustedDeviceIssuanceFixture

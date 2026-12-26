@@ -273,8 +273,8 @@ github.com/faustbrian/go-transactional-outbox/v2 v2.1.2 h1:ecjTfVcmgxHzprVtqik4n
 github.com/faustbrian/go-transactional-outbox/v2 v2.1.2/go.mod h1:0NjwGzOOtvmLkufhkQK1HHhz+Tbi1WQ/1c9TTGqEaiI=
 github.com/faustbrian/go-webauthn v0.0.0-20261224020111-30dd2091acfc h1:DiMzqf/qyBIoEK9ly5n1wPmvAsmfxdKswUKaaG8Vyu8=
 github.com/faustbrian/go-webauthn v0.0.0-20261224020111-30dd2091acfc/go.mod h1:/4qdtdWsP/+eBzErGncb5qfTjOZvnoSjANmSiSSU+/A=
-github.com/faustbrian/go-webauthn/postgres v0.0.0-20261224020111-30dd2091acfc h1:bURt3piFOWhWtf0k77rxUC/IRACXwOcbQjxsFQOz6oo=
-github.com/faustbrian/go-webauthn/postgres v0.0.0-20261224020111-30dd2091acfc/go.mod h1:xMgsLvagZDIPmj1ShbuIMILOymX73RlnbBBtzjMZDoI=
+github.com/faustbrian/go-webauthn/postgres v0.0.0-20261224162212-e4e2147f4749 h1:FSBw0z52N1nrWxhYMg3nrE7kIZ5KbO0T/jNogaRkSKA=
+github.com/faustbrian/go-webauthn/postgres v0.0.0-20261224162212-e4e2147f4749/go.mod h1:ZSLj+JDnZmF+7dLxG1JGTJLVJj0oXjRnb7+ZJ3flcVg=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=

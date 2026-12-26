@@ -105,7 +105,7 @@ require (
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261224015742-4e726763b80c
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261224020111-30dd2091acfc
-	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261224020111-30dd2091acfc
+	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261224162212-e4e2147f4749
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/knroy/go-xml/v2 v2.3.1

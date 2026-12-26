@@ -201,3 +201,29 @@ func TestUserAnonymizationOwnerStorageErrorIsTypedUnavailable(t *testing.T) {
 		t.Fatal("owner storage refusal lost its type or class", err)
 	}
 }
+
+// A composed WebAuthn store requires the webauthn worker, and the worker
+// without a WebAuthn store is refused.
+func TestUserAnonymizationRequiresWebAuthnWorkerWithItsStore(t *testing.T) {
+	keys := &UserAnonymizationWebAuthnConfig{}
+	for _, test := range []struct {
+		name     string
+		passkey  *PasskeyConfiguration
+		security *SecurityKeyConfiguration
+		webauthn *UserAnonymizationWebAuthnConfig
+		valid    bool
+	}{
+		{"neither", nil, nil, nil, true},
+		{"passkey with worker", &PasskeyConfiguration{}, nil, keys, true},
+		{"security keys with worker", nil, &SecurityKeyConfiguration{}, keys, true},
+		{"passkey without worker", &PasskeyConfiguration{}, nil, nil, false},
+		{"security keys without worker", nil, &SecurityKeyConfiguration{}, nil, false},
+		{"worker without a store", nil, nil, keys, false},
+	} {
+		err := validateUserAnonymizationSelection(StoreConfiguration{Passkey: test.passkey, SecurityKeys: test.security, UserAnonymization: &UserAnonymizationConfiguration{WebAuthn: test.webauthn}})
+		var invalid identity.InvalidInputError
+		if test.valid && err != nil && errors.As(err, &invalid) && invalid.Field == "reference_user_anonymization_webauthn" || !test.valid && (!errors.As(err, &invalid) || invalid.Field != "reference_user_anonymization_webauthn") {
+			t.Fatal("webauthn worker selection", test.name, err)
+		}
+	}
+}

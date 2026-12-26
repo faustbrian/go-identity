@@ -37,6 +37,22 @@ func TestReferencePostgresUserAnonymization(t *testing.T) {
 	}, true)
 }
 
+// The webauthn consumer erases the target's real passkey state after its hold
+// is released and applies the acknowledgement to the owner.
+func TestReferencePostgresUserAnonymizationWebAuthn(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, anonymizeWebAuthn: true,
+	}, true)
+}
+
+// A target with no WebAuthn state is not-applicable to the webauthn consumer,
+// which still acknowledges and applies to the owner.
+func TestReferencePostgresUserAnonymizationWebAuthnNotApplicable(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, anonymizeWebAuthn: true, anonymizeWebAuthnAbsent: true,
+	}, true)
+}
+
 func TestReferencePostgresUserAnonymizationMFAMaterialCleanup(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, activeStepUp: true, regeneration: true,
@@ -634,6 +650,16 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationOAuthServer(); err == nil || worker != nil {
 		t.Fatal("account anonymization without an OAuth server schema enabled the OAuth server worker")
 	}
+	if c.UserAnonymization.WebAuthn == nil {
+		if worker, err := features.UserAnonymizationWebAuthn(); err == nil || worker != nil {
+			t.Fatal("account anonymization without a WebAuthn store enabled the webauthn worker")
+		}
+	} else if f.webauthnAnonymization {
+		// The webauthn proof releases the hold and acknowledges its consumer,
+		// so it ends the journey: later steps expect neither.
+		proveReferenceWebAuthnAnonymization(t, ctx, f, features, result)
+		return
+	}
 	if c.UserAnonymization.SessionCompletion != nil {
 		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)
 		return
@@ -883,5 +909,33 @@ func assertReferencePendingStatusAtHoldVersion(t *testing.T, ctx context.Context
 			consumer.OwnerAppliedAt != nil && (consumer.OwnerAppliedAt.IsZero() || consumer.OwnerAppliedAt.After(got.ObservedAt)) {
 			t.Fatal("status did not preserve the exact frozen contract or the recorded owner application", i)
 		}
+	}
+}
+
+// installReferenceUserAnonymizationWebAuthnHistory applies the selected
+// webauthn consumer history with the native runner after Reference's
+// transactional plan, as its indexes build CONCURRENTLY.
+func installReferenceUserAnonymizationWebAuthnHistory(t *testing.T, ctx context.Context, stores reference.StoreSet, pool *database.Pool) {
+	t.Helper()
+	source, err := stores.UserAnonymizationWebAuthnMigrations(ctx)
+	if err != nil {
+		t.Fatal("obtain selected webauthn anonymization history", err)
+	}
+	db := stdlib.OpenDBFromPool(pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend, err = backend.ForNamespace(reference.UserAnonymizationWebAuthnMigrationNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(source, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("apply native webauthn anonymization history", err)
 	}
 }

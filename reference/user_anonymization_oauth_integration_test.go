@@ -245,3 +245,19 @@ func proveReferenceOAuthAnonymization(t *testing.T, ctx context.Context, f liveS
 	assertReferencePendingStatus(t, ctx, owner, admitted, admin, false, "identity/oauth")
 	t.Logf("identity/oauth erased the linked custody of cascade %s, applied it to the owner and left the account pending", scope.CascadeID)
 }
+
+const referenceWebAuthnAnonymizationKeyVersion = 8
+
+// configureReferenceWebAuthnAnonymization selects the webauthn consumer's
+// own signed evidence key.
+func configureReferenceWebAuthnAnonymization(t *testing.T, c *reference.StoreConfiguration) {
+	t.Helper()
+	key, err := identity.NewLifecycleAcknowledgementEvidenceKey(referenceWebAuthnAnonymizationKeyVersion, [32]byte{0x77})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.UserAnonymization.WebAuthn = &reference.UserAnonymizationWebAuthnConfig{
+		CurrentKeyVersion: referenceWebAuthnAnonymizationKeyVersion,
+		RetainedKeys:      map[uint32]identity.LifecycleAcknowledgementEvidenceKey{referenceWebAuthnAnonymizationKeyVersion: key},
+	}
+}

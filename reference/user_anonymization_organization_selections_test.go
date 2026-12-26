@@ -40,7 +40,7 @@ func TestOrganizationSelectionSnapshotHistoryDoesNotActivateWorker(t *testing.T)
 
 func TestOrganizationSelectionSnapshotWorkerRequiresMatchingRetainedHistory(t *testing.T) {
 	c := StoreConfiguration{
-		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableOrganizationSelectionSweep: true},
+		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableOrganizationSelectionSweep: true, WebAuthn: &UserAnonymizationWebAuthnConfig{}},
 		PasswordVerification: &PasswordVerificationConfiguration{}, Session: &SessionConfiguration{},
 		PasswordSignin: &PasswordSigninConfiguration{TOTP: &PasswordTOTPConfiguration{}}, OTP: &OTPSendConfiguration{},
 		MFAEnrollment: &MFAEnrollmentConfiguration{}, Passkey: &PasskeyConfiguration{},

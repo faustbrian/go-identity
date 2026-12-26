@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"
+	webauthnpg "github.com/faustbrian/go-webauthn/postgres"
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
@@ -120,6 +121,11 @@ type UserAnonymizationConfiguration struct {
 	// required whenever UserAnonymization is selected. It adds no routes or
 	// automatic dispatch.
 	Risk *UserAnonymizationRiskConfig
+	// WebAuthn selects the trusted webauthn consumer worker, its owner
+	// application and its history. It is required whenever a WebAuthn store
+	// is composed (Passkey or SecurityKeys) and refused otherwise; it adds no
+	// routes or automatic dispatch.
+	WebAuthn *UserAnonymizationWebAuthnConfig
 	// OAuthProxy selects the trusted identity/oauth/proxy worker, its owner
 	// application and its history. It is required whenever OAuthProxyPreview
 	// is composed: applied when the preview retains account associations,
@@ -424,6 +430,8 @@ type userAnonymizationState struct {
 	oauthSchema                           string
 	oauth                                 *oauthpg.UserAnonymization
 	oauthApplication                      *kernel.UserAnonymizeOAuthApplication
+	webauthn                              *webauthnpg.UserAnonymizeContributor
+	webauthnApplication                   *kernel.UserAnonymizeWebAuthnApplication
 	oauthProxy                            *userAnonymizationOAuthProxyState
 	sso                                   *ssopg.SSOAnonymization
 	ssoApplication                        *kernel.UserAnonymizeSSOApplication
@@ -539,6 +547,11 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	if (c.SocialOAuth != nil) != (c.UserAnonymization.OAuth != nil) || c.SocialOAuth != nil &&
 		!c.SocialOAuth.RetainUnlinkRevocationHistory && (c.SocialOAuth.Unlink == nil || c.SocialOAuth.Unlink.ProviderRevocation == nil) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_oauth"}
+	}
+	// A composed WebAuthn store holds the user's credentials, ceremonies and
+	// effects, so the webauthn worker is required, never silently absent.
+	if (c.Passkey != nil || c.SecurityKeys != nil) != (c.UserAnonymization.WebAuthn != nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_webauthn"}
 	}
 	// A composed proxy preview is a lifecycle consumer: its worker is always
 	// composed, never silently absent.
@@ -864,6 +877,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	webauthn, webauthnApplication, err := composeUserAnonymizationWebAuthn(c, d, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	oauthProxy, err := composeUserAnonymizationOAuthProxy(c, d, config.MaximumDuration)
 	if err != nil {
 		return nil, err
@@ -1030,6 +1047,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
 		impersonationReasons: impersonationReasons, impersonationApplication: impersonationApplication,
 		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication, oauthProxy: oauthProxy,
+		webauthn: webauthn, webauthnApplication: webauthnApplication,
 		sso: sso, ssoApplication: ssoApplication, ssoErasesTokens: sso != nil && c.enterpriseSSOSignInComposed(),
 		emailApplication:      n.EnableEmailOwnerApplication,
 		phoneApplication:      n.EnablePhoneOwnerApplication,

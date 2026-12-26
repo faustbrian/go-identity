@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Breaking: user anonymization erases WebAuthn state. A composition that
+  selects `UserAnonymization` beside `Passkey` or `SecurityKeys` must set
+  `UserAnonymizationConfiguration.WebAuthn` (current key version and
+  retained lifecycle acknowledgement keys) and is refused with
+  `reference_user_anonymization_webauthn` without it; setting it without a
+  WebAuthn store is refused too. The webauthn worker
+  (`FeatureSet.UserAnonymizationWebAuthn`) contributes, acknowledges and
+  applies the webauthn consumer to the owner, which selects the
+  owner-application chain.
+  The operator installs the native webauthn anonymization history from
+  `StoreSet.UserAnonymizationWebAuthnMigrations` under the
+  `UserAnonymizationWebAuthnMigrationNamespace` namespace with a
+  non-transactional runner (its indexes are built concurrently); readiness
+  reports `schema_incompatible` until it is installed. Retained user
+  handles hold only the opaque handle and the anonymized user ID.
+
 - Password compromise now also selects the kernel's status consumer
   acknowledgement ledger (`identity_status_consumer_acknowledgement`,
   version 5502, after the 5500/5501 cascade), and readiness requires it

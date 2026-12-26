@@ -55,7 +55,7 @@ func TestSSORecoveryAnonymizationReusesOriginalStorageHistory(t *testing.T) {
 
 func TestSSORecoveryAnonymizationRequiresMatchingHistory(t *testing.T) {
 	c := StoreConfiguration{
-		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableSSORecoverySessionSweep: true},
+		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableSSORecoverySessionSweep: true, WebAuthn: &UserAnonymizationWebAuthnConfig{}},
 		PasswordVerification: &PasswordVerificationConfiguration{}, Session: &SessionConfiguration{},
 		PasswordSignin: &PasswordSigninConfiguration{TOTP: &PasswordTOTPConfiguration{}}, OTP: &OTPSendConfiguration{},
 		MFAEnrollment: &MFAEnrollmentConfiguration{}, Passkey: &PasskeyConfiguration{},
