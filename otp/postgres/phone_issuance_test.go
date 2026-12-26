@@ -457,3 +457,34 @@ func TestPhoneEnrollmentIssuanceConservesSessionSMSPurposeAndTarget(t *testing.T
 		t.Fatal("public preauth substituted for original enrollment session")
 	}
 }
+
+// The recovery contributor selects the native OTP owner for kernel recovery
+// only: it carries no send owner, and its empty confirmation refuses every
+// execution authority, so it cannot admit a consuming submission.
+func TestPhoneEnrollmentRecoveryContributorCannotExecute(t *testing.T) {
+	var zero PhoneEnrollmentIssuer
+	if _, err := zero.NewConfirmationRecoveryContributor(); err == nil {
+		t.Fatal("zero issuer supplied a recovery contributor")
+	}
+	codec, draft, spec, _, authority := phoneEnrollmentIssuanceFixture(t)
+	native, _, _, _ := nativeSessionFixture(t)
+	native.Codec = codec
+	challenge, _ := draft.Bindings()
+	templates := preparedSendTemplates("{{.code}}")
+	templates[0].Channel, templates[0].Subject = delivery.ChannelSMS, ""
+	issuer, err := NewPhoneEnrollmentIssuer(PhoneEnrollmentIssuerConfig{Store: native.ContributorConfig, Session: *native.Session, Delivery: issuanceDeliveryOwner(t), Policy: challenge.Policy, TemplateID: "otp-code", TemplateVersion: 1, ProviderVersion: 1, LocaleChain: []string{"en"}, Templates: templates})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery, err := issuer.NewConfirmationRecoveryContributor()
+	if err != nil || recovery.send != nil || recovery.phoneConfirmation == nil || recovery.phoneConfirmation.store != recovery || recovery.phoneConfirmation.replacement != nil {
+		t.Fatal("recovery contributor kept send custody or lost its confirmation owner", err)
+	}
+	if issuer.state().store.phoneConfirmation != nil {
+		t.Fatal("the recovery contributor changed the issuer's own store")
+	}
+	spec.Operation = phoneConfirmationOperation()
+	if _, err := recovery.executionAuthority(spec, authority); err == nil {
+		t.Fatal("the recovery contributor admitted a confirmation execution")
+	}
+}

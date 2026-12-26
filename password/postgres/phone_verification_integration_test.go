@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -65,7 +66,7 @@ func TestNativePhoneEnrollmentIntegration(t *testing.T) {
 			name = "cookie"
 		}
 		t.Run(name, func(t *testing.T) {
-			for _, outcome := range []string{"normal", "before-commit", "lost-commit", "late-send-factor", "late-verify-factor"} {
+			for _, outcome := range []string{"normal", "before-commit", "lost-commit", "abandoned", "late-send-factor", "late-verify-factor"} {
 				t.Run(outcome, func(t *testing.T) {
 					testNativeSigninPhaseIntegration(t, "phone enrollment", func(t *testing.T, ctx context.Context, pool *database.Pool, signup *SignupService, c SignupConfig, keys *keyring.Provider, fresh func(string, byte) password.SignupRequest) {
 						testNativePhoneEnrollment(t, ctx, pool, signup, c, keys, fresh, transport, outcome)
@@ -707,8 +708,8 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	}
 	verification := service
 	var fault *signinCommitFault
-	if outcome == "before-commit" || outcome == "lost-commit" {
-		fault = &signinCommitFault{before: outcome == "before-commit", marker: "UPDATE identity.identifiers SET kind="}
+	if outcome == "before-commit" || outcome == "lost-commit" || outcome == "abandoned" {
+		fault = &signinCommitFault{before: outcome != "lost-commit", marker: "UPDATE identity.identifiers SET kind="}
 		faulted, err := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.DialFunc = fault.dial; return nil }})
 		if err != nil {
 			t.Fatal("phone isolated commit-fault connection", err)
@@ -738,6 +739,14 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 		ambiguous, resultErr := confirmed.Bindings()
 		if err == nil || resultErr != nil || !fault.hit.Load() || ambiguous.Outcome != identity.CommitOutcomeUnknown || ambiguous.Identifier != (identity.IdentifierProjection{}) {
 			t.Fatal("phone interrupted commit did not withhold projection with original unknown custody", err)
+		}
+		if outcome == "abandoned" {
+			proveAbandonedPhoneConfirmationRecovery(t, ctx, pool, service, ambiguous.Binding.CommandID)
+			var finalized, actualVerified bool
+			if err := pool.Raw().QueryRow(ctx, `SELECT c.state='finalized',i.verified FROM phone_codes.challenges c JOIN identity.identifiers i ON i.tenant_id=c.tenant_id AND i.identifier_id=$2 WHERE c.tenant_id=$1 AND c.challenge_id=$3`, string(original.TenantID), string(send.IdentifierID), string(send.Binding.CommandID)).Scan(&finalized, &actualVerified); err != nil || finalized || actualVerified {
+				t.Fatal("recovery-only rollback consumed the code or verified the phone", err)
+			}
+			return
 		}
 		caller.Request.Action = "identity.phone.verify.recover"
 		recovery, err := phone.NewVerificationRecoveryRequest(phone.VerificationRecoveryRequestSpec{TenantID: original.TenantID, UserID: original.UserID, Caller: caller, Flow: completionFlow, Recovery: ambiguous.Recovery, CSRFToken: csrf})
@@ -830,5 +839,54 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 	}
 	for _, consume := range consumers {
 		consume(signinConfig, numberPolicy, registration, original.UserID)
+	}
+}
+
+// proveAbandonedPhoneConfirmationRecovery settles an interrupted phone
+// confirmation with only the recovery-only coordinator the anonymization
+// recoverer uses: no session, CSRF or code. A live lease is left alone; after
+// expiry the kernel rolls the command back to aborted.
+func proveAbandonedPhoneConfirmationRecovery(t *testing.T, ctx context.Context, pool *database.Pool, service *PhoneVerificationService, command identity.CommandID) {
+	t.Helper()
+	coordinator, err := service.state().confirmationRecoveryCoordinator()
+	if err != nil {
+		t.Fatal("recovery-only confirmation coordinator", err)
+	}
+	feature := kernel.FeatureRegistration{Contributor: phoneVerificationDescriptor(), Operation: phoneVerificationOperation()}
+	recoverOnce := func() (kernel.AbandonedFeatureRecovery, error) {
+		t.Helper()
+		bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		tx, err := pool.Raw().Begin(bounded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		out, err := coordinator.RecoverAbandonedFeatureCommand(bounded, tx, command, feature)
+		if commitErr := tx.Commit(bounded); commitErr != nil {
+			t.Fatal(commitErr)
+		}
+		return out, err
+	}
+	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(command))
+	state := func() string {
+		t.Helper()
+		var value string
+		if err := pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, key).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	if got := state(); got != "pending" {
+		t.Fatal("the interrupted confirmation was not left pending", got)
+	}
+	if out, err := recoverOnce(); err != nil || out.Settled || !out.InProgress || state() != "pending" {
+		t.Fatal("a live lease was recovered", out, err, state())
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE command_id=$1`, key); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := recoverOnce(); err != nil || !out.Settled || state() != "aborted" {
+		t.Fatal("the recovery-only coordinator did not roll the confirmation back", out, err, state())
 	}
 }

@@ -102,6 +102,26 @@ func (s *PhoneEnrollmentIssuer) RestoreEnrollmentConfirmation(ctx context.Contex
 	return PhoneEnrollmentConfirmation{read: func() *phoneEnrollmentConfirmation { return p }}, nil
 }
 
+// NewConfirmationRecoveryContributor selects the same native OTP owner as a
+// restored enrollment (or, for a replacement issuer, change) confirmation,
+// without live source, candidate, code or session custody. Register it only
+// for kernel receipt and recovery, whose retained encrypted reservation
+// authenticates the exact original; it cannot prepare or admit a submission,
+// because its empty confirmation fails every execution authority check.
+func (s *PhoneEnrollmentIssuer) NewConfirmationRecoveryContributor() (*Contributor, error) {
+	native := s.state()
+	if native == nil || native.store == nil {
+		return nil, ErrInvalidCommand
+	}
+	store := *native.store
+	confirmation := &phoneEnrollmentConfirmation{store: &store}
+	if native.replacement {
+		confirmation.replacement = &kernel.PhoneChangeIntent{}
+	}
+	store.send, store.phoneConfirmation = nil, confirmation
+	return &store, nil
+}
+
 func (p *phoneEnrollmentConfirmation) intent() (kernel.PhoneVerificationIntent, error) {
 	if p == nil || p.factors == 0 || p.candidate.Change.ExpectedUserVersion >= ^uint64(0)-1 ||
 		p.candidate.Change.ExpectedAuthorityVersion >= ^uint64(0)-1 ||
