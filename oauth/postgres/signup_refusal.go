@@ -60,7 +60,9 @@ func (p *signinCallbackPhase) refusalSelected(reason string) bool {
 	case preparationRefusalToken:
 		return p.token != nil && p.flow.binding.Input.TokenMode
 	case preparationRefusalAccount:
-		return p.service.signup == nil && p.preview == nil
+		// A preview handoff whose verified subject has no admissible account
+		// is the same definite refusal; its cleanup erases nothing.
+		return p.service.signup == nil
 	case preparationRefusalFormPost:
 		return p.preview == nil && p.request.Callback.FormPost() && p.flow.binding.Provider.ResponseMode == "form_post"
 	case preparationRefusalMFA:
@@ -162,6 +164,13 @@ func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.C
 	}
 	if err := p.requireTransaction(ctx, w, signinRPActive); err != nil {
 		return err
+	}
+	if p.preview != nil {
+		// The locked active binding keeps its sealed proof until its
+		// five-minute expiry: the journaled terminal refusal answers every
+		// retry of its one callback command, so the proof is never opened
+		// again, and the binding's shape has no refused state to record.
+		return nil
 	}
 	b := p.flow.binding.Input.Binding
 	n, err := w.Exec(ctx, `UPDATE `+rpQuotedSchema(p.service.start.config.Schema)+`.transactions SET version=2,secrets_erased_at=clock_timestamp(),pkce_ciphertext=NULL,state_proof_ciphertext=NULL WHERE tenant_id=$1 AND transaction_id=$2 AND operation='identity.oauth.signin-start' AND version=1 AND secrets_erased_at IS NULL`, string(b.TenantID), b.RecordID)

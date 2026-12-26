@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A preview handoff whose verified subject has no admissible account, such as
+  a disabled credential or a user whose anonymization is admitted, is now the
+  same sealed definite account refusal as a direct signin. It answers
+  forbidden on the call and on every same-key replay, instead of an unknown
+  commit that surfaced as unavailable. The refused binding keeps its sealed
+  proof until expiry; its callback command is terminal, so it is never opened
+  again.
 - Fix: `ProxyPreviewClockLeadMigrationSource` and
   `ProxyPreviewLeadRetirementMigrationSource` decide ownership of the
   clock-lead and temporary checks from the comment marker alone. The

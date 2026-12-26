@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -261,6 +262,16 @@ func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPha
 		return out, err
 	}
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
+	if err == nil && receipt.Outcome == identity.CommitOutcomeNotCommitted && ctx.Err() == nil {
+		// A same-key replay of the sealed account refusal ends as the first
+		// call did; any other not-committed terminal stays unavailable.
+		if refused, e := s.replayedAccountRefusal(ctx, p); e != nil || refused {
+			if e == nil {
+				e = identity.ForbiddenError{}
+			}
+			return out, e
+		}
+	}
 	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted || ctx.Err() != nil {
 		if err == nil {
 			err = oauthproxy.CompletionUnavailable
@@ -308,6 +319,26 @@ func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPha
 	result := oauth.IdentityResult{ProviderID: account.Provider, ProviderSubject: account.Subject, UserID: account.UserID,
 		AccountID: account.ID, RememberPolicy: p.preview.binding.Evidence.Remember, Outcome: "signin"}
 	return oauth.NewSigninCallbackResult(receipt, result, callback, issued, csrf)
+}
+
+// replayedAccountRefusal reports whether the callback's journaled terminal is
+// the sealed account refusal, read from its retained preparation output.
+func (s *ProxyPreviewService) replayedAccountRefusal(ctx context.Context, p *signinCallbackPhase) (bool, error) {
+	f, _ := p.original.Feature()
+	generation, wire, found, err := s.signin.signinRetainedOutput(ctx, f.Binding)
+	if err != nil || !found {
+		return false, err
+	}
+	defer clear(wire)
+	output, err := p.openRefusalOutput(ctx, generation, wire)
+	if err != nil {
+		// Retained output that is not an authentic refusal is not a denial.
+		if errors.As(err, new(identity.ForbiddenError)) {
+			return false, nil
+		}
+		return false, err
+	}
+	return output.Reason == preparationRefusalAccount, nil
 }
 
 func previewField(name string, digest [32]byte) identity.FeatureField {

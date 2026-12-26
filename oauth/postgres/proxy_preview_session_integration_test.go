@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -48,11 +49,8 @@ const proxyPreviewTestSubject = "controlled-provider-subject"
 // Only the remote provider, preview credential check and velocity-store seam
 // are controlled. Each origin owns an independently migrated PostgreSQL database.
 func TestProxyPreviewTwoOriginsIssueOneLinkedAccountSession(t *testing.T) {
-	for _, abortCommit := range []bool{false, true} {
-		name := "committed"
-		if abortCommit {
-			name = "commit_rolls_back"
-		}
+	for _, name := range []string{"committed", "commit_rolls_back", "account_refused"} {
+		abortCommit, refused := name == "commit_rolls_back", name == "account_refused"
 		t.Run(name, func(t *testing.T) {
 			const callbackURI = "https://production.example/oauth/callback"
 			const clientID = "proxy-test-client"
@@ -194,7 +192,34 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION onetap_sessions.reje
 					t.Fatal("install deferred preview COMMIT fault", err)
 				}
 			}
-			if abortCommit {
+			if refused {
+				// A definite account refusal is journaled as the callback's
+				// terminal denial: forbidden, never an unknown commit, on the
+				// call and on a same-key replay, and nothing is delivered.
+				if _, err := preview.pool.Raw().Exec(preview.ctx, `UPDATE identity.credential_references SET enabled=false WHERE user_id='preview-user'`); err != nil {
+					t.Fatal("disable the linked account's credential", err)
+				}
+				for attempt := range 2 {
+					result, err := preview.service.Complete(preview.ctx, request)
+					if !errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.UnknownCommitError)) || result.Session.CommitOutcome == identity.CommitOutcomeCommitted {
+						t.Fatal("a definite account refusal was not a terminal denial", attempt, err)
+					}
+					proxyPreviewSessionNoDelivery(t, result)
+				}
+				if preview.keys.opens.Load() != 1 {
+					t.Fatal("the refused handoff was opened again on replay")
+				}
+				var sessions, lifecycle int
+				var terminal, retained bool
+				if err := preview.pool.Raw().QueryRow(preview.ctx, `SELECT (SELECT count(*) FROM onetap_sessions.sessions),
+ (SELECT count(*) FROM public.identity_outbox_bindings o WHERE o.command_id=b.callback_command_id),
+ EXISTS(SELECT 1 FROM identity.commands c WHERE c.command_id=b.callback_command_id AND c.state<>'pending'),
+ b.version=1 AND b.proof_ciphertext IS NOT NULL
+ FROM onetap_oauth.proxy_preview_bindings b WHERE b.tenant_id=$1 AND b.flow_id=$2`, oneTapStartTenant, string(flow)).Scan(&sessions, &lifecycle, &terminal, &retained); err != nil ||
+					sessions != 0 || lifecycle != 0 || !terminal || !retained {
+					t.Fatal("the refusal was not journaled as the callback's terminal result without effects", err, sessions, lifecycle, terminal, retained)
+				}
+			} else if abortCommit {
 				result, err := preview.service.Complete(preview.ctx, request)
 				if preview.keys.opens.Load() != 1 {
 					t.Fatal("the original browser did not open the authenticated handoff once")
