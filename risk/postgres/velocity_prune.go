@@ -167,6 +167,16 @@ func (j VelocityJournal) RetainedThrough(ctx context.Context, tenant string, at 
 // prunedThrough reads and authenticates the namespace's pruned_through
 // watermark; zero when nothing was pruned.
 func (s *velocityJournal) prunedThrough(ctx context.Context, tx pgx.Tx, tenant string) (int64, error) {
+	// A graph that has not applied the native watermark history has never
+	// pruned: the prune writes its watermark in the same transaction as its
+	// deletes. Its recovery reads no watermark instead of failing.
+	var installed bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, s.schema+".velocity_prune_watermarks").Scan(&installed); err != nil {
+		return 0, identity.UnavailableError{}
+	}
+	if !installed {
+		return 0, nil
+	}
 	var through int64
 	var seal []byte
 	err := tx.QueryRow(ctx, `SELECT pruned_through,seal FROM `+s.schema+`.velocity_prune_watermarks WHERE tenant_id=$1 AND namespace_digest=$2`, tenant, s.namespace).Scan(&through, &seal)

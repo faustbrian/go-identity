@@ -498,8 +498,10 @@ func TestBaselineOperatorCommandInstallsRealNativeMigrations(t *testing.T) {
 			t.Fatal("native operator migration failed", err)
 		}
 	}
+	// Five durable counter tables plus the durable_counter_retention row
+	// the durable retention history installs.
 	var users, counterTables int
-	if err := database.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users), (SELECT count(*) FROM information_schema.tables WHERE table_schema='risk_store' AND table_name LIKE 'durable_counter_%')`).Scan(&users, &counterTables); err != nil || users != 0 || counterTables != 5 {
+	if err := database.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users), (SELECT count(*) FROM information_schema.tables WHERE table_schema='risk_store' AND table_name LIKE 'durable_counter_%')`).Scan(&users, &counterTables); err != nil || users != 0 || counterTables != 6 {
 		t.Fatal("operator command did not install real owners or created an implicit account")
 	}
 	if strings.Contains(output.String(), dsn) || strings.Contains(output.String(), "PRIVATE KEY") {
