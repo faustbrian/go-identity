@@ -46,13 +46,22 @@ func TestPublicSigninPostgresCompetingCorrectAndIncorrect(t *testing.T) {
 
 func TestPublicSigninSourcePostgresCurrentAuthority(t *testing.T) {
 	for _, anonymous := range []bool{false, true} {
-		for name, change := range map[string]string{
-			"blocked-recipient": `UPDATE identity.users SET status='banned'`,
-			"identifier-epoch":  `UPDATE identity.users SET identifier_version=identifier_version+1`,
-			"missing-flow":      `DELETE FROM session_store.preauth_transactions`,
+		// A recipient change is hidden (it answers like a wrong code) from an
+		// anonymous signin, and an identifier reassigned to another user from
+		// any signin; a lost flow, or a change to the caller's own authority
+		// in a user-bound signin, still refuses the source.
+		for name, change := range map[string]struct {
+			sql             string
+			hidden, anyFlow bool
+		}{
+			"blocked-recipient": {`UPDATE identity.users SET status='banned'`, true, false},
+			"identifier-epoch":  {`UPDATE identity.users SET identifier_version=identifier_version+1`, true, false},
+			"reassigned-recipient": {`INSERT INTO identity.users(tenant_id,user_id,status,version) SELECT tenant_id,'reassigned-owner','active',1 FROM identity.users LIMIT 1;
+UPDATE identity.identifiers SET user_id='reassigned-owner',version=version+1`, true, true},
+			"missing-flow": {`DELETE FROM session_store.preauth_transactions`, false, false},
 		} {
 			t.Run(map[bool]string{false: "user", true: "anonymous"}[anonymous]+"/"+name, func(t *testing.T) {
-				testPublicSendPostgresScenario(t, false, false, &publicSigninScenario{anonymous: anonymous, sourceDenialSQL: change})
+				testPublicSendPostgresScenario(t, false, false, &publicSigninScenario{anonymous: anonymous, sourceDenialSQL: change.sql, sourceChangeHidden: change.hidden && (anonymous || change.anyFlow)})
 			})
 		}
 	}
@@ -116,6 +125,7 @@ type publicSigninScenario struct {
 	firstPassword                                                string
 	phoneMFA                                                     *phoneMFAScenario
 	decoy                                                        bool
+	sourceChangeHidden                                           bool
 }
 
 // A signin against a suppressed email send's decoy answers, and recovers,
@@ -187,7 +197,7 @@ func testPublicSigninAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn
 			t.Fatal(err)
 		}
 		source, err := service.ResolveSigninSource(ctx, otp.SigninSourceRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID})
-		if request.UserID == "" && !strings.Contains(scenario.sourceDenialSQL, "preauth_transactions") {
+		if scenario.sourceChangeHidden {
 			// An anonymous signin's recipient changed after the send: the
 			// source resolves exactly as for an eligible recipient, and a
 			// wrong code is the same charged denial, so the change is hidden.
@@ -199,7 +209,7 @@ func testPublicSigninAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn
 			if body := persistedSendMessage(t, ctx, db, func() []byte { raw, _ := base64.RawURLEncoding.DecodeString(string(sent.CommandID)); return raw }()).Body; body == "000000" {
 				wrong, _ = auth.NewOneTimeCode("000001")
 			}
-			denied, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID, Code: wrong})
+			denied, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID, Code: wrong})
 			if !errors.As(err, new(otp.SigninDeniedError)) || denied.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.SessionID != "" {
 				t.Fatal("a recipient changed after the send was not answered like a wrong code", err)
 			}

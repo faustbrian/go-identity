@@ -8,8 +8,9 @@ import (
 )
 
 // ResolveSigninSource authenticates original Send/pre-auth possession and
-// requires current flow/directory and proposed single-factor policy. Its original scope is for trusted rate admission, not a
-// proof or authorization lease; Signin independently rechecks and consumes.
+// requires current flow/directory and proposed single-factor policy. Its
+// original scope is for trusted rate admission, not a proof or authorization
+// lease; Signin independently rechecks and consumes.
 // No code, attempt, command, reservation, session or credential is created.
 // Sender/caller deadlines bound all work. Calls are concurrent-safe, retain no
 // per-request state and require no new schema or application-supplied reader.
