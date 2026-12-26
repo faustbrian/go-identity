@@ -125,6 +125,7 @@ func TestUserAnonymizationOwnerChainRequiresLaneApplications(t *testing.T) {
 		{"locale application without email", userAnonymizationState{localeOwnerApplicationHistory: true, phoneApplication: true}, "reference_user_anonymization_email_owner_application"},
 		{"email without phone", userAnonymizationState{emailApplication: true}, "reference_user_anonymization_phone_owner_application"},
 		{"pending status with both", userAnonymizationState{pendingStatus: true, emailApplication: true, phoneApplication: true}, ""},
+		{"password completion alone selects the chain", userAnonymizationState{passwordCompletion: &passwordCompletionState{}}, "reference_user_anonymization_email_owner_application"},
 	} {
 		err := test.state.requireLaneOwnerApplications()
 		var invalid identity.InvalidInputError

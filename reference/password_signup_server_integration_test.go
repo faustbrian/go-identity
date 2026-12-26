@@ -490,6 +490,7 @@ type signupGraphExtensions struct {
 	anonymizeMFAReplacementOutputCleanup            bool
 	anonymizeMFAGeneratedOutputPages                bool
 	anonymizeMFACompletion                          bool
+	anonymizePasswordCompletion                     bool
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -2766,6 +2767,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.PreparePasswordSigninRecordSweepHistory = extensions.anonymizePasswordSigninRecords
 		c.UserAnonymization.PreparePasswordReauthenticationRecordSweepHistory = extensions.anonymizePasswordReauthenticationRecords
 		c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory = extensions.anonymizePasswordMFAPrimaries
+		if extensions.anonymizePasswordCompletion {
+			// Password completion implies all four cutovers, so the starting
+			// graph commits every staged preparation first.
+			preparePasswordCompletionCutovers(c.UserAnonymization)
+		}
 		c.UserAnonymization.EnablePasswordChangeOutputSweep = extensions.anonymizePasswordChangeOutputs
 		if fixture := extensions.passwordChangePreparationRecovery; fixture != nil {
 			c.UserAnonymization.EnablePasswordChangeAbortedCustodyErasure = fixture.eraseAfterAdmission
@@ -8288,6 +8294,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if extensions.anonymizeQueuedSignupDelivery {
 			proveReferenceUserAnonymizationSignupDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
 			return
+		}
+		if extensions.anonymizePasswordCompletion {
+			f.recomposePasswordCompletion = func() (reference.StoreSet, reference.FeatureSet) {
+				_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+					selectReferencePasswordCompletion(t, selected)
+				})
+				return selectedStores, selectedFeatures
+			}
 		}
 		var recoverySessions *referenceAnonymizationSSORecovery
 		if extensions.anonymizeSSORecoverySessions {

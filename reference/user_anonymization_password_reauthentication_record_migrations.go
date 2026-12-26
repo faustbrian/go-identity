@@ -26,7 +26,7 @@ const (
 const UserAnonymizationPasswordReauthenticationRecordIndexNamespace = "identity_pw_reauth_anonymization_origin" // #nosec G101 -- a migration or index namespace name, not a credential.
 
 func (c UserAnonymizationConfiguration) passwordReauthenticationRecordHistoryMode() passwordReauthenticationRecordHistoryMode {
-	if c.EnablePasswordReauthenticationRecordSweep || c.RetainPasswordReauthenticationRecordSweepHistory {
+	if c.passwordReauthenticationRecordSweepSelected() || c.RetainPasswordReauthenticationRecordSweepHistory {
 		return passwordReauthenticationRecordCutover
 	}
 	if c.PreparePasswordReauthenticationRecordSweepHistory {

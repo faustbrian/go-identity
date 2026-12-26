@@ -16,7 +16,7 @@ const (
 )
 
 func (c UserAnonymizationConfiguration) passwordMaterialHistoryMode() passwordMaterialHistoryMode {
-	if c.EnablePasswordMaterialErasure || c.RetainPasswordMaterialErasureHistory {
+	if c.passwordMaterialErasureSelected() || c.RetainPasswordMaterialErasureHistory {
 		return passwordMaterialCutover
 	}
 	if c.PreparePasswordMaterialErasureHistory {

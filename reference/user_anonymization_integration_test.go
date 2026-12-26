@@ -829,6 +829,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if f.anonymizeNativeTOTPUnattachedEnrollmentRecovery {
 		proveReferenceNativeTOTPUnattachedSettlement(t, ctx, f, features, c, result, unattachedEnrollment)
 	}
+	if f.recomposePasswordCompletion != nil {
+		proveReferencePasswordCompletion(t, ctx, f, result)
+	}
 	proveReferenceAuthorizationAnonymization(t, ctx, f, features, result)
 }
 

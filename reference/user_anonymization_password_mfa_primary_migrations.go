@@ -24,7 +24,7 @@ const UserAnonymizationPasswordMFAPrimaryIndexNamespace = "identity_pw_mfa_prima
 
 func (c UserAnonymizationConfiguration) passwordMFAPrimaryHistoryMode() passwordMFAPrimaryHistoryMode {
 	switch {
-	case c.EnablePasswordMFAPrimarySweep || c.RetainPasswordMFAPrimarySweepHistory:
+	case c.passwordMFAPrimarySweepSelected() || c.RetainPasswordMFAPrimarySweepHistory:
 		return passwordMFAPrimaryCutover
 	case c.PreparePasswordMFAPrimarySweepHistory:
 		return passwordMFAPrimaryPrepare

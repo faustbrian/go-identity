@@ -307,6 +307,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("native_unavailable")
 		}
 	}
+	// A chain without the opt-in Password owner application serves, but no
+	// cascade can settle: identity/password is frozen into every cascade.
+	if owner := state.features.userAnonymization; owner != nil && owner.passwordOwnerApplicationMissing() {
+		degraded = append(degraded, "password_owner_application_missing")
+	}
 	return Readiness{Ready: true, Degraded: degraded}
 }
 

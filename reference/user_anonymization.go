@@ -337,6 +337,12 @@ type UserAnonymizationConfiguration struct {
 	// requires EnableMFAMaterialCleanup and EnableMFAContinuationScopeSweep
 	// and adds no routes or dispatch.
 	MFACompletion *UserAnonymizationMFACompletionConfig
+	// PasswordCompletion selects the native identity/password checkpoint,
+	// recorded once the Password residue gate is clear, and its owner
+	// application. It implies the Password erasure sweeps and histories the
+	// gate reads. Without it no cascade can settle, and readiness reports
+	// password_owner_application_missing.
+	PasswordCompletion *UserAnonymizationPasswordCompletionConfig
 	// TOTPUnattachedEnrollmentOutputs selects exact-original reconciliation
 	// and generated-output disposal for native TOTP enrollment without a
 	// final attachment. It adds no routes, discovery, or automatic dispatch.
@@ -489,6 +495,7 @@ type userAnonymizationState struct {
 	mfaMaterialCleanupHistory             bool
 	mfaMaterialCleanup                    *mfaMaterialCleanupState
 	mfaCompletion                         *mfaCompletionState
+	passwordCompletion                    *passwordCompletionState
 	mfaReplacementOutputCleanup           *MFAReplacementOutputCleanupConfiguration
 	totpProvisioningOutputCleanup         *TOTPProvisioningOutputCleanupConfiguration
 	totpProvisioningOutputSelection       kernel.UserAnonymizeConsumerSelection
@@ -583,7 +590,7 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	if err := validatePhoneResetHistoricalInputSelection(c); err != nil {
 		return err
 	}
-	if c.UserAnonymization.PreparePasswordMaterialErasureHistory && (c.UserAnonymization.EnablePasswordMaterialErasure || c.UserAnonymization.RetainPasswordMaterialErasureHistory) {
+	if c.UserAnonymization.PreparePasswordMaterialErasureHistory && (c.UserAnonymization.passwordMaterialErasureSelected() || c.UserAnonymization.RetainPasswordMaterialErasureHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_material_history"}
 	}
 	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement && c.PasswordChange == nil {
@@ -598,13 +605,13 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	if c.UserAnonymization.EnablePasswordChangeUnclaimedInputDiscovery && !c.UserAnonymization.EnablePasswordChangeUnclaimedInputRetirement {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_change_unclaimed_input_discovery"}
 	}
-	if c.UserAnonymization.PreparePasswordSigninRecordSweepHistory && (c.UserAnonymization.EnablePasswordSigninRecordSweep || c.UserAnonymization.RetainPasswordSigninRecordSweepHistory) {
+	if c.UserAnonymization.PreparePasswordSigninRecordSweepHistory && (c.UserAnonymization.passwordSigninRecordSweepSelected() || c.UserAnonymization.RetainPasswordSigninRecordSweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record_history"}
 	}
-	if c.UserAnonymization.PreparePasswordReauthenticationRecordSweepHistory && (c.UserAnonymization.EnablePasswordReauthenticationRecordSweep || c.UserAnonymization.RetainPasswordReauthenticationRecordSweepHistory) {
+	if c.UserAnonymization.PreparePasswordReauthenticationRecordSweepHistory && (c.UserAnonymization.passwordReauthenticationRecordSweepSelected() || c.UserAnonymization.RetainPasswordReauthenticationRecordSweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_reauthentication_record_history"}
 	}
-	if c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory && (c.UserAnonymization.EnablePasswordMFAPrimarySweep || c.UserAnonymization.RetainPasswordMFAPrimarySweepHistory) {
+	if c.UserAnonymization.PreparePasswordMFAPrimarySweepHistory && (c.UserAnonymization.passwordMFAPrimarySweepSelected() || c.UserAnonymization.RetainPasswordMFAPrimarySweepHistory) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_password_mfa_primary_history"}
 	}
 	if c.UserAnonymization.PolicyID == "" || c.PasswordVerification == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil || c.PasswordSignin.Native.Transport != password.CookieSignin ||
@@ -941,14 +948,14 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		phoneResetModernInputs = phoneReset.request
 	}
 	var material *passwordpg.Repository
-	if n.EnablePasswordMaterialErasure {
+	if n.passwordMaterialErasureSelected() {
 		material = verification.proofs
 		if material == nil {
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_material"}
 		}
 	}
 	var signinRecords *passwordpg.Repository
-	if n.EnablePasswordSigninRecordSweep {
+	if n.passwordSigninRecordSweepSelected() {
 		signinRecords = verification.proofs
 		if signinRecords == nil {
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_signin_record"}
@@ -956,13 +963,13 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	}
 	var mfaPrimaries *passwordMFAPrimarySweepState
 	var reauthenticationRecords *passwordpg.Repository
-	if n.EnablePasswordReauthenticationRecordSweep {
+	if n.passwordReauthenticationRecordSweepSelected() {
 		reauthenticationRecords = verification.proofs
 		if reauthenticationRecords == nil {
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_reauthentication_record"}
 		}
 	}
-	if n.EnablePasswordMFAPrimarySweep {
+	if n.passwordMFAPrimarySweepSelected() {
 		if verification.proofs == nil {
 			return nil, identity.InvalidInputError{Field: "reference_user_anonymization_password_mfa_primary"}
 		}
@@ -985,6 +992,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		return nil, err
 	}
 	authorizationOwner, authorizationApplication, authorizationCacheApplication, err := composeUserAnonymizationAuthorization(d, n, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
+	passwordCompletion, err := composeUserAnonymizationPasswordCompletion(c, d, n, config.MaximumDuration, phoneResetHistoricalInputs)
 	if err != nil {
 		return nil, err
 	}
@@ -1028,7 +1039,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		passwordChangeAbortedCustodyHistory:   abortedCustodyHistory,
 		passwordChangeAbortedDiscovery:        n.EnablePasswordChangeAbortedCustodyDiscovery,
 		passwordChangeUnclaimedDiscovery:      n.EnablePasswordChangeUnclaimedInputDiscovery,
-		passwordChangeInputObservationHistory: n.EnablePasswordChangeAbortedCustodyDiscovery || n.EnablePasswordChangeUnclaimedInputDiscovery || n.RetainPasswordChangeUnclaimedInputDiscoveryHistory,
+		passwordChangeInputObservationHistory: n.EnablePasswordChangeAbortedCustodyDiscovery || n.EnablePasswordChangeUnclaimedInputDiscovery || n.RetainPasswordChangeUnclaimedInputDiscoveryHistory || n.PasswordCompletion != nil,
 		passwordResetOutputHistory:            n.EnablePasswordResetCompletionOutputSweep || n.RetainPasswordResetCompletionOutputSweepHistory || durableResetOutputHistory,
 		passwordResetOutputDurableHistory:     durableResetOutputHistory, passwordResetOutputDurable: n.EnablePasswordResetCompletionOutputDurableProgress,
 		passwordResetOutputs: passwordResetOutputs,
@@ -1062,6 +1073,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		mfaMaterialCleanup:            mfaMaterial,
 		mfaCompletion:                 mfaCompletion,
 		authorization:                 authorizationOwner, authorizationApplication: authorizationApplication, authorizationCacheApplication: authorizationCacheApplication,
+		passwordCompletion:            passwordCompletion,
 		totpUnattachedOutputCleanup:   unattachedTOTP,
 		totpUnattachedOutputSelection: unattachedSelection,
 		passwordChangeOutputs:         passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{

@@ -37,7 +37,7 @@ func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
 		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.emailApplication ||
-		n.phoneApplication || n.mfaCompletion != nil
+		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil
 }
 
 // requireLaneOwnerApplications refuses a composition whose shared owner chain
@@ -45,7 +45,10 @@ func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 // every frozen consumer's owner application, so such a cascade could never
 // close. composeUserAnonymization implies both whenever the chain is composed,
 // so this is unreachable today; it is a regression guard that fails
-// composition if a later edit breaks that implication.
+// composition if a later edit breaks that implication. The identity/password
+// application needs its own evidence keys and staged cutovers, so it stays
+// opt-in: without it settlement stays pending and readiness reports
+// password_owner_application_missing.
 func (n *userAnonymizationState) requireLaneOwnerApplications() error {
 	if !n.ownerApplicationsComposed() {
 		return nil
@@ -453,6 +456,13 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			return nil, err
 		}
 		appendOwned(UserAnonymizationMFACompletionMigrationNamespace, "identity/mfa/postgres", steps, mfaCompletionStorageGuard())
+	}
+	if completion := n.passwordCompletion; completion != nil {
+		steps, err := completion.migration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned(UserAnonymizationPasswordCompletionMigrationNamespace, "identity/password/postgres", steps, passwordCompletionStorageGuard())
 	}
 	cache := n.sessionCacheCleanup
 	if n.ownerApplicationsComposed() {

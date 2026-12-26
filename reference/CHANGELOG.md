@@ -55,6 +55,21 @@
   every such graph needs the identity/email and identity/phone owner
   applications and their operator-installed storage.
 
+- `UserAnonymizationConfiguration.PasswordCompletion` selects the native
+  identity/password checkpoint and its owner application, through the
+  `UserAnonymizationPasswordCompletion` worker (`Complete`,
+  `CompletionStatus`, `ApplyToOwner`, `ApplicationStatus`). It implies every
+  Password erasure sweep and its cutover history (verifier, sign-in records,
+  reauthentication records and MFA primaries) plus the password-change input
+  observation history. Each cutover still needs its staged preparation
+  committed by an earlier plan, so deploy the four `PreparePassword*` flags
+  first; `Initialize` and readiness refuse until every implied history is
+  installed. It is opt-in: identity/password is frozen into every cascade, so
+  a graph that composes the owner-application chain without it cannot
+  complete anonymization. Settlement stays pending for every cascade, and
+  readiness stays ready but reports the degradation
+  `password_owner_application_missing` until it is selected.
+
 - Remembered-device sign-in, email and phone, records the durable
   last-login method of its primary, and remembered-device issuance and use
   no longer refuse durable last-login history. Remembered-device sessions

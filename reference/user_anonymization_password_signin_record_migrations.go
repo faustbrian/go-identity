@@ -26,7 +26,7 @@ const (
 const UserAnonymizationPasswordSigninRecordIndexNamespace = "identity_pw_signin_anonymization_origin"
 
 func (c UserAnonymizationConfiguration) passwordSigninRecordHistoryMode() passwordSigninRecordHistoryMode {
-	if c.EnablePasswordSigninRecordSweep || c.RetainPasswordSigninRecordSweepHistory {
+	if c.passwordSigninRecordSweepSelected() || c.RetainPasswordSigninRecordSweepHistory {
 		return passwordSigninRecordCutover
 	}
 	if c.PreparePasswordSigninRecordSweepHistory {
