@@ -115,7 +115,8 @@ func (d FeatureOperation) Validate() error {
 	if !validFeatureName(d.Owner, '/') || d.Owner == "identity" || !validFeatureName(d.OperationID, '.') || kernelOperationID(d.OperationID) || !validDirectoryID(d.SchemaID) || d.SchemaVersion == 0 || (d.RecordRequirement != FeatureRecordOmitted && d.RecordRequirement != FeatureRecordRequired) || d.SubjectRequirement > FeatureSubjectRecord || d.VersionPolicy > FeatureVersionSequentialOrUnchanged || d.VersionPolicy != FeatureVersionSequential && d.RecordRequirement != FeatureRecordRequired {
 		return InvalidInputError{Field: "feature_operation"}
 	}
-	claimsRecordOperation := d.SubjectRequirement == FeatureSubjectRecord ||
+	scimNative, scimClaimed := scimOrganizationDeletionOperation(d)
+	claimsRecordOperation := d.SubjectRequirement == FeatureSubjectRecord || scimClaimed ||
 		d.OperationID == TenantDisableOperation().OperationID || d.SchemaID == TenantDisableOperation().SchemaID ||
 		d.OperationID == TenantRestoreOperation().OperationID || d.SchemaID == TenantRestoreOperation().SchemaID ||
 		d.OperationID == RiskPolicyChangeOperation().OperationID || d.SchemaID == RiskPolicyChangeOperation().SchemaID ||
@@ -128,7 +129,7 @@ func (d FeatureOperation) Validate() error {
 		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema ||
 		d.OperationID == OrganizationDeletionCloseOperation().OperationID || d.SchemaID == OrganizationDeletionCloseOperation().SchemaID ||
 		d.OperationID == UserAnonymizeSettleOperation().OperationID || d.SchemaID == UserAnonymizeSettleOperation().SchemaID
-	nativeRecordOperation := d == TenantDisableOperation() || d == TenantRestoreOperation() || d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation() || d == OrganizationDeletionCloseOperation() || d == UserAnonymizeSettleOperation()
+	nativeRecordOperation := d == TenantDisableOperation() || d == TenantRestoreOperation() || d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation() || d == OrganizationDeletionCloseOperation() || d == UserAnonymizeSettleOperation() || scimNative
 	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}

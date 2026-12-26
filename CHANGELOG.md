@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `SCIMConnectionOrganizationDeletionOperations`, the exact record
+  operations a service actor runs to delete a deleted organization's SCIM
+  connection through the connection deletion cascade: admission, each
+  step and settlement, each targeting the connection with no user. They
+  are native record operations by exact descriptor; any other SCIM record
+  operation is refused.
+
 - Add `UserAnonymizeSettleOperation` and `UserAnonymizedEvent`
   (`identity.anonymized.v1`), the record feature that terminalizes one
   pending user anonymization generation.
