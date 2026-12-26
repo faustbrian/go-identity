@@ -1,0 +1,74 @@
+package postgres
+
+import (
+	"context"
+	"math"
+	"strings"
+
+	identity "github.com/faustbrian/go-identity"
+	migrations "github.com/faustbrian/go-migrations/v3"
+)
+
+// OneTapUserAnonymizeMigrationSource adds the identity/oauth/onetap consumer's
+// generation-bound signed acknowledgement table and the per-user lookup of
+// One Tap link custody in the One Tap schema. It erases nothing itself and
+// selects no writer. Install after OneTapLinkCallbackGrantMigrationSource and
+// the identity user-anonymization cascade migration; the step refuses to run
+// without them. Version must be unused forward history. Rollback retains it.
+type OneTapUserAnonymizeMigrationSource struct {
+	Schema  string
+	Version migrations.Version
+}
+
+var _ migrations.Source = OneTapUserAnonymizeMigrationSource{}
+
+// Load returns the single transactional step without I/O.
+func (s OneTapUserAnonymizeMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
+		return nil, identity.InvalidInputError{Field: "oauth_onetap_user_anonymize_migration"}
+	}
+	if err := identity.CallerCause(ctx); err != nil {
+		return nil, err
+	}
+	sql := strings.ReplaceAll(oneTapUserAnonymizeSchemaSQL, "@schema@", rpQuotedSchema(s.Schema))
+	migration, err := migrations.NewMigration(s.Version, "identity_oauth_onetap_user_anonymize", migrations.TransactionModeDefault, sql, "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{migration}, nil
+}
+
+// The grants table is short-lived custody, so the user index builds in the
+// same bounded transaction; the acknowledgement table is new and empty.
+const oneTapUserAnonymizeSchemaSQL = `SET LOCAL lock_timeout='5s';
+DO $$
+BEGIN
+ IF to_regclass('identity.user_anonymize_consumers') IS NULL THEN
+  RAISE EXCEPTION 'install the identity user-anonymization cascade migration before the One Tap anonymization consumer';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=to_regclass('@schema@.onetap_callback_grants') AND attname='origin_user_id' AND NOT attisdropped) THEN
+  RAISE EXCEPTION 'install OneTapLinkCallbackGrantMigrationSource before the One Tap anonymization consumer';
+ END IF;
+END $$;
+CREATE INDEX onetap_callback_grants_origin_user ON @schema@.onetap_callback_grants(tenant_id,origin_user_id)
+ WHERE origin_user_id IS NOT NULL;
+CREATE TABLE @schema@.onetap_user_anonymize_acknowledgements(
+ tenant_id identity.directory_id NOT NULL,
+ cascade_id text COLLATE "C" NOT NULL CHECK(cascade_id ~ '^[A-Za-z0-9_-]{22}$'),
+ generation identity.version NOT NULL,
+ consumer_id text COLLATE "C" NOT NULL DEFAULT 'identity/oauth/onetap' CHECK(consumer_id='identity/oauth/onetap'),
+ occurred_at timestamptz NOT NULL CHECK(isfinite(occurred_at)),
+ key_version bigint NOT NULL CHECK(key_version BETWEEN 1 AND 4294967295),
+ acknowledgement bytea NOT NULL CHECK(octet_length(acknowledgement) BETWEEN 1 AND 1024),
+ PRIMARY KEY(tenant_id,cascade_id,generation),
+ FOREIGN KEY(tenant_id,cascade_id,generation,consumer_id) REFERENCES identity.user_anonymize_consumers(tenant_id,cascade_id,generation,consumer_id)
+);
+CREATE FUNCTION @schema@.keep_onetap_user_anonymize_acknowledgement() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $guard$
+BEGIN
+ RAISE EXCEPTION 'One Tap user anonymization acknowledgement is immutable' USING ERRCODE='23514';
+END;
+$guard$;
+CREATE TRIGGER onetap_user_anonymize_acknowledgement_guard
+ BEFORE UPDATE OR DELETE ON @schema@.onetap_user_anonymize_acknowledgements FOR EACH ROW
+ EXECUTE FUNCTION @schema@.keep_onetap_user_anonymize_acknowledgement();`

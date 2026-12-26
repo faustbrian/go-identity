@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `OneTapUserAnonymization` and `OneTapUserAnonymizeMigrationSource`: the
+  identity/oauth/onetap anonymization consumer erases the proof custody of
+  the user's One Tap link flows, removes the user from their grants, erases
+  their open transaction secrets in the One Tap schema, and records one
+  signed applied acknowledgement. Anonymous sign-in grants carry no user and
+  end at their five-minute expiry.
 - Add `ProxyPreviewExpiryMigrationSource` and
   `ProxyPreviewService.EraseExpiredBindings`. The source adds `expired_at` and
   the terminal expired binding version 4 to the retirement clock-lead check,
