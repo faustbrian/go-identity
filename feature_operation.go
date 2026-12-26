@@ -126,8 +126,9 @@ func (d FeatureOperation) Validate() error {
 		d.OperationID == CaptchaSiteDisableOperation().OperationID || d.SchemaID == CaptchaSiteDisableOperation().SchemaID ||
 		d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema ||
 		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema ||
-		d.OperationID == OrganizationDeletionCloseOperation().OperationID || d.SchemaID == OrganizationDeletionCloseOperation().SchemaID
-	nativeRecordOperation := d == TenantDisableOperation() || d == TenantRestoreOperation() || d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation() || d == OrganizationDeletionCloseOperation()
+		d.OperationID == OrganizationDeletionCloseOperation().OperationID || d.SchemaID == OrganizationDeletionCloseOperation().SchemaID ||
+		d.OperationID == UserAnonymizeSettleOperation().OperationID || d.SchemaID == UserAnonymizeSettleOperation().SchemaID
+	nativeRecordOperation := d == TenantDisableOperation() || d == TenantRestoreOperation() || d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation() || d == OrganizationDeletionCloseOperation() || d == UserAnonymizeSettleOperation()
 	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}

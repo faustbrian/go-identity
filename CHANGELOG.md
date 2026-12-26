@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeSettleOperation` and `UserAnonymizedEvent`
+  (`identity.anonymized.v1`), the record feature that terminalizes one
+  pending user anonymization generation.
+
 - Add `UncommittedCause(ctx, outcome)`: nil for a committed outcome, otherwise
   `CallerCause(ctx)`. A committed result is final; a cancellation or deadline
   that arrives after the commit never replaces or clears it.
