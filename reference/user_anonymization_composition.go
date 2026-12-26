@@ -144,7 +144,12 @@ func (s StoreSet) recordUserAnonymizationComposition(ctx context.Context) error 
 	if err != nil {
 		return checkFailure(ctx, err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer func() {
+		//glippy:ignore context/no-background -- the rollback must release the ledger lock after caller cancellation, under its own bound.
+		cleanup, finish := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer finish()
+		_ = tx.Rollback(cleanup)
+	}()
 	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout='5s'`); err != nil {
 		return checkFailure(ctx, err)
 	}
