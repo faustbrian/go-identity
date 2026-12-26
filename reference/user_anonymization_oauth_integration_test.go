@@ -80,7 +80,13 @@ func linkReferenceSocialOIDCOnce(t *testing.T, ctx context.Context, f liveStores
 	if authorized.StatusCode != http.StatusSeeOther || !strings.HasPrefix(authorized.Header.Get("Location"), p.redirect+"?") {
 		t.Fatal("the controlled provider did not return its code callback", authorized.StatusCode)
 	}
-	callback, err := http.NewRequestWithContext(ctx, http.MethodGet, authorized.Header.Get("Location"), nil)
+	// The callback names the configured origin; it is served by the fixture's
+	// listener, so the request goes there with the origin's path and query.
+	location, err := url.Parse(authorized.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback, err := http.NewRequestWithContext(ctx, http.MethodGet, base+location.RequestURI(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

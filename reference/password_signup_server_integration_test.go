@@ -444,6 +444,7 @@ type signupGraphExtensions struct {
 	anonymizeLocalePreferences              bool
 	anonymizeImpersonationReasons           bool
 	anonymizeOAuth                          bool
+	anonymizeOAuthProxy                     bool
 	anonymizeAPIKey                         bool
 	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
@@ -1304,7 +1305,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	network := httptest.NewUnstartedServer(nil)
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
@@ -2279,6 +2280,29 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceOrganizationDeletion(t, &c)
 		}
 	}
+	if extensions.anonymizeOAuthProxy {
+		// Select OAuth provider discovery and the Lax browser session cookies
+		// the proxied sign-in needs before any factor binds its counters and
+		// session issuance, so they share one policy and one cookie profile.
+		admitted, err := c.Velocity.Native.Policy.Admit("identity.session.get")
+		if err != nil {
+			t.Fatal(err)
+		}
+		discovery := registrationRiskPolicyConfig(admitted.PolicyVersion, false)
+		discovery.OAuthProviderDiscovery = true
+		if c.Velocity.Native.Policy, err = risk.NewPolicy(discovery); err != nil {
+			t.Fatal("explicit reference OAuth provider discovery policy", err)
+		}
+		previous, err := c.PasswordSignin.Native.Issuance.Cookie.DeletionAttributes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lax, err := session.NewCookiePolicy(session.CookieConfig{Name: previous.Name, SameSite: http.SameSiteLaxMode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.PasswordSignin.Native.Issuance.Cookie, c.OTP.Signin.Issuer.Cookie, c.Session.Native.Cookie = lax, lax, lax
+	}
 	if extensions.passkey {
 		configureReferencePasskey(t, &c)
 		if extensions.passkeyKeyed {
@@ -2701,8 +2725,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.anonymizeOAuth {
 			userAnonymizationPolicy.socialLink = &referenceSocialOIDCPolicy{actor: authorization.SubjectID(c.PasswordSignup.PreAuth.ActorID)}
-			f.anonymizeOAuthIssuer = configureReferenceSocialOIDC(t, &c, origin, true, false)
+			if extensions.anonymizeOAuthProxy {
+				f.anonymizeOAuthIssuer = configureReferenceSocialOIDC(t, &c, origin, true, false, "https://production.example/oauth2/callback/proxy")
+			} else {
+				f.anonymizeOAuthIssuer = configureReferenceSocialOIDC(t, &c, origin, true, false)
+			}
 			configureReferenceOAuthAnonymization(t, &c)
+			if extensions.anonymizeOAuthProxy {
+				configureReferenceOAuthProxyAnonymization(t, &c)
+			}
 		}
 		if extensions.anonymizeExpiredDelivery {
 			configureReferenceExpiredDeliveryAnonymization(&c)
@@ -3381,6 +3412,17 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.socialOIDCHTTPSignin || extensions.socialOIDCHTTPSigninToken || extensions.socialOIDCHTTPPopup || extensions.oauthProxyPreview {
 		configureReferenceSocialSigninHTTP(t, &c)
+	}
+	if extensions.anonymizeOAuthProxy {
+		// Keep the policy and cookies the factors already bound.
+		policy, signin, otp, native := c.DurableAdmission.Policy, c.PasswordSignin.Native.Issuance.Cookie, c.OTP.Signin.Issuer.Cookie, c.Session.Native.Cookie
+		configureReferenceSocialSigninHTTP(t, &c)
+		c.DurableAdmission.Policy, c.PasswordSignin.Native.Issuance.Cookie, c.OTP.Signin.Issuer.Cookie, c.Session.Native.Cookie = policy, signin, otp, native
+		// The anonymization target's preview retains account associations,
+		// so the applied proxy consumer is selected.
+		f.anonymizeOAuthProxy = configureReferenceOAuthProxyPreview(t, &c, origin, f.anonymizeOAuthIssuer)
+		f.anonymizeOAuthProxy.previewPool = deps.PostgreSQL
+		c.OAuthProxyPreview.Native.RetainAccountAssociation = true
 	}
 	if extensions.socialOIDCHTTPPopup {
 		c.HTTPSocialOAuth.Popup = true
@@ -4401,7 +4443,7 @@ END $$`); err != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
 	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit || extensions.passkeyRemovalToolkit || extensions.passkeyLoginToolkit {
@@ -4415,7 +4457,7 @@ END $$`); err != nil {
 	if extensions.bearerIssuance != nil {
 		config.HTTP.Network.TenantHosts = append(config.HTTP.Network.TenantHosts, identityhttp.TenantHost{Host: "bearer-target.example", TenantID: otpTenant})
 	}
-	if extensions.oauthProxyPreview {
+	if extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy {
 		config.HTTP.Network.Limits.MaximumBodyBytes = referenceOAuthProxyPreviewBodyLimit
 	}
 	var server *reference.Server
@@ -5459,7 +5501,7 @@ END $$`); err != nil {
 		t.Cleanup(target.Close)
 		bearerTarget = referenceBearerHTTPSEndpoint{client: target.Client(), base: target.URL, origin: referenceBearerTargetOrigin}
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil {
 		if extensions.oauthProxyPreviewConsumer != nil {
 			client.Transport = referenceOAuthProxyPreviewConsumerTransport{next: client.Transport, host: strings.TrimPrefix(origin, "https://")}
 		} else {
@@ -5493,6 +5535,14 @@ END $$`); err != nil {
 	}
 	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil && fixture.eraseAfterAdmission {
 		installReferenceAbortedPasswordChangeCustodyHistory(t, ctx, f, stores, features, fixture.discoverAfterAdmission)
+	}
+	if f.anonymizeOAuthProxy != nil {
+		// The retaining preview's association table is operator-owned; the
+		// applied proxy consumer refuses startup until it exists.
+		if err := features.Initialize(ctx); !errors.As(err, new(identity.UnavailableError)) {
+			t.Fatal("the applied OAuth proxy consumer initialized without the association table", err)
+		}
+		applyReferenceProxyMaintenanceSource(t, ctx, deps.PostgreSQL, oauthpg.ProxyPreviewAssociationMigrationSource{Schema: c.SocialOAuth.Schema, Version: 100})
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal(err)

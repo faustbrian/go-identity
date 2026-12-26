@@ -66,6 +66,7 @@ type liveStores struct {
 	anonymizeNativeRecoveryRegenerationOutput       bool
 	anonymizeNativeTOTPURIOutput                    bool
 	anonymizeOAuthIssuer                            *referenceSocialOIDCIssuer
+	anonymizeOAuthProxy                             *referenceOAuthProxyPreviewProof
 	anonymizeNativeTOTPUnattachedEnrollmentRecovery bool
 	anonymizeNativeTOTPStepUpOutput                 bool
 	anonymizeNativeTrustedDeviceOutput              bool

@@ -69,7 +69,10 @@ type referenceOAuthProxyPreviewProof struct {
 	// the harness's default single-handoff proof sets it: consumers serve a
 	// port-qualified origin and may prove more than once, which the
 	// toolkit's original anonymous loopback graph does not admit.
-	toolkit    bool
+	toolkit bool
+	// anonymized expects the preview to refuse the genuine handoff of a user
+	// whose anonymization is admitted, without delivering a session.
+	anonymized bool
 	readerRole string
 	epoch      uint64
 }
@@ -630,6 +633,17 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 		p.proveGlobalCompromise(t, ctx, f, runtimePool, c, features, production, flow, func() (*http.Response, []byte) {
 			return call(browser, http.MethodPost, reference.OAuthProxyPreviewPath, string(payload), "")
 		}, readSessionCount, beforeSessions)
+		return
+	}
+	if p.anonymized {
+		refused, _ := call(browser, http.MethodPost, reference.OAuthProxyPreviewPath, string(payload), "")
+		// The kernel refuses the preparation as forbidden; the preview callback
+		// still reports that definite denial as unavailable (a recorded D2
+		// residual), so only the fail-closed outcome is asserted here.
+		if refused.StatusCode < 400 || len(refused.Cookies()) != 0 || readSessionCount() != beforeSessions {
+			t.Fatal("the preview delivered a session to a user whose anonymization is admitted", refused.StatusCode)
+		}
+		readSession(browser, false)
 		return
 	}
 	var completed *http.Response

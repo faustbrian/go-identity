@@ -327,6 +327,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			stale, staleCSRF := human.cookies, human.csrf
 			renewReferenceEmailLifecycleCheckpointSession(t, ctx, f, features, c, &targetTransport, url, origin, targetProfile+"@example.invalid", targetPassword, human)
 			requireReferenceSocialLinkDenied(t, ctx, &targetTransport, url, origin, stale, staleCSRF, "reference-anonymization-oauth-stale", "with a session the link made stale")
+			if proxy := f.anonymizeOAuthProxy; proxy != nil {
+				// A real two-origin proxied sign-in records the target's
+				// pseudonymous preview account association.
+				proxy.prove(t, ctx, c, features, &targetTransport, url, origin, human.user)
+			}
 		}
 	}
 	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
@@ -574,6 +579,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceOAuthAnonymization(t, ctx, f, features, owner, admin, result)
 	} else if worker, err := features.UserAnonymizationOAuth(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the OAuth worker")
+	}
+	if c.UserAnonymization.OAuthProxy != nil {
+		proveReferenceOAuthProxyAnonymization(t, ctx, f, features, owner, admin, result, c, &targetTransport, url, origin)
+	} else if worker, err := features.UserAnonymizationOAuthProxy(); err == nil || worker != nil {
+		t.Fatal("account anonymization alone enabled the OAuth proxy worker")
 	}
 	if c.UserAnonymization.APIKey != nil {
 		proveReferenceAPIKeyAnonymization(t, ctx, f, features, result)
