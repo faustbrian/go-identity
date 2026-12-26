@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A signin against a suppressed send is charged against the send's decoy
+  challenge and returns `otp.SigninDeniedError` with its recovery, exactly
+  like a wrong code, instead of `identity.ForbiddenError`. The decoy never
+  verifies, reserves or issues a session.
+
 - Add `EmailChangeService.ReconcileAbandonedEmailOTPChanges`: a trusted
   worker rolls back email OTP primary change confirmations abandoned with an
   expired lease, through the recovery-only coordinator; it never commits a

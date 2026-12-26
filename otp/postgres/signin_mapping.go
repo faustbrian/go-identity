@@ -263,15 +263,29 @@ func (c *AttemptCodec) restoreSigninCustodyContext(ctx context.Context, command 
 // recipient and browser shared by the session and phone-MFA profiles.
 func (c *AttemptCodec) validateSigninOriginal(spec identity.FeatureCommandSpec, attempt otp.AttemptBindings, version uint32, original otp.Challenge, recipient kernel.RecipientRecord) error {
 	fail := func() error { return ErrInvalidCommand }
+	b, err := c.validateSigninChallenge(spec, attempt, version, original)
+	if err != nil || validateSendRecipient(recipient, b.Scope, spec.Binding) != nil {
+		return fail()
+	}
+	if spec.Binding.OperationID == "identity.phone.signin" && (recipient.Identifier.Kind != identity.IdentifierPhone || recipient.Query.NormalizationProfile == "") {
+		return fail()
+	}
+	return nil
+}
+
+// validateSigninChallenge authenticates the original challenge, attempt and
+// browser without a recipient: a decoy signin has none to compare.
+func (c *AttemptCodec) validateSigninChallenge(spec identity.FeatureCommandSpec, attempt otp.AttemptBindings, version uint32, original otp.Challenge) (otp.ContinuationBindings, error) {
+	fail := func() (otp.ContinuationBindings, error) { return otp.ContinuationBindings{}, ErrInvalidCommand }
 	issued, err := original.Bindings()
 	if err != nil || version != issued.Digest.KeyVersion || issued.State != otp.ChallengeIssued || issued.Version != 1 || issued.UsedAttempts != 0 || issued.FailedAttempts != 0 || issued.Checks != 0 || attempt.CommandID != spec.Binding.CommandID || attempt.Mode != otp.AttemptModeConsume || spec.Operation != signinOperationForBinding(spec.Binding, spec.Operation.SubjectRequirement) || spec.Binding.ValidateFor(spec.Operation) != nil {
 		return fail()
 	}
 	b, err := issued.Continuation.Bindings()
-	if err != nil || b.Scope.Purpose != otp.PurposeSignin || validateSendRecipient(recipient, b.Scope, spec.Binding) != nil || !bytes.Equal(appendSendContinuation(nil, issued.Continuation), appendSendContinuation(nil, attempt.Continuation)) {
+	if err != nil || b.Scope.Purpose != otp.PurposeSignin || !bytes.Equal(appendSendContinuation(nil, issued.Continuation), appendSendContinuation(nil, attempt.Continuation)) {
 		return fail()
 	}
-	if spec.Binding.OperationID == "identity.phone.signin" && (b.Scope.Channel != otp.ChannelSMS || recipient.Identifier.Kind != identity.IdentifierPhone || recipient.Query.NormalizationProfile == "") {
+	if spec.Binding.OperationID == "identity.phone.signin" && b.Scope.Channel != otp.ChannelSMS {
 		return fail()
 	}
 	preauth, ok := b.Authorization.PreAuthTransaction()
@@ -285,7 +299,7 @@ func (c *AttemptCodec) validateSigninOriginal(spec identity.FeatureCommandSpec, 
 	if spec.Binding.OperationID == "identity.phone.signin" && (flow.Binding.Intent.Action != "identity.phone.signin" || flow.Binding.Intent.IdentifierBinding == ([32]byte{})) {
 		return fail()
 	}
-	return nil
+	return b, nil
 }
 
 func (c *AttemptCodec) validateSigninSelection(spec identity.FeatureCommandSpec, attempt otp.AttemptBindings, version uint32, original otp.Challenge, recipient kernel.RecipientRecord, authority AttemptAuthority, record session.Session) error {

@@ -190,9 +190,12 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 			err = ErrUnavailable
 		}
 	}()
-	originalCommand, custody, flow, err := s.source.restoreSource(ctx, r.TenantID, r.UserID, r.Caller, r.Flow, r.SendCommandID)
+	originalCommand, custody, flow, decoy, err := s.source.restoreSourceOrDecoy(ctx, r.TenantID, r.UserID, r.Caller, r.Flow, r.SendCommandID, true)
 	if err != nil {
 		return result, err
+	}
+	if decoy != nil {
+		return s.signinDecoy(ctx, r, token, flow, *decoy)
 	}
 	spec, _ := originalCommand.Feature()
 	issued, err := custody.challenge.Bindings()
@@ -489,18 +492,13 @@ func (s *SigninService) prepareSession(ctx context.Context, b identity.CommandBi
 	return session.SessionSpec{SessionID: string(id), FamilyID: string(family), TenantID: b.TenantID, UserID: r.User.ID, Audience: s.owner.signin.profile.Audience, Version: 1, FamilyVersion: 1, Remember: continuation.RememberPolicy, Authority: vector, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationOTP}, IssuedAt: now, LastActivityAt: now}, metadata, nil
 }
 
-type signinExecutor struct{ service *SigninService }
-
-func (e signinExecutor) ExecuteIssue(ctx context.Context, request session.IssueRequest) (session.IssueExecution, error) {
-	s := e.service
-	command, record, ok := request.OTPCommand()
-	if !ok || s == nil {
-		return session.IssueExecution{}, ErrInvalidCommand
-	}
+// signinPlan is the counted signin command's frozen coordinator plan, shared
+// by the session-issuing executor and the decoy denial.
+func (s *SigninService) signinPlan(ctx context.Context, command identity.Command) (identity.FeatureCommandSpec, kernel.CommandPlan, error) {
 	f, _ := command.Feature()
-	custody, err := s.owner.codec.restoreCustody(f)
+	custody, err := s.owner.codec.restoreCustodyContext(ctx, f)
 	if err != nil {
-		return session.IssueExecution{}, err
+		return f, kernel.CommandPlan{}, err
 	}
 	var version uint32
 	for _, field := range f.Fields {
@@ -510,19 +508,31 @@ func (e signinExecutor) ExecuteIssue(ctx context.Context, request session.IssueR
 	}
 	attempt, err := s.owner.codec.recordPlan(custody.record, version)
 	if err != nil {
-		return session.IssueExecution{}, err
+		return f, kernel.CommandPlan{}, err
 	}
 	plan, err := otpFeaturePlan(s.registry, s.owner, command, attempt, "otp_signin", s.owner.signin.auditEvent(), s.owner.signin.lifecycleEvent())
 	if err != nil {
-		return session.IssueExecution{}, err
+		return f, kernel.CommandPlan{}, err
 	}
 	if s.captcha != nil {
 		if s.owner.signin.captchaUse == nil {
-			return session.IssueExecution{}, ErrInvalidCommand
+			return f, kernel.CommandPlan{}, ErrInvalidCommand
 		}
 		plan.CaptchaEvidence = s.owner.signin.captchaUse
 	}
 	plan, err = s.coordinator.PrepareOTPReservationPlan(f.Binding, command, plan)
+	return f, plan, err
+}
+
+type signinExecutor struct{ service *SigninService }
+
+func (e signinExecutor) ExecuteIssue(ctx context.Context, request session.IssueRequest) (session.IssueExecution, error) {
+	s := e.service
+	command, record, ok := request.OTPCommand()
+	if !ok || s == nil {
+		return session.IssueExecution{}, ErrInvalidCommand
+	}
+	f, plan, err := s.signinPlan(ctx, command)
 	if err != nil {
 		return session.IssueExecution{}, err
 	}

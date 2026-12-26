@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -262,12 +263,29 @@ func (s *CheckService) planCaller(c authorization.DecisionContext, q identity.Re
 }
 
 func (s *CheckService) restoreSource(ctx context.Context, tenant identity.TenantID, user identity.UserID, caller authorization.DecisionContext, flow otp.SendFlow, id identity.CommandID) (identity.Command, issuanceCustody, nativeFlow, error) {
-	bad := func(err error) (identity.Command, issuanceCustody, nativeFlow, error) {
-		return identity.Command{}, issuanceCustody{}, nativeFlow{}, err
+	command, custody, native, _, err := s.restoreSourceOrDecoy(ctx, tenant, user, caller, flow, id, false)
+	return command, custody, native, err
+}
+
+// decoySource is a suppressed send's retained original: the request a real
+// send would have issued, its binding and initiation risk, for a signin
+// attempt that is charged against the send's decoy challenge.
+type decoySource struct {
+	request sendRequestRecord
+	binding identity.CommandBinding
+	risk    sendInitiationRisk
+}
+
+// restoreSourceOrDecoy is restoreSource; with decoy set, a suppressed send's
+// original returns as a decoySource instead of a refusal, so a signin
+// against it can be charged exactly like a wrong code.
+func (s *CheckService) restoreSourceOrDecoy(ctx context.Context, tenant identity.TenantID, user identity.UserID, caller authorization.DecisionContext, flow otp.SendFlow, id identity.CommandID, decoy bool) (identity.Command, issuanceCustody, nativeFlow, *decoySource, error) {
+	fail := func(err error) (identity.Command, issuanceCustody, nativeFlow, *decoySource, error) {
+		return identity.Command{}, issuanceCustody{}, nativeFlow{}, nil, err
 	}
 	kind, flowID, bearer, err := flow.Bindings()
 	if err != nil {
-		return bad(ErrInvalidCommand)
+		return fail(ErrInvalidCommand)
 	}
 	b := identity.CommandBinding{TenantID: tenant, UserID: user, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind}
 	subject := identity.FeatureSubjectUser
@@ -277,17 +295,40 @@ func (s *CheckService) restoreSource(ctx context.Context, tenant identity.Tenant
 	}
 	q := checkQuery(b, id, "identity.otp.send", true)
 	record, err := s.source.QueryPreparedFeature(ctx, q, s.planCaller(caller, q), kernel.FeatureRegistration{Contributor: s.sender.owner.Descriptor(), Operation: issuanceOperation(subject)}, s.sender.owner)
+	var forbidden identity.ForbiddenError
+	if decoy && user == "" && errors.As(err, &forbidden) {
+		// A suppressed send is mapped as a real send but journaled in its
+		// record-free form with no output. Only a signin selects its retained
+		// input, to be charged against its decoy; the decoy read requires the
+		// suppressed command itself committed.
+		q.RecordID = ""
+		issuance := kernel.FeatureRegistration{Contributor: s.sender.owner.Descriptor(), Operation: issuanceOperation(subject)}
+		suppressed := kernel.FeatureRegistration{Contributor: s.sender.owner.Descriptor(), Operation: suppressedSendOperation(subject)}
+		record = kernel.PreparedFeatureRecord{}
+		record.InputBinding, record.InputCiphertext, err = s.source.QueryExecutedRequestPreparation(ctx, q, s.planCaller(caller, q), issuance, suppressed, s.sender.owner)
+	}
 	if err != nil {
-		return bad(err)
+		return fail(err)
 	}
 	defer clear(record.InputCiphertext)
 	defer clear(record.OutputCiphertext)
 	input, err := s.sender.owner.store.restoreSendInitiation(ctx, record.InputBinding, record.InputCiphertext, bearer)
-	if err != nil || input.suppressed {
-		if err == nil {
-			err = identity.ForbiddenError{}
+	if err != nil {
+		return fail(err)
+	}
+	if input.suppressed {
+		// Only an anonymous pre-auth signin send can be suppressed for an
+		// unknown recipient; its decoy stands in for the real challenge.
+		continuation, _ := input.request.continuation.Bindings()
+		original, ok := continuation.Authorization.PreAuthTransaction()
+		if !decoy || kind != otp.FlowAuthorizationPreAuthTransaction || user != "" || !ok || continuation.Scope.Purpose != otp.PurposeSignin {
+			return fail(identity.ForbiddenError{})
 		}
-		return bad(err)
+		v, e := original.Bindings()
+		if e != nil || string(v.Binding.ID) != flowID {
+			return fail(identity.ForbiddenError{})
+		}
+		return identity.Command{}, issuanceCustody{}, nativeFlow{preauth: original, risk: input.risk}, &decoySource{request: input.request, binding: input.binding, risk: input.risk}, nil
 	}
 	// Actual possession does not authorize selecting another original flow that
 	// happens to share a token representation. Check the explicit variant and ID.
@@ -295,41 +336,41 @@ func (s *CheckService) restoreSource(ctx context.Context, tenant identity.Tenant
 	if kind == otp.FlowAuthorizationAuthenticatedSession {
 		original, ok := continuation.Authorization.AuthenticatedSession()
 		if !ok {
-			return bad(identity.ForbiddenError{})
+			return fail(identity.ForbiddenError{})
 		}
 		v, e := original.Bindings()
 		if e != nil || v.SessionID != flowID {
-			return bad(identity.ForbiddenError{})
+			return fail(identity.ForbiddenError{})
 		}
 	} else {
 		original, ok := continuation.Authorization.PreAuthTransaction()
 		if !ok {
-			return bad(identity.ForbiddenError{})
+			return fail(identity.ForbiddenError{})
 		}
 		v, e := original.Bindings()
 		if e != nil || string(v.Binding.ID) != flowID {
-			return bad(identity.ForbiddenError{})
+			return fail(identity.ForbiddenError{})
 		}
 	}
 	original, err := s.sender.owner.mapInitiatedSend(ctx, input)
 	if err != nil {
-		return bad(err)
+		return fail(err)
 	}
 	generated, plan, err := s.sender.owner.RestoreFeaturePreparation(ctx, original, record.OutputGeneration, record.OutputCiphertext)
 	if err != nil {
-		return bad(err)
+		return fail(err)
 	}
 	// A selected send's consumed CAPTCHA use is not part of OTP challenge
 	// custody; authenticate and remove it before reading the challenge.
 	if generated, _, _, err = s.sender.owner.withoutSendCaptcha(generated, plan); err != nil {
-		return bad(err)
+		return fail(err)
 	}
 	custody, native, err := s.sender.owner.store.authenticateIssuance(ctx, generated)
 	if err != nil {
-		return bad(err)
+		return fail(err)
 	}
 	native.risk = input.risk
-	return generated, custody, native, nil
+	return generated, custody, native, nil, nil
 }
 
 func (s *CheckService) requireCurrent(ctx context.Context, b identity.CommandBinding, expected AttemptAuthority, flow nativeFlow) error {

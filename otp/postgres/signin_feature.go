@@ -60,11 +60,20 @@ func (p *Contributor) signinFactors(command identity.Command, plan kernel.OTPAtt
 // refused by the recipient's factor state before the attempt was prepared;
 // it is charged as a denial, exactly like a wrong code, instead of being
 // refused, so the refusal reveals nothing about the account's MFA state.
-// Reservation and protected apply keep signinFactors' strict refusal.
+// Reservation and protected apply keep signinFactors' strict refusal, which
+// also refuses decoy custody outright.
 func (p *Contributor) countedSigninFactors(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, bool, error) {
 	f, ok := command.Feature()
 	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) {
 		return "", 0, false, false, nil
+	}
+	if signinDecoyCommand(f) {
+		// A suppressed send's decoy never verifies: the attempt is charged as
+		// a denial whatever the code, exactly like a wrong code.
+		if err := p.codec.restoreSigninDecoyContext(ctx, command, plan); err != nil {
+			return "", 0, false, false, countedRestoreFailure(ctx)
+		}
+		return "", 0, false, true, nil
 	}
 	if p.signin.phoneMFA && p.codec.phoneMFASigninCommandContext(ctx, f, plan) {
 		c, err := p.codec.restorePhoneMFASigninContext(ctx, command, plan, true)
@@ -148,6 +157,10 @@ func (p *Contributor) validateSigninCommand(command identity.Command, plan kerne
 	}
 	if err := p.ValidateOTPAttemptCommand(command, *plan.OTP); err != nil {
 		return err
+	}
+	if signinDecoyCommand(f) {
+		// Decoy custody has no session to compare; it can only be charged.
+		return p.codec.restoreSigninDecoy(command, *plan.OTP)
 	}
 	record, _, err := p.codec.restoreSignin(command, *plan.OTP)
 	if err != nil {
