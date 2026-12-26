@@ -88,7 +88,7 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 			return passwordpg.NewUsernameSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
 		}
 		if n.Phone != nil {
-			if c.PhoneSignin == nil || c.PhoneSignin.TrustedDeviceUse != nil || (c.PhoneSignin.TOTP != nil) != (m != nil) {
+			if c.PhoneSignin == nil || (c.PhoneSignin.TOTP != nil) != (m != nil) {
 				return nil, invalidPhoneSigninCaptcha()
 			}
 			if m != nil {

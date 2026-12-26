@@ -137,7 +137,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		if p.Origin != base.deployment.Origin || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
 			return nil, invalid
 		}
-		out.phone = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.PhoneSignin.TOTP.Completion.MaximumDuration}
+		out.phone = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.PhoneSignin.TOTP.Completion.MaximumDuration, trustedDevice: c.PhoneSignin.selectsTrustedDeviceIssuance()}
 	}
 	if h.VerificationTOTPVerify {
 		if c.PasswordSignup == nil || c.PasswordSignup.PreAuth == nil || c.PasswordSignup.VerificationSignin == nil || c.PasswordSignup.VerificationSignin.TOTP == nil || c.PasswordSignup.VerificationTOTP == nil {
@@ -321,7 +321,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 			return nil, identity.InvalidInputError{Field: "reference_http_phone_totp"}
 		}
 		p := h.phone
-		config.PhonePasswordTOTPVerify = &mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
+		config.PhonePasswordTOTPVerify = &mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, TrustedDevice: p.trustedDevice}
 	}
 	if h != nil && h.username != nil {
 		owner, err := f.UsernameTOTP()

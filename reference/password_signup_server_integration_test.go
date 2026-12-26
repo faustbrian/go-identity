@@ -3037,6 +3037,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 			if extensions.phoneTOTPHTTP {
 				c.HTTPMFA.PhonePasswordTOTPVerify = true
+				if extensions.passwordTOTPTrustedDevice != nil {
+					// The phone-password completion issues the remembered
+					// device the shared password policy describes.
+					c.PhoneSignin.TOTP.EnableTrustedDeviceIssuance = true
+				}
 			}
 			if fixture := extensions.phoneTrustedDeviceIssuance; fixture != nil {
 				fixture.configure(t)

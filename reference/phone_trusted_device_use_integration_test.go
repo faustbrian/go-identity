@@ -4,12 +4,16 @@ package reference_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/reference"
@@ -41,6 +45,94 @@ func TestReferencePhonePasswordTrustedDeviceUseHistoricalRotationPostgres(t *tes
 	}, true)
 	if !fixture.completed || !historical.completed {
 		t.Fatal("phone/password continuation did not exercise genuine retained device rotation")
+	}
+}
+
+// Phone sign-in over HTTPS completes the original continuation with the
+// account's remembered device, as the email route does, and asks for a
+// factor without it.
+func TestReferencePhonePasswordTrustedDeviceUseHTTPS(t *testing.T) {
+	fixture := &referenceTrustedDeviceUseFixture{phone: true, phoneHTTPS: true}
+	proveReferencePhoneTrustedDeviceUseHTTPS(t, fixture, nil)
+}
+
+// With phone sign-in CAPTCHA selected, the CAPTCHA-verified attempt still
+// completes with the remembered device; no CAPTCHA is asked for again.
+func TestReferencePhonePasswordCaptchaTrustedDeviceUseHTTPS(t *testing.T) {
+	journey := &referencePhoneSigninCaptchaJourney{deviceUse: true}
+	fixture := &referenceTrustedDeviceUseFixture{phone: true, phoneHTTPS: true, phoneCaptcha: journey}
+	proveReferencePhoneTrustedDeviceUseHTTPS(t, fixture, journey)
+}
+
+func proveReferencePhoneTrustedDeviceUseHTTPS(t *testing.T, fixture *referenceTrustedDeviceUseFixture, captcha *referencePhoneSigninCaptchaJourney) {
+	t.Helper()
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true,
+		mfaEnrollment: true, passwordMFA: true,
+		passwordTOTPTrustedDevice: &referencePasswordTOTPTrustedDeviceFixture{trustRequested: true},
+		trustedDeviceUse:          fixture, phoneSigninCaptcha: captcha,
+	}, true)
+	if !fixture.completed {
+		t.Fatal("phone HTTPS sign-in did not reuse the genuine persisted device")
+	}
+}
+
+func (p *referenceTrustedDeviceUseFixture) provePhoneHTTPS(t *testing.T, ctx context.Context, stores liveStores, client *http.Client, base, origin string) {
+	t.Helper()
+	p.mu.Lock()
+	device, expectedUser := p.device, p.authorizationOwner
+	p.mu.Unlock()
+	value, err := device.Reveal()
+	if err != nil || expectedUser == "" {
+		t.Fatal("genuine remembered-device custody unavailable", err)
+	}
+	invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
+	signin := func(token string, withDevice bool) (*http.Response, passwordhttp.SigninResponse) {
+		t.Helper()
+		response, wire := invoke(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "phone-password", "identifier": "+12025550123", "remember": false}, "", "", nil)
+		var flow sessionhttp.PreAuthResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued {
+			t.Fatal("phone flow unavailable", response.StatusCode)
+		}
+		cookies := response.Cookies()
+		if withDevice {
+			cookies = append(cookies, &http.Cookie{Name: "__Host-identity_trusted_device", Value: value})
+		}
+		body := map[string]any{"flowID": flow.FlowID, "phoneNumber": "+12025550123", "password": "synthetic-registration-password", "callbackURL": origin + "/reset", "remember": false}
+		if p.phoneCaptcha != nil {
+			p.phoneCaptcha.originalFlow.Store(string(flow.FlowID))
+			if token != "" {
+				body["captchaToken"] = token
+			}
+		}
+		response, wire = invoke(http.MethodPost, "/v1/phone/password-signin", body, "", "", cookies)
+		var out passwordhttp.SigninResponse
+		_ = json.Unmarshal(wire, &out)
+		return response, out
+	}
+	if p.phoneCaptcha != nil {
+		p.phoneCaptcha.mfaStarted.Store(true)
+		// The remembered device never stands in for the CAPTCHA response.
+		if response, out := signin("", true); response.StatusCode != http.StatusBadRequest || out.SignedIn || len(response.Cookies()) != 0 {
+			t.Fatal("a remembered device signed in without the CAPTCHA response", response.StatusCode)
+		}
+	}
+	// Without the device, the enrolled account is asked for its factor.
+	response, out := signin(referenceSignupCaptchaToken, false)
+	if response.StatusCode != http.StatusOK || !out.ChallengeRequired || out.SignedIn || response.Header.Get("X-MFA-Token") == "" {
+		t.Fatal("an enrolled phone sign-in without its device was not challenged", response.StatusCode, out.Error)
+	}
+	// With it, the same route completes the continuation at sign-in.
+	response, out = signin(referenceFreshCaptchaToken, true)
+	if response.StatusCode != http.StatusOK || !out.SignedIn || out.SessionID == "" || out.ChallengeRequired || response.Header.Get("X-MFA-Token") != "" || response.Header.Get("X-CSRF-Token") == "" {
+		t.Fatal("phone HTTPS sign-in did not complete with the remembered device", response.StatusCode, out.Error)
+	}
+	var owner string
+	if err := stores.pool.Raw().QueryRow(ctx, `SELECT user_id FROM session_store.sessions WHERE tenant_id=$1 AND session_id=$2`, otpTenant, out.SessionID).Scan(&owner); err != nil || owner != string(expectedUser) {
+		t.Fatal("the remembered-device phone session belongs to another account", err)
+	}
+	if p.phoneCaptcha != nil {
+		p.phoneCaptcha.proved.Store(true)
 	}
 }
 

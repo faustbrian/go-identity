@@ -28,6 +28,12 @@ func TestPhoneSigninCaptchaSelectionRejectsOtherAuthenticationProfiles(t *testin
 	if err := validatePhoneSigninCaptchaSelection(config()); err != nil {
 		t.Fatal("explicit single-factor phone selection was rejected", err)
 	}
+	// A CAPTCHA-verified phone attempt may complete with a remembered device.
+	withDevice := config()
+	withDevice.PhoneSignin.TrustedDeviceUse = &PasswordTrustedDeviceUseConfiguration{}
+	if err := validatePhoneSigninCaptchaSelection(withDevice); err != nil {
+		t.Fatal("phone CAPTCHA with remembered-device sign-in was rejected", err)
+	}
 	// A CAPTCHA-verified phone attempt may continue to phone MFA.
 	withMFA := config()
 	withMFA.PhoneSignin.TOTP = &PhoneTOTPConfiguration{}
@@ -42,9 +48,6 @@ func TestPhoneSigninCaptchaSelectionRejectsOtherAuthenticationProfiles(t *testin
 		{"missing original phone policy", func(c *StoreConfiguration) { c.PhoneSignin.Policy = nil }},
 		{"missing original preauth", func(c *StoreConfiguration) { c.PasswordSignin.PreAuth = nil }},
 		{"bearer", func(c *StoreConfiguration) { c.PasswordSignin.Native.Transport = password.BearerSignin }},
-		{"phone remembered device", func(c *StoreConfiguration) {
-			c.PhoneSignin.TrustedDeviceUse = &PasswordTrustedDeviceUseConfiguration{}
-		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := config()

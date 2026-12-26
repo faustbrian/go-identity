@@ -30,6 +30,13 @@ func TestReferencePostgresPhonePasswordTOTPHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPHTTP: true, mfaEnrollment: true}, true)
 }
 
+// The phone-password completion over HTTPS honors the trust-device choice
+// and delivers the remembered-device cookie beside the session.
+func TestReferencePostgresPhonePasswordTOTPTrustedDeviceHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPHTTP: true, mfaEnrollment: true,
+		passwordTOTPTrustedDevice: &referencePasswordTOTPTrustedDeviceFixture{trustRequested: true}}, true)
+}
+
 func TestReferencePostgresPhonePasswordTOTPIndependent(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPOnly: true, mfaEnrollment: true}, true)
 }

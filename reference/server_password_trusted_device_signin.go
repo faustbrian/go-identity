@@ -35,8 +35,20 @@ func (s *Server) selectPasswordTrustedDeviceSignin(f FeatureSet, signing *passwo
 	if err != nil {
 		return invalid
 	}
+	service, err := withReferenceTrustedDeviceSignin(signing, owner)
+	if err != nil {
+		return invalid
+	}
+	signing.Service = service
+	return nil
+}
+
+// withReferenceTrustedDeviceSignin wraps a password-first sign-in route's
+// service so a remembered device completes its original continuation through
+// the native device-use owner.
+func withReferenceTrustedDeviceSignin(signing *passwordhttp.SigninConfig, owner MFATrustedDeviceUseService) (passwordhttp.SigninService, error) {
 	actor, revision := signing.ActorID, signing.PolicyRevision
-	service, err := passwordhttp.WithTrustedDeviceSignin(signing.Service, func(ctx context.Context, r passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+	return passwordhttp.WithTrustedDeviceSignin(signing.Service, func(ctx context.Context, r passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
 		caller := authorization.DecisionContext{
 			CorrelationID: string(r.CommandID), PolicyRevision: revision,
 			Request: authorization.Request{
@@ -60,9 +72,4 @@ func (s *Server) selectPasswordTrustedDeviceSignin(f FeatureSet, signing *passwo
 		result.Successor, result.SuccessorExpiresAt, err = out.TrustedDevice.Bindings()
 		return result, err
 	})
-	if err != nil {
-		return invalid
-	}
-	signing.Service = service
-	return nil
 }

@@ -56,7 +56,11 @@ func TestReferencePasswordTrustedDeviceUseFromRealIssuance(t *testing.T) {
 }
 
 type referenceTrustedDeviceUseFixture struct {
-	phone                    bool
+	phone bool
+	// phoneHTTPS proves phone remembered-device use at HTTPS sign-in;
+	// phoneCaptcha additionally selects phone sign-in CAPTCHA.
+	phoneHTTPS               bool
+	phoneCaptcha             *referencePhoneSigninCaptchaJourney
 	browser                  *referenceTrustedDeviceUseHTTPSFixture
 	historical               *referenceTrustedDeviceUseHistoricalFixture
 	faultMode                string
@@ -209,6 +213,11 @@ func (p *referenceTrustedDeviceUseFixture) prove(t *testing.T, ctx context.Conte
 	}
 	if p.historical != nil {
 		p.historical.prove(t, ctx, stores, features, client, base, origin, factor, secret, p)
+		p.completed = true
+		return
+	}
+	if p.phone && p.phoneHTTPS {
+		p.provePhoneHTTPS(t, ctx, stores, client, base, origin)
 		p.completed = true
 		return
 	}

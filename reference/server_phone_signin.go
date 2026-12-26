@@ -52,7 +52,19 @@ func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f Featur
 	if _, selected := owner.(composedPhoneSigninCaptcha); selected {
 		selectFeature = passwordhttp.NewPhoneSigninFeatureWithCaptcha
 	}
-	feature, err := selectFeature(passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout, MFAContinuation: h.mfaContinuation})
+	config := passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout, MFAContinuation: h.mfaContinuation}
+	// A selected phone remembered-device owner completes the phone
+	// continuation at sign-in, as the email route does.
+	if native := s.state.features.phoneSignin; native != nil && native.trustedDeviceUse != nil {
+		devices, err := f.PhoneTrustedDeviceUse()
+		if err != nil {
+			return nil, err
+		}
+		if config.Service, err = withReferenceTrustedDeviceSignin(&config, devices); err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_phone_signin"}
+		}
+	}
+	feature, err := selectFeature(config)
 	if err != nil {
 		return nil, err
 	}

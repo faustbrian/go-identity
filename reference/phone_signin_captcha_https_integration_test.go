@@ -32,8 +32,11 @@ import (
 type referencePhoneSigninCaptchaJourney struct {
 	// mfa continues the CAPTCHA-verified attempt to a security-key MFA
 	// challenge; mfaStarted marks that part of the journey.
-	mfa                           bool
-	mfaStarted                    atomic.Bool
+	mfa        bool
+	mfaStarted atomic.Bool
+	// deviceUse defers the journey to the remembered-device fixture, which
+	// signs in with CAPTCHA and the device.
+	deviceUse                     bool
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
 	providerCalls                 func() int32
@@ -163,6 +166,9 @@ func (j *referencePhoneSigninCaptchaJourney) prove(t *testing.T, ctx context.Con
 	t.Helper()
 	const number = "+12025550123"
 	const candidate = "synthetic-registration-password"
+	if j.deviceUse {
+		return
+	}
 	if j.mfa {
 		j.mfaStarted.Store(true)
 		invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)

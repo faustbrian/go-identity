@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Phone/password sign-in over HTTPS completes with the account's remembered
+  device whenever PhoneSignin.TrustedDeviceUse is selected, and the
+  phone-password TOTP completion issues one when PhoneSignin.TOTP selects
+  trusted-device issuance. Phone sign-in CAPTCHA composes with remembered
+  devices; the device never replaces the CAPTCHA response.
+
 - Email/password sign-in CAPTCHA composes with Session.LastLoginMethod, under
   the same history and TOTP-only MFA rules as without CAPTCHA.
 
