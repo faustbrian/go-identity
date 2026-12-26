@@ -166,3 +166,39 @@ func TestVerifyDispatchKeepsPhoneOTPUnderMiddleware(t *testing.T) {
 		}
 	}
 }
+
+// Phone/password completion is reached only by its own exact variant, under
+// middleware, and never by an absent, unknown or other-primary variant.
+func TestVerifyDispatchPhonePasswordIsStrict(t *testing.T) {
+	var hooks, phone, password, phoneOTP int
+	pipeline := func(calls *int) http.Handler {
+		p, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[bool]{MaximumDuration: time.Second, Decode: func(*http.Request) (bool, error) { return true, nil }, Authenticate: func(_ *http.Request, s bool) (bool, error) { return s, nil }, Admit: func(*http.Request, bool) error { return nil }, Handle: func(w http.ResponseWriter, _ *http.Request, _ bool) { *calls++; w.WriteHeader(http.StatusNoContent) }, Reject: func(http.ResponseWriter, *http.Request, error) { t.Fatal("pipeline denied") }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	hook := []identityhttp.MiddlewareDescriptor{{Owner: "identity/mfa", Middleware: identityhttp.Middleware{Name: "verify-hook", Phase: identityhttp.MiddlewareBeforeAuth, Order: 1, Handler: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hooks++; next.ServeHTTP(w, r) })
+	}}}}
+	h, err := (&verifyDispatch{phonePassword: pipeline(&phone), phoneOTP: pipeline(&phoneOTP)}).WithOperationMiddleware(hook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, variant := range []string{"phone-password", "", "password", "username", "phone", "PHONE-PASSWORD", "unknown"} {
+		phone, password, phoneOTP, hooks = 0, 0, 0, 0
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", nil)
+		if variant != "" {
+			r.Header.Set("X-MFA-Variant", variant)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if variant == "phone-password" {
+			if w.Code != http.StatusNoContent || phone != 1 || hooks != 1 || phoneOTP != 0 {
+				t.Fatal("phone-password variant missed its pipeline", w.Code)
+			}
+		} else if w.Code != http.StatusBadRequest || phone != 0 || password != 0 || phoneOTP != 0 {
+			t.Fatal("a non-phone-password variant reached a completion owner", variant, w.Code)
+		}
+	}
+}

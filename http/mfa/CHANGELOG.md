@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add FeatureConfig.PhonePasswordTOTPVerify: verified-phone/password plus
+  TOTP completion on POST /v1/mfa/totp-verify, selected only by singleton
+  X-MFA-Variant: phone-password. It is never a default or a fallback.
+
 - Add NewSecurityKeyAssertVerifyHandler and
   FeatureConfig.SecurityKeyAssertVerify: POST
   /v1/mfa/security-key-assert-verify completes a password-origin MFA

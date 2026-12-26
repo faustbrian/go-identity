@@ -49,8 +49,11 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 	if selected.TOTPVerify == nil {
 		selected.TOTPVerify = selected.PhoneOTPTOTPVerify
 	}
+	if selected.TOTPVerify == nil {
+		selected.TOTPVerify = selected.PhonePasswordTOTPVerify
+	}
 	wire := combinedVerifyWire(selected)
-	if c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil {
+	if c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.PhonePasswordTOTPVerify == nil {
 		return wire
 	}
 	var definition map[string]any
@@ -72,6 +75,9 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 	if c.PhoneOTPTOTPVerify != nil {
 		definition["description"] = definition["description"].(string) + " Phone SMS-code/TOTP completion requires singleton X-MFA-Variant: phone-otp, the X-MFA-Token continuation from phone signin and its exact original browser. It never becomes a default or accepts password, email or passkey provenance."
 	}
+	if c.PhonePasswordTOTPVerify != nil {
+		definition["description"] = definition["description"].(string) + " Verified-phone/password completion requires singleton X-MFA-Variant: phone-password, the X-MFA-Token continuation from phone password signin and its exact original browser. It never becomes a default or accepts email, username or SMS-code provenance."
+	}
 	var variants []string
 	if c.EnrollmentConfirmation != nil {
 		variants = append(variants, "enrollment")
@@ -91,6 +97,9 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 	if c.PhoneOTPTOTPVerify != nil {
 		variants = append(variants, "phone-otp")
 	}
+	if c.PhonePasswordTOTPVerify != nil {
+		variants = append(variants, "phone-password")
+	}
 	parameters := definition["parameters"].([]any)
 	found := false
 	for _, parameter := range parameters {
@@ -105,9 +114,9 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 		parameters = append(parameters, map[string]any{"name": "X-MFA-Variant", "in": "header", "required": c.TOTPVerify == nil && c.PasswordTOTPVerify == nil, "schema": map[string]any{"type": "string", "enum": variants}})
 	}
 	definition["parameters"] = parameters
-	if c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil {
+	if c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil || c.PhonePasswordTOTPVerify != nil {
 		var callbacks, origins []string
-		for _, login := range []*TOTPVerifyConfig{c.TOTPVerify, c.PasswordTOTPVerify, c.VerificationTOTPVerify, c.UsernameTOTPVerify, c.PasskeyTOTPVerify, c.PhoneOTPTOTPVerify} {
+		for _, login := range []*TOTPVerifyConfig{c.TOTPVerify, c.PasswordTOTPVerify, c.VerificationTOTPVerify, c.UsernameTOTPVerify, c.PasskeyTOTPVerify, c.PhoneOTPTOTPVerify, c.PhonePasswordTOTPVerify} {
 			if login == nil {
 				continue
 			}
