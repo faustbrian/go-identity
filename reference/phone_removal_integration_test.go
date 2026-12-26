@@ -512,6 +512,12 @@ FROM identity.users u WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user
 	if sent.CommandID != "" {
 		afterOTP, payload := call("/v1/phone/signin", map[string]any{"flowID": flow.FlowID, "sendCommandID": sent.CommandID, "code": code}, browser, "")
 		var deniedOTP otphttp.SigninResponse
+		// The signin source no longer re-resolves the recipient, so that a
+		// removed or withdrawn phone looks like any other to the caller. The
+		// correct code is therefore compared and counted as one used attempt,
+		// then the protected phase refuses the removed phone: nothing else
+		// changes and no session or credential is issued.
+		expected[6]++
 		if afterOTP.StatusCode < 400 || afterOTP.StatusCode == 429 || json.Unmarshal(payload, &deniedOTP) != nil || deniedOTP.CommitOutcome == "committed" || deniedOTP.SignedIn || len(afterOTP.Cookies()) != 0 || afterOTP.Header.Get("X-CSRF-Token") != "" || snapshot() != expected {
 			t.Fatal("preissued phone OTP denial lost authority/effect custody", afterOTP.StatusCode, deniedOTP.CommitOutcome, deniedOTP.SignedIn)
 		}
