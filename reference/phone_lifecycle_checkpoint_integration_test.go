@@ -12,7 +12,6 @@ import (
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
-	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 // proveReferencePhoneLifecycleCheckpoint runs the native identity/phone
@@ -22,27 +21,8 @@ import (
 // graph has no phone writer.
 func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, admitted identity.CommandResult) {
 	t.Helper()
-	history, err := (kernel.PhoneVerificationHistoryMigrationSource{Base: kernel.LifecyclePositionMigrationSource{Base: kernel.MigrationSource{}, Version: 4702}, Version: 4706}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	steps, err := kernel.PhoneAnonymizationMigrationSource{Version: 9804}.Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, step := range []migrations.Migration{history[len(history)-1], steps[0]} {
-		tx, err := f.pool.Raw().Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
-			_ = tx.Rollback(ctx)
-			t.Fatal(step.Name(), err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// installReferenceLaneOwnerStorage installed the phone storage before
+	// startup, the documented operator way.
 	tenant, target := string(admitted.Binding.TenantID), string(admitted.Binding.UserID)
 	var neighbor string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity.users WHERE tenant_id=$1 AND user_id<>$2 ORDER BY user_id LIMIT 1`, tenant, target).Scan(&neighbor); err != nil {
@@ -245,6 +225,20 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	readCounts()
 	if retired != 1 {
 		t.Fatal("purge removed an unexpired row", retired)
+	}
+	// Storage altered after startup fails closed inside the operation.
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.phone_verification_history_retired ADD COLUMN storage_probe integer`); err != nil {
+		t.Fatal(err)
+	}
+	var storage reference.UserAnonymizationOwnerStorageError
+	if _, err := owner.PurgeExpiredPhoneVerificationHistory(ctx, command.TenantID, 10); !errors.As(err, &storage) || storage.Consumer != "identity/phone" {
+		t.Fatal("altered phone storage did not refuse the operation", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.phone_verification_history_retired DROP COLUMN storage_probe`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ApplyToOwner(ctx, scope); err != nil {
+		t.Fatal("restored phone storage still refused", err)
 	}
 }
 

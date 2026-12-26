@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Breaking startup prerequisite: any composition that selects the user
+  anonymization owner-application chain now requires the operator-installed
+  identity/email and identity/phone anonymization storage
+  (`EmailAnonymizationRetirementMigrationSource`, email
+  `LifecycleCheckpointMigrationSource`, the phone verification history and
+  `PhoneAnonymizationMigrationSource`), because the email and phone owner
+  applications are implied with the chain. `Initialize` and readiness verify
+  its exact shape and refuse with `UserAnonymizationOwnerStorageError`
+  (readiness reports `schema_incompatible`); Reference never installs or
+  adopts this storage. The owners repeat the check inside each operation.
+
 - `ReconcileOrganizationDeletion` settles the identity/impersonation
   consumer not applicable: impersonation holds no organization authority.
   Set `OrganizationDeletionClosureConfiguration.ImpersonationEvidenceKey`

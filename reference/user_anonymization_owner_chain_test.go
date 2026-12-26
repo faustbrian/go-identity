@@ -192,3 +192,11 @@ func TestUserAnonymizationOAuthProxyVariant(t *testing.T) {
 		t.Fatal("an uncomposed proxy consumer added history", err)
 	}
 }
+
+func TestUserAnonymizationOwnerStorageErrorIsTypedUnavailable(t *testing.T) {
+	err := error(UserAnonymizationOwnerStorageError{Consumer: "identity/phone"})
+	var storage UserAnonymizationOwnerStorageError
+	if !errors.As(err, &storage) || storage.Consumer != "identity/phone" || !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("owner storage refusal lost its type or class", err)
+	}
+}

@@ -114,31 +114,6 @@ func renewReferenceEmailLifecycleCheckpointSession(t *testing.T, ctx context.Con
 
 func prepareReferenceEmailLifecycleCheckpoint(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, user organizationTestHuman, rawPassword, origin string) {
 	t.Helper()
-	for _, source := range []migrations.Source{kernel.EmailAnonymizationRetirementMigrationSource{IndexVersion: 9801, CutoverVersion: 9802}, emailpg.LifecycleCheckpointMigrationSource{Version: 9803}} {
-		steps, err := source.Load(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, step := range steps {
-			if step.TransactionMode() == migrations.TransactionModeNone {
-				if _, err := f.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
-					t.Fatal(step.Name(), err)
-				}
-			} else {
-				tx, err := f.pool.Raw().Begin(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
-					_ = tx.Rollback(ctx)
-					t.Fatal(step.Name(), err)
-				}
-				if err := tx.Commit(ctx); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-	}
 	if len(user.cookies) != 1 {
 		t.Fatal("missing original target cookie")
 	}
@@ -333,6 +308,19 @@ func proveReferenceEmailLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	if err != nil || statusErr != nil || reapplied != applied || status != applied || applications != 1 {
 		t.Fatal("email owner application was not recorded exactly once", err, statusErr, applications)
 	}
+	// Storage altered after startup fails closed inside the operation.
+	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER keep_email_lifecycle_checkpoint ON identity_email.lifecycle_checkpoints`); err != nil {
+		t.Fatal(err)
+	}
+	var storage reference.UserAnonymizationOwnerStorageError
+	// Re-apply reads the checkpoint through the completion source, which
+	// verifies the storage inside the same transaction.
+	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/email" {
+		t.Fatal("altered email storage did not refuse the operation", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `CREATE TRIGGER keep_email_lifecycle_checkpoint BEFORE UPDATE OR DELETE ON identity_email.lifecycle_checkpoints FOR EACH ROW EXECUTE FUNCTION identity_email.keep_lifecycle_checkpoint()`); err != nil {
+		t.Fatal(err)
+	}
 	deny()
 	if controls() != originalControls {
 		t.Fatal("email checkpoint changed phone/neighbor identifiers")
@@ -340,5 +328,74 @@ func proveReferenceEmailLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	var original bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*)=2 AND bool_and(removed AND key_version=$4 AND reuse_until-retired_at=interval '1 day') FROM identity.identifier_retirements WHERE tenant_id=$1 AND user_id=$2 AND command_id=$3`, string(command.TenantID), string(command.SubjectID), string(command.CommandID), int64(directory.CurrentIdentifierKeyVersion)).Scan(&original); err != nil || !original {
 		t.Fatal("native retirement key/cooldown custody changed", err)
+	}
+}
+
+// installReferenceLaneOwnerStorage installs the email and phone owners'
+// native storage the documented operator way, with each source's native SQL,
+// before the graph starts. Startup refuses an anonymization graph whose
+// composed email or phone owner application lacks it. A step whose objects a
+// fixture already installed is skipped.
+func installReferenceLaneOwnerStorage(t *testing.T, ctx context.Context, f liveStores) {
+	t.Helper()
+	history, err := (kernel.PhoneVerificationHistoryMigrationSource{Base: kernel.LifecyclePositionMigrationSource{Base: kernel.MigrationSource{}, Version: 4702}, Version: 4706}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []migrations.Migration
+	for _, source := range []migrations.Source{kernel.EmailAnonymizationRetirementMigrationSource{IndexVersion: 9801, CutoverVersion: 9802}, emailpg.LifecycleCheckpointMigrationSource{Version: 9803}, kernel.PhoneAnonymizationMigrationSource{Version: 9804}} {
+		loaded, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		steps = append(steps, loaded...)
+	}
+	steps = append(steps, history[len(history)-1])
+	marker := map[string]string{
+		"identity_email_anonymization_retirement_index":   "identity.identity_identifier_retirement_command_target",
+		"identity_email_anonymization_retirement_cutover": "",
+		"identity_email_lifecycle_checkpoints":            "identity_email.lifecycle_checkpoints",
+		"identity_phone_anonymization":                    "identity.phone_lifecycle_checkpoints",
+		"identity_phone_verification_history":             "identity.phone_verification_tracking",
+	}
+	for _, step := range steps {
+		object, known := marker[step.Name()]
+		if !known {
+			t.Fatal("unexpected owner storage step", step.Name())
+		}
+		if step.Name() == "identity_email_anonymization_retirement_cutover" {
+			var cut bool
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conname='identifier_retirements_command_target_key')`).Scan(&cut); err != nil {
+				t.Fatal(err)
+			}
+			if cut {
+				continue
+			}
+		} else {
+			var exists bool
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, object).Scan(&exists); err != nil {
+				t.Fatal(err)
+			}
+			if exists {
+				continue
+			}
+		}
+		if step.TransactionMode() == migrations.TransactionModeNone {
+			if _, err := f.pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal(step.Name(), err)
+			}
+			continue
+		}
+		tx, err := f.pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal(step.Name(), err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

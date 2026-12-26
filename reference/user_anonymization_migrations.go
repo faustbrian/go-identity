@@ -190,6 +190,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return identity.UnavailableError{}
 		}
 	}
+	if err := s.requireLaneOwnerStorage(ctx, n); err != nil {
+		return err
+	}
 	if cache := n.sessionCacheCleanup; cache != nil {
 		present, err := sessionCacheInvalidationStorageGuard(cache.repository.Schema).exists(ctx, s.state)
 		if err != nil {

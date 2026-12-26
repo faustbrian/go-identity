@@ -193,6 +193,14 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("schema_unavailable")
 		}
 	}
+	if owner := state.features.userAnonymization; owner != nil {
+		var storage UserAnonymizationOwnerStorageError
+		if err := stores.requireLaneOwnerStorage(bounded, owner); errors.As(err, &storage) {
+			return deny("schema_incompatible")
+		} else if err != nil {
+			return deny("schema_unavailable")
+		}
+	}
 	if owner := state.features.userAnonymization; owner != nil && owner.eraseAbortedPreparations {
 		var lost identity.ForbiddenError
 		if err := kernel.RequireAbortedPasswordPreparationErasure(bounded, state.pool); errors.As(err, &lost) {

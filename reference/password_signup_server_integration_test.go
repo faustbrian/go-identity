@@ -4387,6 +4387,9 @@ END $$`); err != nil {
 	}
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
+		// Operator-installed email and phone owner storage, before any
+		// composition that selects their owner applications starts.
+		installReferenceLaneOwnerStorage(t, ctx, f)
 	}
 	installReferenceOrganizationDeletionIndex(t, ctx, stores, f.pool)
 	if extensions.adminUserDeleteHTTP && !extensions.adminUserDeleteAbsentOrganizations || extensions.selfDeletionHTTP {
