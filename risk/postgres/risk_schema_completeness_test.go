@@ -83,6 +83,7 @@ func riskCompletenessSchemaSources() []migrations.Source {
 		VelocityUnavailableLifecycleMigrationSource{Base: lifecycle, Version: 37},
 		CounterKeyVersionMigrationSource{Schema: s, Version: 1},
 		DurableCounterMigrationSource{Schema: s, Version: 1},
+		DurableCounterPruneMigrationSource{Schema: s, ColumnVersion: 2, DefaultVersion: 3, AttemptIndex: 4, WindowIndex: 5},
 		UserAnonymizeMigrationSource{Schema: s, Version: 1},
 		VelocityPruneMigrationSource{Schema: s, Version: 1},
 		EmailChangeCounterMigrationSource{Schema: s, Version: 1},

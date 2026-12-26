@@ -51,7 +51,8 @@ func (DurableCounterConfig) MarshalText() ([]byte, error) { return nil, risk.Err
 // borrows its pool.
 // Copies are concurrent-safe. Cancellation/SQL/commit ambiguity denies with no
 // positive result; matching retry reads the original committed timestamps and
-// never charges twice. Expiry does not delete original replay history.
+// never charges twice. Prune retires expired windows and attempts past
+// DurableCounterPruneAge; a retry prepared a whole window ago is refused.
 type DurableCounterStore struct{ state *durableCounterState }
 type durableCounterState struct {
 	config  DurableCounterConfig
@@ -206,6 +207,11 @@ func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command ris
 	// the prepare-to-charge latency. Replays return above without this check.
 	if b.PreparedAt.After(appNow) {
 		return risk.CounterResult{}, risk.ErrInvalidCounterCommand
+	}
+	// A command prepared a whole window ago may be a retry of an attempt the
+	// prune already retired; never charge it afresh.
+	if appNow.Sub(b.PreparedAt) >= b.Window {
+		return risk.CounterResult{}, VelocityAttemptExpiredError{}
 	}
 	// Windows and observations stay on the database clock that stamps them.
 	var now time.Time

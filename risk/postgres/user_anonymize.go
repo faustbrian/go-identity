@@ -94,6 +94,11 @@ type UserAnonymizeConfig struct {
 	// acknowledgement also waits until Prune has removed every attempt
 	// recorded at or before admission.
 	Velocity VelocityJournal
+	// Durable is the composed durable counter store, or the zero value. Its
+	// windows and attempts carry the same keyed digests, so the
+	// acknowledgement also waits until its Prune has removed every row dated
+	// at or before admission.
+	Durable DurableCounterStore
 }
 
 // Format withholds evidence keys.
@@ -121,6 +126,7 @@ type UserAnonymizeContributor struct {
 	rawSchema         string
 	velocity          time.Duration
 	journal           VelocityJournal
+	durable           DurableCounterStore
 	maximumDuration   time.Duration
 	selection         kernel.UserAnonymizeConsumerSelection
 	currentKeyVersion uint32
@@ -161,7 +167,7 @@ func NewUserAnonymizeContributor(pool *database.Pool, config UserAnonymizeConfig
 		return nil, invalid
 	}
 	return &UserAnonymizeContributor{pool: pool, schema: pgx.Identifier{config.Schema}.Sanitize(), rawSchema: config.Schema,
-		velocity: config.VelocityWindow, journal: config.Velocity, maximumDuration: config.MaximumDuration,
+		velocity: config.VelocityWindow, journal: config.Velocity, durable: config.Durable, maximumDuration: config.MaximumDuration,
 		selection:         kernel.UserAnonymizeConsumerSelection{ID: userAnonymizeConsumer, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion},
 		currentKeyVersion: config.CurrentKeyVersion, keys: keys,
 		commit: func(ctx context.Context, tx pgx.Tx) error { return tx.Commit(ctx) }}, nil
@@ -291,7 +297,7 @@ func (s *UserAnonymizeContributor) stage(ctx context.Context, tx pgx.Tx, scope k
 // tenant-wide retention, not erasure of the user's rows, so it never counts
 // toward the checkpoint.
 func (s *UserAnonymizeContributor) pruneVelocity(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) (time.Duration, error) {
-	if s.journal.state == nil {
+	if s.journal.state == nil && s.durable.state == nil {
 		return 0, nil
 	}
 	var admitted, now time.Time
@@ -299,16 +305,35 @@ func (s *UserAnonymizeContributor) pruneVelocity(ctx context.Context, tx pgx.Tx,
 		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), string(scope.UserID)).Scan(&admitted, &now); err != nil {
 		return 0, userAnonymizeFailure(ctx)
 	}
-	if _, err := s.journal.Prune(ctx, string(scope.TenantID), limit); err != nil {
-		return 0, err
+	tenant := string(scope.TenantID)
+	var wait time.Duration
+	if s.journal.state != nil {
+		if _, err := s.journal.Prune(ctx, tenant, limit); err != nil {
+			return 0, err
+		}
+		oldest, retained, err := s.journal.RetainedThrough(ctx, tenant, admitted)
+		if err != nil {
+			return 0, err
+		}
+		if retained {
+			// Unpositioned or locked attempts may outlive their prune age
+			// briefly; never retry faster than every 30 seconds.
+			wait = max(oldest.Add(VelocityPruneAge).Sub(now), userAnonymizeVelocityRetryFloor)
+		}
 	}
-	oldest, retained, err := s.journal.RetainedThrough(ctx, string(scope.TenantID), admitted)
-	if err != nil || !retained {
-		return 0, err
+	if s.durable.state != nil {
+		if _, err := s.durable.Prune(ctx, tenant, limit); err != nil {
+			return 0, err
+		}
+		latest, retained, err := s.durable.RetainedThrough(ctx, tenant, admitted)
+		if err != nil {
+			return 0, err
+		}
+		if retained {
+			wait = max(wait, latest.Sub(now), userAnonymizeVelocityRetryFloor)
+		}
 	}
-	// Unpositioned or locked attempts may outlive their prune age briefly;
-	// never retry faster than every 30 seconds.
-	return max(oldest.Add(VelocityPruneAge).Sub(now), userAnonymizeVelocityRetryFloor), nil
+	return wait, nil
 }
 
 func (s *UserAnonymizeContributor) sql(template string) string {

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add `DurableCounterStore.Prune` and `RetainedThrough` with
+  `DurableCounterPruneMigrationSource`. The prune retires expired windows
+  with their aliases and attempts recorded at least `DurableCounterPruneAge`
+  (1h) ago, all of which carry keyed digests of user identifiers, keeps the
+  scope's records count in step and skips a scope a live charge holds. The
+  migration adds `attempts.recorded_at` nullable with no default, then sets
+  its default for new rows and stores an immutable `legacy_through` that
+  every older NULL row counts as recorded at, then builds two indexes
+  concurrently; no step rewrites a table. Behavior change: a command
+  prepared a whole window ago is refused with `VelocityAttemptExpiredError`
+  instead of charged afresh. The identity/risk anonymization contributor
+  takes the store as `Durable` and waits for its prune too.
+
 - Behavior change: `VelocityJournal.RecordAttempt` refuses an attempt
   prepared longer ago than its window plus the one-hour Valkey replay horizon
   with `VelocityAttemptExpiredError`, including an exact retry of an attempt
