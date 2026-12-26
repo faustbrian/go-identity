@@ -4,6 +4,8 @@ package postgres_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strings"
@@ -265,6 +267,27 @@ func TestNativePermissionReductionPendingOriginalHandleRecoveryAndWrongFingerpri
 	}
 	if out, err := store.ReconcilePermissionReduction(ctx, lost.Recovery); !errors.Is(err, apikeypg.ErrRetryHorizonExpired) || out.Record != nil || out.ConfigurationAuthority != nil {
 		t.Fatal("a purged committed reduction did not report the expired horizon", err)
+	}
+	// Retiring the claim, as the coordinator's retention does once the
+	// payload is gone, leaves recovery unknown, and the retired claim still
+	// refuses the same command ID: unknown can never be acted on as
+	// never-committed by re-running the reduction.
+	raw, err := base64.RawURLEncoding.DecodeString(string(decision.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.commands DISABLE TRIGGER USER;
+DELETE FROM identity.commands WHERE command_id='\x`+hex.EncodeToString(raw)+`';
+ALTER TABLE identity.commands ENABLE TRIGGER USER;
+UPDATE identity.identity_command_id_claims SET retired=true,tenant_id=NULL,purpose=NULL,fingerprint=NULL,fingerprint_key_version=NULL,safe_fields=NULL WHERE command_id='\x`+hex.EncodeToString(raw)+`'`); err != nil {
+		t.Fatal("retire the claim", err)
+	}
+	if _, err := store.ReconcilePermissionReduction(ctx, lost.Recovery); !errors.As(err, new(identity.UnknownCommitError)) {
+		t.Fatal("a retired claim's recovery was not unknown", err)
+	}
+	before := gate.calls.Load()
+	if out, err := store.ApplyPermissionReduction(ctx, decision); err == nil || out.Record != nil || gate.calls.Load() != before {
+		t.Fatal("a retired claim admitted the same reduction again", err, gate.calls.Load())
 	}
 }
 

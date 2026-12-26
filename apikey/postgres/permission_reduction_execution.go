@@ -280,6 +280,8 @@ func (s *PermissionReductionStore) readEffect(ctx context.Context, command ident
 // committed claim without an effect was purged: ErrRetryHorizonExpired. A
 // claim still pending or aborted, or none at all, never committed:
 // pgx.ErrNoRows, which recovery reports as unknown rather than purged.
+// A retired claim also reads as unknown; the coordinator refuses its command
+// ID for good, so unknown can never re-run the reduction.
 //
 // It reads the claim and journal tables directly: every public coordinator
 // read (ObserveCommandAdmission, RecoverFeatureCommand and the like) takes a
