@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeOAuthServerApplication`, which settles the
+  `oauth-server` or `oauth-server/oidc` anonymization consumer from its
+  go-oauth-server contributor's durable acknowledgement read through
+  `UserAnonymizeOAuthServerCompletionSource`. Applied is accepted at any
+  checkpoint and not-applicable only at the first.
+
 - Password-first MFA challenge plans (email, username and phone) may carry
   the attempt's CAPTCHA use. It is consumed in the challenge Work with the
   continuation; no other risk effect is admitted there.
