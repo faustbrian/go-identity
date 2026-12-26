@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.apiKeyApplication != nil || n.emailApplication ||
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.apiKeyApplication != nil || n.emailApplication ||
 		n.phoneApplication || n.mfaCompletion != nil
 }
 
@@ -350,6 +350,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if err := s.requireUserAnonymizationMFAOutputStorage(ctx, n); err != nil {
 		return err
 	}
+	if err := n.oauthProxy.requireAssociationStorage(ctx, s.state.pool); err != nil {
+		return err
+	}
 	return s.requireMFAOTPInputCleanupStorage(ctx, n.mfaOTPInputCleanup)
 }
 
@@ -504,6 +507,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.socialOAuthUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.oauthProxyUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

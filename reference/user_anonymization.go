@@ -109,6 +109,11 @@ type UserAnonymizationConfiguration struct {
 	// is composed, needs unlink revocation history, and adds no routes or
 	// automatic dispatch.
 	OAuth *UserAnonymizationOAuthConfig
+	// OAuthProxy selects the trusted identity/oauth/proxy worker, its owner
+	// application and its history. It is required whenever OAuthProxyPreview
+	// is composed: applied when the preview retains account associations,
+	// not-applicable when it keeps no user-keyed proxy state.
+	OAuthProxy *UserAnonymizationOAuthConfig
 	// APIKey selects the identity/apikey and identity/apikey/valkey consumer
 	// and its owner applications. It is required whenever HTTPAPIKeyDeleteExpired
 	// is composed, the only key graph that admits the password MFA user
@@ -389,6 +394,7 @@ type userAnonymizationState struct {
 	oauthSchema                           string
 	oauth                                 *oauthpg.UserAnonymization
 	oauthApplication                      *kernel.UserAnonymizeOAuthApplication
+	oauthProxy                            *userAnonymizationOAuthProxyState
 	apiKey                                *apikeypg.UserAnonymization
 	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
 	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
@@ -494,6 +500,11 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	if (c.SocialOAuth != nil) != (c.UserAnonymization.OAuth != nil) || c.SocialOAuth != nil &&
 		!c.SocialOAuth.RetainUnlinkRevocationHistory && (c.SocialOAuth.Unlink == nil || c.SocialOAuth.Unlink.ProviderRevocation == nil) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_oauth"}
+	}
+	// A composed proxy preview is a lifecycle consumer: its worker is always
+	// composed, never silently absent.
+	if (c.OAuthProxyPreview != nil) != (c.UserAnonymization.OAuthProxy != nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_oauth_proxy"}
 	}
 	// Composed API keys hold user data, so anonymization must erase them,
 	// whichever graph composes the key storage.
@@ -809,6 +820,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	oauthProxy, err := composeUserAnonymizationOAuthProxy(c, d, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	queuedDelivery, err := composeUserAnonymizationQueuedDelivery(c, d.PostgreSQL, crypto, config.MaximumDuration)
 	if err != nil {
 		return nil, err
@@ -958,7 +973,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
 		impersonationReasons: impersonationReasons, impersonationApplication: impersonationApplication,
-		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication,
+		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication, oauthProxy: oauthProxy,
 		emailApplication:      n.EnableEmailOwnerApplication,
 		phoneApplication:      n.EnablePhoneOwnerApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,

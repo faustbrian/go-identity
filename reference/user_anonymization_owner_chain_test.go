@@ -51,6 +51,7 @@ func TestUserAnonymizationOwnerApplicationsComposed(t *testing.T) {
 		{"cache owner application", userAnonymizationState{sessionCacheCleanup: &userAnonymizationSessionCacheState{applyToOwner: true}}, true},
 		{"oauth erasure without owner application", userAnonymizationState{oauth: &oauthpg.UserAnonymization{}}, false},
 		{"oauth owner application", userAnonymizationState{oauthApplication: &kernel.UserAnonymizeOAuthApplication{}}, true},
+		{"oauth proxy owner application", userAnonymizationState{oauthProxy: &userAnonymizationOAuthProxyState{}}, true},
 		{"email owner application", userAnonymizationState{emailApplication: true}, true},
 		{"phone owner application", userAnonymizationState{phoneApplication: true}, true},
 	} {
@@ -130,5 +131,64 @@ func TestUserAnonymizationOwnerChainRequiresLaneApplications(t *testing.T) {
 		if test.field == "" && err != nil || test.field != "" && (!errors.As(err, &invalid) || invalid.Field != test.field) {
 			t.Fatal(test.name, err)
 		}
+	}
+}
+
+// User anonymization with OAuthProxyPreview must compose the proxy worker, and
+// only with it.
+func TestUserAnonymizationOAuthProxyCompleteness(t *testing.T) {
+	for name, test := range map[string]struct {
+		preview *OAuthProxyPreviewConfiguration
+		proxy   *UserAnonymizationOAuthConfig
+		valid   bool
+	}{
+		"neither":                    {nil, nil, true},
+		"both":                       {&OAuthProxyPreviewConfiguration{}, &UserAnonymizationOAuthConfig{CurrentKeyVersion: 1}, true},
+		"preview without the worker": {&OAuthProxyPreviewConfiguration{}, nil, false},
+		"worker without preview":     {nil, &UserAnonymizationOAuthConfig{CurrentKeyVersion: 1}, false},
+	} {
+		err := validateUserAnonymizationSelection(StoreConfiguration{OAuthProxyPreview: test.preview, UserAnonymization: &UserAnonymizationConfiguration{OAuthProxy: test.proxy}})
+		var invalid identity.InvalidInputError
+		refused := errors.As(err, &invalid) && invalid.Field == "reference_user_anonymization_oauth_proxy"
+		if refused == test.valid {
+			t.Fatal(name, err)
+		}
+	}
+}
+
+// A preview without account associations keeps no user-keyed proxy state, so
+// it selects the not-applicable consumer; a retaining preview selects the
+// applied consumer. Either installs only the acknowledgement history: the
+// association table stays operator-owned.
+func TestUserAnonymizationOAuthProxyVariant(t *testing.T) {
+	if _, status := oauthProxyAnonymizationVariant(false); status != identity.LifecycleAcknowledgementNotApplicable {
+		t.Fatal("a preview without associations did not select the not-applicable consumer", status)
+	}
+	if _, status := oauthProxyAnonymizationVariant(true); status != identity.LifecycleAcknowledgementApplied {
+		t.Fatal("a retaining preview did not select the applied consumer", status)
+	}
+	base := []migrationHistory{{namespace: "identity"}}
+	for _, test := range []struct {
+		retained   bool
+		namespaces []string
+	}{
+		{false, []string{"identity_social_proxy_user_anonymization"}},
+		{true, []string{"identity_social_proxy_user_anonymization"}},
+	} {
+		stores := StoreSet{state: &storeState{features: &featureState{userAnonymization: &userAnonymizationState{
+			oauthProxy: &userAnonymizationOAuthProxyState{schema: "oauth_rp", retained: test.retained}}}}}
+		got, err := stores.oauthProxyUserAnonymizationMigrationCatalog(context.Background(), base)
+		if err != nil || len(got) != 1+len(test.namespaces) {
+			t.Fatal("unexpected proxy anonymization history", test.retained, err, len(got))
+		}
+		for i, namespace := range test.namespaces {
+			if got[1+i].namespace != namespace || got[1+i].guards[0].schema != "oauth_rp" {
+				t.Fatal("unexpected proxy anonymization history", test.retained, got[1+i].namespace)
+			}
+		}
+	}
+	stores := StoreSet{state: &storeState{features: &featureState{userAnonymization: &userAnonymizationState{}}}}
+	if got, err := stores.oauthProxyUserAnonymizationMigrationCatalog(context.Background(), base); err != nil || len(got) != 1 {
+		t.Fatal("an uncomposed proxy consumer added history", err)
 	}
 }

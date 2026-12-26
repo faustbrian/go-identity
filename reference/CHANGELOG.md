@@ -51,6 +51,16 @@
   recorded stages, and the clock lead swaps their shape check. To enable
   preview retirement outside the catalog after the clock lead, apply the lead
   retirement source; the plain one drops the base check by name and fails.
+- Add `UserAnonymization.OAuthProxy` and `FeatureSet.UserAnonymizationOAuthProxy`,
+  the trusted identity/oauth/proxy worker with its owner application through
+  the shared owner chain. User anonymization with `OAuthProxyPreview` now
+  requires it. A preview that retains account associations selects the
+  applied consumer; one that does not keeps no user-keyed proxy state and
+  selects the not-applicable consumer. Both install the proxy acknowledgement
+  history after the kernel cascade. The association table stays
+  operator-owned: the applied consumer refuses startup and each completion
+  unless it exists with the exact `ProxyPreviewAssociationMigrationSource`
+  shape.
 
 - Add `UserAnonymization.ImpersonationReasons` and
   `FeatureSet.UserAnonymizationImpersonationReasons`. A composition with the
