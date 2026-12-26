@@ -637,10 +637,9 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 	}
 	if p.anonymized {
 		refused, _ := call(browser, http.MethodPost, reference.OAuthProxyPreviewPath, string(payload), "")
-		// The kernel refuses the preparation as forbidden; the preview callback
-		// still reports that definite denial as unavailable (a recorded D2
-		// residual), so only the fail-closed outcome is asserted here.
-		if refused.StatusCode < 400 || len(refused.Cookies()) != 0 || readSessionCount() != beforeSessions {
+		// The anonymized user's account is a definite refusal, journaled as
+		// the callback's terminal denial: 403, never 503.
+		if refused.StatusCode != http.StatusForbidden || len(refused.Cookies()) != 0 || readSessionCount() != beforeSessions {
 			t.Fatal("the preview delivered a session to a user whose anonymization is admitted", refused.StatusCode)
 		}
 		readSession(browser, false)
