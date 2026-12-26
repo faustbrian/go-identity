@@ -472,6 +472,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.adminPasswordSetExpiryMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	if err := requireUserAnonymizationOwnerChainOrder(catalog); err != nil {
 		return nil, err
 	}

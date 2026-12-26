@@ -87,7 +87,7 @@ func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx conte
 		guards = append(guards, migrationGuard{version: mfaInput + 2, schema: "identity", functions: []string{"mfa_retired_preparation_admitted"}})
 	}
 	return append(catalog, migrationHistory{
-		namespace: "identity_request_preparation_disposition",
+		namespace: requestPreparationDispositionNamespace,
 		history:   history,
 		owners:    owners,
 		guards:    guards,
