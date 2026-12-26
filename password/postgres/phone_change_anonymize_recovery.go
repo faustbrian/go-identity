@@ -26,7 +26,11 @@ func (s *PhoneChangeService) RecoverUserAnonymizeOTPConsumer(ctx context.Context
 	if s.UserAnonymizeOTPConsumerOperations() == nil {
 		return invalidOTPConsumerRecovery()
 	}
-	coordinator, err := s.state().updateRecoveryCoordinator()
+	state := s.state()
+	if state == nil {
+		return invalidOTPConsumerRecovery()
+	}
+	coordinator, err := state.updateRecoveryCoordinator()
 	if err != nil {
 		return kernel.UserAnonymizeOTPConsumerRecoveryResult{}, err
 	}
