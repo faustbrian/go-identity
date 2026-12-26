@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.4.0
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/faustbrian/go-audit v1.0.0
-	github.com/faustbrian/go-audit/postgres v1.1.1-0.20261224112232-3490561bab31
+	github.com/faustbrian/go-audit/postgres v1.1.1-0.20261226013042-90b346cbfb0a
 	github.com/faustbrian/go-authentication/oidc/v2 v2.0.1-0.20261221060315-613b912c7732
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
@@ -85,8 +85,8 @@ require (
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261224151740-8313d3354017
 	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261224151740-8313d3354017
 	github.com/faustbrian/go-openapi/v2 v2.1.0
-	github.com/faustbrian/go-organization v0.0.0-20261225123249-c215463ddff1
-	github.com/faustbrian/go-organization/postgres v0.0.0-20261225123249-c215463ddff1
+	github.com/faustbrian/go-organization v0.0.0-20261226011840-ebc8fcca91b9
+	github.com/faustbrian/go-organization/postgres v0.0.0-20261226011840-ebc8fcca91b9
 	github.com/faustbrian/go-passkey v0.0.0-20261222174954-a922af290bf5
 	github.com/faustbrian/go-passkey/postgres v0.0.0-20261224135622-d6e0dd5294b8
 	github.com/faustbrian/go-password/v2 v2.1.0

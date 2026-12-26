@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	auditpg "github.com/faustbrian/go-audit/postgres"
 	"github.com/faustbrian/go-identity/apikey"
 	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"
 	apikeyvalkey "github.com/faustbrian/go-identity/apikey/valkey"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	sessionvalkey "github.com/faustbrian/go-identity/session/valkey"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 	"io"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -71,6 +74,19 @@ type OrganizationDeletionClosureConfiguration struct {
 	APIKeyEvidenceKey       identity.LifecycleAcknowledgementEvidenceKey
 	APIKeyCacheEvidenceKey  identity.LifecycleAcknowledgementEvidenceKey
 	SessionBatchLimit       int
+	// AuthorizationEvidenceKey seals the authorization consumer, which
+	// removes the deleted organization's grants AuthorizationBatchLimit
+	// (1..1000) at a time.
+	AuthorizationEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	AuthorizationBatchLimit  int
+	// AuthorizationCacheEvidenceKey seals the authorization/valkey consumer
+	// when SSOProviderDeletionAuthorizationCache composes it.
+	AuthorizationCacheEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	// AuditEvidenceKeys is audit's retained signing-key snapshot and
+	// AuditEvidenceKeyVersion its current key. The closure applies the audit
+	// consumer itself and needs audit migration 15 and its receipt grant.
+	AuditEvidenceKeys       map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+	AuditEvidenceKeyVersion uint32
 }
 
 // Format redacts retained primary configuration and keys.
@@ -136,9 +152,22 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if d.Closure.EvidenceKey == zero || d.Closure.SessionEvidenceKey == zero || d.Closure.SessionBatchLimit < 1 || d.Closure.SessionBatchLimit > 1000 || pool == nil || sessionOwner == nil ||
 		c.Session == nil || slices.Contains(composed, "identity/session/valkey") && d.Closure.SessionCacheEvidenceKey == zero ||
 		slices.Contains(composed, "identity/apikey") && d.Closure.APIKeyEvidenceKey == zero ||
-		slices.Contains(composed, "identity/apikey/valkey") && d.Closure.APIKeyCacheEvidenceKey == zero {
+		slices.Contains(composed, "identity/apikey/valkey") && d.Closure.APIKeyCacheEvidenceKey == zero ||
+		d.Closure.AuthorizationEvidenceKey == zero || d.Closure.AuthorizationBatchLimit < 1 || d.Closure.AuthorizationBatchLimit > 1000 ||
+		slices.Contains(composed, "authorization/valkey") && d.Closure.AuthorizationCacheEvidenceKey == zero ||
+		d.Closure.AuditEvidenceKeyVersion == 0 || len(d.Closure.AuditEvidenceKeys) > 64 || d.Closure.AuditEvidenceKeys[d.Closure.AuditEvidenceKeyVersion] == zero {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
+	for version, key := range d.Closure.AuditEvidenceKeys {
+		if version == 0 || key == zero {
+			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
+		}
+	}
+	audits, err := auditpg.NewIdentityContributor(auditpg.Config{})
+	if err != nil {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_audit"}
+	}
+	auditKeys, auditVersion := maps.Clone(d.Closure.AuditEvidenceKeys), d.Closure.AuditEvidenceKeyVersion
 	sessions, err := sessionpg.NewOrganizationDeletionSessionConsumer(pool, sessionpg.OrganizationDeletionSessionConsumerConfig{Repository: c.Session.Native.Execution.Repository, EvidenceKey: d.Closure.SessionEvidenceKey, Limit: d.Closure.SessionBatchLimit})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_session"}
@@ -162,7 +191,12 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_legal_hold"}
 	}
-	closure, err := organizationpg.NewDeletionClosureService(operations, organizationpg.DeletionClosureConfig{ActorID: d.Closure.ActorID, Authorization: d.Closure.Authorization})
+	closure, err := organizationpg.NewDeletionClosureService(operations, organizationpg.DeletionClosureConfig{ActorID: d.Closure.ActorID, Authorization: d.Closure.Authorization,
+		// The closure applies the audit consumer in its own Work.
+		Audit: func(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, in organizationpg.DeletionAuditInput) (identity.LifecycleAcknowledgementV1, error) {
+			return audits.ApplyOrganizationDeletionAcknowledgement(ctx, w, owner, command, auditpg.OrganizationDeletionAcknowledgementScope{OrganizationID: string(in.OrganizationID), CascadeID: identity.CascadeID(in.CascadeID),
+				Generation: in.Generation, EventID: in.EventID, ContractVersion: in.ContractVersion, Admission: in.Admission}, auditVersion, auditKeys)
+		}})
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
@@ -398,7 +432,8 @@ var organizationDeletionModuleFields = map[string][]string{
 // their consumer is wired.
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
 	archive := c.APIKey != nil && c.APIKey.OrganizationArchive != nil
-	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": archive, "identity/apikey/valkey": archive}
+	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": archive, "identity/apikey/valkey": archive,
+		"authorization": true, "authorization/valkey": true, "audit": true}
 	return slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return !wired[consumer] })
 }
 
@@ -523,6 +558,9 @@ func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f Fe
 			return err
 		}
 	}
+	if err = d.reconcileAuthorization(ctx, f, r, acknowledged); err != nil {
+		return err
+	}
 	if !slices.Contains(d.reconciled, "identity/apikey") {
 		return nil
 	}
@@ -618,4 +656,47 @@ func (s StoreSet) organizationDeletionSessionMigrationCatalog(ctx context.Contex
 		owners: map[migrations.Version]ModuleID{1: "identity/session/postgres"}, nativeOnly: true, nativeAfterReference: true,
 		guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"session_selected_organization_order"}}},
 	}), nil
+}
+
+// maximumAuthorizationPasses bounds one reconcile's grant removal passes.
+const maximumAuthorizationPasses = 1024
+
+// reconcileAuthorization removes the deleted organization's grants in bounded
+// passes until the authorization consumer acknowledges, then advances the
+// composed authorization cache. The cache fence is passed the one provider
+// role projection this graph composes; it covers exactly its scoped
+// organization and reports any other organization not applicable.
+func (d *organizationDeletionState) reconcileAuthorization(ctx context.Context, f FeatureSet, r OrganizationDeletionReconcileRequest, acknowledged func(string) bool) error {
+	if !acknowledged("authorization") {
+		for pass := 0; ; pass++ {
+			if pass == maximumAuthorizationPasses {
+				return nil
+			}
+			remaining, err := d.closure.AcknowledgeAuthorization(ctx, d.tenant, r.OrganizationID, r.CascadeID, r.Generation, d.keys.AuthorizationEvidenceKey, d.keys.AuthorizationBatchLimit)
+			if err != nil {
+				return err
+			}
+			if !remaining {
+				break
+			}
+		}
+	}
+	if !slices.Contains(d.composed, "authorization/valkey") || acknowledged("authorization/valkey") {
+		return nil
+	}
+	projection, err := organizationDeletionProjection(f)
+	if err != nil {
+		return err
+	}
+	return d.closure.AcknowledgeAuthorizationCache(ctx, d.tenant, r.OrganizationID, r.CascadeID, r.Generation, d.keys.AuthorizationCacheEvidenceKey, projection)
+}
+
+// organizationDeletionProjection returns the provider role projection the
+// composed authorization cache consumer fences.
+func organizationDeletionProjection(f FeatureSet) (*organizationpg.Repository, error) {
+	selected := f.state.features.ssoProviderDeletionAuthorizationCache
+	if selected == nil || selected.owner == nil || selected.owner.owner == nil || selected.owner.owner.owner == nil || selected.owner.owner.owner.provider.Organizations == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return selected.owner.owner.owner.provider.Organizations, nil
 }

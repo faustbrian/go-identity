@@ -5,6 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -105,7 +106,9 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 		CascadeKey: [32]byte{41},
 		Hold:       organization.OrganizationHoldConfig{Profile: organization.OrganizationHoldProfile{Version: 1, TenantID: otpTenant, ActorID: referenceDeletionPrivacyAdmin, AuthorityID: "reference-legal-operator", PolicyVersion: c.Organization.Core.PolicyVersion}, Authorization: referenceLegalHoldPolicy{revision: c.Organization.Core.PolicyVersion}},
 		Closure: reference.OrganizationDeletionClosureConfiguration{ActorID: referenceDeletionReconciler, Authorization: referenceDeletionClosePolicy{revision: c.Organization.Core.PolicyVersion}, EvidenceKey: referenceDeletionEvidenceKey,
-			SessionEvidenceKey: referenceDeletionKey(44), SessionCacheEvidenceKey: referenceDeletionKey(45), APIKeyEvidenceKey: referenceDeletionKey(46), APIKeyCacheEvidenceKey: referenceDeletionKey(47), SessionBatchLimit: 50},
+			SessionEvidenceKey: referenceDeletionKey(44), SessionCacheEvidenceKey: referenceDeletionKey(45), APIKeyEvidenceKey: referenceDeletionKey(46), APIKeyCacheEvidenceKey: referenceDeletionKey(47), SessionBatchLimit: 50,
+			AuthorizationEvidenceKey: referenceDeletionKey(48), AuthorizationBatchLimit: 50, AuthorizationCacheEvidenceKey: referenceDeletionKey(49),
+			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
 	c.PasswordSignup.Native.SelectUser = func(ctx context.Context) (identity.UserID, error) {
@@ -398,6 +401,15 @@ var referenceDeletionEvidenceKey = func() identity.LifecycleAcknowledgementEvide
 	return k
 }()
 
+// referenceDeletionAuditKey is audit's retained signing key in the journey.
+var referenceDeletionAuditKey = func() identity.LifecycleAcknowledgementEvidenceKey {
+	k, err := identity.NewLifecycleAcknowledgementEvidenceKey(7, [32]byte{50})
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
+
 // The deployment reconciler closes the admitted deletion in Go. The manifest
 // is exactly the composed consumers, so the reconciler's own
 // acknowledgements complete it; the organization is deleted once, keeping its
@@ -409,26 +421,90 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
 		t.Fatal("the composed deletion consumers leave out an installed consumer", composed, err)
 	}
 	reconciled, err := features.OrganizationDeletionReconciledConsumers()
-	if err != nil || !slices.Contains(reconciled, "organization") || !slices.Contains(reconciled, "identity/session") || slices.Contains(reconciled, "audit") {
+	if err != nil || !slices.Contains(reconciled, "organization") || !slices.Contains(reconciled, "identity/session") || !slices.Contains(reconciled, "audit") || !slices.Contains(reconciled, "authorization") {
 		t.Fatal("the reconciled consumers are wrong", reconciled, err)
 	}
+	unwired := slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return slices.Contains(reconciled, consumer) })
 	var frozen []string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT coalesce(array_agg(consumer_id ORDER BY consumer_id),'{}') FROM organization.deletion_cascade_consumers WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(plan.CascadeID)).Scan(&frozen); err != nil || !slices.Equal(frozen, composed) {
 		t.Fatal("the admission did not freeze the composed manifest", frozen, err)
 	}
 	request := reference.OrganizationDeletionReconcileRequest{OrganizationID: org, CascadeID: plan.CascadeID, Generation: plan.Generation, CorrelationID: "deletion-close"}
-	// Audit and authorization have no consumer yet, so the deletion pends:
-	// it never closes without them.
-	if got, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || got != organization.CascadeDeletionPending {
-		t.Fatal("a deletion with unwired consumers did not pend", got, err)
-	}
 	closer, err := features.OrganizationDeletionClosure()
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Audit settles only in the closure Work itself.
+	settled := slices.DeleteFunc(slices.Clone(reconciled), func(consumer string) bool { return consumer == "audit" })
+	if len(unwired) > 0 {
+		proveReferenceOrganizationDeletionPending(t, ctx, f, features, closer, org, plan, request, composed, reconciled, settled)
+	}
+	got, err := features.ReconcileOrganizationDeletion(ctx, request)
+	if err != nil || got != organization.CascadeDeleted {
+		t.Fatal("the reconciler did not close the deletion as deleted", got, err)
+	}
+	if again, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || again != organization.CascadeDeleted {
+		t.Fatal("a closed deletion did not answer its closure", again, err)
+	}
+	var state, name, slug string
+	var active int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT o.state,o.name,o.slug,(SELECT count(*)::int FROM organization.memberships m WHERE m.tenant_id=o.tenant_id AND m.organization_id=o.organization_id AND m.state='active') FROM organization.organizations o WHERE o.tenant_id=$1 AND o.organization_id=$2`, otpTenant, string(org)).Scan(&state, &name, &slug, &active); err != nil || state != "deleted" || name != "deleted" || slug != "reference-deletion" || active != 0 {
+		t.Fatal("the closed organization is not a tombstone", state, name, slug, active, err)
+	}
+	// The closure applied audit once: one receipt kept by audit and one
+	// audit acknowledgement counted by the closure.
+	cascade, err := base64.RawURLEncoding.DecodeString(string(plan.CascadeID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipts, audits, authorizations int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*)::int FROM audit.organization_deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2),
+ (SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$3 AND consumer_id='audit'),
+ (SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$3 AND consumer_id='authorization' AND status='applied')`, otpTenant, cascade, string(plan.CascadeID)).Scan(&receipts, &audits, &authorizations); err != nil || receipts != 1 || audits != 1 || authorizations != 1 {
+		t.Fatal("the closure did not apply audit and authorization exactly once", receipts, audits, authorizations, err)
+	}
+	t.Log("organization deletion closure proof complete")
+}
+
+// installReferenceOrganizationDeletionIndex applies the native session index
+// a graph with organization deletion requires, as an operator would before
+// readiness. Graphs without deletion have no such history.
+func installReferenceOrganizationDeletionIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, pool *database.Pool) {
+	t.Helper()
+	source, err := stores.OrganizationDeletionSessionMigrationSource()
+	if err != nil {
+		return
+	}
+	db := stdlib.OpenDBFromPool(pool.Raw())
+	defer db.Close()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backend, err = backend.ForNamespace(reference.OrganizationDeletionSessionMigrationNamespace); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(source, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("apply the organization deletion session index", err)
+	}
+}
+
+// proveReferenceOrganizationDeletionPending checks a deletion with composed
+// consumers no reconciler runs pends, retries add nothing, and then plays
+// test-only stand-ins for exactly those consumers.
+func proveReferenceOrganizationDeletionPending(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, closer *organizationpg.DeletionClosureService, org organization.ID, plan organizationhttp.DeletionPlanResponse, request reference.OrganizationDeletionReconcileRequest, composed, reconciled, settled []string) {
+	t.Helper()
+	// A composed consumer no reconciler runs keeps the deletion pending.
+	if got, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || got != organization.CascadeDeletionPending {
+		t.Fatal("a deletion with unwired consumers did not pend", got, err)
+	}
 	done, err := closer.SettledConsumers(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
-	if err != nil || !slices.Equal(done, reconciled) {
-		t.Fatal("the reconciler did not acknowledge exactly its consumers", done, reconciled, err)
+	if err != nil || !slices.Equal(done, settled) {
+		t.Fatal("the reconciler did not acknowledge exactly its consumers", done, settled, err)
 	}
 	var rows int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(plan.CascadeID)).Scan(&rows); err != nil {
@@ -468,45 +544,5 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
 		if err = tx.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
-	}
-	got, err := features.ReconcileOrganizationDeletion(ctx, request)
-	if err != nil || got != organization.CascadeDeleted {
-		t.Fatal("the reconciler did not close the deletion as deleted", got, err)
-	}
-	if again, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || again != organization.CascadeDeleted {
-		t.Fatal("a closed deletion did not answer its closure", again, err)
-	}
-	var state, name, slug string
-	var active int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT o.state,o.name,o.slug,(SELECT count(*)::int FROM organization.memberships m WHERE m.tenant_id=o.tenant_id AND m.organization_id=o.organization_id AND m.state='active') FROM organization.organizations o WHERE o.tenant_id=$1 AND o.organization_id=$2`, otpTenant, string(org)).Scan(&state, &name, &slug, &active); err != nil || state != "deleted" || name != "deleted" || slug != "reference-deletion" || active != 0 {
-		t.Fatal("the closed organization is not a tombstone", state, name, slug, active, err)
-	}
-	t.Log("organization deletion closure proof complete")
-}
-
-// installReferenceOrganizationDeletionIndex applies the native session index
-// a graph with organization deletion requires, as an operator would before
-// readiness. Graphs without deletion have no such history.
-func installReferenceOrganizationDeletionIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, pool *database.Pool) {
-	t.Helper()
-	source, err := stores.OrganizationDeletionSessionMigrationSource()
-	if err != nil {
-		return
-	}
-	db := stdlib.OpenDBFromPool(pool.Raw())
-	defer db.Close()
-	backend, err := migrationdb.New(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if backend, err = backend.ForNamespace(reference.OrganizationDeletionSessionMigrationNamespace); err != nil {
-		t.Fatal(err)
-	}
-	runner, err := migrations.NewRunner(source, backend)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runner.Up(ctx); err != nil {
-		t.Fatal("apply the organization deletion session index", err)
 	}
 }

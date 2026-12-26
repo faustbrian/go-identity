@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Breaking: organization deletion now reconciles the authorization,
+  authorization/valkey and audit consumers. `OrganizationDeletionClosureConfiguration`
+  requires `AuthorizationEvidenceKey`, `AuthorizationBatchLimit` (1..1000),
+  `AuditEvidenceKeys` with `AuditEvidenceKeyVersion`, and
+  `AuthorizationCacheEvidenceKey` when the SSO provider deletion
+  authorization cache is composed. The reconciler removes the deleted
+  organization's grants, fences the composed provider role projection, and
+  the closure proves the admission's retained audit in its own Work. The
+  organization deletion history gains step 8 (kept admission bindings) and
+  audit migration 15 is guarded; the closure Work's role needs
+  `OrganizationDeletionAcknowledgementPrivilegeSQL`.
 - The ORGANIZATION API-key exchange issuer accepts RFC 9068 JWT access with
   `OAuthOrganizationAPIKeyExchangeConfiguration.AccessSigning`, on the same
   terms as the USER exchange: an ES256 authority covering the access
@@ -19,6 +30,7 @@
   `access_signing_custody` until a held key is active, and
   `FeatureSet.OAuthUserAPIKeyExchangeAdministration` installs, publishes and
   activates keys. Opaque access is unchanged.
+||||||| parent of 332bd4c7c (feat(reference): reconcile authorization and audit)
 
 - Breaking: every OAuth proxy preview deployment now carries the preview
   retirement schema, the `identity_social_oauth_preview_lead_retirement`
@@ -53,6 +65,7 @@
 - Register phone change as an OTP anonymization recoverer.
 - Register phone enrollment as an OTP anonymization recoverer, so a graph
   with phone enrollment no longer refuses the OTP anonymization worker.
+||||||| parent of 5960393e2 (feat(reference): reconcile authorization and audit)
 - Username and verified-phone password sign-in can offer security keys:
   list "security-key" in Username.TOTP.Challenge.AllowedMethods or
   PhoneSignin.TOTP.Challenge.AllowedMethods with SecurityKeys.Assertion

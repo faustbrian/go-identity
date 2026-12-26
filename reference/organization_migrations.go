@@ -256,6 +256,7 @@ func organizationDeletionMigrationHistory(ctx context.Context) (migrationHistory
 		}},
 		{organizationpg.DeletionClosureMigrationSource{Version: 6}, []migrationGuard{{version: 6, schema: "organization", tables: []string{"deletion_acknowledgements", "deletion_closures"}, functions: []string{"guard_deletion_closure", "guard_deletion_acknowledgement", "guard_deleted_organization"}}}},
 		{organizationpg.DeletionManifestMigrationSource{Version: 7}, []migrationGuard{{version: 7, schema: "organization", tables: []string{"deletion_cascade_consumers", "deletion_waivers"}, functions: []string{"guard_deletion_manifest"}}}},
+		{organizationpg.DeletionAdmissionBindingMigrationSource{Version: 8}, []migrationGuard{{version: 8, schema: "organization", tables: []string{"deletion_admission_bindings"}, functions: []string{"guard_deletion_admission_binding"}}}},
 	} {
 		steps, err := step.source.Load(ctx)
 		if err != nil {
