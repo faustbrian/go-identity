@@ -3,9 +3,9 @@
 package postgres
 
 import (
-	"errors"
 	"context"
 	"encoding/base64"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
