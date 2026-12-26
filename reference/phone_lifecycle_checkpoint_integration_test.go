@@ -247,6 +247,13 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/phone" {
 		t.Fatal("disabled phone checkpoint trigger did not refuse the operation", err)
 	}
+	// A replica-only trigger never fires in an origin session: refused too.
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.phone_lifecycle_checkpoints ENABLE REPLICA TRIGGER keep_phone_lifecycle_checkpoint`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ApplyToOwner(ctx, scope); !errors.As(err, &storage) || storage.Consumer != "identity/phone" {
+		t.Fatal("replica-only phone checkpoint trigger did not refuse the operation", err)
+	}
 	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity.phone_lifecycle_checkpoints ENABLE TRIGGER keep_phone_lifecycle_checkpoint`); err != nil {
 		t.Fatal(err)
 	}
