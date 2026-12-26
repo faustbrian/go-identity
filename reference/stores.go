@@ -114,6 +114,11 @@ type StoreConfiguration struct {
 	// RetainGlobalAuthorityAdvanceHistory keeps the installed native history
 	// visible without enabling the operator handle.
 	RetainGlobalAuthorityAdvanceHistory bool
+	// RetainGlobalConsumerShapeHistory keeps the global-consumer
+	// acknowledgement-shape chain (proxy, risk and One Tap, 1501-1506) visible
+	// when the advance is deselected but its history retained. A composed
+	// advance always lists the chain. It requires the advance history.
+	RetainGlobalConsumerShapeHistory bool
 	// UserStatusAdministration selects authenticated native ban and unban.
 	// It does not select HTTP routes or lifecycle cleanup consumers.
 	UserStatusAdministration *UserStatusAdministrationConfiguration

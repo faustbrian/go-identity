@@ -60,6 +60,9 @@ func (a composedDeploymentAuthority) Recover(ctx context.Context, id identity.Co
 
 func validateGlobalAuthorityAdvanceSelection(c StoreConfiguration) error {
 	if c.GlobalAuthorityAdvance == nil && !c.RetainGlobalAuthorityAdvanceHistory {
+		if c.RetainGlobalConsumerShapeHistory {
+			return identity.InvalidInputError{Field: "reference_deployment_authority"}
+		}
 		return nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_deployment_authority"}
@@ -119,10 +122,12 @@ func (s StoreSet) globalAuthorityAdvanceMigrationCatalog(ctx context.Context, ca
 	history := steps[len(steps)-1:]
 	owners := map[migrations.Version]ModuleID{version: "identity/postgres"}
 	guards := []migrationGuard{{version: version, schema: "identity", tables: []string{"global_authority_cascades", "global_authority_consumers"}}}
-	if s.state.features.oneTap != nil {
-		// Composing One Tap with the cascade composes its consumer: widen the
-		// acknowledgement shape through the risk arm, which the One Tap arm
-		// must follow, so a cascade can never stay pending on One Tap.
+	if s.state.features.retainGlobalConsumerShapeHistory {
+		// Reference owns the global-consumer acknowledgement-shape chain: the
+		// proxy arm adds the acknowledgement columns, then the risk and One Tap
+		// arms replace the shape in turn. A composed advance always has a
+		// consumer (identity/risk), so it always lists the chain. Presence
+		// guards refuse, by name, a chain installed outside this ledger.
 		shapes, err := oneTapGlobalConsumerMigrations(ctx, version+1)
 		if err != nil {
 			return nil, err
@@ -131,7 +136,12 @@ func (s StoreSet) globalAuthorityAdvanceMigrationCatalog(ctx context.Context, ca
 		for _, step := range shapes {
 			owners[step.Version()] = "identity/postgres"
 		}
-		guards = append(guards, migrationGuard{version: shapes[len(shapes)-1].Version(), schema: "identity", constraints: []string{"global_authority_consumers.global_consumer_ack_shape_v3"}})
+		// Guards name only objects that survive the chain: the proxy arm's
+		// columns and the final shape. The intermediate shapes are replaced, and
+		// readiness requires every guard at once.
+		guards = append(guards,
+			migrationGuard{version: version + 1, schema: "identity", columns: []string{"global_authority_consumers.acknowledged_at", "global_authority_consumers.drain_after"}},
+			migrationGuard{version: version + 5, schema: "identity", constraints: []string{"global_authority_consumers.global_consumer_ack_shape_v3"}})
 	}
 	return append(catalog, migrationHistory{namespace: globalAuthorityAdvanceHistory, history: history, owners: owners, guards: guards}), nil
 }

@@ -27,8 +27,11 @@ type RiskGlobalCascadeConfiguration struct {
 // RiskGlobalCascade checkpoints every configured velocity tenant through its
 // activated native owner and reconciles them into the one identity/risk
 // acknowledgement. It exposes no HTTP endpoint and cannot advance global
-// authority. The kernel's RiskGlobalConsumerMigrationSource and the risk
-// schema's GlobalCompromiseCheckpointMigrationSource must be installed.
+// authority. A graph that composes the global-authority advance installs the
+// kernel's RiskGlobalConsumerMigrationSource itself, as part of the
+// acknowledgement-shape chain its ledger owns; do not install it separately.
+// The risk schema's GlobalCompromiseCheckpointMigrationSource must still be
+// installed.
 type RiskGlobalCascade struct {
 	state      *storeState
 	reconciler *riskpostgres.GlobalCompromiseReconciler

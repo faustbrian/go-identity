@@ -60,16 +60,18 @@ func TestDeploymentAuthorityOffAndRetainedHistory(t *testing.T) {
 	}
 }
 
-// The One Tap global consumer is composed exactly when the global advance and
-// One Tap compose together: its acknowledgement-shape steps follow 1500 in the
-// advance's ledger and readiness guards the final constraint. One Tap alone or
-// the advance alone adds none of them, and the worker needs both.
-func TestOneTapGlobalConsumerComposesOnlyWithTheAdvance(t *testing.T) {
+// Reference owns the global-consumer acknowledgement-shape chain: a composed
+// advance always lists it after 1500 (identity/risk is always a consumer), a
+// retained advance history lists it only with its own Retain flag, and One Tap
+// alone lists nothing. Presence guards name each step's new objects so an
+// install outside the ledger is refused, and the One Tap worker needs the
+// composed advance contract and a separate operator pool.
+func TestGlobalConsumerShapeChainOwnership(t *testing.T) {
 	ctx := context.Background()
 	base := []migrationHistory{{namespace: ""}}
-	catalog := func(advance, onetap bool) []migrationHistory {
+	catalog := func(history, chain, onetap bool) []migrationHistory {
 		t.Helper()
-		state := &storeState{features: &featureState{composed: true, retainGlobalAuthorityAdvanceHistory: advance}}
+		state := &storeState{features: &featureState{composed: true, retainGlobalAuthorityAdvanceHistory: history, retainGlobalConsumerShapeHistory: chain}}
 		if onetap {
 			state.features.oneTap = &oneTapState{}
 		}
@@ -77,30 +79,39 @@ func TestOneTapGlobalConsumerComposesOnlyWithTheAdvance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := (WorkerSet{state: state}).AcknowledgeOneTapGlobalCompromise(ctx, kernel.OneTapGlobalConsumerScope{}); err == nil {
-			t.Fatal("the One Tap acknowledgement ran without a composed advance contract")
+		if _, err := (WorkerSet{state: state}).AcknowledgeOneTapGlobalCompromise(ctx, nil, kernel.OneTapGlobalConsumerScope{}); err == nil {
+			t.Fatal("the One Tap acknowledgement ran without a composed advance contract and operator pool")
 		}
 		return got
 	}
-	if got := catalog(false, true); len(got) != 1 {
+	if got := catalog(false, false, true); len(got) != 1 {
 		t.Fatal("One Tap alone installed global-cascade history")
 	}
-	if got := catalog(true, false); len(got) != 2 || len(got[1].history) != 1 {
-		t.Fatal("the advance alone installed the One Tap consumer shape")
+	if got := catalog(true, false, true); len(got) != 2 || len(got[1].history) != 1 {
+		t.Fatal("a retained advance history listed the chain without its Retain flag")
 	}
-	got := catalog(true, true)
-	if len(got) != 2 || len(got[1].history) != 7 {
-		t.Fatal("advance with One Tap did not install the consumer shape steps")
-	}
-	want := []string{"identity_global_authority_cascade", "identity_oauth_proxy_global_consumer_expand", "identity_oauth_proxy_global_consumer_validate",
-		"identity_risk_global_consumer_expand", "identity_risk_global_consumer_validate", "identity_onetap_global_consumer_expand", "identity_onetap_global_consumer_validate"}
-	for i, step := range got[1].history {
-		if step.Name() != want[i] || step.Version() != migrations.Version(1500+i) || got[1].owners[step.Version()] != "identity/postgres" {
-			t.Fatal("consumer shape steps are not ordered after 1500 under the native owner", i, step.Name(), step.Version())
+	for _, onetap := range []bool{false, true} {
+		got := catalog(true, true, onetap)
+		if len(got) != 2 || len(got[1].history) != 7 {
+			t.Fatal("the advance did not list the consumer shape chain", onetap)
+		}
+		want := []string{"identity_global_authority_cascade", "identity_oauth_proxy_global_consumer_expand", "identity_oauth_proxy_global_consumer_validate",
+			"identity_risk_global_consumer_expand", "identity_risk_global_consumer_validate", "identity_onetap_global_consumer_expand", "identity_onetap_global_consumer_validate"}
+		for i, step := range got[1].history {
+			if step.Name() != want[i] || step.Version() != migrations.Version(1500+i) || got[1].owners[step.Version()] != "identity/postgres" {
+				t.Fatal("consumer shape steps are not ordered after 1500 under the native owner", i, step.Name(), step.Version())
+			}
+		}
+		named := map[migrations.Version][]string{}
+		for _, g := range got[1].guards {
+			named[g.version] = append(append(named[g.version], g.columns...), g.constraints...)
+		}
+		if len(named[1501]) != 2 || len(named[1503]) != 0 || len(named[1505]) != 1 || named[1505][0] != "global_authority_consumers.global_consumer_ack_shape_v3" {
+			t.Fatal("an out-of-ledger chain install would not be refused by name", named)
 		}
 	}
-	guard := got[1].guards[len(got[1].guards)-1]
-	if guard.version != 1506 || len(guard.constraints) != 1 || guard.constraints[0] != "global_authority_consumers.global_consumer_ack_shape_v3" {
-		t.Fatal("readiness does not require the One Tap consumer shape")
+	c := StoreConfiguration{RetainGlobalConsumerShapeHistory: true}
+	if err := validateGlobalAuthorityAdvanceSelection(c); err == nil {
+		t.Fatal("the chain was retained without the advance history")
 	}
 }

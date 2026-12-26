@@ -20,6 +20,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // TestReferencePostgresOneTapGlobalCompromiseHTTP proves the One Tap consumer
@@ -151,14 +152,23 @@ func (*referenceOneTapGlobalFixture) prove(t *testing.T, ctx context.Context, c 
 
 	scope := kernel.OneTapGlobalConsumerScope{AuthorityID: n.GlobalAuthorityID, CascadeID: result.GlobalAuthorityAdvance.CascadeID, SourceCommandID: command}
 	var forbidden identity.ForbiddenError
-	if _, err := workers.AcknowledgeOneTapGlobalLogout(ctx, scope); !errors.As(err, &forbidden) {
+	// The acknowledgement runs on a separate operator pool, never the runtime.
+	if _, err := workers.AcknowledgeOneTapGlobalCompromise(ctx, deps.PostgreSQL, scope); !errors.As(err, &forbidden) {
+		t.Fatal("the runtime pool acknowledged a global consumer", err)
+	}
+	operatorPool, err := database.Connect(ctx, database.Config{DSN: deps.PostgreSQL.Raw().Config().ConnConfig.ConnString(), MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = operatorPool.Close(context.WithoutCancel(ctx)) }()
+	if _, err := workers.AcknowledgeOneTapGlobalLogout(ctx, operatorPool, scope); !errors.As(err, &forbidden) {
 		t.Fatal("the logout acknowledgement admitted a compromise cascade", err)
 	}
-	acknowledged, err := workers.AcknowledgeOneTapGlobalCompromise(ctx, scope)
+	acknowledged, err := workers.AcknowledgeOneTapGlobalCompromise(ctx, operatorPool, scope)
 	if err != nil {
 		t.Fatal("the One Tap consumer was not acknowledged", err)
 	}
-	replayed, err := workers.AcknowledgeOneTapGlobalCompromise(ctx, scope)
+	replayed, err := workers.AcknowledgeOneTapGlobalCompromise(ctx, operatorPool, scope)
 	if err != nil || replayed != acknowledged {
 		t.Fatal("the acknowledgement replay changed", err)
 	}

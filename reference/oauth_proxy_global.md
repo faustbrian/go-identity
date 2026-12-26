@@ -44,12 +44,17 @@ claimed complete by this profile. Foreign-tenant custody and unsupported legacy
 or mismatched bindings fail closed instead of being silently skipped.
 
 Install the existing native `ProxyRetirementMigrationSource` and
-`ProxyRetirementDrainMigrationSource` in each actual custody database. On
-production, install the kernel `OAuthProxyGlobalConsumerMigrationSource` suffix
-after `GlobalAuthorityCascadeMigrationSource`. The suffix expands nullable
-consumer checkpoint/acknowledgement fields with a two-second lock timeout;
-validation is a separate migration. It neither backfills data nor advances an
-epoch. Ship/apply this schema in an earlier rollout than selecting the consumer.
+`ProxyRetirementDrainMigrationSource` in each actual custody database. When
+this graph composes the global-authority advance, its own ledger owns the
+global-consumer acknowledgement-shape chain: it installs the kernel
+`OAuthProxyGlobalConsumerMigrationSource` suffix, then the risk and One Tap
+suffixes, after `GlobalAuthorityCascadeMigrationSource` (versions 1501-1506).
+Do not install these suffixes yourself on that primary; an install found
+outside the ledger is refused at startup by name, never adopted. The proxy
+suffix expands nullable consumer checkpoint/acknowledgement fields with a
+two-second lock timeout; validation is a separate migration. It neither
+backfills data nor advances an epoch. Keep the chain listed with
+`RetainGlobalConsumerShapeHistory` if the advance is later deselected.
 Old pending-source writers remain compatible. Disabling the new consumer leaves
 the additive history and unresolved admission intact; do not reverse the schema
 to erase acknowledgements.

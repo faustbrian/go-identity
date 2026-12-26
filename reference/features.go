@@ -116,6 +116,7 @@ type featureState struct {
 	// global advance froze; zero unless both the advance and One Tap compose.
 	oneTapGlobalContract                kernel.StatusConsumerContract
 	retainGlobalAuthorityAdvanceHistory bool
+	retainGlobalConsumerShapeHistory    bool
 
 	sessionTransfer                       *sessionTransferState
 	sessionBearerIssuance                 *sessionBearerIssuanceState
@@ -2440,6 +2441,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil || s.features.archiveErasureHistory
 	s.features.globalAuthorityAdvance = globalAuthorityAdvance
 	s.features.retainGlobalAuthorityAdvanceHistory = c.RetainGlobalAuthorityAdvanceHistory || globalAuthorityAdvance != nil
+	s.features.retainGlobalConsumerShapeHistory = c.RetainGlobalConsumerShapeHistory || globalAuthorityAdvance != nil
 	if globalAuthorityAdvance != nil && s.features.oneTap != nil {
 		s.features.oneTapGlobalContract = c.GlobalAuthorityAdvance.ConsumerContracts[oneTapGlobalConsumerID]
 	}

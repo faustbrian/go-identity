@@ -107,6 +107,19 @@
   requires them. Call `WorkerSet.AcknowledgeOneTapGlobalCompromise` or
   `AcknowledgeOneTapGlobalLogout` for each committed cascade; One Tap flows
   started before it already fail, so the acknowledgement is proof-only.
+
+- Breaking: a graph that composes the global-authority advance now owns the
+  global-consumer acknowledgement-shape chain. Its ledger installs the proxy,
+  risk and One Tap suffixes after 1500 (1501-1506), readiness requires them,
+  and an install found outside the ledger is refused by name. Stop
+  installing `OAuthProxyGlobalConsumerMigrationSource` and
+  `RiskGlobalConsumerMigrationSource` yourself on that primary; keep the chain
+  listed with `RetainGlobalConsumerShapeHistory` after deselecting the advance.
+- With One Tap composed beside the advance, call
+  `WorkerSet.AcknowledgeOneTapGlobalCompromise` or
+  `AcknowledgeOneTapGlobalLogout` with the separate operator-owned pool for
+  each committed cascade. One Tap flows started before it already fail, so
+  the acknowledgement is proof-only.
 - `ReconcileOrganizationDeletion` settles the identity/impersonation
   consumer not applicable: impersonation holds no organization authority.
   Set `OrganizationDeletionClosureConfiguration.ImpersonationEvidenceKey`
