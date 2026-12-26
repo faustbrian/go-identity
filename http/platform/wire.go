@@ -51,7 +51,7 @@ func routeWire(cookie session.CookiePolicy, rt route, includeScheme bool) (*iden
 		"detach_from_roles":   map[string]any{"type": "boolean"},
 		"role_id":             text,
 		"name":                text,
-		"statement_ids":       map[string]any{"type": "array", "maxItems": 256, "items": text, "description": "Statement IDs in any order; the server stores them sorted bytewise. A repeated ID is refused with error invalid_request and field statement_ids."},
+		"statement_ids":       map[string]any{"type": "array", "maxItems": 256, "items": text, "description": "Statement IDs in any order; the server stores them sorted bytewise. A repeated ID is refused with error invalid_request and field statement_ids. The Idempotency-Key fingerprint covers the sorted set, so a retry with the same key and the IDs in another order replays the original result."},
 		"replacement_role_id": map[string]any{"type": "string", "maxLength": 128, "description": "Empty removes the role from its holders."},
 	}
 	body := map[string]any{}

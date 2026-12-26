@@ -7,7 +7,9 @@
   opaque `invalid_request`. A repeated ID is refused with
   `{"error":"invalid_request","field":"statement_ids"}`
   (`ErrDuplicateStatementIDs`); error bodies gain the optional `field`
-  member. The OpenAPI schemas document both.
+  member. The OpenAPI schemas document both, and that the Idempotency-Key
+  fingerprint covers the sorted set, so a same-key retry with the IDs in
+  another order replays.
 - Add the platform authority catalog routes: POST
   `/v1/platform/permission-statement/{create,update,delete}` and
   `/v1/platform/role/{create,update,delete}`. They answer only on the
