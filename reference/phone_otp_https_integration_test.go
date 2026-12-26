@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -103,14 +104,18 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
 		t.Fatal("reset test-owned delivery budget", err)
 	}
-	issue := func() (sessionhttp.PreAuthResponse, []*http.Cookie) {
+	issueFor := func(number string) (sessionhttp.PreAuthResponse, []*http.Cookie) {
 		t.Helper()
-		r, wire := call("/v1/session/preauth-issue", map[string]any{"method": "phone-otp", "identifier": "+12025550123", "remember": remember}, nil, "", origin, "")
+		r, wire := call("/v1/session/preauth-issue", map[string]any{"method": "phone-otp", "identifier": number, "remember": remember}, nil, "", origin, "")
 		var flow sessionhttp.PreAuthResponse
 		if r.StatusCode != 200 || json.Unmarshal(wire, &flow) != nil || !flow.Issued || len(r.Cookies()) != 2 {
 			t.Fatal("original phone OTP initiation failed", r.StatusCode)
 		}
 		return flow, r.Cookies()
+	}
+	issue := func() (sessionhttp.PreAuthResponse, []*http.Cookie) {
+		t.Helper()
+		return issueFor("+12025550123")
 	}
 	flow, browser := issue()
 	_, foreign := issue()
@@ -222,6 +227,27 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if r.StatusCode != http.StatusForbidden || json.Unmarshal(wire, &denialHistory) != nil || denialHistory.Error != "denied" || denialHistory.SignedIn || denialHistory.SessionID != "" || denialHistory.CommitOutcome != "not_committed" || denialHistory.CommandID != denied.CommandID || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != deniedFacts {
 		t.Fatal("phone OTP denied history recharged or disclosed credentials", r.StatusCode)
 	}
+	// A number with no account gets a suppressed send and a decoy. Its signin
+	// and recovery answer over HTTPS exactly like the wrong code above.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
+	}
+	unknownFlow, unknownBrowser := issueFor("+12025550199")
+	r, wire = call("/v1/phone/send-signin", map[string]any{"flowID": unknownFlow.FlowID, "number": "+12025550199"}, unknownBrowser, "phone-otp-unknown", origin, "")
+	var unknownSent otphttp.SendResponse
+	if r.StatusCode != http.StatusAccepted || json.Unmarshal(wire, &unknownSent) != nil || !unknownSent.Accepted || unknownSent.CommitOutcome != "committed" {
+		t.Fatal("a send to a number with no account did not answer like a real send", r.StatusCode)
+	}
+	r, wire = call("/v1/phone/signin", map[string]any{"flowID": unknownFlow.FlowID, "sendCommandID": unknownSent.CommandID, "code": wrong}, unknownBrowser, "", origin, "")
+	var decoyDenied otphttp.SigninResponse
+	if r.StatusCode != http.StatusForbidden || json.Unmarshal(wire, &decoyDenied) != nil || !sameSigninDenialShape(decoyDenied, denied) || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
+		t.Fatal("a signin against a suppressed send is distinguishable from a wrong code over HTTPS", r.StatusCode, decoyDenied.Error, decoyDenied.CommitOutcome)
+	}
+	r, wire = call("/v1/phone/signin/recover", map[string]any{"flowID": unknownFlow.FlowID, "recovery": decoyDenied.Recovery}, unknownBrowser, "", origin, "")
+	var decoyHistory otphttp.SigninResponse
+	if r.StatusCode != http.StatusForbidden || json.Unmarshal(wire, &decoyHistory) != nil || !sameSigninDenialShape(decoyHistory, denialHistory) || decoyHistory.CommandID != decoyDenied.CommandID {
+		t.Fatal("a decoy denial's history is distinguishable from a wrong code's over HTTPS", r.StatusCode)
+	}
 	body["code"] = code
 	r, wire = call("/v1/phone/signin", body, browser, "", origin, "")
 	var signed otphttp.SigninResponse
@@ -263,4 +289,19 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if r.StatusCode != 200 || readSession(cookies) {
 		t.Fatal("phone OTP session survived logout", r.StatusCode)
 	}
+}
+
+// sameSigninDenialShape compares every field a client sees on a signin
+// answer, with the random command, attempt and fingerprint values reduced to
+// presence and length.
+func sameSigninDenialShape(a, b otphttp.SigninResponse) bool {
+	shape := func(r otphttp.SigninResponse) string {
+		recovery := "none"
+		if r.Recovery != nil {
+			x := r.Recovery
+			recovery = fmt.Sprintf("send=%d attempt=%d tenant=%t id=%d fingerprint=%d key=%d expected=%d digest=%d scope=%d", len(x.SendCommandID), len(x.Attempt.CommandID), x.Attempt.TenantID != "", len(x.Attempt.AttemptID), len(x.Attempt.Fingerprint), x.Attempt.FingerprintKeyVersion, x.ExpectedVersion, x.DigestKeyVersion, len(x.ScopeDigest))
+		}
+		return fmt.Sprintf("error=%q signed=%t session=%q outcome=%q command=%d %s", r.Error, r.SignedIn, r.SessionID, r.CommitOutcome, len(r.CommandID), recovery)
+	}
+	return shape(a) == shape(b)
 }
