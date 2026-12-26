@@ -5,7 +5,7 @@
 - Remembered-device sign-in, email and phone, records the durable
   last-login method of its primary, and remembered-device issuance and use
   no longer refuse durable last-login history. Remembered-device sessions
-  read, opt in, clear and withdraw their history.
+  can read and withdraw their history.
 
 - Username and verified-phone password sign-in record the last-login method
   ("username", "phone-password") when the policy allows it, their TOTP
