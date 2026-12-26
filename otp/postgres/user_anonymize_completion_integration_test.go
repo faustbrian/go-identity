@@ -198,16 +198,41 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	if err != nil || expired.State != OTPAnonymizationRemaining || snapshot(reserved) != reservedBefore {
 		t.Fatal("anonymization erased custody of a pending consuming command after its lease", expired.State, err)
 	}
-	ptx, err := pool.Raw().Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pendingConsumers, err := completion.ReadUserAnonymizePendingConsumers(ctx, ptx, scope, 16)
-	_ = ptx.Rollback(ctx)
 	consumerID := identity.CommandID(base64.RawURLEncoding.EncodeToString(consumer))
-	if err != nil || len(pendingConsumers) != 1 || pendingConsumers[0] != (UserAnonymizePendingConsumer{CommandID: consumerID, Route: UserAnonymizeOTPConsumerRoute{Owner: "identity/otp", OperationID: "identity.otp.send", Record: 1, Subject: 0}}) {
-		t.Fatal("the pending consumer list did not name the reservation's command", pendingConsumers, err)
+	pending := func() ([]UserAnonymizePendingConsumer, error) {
+		t.Helper()
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		return completion.ReadUserAnonymizePendingConsumers(ctx, tx, scope, 16)
 	}
+	// This fixture's consumer claim carries no real scope, so the kernel's
+	// reader refuses it: routing fails closed, never as a schema-less route.
+	if refused, err := pending(); !errors.As(err, new(identity.ForbiddenError)) || refused != nil {
+		t.Fatal("a pending consumer whose claim names no operation was routed", refused, err)
+	}
+	// The claimed operation (read from the claim in production, proven in
+	// the kernel row) supplies the schema the challenge row does not keep.
+	claimed := identity.FeatureOperation{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-consumer", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequirement(1), SubjectRequirement: identity.FeatureSubjectRequirement(0)}
+	completion.operationOf = func(_ context.Context, _ pgx.Tx, command identity.CommandID) (identity.FeatureOperation, error) {
+		if command != consumerID {
+			return identity.FeatureOperation{}, identity.ForbiddenError{}
+		}
+		return claimed, nil
+	}
+	pendingConsumers, err := pending()
+	if err != nil || len(pendingConsumers) != 1 || pendingConsumers[0] != (UserAnonymizePendingConsumer{CommandID: consumerID, Route: UserAnonymizeOTPConsumerRoute{Owner: "identity/otp", OperationID: "identity.otp.send", Schema: "identity-otp-send-consumer", Record: 1, Subject: 0}}) {
+		t.Fatal("the pending consumer list did not name the reservation's command and claimed schema", pendingConsumers, err)
+	}
+	// A claim that disagrees with what the reserved challenge retains is
+	// never routed.
+	claimed.Owner = "identity/mfa"
+	if mismatched, err := pending(); err == nil || mismatched != nil {
+		t.Fatal("a pending consumer whose claim disagrees with its challenge was routed", mismatched, err)
+	}
+	claimed.Owner = "identity/otp"
 	// The kernel recovery settles it (proven in the native consuming test);
 	// here the journal is simply ended so erasure can be observed.
 	if _, err := db.Exec(ctx, `WITH instant AS MATERIALIZED(SELECT pg_catalog.clock_timestamp() AS now) UPDATE identity.commands SET state='aborted',updated_at=instant.now,result_version=1,terminal_class='denied',result=$1,terminal_at=instant.now FROM instant WHERE command_id=$1`, consumer); err != nil {

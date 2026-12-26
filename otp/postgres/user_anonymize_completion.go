@@ -81,6 +81,9 @@ type AnonymizedOTPCompletion struct {
 	selection         kernel.UserAnonymizeConsumerSelection
 	currentKeyVersion uint32
 	keys              map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+	// operationOf reads a pending consumer's claimed operation; always the
+	// kernel's ReadCommandFeatureOperation outside this package's tests.
+	operationOf func(context.Context, pgx.Tx, identity.CommandID) (identity.FeatureOperation, error)
 }
 
 // NewAnonymizedOTPCompletion copies the trusted configuration without I/O.
@@ -106,7 +109,7 @@ func NewAnonymizedOTPCompletion(pool *database.Pool, config OTPAnonymizationComp
 	if _, ok := keys[config.CurrentKeyVersion]; !ok {
 		return nil, invalid
 	}
-	return &AnonymizedOTPCompletion{pool: pool, schema: pgx.Identifier{config.Schema}.Sanitize(), maximumDuration: config.MaximumDuration, lockout: lockout,
+	return &AnonymizedOTPCompletion{pool: pool, schema: pgx.Identifier{config.Schema}.Sanitize(), maximumDuration: config.MaximumDuration, lockout: lockout, operationOf: kernel.ReadCommandFeatureOperation,
 		currentKeyVersion: config.CurrentKeyVersion, keys: keys,
 		selection: kernel.UserAnonymizeConsumerSelection{ID: otpAnonymizationConsumerID, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion}}, nil
 }
@@ -335,21 +338,23 @@ func (s *AnonymizedOTPCompletion) read(ctx context.Context, tx pgx.Tx, scope ker
 }
 
 // UserAnonymizeOTPConsumerRoute is the consuming operation identity a
-// reserved challenge retains: the feature owner, the operation (the journal
-// purpose) and the record and subject requirements. The schema lives only in
-// the sealed plan, so operations that differ only by schema share a route and
-// must never both be routed.
+// pending consumer is routed by: the feature owner, the operation (the
+// journal purpose) and the record and subject requirements its reserved
+// challenge retains, and the schema its journal claim retains. Operations
+// that differ only by schema, such as the MFA OTP enrollment confirmation,
+// step-up and replacement, are distinct routes.
 type UserAnonymizeOTPConsumerRoute struct {
 	Owner       string
 	OperationID string
+	Schema      string
 	Record      identity.FeatureRecordRequirement
 	Subject     identity.FeatureSubjectRequirement
 }
 
 // UserAnonymizeOTPConsumerRouteOf projects a feature operation onto the
-// identity its reserved challenges retain.
+// identity its pending consumers are routed by.
 func UserAnonymizeOTPConsumerRouteOf(op identity.FeatureOperation) UserAnonymizeOTPConsumerRoute {
-	return UserAnonymizeOTPConsumerRoute{Owner: op.Owner, OperationID: string(op.OperationID), Record: op.RecordRequirement, Subject: op.SubjectRequirement}
+	return UserAnonymizeOTPConsumerRoute{Owner: op.Owner, OperationID: string(op.OperationID), Schema: op.SchemaID, Record: op.RecordRequirement, Subject: op.SubjectRequirement}
 }
 
 // UserAnonymizePendingConsumer names one pending consuming command and the
@@ -364,7 +369,7 @@ type UserAnonymizePendingConsumer struct {
 // reserved challenges, inside the caller's transaction. The worker settles
 // each through the UserAnonymizeOTPConsumerRecoverer owning its route.
 func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) ([]UserAnonymizePendingConsumer, error) {
-	if s == nil || s.pool == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) || limit < 1 || limit > 16 {
+	if s == nil || s.pool == nil || s.operationOf == nil || nilOTPCompletionTx(tx) || !validOTPCompletionScope(ctx, scope) || limit < 1 || limit > 16 {
 		return nil, identity.InvalidInputError{Field: "otp_anonymization_pending_consumers"}
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
@@ -384,13 +389,28 @@ func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.
 		var owner *string
 		var record, subject *int16
 		if err := rows.Scan(&key, &operation, &owner, &record, &subject); err != nil || len(key) != 16 || owner == nil || record == nil || subject == nil {
+			rows.Close()
 			return nil, ErrUnavailable
 		}
 		out = append(out, UserAnonymizePendingConsumer{CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(key)), Route: UserAnonymizeOTPConsumerRoute{
 			Owner: *owner, OperationID: operation, Record: identity.FeatureRecordRequirement(*record), Subject: identity.FeatureSubjectRequirement(*subject)}})
 	}
+	rows.Close()
 	if rows.Err() != nil || call.Err() != nil {
 		return nil, challengeFailure(call)
+	}
+	// The challenge retains no schema; the journal claim does. Take it from
+	// there, and require the claim to agree with everything the row retains.
+	for i := range out {
+		op, err := s.operationOf(call, tx, out[i].CommandID)
+		if err != nil {
+			return nil, err
+		}
+		claimed := UserAnonymizeOTPConsumerRoute{Owner: op.Owner, OperationID: string(op.OperationID), Record: op.RecordRequirement, Subject: op.SubjectRequirement}
+		if claimed != out[i].Route {
+			return nil, ErrUnavailable
+		}
+		out[i].Route.Schema = op.SchemaID
 	}
 	return out, nil
 }

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `UserAnonymizeOTPConsumerRoute` gains `Schema`, which
+  `UserAnonymizeOTPConsumerRouteOf` fills and `ReadUserAnonymizePendingConsumers`
+  takes from the consumer's journal claim, refusing a claim that disagrees
+  with its reserved challenge. Operations that differ only by schema, such
+  as the MFA OTP enrollment confirmation, step-up and replacement, are now
+  distinct routes.
+
 - `ResolveSigninSource` no longer re-resolves the recipient. A recipient
   suspended, unverified or otherwise withdrawn after the send resolves like
   an eligible one, so the HTTP signin route answers its wrong code with the
