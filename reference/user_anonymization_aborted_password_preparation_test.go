@@ -22,3 +22,24 @@ func TestUserAnonymizationImpliesAbortedPasswordPreparationErasure(t *testing.T)
 		}
 	}
 }
+
+// Any composed reset completion retains its declaration, with or without
+// anonymization, so the reconcilers can roll back one lost before its plan.
+func TestResetCompletionsImplyRetainedDeclarations(t *testing.T) {
+	anonymization := &UserAnonymizationConfiguration{}
+	for name, row := range map[string]struct {
+		config StoreConfiguration
+		want   bool
+	}{
+		"anonymization alone":      {StoreConfiguration{UserAnonymization: anonymization}, false},
+		"admin password set alone": {StoreConfiguration{AdminPasswordSet: &AdminPasswordSetConfiguration{}}, false},
+		"password reset alone":     {StoreConfiguration{PasswordReset: &PasswordResetConfiguration{}}, true},
+		"email OTP reset alone":    {StoreConfiguration{EmailOTPReset: &EmailOTPResetConfiguration{}}, true},
+		"phone password reset":     {StoreConfiguration{PhonePasswordReset: &PhonePasswordResetConfiguration{}}, true},
+		"reset with anonymization": {StoreConfiguration{UserAnonymization: anonymization, PasswordReset: &PasswordResetConfiguration{}}, true},
+	} {
+		if got := row.config.retainResetCompletionDeclarations(); got != row.want {
+			t.Error(name, got)
+		}
+	}
+}

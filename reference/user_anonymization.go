@@ -1242,3 +1242,15 @@ func (n *userAnonymizationState) caller(b identity.CommandBinding) authorization
 func (c StoreConfiguration) eraseAbortedPasswordPreparations() bool {
 	return c.UserAnonymization != nil && (c.PasswordReset != nil || c.EmailOTPReset != nil || c.PhonePasswordReset != nil || c.AdminPasswordSet != nil)
 }
+
+// retainResetCompletionDeclarations is implied whenever a feature that
+// executes a reset, phone reset or email-OTP reset completion is composed:
+// only a completion that retained its declaration can be rolled back by the
+// abandoned completion reconcilers once lost before its final plan attached.
+// It is applied to the password reset and password signin coordinators that
+// execute them, installs the counter preparation history and the declaration
+// widening after every selected reset output history, and Initialize and
+// readiness refuse until it is live.
+func (c StoreConfiguration) retainResetCompletionDeclarations() bool {
+	return c.PasswordReset != nil || c.EmailOTPReset != nil || c.PhonePasswordReset != nil
+}

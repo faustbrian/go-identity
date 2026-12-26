@@ -43,6 +43,7 @@ func composeSelectedPasswordReset(c StoreConfiguration, d ReferenceDependencies,
 	}
 	n := c.PasswordReset.Native
 	n.Coordinator.EraseAbortedPasswordPreparations = c.eraseAbortedPasswordPreparations()
+	n.Coordinator.RetainResetCompletionDeclarations = c.retainResetCompletionDeclarations()
 	o := c.OTP
 	if n.Request == nil || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || n.Risk.Evaluation != (risk.Evaluator{}) || n.Request.Delivery.Owner != nil || n.Request.Delivery.Renderer != nil || n.GlobalAuthorityID != o.Store.GlobalAuthorityID || n.AuthorizationNamespace != o.Store.UserPolicyNamespace || n.Repository.MaximumDuration > o.Timeout || n.Request.Delivery.ProviderVersion != o.ProviderVersion {
 		return nil, invalid

@@ -201,6 +201,18 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("schema_unavailable")
 		}
 	}
+	if state.features.retainResetDeclarations {
+		var lost identity.ForbiddenError
+		// The named code means retention is not live: the declaration column
+		// is missing, a reset output step ran after the last widening copy
+		// (which the catalog order is meant to prevent), or bytea does not
+		// read as hex.
+		if err := kernel.RequireResetCompletionDeclarationRetention(bounded, state.pool); errors.As(err, &lost) {
+			return deny("reset_declaration_retention_lost")
+		} else if err != nil {
+			return deny("schema_unavailable")
+		}
+	}
 	if owner := state.features.userAnonymization; owner != nil && owner.eraseAbortedPreparations {
 		var lost identity.ForbiddenError
 		if err := kernel.RequireAbortedPasswordPreparationErasure(bounded, state.pool); errors.As(err, &lost) {

@@ -52,7 +52,7 @@ func proveReferencePhoneResetOutputErasure(t *testing.T, ctx context.Context, f 
 	assertRecovery()
 	var eligible bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT j.state='committed' AND j.terminal_class='committed'
- AND j.preparation_profile=2 AND j.command_plan IS NOT NULL AND j.preparation_ciphertext IS NOT NULL
+ AND j.preparation_profile=4 AND j.preparation_declaration IS NOT NULL AND j.command_plan IS NOT NULL AND j.preparation_ciphertext IS NOT NULL
  AND j.preparation_ciphertext_generation=j.preparation_started_generation
  AND EXISTS(SELECT 1 FROM identity_password.replacements r
   WHERE (r.tenant_id,r.purpose,r.command_id)=(j.tenant_id,j.purpose,j.command_id) AND r.user_id=$3 AND r.credential_id=$4)

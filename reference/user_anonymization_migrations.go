@@ -655,6 +655,54 @@ func (s StoreSet) abortedPasswordPreparationMigrationCatalog(ctx context.Context
 			{version: 2, schema: "identity", functions: []string{"aborted_password_preparation_exempt"}}}}), nil
 }
 
+// resetCompletionDeclarationMigrationCatalog installs the counter
+// preparation history and one declaration widening copy after it, then one
+// copy after each selected reset output history, each in its own namespace.
+// Every reset output step reinstalls the profile-2 output guard, so a later
+// selection runs its output steps and then its own widening copy.
+func (s StoreSet) resetCompletionDeclarationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if !s.state.features.retainResetDeclarations {
+		return catalog, nil
+	}
+	catalog, err := counterPreparationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := (kernel.UserAnonymizeResetCompletionDeclarationMigrationSource{Version: 1, ValidationVersion: 2}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	copyFor := func(namespace string) migrationHistory {
+		return migrationHistory{namespace: namespace, history: steps,
+			owners: map[migrations.Version]ModuleID{1: "identity/postgres", 2: "identity/postgres"}}
+	}
+	var resetOutput, phoneOutput bool
+	for _, h := range catalog {
+		if h.namespace != userAnonymizationPasswordOutputsNamespace {
+			continue
+		}
+		for _, step := range h.history {
+			resetOutput = resetOutput || step.Version() == 5
+			phoneOutput = phoneOutput || step.Version() == 7
+		}
+	}
+	catalog = append(catalog, copyFor(resetCompletionDeclarationMigrationNamespace))
+	if resetOutput {
+		catalog = append(catalog, copyFor(resetCompletionDeclarationMigrationNamespace+"_reset"))
+	}
+	if phoneOutput {
+		catalog = append(catalog, copyFor(resetCompletionDeclarationMigrationNamespace+"_phone"))
+	}
+	return catalog, nil
+}
+
+// resetCompletionDeclarationMigrationNamespace owns the widening copies that
+// let anonymization erase a retained-declaration reset completion's output.
+const resetCompletionDeclarationMigrationNamespace = "identity_reset_declaration"
+
+// userAnonymizationPasswordOutputsNamespace holds the reset output histories.
+const userAnonymizationPasswordOutputsNamespace = "identity_user_anonymization_password_outputs"
+
 // abortedPasswordPreparationMigrationNamespace owns the exemption that lets
 // the selected coordinators end aborted password completion preparation.
 const abortedPasswordPreparationMigrationNamespace = "identity_aborted_password_preparation"

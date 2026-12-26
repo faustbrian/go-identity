@@ -178,6 +178,21 @@
   `access_signing_custody` until a held key is active, and
   `FeatureSet.OAuthUserAPIKeyExchangeAdministration` installs, publishes and
   activates keys. Opaque access is unchanged.
+
+- Composing password reset, email-OTP reset or phone password reset now
+  retains each completion's preparation declaration (kernel
+  `RetainResetCompletionDeclarations`), so the abandoned completion
+  reconcilers can roll back one lost before its final plan attached. The
+  graph installs the counter preparation history and a declaration
+  widening copy (`identity_reset_declaration`), plus one copy after each
+  selected reset output history (`identity_reset_declaration_reset`,
+  `identity_reset_declaration_phone`). Initialize and readiness refuse
+  until it is live; readiness reports `reset_declaration_retention_lost`
+  when the declaration column is missing, a reset output step ran after
+  the last copy, or bytea does not read as hex. Recovery for a plan
+  stopped at the phone output validation is in the go-identity postgres
+  changelog. Limitation: completions prepared before this release keep no
+  declaration and stay unrecoverable when abandoned before plan attachment.
 - Add `WorkerSet.ReconcileAbandonedEmailOTPChanges` for abandoned email OTP
   primary change confirmations.
 - Register email OTP primary change as an OTP anonymization recoverer.

@@ -100,7 +100,10 @@ type featureState struct {
 	retainAdminMFAResetHistory         bool
 	canonicalLifecycleOutboxHistory    bool
 	retainAdminMFARecoveryIssueHistory bool
-	securityKeys                       bool
+	// retainResetDeclarations selects the retained reset completion
+	// declarations and their migration histories.
+	retainResetDeclarations bool
+	securityKeys            bool
 	// otpFactorStorage is the OTP half of the shared FactorProfiles selection.
 	otpFactorStorage                   bool
 	scimDeletionHistory                SCIMDeletionHistoryPhase
@@ -2455,6 +2458,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpAdminMFARecoveryIssue = httpAdminMFARecoveryIssue
 	s.features.httpAdminMFAReset = httpAdminMFAReset
 	s.features.retainAdminMFARecoveryIssueHistory = c.RetainAdminMFARecoveryIssueHistory || adminMFARecoveryIssue != nil
+	s.features.retainResetDeclarations = c.retainResetCompletionDeclarations()
 	s.features.retainAdminMFAResetHistory = c.RetainAdminMFAResetHistory || adminMFAReset != nil || s.features.retainAdminMFARecoveryIssueHistory
 	s.features.canonicalLifecycleOutboxHistory = c.CanonicalLifecycleOutboxHistory
 	s.features.passwordVerification = passwordVerificationOwner
@@ -2793,6 +2797,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.userAnonymization != nil {
 		if err := (StoreSet{state: s}).requireUserAnonymizationMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.retainResetDeclarations {
+		if err := kernel.RequireResetCompletionDeclarationRetention(w, s.pool); err != nil {
 			return err
 		}
 	}
