@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,6 +71,35 @@ func TestStatusConsumerAcknowledgementMigrationSource(t *testing.T) {
 		"BEFORE UPDATE OR DELETE ON identity.status_consumer_acknowledgements", "(outcome='limited')=(limitation_code IS NOT NULL)"} {
 		if !strings.Contains(sql, want) {
 			t.Fatal("creation step lacks", want)
+		}
+	}
+}
+
+// The ledger's CHECK list, the Go validator and the registered limitation
+// codes must name exactly the same set.
+func TestStatusConsumerLimitationCodesAgree(t *testing.T) {
+	registered := []identity.LifecycleAcknowledgementLimitationCode{
+		identity.LifecycleLimitationUnsupportedEventSchema, identity.LifecycleLimitationVersionGap,
+		identity.LifecycleLimitationConflictingDuplicate, identity.LifecycleLimitationDependencyUnavailable,
+		identity.LifecycleLimitationExternalOperationUnsupported, identity.LifecycleLimitationOutcomeUnknown,
+	}
+	match := regexp.MustCompile(`limitation_code IN \(([^)]*)\)`).FindStringSubmatch(statusConsumerAcknowledgementSQL)
+	if match == nil {
+		t.Fatal("the ledger has no limitation CHECK list")
+	}
+	var checked []string
+	for _, quoted := range strings.Split(match[1], ",") {
+		checked = append(checked, strings.Trim(strings.TrimSpace(quoted), "'"))
+	}
+	if len(checked) != len(registered) {
+		t.Fatal("the CHECK list and the registered codes differ in size", checked)
+	}
+	for _, code := range registered {
+		if !slices.Contains(checked, string(code)) {
+			t.Fatal("the CHECK list lacks a registered code", code)
+		}
+		if !(StatusConsumerAcknowledgement{Outcome: StatusConsumerLimited, Limitation: code}).valid() {
+			t.Fatal("the validator refuses a registered code", code)
 		}
 	}
 }

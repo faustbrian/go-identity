@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `Work.StagePasswordCompromiseConsumerOutcome`. During its own
+  ApplyFeature, the password compromise owner stages the outcome of a
+  synchronous consumer (identity/password, identity/session,
+  capability/postgres or identity/mfa) whose effects that Work already
+  applied. The cascade's admission acknowledges it in the same commit,
+  through the status consumer acknowledgement ledger. Any other caller,
+  consumer, outcome or a repeat poisons the Work.
+
 - `ReadAbandonedFeatureBinding` answers `ErrAbandonedFeatureSettled` for a
   command of exactly the feature that already reached a terminal state, so
   a worker that raced its settlement can stop instead of seeing a refusal.

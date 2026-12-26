@@ -17,9 +17,19 @@ import (
 // testStatusCascadeConsumers drives one committed password compromise
 // cascade's consumers through lock, acknowledgement, replay and the derived
 // settlement, which stays pending until every frozen consumer acknowledged.
-func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *database.Pool, scope StatusCascadeConsumerScope, contracts map[string]StatusConsumerContract) {
+// Consumers the compromise Work staged are already acknowledged at admission.
+func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *database.Pool, scope StatusCascadeConsumerScope, contracts map[string]StatusConsumerContract, staged []stagedCompromiseOutcome) {
 	t.Helper()
-	manifest := identity.PasswordCompromiseConsumers()
+	pre := map[string]StatusConsumerOutcome{}
+	for _, s := range staged {
+		pre[s.consumer] = s.outcome
+	}
+	var manifest []string
+	for _, id := range identity.PasswordCompromiseConsumers() {
+		if _, ok := pre[id]; !ok {
+			manifest = append(manifest, id)
+		}
+	}
 	selection := func(id string) StatusCascadeConsumerSelection {
 		return StatusCascadeConsumerSelection{ID: id, Contract: contracts[id]}
 	}
@@ -37,12 +47,20 @@ func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *databas
 	}
 	inTx(func(tx pgx.Tx) {
 		settlement, err := ReadStatusCascadeSettlement(ctx, tx, scope)
-		if err != nil || settlement.Status != identity.RevocationPending || len(settlement.Consumers) != len(manifest) || len(settlement.Limited) != 0 {
+		frozen := identity.PasswordCompromiseConsumers()
+		if err != nil || settlement.Status != identity.RevocationPending || len(settlement.Consumers) != len(frozen) || len(settlement.Limited) != 0 {
 			t.Fatal("a fresh cascade must settle as pending", err, settlement.Status)
 		}
 		for i, c := range settlement.Consumers {
-			if c.Owner != manifest[i] || c.Status != identity.RevocationPending {
-				t.Fatal("every frozen consumer starts pending in manifest order", i)
+			_, staged := pre[frozen[i]]
+			if c.Owner != frozen[i] || (c.Status == identity.RevocationCompleted) != staged {
+				t.Fatal("only staged consumers are acknowledged at admission, in manifest order", i)
+			}
+		}
+		for id, outcome := range pre {
+			staged, err := LockStatusCascadeConsumer(ctx, tx, scope, selection(id))
+			if err != nil || staged.Acknowledgement != (StatusConsumerAcknowledgement{Outcome: outcome}) || !staged.AcknowledgedAt.Equal(staged.RequestedAt) {
+				t.Fatal("a staged consumer is acknowledged with the cascade's admission", id, err)
 			}
 		}
 		admission, err := LockStatusCascadeConsumer(ctx, tx, scope, selection(manifest[0]))
@@ -133,7 +151,11 @@ func testStatusCascadeConsumers(t *testing.T, ctx context.Context, pool *databas
 	})
 	inTx(func(tx pgx.Tx) {
 		settlement, err := ReadStatusCascadeSettlement(ctx, tx, scope)
-		if err != nil || settlement.Status != identity.RevocationPending || settlement.Consumers[0].Status != identity.RevocationCompleted || settlement.Consumers[1].Status != identity.RevocationPending {
+		status := map[string]identity.RevocationStatus{}
+		for _, c := range settlement.Consumers {
+			status[c.Owner] = c.Status
+		}
+		if err != nil || settlement.Status != identity.RevocationPending || status[manifest[0]] != identity.RevocationCompleted || status[manifest[1]] != identity.RevocationPending {
 			t.Fatal("a partial acknowledgement must stay pending", err)
 		}
 	})

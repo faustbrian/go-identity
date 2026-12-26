@@ -189,10 +189,63 @@ func admitPasswordCompromiseCascade(ctx context.Context, w Work, command identit
 	if cascade.Validate(b) != nil {
 		return identity.LifecycleCascadeAdmission{}, w.fail(ctx, invalidPasswordCompromiseCascade())
 	}
+	// Consumers whose effects this Work already applied acknowledge in the
+	// same commit, at admission time, through the same ledger async
+	// consumers use. Every other consumer stays pending.
+	for _, consumer := range identity.PasswordCompromiseConsumers() {
+		outcome, staged := w.state.passwordCompromiseOutcomes[consumer]
+		if !staged {
+			continue
+		}
+		count, err := w.Exec(ctx, `INSERT INTO identity.status_consumer_acknowledgements(tenant_id,cascade_id,consumer_id,outcome,acknowledged_at) VALUES($1,$2,$3,$4,$5)`, string(b.TenantID), string(id), consumer, string(outcome), now)
+		if err != nil {
+			return identity.LifecycleCascadeAdmission{}, err
+		}
+		if count != 1 {
+			return identity.LifecycleCascadeAdmission{}, w.fail(ctx, identity.ConflictError{})
+		}
+	}
 	event.CascadeID, event.CascadeGeneration = id, 1
 	admitted := cascade.Clone()
 	w.state.passwordCompromiseCascade = &admitted
 	return cascade, nil
+}
+
+// synchronousPasswordCompromiseConsumer reports whether a consumer may acknowledge inside the
+// compromise Work. The others run after commit through
+// LockStatusCascadeConsumer.
+func synchronousPasswordCompromiseConsumer(consumer string) bool {
+	switch consumer {
+	case "identity/password", "identity/session", "capability/postgres", "identity/mfa":
+		return true
+	}
+	return false
+}
+
+// StagePasswordCompromiseConsumerOutcome records that the compromise owner's
+// Work has already applied, during this exact ApplyFeature, every effect of
+// one synchronous consumer. The kernel acknowledges it with the cascade's own
+// admission in the same commit; nothing is written before admission. Only
+// the registered compromise owner may call it, once per consumer, for
+// identity/password, identity/session, capability/postgres or identity/mfa,
+// and only applied or not_applicable: a local effect is never limited. Any
+// other use poisons the Work.
+func (w Work) StagePasswordCompromiseConsumerOutcome(ctx context.Context, owner FeatureExecutionContributor, command identity.Command, consumer string, outcome StatusConsumerOutcome) error {
+	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
+		return err
+	}
+	_, registration, _, err := w.FeatureScope(owner)
+	if err != nil || !passwordCompromiseCascadeSelected(registration.Operation) || !synchronousPasswordCompromiseConsumer(consumer) || (outcome != StatusConsumerApplied && outcome != StatusConsumerNotApplicable) || w.state.passwordCompromiseCascade != nil {
+		return w.fail(ctx, invalidPasswordCompromiseCascade())
+	}
+	if _, staged := w.state.passwordCompromiseOutcomes[consumer]; staged {
+		return w.fail(ctx, invalidPasswordCompromiseCascade())
+	}
+	if w.state.passwordCompromiseOutcomes == nil {
+		w.state.passwordCompromiseOutcomes = map[string]StatusConsumerOutcome{}
+	}
+	w.state.passwordCompromiseOutcomes[consumer] = outcome
+	return nil
 }
 
 const passwordCompromiseCascadeInsertSQL = `INSERT INTO identity.status_cascades(cascade_id,tenant_id,user_id,command_id,command_key,operation,generation,manifest_version,policy_version,authority_version,aggregate_version,trigger_event_id,trigger_event_type,trigger_schema_version,requested_at,deadline,legal_hold,legal_hold_version,state,cascade_kind,authority_dimension,identifier_id)
