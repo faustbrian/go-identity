@@ -76,56 +76,9 @@ func testUserAnonymizePasswordCompletion(t *testing.T, ctx context.Context, pool
 	complete(PasswordAnonymizationRemaining)
 	absent()
 
-	repository, err := NewRepository(pool, config.Repository)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stage := func(name string, run func(pgx.Tx) error) {
-		t.Helper()
-		tx, err := pool.Raw().Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = tx.Rollback(ctx) }()
-		if err := run(tx); err != nil {
-			t.Fatal("erase "+name, err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stage("native material", func(tx pgx.Tx) error {
-		_, err := repository.StageUserAnonymizeMaterialErasure(ctx, tx, scope, material)
-		return err
-	})
-	// Native material alone is not clearance: kernel-owned signup custody remains.
-	complete(PasswordAnonymizationRemaining)
-	stage("signup output", func(tx pgx.Tx) error {
-		got, err := kernel.StageUserAnonymizeSignupOutputErasure(ctx, tx, scope, kernel.UserAnonymizeSignupOutputSelection{Contract: material.Contract, RetentionPolicyVersion: material.RetentionPolicyVersion})
-		if err == nil && got.Status != kernel.UserAnonymizeSignupOutputStaged {
-			return errors.New("signup output was not erased")
-		}
-		return err
-	})
-	complete(PasswordAnonymizationRemaining)
-	inputSelection := kernel.UserAnonymizeSignupInputSelection{Contract: material.Contract, RetentionPolicyVersion: material.RetentionPolicyVersion}
-	var custody kernel.UserAnonymizeSignupInputCustody
-	stage("signup input observation", func(tx pgx.Tx) error {
-		custody, err = kernel.ReadUserAnonymizeSignupInputCustody(ctx, tx, scope, inputSelection)
-		return err
-	})
-	proof, err := service.PrepareUserAnonymizeSignupInputProof(ctx, custody)
-	clear(custody.Ciphertext)
-	defer clear(proof.Ciphertext)
-	if err != nil {
-		t.Fatal("seal the signup input proof", err)
-	}
-	stage("signup input", func(tx pgx.Tx) error {
-		got, err := kernel.StageUserAnonymizeSignupInputErasure(ctx, tx, scope, inputSelection, proof)
-		if err == nil && got.Status != kernel.UserAnonymizeSignupInputStaged {
-			return errors.New("signup input was not erased")
-		}
-		return err
+	erasePasswordCompletionResidue(t, ctx, pool, service, config, scope, material, func() {
+		// Each owner's erasure alone is not clearance while another remains.
+		complete(PasswordAnonymizationRemaining)
 	})
 
 	for _, family := range []string{"input", "output"} {
@@ -309,4 +262,61 @@ func testPasswordUnattributedPreparation(t *testing.T, ctx context.Context, pool
 	if err != nil || got.Observation != kernel.UserAnonymizePasswordKernelClear || !got.Unattributed {
 		t.Fatal("an aborted reset completion preparation was not reported as unattributed", got.Observation, got.Unattributed, err)
 	}
+}
+
+// erasePasswordCompletionResidue erases the genuine signup's native verifier,
+// signup output and keyed signup input through their own owners. between runs
+// after each erasure but the last.
+func erasePasswordCompletionResidue(t *testing.T, ctx context.Context, pool *database.Pool, service *SignupService, config SignupConfig, scope kernel.UserAnonymizeCascadeScope, material UserAnonymizeMaterialSelection, between func()) {
+	t.Helper()
+	repository, err := NewRepository(pool, config.Repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := func(name string, run func(pgx.Tx) error) {
+		t.Helper()
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := run(tx); err != nil {
+			t.Fatal("erase "+name, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stage("native material", func(tx pgx.Tx) error {
+		_, err := repository.StageUserAnonymizeMaterialErasure(ctx, tx, scope, material)
+		return err
+	})
+	between()
+	stage("signup output", func(tx pgx.Tx) error {
+		got, err := kernel.StageUserAnonymizeSignupOutputErasure(ctx, tx, scope, kernel.UserAnonymizeSignupOutputSelection{Contract: material.Contract, RetentionPolicyVersion: material.RetentionPolicyVersion})
+		if err == nil && got.Status != kernel.UserAnonymizeSignupOutputStaged {
+			return errors.New("signup output was not erased")
+		}
+		return err
+	})
+	between()
+	inputSelection := kernel.UserAnonymizeSignupInputSelection{Contract: material.Contract, RetentionPolicyVersion: material.RetentionPolicyVersion}
+	var custody kernel.UserAnonymizeSignupInputCustody
+	stage("signup input observation", func(tx pgx.Tx) error {
+		custody, err = kernel.ReadUserAnonymizeSignupInputCustody(ctx, tx, scope, inputSelection)
+		return err
+	})
+	proof, err := service.PrepareUserAnonymizeSignupInputProof(ctx, custody)
+	clear(custody.Ciphertext)
+	defer clear(proof.Ciphertext)
+	if err != nil {
+		t.Fatal("seal the signup input proof", err)
+	}
+	stage("signup input", func(tx pgx.Tx) error {
+		got, err := kernel.StageUserAnonymizeSignupInputErasure(ctx, tx, scope, inputSelection, proof)
+		if err == nil && got.Status != kernel.UserAnonymizeSignupInputStaged {
+			return errors.New("signup input was not erased")
+		}
+		return err
+	})
 }
