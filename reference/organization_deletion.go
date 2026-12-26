@@ -87,6 +87,14 @@ type OrganizationDeletionClosureConfiguration struct {
 	// consumer itself and needs audit migration 15 and its receipt grant.
 	AuditEvidenceKeys       map[uint32]identity.LifecycleAcknowledgementEvidenceKey
 	AuditEvidenceKeyVersion uint32
+	// OAuthServerEvidenceKey seals the oauth-server consumer, which revokes
+	// the deleted organization's API-key exchange and membership
+	// session-access grants OAuthBatchLimit (1..1000) at a time, and
+	// OIDCEvidenceKey the oauth-server/oidc consumer, which holds no
+	// organization grant. Each is required when its consumer is composed.
+	OAuthServerEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	OIDCEvidenceKey        identity.LifecycleAcknowledgementEvidenceKey
+	OAuthBatchLimit        int
 }
 
 // Format redacts retained primary configuration and keys.
@@ -122,9 +130,11 @@ type organizationDeletionState struct {
 	keys       OrganizationDeletionClosureConfiguration
 	// sessionSchema is the session store schema the consumer reads.
 	sessionSchema string
-	cascadeKey    [32]byte
-	mu            sync.Mutex
-	plans         *organizationpg.DeletionPlanService
+	// oauth selects the OAuth server consumers.
+	oauth      organizationDeletionOAuth
+	cascadeKey [32]byte
+	mu         sync.Mutex
+	plans      *organizationpg.DeletionPlanService
 }
 
 func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService) (*organizationDeletionState, error) {
@@ -181,6 +191,10 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_session_cache"}
 		}
 	}
+	oauth, err := composeOrganizationDeletionOAuth(c, profiles, composed, d.Closure)
+	if err != nil {
+		return nil, err
+	}
 	config := organizationpg.DeletionPlanConfig{Profile: d.Profile, Primary: source}
 	// Every check that needs no database runs now, so misconfiguration fails
 	// startup instead of every request.
@@ -200,7 +214,7 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, cascadeKey: d.CascadeKey}, nil
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, oauth: oauth, cascadeKey: d.CascadeKey}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -433,7 +447,7 @@ var organizationDeletionModuleFields = map[string][]string{
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
 	archive := c.APIKey != nil && c.APIKey.OrganizationArchive != nil
 	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": archive, "identity/apikey/valkey": archive,
-		"authorization": true, "authorization/valkey": true, "audit": true}
+		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true}
 	return slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return !wired[consumer] })
 }
 
@@ -559,6 +573,9 @@ func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f Fe
 		}
 	}
 	if err = d.reconcileAuthorization(ctx, f, r, acknowledged); err != nil {
+		return err
+	}
+	if err = d.reconcileOAuth(ctx, r, profile, event, acknowledged); err != nil {
 		return err
 	}
 	if !slices.Contains(d.reconciled, "identity/apikey") {

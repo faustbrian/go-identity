@@ -7769,7 +7769,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 	}
-	if issuerOIDCSelected {
+	// An organization deletion graph composes the OIDC issuer only so its
+	// deletion consumers run; the deletion journey is its proof.
+	if issuerOIDCSelected && !extensions.organizationDeletion {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if witness := extensions.oauthDynamicRegistration; witness != nil {
 				witness.prove(t, ctx, c, deps, client, origin)

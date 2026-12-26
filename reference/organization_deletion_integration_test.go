@@ -40,6 +40,13 @@ func TestReferencePostgresOrganizationDeletionHTTPS(t *testing.T) {
 // the composed histories migrate and boot; the harness runs the HTTPS
 // deletion journey only on the email-signin graph, and password/postgres
 // consumes a real delete-action proof over the passkey history.
+// With the OAuth server composed, the reconciler runs the oauth-server and
+// oauth-server/oidc consumers itself: neither is a stand-in, and the deletion
+// moves from pending to deleted through their real acknowledgements.
+func TestReferencePostgresOrganizationDeletionOAuthServerHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, postgresBaseline: true, oauthPublicOIDC: true})
+}
+
 func TestReferencePostgresOrganizationDeletionWithPasskeyPasswordHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, passkey: true, postgresBaseline: true})
 }
@@ -108,6 +115,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 		Closure: reference.OrganizationDeletionClosureConfiguration{ActorID: referenceDeletionReconciler, Authorization: referenceDeletionClosePolicy{revision: c.Organization.Core.PolicyVersion}, EvidenceKey: referenceDeletionEvidenceKey,
 			SessionEvidenceKey: referenceDeletionKey(44), SessionCacheEvidenceKey: referenceDeletionKey(45), APIKeyEvidenceKey: referenceDeletionKey(46), APIKeyCacheEvidenceKey: referenceDeletionKey(47), SessionBatchLimit: 50,
 			AuthorizationEvidenceKey: referenceDeletionKey(48), AuthorizationBatchLimit: 50, AuthorizationCacheEvidenceKey: referenceDeletionKey(49),
+			OAuthServerEvidenceKey: referenceDeletionKey(50), OIDCEvidenceKey: referenceDeletionKey(51), OAuthBatchLimit: 50,
 			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
@@ -462,6 +470,16 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
  (SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$3 AND consumer_id='audit'),
  (SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$3 AND consumer_id='authorization' AND status='applied')`, otpTenant, cascade, string(plan.CascadeID)).Scan(&receipts, &audits, &authorizations); err != nil || receipts != 1 || audits != 1 || authorizations != 1 {
 		t.Fatal("the closure did not apply audit and authorization exactly once", receipts, audits, authorizations, err)
+	}
+	if slices.Contains(composed, "oauth-server") {
+		if !slices.Contains(reconciled, "oauth-server") || !slices.Contains(reconciled, "oauth-server/oidc") || slices.Contains(unwired, "oauth-server") || slices.Contains(unwired, "oauth-server/oidc") {
+			t.Fatal("the OAuth server consumers were not reconciled", reconciled)
+		}
+		var oauthAcks []string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT coalesce(array_agg(consumer_id||':'||status ORDER BY consumer_id),'{}') FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id IN ('oauth-server','oauth-server/oidc')`,
+			otpTenant, string(plan.CascadeID)).Scan(&oauthAcks); err != nil || !slices.Equal(oauthAcks, []string{"oauth-server:not-applicable", "oauth-server/oidc:not-applicable"}) {
+			t.Fatal("the OAuth server consumers did not each acknowledge once through the reconciler", oauthAcks, err)
+		}
 	}
 	t.Log("organization deletion closure proof complete")
 }

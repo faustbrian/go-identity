@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `ReconcileOrganizationDeletion` now runs the `oauth-server` and
+  `oauth-server/oidc` consumers, so an organization deletion in a graph with
+  the OAuth server closes instead of pending forever. Set
+  `OrganizationDeletionClosureConfiguration.OAuthServerEvidenceKey`,
+  `OIDCEvidenceKey` and `OAuthBatchLimit` (1..1000) when those consumers are
+  composed. The `oauth-server` consumer revokes the deleted organization's
+  API-key exchange grants and membership session-access grants in every
+  composed OAuth schema, whichever of that storage it holds; a schema no
+  longer composed at all is not swept.
+  `StoreSet.OrganizationDeletionOAuthMigrationSources` returns the concurrent
+  index histories for the organization API-key exchange schema (selected or
+  retained) and the membership session-access schema. Readiness requires
+  them: apply each natively, outside a transaction, after the Reference
+  histories and before readiness.
 - Sign-in CAPTCHA selection also moves the OTP-factor and security-key
   enrollment counters to the selected admission policy, so they compose
   beside CAPTCHA like TOTP enrollment.
