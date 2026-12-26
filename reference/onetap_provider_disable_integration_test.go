@@ -21,9 +21,20 @@ func TestReferencePostgresOneTapProviderEpochHTTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oneTapAssertion: true, oneTapProviderEpoch: &referenceOneTapProviderEpochFixture{}}, true)
 }
 
+// TestReferencePostgresOneTapProviderDisableDrainHTTP proves the operator's
+// drain through the composed Reference graph: a committed disable cascade
+// retires the pending original, its callback then fails closed with no session,
+// and a second drain finds nothing left to retire.
+func TestReferencePostgresOneTapProviderDisableDrainHTTP(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oneTapAssertion: true, oneTapProviderEpoch: &referenceOneTapProviderEpochFixture{drain: true}}, true)
+}
+
 type referenceOneTapProviderEpochFixture struct {
 	operator *oauthpg.ProviderAuthorityOperator
 	key      oauthpg.ProviderAuthorityKey
+	// drain disables through the committed cascade and the Reference drain
+	// instead of a plain epoch change.
+	drain bool
 }
 
 func (f *referenceOneTapProviderEpochFixture) configure(t *testing.T, c *reference.StoreConfiguration, deps reference.ReferenceDependencies) {
@@ -51,6 +62,13 @@ func (f *referenceOneTapProviderEpochFixture) initialize(t *testing.T, ctx conte
 	if err != nil {
 		t.Fatal(err)
 	}
+	if f.drain {
+		cascade, err := (oauthpg.ProviderDisableCascadeMigrationSource{Schema: c.OneTap.Start.Schema, Version: 91}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history = append(history, cascade...)
+	}
 	for _, migration := range history {
 		if _, err := deps.PostgreSQL.Raw().Exec(ctx, migration.UpSQL()); err != nil {
 			t.Fatal("install external provider authority history", err)
@@ -71,7 +89,7 @@ func (f *referenceOneTapProviderEpochFixture) change(t *testing.T, ctx context.C
 	}
 }
 
-func (f *referenceOneTapProviderEpochFixture) prove(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseClient *http.Client, endpoint, origin string, signing *rsa.PrivateKey) {
+func (f *referenceOneTapProviderEpochFixture) prove(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers reference.WorkerSet, baseClient *http.Client, endpoint, origin string, signing *rsa.PrivateKey) {
 	t.Helper()
 	// The unchanged real TLS journey proves current-epoch Start/callback,
 	// shared authenticated session/get/logout and original callback replay.
@@ -147,6 +165,16 @@ func (f *referenceOneTapProviderEpochFixture) prove(t *testing.T, ctx context.Co
 			t.Fatal("disabled or stale epoch did not fail closed", path, response.StatusCode)
 		}
 	}
+	if f.drain {
+		f.proveDrain(t, ctx, c, deps, workers, func() {
+			deny("/v1/oauth/onetap-callback", body, "", []*http.Cookie{device, original, csrf})
+			deny("/v1/oauth/onetap-start", startBody, "reference-onetap-drained-start", []*http.Cookie{device})
+		})
+		if after := sessionCount(); after != before {
+			t.Fatal("drained original created session effects", before, after)
+		}
+		return
+	}
 	f.change(t, ctx, c, 11, 12, false)
 	deny("/v1/oauth/onetap-callback", body, "", []*http.Cookie{device, original, csrf})
 	deny("/v1/oauth/onetap-start", startBody, "reference-onetap-disabled-start", []*http.Cookie{device})
@@ -155,5 +183,65 @@ func (f *referenceOneTapProviderEpochFixture) prove(t *testing.T, ctx context.Co
 	deny("/v1/oauth/onetap-start", startBody, "reference-onetap-stale-start", []*http.Cookie{device})
 	if after := sessionCount(); after != before {
 		t.Fatal("epoch denial created session effects", before, after)
+	}
+}
+
+// proveDrain commits the disable cascade, drains it through the Reference
+// graph until exhausted, runs the denials, and drains again.
+func (f *referenceOneTapProviderEpochFixture) proveDrain(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers reference.WorkerSet, denied func()) {
+	t.Helper()
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := f.operator.ApplyDisableCascade(ctx, oauthpg.ProviderAuthorityChange{Key: f.key, ExpectedVersion: 11,
+		Next: oauthpg.ProviderAuthorityState{Version: 12, ProfileVersion: c.OneTap.Start.Provider.Profile().Version}, CommandID: command}, 0)
+	if err != nil {
+		t.Fatal("commit the provider-disable cascade", err)
+	}
+	request := oauthpg.OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: 32}
+	drain := func() (retired, settled uint64) {
+		t.Helper()
+		r := request
+		for step := 0; ; step++ {
+			if step > 8 {
+				t.Fatal("Reference drain did not exhaust its bounded traversal")
+			}
+			progress, err := workers.DrainDisabledOneTapProviderOrigins(ctx, f.operator, r)
+			if err != nil || len(progress.Refused) != 0 {
+				t.Fatal("Reference drain step failed", len(progress.Refused), err)
+			}
+			retired, settled = retired+progress.Retired, settled+progress.Settled
+			if progress.Exhausted {
+				return retired, settled
+			}
+			if progress.AfterFlowID == "" || progress.AfterFlowID == r.AfterFlowID {
+				t.Fatal("Reference drain cursor did not advance")
+			}
+			r.AfterFlowID = progress.AfterFlowID
+		}
+	}
+	// Every unerased original of the disabled provider is retired, or settles
+	// when its callback already consumed it; earlier journeys in this graph
+	// leave originals of their own beside the pending one this proof started.
+	unerased := func() uint64 {
+		t.Helper()
+		var n uint64
+		if err := deps.PostgreSQL.Raw().QueryRow(ctx, `SELECT count(*) FROM `+c.OneTap.Start.Schema+`.onetap_callback_grants WHERE tenant_id=$1 AND erased_at IS NULL`, string(f.key.TenantID)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	open := unerased()
+	retired, settled := drain()
+	if retired == 0 || retired+settled != open || unerased() != settled {
+		t.Fatal("Reference drain did not retire every open original", open, retired, settled, unerased())
+	}
+	denied()
+	if retired, _ := drain(); retired != 0 {
+		t.Fatal("second Reference drain retired again", retired)
+	}
+	if _, err := workers.DrainDisabledOneTapProviderOrigins(ctx, nil, request); err == nil {
+		t.Fatal("Reference drain ran without the provider operator")
 	}
 }

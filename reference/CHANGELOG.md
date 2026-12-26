@@ -40,6 +40,11 @@
   graph, SweepOTPOutputs for OTP send and verify outputs, with their kernel
   disposition histories.
 
+- Add `WorkerSet.DrainDisabledOneTapProviderOrigins`: one bounded page of the
+  One Tap provider-disable drain. A deployment that composes the
+  provider-disable cascade must schedule it after each committed disable,
+  resuming from the returned cursor until exhausted, so a disabled provider's
+  pending originals are retired and their custody erased.
 - Breaking: every composition with the OTP schema installs the
   `identity_otp_decoy` ledger (`otppg.DecoyChallengeMigrationSource`), which
   every OTP send service requires at startup. Run the new

@@ -6197,7 +6197,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if oneTapSelected {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if fixture := extensions.oneTapProviderEpoch; fixture != nil {
-				fixture.prove(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
+				fixture.prove(t, ctx, c, deps, workers, client, network.URL, origin, oneTapSigning)
 				return
 			}
 			if extensions.oneTapSignup {
