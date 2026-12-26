@@ -117,3 +117,34 @@ func TestOrganizationActorFactorScopeMatchesTheFenceScope(t *testing.T) {
 		t.Fatal("exported organization actor scope differs from the fence scope")
 	}
 }
+
+func TestOrganizationActorSessionFactorRejectsOtherRecordsBeforeWork(t *testing.T) {
+	otp := passwordMFALocaleFactorSession(t, "otp", "BgYGBgYGBgYGBgYGBgYGBg", 7, 9)
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
+	if err := RequireOrganizationActorSessionFactor(nil, kernel.Work{}, nil, otp); err == nil {
+		t.Fatal("nil context admitted")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := RequireOrganizationActorSessionFactor(ctx, kernel.Work{}, nil, otp); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled context not returned", err)
+	}
+	for name, record := range map[string]session.Session{
+		"zero":          {},
+		"passkey":       passkeyFactorSession(t),
+		"passkey MFA":   completedPasskeyFactorSession(t, "BgYGBgYGBgYGBgYGBgYGBg"),
+		"recovery code": passwordMFALocaleFactorSession(t, "recovery-code", "BgYGBgYGBgYGBgYGBgYGBg", 7, 9),
+	} {
+		if err := RequireOrganizationActorSessionFactor(context.Background(), kernel.Work{}, nil, record); err == nil || errors.Is(err, context.Canceled) {
+			t.Fatal("unsupported session reached the organization actor fence", name, err)
+		}
+	}
+	// Each admitted method still needs genuine organization Work: a zero Work
+	// has no feature scope, so it denies before any query.
+	for _, method := range []string{"totp", "otp", "security-key"} {
+		record := passwordMFALocaleFactorSession(t, method, "BgYGBgYGBgYGBgYGBgYGBg", 7, 9)
+		if err := RequireOrganizationActorSessionFactor(context.Background(), kernel.Work{}, nil, record); err == nil {
+			t.Fatal("organization actor fence ran outside organization Work", method)
+		}
+	}
+}

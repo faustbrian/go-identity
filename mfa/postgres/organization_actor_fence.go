@@ -37,6 +37,45 @@ func RequireOrganizationActorTOTPSessionFactor(ctx context.Context, w kernel.Wor
 	return requireTOTPSessionFactor(ctx, w, binding, actor, factorID, expected)
 }
 
+// RequireOrganizationActorSessionFactor fences the acting user's original
+// confirmed factor retained by a completed password/MFA session during native
+// organization membership or invitation Work, whichever factor completed it:
+// TOTP at its enrollment, OTP at its enrollment and verified recipient, or a
+// security key at its row version, each with the account factor generation.
+// It admits exactly the consumers of RequireOrganizationActorTOTPSessionFactor,
+// and the session's user must be the command's actor. Recovery-code, other or
+// missing factors deny. The native owner fences the actor's directory and
+// password first and authorization, possession and freshness in the same
+// Work; locks stay with the coordinator. Propagate every error to abort. It
+// grants no permission, renews no proof and changes no factor state.
+func RequireOrganizationActorSessionFactor(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, record session.Session) error {
+	s, err := record.Bindings()
+	m, me := record.MFAAuthentication().Bindings()
+	if ctx == nil || err != nil || me != nil || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || m.EnrollmentVersion == 0 || m.FactorAuthorityVersion == 0 {
+		return invalidAuthority()
+	}
+	if err := identity.CallerCause(ctx); err != nil {
+		return err
+	}
+	binding, registration, _, err := w.FeatureScope(owner)
+	if err != nil || binding.TenantID != s.TenantID || !organizationActorTOTPScopeMatches(binding, registration, s.UserID) {
+		return invalidAuthority()
+	}
+	if _, err := identity.ParseCommandID(m.FactorID); err != nil {
+		return invalidAuthority()
+	}
+	switch m.Method {
+	case "totp":
+		return requireTOTPSessionFactor(ctx, w, binding, s.UserID, m.FactorID, TOTPSessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	case "otp":
+		return requireOTPSessionFactor(ctx, w, binding, s.UserID, m.FactorID, OTPSessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	case "security-key":
+		return requireSecurityKeySessionFactor(ctx, w, binding, s.UserID, m.FactorID, SecurityKeySessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	default:
+		return invalidAuthority()
+	}
+}
+
 func organizationActorTOTPScopeMatches(binding identity.CommandBinding, registration kernel.FeatureRegistration, actor identity.UserID) bool {
 	if actor == "" || binding.ActorKind != authorization.SubjectUser || identity.UserID(binding.ActorID) != actor {
 		return false

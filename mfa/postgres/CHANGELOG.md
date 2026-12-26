@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `RequireOrganizationActorSessionFactor`, which fences the acting
+  user's TOTP, OTP or security-key session factor in go-organization's
+  membership and invitation Work under the same scope as
+  `RequireOrganizationActorTOTPSessionFactor`. Recovery-code sessions deny.
+
 - `RequireOTPSessionFactor` and `RequireSecurityKeySessionFactor` admit the
   session-owned last-login preference, organization selection and (for
   security keys) OAuth logout start consumers that the TOTP fence already
