@@ -123,6 +123,9 @@ func (p *LifecycleCheckpointContributor) ContributeLifecycle(ctx context.Context
 	if err != nil {
 		return zero, checkpointFailure(ctx, err)
 	}
+	if err := requireEmailAnonymizeStorage(call, tx); err != nil {
+		return zero, err
+	}
 	if admission.CommandID != c.CommandID || admission.UserVersion != c.ExpectedVersion || admission.PrivacyEpoch != c.PrivacyEpoch {
 		return zero, identity.ConflictError{}
 	}

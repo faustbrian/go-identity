@@ -39,6 +39,9 @@ func (p *LifecycleCheckpointContributor) ReadUserAnonymizeEmailCompletion(ctx co
 	if err := call.Err(); err != nil {
 		return zero, checkpointFailure(call, err)
 	}
+	if err := requireEmailAnonymizeStorage(call, tx); err != nil {
+		return zero, err
+	}
 	var policy, outcome string
 	var contributor, keyVersion, count int64
 	var fingerprint, wire []byte

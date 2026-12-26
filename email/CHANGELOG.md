@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeEmailStorageShape`. The email anonymization contributor
+  and `ReadUserAnonymizeEmailCompletion` verify the operator-installed
+  checkpoint table, its immutability trigger and the identifier retirement
+  constraint inside their transaction, refusing with
+  `postgres.UserAnonymizeOwnerStorageError` when it is missing or altered.
+
 - Address queries observe the identifier partition at
   `identity.DeadlineInstant` of the application clock and every
   database-stamped `VerifiedAt`, so a verification up to
