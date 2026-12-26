@@ -91,10 +91,15 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 		return nil, err
 	}
 	if c.Session != nil && c.Session.LastLoginMethod != nil {
-		if !passwordTOTPLastLoginSelected(c) {
+		identifier := p.Username != nil || p.Phone != nil
+		if identifier && !identifierPasswordTOTPLastLoginSelected(c) || !identifier && !passwordTOTPLastLoginSelected(c) {
 			return nil, invalid
 		}
-		effect, err := sessionpg.NewMFAPasswordTOTPCompletionEffectWithLastLoginMethod(config.Session, p.Profile, *c.Session.LastLoginMethod)
+		constructor := sessionpg.NewMFAPasswordTOTPCompletionEffectWithLastLoginMethod
+		if p.Phone != nil {
+			constructor = sessionpg.NewMFAPhonePasswordTOTPCompletionEffectWithLastLoginMethod
+		}
+		effect, err := constructor(config.Session, p.Profile, *c.Session.LastLoginMethod)
 		if err != nil {
 			return nil, invalid
 		}

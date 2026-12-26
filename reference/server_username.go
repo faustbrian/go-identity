@@ -134,6 +134,7 @@ func (s *Server) usernameFeature(network identityhttp.NetworkConfig, f FeatureSe
 		}
 		config.Signin = &passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(selected.preauth.Origin), CallbackURL: selected.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: selected.preauth.Cookie, SessionCookie: selected.sessionCookie, Device: *p.device, ActorID: selected.config.ActorID, PolicyRevision: selected.config.PolicyRevision, Audience: selected.audience, Now: time.Now, MaximumDuration: s.state.features.timeout}
 		config.Signin.MFAContinuation = selected.mfaContinuation
+		s.selectIdentifierLastLoginHint(config.Signin, UsernameLoginMethod)
 	}
 	if h.available {
 		owner, err := f.UsernameAvailability()

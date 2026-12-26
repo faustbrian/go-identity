@@ -85,10 +85,51 @@ func lastLoginMethodsRecorded(c StoreConfiguration) bool {
 		case method == PhoneOTPLoginMethod && phoneOTPLastLoginSelected(c):
 		case method == PasskeyLoginMethod && passkeyLastLoginSelected(c):
 		case method == MagicLinkLoginMethod && magicLinkLastLoginSelected(c):
+		case method == UsernameLoginMethod && c.Username != nil && c.Username.Signin:
+		case method == PhonePasswordLoginMethod && c.PhoneSignin != nil:
 		case providerLastLoginRecorded(c, method):
 		default:
 			return false
 		}
 	}
 	return true
+}
+
+// UsernameLoginMethod is the durable last-login method ID the graph records
+// for a successful username/password signin.
+const UsernameLoginMethod session.LoginMethodID = "username"
+
+// PhonePasswordLoginMethod is the durable last-login method ID the graph
+// records for a successful verified-phone/password signin.
+const PhonePasswordLoginMethod session.LoginMethodID = "phone-password"
+
+// identifierPasswordLastLogin reports the method a username or verified-phone
+// password owner records under durable history, for a selected profile whose
+// Native.Username or Native.Phone names it. False means the owner records no
+// method: the policy does not allow it.
+func identifierPasswordLastLogin(c StoreConfiguration) (session.LoginMethodID, bool) {
+	p := c.PasswordSignin
+	if c.Session == nil || !c.Session.LastLoginMethodHistory || c.Session.LastLoginMethod == nil || p == nil || p.Native.Transport != password.CookieSignin {
+		return "", false
+	}
+	method := PhonePasswordLoginMethod
+	switch {
+	case p.Native.Username != nil && p.Native.Phone == nil:
+		method = UsernameLoginMethod
+	case p.Native.Phone != nil && p.Native.Username == nil:
+	default:
+		return "", false
+	}
+	return method, c.Session.LastLoginMethod.Allows(method)
+}
+
+// identifierPasswordTOTPLastLoginSelected reports that a username or phone
+// TOTP completion records "totp": the owner records its own method and the
+// TOTP-only challenge profile is selected, as for email/password.
+func identifierPasswordTOTPLastLoginSelected(c StoreConfiguration) bool {
+	p := c.PasswordSignin
+	_, ok := identifierPasswordLastLogin(c)
+	return ok && c.Session.LastLoginMethod.Allows("totp") && p.MFA != nil && p.TOTP != nil && p.OTP == nil && p.Recovery == nil &&
+		p.TrustedDevice == nil && p.TrustedDeviceUse == nil &&
+		(len(p.MFA.AllowedMethods) == 0 || slices.Equal(p.MFA.AllowedMethods, []string{"totp"}))
 }

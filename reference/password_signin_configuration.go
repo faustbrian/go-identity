@@ -78,6 +78,14 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 		if m != nil && slices.Contains(m.AllowedMethods, "otp") != (c.PasswordSignin.OTP != nil) {
 			return nil, invalid
 		}
+		// Username and phone CAPTCHA owners have no last-login writer: refuse
+		// rather than silently omit a method the policy expects recorded.
+		if _, recorded := identifierPasswordLastLogin(c); recorded {
+			if username {
+				return nil, invalidUsernameSigninCaptcha()
+			}
+			return nil, invalidPhoneSigninCaptcha()
+		}
 		if username {
 			if c.Username == nil || !c.Username.Signin || (c.Username.TOTP != nil) != (m != nil) {
 				return nil, invalidUsernameSigninCaptcha()
@@ -124,7 +132,22 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 	if (c.PasswordSignin.TOTP != nil || c.PasswordSignin.Recovery != nil || c.PasswordSignin.OTP != nil) && c.PasswordSignin.MFA == nil {
 		return nil, invalid
 	}
-	if !username && c.Session != nil && c.Session.LastLoginMethod != nil {
+	if method, ok := identifierPasswordLastLogin(c); ok {
+		// Username and verified-phone owners record their own method; with
+		// MFA the TOTP completion records "totp".
+		m := c.PasswordSignin.MFA
+		switch {
+		case username && m != nil:
+			return passwordpg.NewUsernameMFASigninServiceWithLastLoginMethod(d.PostgreSQL, n, *m, *c.Session.LastLoginMethod, method)
+		case username:
+			return passwordpg.NewUsernameSigninServiceWithLastLoginMethod(d.PostgreSQL, n, *c.Session.LastLoginMethod, method)
+		case m != nil:
+			return passwordpg.NewPhoneMFASigninServiceWithLastLoginMethod(d.PostgreSQL, n, *m, *c.Session.LastLoginMethod, method)
+		default:
+			return passwordpg.NewPhoneSigninServiceWithLastLoginMethod(d.PostgreSQL, n, *c.Session.LastLoginMethod, method)
+		}
+	}
+	if !username && n.Phone == nil && c.Session != nil && c.Session.LastLoginMethod != nil {
 		if !c.Session.LastLoginMethodHistory {
 			return nil, invalid
 		}

@@ -183,6 +183,13 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	} else if f.passwordTOTPRefreshCheck {
 		signinInput["remember"] = f.passwordTOTPPersistent
 	}
+	if fixture := f.identifierLastLogin; fixture != nil && (method == "phone-password" || method == "username") {
+		var owner identity.UserID
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(factor)).Scan(&owner); err != nil {
+			t.Fatal(err)
+		}
+		fixture.consent(t, ctx, f, owner)
+	}
 	response, data = invoke(path, signinInput, cookies, "")
 	var challenge passwordhttp.SigninResponse
 	if response.StatusCode != 200 || json.Unmarshal(data, &challenge) != nil || !challenge.ChallengeRequired || challenge.SignedIn || challenge.SessionID != "" || response.Header.Get("X-MFA-Token") == "" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
@@ -406,6 +413,16 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	}
 	if response.StatusCode != 200 || decodeErr != nil || !result.SignedIn || result.CommitOutcome != "committed" || result.SessionID == "" || len(response.Cookies()) != trustedDevice.expectedCookieCount() || response.Header.Get("X-CSRF-Token") == "" {
 		t.Fatal("password TOTP did not create usable session", response.StatusCode, result.Error, "outcome", result.CommitOutcome, "command present", result.CommandID != "")
+	}
+	if fixture := f.identifierLastLogin; fixture != nil && (method == "phone-password" || method == "username") {
+		var owner identity.UserID
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(factor)).Scan(&owner); err != nil {
+			t.Fatal(err)
+		}
+		if got := fixture.recorded(t, ctx, f, owner); got != "totp" {
+			t.Fatal("the identifier TOTP completion did not record its last-login method", got)
+		}
+		fixture.proven = true
 	}
 	completedCookies, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
 	completedCookies = trustedDevice.assertDelivery(t, ctx, f, command, factor, challenge.ChallengeID, result.SessionID, response, data)

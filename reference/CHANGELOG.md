@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Username and verified-phone password sign-in record the last-login method
+  ("username", "phone-password") when the policy allows it, their TOTP
+  completions record "totp", and their routes carry the hint cookie. The
+  username and phone CAPTCHA owners refuse a policy that expects their
+  method.
+
 - Breaking startup prerequisite: any composition that selects the user
   anonymization owner-application chain now requires the operator-installed
   identity/email and identity/phone anonymization storage

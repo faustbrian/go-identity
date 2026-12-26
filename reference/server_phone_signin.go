@@ -6,6 +6,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	"github.com/faustbrian/go-identity/session"
 )
 
 func composePhoneSigninHTTP(c StoreConfiguration, native *phoneSigninState, original *preAuthHTTPState) (*passwordSigninHTTPState, error) {
@@ -53,6 +54,7 @@ func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f Featur
 		selectFeature = passwordhttp.NewPhoneSigninFeatureWithCaptcha
 	}
 	config := passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout, MFAContinuation: h.mfaContinuation}
+	s.selectIdentifierLastLoginHint(&config, PhonePasswordLoginMethod)
 	// A selected phone remembered-device owner completes the phone
 	// continuation at sign-in, as the email route does.
 	if native := s.state.features.phoneSignin; native != nil && native.trustedDeviceUse != nil {
@@ -69,4 +71,15 @@ func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f Featur
 		return nil, err
 	}
 	return &feature, nil
+}
+
+// selectIdentifierLastLoginHint adds the browser's last-login hint to a
+// username or phone sign-in route when the selected hint codec allows its
+// method, as the email route carries "password".
+func (s *Server) selectIdentifierLastLoginHint(config *passwordhttp.SigninConfig, method session.LoginMethodID) {
+	sessionHTTP := s.state.features.httpSession
+	if sessionHTTP == nil || sessionHTTP.config.LastLoginMethod == nil || !sessionHTTP.config.LastLoginMethod.Allows(method) {
+		return
+	}
+	config.LastLoginMethod, config.LastLoginMethodID = sessionHTTP.config.LastLoginMethod, method
 }

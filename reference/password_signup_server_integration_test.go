@@ -979,7 +979,10 @@ type signupGraphExtensions struct {
 	phoneTOTPOnly                      bool
 	// phoneTOTPHTTP completes phone/password TOTP over HTTPS instead of the
 	// native owner.
-	phoneTOTPHTTP              bool
+	phoneTOTPHTTP bool
+	// identifierLastLogin selects durable last-login history for the
+	// username and phone password methods.
+	identifierLastLogin        *referenceIdentifierLastLoginFixture
 	phoneTrustedDeviceIssuance *referencePhoneTrustedDeviceIssuanceFixture
 	phonePasswordReset         bool
 	phoneResetRollback         bool
@@ -1172,6 +1175,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.phoneTOTP = extensions.phoneTOTP
 	f.phoneTOTPOnly = extensions.phoneTOTPOnly
 	f.phoneTOTPHTTP = extensions.phoneTOTPHTTP
+	f.identifierLastLogin = extensions.identifierLastLogin
 	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
@@ -2685,6 +2689,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.securityKeyEnrollment != nil {
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
+	}
+	if fixture := extensions.identifierLastLogin; fixture != nil {
+		fixture.configure(t, &c)
 	}
 	if fixture := extensions.signinCaptcha; fixture != nil && fixture.lastLoginTOTP {
 		// TOTP is enrolled for real from the CAPTCHA-verified session.
@@ -7253,6 +7260,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						fixture.provePhone(t, ctx, f, features, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, current, currentCSRF, readSession)
 						return
 					}
+					if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp {
+						fixture.provePhone(t, ctx, f, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user)
+						return
+					}
 					if captcha := extensions.phoneSigninCaptcha; captcha != nil {
 						assertReferencePhoneSigninCaptchaWire(t, server)
 						captcha.prove(t, ctx, f, features, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, readSession)
@@ -7572,6 +7583,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		f.config = c
 		if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.username {
+			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
+			return
+		}
+		if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp {
 			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
 			return
 		}
