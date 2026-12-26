@@ -3,6 +3,7 @@ package oauthhttp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -53,6 +54,12 @@ type OneTapAssertionCallbackConfig struct {
 	// provider identity to that session's user. It issues no session. Without
 	// the session cookie, Complete serves the request unchanged.
 	Link func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error)
+	// RecoverLink is required with Link: it reads the signed-in user's
+	// historical link outcome for a flow. When Link refuses a callback whose
+	// flow was already consumed, the handler answers from it, so a link that
+	// committed but whose answer was lost or pending is reported as linked on
+	// the same retried request, never as a refusal.
+	RecoverLink func(context.Context, identity.PreAuthTransactionID, OneTapLinkSession) (OneTapLinkHTTPResult, error)
 }
 
 // OneTapLinkHTTPResult is the native link command's outcome. It carries no
@@ -77,7 +84,14 @@ func NewAssertionOneTapCallbackHandler(c OneTapAssertionCallbackConfig) (http.Ha
 	if c.Provider.GoogleAccounts || !strings.HasPrefix(c.Provider.Issuer, "https://") {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	return newOneTapCallbackHandler(c.transport(), c.Complete, c.Link)
+	if (c.Link == nil) != (c.RecoverLink == nil) {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	var link func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error)
+	if c.Link != nil {
+		link = recoveringOneTapLink(c.Link, c.RecoverLink)
+	}
+	return newOneTapCallbackHandler(c.transport(), c.Complete, link)
 }
 
 // NewAssertionOneTapCallbackFeature contributes only the selected neutral
@@ -93,7 +107,9 @@ func NewAssertionOneTapCallbackFeature(c OneTapAssertionCallbackConfig) (identit
 	}
 	op.Wire = oneTapAssertionCallbackWire(c.transport())
 	if c.Link != nil {
-		op.Wire = wireOneTapLinkCallback(op.Wire)
+		if cookie, err := c.Cookie.DeletionAttributes(); err == nil {
+			op.Wire = wireOneTapLinkCallback(op.Wire, cookie.Name)
+		}
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/oauth/onetap", Operations: []identityhttp.OperationDescriptor{op}})
 }
@@ -162,15 +178,15 @@ func validOneTapLinkCommand(id identity.CommandID) bool {
 
 // wireOneTapLinkCallback documents the selected signed-in link mode beside the
 // sign-in callback: its token header, linked result and pending answer.
-func wireOneTapLinkCallback(op *identityhttp.WireOperation) *identityhttp.WireOperation {
+func wireOneTapLinkCallback(op *identityhttp.WireOperation, sessionCookie string) *identityhttp.WireOperation {
 	var definition map[string]any
 	if op == nil || json.Unmarshal(op.Definition, &definition) != nil || definition == nil {
 		return op
 	}
 	description, _ := definition["description"].(string)
-	definition["description"] = description + " Signed-in link mode: a callback that also carries the original session cookie must carry its X-CSRF-Token; it links the provider identity to that session's user, answers 200 {status: linked, commitOutcome, commandID} on commit, 202 while in progress or unknown, and never sets a session, CSRF or flow cookie. Without the session cookie the token header is invalid."
+	definition["description"] = description + " Signed-in link mode: the X-CSRF-Token header selects it and then requires the original session cookie, or the callback is refused; a session cookie without the header is ignored and the callback signs in. It links the provider identity to that session's user, answers 200 {status: linked, commitOutcome, commandID} on commit and 202 while in progress or unknown, and never sets a session, CSRF or flow cookie. After a 202 or a lost answer, repeat the same request: a link this user already committed for the flow answers 200 linked, never a refusal."
 	parameters, _ := definition["parameters"].([]any)
-	definition["parameters"] = append(parameters, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": false, "description": "Required with the session cookie (link mode); invalid without it.", "schema": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}})
+	definition["parameters"] = append(parameters, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": false, "description": "Selects link mode, which then requires the session cookie.", "schema": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}})
 	if responses, ok := definition["responses"].(map[string]any); ok {
 		commandID := map[string]any{"type": "string", "minLength": 22, "maxLength": 22}
 		linked := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"status", "commitOutcome", "commandID"}, "properties": map[string]any{
@@ -182,14 +198,36 @@ func wireOneTapLinkCallback(op *identityhttp.WireOperation) *identityhttp.WireOp
 				}
 			}
 		}
-		responses["202"] = map[string]any{"description": "Link mode only: the link command is in progress or its outcome is unknown; no cookie is set.",
+		responses["202"] = map[string]any{"description": "Link mode only: the link command is in progress or its outcome is unknown; no cookie is set. Repeat the same request after Retry-After to resolve it.",
 			"headers": map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}},
 			"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"commitOutcome"}, "properties": map[string]any{
 				"commitOutcome": map[string]any{"type": "string", "enum": []string{"in_progress", "unknown"}}, "commandID": commandID}}}}}
 	}
+	security, _ := definition["security"].([]any)
+	definition["security"] = append(security, map[string]any{"OneTapLinkSession": []string{}})
 	encoded, err := json.Marshal(definition)
 	if err != nil {
 		return op
 	}
-	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: op.SecuritySchemes}
+	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": sessionCookie, "description": "Original signed-in session, required in link mode (with X-CSRF-Token); the native owner authenticates it and its CSRF token."})
+	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: append(op.SecuritySchemes, identityhttp.WireComponent{Name: "OneTapLinkSession", Definition: scheme})}
+}
+
+// recoveringOneTapLink answers a refused link callback from the user's
+// historical outcome for the same flow. A refusal stands unless recovery
+// finds that this user's link of the flow committed or is still pending.
+func recoveringOneTapLink(link func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error), recover func(context.Context, identity.PreAuthTransactionID, OneTapLinkSession) (OneTapLinkHTTPResult, error)) func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error) {
+	return func(ctx context.Context, in OneTapAssertionHTTPInput, s OneTapLinkSession) (OneTapLinkHTTPResult, error) {
+		out, err := link(ctx, in, s)
+		var forbidden identity.ForbiddenError
+		var conflict identity.ConflictError
+		if err == nil || !errors.As(err, &forbidden) && !errors.As(err, &conflict) {
+			return out, err
+		}
+		recovered, recoverErr := recover(ctx, in.FlowID, s)
+		if recoverErr == nil && (recovered.Outcome == identity.CommitOutcomeCommitted || recovered.Outcome == identity.CommitOutcomeInProgress) {
+			return recovered, nil
+		}
+		return out, err
+	}
 }

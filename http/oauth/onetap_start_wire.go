@@ -28,8 +28,8 @@ func wireOneTapLinkStart(op *identityhttp.WireOperation, sessionCookie string) *
 	description, _ := definition["description"].(string)
 	parameters, _ := definition["parameters"].([]any)
 	security, _ := definition["security"].([]any)
-	definition["description"] = description + " Signed-in link mode: a request that also carries the original session cookie must carry its X-CSRF-Token and starts an explicit link flow bound to that session's user; the browser projection and flow cookie are the same. Without the session cookie the token header is invalid."
-	definition["parameters"] = append(parameters, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": false, "description": "Required with the session cookie (link mode); invalid without it.", "schema": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}})
+	definition["description"] = description + " Signed-in link mode: the X-CSRF-Token header selects it and then requires the original session cookie, or the start is refused; it starts an explicit link flow bound to that session's user with the same browser projection and flow cookie. A session cookie without the header is ignored and the request signs in."
+	definition["parameters"] = append(parameters, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": false, "description": "Selects link mode, which then requires the session cookie.", "schema": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}})
 	definition["security"] = append(security, map[string]any{"OneTapStartDevice": []string{}, "OneTapLinkSession": []string{}})
 	encoded, err := json.Marshal(definition)
 	if err != nil {

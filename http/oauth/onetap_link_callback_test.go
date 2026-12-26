@@ -15,10 +15,10 @@ import (
 )
 
 type oneTapLinkCallbackProbe struct {
-	calls, completes int
-	session          oauthhttp.OneTapLinkSession
-	result           oauthhttp.OneTapLinkHTTPResult
-	err              error
+	calls, completes, recoveries int
+	session                      oauthhttp.OneTapLinkSession
+	result, recovered            oauthhttp.OneTapLinkHTTPResult
+	err, recoverErr              error
 }
 
 func oneTapLinkCallbackFixture(t *testing.T) (oauthhttp.OneTapAssertionCallbackConfig, *oneTapLinkCallbackProbe, *http.Request) {
@@ -38,7 +38,15 @@ func oneTapLinkCallbackFixture(t *testing.T) (oauthhttp.OneTapAssertionCallbackC
 				t.Fatal("link callback lost its bounded original input")
 			}
 			return p.result, p.err
+		},
+		RecoverLink: func(_ context.Context, flow identity.PreAuthTransactionID, _ oauthhttp.OneTapLinkSession) (oauthhttp.OneTapLinkHTTPResult, error) {
+			p.recoveries++
+			if flow == "" {
+				t.Fatal("recovery lost the flow")
+			}
+			return p.recovered, p.recoverErr
 		}}
+	p.recoverErr = identity.ForbiddenError{}
 	return config, p, request
 }
 
@@ -103,20 +111,21 @@ func TestOneTapLinkCallbackMapsPendingAndRefusedOutcomes(t *testing.T) {
 	}
 }
 
-// Without the session cookie the sign-in Complete serves the callback and the
-// token header stays invalid; a session cookie without its token is denied.
-func TestOneTapLinkCallbackKeepsSigninAndRequiresTheToken(t *testing.T) {
+// Only the explicit token header selects link mode. Without it the sign-in
+// Complete serves the callback, even with a stale session cookie; with it but
+// without a session cookie the callback is refused, never signed in.
+func TestOneTapLinkCallbackIsSelectedOnlyByTheToken(t *testing.T) {
 	c, p, r := oneTapLinkCallbackFixture(t)
 	if w := serveOneTapLinkCallback(t, c, r, false, ""); w.Code != http.StatusForbidden || p.completes != 1 || p.calls != 0 {
 		t.Fatal("sign-in callback changed with link selected", w.Code)
 	}
 	c, p, r = oneTapLinkCallbackFixture(t)
-	if w := serveOneTapLinkCallback(t, c, r, false, oneTapLinkTestCSRF); w.Code != http.StatusBadRequest || p.completes != 0 || p.calls != 0 {
-		t.Fatal("sign-in callback accepted a synchronizer token", w.Code)
+	if w := serveOneTapLinkCallback(t, c, r, true, ""); w.Code != http.StatusForbidden || p.completes != 1 || p.calls != 0 {
+		t.Fatal("a stale session cookie turned sign-in into link mode", w.Code)
 	}
 	c, p, r = oneTapLinkCallbackFixture(t)
-	if w := serveOneTapLinkCallback(t, c, r, true, ""); w.Code != http.StatusForbidden || p.calls != 0 || p.completes != 0 {
-		t.Fatal("session cookie without its token reached native work", w.Code)
+	if w := serveOneTapLinkCallback(t, c, r, false, oneTapLinkTestCSRF); w.Code != http.StatusForbidden || p.completes != 0 || p.calls != 0 {
+		t.Fatal("link mode without a session fell back or reached native work", w.Code)
 	}
 }
 
@@ -132,7 +141,7 @@ func TestOneTapLinkCallbackFeatureDocumentsAndServesLinkMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := string(document.JSON()); !strings.Contains(text, "X-CSRF-Token") || !strings.Contains(text, `"linked"`) {
+	if text := string(document.JSON()); !strings.Contains(text, "X-CSRF-Token") || !strings.Contains(text, `"linked"`) || !strings.Contains(text, "OneTapLinkSession") {
 		t.Fatal("document omitted the link mode")
 	}
 	r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: strings.Repeat("A", 43)})
@@ -141,5 +150,29 @@ func TestOneTapLinkCallbackFeatureDocumentsAndServesLinkMode(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusOK || p.calls != 1 {
 		t.Fatal("documented route did not serve the link mode", w.Code, w.Body.String())
+	}
+}
+
+// A retried callback whose flow the same user's link already consumed is
+// answered from recovery as linked; a refusal stands when recovery finds no
+// commit for this user.
+func TestOneTapLinkCallbackRecoversAConsumedFlow(t *testing.T) {
+	c, p, r := oneTapLinkCallbackFixture(t)
+	p.err, p.recoverErr = identity.ForbiddenError{}, nil
+	p.recovered = oauthhttp.OneTapLinkHTTPResult{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", Outcome: identity.CommitOutcomeCommitted, Replayed: true}
+	w := serveOneTapLinkCallback(t, c, r, true, oneTapLinkTestCSRF)
+	if w.Code != http.StatusOK || p.recoveries != 1 || !strings.Contains(w.Body.String(), `"linked"`) {
+		t.Fatal("a committed link retried as a refusal", w.Code, w.Body.String())
+	}
+	requireNoSigninCredentials(t, w)
+	c, p, r = oneTapLinkCallbackFixture(t)
+	p.err = identity.ForbiddenError{}
+	if w := serveOneTapLinkCallback(t, c, r, true, oneTapLinkTestCSRF); w.Code != http.StatusForbidden || p.recoveries != 1 {
+		t.Fatal("a refusal without a recovered commit was not kept", w.Code)
+	}
+	bad, _, _ := oneTapLinkCallbackFixture(t)
+	bad.RecoverLink = nil
+	if _, err := oauthhttp.NewAssertionOneTapCallbackHandler(bad); err == nil {
+		t.Fatal("link composed without recovery")
 	}
 }

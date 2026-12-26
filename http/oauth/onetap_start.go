@@ -246,26 +246,15 @@ func newOneTapStartHandler(c OneTapStartConfig, redirect *oneTapRedirectStartBin
 			if _, err = origins.CheckBound(r, c.Origin); err != nil {
 				return s, identity.ForbiddenError{}
 			}
-			if csrf != nil {
-				// The signed-in link start is selected only by the original
-				// session bearer, and then needs its synchronizer token.
-				original, present, err := decoder.CookieBearer(r, sessionCookie.Name, identityhttp.HeaderOptional)
-				if err != nil {
+			if oneTapLinkRequested(r) {
+				// Only the explicit synchronizer header selects the signed-in
+				// link start. It then needs the original session cookie; a
+				// session cookie alone is ignored and the request signs in.
+				if csrf == nil {
 					return s, identityhttp.ErrInvalidInput
 				}
-				if present {
-					token, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
-					if err != nil {
-						return s, identity.ForbiddenError{}
-					}
-					s.link = &OneTapLinkSession{Session: original, CSRFToken: token}
-				}
-			}
-			if s.link == nil {
-				for name := range r.Header {
-					if strings.EqualFold(name, "X-CSRF-Token") {
-						return s, identityhttp.ErrInvalidInput
-					}
+				if s.link, err = decodeOneTapLinkSession(r, decoder, csrf, sessionCookie.Name); err != nil {
+					return s, err
 				}
 			}
 			key, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
@@ -720,4 +709,33 @@ func (h *oneTapStartHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	h.pipeline.ServeHTTP(writer, r)
 	protect()
+}
+
+// oneTapLinkRequested reports whether the request explicitly asks for the
+// signed-in link mode by carrying the X-CSRF-Token header, in any case.
+func oneTapLinkRequested(r *http.Request) bool {
+	for name := range r.Header {
+		if strings.EqualFold(name, "X-CSRF-Token") {
+			return true
+		}
+	}
+	return false
+}
+
+// decodeOneTapLinkSession frames the link mode's original session cookie and
+// its synchronizer token. Link mode without a session cookie, or with a bad
+// token, is refused; it never falls back to sign-in.
+func decodeOneTapLinkSession(r *http.Request, decoder *identityhttp.RequestDecoder, csrf *identityhttp.CSRFDecoder, cookie string) (*OneTapLinkSession, error) {
+	original, present, err := decoder.CookieBearer(r, cookie, identityhttp.HeaderOptional)
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	if !present {
+		return nil, identity.ForbiddenError{}
+	}
+	token, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
+	if err != nil {
+		return nil, identity.ForbiddenError{}
+	}
+	return &OneTapLinkSession{Session: original, CSRFToken: token}, nil
 }

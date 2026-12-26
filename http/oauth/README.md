@@ -111,14 +111,18 @@ generic providers. See [the complete selected walkthrough](../../reference/oneta
 ### Signed-in explicit link
 
 Set `OneTapStartConfig.StartLink` with `SessionCookie`, and
-`OneTapAssertionCallbackConfig.Link`, to serve the native signed-in link on
-the same two routes. A request that carries the original session cookie must
-carry its `X-CSRF-Token`; start then binds the flow to that session's user and
-the callback links the provider identity to that user. The callback answers
+`OneTapAssertionCallbackConfig.Link` with `RecoverLink`, to serve the native
+signed-in link on the same two routes. The `X-CSRF-Token` header selects link
+mode and then requires the original session cookie; without a valid session
+and token the request is refused and never falls back to sign-in. A session
+cookie without the header is ignored, so a stale cookie cannot turn a sign-in
+into a link. Start binds the flow to that session's user and the callback
+links the provider identity to that user, answering
 `200 {"status":"linked","commitOutcome":"committed","commandID":...}` on
 commit and 202 while in progress or unknown; it never sets a session, CSRF or
-flow cookie. Without the session cookie both routes behave as before, and the
-token header is invalid. The native owners authenticate the session and token.
+flow cookie. After a 202 or a lost answer, repeat the same callback: a link
+this user already committed for the flow answers 200 from `RecoverLink`,
+never a refusal. The native owners authenticate the session and token.
 
 ## Public configured-provider catalog
 

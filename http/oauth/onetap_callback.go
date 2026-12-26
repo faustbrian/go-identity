@@ -217,26 +217,14 @@ func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Cont
 			if _, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			if linkCSRF != nil {
-				// The signed-in link callback is selected only by the session
-				// cookie, and then needs its synchronizer token.
-				original, present, err := decoder.CookieBearer(r, authentication.Name, identityhttp.HeaderOptional)
-				if err != nil {
+			if oneTapLinkRequested(r) {
+				// Only the explicit synchronizer header selects the signed-in
+				// link callback; a session cookie alone is ignored.
+				if linkCSRF == nil {
 					return s, identityhttp.ErrInvalidInput
 				}
-				if present {
-					token, _, err := identityhttp.DecodeCSRF(linkCSRF, r, session.ParseCSRFToken)
-					if err != nil {
-						return s, identity.ForbiddenError{}
-					}
-					s.link = &OneTapLinkSession{Session: original, CSRFToken: token}
-				}
-			}
-			if s.link == nil {
-				for name := range r.Header {
-					if strings.EqualFold(name, "X-CSRF-Token") {
-						return s, identityhttp.ErrInvalidInput
-					}
+				if s.link, err = decodeOneTapLinkSession(r, decoder, linkCSRF, authentication.Name); err != nil {
+					return s, err
 				}
 			}
 			bearer, _, err := decoder.CookieBearer(r, flow.Name, identityhttp.HeaderRequired)

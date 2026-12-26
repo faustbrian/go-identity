@@ -64,28 +64,32 @@ func TestOneTapLinkStartPassesTheSignedInSession(t *testing.T) {
 	}
 }
 
-// Without the session cookie the anonymous Start serves the request and the
-// synchronizer header stays forbidden; a session cookie without its token is
-// denied before any native work.
-func TestOneTapLinkStartKeepsAnonymousStartAndRequiresTheToken(t *testing.T) {
+// Only the explicit token header selects link mode. Without it the anonymous
+// Start serves the request, even when a stale session cookie is present; with
+// it but without a session cookie the request is refused, never signed in.
+func TestOneTapLinkStartIsSelectedOnlyByTheToken(t *testing.T) {
 	c, anonymous, link, device := oneTapLinkStartFixture(t)
 	if w := serveOneTapStart(t, c, oneTapLinkStartRequest(device, false, "")); w.Code != http.StatusOK || link.calls != 0 || anonymous.calls != 1 {
 		t.Fatal("anonymous start changed with link selected", w.Code)
 	}
-	if w := serveOneTapStart(t, c, oneTapLinkStartRequest(device, false, strings.Repeat("Q", 42)+"A")); w.Code != http.StatusBadRequest || link.calls != 0 {
-		t.Fatal("anonymous start accepted a synchronizer token", w.Code)
+	c, anonymous, link, device = oneTapLinkStartFixture(t)
+	if w := serveOneTapStart(t, c, oneTapLinkStartRequest(device, true, "")); w.Code != http.StatusOK || link.calls != 0 || anonymous.calls != 1 {
+		t.Fatal("a stale session cookie turned sign-in into link mode", w.Code)
 	}
-	if w := serveOneTapStart(t, c, oneTapLinkStartRequest(device, true, "")); w.Code != http.StatusForbidden || link.calls != 0 || anonymous.calls != 1 {
-		t.Fatal("session cookie without its token reached native work", w.Code)
+	if w := serveOneTapStart(t, c, oneTapLinkStartRequest(device, false, strings.Repeat("Q", 42)+"A")); w.Code != http.StatusForbidden || link.calls != 0 || anonymous.calls != 1 {
+		t.Fatal("link mode without a session fell back or reached native work", w.Code)
 	}
 }
 
-// Without StartLink the session cookie is ignored as before, and StartLink
-// needs a distinct session cookie policy.
+// Without StartLink the session cookie is ignored and the token header stays
+// invalid, and StartLink needs a distinct session cookie policy.
 func TestOneTapLinkStartIsOptIn(t *testing.T) {
 	c, anonymous, _, device, _ := oneTapStartFixture(t)
 	if w := serveOneTapStart(t, c, oneTapLinkStartRequest(device, true, "")); w.Code != http.StatusOK || anonymous.calls != 1 {
 		t.Fatal("unselected link changed anonymous start", w.Code)
+	}
+	if w := serveOneTapStart(t, c, oneTapLinkStartRequest(device, true, strings.Repeat("Q", 42)+"A")); w.Code != http.StatusBadRequest || anonymous.calls != 1 {
+		t.Fatal("unselected link accepted a synchronizer token", w.Code)
 	}
 	bad, _, _, _ := oneTapLinkStartFixture(t)
 	bad.SessionCookie = session.CookiePolicy{}

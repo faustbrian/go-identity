@@ -4,11 +4,13 @@
 
 - Add the One Tap signed-in explicit link mode on the existing routes:
   `OneTapStartConfig.StartLink` with `SessionCookie`, and
-  `OneTapAssertionCallbackConfig.Link` with `OneTapLinkHTTPResult`. A request
-  carrying the session cookie must carry its `X-CSRF-Token`; the callback
-  reports a committed link as 200 `linked` and in-progress or unknown as 202,
-  and never sets a session, CSRF or flow cookie. Without the session cookie
-  both routes are unchanged.
+  `OneTapAssertionCallbackConfig.Link` with `RecoverLink` and
+  `OneTapLinkHTTPResult`. The `X-CSRF-Token` header selects link mode, which
+  then requires the session cookie or is refused; a session cookie alone is
+  ignored. The callback reports a committed link as 200 `linked`, including
+  on a retry after a lost answer, and in-progress or unknown as 202, and never
+  sets a session, CSRF or flow cookie. Without the header both routes are
+  unchanged.
 - Judge the session a social OAuth or One Tap callback delivers, and its
   session-issue proof, at `Session.DeadlineInstant` on this host's clock, and
   the access-token handler's session freshness with `Session.LifetimeAcross`:
