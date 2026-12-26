@@ -140,6 +140,9 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 	case userAnonymizeAppliedPhoneConsumer:
 		insert = insertUserAnonymizePhoneApplicationSQL
 		accepted = validUserAnonymizePhoneApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAppliedPasswordConsumer:
+		insert = insertUserAnonymizePasswordApplicationSQL
+		accepted = validUserAnonymizePasswordApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
 	case userAnonymizeAppliedOAuthConsumer:
 		insert = insertUserAnonymizeOAuthApplicationSQL
 		accepted = validUserAnonymizeOAuthApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
@@ -342,6 +345,8 @@ func userAnonymizeApplicationReadSQL(consumer string) (string, error) {
 		return readUserAnonymizeEmailApplicationSQL, nil
 	case userAnonymizeAppliedPhoneConsumer:
 		return readUserAnonymizePhoneApplicationSQL, nil
+	case userAnonymizeAppliedPasswordConsumer:
+		return readUserAnonymizePasswordApplicationSQL, nil
 	case userAnonymizeAppliedOAuthConsumer:
 		return readUserAnonymizeOAuthApplicationSQL, nil
 	case userAnonymizeAppliedOAuthProxyConsumer:

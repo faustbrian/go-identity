@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `UserAnonymizePasswordApplication`: trusted dispatch records the
+  Password consumer's original checkpoint (password/postgres
+  `AnonymizedPasswordCompletion`, read through its
+  `ReadUserAnonymizePasswordCompletion`) as the identity/password owner
+  application, so settlement can close a cascade that froze it. It accepts
+  only an applied version-1 checkpoint.
 - The anonymize owner storage check now also requires each named trigger
   to fire in origin sessions (enabled or always, not replica-only) and to
   carry no column list or `WHEN` condition. Trigger function bodies are
