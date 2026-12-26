@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261222034754-8f51b5da9135
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220064427-add80efc27d3
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261226013654-52eec268a9fd
+	github.com/faustbrian/go-identity v0.0.0-20261226063747-5ed9b69bf503
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/email v0.0.0-20261225215013-5c7a179770e6
@@ -20,7 +20,7 @@ require (
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/otp v0.0.0-20261225151540-727180db2055
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261226040837-d0b7257e4d80
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261226091209-532567b587ff
 	github.com/faustbrian/go-identity/risk v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6
@@ -36,13 +36,14 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/faustbrian/go-authorization/v5 v5.1.0 // indirect
+	github.com/faustbrian/go-authorization/v5 v5.2.0 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.0.1 // indirect
 	github.com/faustbrian/go-http-client/v2 v2.1.0 // indirect
-	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
+	github.com/faustbrian/go-identifier/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a // indirect
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
+	github.com/faustbrian/go-migrations/v5 v5.0.0 // indirect
 	github.com/faustbrian/go-webauthn v0.0.0-20261222070629-4d49dd76443b // indirect
 	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261222070629-4d49dd76443b // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
