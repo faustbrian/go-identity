@@ -52,7 +52,7 @@ func (s DurableCounterStore) Prune(ctx context.Context, tenant string, limit int
 	if err != nil {
 		return zero, velocityPruneFailure(bounded)
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(ctx, tx)
 	ns := p.config.Namespace
 	var held bool
 	err = tx.QueryRow(bounded, `SELECT true FROM `+p.schema+`.durable_counter_scopes WHERE namespace=$1 AND tenant_id=$2 FOR UPDATE SKIP LOCKED`, ns, tenant).Scan(&held)

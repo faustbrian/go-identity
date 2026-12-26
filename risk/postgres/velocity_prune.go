@@ -79,7 +79,7 @@ func (j VelocityJournal) Prune(ctx context.Context, tenant string, limit int) (V
 	if err != nil {
 		return zero, velocityPruneFailure(bounded)
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(ctx, tx)
 	if err := s.scopeLock(bounded, tx, tenant, true); err != nil {
 		return zero, err
 	}
