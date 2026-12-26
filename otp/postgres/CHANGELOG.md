@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `EmailChangeService` is an OTP anonymization consumer recoverer for
+  pending email OTP primary change confirmations, through a recovery-only
+  coordinator whose empty change origin can admit nothing.
 - Add `PhoneChangeIssuer.NewConfirmationRecoveryContributor`, the phone
   change counterpart of the enrollment recovery contributor.
 - Add `PhoneEnrollmentIssuer.NewConfirmationRecoveryContributor`: the

@@ -2460,7 +2460,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if emailOwner != nil && emailOwner.otpVerification != nil {
 		s.features.registerOTPConsumer("email.otpVerification", true, emailOwner.otpVerification)
 	}
-	s.features.registerOTPConsumer("email.otpChange", emailOwner != nil && emailOwner.otpChange != nil, nil)
+	if emailOwner != nil && emailOwner.otpChange != nil {
+		s.features.registerOTPConsumer("email.otpChange", true, emailOwner.otpChange)
+	}
 	s.features.passwordChange = passwordChangeOwner
 	s.features.mfaEnrollment = mfaEnrollmentOwner
 	s.features.mfaOTPEnrollment = mfaOTPEnrollmentOwner

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Register email OTP primary change as an OTP anonymization recoverer.
 - Add `WorkerSet.ReconcileAbandonedAdminPasswordSets`: whenever
   administrative password set is composed, the deployment can schedule it
   to roll abandoned native or keyed sets back to an aborted terminal, one

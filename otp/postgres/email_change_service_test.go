@@ -10,6 +10,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
 func TestEmailChangeRequiresNativeOwners(t *testing.T) {
@@ -27,6 +28,12 @@ func TestEmailChangeRequiresNativeOwners(t *testing.T) {
 		if out, err := s.RecoverEmailChange(ctx, otp.EmailChangeRecoveryRequest{}); err == nil || out.Address != (identity.IdentifierProjection{}) {
 			t.Fatal("zero source disclosed change recovery")
 		}
+	}
+	if s.UserAnonymizeOTPConsumerOperations() != nil {
+		t.Fatal("zero source named an anonymization consumer operation")
+	}
+	if _, err := s.RecoverUserAnonymizeOTPConsumer(context.Background(), nil, kernel.UserAnonymizeCascadeScope{}, "", kernel.UserAnonymizeConsumerSelection{}, nil); err == nil {
+		t.Fatal("zero source recovered an anonymization consumer")
 	}
 }
 
