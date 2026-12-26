@@ -511,10 +511,11 @@ func (c *Coordinator) reservePreparedCommand(ctx context.Context, binding identi
 	if err != nil {
 		return c.failedReservation(tx, binding, identity.CommandResult{}, err)
 	}
-	// Defensive: a pending plan comes only from a preparation lane's start,
-	// and no operation this lane admits is known to share a command with one.
-	// It answers like the counted lane rather than reaching freezePlan's
-	// missing-plan Unavailable.
+	// A pending plan comes from a preparation lane's start, which no
+	// operation this lane admits is known to share a command with, or from a
+	// legacy row reserved before plans were stored. It answers like the
+	// counted lane rather than reaching freezePlan's missing-plan
+	// Unavailable; once the lease lapses, freezePlan decides.
 	if journal.disposition == journalBusy {
 		pending, err := planPending(bounded, tx, q)
 		if err != nil {

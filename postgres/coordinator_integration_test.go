@@ -377,7 +377,7 @@ func testCoordinatorPlanUpgrade(t *testing.T, ctx context.Context, parent *datab
 		_ = tx.Rollback(ctx)
 		t.Fatal("old claim setup failed", err)
 	}
-	if _, err := reserveJournal(ctx, tx, q, d, [16]byte{1}, time.Second); err != nil {
+	if _, err := reserveJournal(ctx, tx, q, d, [16]byte{1}, time.Minute); err != nil {
 		_ = tx.Rollback(ctx)
 		t.Fatal(err)
 	}
@@ -428,9 +428,18 @@ func testCoordinatorPlanUpgrade(t *testing.T, ctx context.Context, parent *datab
 	if err != nil {
 		t.Fatal(err)
 	}
+	// While the old binary's lease is live, its plan is still pending: a
+	// duplicate waits instead of comparing against a plan that is not there.
+	if r, result, err := c.ReserveCommand(ctx, codecBinding(), command, plan); err != nil || r.state != nil || result.Outcome != identity.CommitOutcomeInProgress {
+		t.Fatal("a live legacy preparation was not awaited", result.Outcome, err)
+	}
+	// Once that lease lapses, the legacy row still cannot gain a plan.
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.commands SET created_at=clock_timestamp()-interval '3 seconds',heartbeat_at=clock_timestamp()-interval '2 seconds',updated_at=clock_timestamp()-interval '2 seconds',lease_until=clock_timestamp()-interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
 	var unavailable identity.UnavailableError
 	if r, result, err := c.ReserveCommand(ctx, codecBinding(), command, plan); !errors.As(err, &unavailable) || r.state != nil || result.Outcome != identity.CommitOutcomeInvalid {
-		t.Fatal("legacy plan invented", err)
+		t.Fatal("legacy plan invented", result.Outcome, err)
 	}
 	var isNull bool
 	if err := pool.Raw().QueryRow(ctx, `SELECT command_plan IS NULL FROM identity.commands`).Scan(&isNull); err != nil || !isNull {
