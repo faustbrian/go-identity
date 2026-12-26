@@ -70,9 +70,21 @@ type referenceUserAnonymizationPolicy struct {
 	organizations bool
 	// socialLink, when set, decides the public social link journey.
 	socialLink *referenceSocialOIDCPolicy
+	// enterprise, when set, decides the enterprise provider setup and the
+	// enterprise sign-in journey.
+	enterprise *referenceEnterpriseOIDCPolicy
 }
 
 func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+	if p.enterprise != nil {
+		action := string(dc.Request.Action)
+		switch {
+		case strings.HasPrefix(action, "identity.sso."), strings.HasPrefix(action, "org:sso-"),
+			action == "identity.organization.role.create", action == "identity.organization.role.create.recover",
+			action == "identity.organization.permission-check":
+			return p.enterprise.Decide(ctx, dc)
+		}
+	}
 	if p.organizations && strings.HasPrefix(string(dc.Request.Action), "identity.organization.") {
 		return (referenceOrganizationPolicy{}).Decide(ctx, dc)
 	}
@@ -312,6 +324,17 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			}
 			prepareReferenceEmailLifecycleCheckpoint(t, ctx, f, features, c, *human, targetPassword, origin)
 			renewReferenceEmailLifecycleCheckpointSession(t, ctx, f, features, c, &targetTransport, url, origin, targetProfile+"@example.invalid", targetPassword, human)
+		}
+	}
+	if fixture := f.anonymizeSSO; fixture != nil && fixture.signIn != nil {
+		originalPreparation := prepareTarget
+		prepareTarget = func(human *organizationTestHuman) {
+			if originalPreparation != nil {
+				originalPreparation(human)
+			}
+			// The enterprise sign-in runs in its own browser and leaves the
+			// target's password session untouched.
+			fixture.signIn(t, human.user)
 		}
 	}
 	if issuer := f.anonymizeOAuthIssuer; issuer != nil {
@@ -574,6 +597,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceImpersonationReasonAnonymization(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationImpersonationReasons(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the impersonation reason worker")
+	}
+	if c.UserAnonymization.SSO != nil {
+		proveReferenceSSOAnonymization(t, ctx, f, features, owner, admin, result)
+	} else if worker, err := features.UserAnonymizationSSO(); err == nil || worker != nil {
+		t.Fatal("account anonymization alone enabled the sso worker")
 	}
 	if c.UserAnonymization.OAuth != nil {
 		proveReferenceOAuthAnonymization(t, ctx, f, features, owner, admin, result)

@@ -445,6 +445,8 @@ type signupGraphExtensions struct {
 	anonymizeImpersonationReasons           bool
 	anonymizeOAuth                          bool
 	anonymizeOAuthProxy                     bool
+	anonymizeSSO                            bool
+	anonymizeSSOWithoutTokens               bool
 	anonymizeAPIKey                         bool
 	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
@@ -1437,8 +1439,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = adminPasswordSetPolicy
 	}
 	var userAnonymizationPolicy *referenceUserAnonymizationPolicy
+	// anonymizeSSOIssuer is the enterprise provider the anonymization target
+	// signs in through.
+	var anonymizeSSOIssuer *referenceEnterpriseIssuer
 	if extensions.userAnonymization {
-		userAnonymizationPolicy = &referenceUserAnonymizationPolicy{organizations: extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions}
+		userAnonymizationPolicy = &referenceUserAnonymizationPolicy{organizations: extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions || extensions.anonymizeSSO}
 		selectedAuthorization = userAnonymizationPolicy
 	}
 	var privacyArchiveHoldPolicy *referencePrivacyArchiveHoldAdministrationPolicy
@@ -1513,7 +1518,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthLegacyUserAPIKeyExchange {
 		selectedAuthorization = referenceOAuthLegacyUserAPIKeyExchangePolicy{}
 	}
-	if extensions.organization || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil {
+	// The user-anonymization policy already delegates organization actions to
+	// referenceOrganizationPolicy, so it stays selected with organizations.
+	if (extensions.organization || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil) && userAnonymizationPolicy == nil {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
 	if extensions.organizationFields != nil {
@@ -2761,6 +2768,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if extensions.anonymizeAPIKey {
 			configureReferenceAPIKeyAnonymization(t, &c)
+		}
+		if extensions.anonymizeSSO {
+			userAnonymizationPolicy.enterprise = &referenceEnterpriseOIDCPolicy{}
+			anonymizeSSOIssuer = configureReferenceEnterpriseOIDC(t, &c, origin)
+			// The enterprise callback needs the Lax session cookie; every other
+			// selected issuer must issue that same cookie.
+			alignReferenceSessionCookie(&c)
+			configureReferenceSSOAnonymization(t, &c)
+			f.anonymizeSSO = &referenceSSOAnonymizationFixture{}
 		}
 		if extensions.anonymizeOAuth {
 			userAnonymizationPolicy.socialLink = &referenceSocialOIDCPolicy{actor: authorization.SubjectID(c.PasswordSignup.PreAuth.ActorID)}
@@ -8252,6 +8268,23 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					})
 					return selectedStores, selectedFeatures
 				}
+			}
+		}
+		if f.anonymizeSSO != nil && !extensions.anonymizeSSOWithoutTokens {
+			f.anonymizeSSO.signIn = func(t *testing.T, user identity.UserID) {
+				selected := provisionReferenceEnterprise(t, ctx, c, deps, client, origin, anonymizeSSOIssuer, enterpriseProvisioned{user: user})
+				provider, err := ssopg.SSOOIDCAccountProviderNamespace(selected.organization, selected.provider)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The target is a real signup with its own factor authority.
+				seedEnterpriseAccountLink(t, ctx, deps.PostgreSQL, user, provider, anonymizeSSOIssuer.server.URL)
+				// The static enterprise profile names the registered provider, so
+				// the graph restarts on it behind the same origin.
+				restarted, _ := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
+				handler := restarted.Handler()
+				organizationHandler.Store(&handler)
+				referenceEnterpriseLogoutSignin(t, ctx, client, origin, anonymizeSSOIssuer, selected, "reference-anonymize-sso-signin")
 			}
 		}
 		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput)

@@ -24,6 +24,7 @@ import (
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	passkeypg "github.com/faustbrian/go-passkey/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	ssopg "github.com/faustbrian/go-sso/postgres"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
@@ -114,6 +115,10 @@ type UserAnonymizationConfiguration struct {
 	// is composed: applied when the preview retains account associations,
 	// not-applicable when it keeps no user-keyed proxy state.
 	OAuthProxy *UserAnonymizationOAuthConfig
+	// SSO selects the sso consumer's worker, its owner application and its
+	// history. It is required exactly when an enterprise SSO feature is
+	// composed and adds no routes or automatic dispatch.
+	SSO *UserAnonymizationSSOConfig
 	// APIKey selects the identity/apikey and identity/apikey/valkey consumer
 	// and its owner applications. It is required whenever HTTPAPIKeyDeleteExpired
 	// is composed, the only key graph that admits the password MFA user
@@ -395,6 +400,9 @@ type userAnonymizationState struct {
 	oauth                                 *oauthpg.UserAnonymization
 	oauthApplication                      *kernel.UserAnonymizeOAuthApplication
 	oauthProxy                            *userAnonymizationOAuthProxyState
+	sso                                   *ssopg.SSOAnonymization
+	ssoApplication                        *kernel.UserAnonymizeSSOApplication
+	ssoErasesTokens                       bool
 	apiKey                                *apikeypg.UserAnonymization
 	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
 	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
@@ -505,6 +513,11 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	// composed, never silently absent.
 	if (c.OAuthProxyPreview != nil) != (c.UserAnonymization.OAuthProxy != nil) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_oauth_proxy"}
+	}
+	// A composed enterprise SSO feature owns the sso consumer, so its worker
+	// and owner application are required, never silently absent.
+	if c.enterpriseSSOComposed() != (c.UserAnonymization.SSO != nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_sso"}
 	}
 	// Composed API keys hold user data, so anonymization must erase them,
 	// whichever graph composes the key storage.
@@ -824,6 +837,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	sso, ssoApplication, err := composeUserAnonymizationSSO(c, d, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	queuedDelivery, err := composeUserAnonymizationQueuedDelivery(c, d.PostgreSQL, crypto, config.MaximumDuration)
 	if err != nil {
 		return nil, err
@@ -974,6 +991,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
 		impersonationReasons: impersonationReasons, impersonationApplication: impersonationApplication,
 		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication, oauthProxy: oauthProxy,
+		sso: sso, ssoApplication: ssoApplication, ssoErasesTokens: sso != nil && c.enterpriseSSOSignInComposed(),
 		emailApplication:      n.EnableEmailOwnerApplication,
 		phoneApplication:      n.EnablePhoneOwnerApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,

@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.apiKeyApplication != nil || n.emailApplication ||
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.emailApplication ||
 		n.phoneApplication || n.mfaCompletion != nil
 }
 
@@ -511,6 +511,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.oauthProxyUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.ssoUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

@@ -349,13 +349,8 @@ func seedReferenceSAMLLink(t *testing.T, ctx context.Context, pool *database.Poo
 
 func seedEnterpriseLinkedAccount(t *testing.T, ctx context.Context, pool *database.Pool, linked identity.UserID, provider, issuer string) {
 	t.Helper()
+	seedEnterpriseAccountLink(t, ctx, pool, linked, provider, issuer)
 	user := string(linked)
-	execEnterpriseFixture(t, ctx, pool, `INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES($1,$2,'enterprise-fixture-provider',3,'sso',1,true)`, otpTenant, user)
-	execEnterpriseFixture(t, ctx, pool, `WITH a AS (SELECT $3::text AS provider,$4::text AS issuer,$5::text AS subject)
-INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked)
-SELECT $1,$2,'enterprise-fixture-link',provider,issuer,subject,
-sha256(convert_to(octet_length(provider)::text||':'||provider||octet_length(issuer)::text||':'||issuer||octet_length(subject)::text||':'||subject,'UTF8')),1,1,true FROM a`, otpTenant, user, provider, issuer, enterpriseProviderSubject)
-	execEnterpriseFixture(t, ctx, pool, `INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account_id) VALUES($1,$2,'enterprise-fixture-provider','enterprise-fixture-link')`, otpTenant, user)
 	command, err := base64.RawURLEncoding.DecodeString(string(enterpriseCommand(t)))
 	if err != nil {
 		t.Fatal(err)
@@ -363,6 +358,19 @@ sha256(convert_to(octet_length(provider)::text||':'||provider||octet_length(issu
 	execEnterpriseFixture(t, ctx, pool, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES($1,$2,'identity.password.signup',$3,1,$4)`, command, otpTenant, bytes.Repeat([]byte{0xA5}, 32), []byte{1})
 	execEnterpriseFixture(t, ctx, pool, `INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES($1,$2,'identity.password.signup')`, command, otpTenant)
 	execEnterpriseFixture(t, ctx, pool, `INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,initialized_purpose) VALUES($1,$2,1,0,$3,'identity.password.signup')`, otpTenant, user, command)
+}
+
+// seedEnterpriseAccountLink links the provider account to a user whose factor
+// authority already exists, such as one created by a real signup.
+func seedEnterpriseAccountLink(t *testing.T, ctx context.Context, pool *database.Pool, linked identity.UserID, provider, issuer string) {
+	t.Helper()
+	user := string(linked)
+	execEnterpriseFixture(t, ctx, pool, `INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES($1,$2,'enterprise-fixture-provider',3,'sso',1,true)`, otpTenant, user)
+	execEnterpriseFixture(t, ctx, pool, `WITH a AS (SELECT $3::text AS provider,$4::text AS issuer,$5::text AS subject)
+INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked)
+SELECT $1,$2,'enterprise-fixture-link',provider,issuer,subject,
+sha256(convert_to(octet_length(provider)::text||':'||provider||octet_length(issuer)::text||':'||issuer||octet_length(subject)::text||':'||subject,'UTF8')),1,1,true FROM a`, otpTenant, user, provider, issuer, enterpriseProviderSubject)
+	execEnterpriseFixture(t, ctx, pool, `INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account_id) VALUES($1,$2,'enterprise-fixture-provider','enterprise-fixture-link')`, otpTenant, user)
 }
 
 func execEnterpriseFixture(t *testing.T, ctx context.Context, pool *database.Pool, sql string, args ...any) {
