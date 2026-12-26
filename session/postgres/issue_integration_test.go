@@ -291,7 +291,7 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 		if _, e = install.Exec(ctx, `SET LOCAL search_path = public, pg_catalog`); e != nil {
 			t.Fatal("dependency installation schema", e)
 		}
-		if _, e = install.Exec(ctx, auditpostgres.FreshInstallPreflightSQL()); e != nil {
+		if _, e = install.Exec(ctx, idempotentAuditRolesSQL); e != nil {
 			t.Fatal("audit preflight", e)
 		}
 		for _, files := range []fs.FS{auditpostgres.Migrations(), outboxpostgres.Migrations(), identityoutbox.Migrations()} {

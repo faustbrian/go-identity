@@ -313,7 +313,7 @@ func testPasskeySessionOwnedLogout(t *testing.T, ctx context.Context, pool *data
 	if _, err := install.Exec(ctx, `SET LOCAL search_path = public, pg_catalog`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := install.Exec(ctx, auditpostgres.FreshInstallPreflightSQL()); err != nil {
+	if _, err := install.Exec(ctx, idempotentAuditRolesSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, files := range []fs.FS{auditpostgres.Migrations(), outboxpostgres.Migrations(), identityoutbox.Migrations()} {
@@ -334,15 +334,8 @@ func testPasskeySessionOwnedLogout(t *testing.T, ctx context.Context, pool *data
 	if err := install.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Roles are cluster-wide, unlike the disposable database. Remove only the
-	// three roles this successful fresh-install transaction just reserved.
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if _, err := pool.Raw().Exec(cleanup, `DROP OWNED BY audit_writer,audit_reader,audit_retention; DROP ROLE audit_writer,audit_reader,audit_retention`); err != nil {
-			t.Error("logout audit-role cleanup", err)
-		}
-	}()
+	// The audit roles are shared by every fixture in the cluster, so cleanup
+	// never drops them; see idempotentAuditRolesSQL.
 	config := RevokeOneExecutorConfig{
 		Execution: IssueExecutorConfig{Repository: Config{Schema: "session_store", MaximumDuration: time.Second}, Profile: IssueAdmissionConfig{GlobalAuthorityID: profile.GlobalAuthorityID, PolicyNamespace: profile.PolicyNamespace, Audience: profile.Audience, AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, Authorization: revokeQueryPolicy{}, Clock: clock.System{}, PolicyID: "session-policy", PolicyVersion: 1, AuditRetentionVersion: 1},
 		Sessions:  reader, Passkey: &PasskeySessionAdmission{Profile: profile, Authority: authority},

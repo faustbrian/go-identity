@@ -54,7 +54,7 @@ func TestOAuthAuthorizationPreAuthPostgres(t *testing.T) {
 	if _, err := install.Exec(ctx, `SET LOCAL search_path=public,pg_catalog`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := install.Exec(ctx, auditpostgres.FreshInstallPreflightSQL()); err != nil {
+	if _, err := install.Exec(ctx, idempotentAuditRolesSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, files := range []fs.FS{auditpostgres.Migrations(), outboxpostgres.Migrations(), identityoutbox.Migrations()} {

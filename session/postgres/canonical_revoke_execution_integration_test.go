@@ -134,7 +134,7 @@ func canonicalRevokeExecutionDatabase(t *testing.T) (context.Context, *database.
 	if _, err := install.Exec(ctx, `SET LOCAL search_path=public,pg_catalog`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := install.Exec(ctx, auditpg.FreshInstallPreflightSQL()); err != nil {
+	if _, err := install.Exec(ctx, idempotentAuditRolesSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, files := range []fs.FS{auditpg.Migrations(), outboxpg.Migrations()} {

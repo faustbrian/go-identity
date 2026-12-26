@@ -226,7 +226,7 @@ func testNativeMagicLinkRequestPostgres(t *testing.T, databaseName string, selec
 			}
 		}
 	}
-	if _, err = pool.Raw().Exec(ctx, auditpg.FreshInstallPreflightSQL()); err != nil {
+	if _, err = pool.Raw().Exec(ctx, idempotentAuditRolesSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, source := range []fs.FS{auditpg.Migrations(), outboxpg.Migrations(), lifecyclepg.Migrations(), issuerpg.Migrations()} {

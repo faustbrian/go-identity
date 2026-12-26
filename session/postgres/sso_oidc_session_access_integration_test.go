@@ -222,7 +222,7 @@ func installSSOOIDCSessionAccessEffects(t *testing.T, ctx context.Context, pool 
 	if _, err := tx.Exec(ctx, `SET LOCAL search_path=public,pg_catalog`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, auditpg.FreshInstallPreflightSQL()); err != nil {
+	if _, err := tx.Exec(ctx, idempotentAuditRolesSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, source := range []fs.FS{auditpg.Migrations(), outboxpg.Migrations(), lifecyclepg.Migrations()} {
@@ -243,15 +243,8 @@ func installSSOOIDCSessionAccessEffects(t *testing.T, ctx context.Context, pool 
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// FreshInstallPreflightSQL establishes that this transaction alone reserved
-	// these cluster-wide roles; the disposable database does not remove them.
-	t.Cleanup(func() {
-		bounded, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if _, err := pool.Raw().Exec(bounded, `DROP OWNED BY audit_writer,audit_reader,audit_retention; DROP ROLE audit_writer,audit_reader,audit_retention`); err != nil {
-			t.Error("owned audit-role cleanup", err)
-		}
-	})
+	// The audit roles are shared by every fixture in the cluster, so cleanup
+	// never drops them; see idempotentAuditRolesSQL.
 }
 
 func TestSSOOIDCSessionAccessAndStrictCookieLogoutPostgres(t *testing.T) {
