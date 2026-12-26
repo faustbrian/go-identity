@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add NewSigninServiceWithCaptchaAndLastLoginMethod and
+  NewMFASigninServiceWithCaptchaAndLastLoginMethod: email/password CAPTCHA
+  sign-in that also records the advisory last-login method.
+
 - Add NewMFASigninServiceWithCaptcha, NewUsernameMFASigninServiceWithCaptcha
   and NewPhoneMFASigninServiceWithCaptcha. CAPTCHA is verified before the
   password comparison; an enrolled account's challenge consumes the CAPTCHA
