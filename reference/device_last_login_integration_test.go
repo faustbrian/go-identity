@@ -29,7 +29,7 @@ func TestReferencePasswordTrustedDeviceLastLoginHTTPS(t *testing.T) {
 			browser := &referenceTrustedDeviceUseHTTPSFixture{selected: true, lastLogin: record}
 			fixture := &referenceTrustedDeviceUseFixture{browser: browser}
 			proveReferenceTrustedDeviceUseWithLastLogin(t, fixture, record)
-			if !fixture.completed || !browser.completed || !record.proven {
+			if !fixture.completed || !browser.completed || !record.proven || consented && !record.issuanceProven {
 				t.Fatal("remembered-device last-login journey was not reached")
 			}
 		})
@@ -62,6 +62,19 @@ type referenceDeviceLastLoginFixture struct {
 	// noConsent leaves the account without consent: the device sign-in
 	// must then record nothing.
 	noConsent bool
+	// issuanceProven marks the device-issuing TOTP completion recording
+	// "totp".
+	issuanceProven bool
+}
+
+// recordedMethod is the user's recorded method, empty when none.
+func (p *referenceDeviceLastLoginFixture) recordedMethod(t *testing.T, ctx context.Context, stores liveStores) string {
+	t.Helper()
+	var method string
+	if err := stores.pool.Raw().QueryRow(ctx, `SELECT COALESCE(method,'') FROM session_store.last_login_methods WHERE tenant_id=$1 AND user_id=$2 AND namespace=$3`, otpTenant, string(p.user), referenceEmailOTPLastLoginNamespace).Scan(&method); err != nil {
+		t.Fatal(err)
+	}
+	return method
 }
 
 func (p *referenceDeviceLastLoginFixture) configure(t *testing.T, c *reference.StoreConfiguration) {

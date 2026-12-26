@@ -190,6 +190,14 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		}
 		fixture.consent(t, ctx, f, owner)
 	}
+	deviceIssuance := f.deviceLastLogin != nil && !f.deviceLastLogin.noConsent && trustedDevice != nil && trustedDevice.trustRequested && method == "password"
+	if deviceIssuance {
+		var owner identity.UserID
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(factor)).Scan(&owner); err != nil {
+			t.Fatal(err)
+		}
+		f.deviceLastLogin.consentUser(t, ctx, f, owner)
+	}
 	response, data = invoke(path, signinInput, cookies, "")
 	var challenge passwordhttp.SigninResponse
 	if response.StatusCode != 200 || json.Unmarshal(data, &challenge) != nil || !challenge.ChallengeRequired || challenge.SignedIn || challenge.SessionID != "" || response.Header.Get("X-MFA-Token") == "" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
@@ -423,6 +431,14 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 			t.Fatal("the identifier TOTP completion did not record its last-login method", got)
 		}
 		fixture.proven = true
+	}
+	if deviceIssuance {
+		// The TOTP completion that also issues a remembered device records
+		// "totp", the factor it verified.
+		if got := f.deviceLastLogin.recordedMethod(t, ctx, f); got != "totp" {
+			t.Fatal("the device-issuing TOTP completion did not record totp", got)
+		}
+		f.deviceLastLogin.issuanceProven = true
 	}
 	completedCookies, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
 	completedCookies = trustedDevice.assertDelivery(t, ctx, f, command, factor, challenge.ChallengeID, result.SessionID, response, data)

@@ -1179,6 +1179,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.phoneTOTPOnly = extensions.phoneTOTPOnly
 	f.phoneTOTPHTTP = extensions.phoneTOTPHTTP
 	f.identifierLastLogin = extensions.identifierLastLogin
+	f.deviceLastLogin = extensions.deviceLastLogin
 	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
