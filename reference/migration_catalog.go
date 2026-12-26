@@ -77,6 +77,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.velocityPruneMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.canonicalSessionLifecycleMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -521,6 +525,15 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 			return nil, err
 		}
 		catalog = append(catalog, migrationHistory{namespace: "identity_durable_admission", history: steps, owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres"}, guards: []migrationGuard{{version: 1, schema: s.state.config.Schema, tables: []string{"durable_counter_scopes", "durable_counter_keys", "durable_counter_windows", "durable_counter_aliases", "durable_counter_attempts"}}}})
+		prune, err := durableCounterPruneSource(s.state.config.Schema).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// The retention column and legacy_through are transactional; the two
+		// prune indexes build concurrently and are applied separately.
+		catalog = append(catalog, migrationHistory{namespace: DurableCounterPruneMigrationNamespace, history: prune[:2],
+			owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres", 2: "identity/risk/postgres"},
+			guards: []migrationGuard{{version: 1, schema: s.state.config.Schema, columns: []string{"durable_counter_attempts.recorded_at"}}, {version: 2, schema: s.state.config.Schema, tables: []string{"durable_counter_retention"}}}})
 	}
 	if s.state.httpRate != nil || s.state.features != nil && s.state.features.oauthDevice != nil {
 		// Keep the native owner's version/SQL and an independent ledger. Enabling

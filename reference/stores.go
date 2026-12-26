@@ -691,6 +691,7 @@ type storeState struct {
 	native                 riskvalkey.VelocityRecovery
 	primary                riskpostgres.VelocityRecovery
 	journal                riskpostgres.VelocityJournal
+	durableStore           riskpostgres.DurableCounterStore
 	nativeVerifier         risk.VelocityNativeVerifier
 	velocityPublication    *velocityPublicationLifecycleState
 	config                 VelocityStoreConfiguration

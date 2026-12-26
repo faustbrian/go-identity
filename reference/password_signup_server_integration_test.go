@@ -449,6 +449,7 @@ type signupGraphExtensions struct {
 	anonymizeSSOWithoutTokens               bool
 	anonymizeAPIKey                         bool
 	anonymizeOAuthServer                    bool
+	anonymizeRisk                           bool
 	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
@@ -8342,7 +8343,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				referenceEnterpriseLogoutSignin(t, ctx, client, origin, anonymizeSSOIssuer, selected, "reference-anonymize-sso-signin")
 			}
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput, extensions.anonymizeRisk)
 		return
 	}
 	if extensions.webauthnDevicePrivacyExport {

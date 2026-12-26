@@ -123,6 +123,10 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.oauthServer != nil {
 		modules = append(modules, "oauth-server/postgres")
 	}
+	// The identity/risk checkpoint is a risk/postgres history.
+	if n.risk != nil {
+		modules = append(modules, "identity/risk/postgres")
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -531,6 +535,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.oauthServerUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.riskUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

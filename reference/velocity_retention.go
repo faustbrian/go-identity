@@ -1,0 +1,114 @@
+package reference
+
+import (
+	"context"
+
+	migrations "github.com/faustbrian/go-migrations/v3"
+
+	identity "github.com/faustbrian/go-identity"
+	riskpg "github.com/faustbrian/go-identity/risk/postgres"
+)
+
+// VelocityRetentionWorker prunes the composed velocity counters: the Valkey
+// velocity journal (resolved and abandoned attempts past
+// riskpg.VelocityPruneAge) or the durable counter store (expired windows and
+// attempts past riskpg.DurableCounterPruneAge). Both carry keyed digests of
+// user identifiers and would otherwise grow without bound. It borrows the
+// initialized graph and owns no background work; run it on a bounded schedule
+// per tenant. The identity/risk anonymization consumer runs the same prune
+// inside its wait.
+type VelocityRetentionWorker struct{ features FeatureSet }
+
+// VelocityRetention returns the retention worker of the graph's velocity
+// counters.
+func (f FeatureSet) VelocityRetention() (*VelocityRetentionWorker, error) {
+	if f.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	f.state.mu.Lock()
+	defer f.state.mu.Unlock()
+	if f.state.closed || f.state.features == nil || !f.state.features.composed {
+		return nil, identity.UnavailableError{}
+	}
+	return &VelocityRetentionWorker{features: f}, nil
+}
+
+// Prune runs one bounded batch (limit 1..1024) for one configured velocity
+// tenant. Repeat while Remaining.
+func (w *VelocityRetentionWorker) Prune(ctx context.Context, tenant identity.TenantID, limit int) (VelocityRetentionResult, error) {
+	if w == nil || w.features.state == nil {
+		return VelocityRetentionResult{}, identity.UnavailableError{}
+	}
+	s := w.features.state
+	s.mu.Lock()
+	closed, configured, durable, journal, store := s.closed, s.tenants[string(tenant)] != nil, s.durable, s.journal, s.durableStore
+	s.mu.Unlock()
+	if closed || !configured {
+		return VelocityRetentionResult{}, identity.UnavailableError{}
+	}
+	if durable {
+		r, err := store.Prune(ctx, string(tenant), limit)
+		return VelocityRetentionResult{Pruned: r.Pruned, Remaining: r.Remaining}, err
+	}
+	r, err := journal.Prune(ctx, string(tenant), limit)
+	return VelocityRetentionResult{Pruned: r.Pruned, Remaining: r.Remaining}, err
+}
+
+// VelocityRetentionResult reports one retention batch.
+type VelocityRetentionResult struct {
+	Pruned    int
+	Remaining bool
+}
+
+// VelocityPruneMigrationNamespace owns the sealed pruned_through watermark of
+// the velocity journal. It is a transactional Reference history, selected
+// whenever Valkey velocity is journaled.
+const VelocityPruneMigrationNamespace = "identity_risk_velocity_prune"
+
+func (s StoreSet) velocityPruneMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if s.state.durable {
+		return catalog, nil
+	}
+	steps, err := (riskpg.VelocityPruneMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{
+		namespace: VelocityPruneMigrationNamespace, history: steps,
+		owners: map[migrations.Version]ModuleID{1: "identity/risk/postgres"},
+		guards: []migrationGuard{{version: 1, schema: s.state.config.Schema, tables: []string{"velocity_prune_watermarks"}}},
+	}), nil
+}
+
+// DurableCounterPruneMigrationNamespace owns the durable counter retention
+// column and legacy_through, a transactional Reference history selected with
+// durable admission.
+const DurableCounterPruneMigrationNamespace = "identity_durable_admission_prune"
+
+// DurableCounterPruneIndexMigrationNamespace owns the two durable prune
+// indexes. Apply DurableCounterPruneIndexMigrationSource with the native
+// runner, outside any transaction, after the Reference plan: the prune is
+// correct without them but scans each tenant's rows until they exist.
+const DurableCounterPruneIndexMigrationNamespace = "identity_durable_admission_prune_indexes"
+
+func durableCounterPruneSource(schema string) riskpg.DurableCounterPruneMigrationSource {
+	return riskpg.DurableCounterPruneMigrationSource{Schema: schema, ColumnVersion: 1, DefaultVersion: 2, AttemptIndex: 3, WindowIndex: 4}
+}
+
+// DurableCounterPruneIndexMigrationSource returns the concurrent durable prune
+// index steps of a durable-admission graph.
+func (s StoreSet) DurableCounterPruneIndexMigrationSource() (migrations.Source, error) {
+	if s.state == nil {
+		return nil, identity.UnavailableError{}
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	if s.state.closed || !s.state.durable {
+		return nil, identity.UnavailableError{}
+	}
+	steps, err := durableCounterPruneSource(s.state.config.Schema).Load(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return fixedMigrationSource(steps[2:]), nil
+}

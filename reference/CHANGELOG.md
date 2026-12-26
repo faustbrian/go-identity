@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Breaking: `UserAnonymization.Risk` is required whenever
+  `UserAnonymization` is selected, since the risk store is always composed.
+  It composes the identity/risk consumer over the graph's risk schema, its
+  checkpoint history in the Reference plan, and its owner application when
+  another consumer selects the owner chain. The consumer waits after
+  admission for the policy's counter window bound (with Valkey velocity, the
+  longer Valkey replay horizon) and for the velocity journal or durable
+  counter prune. Composition refuses a pool of fewer than two connections
+  (`reference_user_anonymization_risk_pool`). `FeatureSet.VelocityRetention`
+  runs the same prune as a standalone retention worker. The velocity prune
+  watermark and the durable retention column are Reference histories; the two
+  durable prune indexes come from `StoreSet.DurableCounterPruneIndexMigrationSource`,
+  and readiness reports `durable_counter_prune_index_missing` as degraded
+  until they exist.
+
 - Remembered-device sign-in, email and phone, records the durable
   last-login method of its primary, and remembered-device issuance and use
   no longer refuse durable last-login history. Remembered-device sessions

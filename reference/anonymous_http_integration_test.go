@@ -376,6 +376,9 @@ END $$`); err != nil {
 	if ready := server.Readiness(ctx); !ready.Ready {
 		t.Fatal("selected guest schema readiness", ready.Failures)
 	}
+	if c.DurableAdmission != nil {
+		proveReferenceDurablePruneIndexDegradation(t, ctx, server, stores, f.pool)
+	}
 	if display != nil {
 		display.checkSchemaReadiness(t, ctx, server, f.pool)
 	}

@@ -264,6 +264,18 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("native_unavailable")
 		}
 	}
+	// Optional dependencies degrade without blocking: the durable counter
+	// prune is correct without its concurrent indexes, only slower.
+	var degraded []DegradationCode
+	if durable {
+		present, err := durableCounterPruneIndexesPresent(bounded, state)
+		if err != nil {
+			return deny("schema_unavailable")
+		}
+		if !present {
+			degraded = append(degraded, "durable_counter_prune_index_missing")
+		}
+	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if bounded.Err() != nil || state.closed || !state.features.ready || state.features.initializing {
@@ -274,7 +286,17 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("native_unavailable")
 		}
 	}
-	return Readiness{Ready: true}
+	return Readiness{Ready: true, Degraded: degraded}
+}
+
+// durableCounterPruneIndexesPresent reports whether both valid durable prune
+// indexes exist in the durable admission schema.
+func durableCounterPruneIndexesPresent(ctx context.Context, state *storeState) (bool, error) {
+	var present bool
+	err := state.pool.Raw().QueryRow(ctx, `SELECT count(*)=2 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+ JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname=$1 AND c.relname IN('risk_durable_attempt_age','risk_durable_window_expiry') AND i.indisvalid`, state.config.Schema).Scan(&present)
+	return present, err
 }
 
 func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []migrationHistory) (bool, error) {

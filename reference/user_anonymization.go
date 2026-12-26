@@ -115,6 +115,11 @@ type UserAnonymizationConfiguration struct {
 	// an OAuth server schema is composed, a retained user API-key exchange
 	// history included, and adds no routes or automatic dispatch.
 	OAuthServer *UserAnonymizationOAuthServerConfig
+	// Risk selects the identity/risk consumer, its owner application and its
+	// checkpoint history. The risk store is always composed, so it is
+	// required whenever UserAnonymization is selected. It adds no routes or
+	// automatic dispatch.
+	Risk *UserAnonymizationRiskConfig
 	// OAuthProxy selects the trusted identity/oauth/proxy worker, its owner
 	// application and its history. It is required whenever OAuthProxyPreview
 	// is composed: applied when the preview retains account associations,
@@ -412,6 +417,7 @@ type userAnonymizationState struct {
 	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
 	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
 	oauthServer                           *userAnonymizationOAuthServerState
+	risk                                  *userAnonymizationRiskState
 	emailApplication                      bool
 	phoneApplication                      bool
 	queuedDeliveryHistory                 bool

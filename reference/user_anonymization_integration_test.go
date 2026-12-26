@@ -131,6 +131,13 @@ func configureReferenceUserAnonymization(c *reference.StoreConfiguration) {
 	}
 	c.UserAnonymization = &reference.UserAnonymizationConfiguration{PolicyID: "reference-administrative-privacy", Audience: "reference-user-anonymization", ProofMaximumAge: time.Minute,
 		RetentionPolicyVersion: 11, MaximumCascadeDuration: time.Hour, ConsumerContracts: consumers}
+	riskKey, err := identity.NewLifecycleAcknowledgementEvidenceKey(13, [32]byte{0x72})
+	if err != nil {
+		panic(err) // a constant valid key
+	}
+	// The risk store is always composed, so its consumer always is.
+	c.UserAnonymization.Risk = &reference.UserAnonymizationRiskConfig{CurrentKeyVersion: 13,
+		RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{13: riskKey}, BatchSize: 16}
 	c.PasswordVerification.Native.Targets = append(c.PasswordVerification.Native.Targets, passwordpg.ReauthenticationTarget{
 		Purpose: "identity.password.verify", Action: identity.UserAnonymizeOperation, Audience: c.UserAnonymization.Audience,
 	})
@@ -170,7 +177,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation, nativeTOTPProofOrigin, nativeTOTPEnrollmentOutput bool) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation, nativeTOTPProofOrigin, nativeTOTPEnrollmentOutput, riskJourney bool) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -617,6 +624,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceAPIKeyAnonymization(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationAPIKey(); err == nil || worker != nil {
 		t.Fatal("account anonymization without API keys enabled the API-key worker")
+	}
+	if riskJourney {
+		proveReferenceRiskAnonymization(t, ctx, f, features, result, referenceRiskSchema(c))
 	}
 	if c.UserAnonymization.OAuthServer != nil {
 		proveReferenceOAuthServerAnonymization(t, ctx, f, features, result)
