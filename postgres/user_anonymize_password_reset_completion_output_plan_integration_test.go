@@ -57,6 +57,8 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
 	}
 	var engine, columns, indexes string
 	var commands, replacements, corpus int
+	// Count only the fixture's own keys: prefix byte, zero padding, then the
+	// ordinal. A random original command ID can share the prefix byte.
 	if err := pool.Raw().QueryRow(ctx, `SELECT version(),
  (SELECT string_agg(table_schema||'.'||table_name||'.'||column_name||' '||COALESCE(domain_name,udt_name),', '
  ORDER BY table_schema,table_name,ordinal_position) FROM information_schema.columns
@@ -64,7 +66,8 @@ ANALYZE identity.users; ANALYZE identity.user_anonymize_cascades; ANALYZE identi
  (SELECT string_agg(indexdef,'; ' ORDER BY schemaname,indexname) FROM pg_indexes
  WHERE (schemaname,tablename) IN (('identity','commands'),('identity_password','replacements'))),
  (SELECT count(*) FROM identity.commands),(SELECT count(*) FROM identity_password.replacements),
- (SELECT count(*) FROM identity_password.replacements WHERE get_byte(command_id,0)=$1)`, int32(profile.fixtureKeyPrefix)).
+ (SELECT count(*) FROM identity_password.replacements WHERE get_byte(command_id,0)=$1
+  AND substring(command_id FROM 2 FOR 13)=decode(repeat('00',13),'hex'))`, int32(profile.fixtureKeyPrefix)).
 		Scan(&engine, &columns, &indexes, &commands, &replacements, &corpus); err != nil || corpus != 4000 {
 		t.Fatal("unexpected populated reset completion query corpus", corpus, err)
 	}
