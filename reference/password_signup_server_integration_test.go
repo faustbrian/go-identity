@@ -448,6 +448,7 @@ type signupGraphExtensions struct {
 	anonymizeSSO                            bool
 	anonymizeSSOWithoutTokens               bool
 	anonymizeAPIKey                         bool
+	anonymizeOAuthServer                    bool
 	anonymizePendingStatus                  bool
 	anonymizeQueuedDelivery                 bool
 	anonymizeQueuedSignupDelivery           bool
@@ -2806,6 +2807,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceSSOAnonymization(t, &c)
 			f.anonymizeSSO = &referenceSSOAnonymizationFixture{}
 		}
+		if extensions.anonymizeOAuthServer {
+			configureReferenceOAuthServerAnonymization(t, &c)
+		}
 		if extensions.anonymizeOAuth {
 			userAnonymizationPolicy.socialLink = &referenceSocialOIDCPolicy{actor: authorization.SubjectID(c.PasswordSignup.PreAuth.ActorID)}
 			if extensions.anonymizeOAuthProxy {
@@ -4459,6 +4463,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizeAPIKey {
 		installReferenceAPIKeyAnonymizationHistory(t, ctx, f, stores, features)
+	}
+	if extensions.anonymizeOAuthServer {
+		installReferenceOAuthServerAnonymizationHistory(t, ctx, f, stores, features)
 	}
 	if extensions.userAnonymization && extensions.phonePasswordReset {
 		proveReferenceAbortedPasswordPreparationNeedsLiveExemption(t, ctx, f, features)

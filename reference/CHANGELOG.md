@@ -64,6 +64,15 @@
   trusted-device issuance. Phone sign-in CAPTCHA composes with remembered
   devices; the device never replaces the CAPTCHA response.
 
+- Add `UserAnonymization.OAuthServer`, which composes the `oauth-server` and
+  `oauth-server/oidc` anonymization consumers over every composed OAuth server
+  schema, a retained user API-key exchange history included, with their
+  owner applications. It is required whenever such a schema is composed.
+  `FeatureSet.UserAnonymizationOAuthServer` runs them and
+  `StoreSet.UserAnonymizationOAuthServerMigrationSources` returns their
+  native-only checkpoint and index histories. Keep the composed OAuth server
+  schemas unchanged while an anonymization cascade is pending.
+
 - Email/password sign-in CAPTCHA composes with Session.LastLoginMethod, under
   the same history and TOTP-only MFA rules as without CAPTCHA.
 

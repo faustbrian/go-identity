@@ -1028,6 +1028,23 @@ remaining work or an uncertain commit. Under hold nothing is read from the
 preference table. A drained result covers preference rows only, not the
 whole session consumer or cascade.
 
+For the OAuth server consumers, select `UserAnonymization.OAuthServer`
+whenever the graph composes any OAuth server schema, a retained
+`RetainOAuthUserAPIKeyExchangeHistorySchema` included; startup refuses
+either without the other. Both `oauth-server` and `oauth-server/oidc` sweep
+every composed OAuth server schema and keep one checkpoint in the first of
+them. After the Reference plan, apply each history from
+`StoreSet.UserAnonymizationOAuthServerMigrationSources()` with the native
+PostgreSQL runner under its own namespace: the checkpoint, and the read
+indexes of installed device, pairwise and logout storage. From the
+initialized graph obtain `FeatureSet.UserAnonymizationOAuthServer()`, repeat
+`Contribute` for each consumer until it acknowledges, then call
+`ApplyToOwner`. Keep the composed OAuth server schemas unchanged while any
+anonymization cascade is pending: each consumer records at its first pass
+whether the user had rows, so a schema added or removed mid-cascade is
+either never swept or misreported, and a changed first schema moves the
+checkpoint.
+
 For identity/phone, install the phone verification history and
 `postgres.PhoneAnonymizationMigrationSource`, then obtain
 `FeatureSet.PhoneLifecycleCheckpoints(config)` from the initialized graph.

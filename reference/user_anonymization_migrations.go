@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.emailApplication ||
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.oauthServer != nil || n.emailApplication ||
 		n.phoneApplication || n.mfaCompletion != nil
 }
 
@@ -117,6 +117,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	}
 	if n.mfaContinuationScopeHistory || n.mfaMaterialCleanupHistory || n.trustedDeviceOutputCleanup != nil || n.totpStepUpOutputCleanup != nil {
 		modules = append(modules, "identity/mfa/postgres")
+	}
+	// The OAuth server consumers' checkpoint and index histories are
+	// native-only oauth-server/postgres histories; serve only once applied.
+	if n.oauthServer != nil {
+		modules = append(modules, "oauth-server/postgres")
 	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
@@ -522,6 +527,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.apiKeyUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.oauthServerUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

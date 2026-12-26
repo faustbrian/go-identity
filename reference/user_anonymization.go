@@ -110,6 +110,11 @@ type UserAnonymizationConfiguration struct {
 	// is composed, needs unlink revocation history, and adds no routes or
 	// automatic dispatch.
 	OAuth *UserAnonymizationOAuthConfig
+	// OAuthServer selects the oauth-server and oauth-server/oidc consumers,
+	// their owner applications and their histories. It is required whenever
+	// an OAuth server schema is composed, a retained user API-key exchange
+	// history included, and adds no routes or automatic dispatch.
+	OAuthServer *UserAnonymizationOAuthServerConfig
 	// OAuthProxy selects the trusted identity/oauth/proxy worker, its owner
 	// application and its history. It is required whenever OAuthProxyPreview
 	// is composed: applied when the preview retains account associations,
@@ -406,6 +411,7 @@ type userAnonymizationState struct {
 	apiKey                                *apikeypg.UserAnonymization
 	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
 	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
+	oauthServer                           *userAnonymizationOAuthServerState
 	emailApplication                      bool
 	phoneApplication                      bool
 	queuedDeliveryHistory                 bool
