@@ -187,6 +187,28 @@ func testPublicSigninAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn
 			t.Fatal(err)
 		}
 		source, err := service.ResolveSigninSource(ctx, otp.SigninSourceRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID})
+		if request.UserID == "" && !strings.Contains(scenario.sourceDenialSQL, "preauth_transactions") {
+			// An anonymous signin's recipient changed after the send: the
+			// source resolves exactly as for an eligible recipient, and a
+			// wrong code is the same charged denial, so the change is hidden.
+			resolved, bindingErr := source.Bindings()
+			if err != nil || bindingErr != nil || resolved.SendCommandID != sent.CommandID || resolved.Destination != request.Destination {
+				t.Fatal("a recipient changed after the send did not resolve like an eligible one", err)
+			}
+			wrong, _ := auth.NewOneTimeCode("000000")
+			if body := persistedSendMessage(t, ctx, db, func() []byte { raw, _ := base64.RawURLEncoding.DecodeString(string(sent.CommandID)); return raw }()).Body; body == "000000" {
+				wrong, _ = auth.NewOneTimeCode("000001")
+			}
+			denied, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID, Code: wrong})
+			if !errors.As(err, new(otp.SigninDeniedError)) || denied.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.SessionID != "" {
+				t.Fatal("a recipient changed after the send was not answered like a wrong code", err)
+			}
+			var used, failed, sessions int
+			if err := db.QueryRow(ctx, `SELECT used_attempts,failed_attempts,(SELECT count(*) FROM session_store.session_issuances) FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, string(request.TenantID), string(sent.CommandID)).Scan(&used, &failed, &sessions); err != nil || used != 1 || failed != 1 || sessions != 0 {
+				t.Fatal("the changed recipient's wrong code was not charged exactly once", err, used, failed, sessions)
+			}
+			return
+		}
 		if err == nil || source != (otp.SigninSource{}) {
 			t.Fatal("changed primary authority disclosed original source")
 		}

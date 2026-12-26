@@ -7,9 +7,8 @@ import (
 	"github.com/faustbrian/go-identity/otp"
 )
 
-// ResolveSigninSource authenticates original Send/pre-auth possession, requires
-// current flow/directory and proposed single-factor policy, and rechecks the
-// original recipient. Its original scope is for trusted rate admission, not a
+// ResolveSigninSource authenticates original Send/pre-auth possession and
+// requires current flow/directory and proposed single-factor policy. Its original scope is for trusted rate admission, not a
 // proof or authorization lease; Signin independently rechecks and consumes.
 // No code, attempt, command, reservation, session or credential is created.
 // Sender/caller deadlines bound all work. Calls are concurrent-safe, retain no
@@ -67,17 +66,10 @@ func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSou
 	if _, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, false, profile); err != nil {
 		return result, err
 	}
-	// Borrow the same exact primary reader as protected recipient admission.
-	// Observation time is not a renewable lease; preserve original identity and
-	// security epochs. This snapshot grants no consuming authority.
-	expected := *custody.recipient
-	current, err := s.sender.owner.store.initiation.kernel.ResolveRecipient(ctx, expected.Query)
-	if err != nil {
-		return result, err
-	}
-	if current.Suppressed || current.User.ID != expected.User.ID || current.Identifier != expected.Identifier || current.Verification != expected.Verification || current.UserAuthorityVersion != expected.UserAuthorityVersion || current.IdentifierAuthorityVersion != expected.IdentifierAuthorityVersion || current.CredentialAuthorityVersion != expected.CredentialAuthorityVersion {
-		return result, identity.ForbiddenError{}
-	}
+	// The recipient is not re-resolved here: one suspended, unverified or
+	// otherwise withdrawn since the send must resolve exactly like an eligible
+	// one, because Signin charges its attempt as a denial like a wrong code
+	// and its protected phase refuses any current mismatch.
 	if err := s.source.requireCurrent(ctx, spec.Binding, custody.authority, flow); err != nil {
 		return result, err
 	}

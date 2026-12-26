@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `ResolveSigninSource` no longer re-resolves the recipient. A recipient
+  suspended, unverified or otherwise withdrawn after the send resolves like
+  an eligible one, so the HTTP signin route answers its wrong code with the
+  same 403 denial, which Signin already charged, instead of a 503.
+
 - `ResolveSigninSource` resolves a suppressed send's source to the channel
   and destination its caller submitted, after the same current-flow check,
   instead of refusing it. The HTTP signin route's rate admission no longer
