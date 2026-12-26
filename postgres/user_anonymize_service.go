@@ -119,10 +119,11 @@ func (s *UserAnonymizeService[Authentication]) Request(ctx context.Context, comm
 	// Consult the real owner before holding transaction locks or a pool slot.
 	// The subsequent in-Work CAS denies any intervening version change.
 	current, err := s.authority.Get(request, scope)
-	if err != nil {
-		if errors.Is(err, authority.ErrAuthorityDenied) {
-			return result, identity.ForbiddenError{}
-		}
+	// The authorization consumer erases the target's authority rows after
+	// admission, so an absent authority still answers a same-key replay of
+	// the committed admission from its journal. A new command is refused.
+	denied := errors.Is(err, authority.ErrAuthorityDenied)
+	if err != nil && !denied {
 		return result, readFailure(request, err)
 	}
 	reservation, result, err := s.reserve(request, command, spec, digest)
@@ -142,6 +143,12 @@ func (s *UserAnonymizeService[Authentication]) Request(ctx context.Context, comm
 			result, err = userAnonymizeOutcome(c.Abort(w, identity.UnavailableError{}))
 		}
 	}()
+	if denied {
+		if err := stageUserAnonymizeAbortAudits(request, w, spec); err != nil {
+			return userAnonymizeOutcome(c.Abort(w, err))
+		}
+		return userAnonymizeOutcome(c.Abort(w, identity.ForbiddenError{}))
+	}
 	return userAnonymizeOutcome(s.apply(request, w, spec, password, deadline, current.Version))
 }
 
@@ -168,17 +175,8 @@ func (s *UserAnonymizeService[Authentication]) reserve(ctx context.Context, comm
 
 func (s *UserAnonymizeService[Authentication]) apply(ctx context.Context, w Work, spec identity.UserAnonymizeCommandSpec, password UserAnonymizePasswordAdmission, deadline time.Time, authorizationVersion uint64) (identity.CommandResult, error) {
 	c, binding := s.owner.coordinator, spec.Binding
-	now, err := w.DatabaseTime(ctx)
-	if err != nil {
+	if err := stageUserAnonymizeAbortAudits(ctx, w, spec); err != nil {
 		return c.Abort(w, err)
-	}
-	w.state.execution.abortAudits = make(map[string]audit.Record, 5)
-	for _, class := range [...]string{"denied", "conflict", "cancelled", "deadline-exceeded", "dependency-failure"} {
-		record, err := userAnonymizeAudit(ctx, binding, spec.ExpectedUserVersion, spec.ExpectedUserVersion, now, class)
-		if err != nil {
-			return c.Abort(w, err)
-		}
-		w.state.execution.abortAudits[class] = record
 	}
 	w.state.anonymizeDeadline = deadline
 	if err := consumeUserAnonymizePassword(ctx, w, password.ConsumeUserAnonymizePassword); err != nil {
@@ -194,7 +192,7 @@ func (s *UserAnonymizeService[Authentication]) apply(ctx context.Context, w Work
 	if err != nil {
 		return c.Abort(w, err)
 	}
-	now, err = w.DatabaseTime(ctx)
+	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return c.Abort(w, err)
 	}
@@ -206,6 +204,24 @@ func (s *UserAnonymizeService[Authentication]) apply(ctx context.Context, w Work
 		return c.Abort(w, err)
 	}
 	return c.Commit(w, identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: success.ID(), UserAnonymize: &receipt})
+}
+
+// stageUserAnonymizeAbortAudits stages the protected audit for each abort
+// class, so a refused or failed attempt still records its required audit.
+func stageUserAnonymizeAbortAudits(ctx context.Context, w Work, spec identity.UserAnonymizeCommandSpec) error {
+	now, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	w.state.execution.abortAudits = make(map[string]audit.Record, 5)
+	for _, class := range [...]string{"denied", "conflict", "cancelled", "deadline-exceeded", "dependency-failure"} {
+		record, err := userAnonymizeAudit(ctx, spec.Binding, spec.ExpectedUserVersion, spec.ExpectedUserVersion, now, class)
+		if err != nil {
+			return err
+		}
+		w.state.execution.abortAudits[class] = record
+	}
+	return nil
 }
 
 // Recover discloses only the original pending receipt to the current

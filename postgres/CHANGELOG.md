@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `UserAnonymizeService.Request` answers a same-key replay of a committed
+  admission from its journal even when the target's identity-self authority
+  is absent, as it is once the authorization consumer erases it. A new
+  command against an absent authority is still refused with
+  `ForbiddenError`, now recorded as a terminal denial with its protected
+  audit, so its replay keeps that class.
+
 - Add `UserAnonymizeRiskApplication`, which settles the `identity/risk`
   anonymization consumer from the risk contributor's durable acknowledgement
   read through `UserAnonymizeRiskCompletionSource`. Applied is accepted at any

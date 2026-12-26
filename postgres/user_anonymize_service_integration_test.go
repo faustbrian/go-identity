@@ -276,6 +276,11 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 					t.Fatalf("replay answered %T, original %T", againErr, requestErr)
 				}
 			}
+			if committed {
+				proveUserAnonymizeReplayAfterAuthorityErasure(t, ctx, pool, service, spec, command, result)
+				// Each replay and the refused new command prepared the proof.
+				prepared -= 3
+			}
 			var unrelated int
 			if err := pool.Raw().QueryRow(ctx, `SELECT
  (SELECT count(*) FROM authorization_subject_authorities WHERE
@@ -373,7 +378,7 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 			if err := pool.Raw().QueryRow(ctx, `SELECT
  (SELECT count(*) FROM identity.user_anonymize_cascades)+
  (SELECT count(*) FROM public.identity_test_anonymize_events)+
- (SELECT count(*) FROM public.identity_test_anonymize_audits)+
+ (SELECT count(*) FROM public.identity_test_anonymize_audits WHERE succeeded)+
  (SELECT count(*) FROM identity.commands WHERE state='committed'),
  EXISTS(SELECT 1 FROM identity.users WHERE tenant_id='test-tenant' AND user_id='target-user' AND status='suspended'
  AND privacy_disposition='anonymization-pending' AND version=4 AND authority_version=6 AND privacy_epoch=8 AND identifier_version=18 AND credential_version=20)
@@ -397,5 +402,41 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				}
 			}
 		})
+	}
+}
+
+// proveUserAnonymizeReplayAfterAuthorityErasure erases the target's
+// identity-self authority, as the authorization consumer does after admission.
+// A same-key replay still answers the committed receipt from its journal; a
+// new command against the erased target is refused, and its replay keeps that
+// class. The row is restored for the harness's later checks.
+func proveUserAnonymizeReplayAfterAuthorityErasure(t *testing.T, ctx context.Context, pool *database.Pool, service *UserAnonymizeService[struct{}], spec identity.UserAnonymizeCommandSpec, command identity.Command, result identity.CommandResult) {
+	t.Helper()
+	if _, err := pool.Raw().Exec(ctx, `DELETE FROM authorization_subject_authorities WHERE tenant_id='test-tenant' AND policy_namespace='identity-self' AND subject_id='target-user'`); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := service.Request(ctx, command, struct{}{}); err != nil || !reflect.DeepEqual(again, result) {
+		t.Fatal("a same-key replay after authority erasure did not answer the committed receipt", err)
+	}
+	fresh := spec
+	fresh.Binding.CommandID = "AgICAgICAgICAgICAgICAg"
+	fresh.ExpectedUserVersion, fresh.ExpectedAuthorityVersion, fresh.ExpectedPrivacyEpoch = 4, 6, 8
+	other, err := identity.NewUserAnonymizeCommand(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forbidden identity.ForbiddenError
+	for range 2 {
+		if got, err := service.Request(ctx, other, struct{}{}); !errors.As(err, &forbidden) || got.Outcome == identity.CommitOutcomeCommitted || got.UserAnonymize != nil {
+			t.Fatal("a new command against an erased authority was not refused", err)
+		}
+	}
+	var denials int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM public.identity_test_anonymize_audits
+ WHERE command_id=$1 AND NOT succeeded AND retention_class='protected'`, string(fresh.Binding.CommandID)).Scan(&denials); err != nil || denials != 1 {
+		t.Fatal("the refused new command did not record exactly one protected denial audit", denials, err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO authorization_subject_authorities(tenant_id,policy_namespace,subject_id,version) VALUES('test-tenant','identity-self','target-user',7)`); err != nil {
+		t.Fatal(err)
 	}
 }
