@@ -89,16 +89,20 @@ func TestProxyPreviewClockLeadFollowsThePreviewHistory(t *testing.T) {
 		if len(lead.history) != 3 || lead.history[0].Version() <= highest || len(lead.guards) != 1 {
 			t.Fatal("preview clock lead not allocated above the preview history", tc.name, highest)
 		}
-		retire := tc.retirement || tc.phase.valid()
-		follows := preview+2 < len(catalog) && catalog[preview+2].namespace == "identity_social_oauth_preview_lead_retirement"
-		if follows != retire || slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_social_oauth_preview_lead_retirement" }) != retire {
-			t.Fatal("lead retirement selection", tc.name, follows)
+		// Every preview carries the retirement schema, with or without the
+		// retirement writer, and then the expired binding state.
+		if preview+3 >= len(catalog) || catalog[preview+2].namespace != "identity_social_oauth_preview_lead_retirement" || catalog[preview+3].namespace != proxyPreviewExpiryHistory {
+			t.Fatal("lead retirement and expiry do not follow the clock lead", tc.name)
 		}
-		if retire {
-			retirement := catalog[preview+2]
-			if len(retirement.history) != 3 || retirement.history[0].Version() <= lead.history[2].Version() || retirement.owners[retirement.history[0].Version()] != "identity/oauth/postgres" {
-				t.Fatal("lead retirement not allocated above the clock lead", tc.name)
-			}
+		retirement, expiry := catalog[preview+2], catalog[preview+3]
+		if len(retirement.history) != 3 || retirement.history[0].Version() <= lead.history[2].Version() || retirement.owners[retirement.history[0].Version()] != "identity/oauth/postgres" {
+			t.Fatal("lead retirement not allocated above the clock lead", tc.name)
+		}
+		if len(expiry.history) != 3 || expiry.history[0].Version() <= retirement.history[2].Version() || expiry.owners[expiry.history[0].Version()] != "identity/oauth/postgres" ||
+			len(expiry.guards) != 2 || expiry.guards[0].version != expiry.history[0].Version() || !slices.Contains(expiry.guards[0].columns, "proxy_preview_bindings.expired_at") ||
+			expiry.guards[1].version != expiry.history[2].Version() || expiry.guards[1].constraintValue != "expired_at" || !expiry.guards[1].readinessOnly ||
+			!slices.Contains(expiry.guards[1].constraints, proxyPreviewClockLeadShapeName) {
+			t.Fatal("expiry not allocated above the lead retirement with its column and branch guards", tc.name)
 		}
 	}
 }

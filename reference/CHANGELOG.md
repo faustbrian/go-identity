@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Breaking: every OAuth proxy preview deployment now carries the preview
+  retirement schema, the `identity_social_oauth_preview_lead_retirement`
+  history (or the plain retirement already installed), with or without the
+  retirement writer, so every preview binding table gains the three nullable
+  retirement columns. The `identity_social_oauth_preview_expiry` history
+  (versions 2007-2009) follows it and adds the terminal expired binding state;
+  readiness requires its expired branch in the clock-lead check.
+  `FeatureSet.OAuthProxyPreviewExpiry().Sweep` erases the sealed proof of
+  preview bindings whose expiry has passed; schedule it, paging with its
+  cursor.
 - Add `WorkerSet.ReconcileAbandonedEmailOTPChanges` for abandoned email OTP
   primary change confirmations.
 - Register email OTP primary change as an OTP anonymization recoverer.

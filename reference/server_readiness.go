@@ -287,7 +287,10 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 			}
 			selectedOAuthTerminal := guard.version == oauthSelectedMaximumAgeMigrationVersion && guard.schema == "identity" && slices.Contains(guard.constraints, "commands.identity_command_terminal_shape")
 			purposeSuccessor := (history.namespace == enterpriseOIDCLogoutSessionHistory || history.namespace == ssoProviderDeletionSessionOwnerHistory || history.namespace == socialLogoutSessionHistory) && guard.constraintValue != ""
-			if history.namespace == adminSessionRevokeHistory || purposeSuccessor || selectedOAuthTerminal {
+			// The expired state's cutover reuses the clock-lead check's name, so
+			// only its expression shows that the branch is installed.
+			expiryBranch := history.namespace == proxyPreviewExpiryHistory && guard.constraintValue != ""
+			if history.namespace == adminSessionRevokeHistory || purposeSuccessor || selectedOAuthTerminal || expiryBranch {
 				// These purpose checks are mutually exclusive successors on the
 				// same journal, not a list of objects that must coexist. The selected
 				// OAuth terminal suffix also replaces an existing CHECK in place.

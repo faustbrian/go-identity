@@ -460,3 +460,44 @@ func requirePreviewRetirementWithLead(t *testing.T, ctx context.Context, db *sql
 		t.Fatal("clock-lead check does not carry the retirement shape with the lead", def)
 	}
 }
+
+// TestProxyPreviewExpiryReadinessRequiresTheExpiredBranch installs the clock
+// lead, the lead retirement schema and the expired binding state from the
+// preview-only catalog. Readiness refuses until the expiry cutover has put
+// the expired branch into the clock-lead check, then accepts it; a later
+// retirement selection changes nothing.
+func TestProxyPreviewExpiryReadinessRequiresTheExpiredBranch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db, pool, state, catalog, _, checks := previewClockLeadFixture(t, ctx)
+	state.pool = pool
+	retirement := namedHistory(t, catalog, "identity_social_oauth_preview_lead_retirement")
+	expiry := namedHistory(t, catalog, proxyPreviewExpiryHistory)
+	applyClockLeadHistories(t, ctx, db, []migrationHistory{namedHistory(t, catalog, proxyPreviewClockLeadHistory), retirement})
+	partial := expiry
+	partial.history = expiry.history[:2]
+	applyClockLeadHistories(t, ctx, db, []migrationHistory{partial})
+	if ready, err := readinessSchemaPresent(ctx, state, []migrationHistory{expiry}); err != nil || ready {
+		t.Fatal("readiness accepted the expired state before its cutover", ready, err)
+	}
+	applyClockLeadHistories(t, ctx, db, []migrationHistory{expiry})
+	if checks() != "proxy_preview_bindings_clock_lead_shape" {
+		t.Fatal("expiry did not end with the clock-lead check alone", checks())
+	}
+	if ready, err := readinessSchemaPresent(ctx, state, []migrationHistory{expiry}); err != nil || !ready {
+		t.Fatal("readiness refused the installed expired branch", ready, err)
+	}
+	requirePreviewRetirementWithLead(t, ctx, db, checks)
+	steps, err := (oauthpg.ProxyPreviewLeadRetirementMigrationSource{Schema: "preview_oauth", Version: 101}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps {
+		if _, err := db.ExecContext(ctx, step.UpSQL()); err != nil {
+			t.Fatal("a later lead retirement", step.Name(), err)
+		}
+	}
+	if ready, err := readinessSchemaPresent(ctx, state, []migrationHistory{expiry}); err != nil || !ready {
+		t.Fatal("a later lead retirement removed the expired branch", ready, err)
+	}
+}

@@ -117,13 +117,14 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		oauthHistory.history = append(oauthHistory.history, bindings...)
 		oauthHistory.owners[previewVersion] = "identity/oauth/postgres"
 		oauthHistory.guards = append(oauthHistory.guards, migrationGuard{version: previewVersion, schema: schema, tables: []string{"proxy_preview_bindings"}})
-		if s.state.proxyPreviewRetirement != nil || s.state.proxyMaintenance.valid() {
-			plain, err := s.proxyPreviewPlainRetirementInstalled(ctx, schema)
-			if err != nil {
-				return nil, err
-			}
-			leadRetirement = !plain
+		// Every preview carries the retirement schema, with or without the
+		// retirement writer, so that the expired state extends the retirement
+		// clock-lead check and a later retirement changes nothing.
+		plain, err := s.proxyPreviewPlainRetirementInstalled(ctx, schema)
+		if err != nil {
+			return nil, err
 		}
+		leadRetirement = !plain
 		if !leadRetirement && (s.state.proxyPreviewRetirement != nil || s.state.proxyMaintenance.valid()) {
 			retirement, guard, err := proxyRetirementMigrationSuffix(ctx, schema, kernel.OAuthProxyRetirePreview)
 			if err != nil {
@@ -151,10 +152,10 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	catalog = append(catalog, oauthHistory)
-	// Every preview deployment gets the clock lead. Preview retirement follows
-	// it as the lead retirement history, unless the plain retirement is
-	// already installed, which keeps its recorded stages and which the clock
-	// lead then swaps.
+	// Every preview deployment gets the clock lead. The preview retirement
+	// schema follows it as the lead retirement history, unless the plain
+	// retirement is already installed, which keeps its recorded stages and
+	// which the clock lead then swaps. The expired binding state comes last.
 	if f.oauthProxyPreview != nil {
 		lead, err := proxyPreviewClockLeadMigrationHistory(ctx, schema)
 		if err != nil {
@@ -168,6 +169,11 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 			}
 			catalog = append(catalog, retirement)
 		}
+		expiry, err := proxyPreviewExpiryMigrationHistory(ctx, schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, expiry)
 	}
 	if h := f.socialOAuth.http; h != nil && h.FormPost {
 		formPost, err := (oauthpg.FormPostMigrationSource{Schema: schema, Version: 1}).Load(ctx)
