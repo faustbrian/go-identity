@@ -72,7 +72,11 @@ func proveReferenceWebAuthnAnonymization(t *testing.T, ctx context.Context, f li
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&held); err != nil {
 		t.Fatal(err)
 	}
-	if held {
+	// The admission fixture holds the target, so the held branch always runs.
+	if !held {
+		t.Fatal("the webauthn journey target is not held, so the hold refusal went unproved")
+	}
+	{
 		if got, err := worker.Contribute(ctx, scope, 1); err != nil || got.State != webauthnpg.UserAnonymizePending || !got.Held || got.Acknowledgement.Valid() {
 			t.Fatal("a held target must not erase or acknowledge", err)
 		}

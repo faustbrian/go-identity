@@ -10,7 +10,10 @@
   WebAuthn store is refused too. The webauthn worker
   (`FeatureSet.UserAnonymizationWebAuthn`) contributes, acknowledges and
   applies the webauthn consumer to the owner, which selects the
-  owner-application chain.
+  owner-application chain and with it the identity/email and identity/phone
+  owner applications, so such a composition also needs their
+  operator-installed anonymization storage (see the owner-chain entry
+  below).
   The operator installs the native webauthn anonymization history from
   `StoreSet.UserAnonymizationWebAuthnMigrations` under the
   `UserAnonymizationWebAuthnMigrationNamespace` namespace with a
