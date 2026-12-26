@@ -31,7 +31,6 @@ type UserAnonymizationRiskConfig struct {
 // application.
 type userAnonymizationRiskState struct {
 	batch       int
-	velocity    bool
 	contributor *riskpg.UserAnonymizeContributor
 	application *kernel.UserAnonymizeRiskApplication
 	schema      string
@@ -66,12 +65,6 @@ func (w *UserAnonymizationRiskWorker) Contribute(ctx context.Context, scope kern
 		return riskpg.UserAnonymizeResult{}, err
 	}
 	defer done()
-	// The journal is keyed by the velocity tenant, which is the identity
-	// tenant; a tenant outside the configured velocity tenants has no journal
-	// to prune and is refused rather than acknowledged.
-	if state.velocity && w.service.state.tenants[string(scope.TenantID)] == nil {
-		return riskpg.UserAnonymizeResult{}, identity.UnavailableError{}
-	}
 	return state.contributor.Contribute(call, scope, state.batch)
 }
 
@@ -168,7 +161,7 @@ func attachUserAnonymizationRisk(c StoreConfiguration, d ReferenceDependencies, 
 	if err != nil {
 		return invalid
 	}
-	n.risk = &userAnonymizationRiskState{batch: int(a.BatchSize), velocity: valkeyVelocity, contributor: contributor, application: application, schema: schema}
+	n.risk = &userAnonymizationRiskState{batch: int(a.BatchSize), contributor: contributor, application: application, schema: schema}
 	return nil
 }
 

@@ -69,6 +69,19 @@ func proveReferenceRiskAnonymization(t *testing.T, ctx context.Context, f liveSt
 	// Stand in for the hour-long wait: move only this disposable cascade's
 	// admission past the policy's maximum velocity window.
 	exec(`UPDATE identity.user_anonymize_cascades SET requested_at=requested_at-interval '1 hour' WHERE tenant_id=$1 AND cascade_id=$2 AND generation=1`, string(scope.TenantID), string(scope.CascadeID))
+	// One durable counter attempt recorded just before admission keeps the
+	// consumer pending until the durable prune retires it.
+	var aged int
+	if err := f.pool.Raw().QueryRow(ctx, `WITH one AS (SELECT namespace,tenant_id,attempt_digest FROM `+riskSchema+`.durable_counter_attempts WHERE tenant_id=$1 LIMIT 1)
+ UPDATE `+riskSchema+`.durable_counter_attempts a SET recorded_at=(SELECT c.requested_at-interval '1 second' FROM identity.user_anonymize_cascades c WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.generation=1)
+ FROM one WHERE (a.namespace,a.tenant_id,a.attempt_digest)=(one.namespace,one.tenant_id,one.attempt_digest) RETURNING 1`, string(scope.TenantID), string(scope.CascadeID)).Scan(&aged); err != nil || aged != 1 {
+		t.Fatal("age one durable attempt to before admission", err)
+	}
+	held, err := worker.Contribute(ctx, scope)
+	if err != nil || held.State != riskpg.UserAnonymizePending || held.Held || held.RetryAfter < 30*time.Second || held.Acknowledgement.Valid() {
+		t.Fatal("a durable attempt from before admission did not keep the consumer pending", held.State, held.RetryAfter, err)
+	}
+	exec(`UPDATE `+riskSchema+`.durable_counter_attempts SET recorded_at=recorded_at-interval '3 hours' WHERE tenant_id=$1 AND recorded_at<(SELECT requested_at FROM identity.user_anonymize_cascades WHERE tenant_id=$1 AND cascade_id=$2 AND generation=1)`, string(scope.TenantID), string(scope.CascadeID))
 	done, err := worker.Contribute(ctx, scope)
 	record := done.Acknowledgement.Record()
 	if err != nil || done.State != riskpg.UserAnonymizeApplied || record.ConsumerID != "identity/risk" || record.CheckpointVersion != 2 || record.Status != identity.LifecycleAcknowledgementApplied {
