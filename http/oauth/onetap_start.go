@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	bearerauth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/oauth/onetap"
@@ -49,7 +50,26 @@ func (OneTapStartHTTPResult) MarshalJSON() ([]byte, error) { return nil, identit
 // MarshalText denies implicit export of native browser custody.
 func (OneTapStartHTTPResult) MarshalText() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
 
-// OneTapStartConfig opts into anonymous Google One Tap initiation only. Start
+// OneTapLinkSession is a signed-in browser's original session bearer and its
+// synchronizer token, borrowed for one native link call. The native owner
+// authenticates both; the transport only frames them. Never log fields.
+type OneTapLinkSession struct {
+	Session   bearerauth.BearerCredential
+	CSRFToken session.CSRFToken
+}
+
+// Format redacts the borrowed session custody.
+func (OneTapLinkSession) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("oauthhttp.OneTapLinkSession(redacted)"))
+}
+
+// MarshalJSON denies implicit export of session custody.
+func (OneTapLinkSession) MarshalJSON() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
+
+// MarshalText denies implicit export of session custody.
+func (OneTapLinkSession) MarshalText() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
+
+// OneTapStartConfig opts into anonymous Google One Tap initiation. Start
 // and Rate are borrowed concurrency-safe owners and must honor cancellation.
 // Start must return its original native command outcome and browser custody,
 // never a reconstructed/reissued result. ProviderID and ClientID are trusted
@@ -70,6 +90,13 @@ type OneTapStartConfig struct {
 	Lifetime        session.LifetimeConfig
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// StartLink optionally selects the signed-in explicit link start. A request
+	// that carries the SessionCookie bearer must then carry its X-CSRF-Token,
+	// and goes to StartLink, which authenticates both natively and binds the
+	// flow to that session's user. Without the session cookie, Start serves the
+	// request unchanged. SessionCookie is required with StartLink.
+	StartLink     func(context.Context, onetap.BrowserStartRequest, OneTapLinkSession) (OneTapStartHTTPResult, error)
+	SessionCookie session.CookiePolicy
 }
 
 // Format redacts borrowed runtime configuration.
@@ -85,7 +112,8 @@ func (OneTapStartConfig) MarshalText() ([]byte, error) { return nil, identityhtt
 
 // NewOneTapStartFeature exposes only the selected POST /v1/oauth/onetap-start
 // operation and its matching wire contract. It enables no callback, redirect,
-// provider UI, generic signin, linking or signup operation.
+// provider UI, generic signin or signup operation; the signed-in link start
+// needs the explicit StartLink selection.
 func NewOneTapStartFeature(c OneTapStartConfig) (identityhttp.Feature, error) {
 	h, err := NewOneTapStartHandler(c)
 	if err != nil {
@@ -102,6 +130,7 @@ func NewOneTapStartFeature(c OneTapStartConfig) (identityhttp.Feature, error) {
 const maximumOneTapStartResponse = 16384
 
 type oneTapStartState struct {
+	link            *OneTapLinkSession
 	facts           identityhttp.NetworkFacts
 	device          session.BrowserDevice
 	request         onetap.BrowserStartRequest
@@ -160,6 +189,20 @@ func newOneTapStartHandler(c OneTapStartConfig, redirect *oneTapRedirectStartBin
 	if err != nil {
 		return nil, err
 	}
+	var sessionCookie http.Cookie
+	var csrf *identityhttp.CSRFDecoder
+	if c.StartLink != nil {
+		if redirect != nil {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		sessionCookie, err = c.SessionCookie.DeletionAttributes()
+		if err != nil || sessionCookie.Name == flow.Name || sessionCookie.Name == deviceCookie.Name {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		if csrf, err = identityhttp.NewCSRFDecoder(identityhttp.CSRFDecoderConfig{Origins: origins, FormField: "csrf_token"}); err != nil {
+			return nil, err
+		}
+	}
 	reject := func(w http.ResponseWriter, _ *http.Request, cause error) {
 		status, code := http.StatusServiceUnavailable, "unavailable"
 		var invalid identity.InvalidInputError
@@ -203,9 +246,26 @@ func newOneTapStartHandler(c OneTapStartConfig, redirect *oneTapRedirectStartBin
 			if _, err = origins.CheckBound(r, c.Origin); err != nil {
 				return s, identity.ForbiddenError{}
 			}
-			for name := range r.Header {
-				if strings.EqualFold(name, "X-CSRF-Token") {
+			if csrf != nil {
+				// The signed-in link start is selected only by the original
+				// session bearer, and then needs its synchronizer token.
+				original, present, err := decoder.CookieBearer(r, sessionCookie.Name, identityhttp.HeaderOptional)
+				if err != nil {
 					return s, identityhttp.ErrInvalidInput
+				}
+				if present {
+					token, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
+					if err != nil {
+						return s, identity.ForbiddenError{}
+					}
+					s.link = &OneTapLinkSession{Session: original, CSRFToken: token}
+				}
+			}
+			if s.link == nil {
+				for name := range r.Header {
+					if strings.EqualFold(name, "X-CSRF-Token") {
+						return s, identityhttp.ErrInvalidInput
+					}
 				}
 			}
 			key, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
@@ -271,7 +331,13 @@ func newOneTapStartHandler(c OneTapStartConfig, redirect *oneTapRedirectStartBin
 				redirect.handle(w, r, s, delivery, reject)
 				return
 			}
-			out, err := c.Start(r.Context(), s.request)
+			var out OneTapStartHTTPResult
+			var err error
+			if s.link != nil {
+				out, err = c.StartLink(r.Context(), s.request, *s.link)
+			} else {
+				out, err = c.Start(r.Context(), s.request)
+			}
 			if writeOneTapStartPending(w, out.CommandID, out.Outcome, out.RetryAfter, err) {
 				return
 			}

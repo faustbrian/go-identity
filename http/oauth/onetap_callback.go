@@ -112,6 +112,7 @@ func (OneTapCallbackHTTPResult) MarshalText() ([]byte, error) {
 }
 
 type oneTapCallbackState struct {
+	link   *OneTapLinkSession
 	facts  identityhttp.NetworkFacts
 	input  OneTapAssertionHTTPInput
 	device session.BrowserDevice
@@ -147,10 +148,10 @@ func NewOneTapCallbackHandler(c OneTapCallbackConfig) (http.Handler, error) {
 	complete := func(ctx context.Context, in OneTapAssertionHTTPInput) (OneTapCallbackHTTPResult, error) {
 		return c.Complete(ctx, OneTapCallbackHTTPInput{FlowID: in.FlowID, FlowCookie: in.FlowCookie, Network: in.Network, Device: in.Device, Callback: onetap.Callback{Origin: in.Callback.Origin, CSRFCookies: in.Callback.CSRFCookies, CSRFBody: in.Callback.CSRFBody, Credential: oauth.GoogleCredential{IDToken: in.Callback.Assertion.IDToken}}})
 	}
-	return newOneTapCallbackHandler(c, complete)
+	return newOneTapCallbackHandler(c, complete, nil)
 }
 
-func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Context, OneTapAssertionHTTPInput) (OneTapCallbackHTTPResult, error)) (http.Handler, error) {
+func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Context, OneTapAssertionHTTPInput) (OneTapCallbackHTTPResult, error), link func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error)) (http.Handler, error) {
 	if complete == nil || !c.Rate.Configured() || c.Now == nil || c.TenantID == "" || c.Audience == "" || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Provider.ID == "" || c.Provider.Issuer == "" || c.Provider.Version == 0 || c.Provider.ClientID == "" || c.Provider.MaxTokenBytes < 1 || c.Provider.MaxTokenBytes > 1<<20 {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -195,6 +196,12 @@ func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Cont
 	if err != nil {
 		return nil, err
 	}
+	var linkCSRF *identityhttp.CSRFDecoder
+	if link != nil {
+		if linkCSRF, err = identityhttp.NewCSRFDecoder(identityhttp.CSRFDecoderConfig{Origins: origins, FormField: "csrf_token"}); err != nil {
+			return nil, err
+		}
+	}
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[oneTapCallbackState]{MaximumDuration: c.MaximumDuration, Reject: oneTapCallbackReject,
 		Decode: func(r *http.Request) (s oneTapCallbackState, err error) {
 			if r.Method != http.MethodPost || r.URL.Path != "/v1/oauth/onetap-callback" || r.URL.EscapedPath() != r.URL.Path || r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
@@ -210,9 +217,26 @@ func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Cont
 			if _, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			for name := range r.Header {
-				if strings.EqualFold(name, "X-CSRF-Token") {
+			if linkCSRF != nil {
+				// The signed-in link callback is selected only by the session
+				// cookie, and then needs its synchronizer token.
+				original, present, err := decoder.CookieBearer(r, authentication.Name, identityhttp.HeaderOptional)
+				if err != nil {
 					return s, identityhttp.ErrInvalidInput
+				}
+				if present {
+					token, _, err := identityhttp.DecodeCSRF(linkCSRF, r, session.ParseCSRFToken)
+					if err != nil {
+						return s, identity.ForbiddenError{}
+					}
+					s.link = &OneTapLinkSession{Session: original, CSRFToken: token}
+				}
+			}
+			if s.link == nil {
+				for name := range r.Header {
+					if strings.EqualFold(name, "X-CSRF-Token") {
+						return s, identityhttp.ErrInvalidInput
+					}
 				}
 			}
 			bearer, _, err := decoder.CookieBearer(r, flow.Name, identityhttp.HeaderRequired)
@@ -261,6 +285,10 @@ func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Cont
 			}
 			if !s.device.ExpiresAt().After(c.Now()) {
 				oneTapCallbackReject(w, r, identityhttp.ErrUnavailable)
+				return
+			}
+			if s.link != nil {
+				serveOneTapLink(w, r, s, delivery, link)
 				return
 			}
 			out, err := complete(r.Context(), s.input)
@@ -479,6 +507,9 @@ type oneTapCallbackDelivery struct {
 	credential []byte
 	emit       func() ([]string, error)
 	committed  bool
+	// accepted permits the link mode's in-progress or unknown 202, which
+	// delivers no cookie.
+	accepted bool
 }
 type oneTapCallbackHandler struct{ pipeline http.Handler }
 
@@ -514,7 +545,7 @@ func (h *oneTapCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	commit := func(status int) int {
 		if !delivery.committed && status >= 200 {
 			delivery.committed = true
-			if status < 400 {
+			if status < 400 && !(delivery.accepted && status == http.StatusAccepted) {
 				var err error
 				if status != 200 || delivery.emit == nil {
 					err = identityhttp.ErrUnavailable

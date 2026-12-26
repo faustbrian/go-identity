@@ -7,7 +7,36 @@ import (
 )
 
 func wireOneTapStart(c OneTapStartConfig) *identityhttp.WireOperation {
-	return wireOneTapStartProfile(c.Origin, "")
+	op := wireOneTapStartProfile(c.Origin, "")
+	if c.StartLink == nil {
+		return op
+	}
+	cookie, err := c.SessionCookie.DeletionAttributes()
+	if err != nil {
+		return op
+	}
+	return wireOneTapLinkStart(op, cookie.Name)
+}
+
+// wireOneTapLinkStart documents the selected signed-in link mode: the session
+// cookie with its X-CSRF-Token selects it, beside the anonymous device scheme.
+func wireOneTapLinkStart(op *identityhttp.WireOperation, sessionCookie string) *identityhttp.WireOperation {
+	var definition map[string]any
+	if json.Unmarshal(op.Definition, &definition) != nil || definition == nil {
+		return op
+	}
+	description, _ := definition["description"].(string)
+	parameters, _ := definition["parameters"].([]any)
+	security, _ := definition["security"].([]any)
+	definition["description"] = description + " Signed-in link mode: a request that also carries the original session cookie must carry its X-CSRF-Token and starts an explicit link flow bound to that session's user; the browser projection and flow cookie are the same. Without the session cookie the token header is invalid."
+	definition["parameters"] = append(parameters, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": false, "description": "Required with the session cookie (link mode); invalid without it.", "schema": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}})
+	definition["security"] = append(security, map[string]any{"OneTapStartDevice": []string{}, "OneTapLinkSession": []string{}})
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		return op
+	}
+	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": sessionCookie, "description": "Original signed-in session. Selects the explicit link start; the native owner authenticates it and its CSRF token."})
+	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: append(op.SecuritySchemes, identityhttp.WireComponent{Name: "OneTapLinkSession", Definition: scheme})}
 }
 
 func wireOneTapStartProfile(origin identityhttp.Origin, callbackURL string) *identityhttp.WireOperation {

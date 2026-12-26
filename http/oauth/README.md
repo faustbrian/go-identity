@@ -108,6 +108,18 @@ authority remain native. No code exchange, email identity mapping, signup,
 linking, redirect or MFA bypass is selected. Existing Google constructors reject
 generic providers. See [the complete selected walkthrough](../../reference/onetap_assertion.md).
 
+### Signed-in explicit link
+
+Set `OneTapStartConfig.StartLink` with `SessionCookie`, and
+`OneTapAssertionCallbackConfig.Link`, to serve the native signed-in link on
+the same two routes. A request that carries the original session cookie must
+carry its `X-CSRF-Token`; start then binds the flow to that session's user and
+the callback links the provider identity to that user. The callback answers
+`200 {"status":"linked","commitOutcome":"committed","commandID":...}` on
+commit and 202 while in progress or unknown; it never sets a session, CSRF or
+flow cookie. Without the session cookie both routes behave as before, and the
+token header is invalid. The native owners authenticate the session and token.
+
 ## Public configured-provider catalog
 
 `NewProviderListFeature(ProviderListConfig{Network: network, Catalog: catalog,
