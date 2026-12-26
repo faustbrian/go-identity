@@ -90,9 +90,9 @@ func proveAuthorizationCacheAndNeverComposed(t *testing.T, ctx context.Context, 
 	policy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 5, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision}, nil
 	})}
-	caller := authorization.DecisionContext{PolicyRevision: 5, Request: authorization.Request{Tenant: "test-tenant",
+	caller := authorization.DecisionContext{PolicyRevision: 5, Request: authorization.Request{
 		Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AQEBAQEBAQEBAQEBAQEBAQ"},
-		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID), Resource: authorization.Resource{Type: "identity.user", ID: "target-user"}}}
+		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID), Resource: authorization.Resource{Type: "identity.user"}}}
 	service, err := NewUserAnonymizeSettlementService(UserAnonymizeSettlementServiceConfig{Pool: pool, Audit: settlementAuditFixture{}, Lifecycle: settlementLifecycleFixture{},
 		Coordinator: CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
 			RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy},
