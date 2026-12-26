@@ -106,9 +106,17 @@ func (s StoreSet) DurableCounterPruneIndexMigrationSource() (migrations.Source, 
 	if s.state.closed || !s.state.durable {
 		return nil, identity.UnavailableError{}
 	}
-	steps, err := durableCounterPruneSource(s.state.config.Schema).Load(context.Background())
+	return durableCounterPruneIndexSource{schema: s.state.config.Schema}, nil
+}
+
+// durableCounterPruneIndexSource loads only the concurrent index steps of the
+// durable counter prune history, under the runner's own context.
+type durableCounterPruneIndexSource struct{ schema string }
+
+func (s durableCounterPruneIndexSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	steps, err := durableCounterPruneSource(s.schema).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return fixedMigrationSource(steps[2:]), nil
+	return steps[2:], nil
 }
