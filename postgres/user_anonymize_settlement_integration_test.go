@@ -166,6 +166,14 @@ CREATE TABLE public.identity_test_settlement_events(event_id text PRIMARY KEY,co
 	if err := RequireUserAnonymizeConsumerOwners(ctx, pool); err != nil {
 		t.Fatal("widened allowance did not pass readiness", err)
 	}
+	index, err := migrationSQL(UserAnonymizePendingIndexMigrationSource{Version: 28}.Load(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Raw().Exec(ctx, index[0]); err != nil {
+		t.Fatal("install the pending cascade index", err)
+	}
+	provePendingUserAnonymizeSelection(t, ctx, pool, scope, true)
 	installUserAnonymizeSettlementExportObjects(t, ctx, pool)
 	open, version, err := service.Observe(ctx, scope)
 	if err != nil || open.Consumers == 0 || open.Consumers == len(identity.UserAnonymizeConsumers()) || open.Objects != 0 || version != result.UserAnonymize.UserVersion {
@@ -332,6 +340,7 @@ UPDATE identity.privacy_export_objects SET status='retained-encrypted-under-hold
 	if state, status, userVersion := terminal(); state != "anonymized-held" || status != "anonymized" || userVersion != "5" {
 		t.Fatal("held settlement terminal state", state, status, userVersion)
 	}
+	provePendingUserAnonymizeSelection(t, ctx, pool, scope, false)
 	// Committed is final: every consumer's late exact retry replays its
 	// recorded application instead of conflicting with the settled
 	// generation, so a source that quietly needs a pending cascade fails here.
@@ -398,5 +407,47 @@ func installUserAnonymizeSettlementExportObjects(t *testing.T, ctx context.Conte
 		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
 			t.Fatal("install export object history", step.Name(), err)
 		}
+	}
+}
+
+// provePendingUserAnonymizeSelection pages the whole pending set one cascade
+// at a time and checks the scope's membership, then checks that the page
+// query is an index scan of the partial pending index.
+func provePendingUserAnonymizeSelection(t *testing.T, ctx context.Context, pool *database.Pool, scope UserAnonymizeCascadeScope, want bool) {
+	t.Helper()
+	bounded, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	found := false
+	var cursor UserAnonymizePendingCursor
+	for range 1000 {
+		page, err := SelectPendingUserAnonymizeCascades(bounded, pool.Raw(), cursor, 1)
+		if err != nil || len(page.Scopes) > 1 {
+			t.Fatal("select pending cascades", err)
+		}
+		for _, s := range page.Scopes {
+			found = found || s == scope
+		}
+		if !page.More {
+			break
+		}
+		cursor = page.Next
+	}
+	if found != want {
+		t.Fatal("pending selection membership", found, want)
+	}
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan=off`); err != nil {
+		t.Fatal(err)
+	}
+	var plan string
+	if err := tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+selectPendingUserAnonymizeCascadesSQL, "test-tenant", "AAAAAAAAAAAAAAAAAAAAAA", 64).Scan(&plan); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan, `"Index Name": "user_anonymize_cascades_pending"`) || strings.Contains(plan, `"Node Type": "Sort"`) {
+		t.Fatal("pending page is not an ordered scan of the partial index", plan)
 	}
 }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `SelectPendingUserAnonymizeCascades` with `UserAnonymizePendingCursor`
+  and `UserAnonymizePendingPage`: a trusted settlement worker reads up to 64
+  pending anonymization cascades per call, in any tenant, keyset-paged in
+  (tenant, cascade) order, without locks; settlement re-observes and locks
+  each one. The caller's context must carry a deadline, and each call is
+  capped at five seconds. Add `UserAnonymizePendingIndexMigrationSource`, a concurrent
+  partial index on pending cascades; install it outside a transaction after
+  `UserAnonymizeSettlementMigrationSource`.
+
 - Add `ReadCommandFeatureOperation`, a trusted worker's read of the feature
   operation (schema included) a journaled command was claimed under. A
   missing, retired, undecodable or mismatched claim is refused with
