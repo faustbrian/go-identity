@@ -20,6 +20,9 @@ set -euo pipefail
 shard="${1:?shard index required}"; count="${2:?shard count required}"
 (( shard >= 0 && shard < count )) || { echo "shard must be in [0, $count)" >&2; exit 2; }
 fuzztime="${FUZZTIME:-2s}"
+fuzztags="${FUZZ_TAGS:-}"
+tagflag=()
+[[ -n "$fuzztags" ]] && tagflag=(-tags="$fuzztags")
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 export GOWORK=off
@@ -38,21 +41,25 @@ fnv1a() {
 }
 
 # Lines of "module<TAB>package-dir<TAB>import-path<TAB>Target". Discovery
-# reads untagged test files, the ones `go test` compiles by default, instead
-# of compiling every package; a target in a build-tagged file is not run.
+# reads test files instead of compiling every package. A file with a build
+# constraint is read only when it is a single tag listed in FUZZ_TAGS, the
+# tags the binaries are built with; any other constrained file is skipped.
 targets="$work/targets"
 : >"$targets"
 while IFS= read -r file; do
   module="$(dirname "$file")"
   (cd "$module" && go list -f '{{.Dir}}{{"\t"}}{{.ImportPath}}' ./...) >"$work/paths"
   while IFS= read -r test; do
-    grep -q '^//go:build' "$test" && continue
+    constraint="$(sed -nE 's#^//go:build[[:space:]]+(.*)$#\1#p' "$test" | head -n 1)"
+    if [[ -n "$constraint" ]]; then
+      [[ "$constraint" =~ ^[A-Za-z0-9_]+$ && " $fuzztags " == *" $constraint "* ]] || continue
+    fi
     dir="$(cd "$(dirname "$test")" && pwd)"
     path="$(awk -F'\t' -v d="$dir" '$1 == d { print $2; exit }' "$work/paths")"
     [[ -n "$path" ]] || continue
     while IFS= read -r name; do
       printf '%s\t%s\t%s\t%s\n' "$module" "$dir" "$path" "$name" >>"$targets"
-    done < <(sed -nE 's/^func (Fuzz[A-Za-z0-9_]*)\(f \*testing\.F\).*/\1/p' "$test")
+    done < <(sed -nE 's/^func (Fuzz[A-Za-z0-9_]*)\([A-Za-z0-9_]+ \*testing\.F\).*/\1/p' "$test")
   done < <(git ls-files -- "$module/**_test.go" "$module/*_test.go" | sort -u)
 done < <(git ls-files -- '*go.mod' ':!:tools/go.mod' ':(exclude,glob)**/testdata/**' | sort)
 sort -u -o "$targets" "$targets"
@@ -70,16 +77,24 @@ echo "shard $shard of $count: $picked of $total fuzz targets, $fuzztime each"
 failed=0
 report="$work/report"
 : >"$report"
-built=""
+built="" broken=""
 while IFS=$'\t' read -r module dir path name; do
-  binary="$work/$(printf '%s' "$path" | tr '/.' '__').test"
+  slug="$(printf '%s' "$path" | tr '/.' '__')"
+  binary="$work/$slug.test"
+  [[ "$broken" == *"|$path|"* ]] && continue
   if [[ "$built" != *"|$path|"* ]]; then
-    (cd "$dir" && go test -c -o "$binary" .) || { echo "| $path | build | failed |" >>"$report"; failed=1; continue; }
+    # -fuzz instruments the binary for coverage-guided fuzzing; without it
+    # every target would fuzz blind.
+    if ! (cd "$dir" && go test -c -fuzz=. ${tagflag[@]+"${tagflag[@]}"} -o "$binary" .); then
+      echo "| $path | (package) | build failed |" >>"$report"
+      broken="$broken|$path|" failed=1
+      continue
+    fi
     built="$built|$path|"
   fi
   before="$work/before"
   find "$dir/testdata/fuzz/$name" -type f 2>/dev/null | sort >"$before" || true
-  if (cd "$dir" && "$binary" -test.run='^$' -test.fuzz="^$name\$" -test.fuzztime="$fuzztime" -test.fuzzcachedir="$work/fuzzcache" -test.timeout=120s >"$work/log" 2>&1); then
+  if (cd "$dir" && "$binary" -test.run='^$' -test.fuzz="^$name\$" -test.fuzztime="$fuzztime" -test.fuzzcachedir="$work/fuzzcache/$slug" -test.timeout=120s >"$work/log" 2>&1); then
     continue
   fi
   failed=1
@@ -90,9 +105,12 @@ while IFS=$'\t' read -r module dir path name; do
     grep -qxF "$crasher" "$before" && continue
     mkdir -p "$out/$path/$name"
     cp "$crasher" "$out/$path/$name/"
-    echo "| $path | $name | crasher $(basename "$crasher"): cd $module && go test -run='$name/$(basename "$crasher")' ./${dir#"$root/$module/"} |" >>"$report"
+    rel="${dir#"$root/"}"; rel="${rel#"$module/"}"
+    [[ "$dir" == "$root/$module" || "$dir" == "$root" ]] && rel="."
+    [[ "$rel" == "." ]] || rel="./$rel"
+    echo "| $path | $name | crasher $(basename "$crasher"): cd $module && go test ${tagflag[*]-} -run='$name/$(basename "$crasher")' $rel |" >>"$report"
   done < <(find "$dir/testdata/fuzz/$name" -type f 2>/dev/null | sort)
-  grep -q "| $name |" "$report" || echo "| $path | $name | failed without a new crasher (timeout or build) |" >>"$report"
+  grep -q "| $name |" "$report" || echo "| $path | $name | failed without a new crasher (timeout) |" >>"$report"
 done <"$selected"
 
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
