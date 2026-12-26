@@ -347,4 +347,107 @@ SELECT c.tenant_id,c.cascade_id,c.generation,m.ordinality-1,m.entry->>'consumer_
 	t.Run("phone completion preserves other profiles and exact terminal history", func(t *testing.T) {
 		proveUserAnonymizePhoneResetCompletionOutput(t, ctx, pool, scope, selection, commandID(4), commandID(9))
 	})
+	t.Run("a completion that retained its declaration is erasable after the declaration step", func(t *testing.T) {
+		if err := RequireResetCompletionDeclarationRetention(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("declaration retention was ready before its history", err)
+		}
+		counter, err := (CounterPreparationMigrationSource{Base: MigrationSource{}, Version: 30}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declaration, err := (UserAnonymizeResetCompletionDeclarationMigrationSource{Version: 31, ValidationVersion: 32}).Load(ctx)
+		if err != nil || len(declaration) != 2 {
+			t.Fatal("load reset completion declaration step", err)
+		}
+		for _, step := range append(counter[len(counter)-1:], declaration...) {
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("install reset completion declaration history", step.Name(), err)
+			}
+		}
+		if err := RequireResetCompletionDeclarationRetention(ctx, pool); err != nil {
+			t.Fatal("installed declaration retention was not ready", err)
+		}
+		// A second copy over an already widened guard changes nothing.
+		for _, step := range declaration {
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("an idempotent declaration copy refused", step.Name(), err)
+			}
+		}
+		if err := RequireResetCompletionDeclarationRetention(ctx, pool); err != nil {
+			t.Fatal("an idempotent declaration copy lost retention", err)
+		}
+		// A reset output step selected after the widening reinstalls the
+		// profile-2 guard; the copy ordered after it widens it again.
+		phone, err := (UserAnonymizePhoneResetCompletionOutputMigrationSource{Version: 25, ValidationVersion: 26}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, phone[0].UpSQL()); err != nil {
+			t.Fatal("rerun a later reset output step", err)
+		}
+		if err := RequireResetCompletionDeclarationRetention(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("a reinstalled profile-2 guard still read as retained", err)
+		}
+		recovery, err := (UserAnonymizeResetCompletionDeclarationMigrationSource{Version: 33, ValidationVersion: 34}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range recovery {
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("widen after the later reset output step", step.Name(), err)
+			}
+		}
+		if err := RequireResetCompletionDeclarationRetention(ctx, pool); err != nil {
+			t.Fatal("the later declaration copy did not restore retention", err)
+		}
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ VALUES(decode('0100000000000000000000000000000a','hex'),'reset-output-tenant','identity.password.reset-complete',decode(repeat('01',32),'hex'),1,decode('a0','hex'));
+INSERT INTO identity.commands
+ (command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,
+ result_version,terminal_class,result,terminal_at,command_plan,preparation_profile,preparation_started_generation,
+ preparation_ciphertext_generation,preparation_ciphertext,preparation_declaration)
+ VALUES(decode('0100000000000000000000000000000a','hex'),'reset-output-tenant','identity.password.reset-complete','committed',3,3,
+ decode('0100000000000000000000000000000a','hex'),now(),now(),now(),now(),1,'committed',decode('a0','hex'),now(),decode('a0','hex'),4,2,2,
+ decode(repeat('5a',64),'hex'),decode('a0','hex'));
+INSERT INTO identity_password.replacements(tenant_id,command_id,purpose,user_id,credential_id,before_version,after_version,binding_digest)
+ VALUES('reset-output-tenant',decode('0100000000000000000000000000000a','hex'),'identity.password.reset-complete','reset-output-user','historical-password',1,2,decode(repeat('03',32),'hex'))`); err != nil {
+			t.Fatal("populate a retained-declaration reset completion", err)
+		}
+		tx := begin(t)
+		got, err := StageUserAnonymizePasswordResetCompletionOutputErasure(ctx, tx, scope, commandID(10), selection)
+		if err != nil || got.Status != UserAnonymizePasswordResetCompletionOutputStaged {
+			t.Fatal("a retained-declaration completion's output was not erasable", err)
+		}
+		var erased bool
+		var profile int16
+		if err := tx.QueryRow(ctx, `SELECT preparation_ciphertext IS NULL AND preparation_declaration IS NOT NULL,preparation_profile
+ FROM identity.commands WHERE command_id=decode('0100000000000000000000000000000a','hex')`).Scan(&erased, &profile); err != nil || !erased || profile != 4 {
+			t.Fatal("the erasure changed more than the output", erased, profile, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		// With a profile-4 output erased, a later reset output step validates
+		// only once a copy widened its reinstalled shape in between.
+		if _, err := pool.Raw().Exec(ctx, phone[0].UpSQL()); err != nil {
+			t.Fatal("rerun the later reset output expansion", err)
+		}
+		probe := begin(t)
+		if _, err := probe.Exec(ctx, phone[1].UpSQL()); err == nil {
+			t.Fatal("the profile-2 shape validated over an erased profile-4 output")
+		}
+		_ = probe.Rollback(ctx)
+		final, err := (UserAnonymizeResetCompletionDeclarationMigrationSource{Version: 35, ValidationVersion: 36}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []string{final[0].UpSQL(), phone[1].UpSQL(), final[1].UpSQL()} {
+			if _, err := pool.Raw().Exec(ctx, step); err != nil {
+				t.Fatal("widen between the later expansion and its validation", err)
+			}
+		}
+		if err := RequireResetCompletionDeclarationRetention(ctx, pool); err != nil {
+			t.Fatal("the interleaved copy did not leave retention ready", err)
+		}
+	})
 }

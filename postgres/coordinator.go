@@ -63,6 +63,15 @@ type CoordinatorConfig struct {
 	// it with RequireAbortedPasswordPreparationErasure at composition; the
 	// terminal write fails while the exemption is missing.
 	EraseAbortedPasswordPreparations bool
+	// RetainResetCompletionDeclarations retains the declaration of a reset,
+	// phone reset or email-OTP reset completion (preparation profile 4) so
+	// recovery can roll back one abandoned before its final plan attached.
+	// Install CounterPreparationMigrationSource and
+	// UserAnonymizeResetCompletionDeclarationMigrationSource first and check
+	// them with RequireResetCompletionDeclarationRetention at composition.
+	// Completions prepared without it keep profile 2 and stay unrecoverable
+	// until their lease owner returns.
+	RetainResetCompletionDeclarations bool
 	// TrackMFAActiveTOTPPreparationSubjects records the original native session
 	// subject on new direct active-TOTP step-up preparation only. Install and
 	// validate direct-origin attribution first; select every active-TOTP writer.
@@ -104,25 +113,26 @@ func (CoordinatorConfig) MarshalJSON() ([]byte, error) {
 // and deadline alerting remain under development. Reservation is
 // bookkeeping, never proof of a user mutation or audit/outbox persistence.
 type Coordinator struct {
-	pool                             *database.Pool
-	registry                         *ContributorRegistry
-	maximumDuration, leaseDuration   time.Duration
-	keys                             claimKeys
-	queryPolicy                      *CommandQueryPolicy
-	admissionPolicy                  *CommandQueryPolicy
-	commandRead                      func(context.Context, identity.CommandID) (commandObservation, error)
-	finalAuthentication              *FinalAuthenticationConfig
-	requestKeys                      *RequestKeyConfig
-	canonicalRequestMethod           string
-	canonicalSCIMBulk                bool
-	trackLifecyclePositions          bool
-	trackEmailVerificationHistory    bool
-	trackPhoneVerificationHistory    bool
-	trackMFAOTPLoginSubjects         bool
-	eraseAbortedPasswordPreparations bool
-	trackMFAActiveTOTPSubjects       bool
-	requestKeyBegin                  func(context.Context) (pgx.Tx, error)
-	preparationCommit                func(context.Context, pgx.Tx) error
+	pool                              *database.Pool
+	registry                          *ContributorRegistry
+	maximumDuration, leaseDuration    time.Duration
+	keys                              claimKeys
+	queryPolicy                       *CommandQueryPolicy
+	admissionPolicy                   *CommandQueryPolicy
+	commandRead                       func(context.Context, identity.CommandID) (commandObservation, error)
+	finalAuthentication               *FinalAuthenticationConfig
+	requestKeys                       *RequestKeyConfig
+	canonicalRequestMethod            string
+	canonicalSCIMBulk                 bool
+	trackLifecyclePositions           bool
+	trackEmailVerificationHistory     bool
+	trackPhoneVerificationHistory     bool
+	trackMFAOTPLoginSubjects          bool
+	eraseAbortedPasswordPreparations  bool
+	retainResetCompletionDeclarations bool
+	trackMFAActiveTOTPSubjects        bool
+	requestKeyBegin                   func(context.Context) (pgx.Tx, error)
+	preparationCommit                 func(context.Context, pgx.Tx) error
 	// preparationObserved is a nil-by-default test seam that runs between the
 	// request-preparation recovery observation and its mapping read.
 	preparationObserved func(context.Context)
@@ -169,6 +179,7 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 	c.trackPhoneVerificationHistory = config.TrackPhoneVerificationHistory
 	c.trackMFAOTPLoginSubjects = config.TrackMFAOTPLoginPreparationSubjects
 	c.eraseAbortedPasswordPreparations = config.EraseAbortedPasswordPreparations
+	c.retainResetCompletionDeclarations = config.RetainResetCompletionDeclarations
 	c.trackMFAActiveTOTPSubjects = config.TrackMFAActiveTOTPPreparationSubjects
 	if config.FinalAuthentication != nil {
 		if config.FinalAuthentication.Authority == nil || !queryScopeText(config.FinalAuthentication.Namespace) {

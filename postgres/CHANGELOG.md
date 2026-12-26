@@ -34,6 +34,32 @@
   the attempt's CAPTCHA use. It is consumed in the challenge Work with the
   continuation; no other risk effect is admitted there.
 
+- Add `CoordinatorConfig.RetainResetCompletionDeclarations`,
+  `UserAnonymizeResetCompletionDeclarationMigrationSource` and
+  `RequireResetCompletionDeclarationRetention`. With the opt-in, a reset,
+  phone reset or email-OTP reset completion retains its preparation
+  declaration (profile 4), so `RecoverAbandonedFeatureCommand` can roll
+  one back after it was lost before its final plan attached; recovery
+  admits only the closed native reset declaration. The migration widens an
+  installed reset output disposition guard and shape to profiles 2 and 4 so
+  anonymization still erases such a completion's output; it is idempotent,
+  so a copy ordered after a later selected reset output step widens again.
+  The schema-tolerant declaration read decodes bytea as hex;
+  `RequireResetCompletionDeclarationRetention` refuses another
+  `bytea_output`. Limitation: completions prepared without the opt-in,
+  including every one prepared before it, keep profile 2 and stay
+  unrecoverable when abandoned before plan attachment.
+  Recovery for a stopped plan: when a reset output history (Reference's
+  phone reset output, versions 7 and 8) is selected after a profile-4 output
+  was erased, its validation fails because its expansion reinstalled the
+  profile-2 shape, and Reference readiness reports
+  `reset_declaration_retention_lost`. Execute the expansion step of
+  `UserAnonymizeResetCompletionDeclarationMigrationSource`
+  (`Load(ctx)[0].UpSQL()`) once against the database in a single
+  transaction (`BEGIN` ... `COMMIT`, or `psql --single-transaction`) so its
+  lock timeout and table lock apply; it records no ledger row and is
+  idempotent. Then retry the same selection: the validation passes
+  and the phone copy runs as a no-op expansion and its validation.
 - After settlement, an owner application's exact retry replays its
   recorded application instead of returning ConflictError. A different
   acknowledgement still conflicts.

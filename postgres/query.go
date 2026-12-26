@@ -194,11 +194,29 @@ AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL A
 	trustedDevice := feature != nil && feature.OperationID == "identity.mfa.trusted-device-use" && mfaCompletionOperation(*feature)
 	passwordChange := feature != nil && passwordChangePreparationOperation(*feature)
 	selected := refreshPending || relayIssue || transfer || bearer || resetCaptcha || trustedDevice || passwordChange || feature == nil && (accountLinkBinding(binding) || accountUnlinkBinding(binding)) || feature != nil && (feature.OperationID == "identity.mfa.otp-verify" || organizationInvitationIssuanceOperation(*feature) || oauthRegistrationPreparationSelected(*feature) || providerSigninConsumptionOperation(*feature))
-	if err != nil || observed.plan != nil || !selected || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
+	if err != nil || observed.plan != nil || observed.state == nil || observed.until == nil || (*observed.state != "pending" && *observed.state != "aborted") {
+		return nil
+	}
+	if !selected && feature != nil && credentialResetSelected(*feature) {
+		// A reset completion retains its declaration only under
+		// RetainResetCompletionDeclarations, which needs the counter
+		// preparation column; read it without naming that column so plain
+		// reset compositions still observe their profile.
+		return reader.QueryRow(ctx, observedRetainedResetDeclarationSQL, id, observed.tenant, observed.purpose, observed.scope, observed.fingerprint, *observed.state, *observed.until).Scan(&observed.preparationProfile, &observed.declaration)
+	}
+	if !selected {
 		return nil
 	}
 	return reader.QueryRow(ctx, observedRetainedPreparationSQL, id, observed.tenant, observed.purpose, observed.scope, observed.fingerprint, *observed.state, *observed.until).Scan(&observed.preparationProfile, &observed.declaration)
 }
+
+const observedRetainedResetDeclarationSQL = `SELECT j.preparation_profile,
+ CASE WHEN j.preparation_profile=4 AND (to_jsonb(j)->>'preparation_declaration') LIKE '\\x%'
+  AND length(to_jsonb(j)->>'preparation_declaration') BETWEEN 4 AND 131074
+  THEN decode(substr(to_jsonb(j)->>'preparation_declaration',3),'hex') END
+FROM identity.identity_command_id_claims c JOIN identity.commands j USING(command_id)
+WHERE c.command_id=$1 AND c.tenant_id=$2 AND c.purpose=$3 AND c.safe_fields=$4 AND c.fingerprint=$5
+AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose AND j.command_plan IS NULL AND j.state=$6 AND j.lease_until=$7`
 
 const observedRetainedPreparationSQL = `SELECT j.preparation_profile,CASE WHEN octet_length(j.preparation_declaration) BETWEEN 1 AND 65536 THEN j.preparation_declaration END
 FROM identity.identity_command_id_claims c JOIN identity.commands j USING(command_id)
@@ -490,6 +508,31 @@ func validPasswordChangePreparation(binding identity.CommandBinding, plan Comman
 	return reflect.DeepEqual(plan, native)
 }
 
+// The native email-link, phone and email OTP reset completions freeze only
+// this consuming declaration before hashing (password/postgres
+// resetServiceAuditDeclaration). Its capability, OTP and risk-evidence
+// consumption commits only with final attachment
+// (resetAuthenticationPreparation), and preparation itself generates only the
+// sealed hash, so an absent attachment under the claim and journal locks
+// proves no effect began. The declaration stays closed to those fields.
+func validCredentialResetPreparation(binding identity.CommandBinding, plan CommandPlan) bool {
+	if plan.Feature == nil || !credentialResetSelected(plan.Feature.Operation) || !resetAuthenticationPreparation(plan) ||
+		plan.Feature.Contributor != (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) ||
+		binding.ValidateFor(plan.Feature.Operation) != nil || plan.SubjectType != "credential" ||
+		plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.reset.v1" || plan.Lifecycle.BeforeVersion == 0 ||
+		plan.Lifecycle.AfterVersion <= plan.Lifecycle.BeforeVersion || plan.Lifecycle.AfterVersion-plan.Lifecycle.BeforeVersion != 1 || len(plan.Audits) != 1 {
+		return false
+	}
+	audit := plan.Audits[0]
+	if audit != (AuditPlan{EventType: plan.Feature.Operation.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1,
+		MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: audit.BindingDigest}) {
+		return false
+	}
+	native := CommandPlan{Contributors: plan.Contributors, Audits: plan.Audits, Lifecycle: plan.Lifecycle, Feature: plan.Feature,
+		SubjectType: plan.SubjectType, Digest: plan.Digest, Capability: plan.Capability, OTP: plan.OTP, RiskEvidence: plan.RiskEvidence}
+	return reflect.DeepEqual(plan, native)
+}
+
 // An authenticated preparation declaration permits observation of pending or
 // aborted history, never success. Entropy-only feature recovery can use absent
 // final attachment under claim/journal exclusion. Original OAuth preparation
@@ -530,6 +573,13 @@ func observedCommandPlan(binding identity.CommandBinding, feature *identity.Feat
 		if passwordChangePreparationOperation(*feature) {
 			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
 			if err != nil || *observed.preparationProfile != 4 || !validPasswordChangePreparation(binding, plan) {
+				return CommandPlan{}, false, identity.UnavailableError{}
+			}
+			return plan, true, nil
+		}
+		if credentialResetSelected(*feature) {
+			plan, err := decodeFeaturePlan(binding, fp, observed.declaration)
+			if err != nil || *observed.preparationProfile != 4 || !validCredentialResetPreparation(binding, plan) || plan.Feature.Operation != *feature {
 				return CommandPlan{}, false, identity.UnavailableError{}
 			}
 			return plan, true, nil

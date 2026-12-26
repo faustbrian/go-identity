@@ -41,6 +41,10 @@ func StageUserAnonymizeEmailOTPResetCompletionOutputErasure(ctx context.Context,
 	return stageUserAnonymizeResetCompletionOutputErasure(ctx, tx, scope, original, selection, resetCompletionOutputDisposition{
 		invalidField: "user_anonymize_email_otp_reset_completion_output",
 		lockSQL:      lockUserAnonymizeEmailOTPResetCompletionOutputSQL, eraseSQL: eraseUserAnonymizeEmailOTPResetCompletionOutputSQL,
+		// A completion prepared under RetainResetCompletionDeclarations keeps
+		// profile 4; UserAnonymizeResetCompletionDeclarationMigrationSource
+		// admits its erasure.
+		allowRetainedDeclaration: true,
 	})
 }
 

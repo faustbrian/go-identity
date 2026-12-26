@@ -610,6 +610,13 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 		p.Feature != nil && (p.Feature.Operation == SSOEnterpriseGrantRefreshOperation() || p.Feature.Operation == SSOSAMLLogoutRelayIssueOperation())
 }
 
+// preparationRetainsDeclaration also retains a native reset completion's
+// declaration when CoordinatorConfig.RetainResetCompletionDeclarations is
+// set, so recovery can admit one abandoned before its final plan attached.
+func (c *Coordinator) preparationRetainsDeclaration(p CommandPlan) bool {
+	return preparationRetainsDeclaration(p) || c.retainResetCompletionDeclarations && resetAuthenticationPreparation(p)
+}
+
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
 	if currentAddressChangeConfirmationClaimed(b, original) || currentAddressChangeConfirmationClaimed(b, final) {
 		return currentAddressChangeConfirmationPreparationFinal(b, original, final)
@@ -848,7 +855,7 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 	if external {
 		profile = 2
 	}
-	retainsDeclaration := preparationRetainsDeclaration(declaration)
+	retainsDeclaration := c.preparationRetainsDeclaration(declaration)
 	if retainsDeclaration {
 		profile += 2
 	}

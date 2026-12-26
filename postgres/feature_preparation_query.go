@@ -117,7 +117,10 @@ AND j.command_plan IS NOT DISTINCT FROM $5::bytea AND j.state=$6`, id, observed.
 	validProfile := !gated && (profile == 1 || profile == 3) || gated && (profile == 2 || profile == 4)
 	if attached != nil {
 		retainedDeclaration := preparationRetainsDeclaration(*attached)
-		validProfile = validProfile && ((!retainedDeclaration && profile <= 2) || (retainedDeclaration && profile >= 3))
+		// A reset completion retains its declaration only under the opt-in,
+		// so both its profiles are original.
+		optional := resetAuthenticationPreparation(*attached)
+		validProfile = validProfile && (optional || (!retainedDeclaration && profile <= 2) || (retainedDeclaration && profile >= 3))
 	}
 	if err != nil || generation == 0 || started != original || currentErr != nil || currentGeneration < generation || !validProfile || len(output) == 0 {
 		return nil, 0, identity.UnavailableError{}

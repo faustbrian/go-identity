@@ -54,6 +54,10 @@ func StageUserAnonymizePasswordResetCompletionOutputErasure(ctx context.Context,
 	return stageUserAnonymizeResetCompletionOutputErasure(ctx, tx, scope, commandID, selection, resetCompletionOutputDisposition{
 		invalidField: "user_anonymize_password_reset_completion_output", lockSQL: lockUserAnonymizePasswordResetCompletionOutputSQL,
 		eraseSQL: eraseUserAnonymizePasswordResetCompletionOutputSQL,
+		// A completion prepared under RetainResetCompletionDeclarations keeps
+		// profile 4; UserAnonymizeResetCompletionDeclarationMigrationSource
+		// admits its erasure.
+		allowRetainedDeclaration: true,
 	})
 }
 
@@ -67,6 +71,10 @@ func StageUserAnonymizePhoneResetCompletionOutputErasure(ctx context.Context, tx
 	return stageUserAnonymizeResetCompletionOutputErasure(ctx, tx, scope, commandID, selection, resetCompletionOutputDisposition{
 		invalidField: "user_anonymize_phone_reset_completion_output", lockSQL: lockUserAnonymizePhoneResetCompletionOutputSQL,
 		eraseSQL: eraseUserAnonymizePhoneResetCompletionOutputSQL,
+		// A completion prepared under RetainResetCompletionDeclarations keeps
+		// profile 4; UserAnonymizeResetCompletionDeclarationMigrationSource
+		// admits its erasure.
+		allowRetainedDeclaration: true,
 	})
 }
 
