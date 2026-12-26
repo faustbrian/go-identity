@@ -136,10 +136,11 @@ jobs:
         run: |
           (cd impersonation && go test -run='^$' -fuzz='^FuzzReasonAndScope$' -fuzztime=3s -timeout=60s .)
           (cd oauth/onetap && go test -run='^$' -fuzz='^FuzzCSRF$' -fuzztime=3s -timeout=60s .)
-      # check.sh builds tools/cmd/gosecpkg for its gosec step; its parity
-      # test against stock gosec runs here, outside the module shards.
-      - name: gosecpkg tests
-        run: (cd tools && GOWORK=off go test ./cmd/gosecpkg)
+      # check.sh builds tools/cmd/gosecpkg for its gosec step and the coverage
+      # job builds tools/cmd/covmerge; their tests run here, outside the module
+      # shards, since tools/ is not a checked module.
+      - name: CI tool tests
+        run: (cd tools && GOWORK=off go test ./cmd/gosecpkg ./cmd/covmerge)
 
   # Every Fuzz target in the repository, bounded per target and sharded by
   # target-name hash. Not required yet: it reports until two consecutive main
