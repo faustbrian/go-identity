@@ -7,8 +7,9 @@
 // attributed to the module whose path is the longest prefix of its import
 // path, with modules read from every go.mod under -root. The report is a
 // Markdown table on stdout; -out receives one merged profile per module. With
-// -floors it marks each module against its floor (a "module = percent" line
-// per module) and exits 1 when -enforce is set and a module falls below it.
+// -floors it marks each module against its floor, a "dir = percent" line per
+// module keyed by the module's directory relative to -root ("." for the
+// root), and exits 1 when -enforce is set and a module falls below it.
 package main
 
 import (
@@ -32,7 +33,7 @@ type block struct {
 
 func main() {
 	root := flag.String("root", ".", "repository root holding the go.mod files")
-	floors := flag.String("floors", "", "file of module = percent floors")
+	floors := flag.String("floors", "", "file of module-directory = percent floors")
 	out := flag.String("out", "", "directory receiving one merged profile per module")
 	enforce := flag.Bool("enforce", false, "exit 1 when a module falls below its floor")
 	flag.Parse()

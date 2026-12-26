@@ -435,9 +435,19 @@ jobs:
         env:
           COVER_DIR: ${{ runner.temp }}/cover
           MERGED_DIR: ${{ runner.temp }}/coverage
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
+          # Floors are keyed by module directory. A failed or cancelled test
+          # job leaves partial profiles, so the floors apply only when every
+          # needed job succeeded.
           floors=()
-          [[ -f .coverage-floors ]] && floors=(-floors .coverage-floors)
+          complete=true
+          for result in $RESULTS; do [[ "$result" == success ]] || complete=false; done
+          if [[ -f .coverage-floors && "$complete" == true ]]; then
+            floors=(-floors .coverage-floors)
+          elif [[ "$complete" != true ]]; then
+            echo "Some test jobs did not succeed; coverage below is partial and floors are not applied." >>"$GITHUB_STEP_SUMMARY"
+          fi
           shopt -s nullglob
           profiles=("$COVER_DIR"/*.out)
           (( ${#profiles[@]} )) || { echo "no coverage profiles were uploaded" >&2; exit 1; }
