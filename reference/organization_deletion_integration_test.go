@@ -8,6 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/faustbrian/go-identity/apikey"
+	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	"github.com/faustbrian/go-identity/password"
 	"io"
 	"net/http"
 	"slices"
@@ -240,12 +243,12 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 // Every identity, session, action-proof, organization, legal-hold and
 // protected transaction owner here is a real public API. The only direct SQL
 // moves the archive time past the restoration window.
-func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, cookies []*http.Cookie, csrf string) {
+func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, client *http.Client, base, origin string, messages <-chan string, cookies []*http.Cookie, csrf string) {
 	t.Helper()
 	if c.Organization.Deletion.Closure.APIKeyRevoker != nil {
 		// Provision the revoker actor's authority scope, as a deployment would.
 		if _, err := authority.InitializeAuthority(ctx, f.pool.Raw(), authority.AuthorityScope{TenantID: otpTenant, PolicyNamespace: archiveKeysNamespace, SubjectID: archiveKeysActor}, time.Second); err != nil {
-			t.Fatal(err)
+			t.Fatal("revoker actor authority", err)
 		}
 	}
 	sessions, err := features.Sessions()
@@ -280,6 +283,10 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 		t.Fatal("real deletion setup", err)
 	}
 	org := created.OrganizationID
+	var orgKey apikey.KeyID
+	if c.Organization.Deletion.Closure.APIKeyRevoker != nil {
+		orgKey = issueReferenceDeletionOrganizationKey(t, ctx, c, deps, workerConfigs, origin, owner, org)
+	}
 	call := func(h organizationTestHuman, path string, body any, requestKey string, device []*http.Cookie) (int, []byte, []*http.Cookie) {
 		t.Helper()
 		wire, err := json.Marshal(body)
@@ -415,6 +422,13 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 	}
 	proveReferenceOrganizationFixtureDelete(t, ctx, referenceOrganizationFixtureDeleter{t: t, f: f, features: features, owner: owner, admin: admin, call: call, device: device}, org)
 	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, fresh)
+	if orgKey != "" {
+		// The deletion's own revoker revoked the organization's key.
+		var status apikey.KeyStatus
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (convert_from(record,'UTF8')::jsonb->>'Status')::int FROM identity_api_keys.keys WHERE tenant_id=$1 AND key_id=$2`, otpTenant, string(orgKey)).Scan(&status); err != nil || status != apikey.KeyRevoked {
+			t.Fatal("the deleted organization's key was not revoked", status, err)
+		}
+	}
 	proveReferenceOrganizationDeletionEnableLater(t, ctx, f, c, deps)
 }
 
@@ -617,4 +631,43 @@ func proveReferenceOrganizationDeletionPending(t *testing.T, ctx context.Context
 			t.Fatal(err)
 		}
 	}
+}
+
+// issueReferenceDeletionOrganizationKey issues one organization-owned key
+// for org through a bearer graph on the same database, as the archive-key
+// proof does: API-key management needs a password bearer session.
+func issueReferenceDeletionOrganizationKey(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, origin string, owner organizationTestHuman, org organization.ID) apikey.KeyID {
+	t.Helper()
+	bearerConfig := c
+	signin, selected, transport := *c.PasswordSignin, *c.Organization, *c.HTTPOrganization
+	signin.Native.Transport, signin.Native.CSRFKey, signin.Native.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
+	selected.Lifecycle, selected.Deletion, transport.Archive, transport.Restore, transport.DeletionPlan, transport.Delete = nil, nil, false, false, false, false
+	bearerConfig.PasswordSignin, bearerConfig.HTTPPasswordSignin = &signin, nil
+	bearerConfig.Organization, bearerConfig.HTTPOrganization = &selected, &transport
+	bearerConfig.LocalePreferences, bearerConfig.HTTPLocalePreferences = nil, nil
+	bearerConfig.PasswordVerification, bearerConfig.HTTPPasswordVerification = nil, nil
+	bearerConfig.PasswordChange, bearerConfig.HTTPPasswordChange = nil, nil
+	_, bearerFeatures := composeReferenceAPIKeyGraph(t, bearerConfig, deps, workerConfigs)
+	if err := bearerFeatures.Initialize(ctx); err != nil {
+		t.Fatal("bearer key graph startup", err)
+	}
+	keys, err := bearerFeatures.APIKeys()
+	if err != nil {
+		t.Fatal("bearer API keys", err)
+	}
+	creator := referenceAPIKeyBearer(t, ctx, bearerFeatures, bearerConfig, origin, owner.user)
+	idempotency, err := identity.NewIdempotencyKey([]byte("deletion-organization-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := keys.CreateOrganization(ctx, apikey.OrganizationCreateRequest{CreateRequest: apikey.CreateRequest{Authentication: creator, IdempotencyKey: idempotency, Name: "deletion-key", Permissions: []string{"invoice.read"},
+		ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "127.0.0.1"}, OrganizationID: apikey.OrganizationID(org)})
+	if err != nil {
+		t.Fatal("organization key issuance", err)
+	}
+	record, ok := result.Record()
+	if !ok || record.Status == apikey.KeyRevoked {
+		t.Fatal("the issued organization key is not live")
+	}
+	return record.ID
 }
