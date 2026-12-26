@@ -134,7 +134,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 			OAuthServerEvidenceKey: referenceDeletionKey(50), OIDCEvidenceKey: referenceDeletionKey(51), OAuthBatchLimit: 50,
 			DeliveryEvidenceKey: referenceDeletionKey(52), DeliveryBatchLimit: 16, DeliveryAuditActorID: referenceDeletionReconciler, DeliveryAuditCorrelationID: "reference-organization-deletion",
 			DeliveryAuditPolicyID: "reference-organization-deletion", DeliveryAuditPolicyVersion: 1,
-			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7},
+			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7, ImpersonationEvidenceKey: referenceDeletionKey(53)},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
 	c.PasswordSignup.Native.SelectUser = func(ctx context.Context) (identity.UserID, error) {

@@ -116,6 +116,9 @@ type OrganizationDeletionClosureConfiguration struct {
 	// revoker: identity.apikey.organization-archive-revoke on resource
 	// organization.
 	APIKeyRevoker *APIKeyOrganizationArchiveConfiguration
+	// ImpersonationEvidenceKey seals the identity/impersonation consumer,
+	// required when Impersonation is composed.
+	ImpersonationEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
 }
 
 // Format redacts retained primary configuration and keys.
@@ -188,6 +191,7 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 		slices.Contains(composed, "identity/apikey/valkey") && d.Closure.APIKeyCacheEvidenceKey == zero ||
 		d.Closure.AuthorizationEvidenceKey == zero || d.Closure.AuthorizationBatchLimit < 1 || d.Closure.AuthorizationBatchLimit > 1000 ||
 		slices.Contains(composed, "authorization/valkey") && d.Closure.AuthorizationCacheEvidenceKey == zero ||
+		slices.Contains(composed, "identity/impersonation") && d.Closure.ImpersonationEvidenceKey == zero ||
 		d.Closure.AuditEvidenceKeyVersion == 0 || len(d.Closure.AuditEvidenceKeys) > 64 || d.Closure.AuditEvidenceKeys[d.Closure.AuditEvidenceKeyVersion] == zero {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
@@ -479,7 +483,7 @@ var organizationDeletionModuleFields = map[string][]string{
 // composed; the rest stay pending until their consumer is wired.
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
 	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": true, "identity/apikey/valkey": true,
-		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true, "identity/delivery": true}
+		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true, "identity/delivery": true, "identity/impersonation": true}
 	return slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return !wired[consumer] })
 }
 
@@ -612,6 +616,11 @@ func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f Fe
 	}
 	if err = d.reconcileDelivery(ctx, r, profile, event, acknowledged); err != nil {
 		return err
+	}
+	if slices.Contains(d.reconciled, "identity/impersonation") && !acknowledged("identity/impersonation") {
+		if err = d.acknowledgeImpersonation(ctx, r, profile, event); err != nil {
+			return err
+		}
 	}
 	if !slices.Contains(d.reconciled, "identity/apikey") {
 		return nil
@@ -824,4 +833,57 @@ func (d *organizationDeletionState) acknowledgeNoOrganizationKeys(ctx context.Co
 		}
 		return nil
 	})
+}
+
+// acknowledgeImpersonation settles the impersonation consumer. Impersonation
+// is user-to-user within a tenant: grants and activations carry no
+// organization, and activation refuses any scope permission in the
+// organization namespaces, so no impersonation authority is scoped to the
+// deleted organization; sessions it selected are revoked by the session
+// consumer. The check runs in the transaction that records the
+// acknowledgement: an active grant naming an organization permission is a
+// fault, and the consumer stays pending.
+func (d *organizationDeletionState) acknowledgeImpersonation(ctx context.Context, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string) error {
+	return pgx.BeginFunc(ctx, d.pool.Raw(), func(tx pgx.Tx) error {
+		return acknowledgeImpersonationIn(ctx, tx, d.tenant, r, profile, event, d.keys.ImpersonationEvidenceKey, func(ack identity.LifecycleAcknowledgementV1) error {
+			return d.closure.Acknowledge(ctx, tx, d.tenant, r.OrganizationID, ack)
+		})
+	})
+}
+
+// acknowledgeImpersonationIn checks and seals the impersonation consumer in
+// tx and hands the acknowledgement to record, which must commit it in tx.
+func acknowledgeImpersonationIn(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string, key identity.LifecycleAcknowledgementEvidenceKey, record func(identity.LifecycleAcknowledgementV1) error) error {
+	var present bool
+	var version *string
+	err := tx.QueryRow(ctx, `SELECT to_regclass('identity_impersonation.active_grants') IS NOT NULL,
+ (SELECT version::text FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2 AND state='archived' FOR SHARE)`, string(tenant), string(r.OrganizationID)).Scan(&present, &version)
+	if err != nil {
+		return err
+	}
+	// Closed or no longer archived: Close answers instead.
+	if version == nil {
+		return nil
+	}
+	if present {
+		var scoped bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_impersonation.active_grants g, jsonb_array_elements_text(g.scope) p
+ WHERE g.tenant_id=$1 AND (lower(p) LIKE 'organization.%' OR lower(p) LIKE 'organization:%'))`, string(tenant)).Scan(&scoped); err != nil {
+			return err
+		}
+		if scoped {
+			return identity.UnavailableError{}
+		}
+	}
+	checkpoint, err := strconv.ParseUint(*version, 10, 64)
+	if err != nil || checkpoint == 0 {
+		return identity.UnavailableError{}
+	}
+	ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(r.CascadeID), Generation: r.Generation, ConsumerID: "identity/impersonation", ContractVersion: 1,
+		EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: checkpoint, MutationVersion: checkpoint,
+		Status: identity.LifecycleAcknowledgementNotApplicable, OccurredAtMicroseconds: time.Now().UnixMicro()}, key)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	return record(ack)
 }
