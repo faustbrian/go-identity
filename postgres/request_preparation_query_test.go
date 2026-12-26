@@ -82,6 +82,22 @@ func TestRequestPreparationQueryRejectsZeroComposition(t *testing.T) {
 	}
 }
 
+func TestExecutedRequestPreparationQueryRequiresSameOwnerOperation(t *testing.T) {
+	s := featureCodecSpec()
+	feature := FeatureRegistration{Contributor: ContributorDescriptor{Owner: "owner", ContractID: "contract", Version: 1}, Operation: s.Operation}
+	foreignOperation := feature
+	foreignOperation.Operation.OperationID = "identity.otp.check"
+	foreignOwner := feature
+	foreignOwner.Contributor.Owner = "foreign"
+	var c *Coordinator
+	for _, executed := range []FeatureRegistration{feature, foreignOperation, foreignOwner} {
+		binding, input, err := c.QueryExecutedRequestPreparation(context.Background(), identity.RecoveryQuery{}, authorization.DecisionContext{}, feature, executed, nil)
+		if err == nil || binding != (RequestKeyPreparationBinding{}) || input != nil {
+			t.Fatal("an executed registration of another owner or operation, or an invalid composition, disclosed input")
+		}
+	}
+}
+
 func TestRegistrationPreparationQueryRejectsZeroComposition(t *testing.T) {
 	for _, c := range []*Coordinator{nil, {}} {
 		for _, ctx := range []context.Context{nil, context.Background()} {

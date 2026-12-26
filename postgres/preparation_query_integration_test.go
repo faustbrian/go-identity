@@ -191,6 +191,7 @@ func testPreparedFeatureQuery(t *testing.T, ctx context.Context, c *Coordinator,
 
 type originalInputReader interface {
 	QueryRequestPreparation(context.Context, identity.RecoveryQuery, authorization.DecisionContext, FeatureRegistration, RequestKeyPreparationContributor) (RequestKeyPreparationBinding, []byte, error)
+	QueryExecutedRequestPreparation(context.Context, identity.RecoveryQuery, authorization.DecisionContext, FeatureRegistration, FeatureRegistration, RequestKeyPreparationContributor) (RequestKeyPreparationBinding, []byte, error)
 }
 
 // SU-08: recovery needs only the immutable input, including before generation
@@ -301,6 +302,17 @@ func testOriginalInputQuery(t *testing.T, ctx context.Context, c *Coordinator, p
 			_, again, err := reader.QueryRequestPreparation(ctx, q, caller, *p.Feature, phase)
 			if err != nil || !bytes.Equal(again, input) {
 				t.Fatal("input read mutated immutable history", err)
+			}
+			// Naming the mapped registration as executed reads exactly the same
+			// custody; an unregistered executed form discloses nothing.
+			same, sameWire, err := reader.QueryExecutedRequestPreparation(ctx, q, caller, *p.Feature, *p.Feature, phase)
+			if err != nil || same != binding || !bytes.Equal(sameWire, input) {
+				t.Fatal("the executed reader changed the mapped registration's custody", err)
+			}
+			unregistered := *p.Feature
+			unregistered.Operation.SchemaID += "-unregistered"
+			if other, otherWire, err := reader.QueryExecutedRequestPreparation(ctx, q, caller, *p.Feature, unregistered, phase); err == nil || other != (RequestKeyPreparationBinding{}) || otherWire != nil {
+				t.Fatal("an unregistered executed registration disclosed input")
 			}
 			if state != "committed" {
 				if got, err := c.QueryPreparedFeature(ctx, q, caller, *p.Feature, phase); err == nil || got.InputCiphertext != nil || got.OutputCiphertext != nil {

@@ -44,7 +44,7 @@ func (c *Coordinator) ExpirePreparedFeatureCommand(ctx context.Context, q identi
 	}
 	ctx, stop := context.WithTimeout(ctx, c.maximumDuration)
 	defer stop()
-	input, wire, err := c.queryRequestPreparation(ctx, q, caller, feature, owner, true)
+	input, wire, err := c.queryRequestPreparation(ctx, q, caller, feature, feature, owner, true)
 	defer clear(wire)
 	if err != nil {
 		return identity.CommandResult{}, err

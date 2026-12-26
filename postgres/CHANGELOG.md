@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `Coordinator.QueryExecutedRequestPreparation`: reads a request-key
+  mapping's original input when its command journaled under another
+  registration of the same contributor and operation ID, such as a send
+  executed in its record-free suppressed form. The journal claim must exist.
 - Add `UserAnonymizeOAuthServerApplication`, which settles the
   `oauth-server` or `oauth-server/oidc` anonymization consumer from its
   go-oauth-server contributor's durable acknowledgement read through

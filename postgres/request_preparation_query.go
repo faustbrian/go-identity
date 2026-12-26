@@ -39,13 +39,27 @@ import (
 // and stay redacted. The pool remains borrowed; immutable configuration permits
 // concurrent calls. QueryPreparedFeature retains its committed-output contract.
 func (c *Coordinator) QueryRequestPreparation(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, feature FeatureRegistration, owner RequestKeyPreparationContributor) (RequestKeyPreparationBinding, []byte, error) {
-	return c.queryRequestPreparation(ctx, q, caller, feature, owner, false)
+	return c.queryRequestPreparation(ctx, q, caller, feature, feature, owner, false)
 }
 
-func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, feature FeatureRegistration, owner RequestKeyPreparationContributor, allowExpiry bool) (RequestKeyPreparationBinding, []byte, error) {
+// QueryExecutedRequestPreparation is QueryRequestPreparation for a mapping
+// prepared under feature whose command journaled as executed instead: another
+// registration of the same contributor and operation ID, such as a send that
+// executed in its record-free suppressed form. The mapping is authenticated
+// under feature and the journal claim, its scope and plan under executed. The
+// claim must exist; a mapping without one is refused. Every duty of
+// QueryRequestPreparation's owner applies unchanged.
+func (c *Coordinator) QueryExecutedRequestPreparation(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, feature, executed FeatureRegistration, owner RequestKeyPreparationContributor) (RequestKeyPreparationBinding, []byte, error) {
+	if executed.Contributor != feature.Contributor || executed.Operation.OperationID != feature.Operation.OperationID {
+		return RequestKeyPreparationBinding{}, nil, invalidPreparation()
+	}
+	return c.queryRequestPreparation(ctx, q, caller, feature, executed, owner, false)
+}
+
+func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, feature, executed FeatureRegistration, owner RequestKeyPreparationContributor, allowExpiry bool) (RequestKeyPreparationBinding, []byte, error) {
 	zero := RequestKeyPreparationBinding{}
 	scope := c.requestPreparationScope(q)
-	if ctx == nil || c == nil || c.pool == nil || c.pool.Raw() == nil || c.commandRead == nil || c.requestKeys == nil || !validRequestKeyConfig(*c.requestKeys) || c.queryPolicy == nil || !validCommandQueryPolicy(*c.queryPolicy) || c.maximumDuration <= 0 || c.maximumDuration > time.Minute || !validRequestKeyScope(scope) || c.validateRequestPreparation(scope, feature, owner) != nil {
+	if ctx == nil || c == nil || c.pool == nil || c.pool.Raw() == nil || c.commandRead == nil || c.requestKeys == nil || !validRequestKeyConfig(*c.requestKeys) || c.queryPolicy == nil || !validCommandQueryPolicy(*c.queryPolicy) || c.maximumDuration <= 0 || c.maximumDuration > time.Minute || !validRequestKeyScope(scope) || c.validateRequestPreparation(scope, feature, owner) != nil || executed != feature && c.validateRequestPreparation(scope, executed, owner) != nil {
 		return zero, nil, invalidPreparation()
 	}
 	if _, err := identity.ParseCommandID(string(q.CommandID)); err != nil || !validQuerySubject(q) || q.RecordID != "" && !queryScopeText(q.RecordID) {
@@ -77,7 +91,7 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 	if c.preparationObserved != nil {
 		c.preparationObserved(ctx)
 	}
-	binding, input, err := c.readRequestPreparationMode(ctx, snapshot, q, feature, observed, missing, allowExpiry)
+	binding, input, err := c.readRequestPreparationMode(ctx, snapshot, q, feature, executed, observed, missing, allowExpiry)
 	if ctx.Err() != nil || observeErr != nil && !missing {
 		clear(input)
 		return zero, nil, readFailure(ctx, observeErr)
@@ -89,6 +103,11 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 		}
 		return zero, nil, identity.ForbiddenError{}
 	}
+	if executed != feature && missing {
+		// Only a journaled claim can show the alternate executed form.
+		clear(input)
+		return zero, nil, identity.ForbiddenError{}
+	}
 	return binding, input, err
 }
 
@@ -96,7 +115,7 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 // custody reader after their distinct policy checks. It grants no disclosure,
 // receipt or generation authority by itself.
 func (c *Coordinator) readRequestPreparation(ctx context.Context, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing bool) (RequestKeyPreparationBinding, []byte, error) {
-	return c.readRequestPreparationMode(ctx, c.pool.Raw(), q, feature, observed, missing, false)
+	return c.readRequestPreparationMode(ctx, c.pool.Raw(), q, feature, feature, observed, missing, false)
 }
 
 // preparationReader is the snapshot that every read of one preparation query
@@ -112,7 +131,7 @@ func (c *Coordinator) beginPreparationSnapshot(ctx context.Context) (pgx.Tx, err
 	return c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 }
 
-func (c *Coordinator) readRequestPreparationMode(ctx context.Context, reader preparationReader, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing, allowExpiry bool) (RequestKeyPreparationBinding, []byte, error) {
+func (c *Coordinator) readRequestPreparationMode(ctx context.Context, reader preparationReader, q identity.RecoveryQuery, feature, executed FeatureRegistration, observed commandObservation, missing, allowExpiry bool) (RequestKeyPreparationBinding, []byte, error) {
 	zero := RequestKeyPreparationBinding{}
 	scope := c.requestPreparationScope(q)
 	id, _ := base64.RawURLEncoding.DecodeString(string(q.CommandID))
@@ -146,7 +165,7 @@ AND (($7::boolean AND `+missingClaimSQL+`) OR (NOT $7 AND c.command_id IS NOT NU
 		return zero, nil, readFailure(ctx, err)
 	}
 	if !mappedOnly {
-		if err := requestPreparationClaimScope(q, feature, observed, profile); err != nil {
+		if err := requestPreparationClaimScope(q, executed, observed, profile); err != nil {
 			return zero, nil, err
 		}
 	}
