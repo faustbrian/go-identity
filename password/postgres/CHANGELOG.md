@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add username and verified-phone last-login sign-in constructors, single
+  and multi-factor: NewUsernameSigninServiceWithLastLoginMethod,
+  NewPhoneSigninServiceWithLastLoginMethod and their MFA variants.
+
 - Add NewSigninServiceWithCaptchaAndLastLoginMethod and
   NewMFASigninServiceWithCaptchaAndLastLoginMethod: email/password CAPTCHA
   sign-in that also records the advisory last-login method.
