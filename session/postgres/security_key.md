@@ -51,7 +51,8 @@ older readers must not be reintroduced after selecting the new profile.
 `SecurityKeySessionFactorReader` (in mfa/postgres) validates an issued
 security-key session against the confirmed factor's row version and the
 account factor generation, and `RequireSecurityKeySessionFactor` fences them
-in revoke-one and in rotation (`RotationExecutorConfig.PasswordSecurityKey`).
+in revoke-one, in rotation (`RotationExecutorConfig.PasswordSecurityKey`)
+and in the session owner's audit export.
 Security-key sessions are not admitted to MFA management actions, which
 refuse them.
 
