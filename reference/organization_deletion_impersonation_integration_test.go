@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -93,20 +92,14 @@ INSERT INTO organization.organizations VALUES('tenant','deleted',7,'archived'),(
 	if ack, err := run("closed"); err != nil || ack != nil {
 		t.Fatal("a closed organization was acknowledged", ack, err)
 	}
+	// Grant rows are kept forever and carry no organization authority: one
+	// naming an organization permission, in any case, still settles it.
 	if _, err := conn.Exec(ctx, `CREATE SCHEMA identity_impersonation;
 CREATE TABLE identity_impersonation.active_grants(tenant_id text,scope jsonb);
-INSERT INTO identity_impersonation.active_grants VALUES('tenant','["invoice.read"]'),('other','["organization.read"]')`); err != nil {
+INSERT INTO identity_impersonation.active_grants VALUES('tenant','["invoice.read","Organization:Members"]')`); err != nil {
 		t.Fatal(err)
 	}
-	// Ordinary grants, and another tenant's, leave it not applicable.
-	if ack, err := run("deleted"); err != nil || ack == nil {
-		t.Fatal("ordinary grants blocked the impersonation consumer", err)
-	}
-	// A grant naming an organization permission, in any case, is a fault.
-	if _, err := conn.Exec(ctx, `INSERT INTO identity_impersonation.active_grants VALUES('tenant','["invoice.read","Organization:Members"]')`); err != nil {
-		t.Fatal(err)
-	}
-	if ack, err := run("deleted"); !errors.As(err, new(identity.UnavailableError)) || ack != nil {
-		t.Fatal("an organization-scoped grant was acknowledged", ack, err)
+	if ack, err := run("deleted"); err != nil || ack == nil || ack.Record().Status != identity.LifecycleAcknowledgementNotApplicable {
+		t.Fatal("an organization-named grant blocked the impersonation consumer", ack, err)
 	}
 }

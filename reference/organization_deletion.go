@@ -835,14 +835,14 @@ func (d *organizationDeletionState) acknowledgeNoOrganizationKeys(ctx context.Co
 	})
 }
 
-// acknowledgeImpersonation settles the impersonation consumer. Impersonation
-// is user-to-user within a tenant: grants and activations carry no
-// organization, and activation refuses any scope permission in the
-// organization namespaces, so no impersonation authority is scoped to the
-// deleted organization; sessions it selected are revoked by the session
-// consumer. The check runs in the transaction that records the
-// acknowledgement: an active grant naming an organization permission is a
-// fault, and the consumer stays pending.
+// acknowledgeImpersonation settles the impersonation consumer not applicable.
+// Impersonation is user-to-user within a tenant: grants and activations carry
+// no organization, and ValidateUse refuses every derived use of an identity,
+// organization or auth namespace permission, case-insensitively
+// (permittedDerivedAction), so no impersonation can exercise authority over
+// the deleted organization. Sessions it selected are revoked by the session
+// consumer. Grant rows are kept forever, so nothing in them is a reason to
+// stay pending.
 func (d *organizationDeletionState) acknowledgeImpersonation(ctx context.Context, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string) error {
 	return pgx.BeginFunc(ctx, d.pool.Raw(), func(tx pgx.Tx) error {
 		return acknowledgeImpersonationIn(ctx, tx, d.tenant, r, profile, event, d.keys.ImpersonationEvidenceKey, func(ack identity.LifecycleAcknowledgementV1) error {
@@ -851,29 +851,21 @@ func (d *organizationDeletionState) acknowledgeImpersonation(ctx context.Context
 	})
 }
 
-// acknowledgeImpersonationIn checks and seals the impersonation consumer in
-// tx and hands the acknowledgement to record, which must commit it in tx.
+// acknowledgeImpersonationIn seals the impersonation consumer in tx at the
+// archived organization version and hands the acknowledgement to record,
+// which must commit it in tx.
 func acknowledgeImpersonationIn(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string, key identity.LifecycleAcknowledgementEvidenceKey, record func(identity.LifecycleAcknowledgementV1) error) error {
-	var present bool
 	var version *string
-	err := tx.QueryRow(ctx, `SELECT to_regclass('identity_impersonation.active_grants') IS NOT NULL,
- (SELECT version::text FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2 AND state='archived' FOR SHARE)`, string(tenant), string(r.OrganizationID)).Scan(&present, &version)
+	err := tx.QueryRow(ctx, `SELECT version::text FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2 AND state='archived' FOR SHARE`, string(tenant), string(r.OrganizationID)).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	// Closed or no longer archived: Close answers instead.
 	if version == nil {
 		return nil
-	}
-	if present {
-		var scoped bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_impersonation.active_grants g, jsonb_array_elements_text(g.scope) p
- WHERE g.tenant_id=$1 AND (lower(p) LIKE 'organization.%' OR lower(p) LIKE 'organization:%'))`, string(tenant)).Scan(&scoped); err != nil {
-			return err
-		}
-		if scoped {
-			return identity.UnavailableError{}
-		}
 	}
 	checkpoint, err := strconv.ParseUint(*version, 10, 64)
 	if err != nil || checkpoint == 0 {

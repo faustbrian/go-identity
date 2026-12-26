@@ -15,7 +15,7 @@ func TestDerivedUseRejectsReservedActionsAndRedactsInput(t *testing.T) {
 		t.Fatal("ordinary application permission was rejected")
 	}
 	for _, rejected := range []string{"", "profile read", "identity.apikey.create", "Identity:impersonation:start",
-		"organization.transfer", "auth:factor:disable", strings.Repeat("p", 129)} {
+		"organization.transfer", "Organization:Members", "auth:factor:disable", strings.Repeat("p", 129)} {
 		if permittedDerivedAction(rejected) {
 			t.Fatal("derived credential accepted a reserved or malformed permission", rejected)
 		}
