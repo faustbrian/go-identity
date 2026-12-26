@@ -126,6 +126,39 @@ jobs:
       - name: gosecpkg tests
         run: (cd tools && GOWORK=off go test ./cmd/gosecpkg)
 
+  # Every Fuzz target in the repository, bounded per target and sharded by
+  # target-name hash. Not required yet: it reports until two consecutive main
+  # runs find no crasher; crashers are uploaded for their owners to fix.
+  fuzz-discovery:
+    name: fuzz-discovery (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - name: Fuzz targets
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+          FUZZTIME: 2s
+        run: scripts/fuzz-ci.sh "$SHARD" "$SHARDS"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashers-${{ matrix.shard }}
+          path: ${{ runner.temp }}/fuzz-crashers
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The reference module's integration tests, host proofs included, against a
   # task-owned PostgreSQL cluster and the TLS Valkey fixture. Shards split by
   # test-name hash. Required since it passed on consecutive main runs.
