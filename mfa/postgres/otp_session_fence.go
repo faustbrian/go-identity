@@ -11,7 +11,9 @@ import (
 
 // RequireOTPSessionFactor fences the original confirmed OTP enrollment, current
 // verified recipient and account-wide factor epoch inside native session-revoke-
-// one, explicitly selected active-OTP MFA, or audit-only Audit Export Work.
+// one, explicitly selected active-OTP MFA, audit-only Audit Export Work, or the
+// session-owned last-login preference, organization selection, OAuth logout
+// start or OIDC end-session Work.
 // It grants no OTP comparison, TOTP fallback or factor-mutation authority.
 // Directory, primary credential and policy must already be fenced by that owner.
 // Locks follow account, factor authority, then factor/recipient and remain owned
@@ -29,7 +31,7 @@ func RequireOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.Fe
 	if err != nil {
 		return invalidAuthority()
 	}
-	nativeOwner := nativeOTPSessionFactorConsumer(b, f) || oauthLogoutStartFactorConsumer(b, f, life) || nativeOTPReplacementSessionFactorConsumer(owner, b, f, user, factorID, expected) || nativeOTPRegenerationSessionFactorConsumer(owner, b, f, user, factorID, expected)
+	nativeOwner := otpSessionOwnedFactorConsumer(b, f, life) || nativeOTPReplacementSessionFactorConsumer(owner, b, f, user, factorID, expected) || nativeOTPRegenerationSessionFactorConsumer(owner, b, f, user, factorID, expected)
 	auditExportOwner := auditExportSessionFactorConsumer(b, f, life)
 	if !nativeOwner && !auditExportOwner || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
 		return invalidAuthority()
@@ -86,4 +88,13 @@ func nativeOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureR
 	sessionOwner := nativeSessionRevokeOperation(b.OperationID) && f.Operation.Owner == "identity/session" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1})
 	mfaOwner := b.SchemaVersion == 1 && (b.OperationID == "identity.mfa.otp-send" && b.SchemaID == "mfa-otp-step-up-send" || b.OperationID == "identity.mfa.otp-verify" && b.SchemaID == "mfa-otp-step-up" || b.OperationID == "identity.mfa.factor-update" && b.SchemaID == "mfa-factor-update" || b.OperationID == "identity.mfa.disable" && b.SchemaID == "mfa-disable") && f.Operation.Owner == "identity/mfa" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1})
 	return sessionOwner || mfaOwner
+}
+
+// otpSessionOwnedFactorConsumer is the OTP fence's allowlist apart from the
+// owner-bound replacement and regeneration phases: native session revoke and
+// the selected OTP MFA actions, OAuth logout start, the last-login
+// preference, organization selection and OIDC end-session.
+func otpSessionOwnedFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	return nativeOTPSessionFactorConsumer(b, f) || oauthLogoutStartFactorConsumer(b, f, life) || nativeTOTPPreferenceFactorConsumer(b, f, life) ||
+		organizationSelectionTOTPFactorConsumer(b, f, life) || oidcEndSessionFactorConsumer(b, f, life)
 }

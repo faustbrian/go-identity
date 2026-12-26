@@ -96,7 +96,9 @@ func (*SecurityKeySessionFactorReader) MarshalText() ([]byte, error) { return ni
 // factor at its recorded row version and the exact account factor generation
 // inside the protected Work of an allowed consumer: native session revoke-one,
 // revoke-other and revoke-all, native session rotation of the self-owned
-// record, and the session owner's own audit export. Other consumers,
+// record, the session owner's own audit export, and the session-owned
+// last-login preference, organization selection, OAuth logout start and OIDC
+// end-session. Other consumers,
 // including MFA management actions, are refused. Locks follow account,
 // factor authority, then factor
 // and stay with the coordinator. Missing, stale or unavailable state denies;
@@ -112,7 +114,7 @@ func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner k
 	if err != nil {
 		return invalidAuthority()
 	}
-	if !nativeSecurityKeySessionFactorConsumer(b, f, life) && !auditExportSessionFactorConsumer(b, f, life) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
+	if !securityKeySessionFactorAllowed(b, f, life) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
 		return invalidAuthority()
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {
@@ -178,4 +180,21 @@ func nativeSessionRotationConsumer(b identity.CommandBinding, f kernel.FeatureRe
 // revocations: revoke-one and the bounded revoke-other and revoke-all sets.
 func nativeSessionRevokeOperation(operation string) bool {
 	return operation == "identity.session.revoke-one" || operation == "identity.session.revoke-other" || operation == "identity.session.revoke-all"
+}
+
+// sessionOwnedSecurityKeyFactorConsumer admits the session-owned consumers a
+// password/MFA session reaches with any factor: its own last-login
+// preference, organization selection, OAuth logout start and OIDC end-session.
+// Their predicates bind only the operation, record and lifecycle, never the
+// factor kind; MFA management actions stay refused.
+func sessionOwnedSecurityKeyFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	return nativeTOTPPreferenceFactorConsumer(b, f, life) || organizationSelectionTOTPFactorConsumer(b, f, life) || oauthLogoutStartFactorConsumer(b, f, life) ||
+		oidcEndSessionFactorConsumer(b, f, life)
+}
+
+// securityKeySessionFactorAllowed is the security-key fence's whole
+// allowlist: native session revoke and rotation, audit export and the
+// session-owned consumers. MFA management actions are not on it.
+func securityKeySessionFactorAllowed(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	return nativeSecurityKeySessionFactorConsumer(b, f, life) || auditExportSessionFactorConsumer(b, f, life) || sessionOwnedSecurityKeyFactorConsumer(b, f, life)
 }

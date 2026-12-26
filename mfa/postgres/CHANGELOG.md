@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `RequireOTPSessionFactor` and `RequireSecurityKeySessionFactor` admit the
+  session-owned last-login preference, organization selection and (for
+  security keys) OAuth logout start consumers that the TOTP fence already
+  admits, so OTP and security-key sessions reach them. All three session
+  fences also admit the native OIDC end-session. MFA management actions
+  stay refused for security-key sessions.
+
 - RequireSecurityKeySessionFactor also admits the session owner's own audit
   export, so a security-key session can export an audit investigation with
   its confirmed factor and factor generation fenced, like TOTP and OTP
