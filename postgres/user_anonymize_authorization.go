@@ -11,7 +11,7 @@ import (
 	"time"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
-	authority "github.com/faustbrian/go-authorization/v5/postgres"
+	authorityv5 "github.com/faustbrian/go-authorization/v5/postgres"
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
@@ -145,7 +145,7 @@ func (s *UserAnonymizeAuthorization) Erase(ctx context.Context, scope UserAnonym
 				return readFailure(call, err)
 			}
 		}
-		_, err := authority.EraseSubjectAuthorities(call, tx, authorization.TenantID(scope.TenantID), authorization.SubjectID(scope.UserID), s.duration)
+		_, err := authorityv5.EraseSubjectAuthorities(call, tx, authorization.TenantID(scope.TenantID), authorization.SubjectID(scope.UserID), s.duration)
 		if err != nil {
 			return readFailure(call, err)
 		}

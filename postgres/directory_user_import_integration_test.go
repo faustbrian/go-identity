@@ -24,6 +24,7 @@ func TestDirectoryUserImportNativeAuthorizedCommand(t *testing.T) {
 		actorNamespace = "directory-import-writers"
 		canonicalUser  = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 		terminalUser   = "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+		anonymizedUser = "01ARZ3NDEKTSV4RRFFQ69G5FAY"
 	)
 	base := AccountMigrationSource{Base: CredentialMigrationSource{Base: StatusMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 11}, Version: 12}
 	source := DirectoryUserImportMigrationSource{Base: DirectoryAuthorityMigrationSource{Base: base, Version: 13, GlobalAuthorityID: globalID, TenantIDs: []identity.TenantID{tenantID}}, Version: 14}
@@ -69,7 +70,7 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 	policy := CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
 		r := dc.Request
 		outcome := authorization.Deny
-		if dc.PolicyRevision == 9 && r.Tenant == tenantID && r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == actorID && r.Action == identity.DirectoryUserImportOperation && r.Resource.Type == "identity.user" && (r.Resource.ID == canonicalUser || r.Resource.ID == terminalUser) {
+		if dc.PolicyRevision == 9 && r.Tenant == tenantID && r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == actorID && r.Action == identity.DirectoryUserImportOperation && r.Resource.Type == "identity.user" && (r.Resource.ID == canonicalUser || r.Resource.ID == terminalUser || r.Resource.ID == anonymizedUser) {
 			outcome = authorization.Allow
 		}
 		return authorization.Decision{Outcome: outcome, Revision: 9}, nil
@@ -82,7 +83,7 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 		TenantID: tenantID, SourceID: sourceID, ActorID: actorID, GlobalAuthorityID: globalID,
 		ActorPolicyNamespace: actorNamespace, PolicyID: "directory-import", RetentionPolicyVersion: 1,
 		ValidateCanonicalUserID: func(_ context.Context, user identity.UserID) error {
-			if user != canonicalUser && user != terminalUser {
+			if user != canonicalUser && user != terminalUser && user != anonymizedUser {
 				return identity.InvalidInputError{Field: "user_id"}
 			}
 			return nil
@@ -137,6 +138,23 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 	if err != nil || tombstone.Outcome != identity.CommitOutcomeCommitted || tombstone.User.Status != identity.StatusDeleted || tombstone.User.ID != terminalUser {
 		t.Fatal("native import did not establish the terminal identifier", err)
 	}
+	// An anonymized user keeps its row with its authority erased; importing
+	// that ID is refused, so no import can re-provision it.
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'anonymized',3)`, string(tenantID), anonymizedUser); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []DirectoryUserImportRequest{
+		request(anonymizedUser, "anonymized-directory-key", 1, identity.DirectoryUserSourcePresent),
+		existing(anonymizedUser, "anonymized-directory-key", 1, identity.DirectoryUserSourcePresent),
+	} {
+		if got, err := service.Import(ctx, input); err == nil || got.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("an anonymized user ID was imported again", err)
+		}
+	}
+	var anonymizedStatus string
+	if err := pool.Raw().QueryRow(ctx, `SELECT status FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(tenantID), anonymizedUser).Scan(&anonymizedStatus); err != nil || anonymizedStatus != "anonymized" {
+		t.Fatal("the anonymized user changed", anonymizedStatus, err)
+	}
 	if got, err := service.Import(ctx, existing(terminalUser, "retired-directory-key", 13, identity.DirectoryUserSourcePresent)); !errors.Is(err, identity.ErrDirectoryUserImportTerminal) || got.Outcome == identity.CommitOutcomeCommitted {
 		t.Fatal("terminal source could be reactivated", err)
 	}
@@ -169,7 +187,7 @@ WHERE tenant_id=$1 AND source_id=$2 AND user_id=$3`, tenantID, sourceID, canonic
 	var audits, lifecycle int
 	if err := pool.Raw().QueryRow(ctx, `SELECT
 	(SELECT count(*) FROM public.identity_test_audits),
-	(SELECT count(*) FROM public.identity_test_lifecycle)`).Scan(&audits, &lifecycle); err != nil || audits != 7 || lifecycle != 2 {
-		t.Fatalf("expected one audit per reserved command and lifecycle for the two insertions; audits=%d lifecycle=%d: %v", audits, lifecycle, err)
+	(SELECT count(*) FROM public.identity_test_lifecycle)`).Scan(&audits, &lifecycle); err != nil || audits != 9 || lifecycle != 2 {
+		t.Fatalf("expected one audit per reserved command, the two refused anonymized imports included, and lifecycle for the two insertions; audits=%d lifecycle=%d: %v", audits, lifecycle, err)
 	}
 }

@@ -25,7 +25,7 @@ func TestSSOOIDCJITIdentitySharesOriginalWork(t *testing.T) {
 	if err != nil {
 		t.Fatal("JIT composition", err)
 	}
-	for _, mode := range []string{"commit", "rollback", "own-command-only", "duplicate", "reused-email", "retired-email", "retired-subject", "expired", "past-original-grant", "no-consumption", "missing-intent", "changed-intent"} {
+	for _, mode := range []string{"commit", "rollback", "own-command-only", "duplicate", "reused-email", "retired-email", "retired-subject", "anonymized-user", "expired", "past-original-grant", "no-consumption", "missing-intent", "changed-intent"} {
 		t.Run(mode, func(t *testing.T) {
 			intent := ssoOIDCJITIntentFixture()
 			intent.Account.Account.TenantID = "tenant-a"
@@ -67,6 +67,10 @@ func TestSSOOIDCJITIdentitySharesOriginalWork(t *testing.T) {
 				}
 			}
 			switch mode {
+			case "anonymized-user":
+				// An anonymized user keeps its row with its authority erased;
+				// provisioning that ID again must not re-initialize it.
+				seed(`INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('tenant-a',$1,'anonymized',3)`, string(intent.Email.UserID))
 			case "reused-email":
 				seed(`INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version)
 VALUES('tenant-a','owner','existing-jit-email','email',$1::text,$1::text,false,false,1,1,1)`, intent.Email.CanonicalValue)
@@ -109,7 +113,7 @@ VALUES('tenant-a','owner','retired-jit-account',$1::text,$2::text,$3::text,sha25
 				if err != nil || proof != user {
 					t.Fatal("same-command creation proof", err)
 				}
-			case "reused-email", "retired-email", "retired-subject":
+			case "reused-email", "retired-email", "retired-subject", "anonymized-user":
 				var conflict identity.ConflictError
 				if !errors.As(err, &conflict) || user != (identity.User{}) || w.state.failed == nil {
 					t.Fatal("existing or retired owner was not rejected", err)
@@ -141,6 +145,14 @@ VALUES('tenant-a','owner','retired-jit-account',$1::text,$2::text,$3::text,sha25
 				}
 			} else if err := tx.Rollback(ctx); err != nil {
 				t.Fatal("native transaction rollback", err)
+			}
+			if mode == "anonymized-user" {
+				// The refused provisioning left the anonymized row unchanged;
+				// remove the fixture so the identity check sees no new rows.
+				var status string
+				if err := pool.Raw().QueryRow(ctx, `DELETE FROM identity.users WHERE tenant_id='tenant-a' AND user_id=$1 RETURNING status`, string(intent.Email.UserID)).Scan(&status); err != nil || status != "anonymized" {
+					t.Fatal("the anonymized user changed", status, err)
+				}
 			}
 			assertSSOOIDCJITIdentityRows(t, repo, ctx, intent, mode == "commit")
 		})

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	authzv3 "github.com/faustbrian/go-authorization/v3"
+	authorityv3 "github.com/faustbrian/go-authorization/v3/postgres"
 	authority "github.com/faustbrian/go-authorization/v5/postgres"
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -66,7 +68,23 @@ INSERT INTO identity.user_role_assignment_updates(command_id,tenant_id,user_id,a
 		}
 		return got
 	}
-	if got := residue(); got != [5]int{1, 1, 2, 2, 2} {
+	// The kernel installed this table through the v3 migration; a third epoch
+	// is initialized and advanced through v3 before the v5 erasure.
+	third := authorityv3.AuthorityScope{TenantID: authzv3.TenantID(scope.TenantID), PolicyNamespace: "third-policy", SubjectID: authzv3.SubjectID(scope.UserID)}
+	v3tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initialized, err := authorityv3.InitializeAuthority(ctx, v3tx, third, time.Second); err != nil || initialized.Version != 1 {
+		t.Fatal("initialize through v3", err)
+	}
+	if advanced, err := authorityv3.AdvanceAuthority(ctx, v3tx, third, 1, time.Second); err != nil || advanced.Version != 2 {
+		t.Fatal("advance through v3", err)
+	}
+	if err := v3tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := residue(); got != [5]int{1, 1, 3, 2, 2} {
 		t.Fatal("unexpected authorization fixture", got)
 	}
 	hold := func(on bool) {
@@ -84,7 +102,7 @@ INSERT INTO identity.user_role_assignment_updates(command_id,tenant_id,user_id,a
 	if held, err := owner.Erase(ctx, scope); err != nil || held.State != UserAnonymizeAuthorizationHeld || held.Acknowledgement.Valid() {
 		t.Fatal("a held target was erased", held.State, err)
 	}
-	if got := residue(); got != [5]int{1, 1, 2, 2, 2} {
+	if got := residue(); got != [5]int{1, 1, 3, 2, 2} {
 		t.Fatal("a held erasure changed authorization state", got)
 	}
 	hold(false)
@@ -115,6 +133,24 @@ INSERT INTO identity.user_role_assignment_updates(command_id,tenant_id,user_id,a
 	erasedScope := authority.AuthorityScope{TenantID: "test-tenant", PolicyNamespace: identitySelfPolicy, SubjectID: "target-user"}
 	if _, err := store.Get(ctx, erasedScope); !errors.Is(err, authority.ErrAuthorityDenied) {
 		t.Fatal("an erased authority was readable", err)
+	}
+	// The v5 erasure left v3-shaped storage that v3 itself reads as erased.
+	v3check, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = v3check.Rollback(ctx) }()
+	for _, erased := range []struct {
+		namespace string
+		version   uint64
+	}{{identitySelfPolicy, 7}, {"third-policy", 2}} {
+		v3scope := authorityv3.AuthorityScope{TenantID: third.TenantID, PolicyNamespace: erased.namespace, SubjectID: third.SubjectID}
+		if err := authorityv3.RequireAuthority(ctx, v3check, v3scope, erased.version, time.Second); !errors.Is(err, authorityv3.ErrAuthorityDenied) {
+			t.Fatal("v3 still required an epoch v5 erased", erased.namespace, err)
+		}
+	}
+	if err := v3check.Rollback(ctx); err != nil {
+		t.Fatal(err)
 	}
 	cached, err := owner.CompleteCache(ctx, scope)
 	if err != nil || cached.State != UserAnonymizeAuthorizationApplied || cached.Acknowledgement.Record().Status != identity.LifecycleAcknowledgementNotApplicable ||

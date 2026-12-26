@@ -71,6 +71,23 @@ func testCreationOwner(t *testing.T, ctx context.Context, pool *database.Pool, r
 	t.Run("consistent public self-profile reads", func(t *testing.T) { testProfileReads(t, ctx, pool, repo, owner, service, request) })
 	t.Run("durable public self-profile updates", func(t *testing.T) { testProfileUpdates(t, ctx, pool) })
 	t.Run("durable administrative attributes", func(t *testing.T) { testAdministrativeUpdates(t, ctx, pool) })
+	t.Run("an anonymized user ID is never created again", func(t *testing.T) {
+		// An anonymized user keeps its row with its authority erased; creating
+		// that ID again is refused before any owner initializes authority.
+		req := request()
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'anonymized',3)`, string(req.TenantID), string(req.UserID)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := service.UserCreate(ctx, req)
+		var refused identity.NotCommittedError
+		if !errors.As(err, &refused) || got.CommitOutcome == identity.CommitOutcomeCommitted || got.User != (identity.User{}) {
+			t.Fatal("an anonymized user ID was created again", err)
+		}
+		var status string
+		if err := pool.Raw().QueryRow(ctx, `SELECT status FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(req.TenantID), string(req.UserID)).Scan(&status); err != nil || status != "anonymized" {
+			t.Fatal("the anonymized user changed", status, err)
+		}
+	})
 	t.Run("public creation recovery replay and redaction", func(t *testing.T) {
 		req := request()
 		first, err := service.UserCreate(ctx, req)
