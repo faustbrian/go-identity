@@ -14,8 +14,9 @@ const phonePasswordSigninCaptchaAction risk.Action = "identity.phone.password-si
 // ComposeStoresWithPhoneSigninCaptcha selects native one-use CAPTCHA for
 // verified phone/password cookie signin. Set PhoneSignin and its original
 // phone pre-authentication profile. This selection does not enable HTTP;
-// HTTPPhoneSignin separately selects the existing route. Phone MFA, device
-// continuation and last-login-method writes are not supported by this profile.
+// HTTPPhoneSignin separately selects the existing route. Phone MFA,
+// remembered-device use and last-login writes follow the selected
+// PhoneSignin and Session configuration.
 // The same verifier configuration and custody rules apply as for email
 // CAPTCHA; the graph selects a distinct action policy. Construction performs
 // no I/O. Apply the selected migration catalog before serving requests.
