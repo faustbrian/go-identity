@@ -16,7 +16,7 @@ func UserAnonymizeEmailStorageShape() kernel.UserAnonymizeOwnerStorageShape {
 		Tables: []kernel.UserAnonymizeOwnerStorageTable{{Schema: "identity_email", Table: "lifecycle_checkpoints", Columns: []string{
 			"tenant_id", "subject_id", "snapshot_id", "generation", "command_id", "user_version", "privacy_epoch", "policy_version",
 			"contributor_version", "contract_fingerprint", "content_digest", "retired_count", "outcome", "occurred_at", "key_version", "acknowledgement",
-		}, Triggers: []kernel.UserAnonymizeOwnerStorageTrigger{{Name: "keep_email_lifecycle_checkpoint", Function: "identity_email.keep_lifecycle_checkpoint"}}}},
+		}, Triggers: []kernel.UserAnonymizeOwnerStorageTrigger{{Name: "keep_email_lifecycle_checkpoint", Function: "identity_email.keep_lifecycle_checkpoint", Type: kernel.UserAnonymizeImmutableRowTrigger}}}},
 		Constraints: []string{kernel.EmailAnonymizationRetirementConstraint},
 	}
 }
