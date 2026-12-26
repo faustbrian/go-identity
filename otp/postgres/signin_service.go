@@ -594,9 +594,12 @@ func (s *SigninService) RecoverSignin(ctx context.Context, r otp.SigninRecoveryR
 		}
 	}()
 	b, _ := r.Recovery.Bindings()
-	original, custody, _, err := s.source.restoreSource(ctx, r.TenantID, r.UserID, r.Caller, r.Flow, b.SendCommandID)
+	original, custody, _, decoy, err := s.source.restoreSourceOrDecoy(ctx, r.TenantID, r.UserID, r.Caller, r.Flow, b.SendCommandID, true)
 	if err != nil {
 		return result, err
+	}
+	if decoy != nil {
+		return s.recoverSigninDecoy(ctx, r, *decoy)
 	}
 	f, _ := original.Feature()
 	issued, _ := custody.challenge.Bindings()

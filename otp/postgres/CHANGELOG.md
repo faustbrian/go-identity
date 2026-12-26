@@ -6,6 +6,8 @@
   challenge and returns `otp.SigninDeniedError` with its recovery, exactly
   like a wrong code, instead of `identity.ForbiddenError`. The decoy never
   verifies, reserves or issues a session.
+- `RecoverSignin` replays a decoy signin's charged denial from the journal,
+  exactly like a wrong code's history, instead of `identity.ForbiddenError`.
 
 - Add `EmailChangeService.ReconcileAbandonedEmailOTPChanges`: a trusted
   worker rolls back email OTP primary change confirmations abandoned with an

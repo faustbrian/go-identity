@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
+	"github.com/faustbrian/go-identity/session"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/jackc/pgx/v5"
 )
@@ -144,6 +146,37 @@ func (s *SigninService) signinDecoy(ctx context.Context, r otp.SigninRequest, to
 	default:
 		return result, identity.UnknownCommitError{CommandID: b.CommandID}
 	}
+}
+
+// recoverSigninDecoy replays a decoy signin's stored outcome exactly as
+// RecoverSignin replays a wrong code's: the charged denial from the journal,
+// with no comparison, charge or session. A decoy has no recipient to
+// re-authorize.
+func (s *SigninService) recoverSigninDecoy(ctx context.Context, r otp.SigninRecoveryRequest, source decoySource) (otp.SigninResult, error) {
+	continuation, err := source.request.continuation.Bindings()
+	if err != nil || continuation.Scope.Purpose != otp.PurposeSignin || source.binding.UserID != "" || s.owner.signin == nil {
+		return otp.SigninResult{}, identity.ForbiddenError{}
+	}
+	b, _ := r.Recovery.Bindings()
+	fingerprint, _ := base64.RawURLEncoding.Strict().DecodeString(string(b.Attempt.Fingerprint))
+	defer clear(fingerprint)
+	plan := kernel.OTPAttemptPlan{AttemptID: string(b.Attempt.AttemptID), AttemptFingerprint: [32]byte(fingerprint), FingerprintKeyVersion: b.Attempt.FingerprintKeyVersion, ChallengeID: string(b.SendCommandID), ScopeDigest: b.ScopeDigest, DigestKeyVersion: b.DigestKeyVersion, ExpectedVersion: b.ExpectedVersion, Mode: kernel.OTPConsume}
+	q := checkQuery(source.binding, b.Attempt.CommandID, string(s.owner.signin.operation(identity.FeatureSubjectAnonymousFlow).OperationID), false)
+	caller := s.source.planCaller(r.Caller, q)
+	receipt, err := s.coordinator.RecoverOTPFeatureCommand(ctx, q, plan, caller)
+	if receipt.Feature == nil {
+		return otp.SigninResult{}, err
+	}
+	if receipt.Outcome == identity.CommitOutcomeCommitted {
+		// A decoy can never commit; a committed history is not its own.
+		return otp.SigninResult{}, ErrUnavailable
+	}
+	if receipt.Outcome == identity.CommitOutcomeNotCommitted && err != nil {
+		if denied, e := s.coordinator.RecoverOTPAttemptDenial(ctx, q, plan, caller); chargedSigninDenial(denied, e) {
+			err = otp.SigninDeniedError{CommandID: b.Attempt.CommandID}
+		}
+	}
+	return otp.SigninResult{Recovery: r.Recovery, Issuance: session.IssueResult{CommandID: b.Attempt.CommandID, CommitOutcome: receipt.Outcome, Replayed: true, RetryAfter: receipt.RetryAfter}}, err
 }
 
 // readDecoyChallenge rebuilds the decoy's original issued snapshot from its
