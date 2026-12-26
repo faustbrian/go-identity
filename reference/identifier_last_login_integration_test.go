@@ -55,6 +55,28 @@ func TestReferencePostgresUsernameTOTPLastLoginHTTPS(t *testing.T) {
 	}
 }
 
+// A CAPTCHA-verified username/password session of a consenting account
+// records "username".
+func TestReferencePostgresUsernameSigninCaptchaLastLoginHTTPS(t *testing.T) {
+	fixture := &referenceIdentifierLastLoginFixture{method: reference.UsernameLoginMethod}
+	journey := &referenceUsernameSigninCaptchaJourney{provider: "hcaptcha", lastLogin: fixture}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true, usernameSigninCaptcha: journey, identifierLastLogin: fixture})
+	if !journey.proved.Load() || !fixture.proven {
+		t.Fatal("username CAPTCHA last-login journey was not reached")
+	}
+}
+
+// A CAPTCHA-verified verified-phone/password session of a consenting account
+// records "phone-password".
+func TestReferencePostgresPhonePasswordSigninCaptchaLastLoginHTTPS(t *testing.T) {
+	fixture := &referenceIdentifierLastLoginFixture{method: reference.PhonePasswordLoginMethod}
+	journey := &referencePhoneSigninCaptchaJourney{lastLogin: fixture}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneSigninCaptcha: journey, identifierLastLogin: fixture}, true)
+	if !journey.proved.Load() || !fixture.proven {
+		t.Fatal("phone CAPTCHA last-login journey was not reached")
+	}
+}
+
 // referenceIdentifierLastLoginFixture selects durable last-login history for
 // the username and phone password methods; totp also records the TOTP
 // completion.

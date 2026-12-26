@@ -78,19 +78,17 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 		if m != nil && slices.Contains(m.AllowedMethods, "otp") != (c.PasswordSignin.OTP != nil) {
 			return nil, invalid
 		}
-		// Username and phone CAPTCHA owners have no last-login writer: refuse
-		// rather than silently omit a method the policy expects recorded.
-		if _, recorded := identifierPasswordLastLogin(c); recorded {
-			if username {
-				return nil, invalidUsernameSigninCaptcha()
-			}
-			return nil, invalidPhoneSigninCaptcha()
-		}
+		method, recorded := identifierPasswordLastLogin(c)
 		if username {
 			if c.Username == nil || !c.Username.Signin || (c.Username.TOTP != nil) != (m != nil) {
 				return nil, invalidUsernameSigninCaptcha()
 			}
-			if m != nil {
+			switch {
+			case recorded && m != nil:
+				return passwordpg.NewUsernameMFASigninServiceWithCaptchaAndLastLoginMethod(d.PostgreSQL, n, *m, *captcha, *c.Session.LastLoginMethod, method)
+			case recorded:
+				return passwordpg.NewUsernameSigninServiceWithCaptchaAndLastLoginMethod(d.PostgreSQL, n, *captcha, *c.Session.LastLoginMethod, method)
+			case m != nil:
 				return passwordpg.NewUsernameMFASigninServiceWithCaptcha(d.PostgreSQL, n, *m, *captcha)
 			}
 			return passwordpg.NewUsernameSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)
@@ -99,7 +97,12 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 			if c.PhoneSignin == nil || (c.PhoneSignin.TOTP != nil) != (m != nil) {
 				return nil, invalidPhoneSigninCaptcha()
 			}
-			if m != nil {
+			switch {
+			case recorded && m != nil:
+				return passwordpg.NewPhoneMFASigninServiceWithCaptchaAndLastLoginMethod(d.PostgreSQL, n, *m, *captcha, *c.Session.LastLoginMethod, method)
+			case recorded:
+				return passwordpg.NewPhoneSigninServiceWithCaptchaAndLastLoginMethod(d.PostgreSQL, n, *captcha, *c.Session.LastLoginMethod, method)
+			case m != nil:
 				return passwordpg.NewPhoneMFASigninServiceWithCaptcha(d.PostgreSQL, n, *m, *captcha)
 			}
 			return passwordpg.NewPhoneSigninServiceWithCaptcha(d.PostgreSQL, n, *captcha)

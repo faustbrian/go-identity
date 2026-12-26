@@ -30,6 +30,9 @@ import (
 )
 
 type referenceUsernameSigninCaptchaJourney struct {
+	// lastLogin, when set, proves the CAPTCHA-verified session records the
+	// primary's last-login method for a consenting account.
+	lastLogin             *referenceIdentifierLastLoginFixture
 	provider, deniedToken string
 	// mfa continues the CAPTCHA-verified attempt to a security-key MFA
 	// challenge; mfaStarted marks that part of the journey.
@@ -337,6 +340,9 @@ func (j *referenceUsernameSigninCaptchaJourney) prove(t *testing.T, ctx context.
 		t.Fatal("denied username CAPTCHA reached password or session effects", response.StatusCode)
 	}
 	assertFlow("issued")
+	if j.lastLogin != nil {
+		j.lastLogin.consent(t, ctx, f, user)
+	}
 	body["captchaToken"] = referenceSignupCaptchaToken
 	response, wire = invoke(http.MethodPost, "/v1/username/signin", body, cookies, "")
 	var signed passwordhttp.SigninResponse
@@ -344,6 +350,12 @@ func (j *referenceUsernameSigninCaptchaJourney) prove(t *testing.T, ctx context.
 		t.Fatal("valid username CAPTCHA did not commit native authentication", response.StatusCode, signed.Error)
 	}
 	sessionCookies, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
+	if j.lastLogin != nil {
+		if method := j.lastLogin.recorded(t, ctx, f, user); method != string(j.lastLogin.method) {
+			t.Fatal("the CAPTCHA-verified username session did not record its last-login method", method)
+		}
+		j.lastLogin.proven = true
+	}
 	attributes, err := j.native.Issuance.Cookie.DeletionAttributes()
 	if err != nil || len(sessionCookies) != 1 || sessionCookies[0].Name != attributes.Name || !sessionCookies[0].Secure || !sessionCookies[0].HttpOnly || sessionCookies[0].Path != "/" || sessionCookies[0].Domain != "" || sessionCookies[0].SameSite != attributes.SameSite || sessionCookies[0].MaxAge != 0 || !sessionCookies[0].Expires.IsZero() || csrf == "" {
 		t.Fatal("username CAPTCHA did not deliver one native browser cookie", err)

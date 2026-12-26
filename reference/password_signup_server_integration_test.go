@@ -7260,7 +7260,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						fixture.provePhone(t, ctx, f, features, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, current, currentCSRF, readSession)
 						return
 					}
-					if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp {
+					if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp && extensions.phoneSigninCaptcha == nil {
 						fixture.provePhone(t, ctx, f, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user)
 						return
 					}
@@ -7586,7 +7586,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
 			return
 		}
-		if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp {
+		if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp && extensions.usernameSigninCaptcha == nil {
 			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
 			return
 		}
