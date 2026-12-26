@@ -165,12 +165,15 @@ func passwordChangeAbortedCustodyNativeDatabase(t *testing.T, expansionOnly bool
 		passwordChangeAbortedCustodyAssertReady(t, f)
 	}
 	o := passwordChangeAbortedCustodyObservationFor(t, f.scope, f.original)
+	// One statement timestamp for every time column: the lease shape orders
+	// created_at<=heartbeat_at<=updated_at and the terminal shape requires
+	// terminal_at=updated_at, which separate clock_timestamp() calls break.
 	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
  VALUES($1,$2,'identity.password.change',$3,$4,$5);
  INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,
  result_version,terminal_class,result,terminal_at,preparation_profile,preparation_started_generation,preparation_ciphertext_generation,preparation_ciphertext,preparation_declaration)
- VALUES($1,$2,'identity.password.change','aborted',1,1,$1,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),
- 1,'dependency-failure',$6,clock_timestamp(),4,1,1,$7,$8)`, pgx.QueryExecModeSimpleProtocol, f.key, string(f.scope.TenantID), o.fingerprint, o.fingerprintKeyVersion, o.scope, o.result, []byte("opaque original generated password output"), o.declaration); err != nil {
+ VALUES($1,$2,'identity.password.change','aborted',1,1,$1,now(),now(),now(),now(),
+ 1,'dependency-failure',$6,now(),4,1,1,$7,$8)`, pgx.QueryExecModeSimpleProtocol, f.key, string(f.scope.TenantID), o.fingerprint, o.fingerprintKeyVersion, o.scope, o.result, []byte("opaque original generated password output"), o.declaration); err != nil {
 		t.Fatal("install original canonical negative kernel custody", err)
 	}
 	return f
