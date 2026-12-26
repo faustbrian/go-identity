@@ -67,8 +67,9 @@
   installed. It is opt-in: identity/password is frozen into every cascade, so
   a graph that composes the owner-application chain without it cannot
   complete anonymization. Settlement stays pending for every cascade, and
-  readiness stays ready but reports the degradation
-  `password_owner_application_missing` until it is selected.
+  `Server.Readiness` stays ready but reports the degradation
+  `password_owner_application_missing` until it is selected. The HTTP
+  readiness probe does not carry degraded codes.
 
 - Remembered-device sign-in, email and phone, records the durable
   last-login method of its primary, and remembered-device issuance and use
