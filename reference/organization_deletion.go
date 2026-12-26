@@ -478,7 +478,7 @@ var organizationDeletionModuleFields = map[string][]string{
 // acknowledgement ReconcileOrganizationDeletion produces: the organization,
 // the session store and its cache, API keys and their cache, authorization
 // and its cache, the OAuth server and its OpenID Connect provider, delivery,
-// and audit,
+// impersonation, and audit,
 // which the closure applies itself. Each is reconciled whenever it is
 // composed; the rest stay pending until their consumer is wired.
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {

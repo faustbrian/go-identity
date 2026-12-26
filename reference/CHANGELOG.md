@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ReconcileOrganizationDeletion` settles the identity/impersonation
+  consumer not applicable: impersonation holds no organization authority.
+  Set `OrganizationDeletionClosureConfiguration.ImpersonationEvidenceKey`
+  when impersonation is composed beside deletion.
 - ReconcileOrganizationDeletion runs the identity/delivery consumer. It
   retires the deleted organization's queued invitation payloads, including
   a send a resend replaced, and erases expired ones already with the
