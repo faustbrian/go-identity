@@ -26,6 +26,7 @@ import (
 	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	oauth "github.com/faustbrian/go-oauth-server"
 	primitive "github.com/faustbrian/go-password/v2"
 	ratepg "github.com/faustbrian/go-rate-limit/v2/postgres"
 )
@@ -197,6 +198,25 @@ func proveReferenceAPIKey(t *testing.T, ctx context.Context, f liveStores, c ref
 		if len(oauthUserExchangeJWT) == 1 && oauthUserExchangeJWT[0] {
 			configureReferenceOAuthUserAPIKeyExchangeJWT(t, &c, origin)
 			selected.jwt = true
+			proveReferenceExchangeJWTRefusals(t, c, deps, "reference_oauth_user_api_key_exchange", func(s *reference.StoreConfiguration, row string) {
+				issuer, transport := *s.OAuthUserAPIKeyExchange, *s.HTTPOAuthUserAPIKeyExchange
+				switch row {
+				case "no-http":
+					s.HTTPOAuthUserAPIKeyExchange = nil
+				case "short-authority":
+					issuer.AccessSigning = shortReferenceAuthority(t)
+				case "no-authority":
+					issuer.AccessSigning = nil
+				case "no-degraded":
+					transport.Degraded = nil
+				case "opaque-with-rate":
+					issuer.AccessSigning, issuer.Protocol.AccessFormat, issuer.Protocol.Discovery.JWKSURI = nil, oauth.AccessFormatOpaque, ""
+				}
+				s.OAuthUserAPIKeyExchange = &issuer
+				if s.HTTPOAuthUserAPIKeyExchange != nil {
+					s.HTTPOAuthUserAPIKeyExchange = &transport
+				}
+			})
 		}
 		oauthFixture = &selected
 	}

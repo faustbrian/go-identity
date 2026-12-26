@@ -10,25 +10,44 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/faustbrian/go-clock"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/reference"
 	oauth "github.com/faustbrian/go-oauth-server"
 )
 
-// activateReferenceUserKeyJWT installs, publishes and activates the USER
-// API-key exchange issuer's signing key, proves the JWKS route serves it, and
-// returns the access-token check for the exchange.
+// referenceSigningAdministration is the signing administration every JWT
+// access exchange issuer exposes.
+type referenceSigningAdministration interface {
+	InstallAccessSigningKey(context.Context, string, *ecdsa.PrivateKey) error
+	PublishAccessSigningKeys(context.Context) ([]oauth.PublicSigningKey, error)
+	ActivateAccessSigningKey(context.Context, string) error
+}
+
+// activateReferenceUserKeyJWT activates the USER API-key exchange issuer's key.
 func activateReferenceUserKeyJWT(t *testing.T, ctx context.Context, features reference.FeatureSet, client *http.Client, base, host, origin, clientID, resource string) func(*testing.T, string) {
 	t.Helper()
 	admin, err := features.OAuthUserAPIKeyExchangeAdministration()
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A USER-owned token carries the keyed opaque subject, never a user ID.
+	return activateReferenceExchangeJWT(t, ctx, admin, client, base, host, origin, clientID, resource, func(sub string) bool { return len(sub) == 43 })
+}
+
+// activateReferenceExchangeJWT installs, publishes and activates an exchange
+// issuer's signing key, proves the JWKS route serves it, and returns the
+// access-token check for the exchange.
+func activateReferenceExchangeJWT(t *testing.T, ctx context.Context, admin referenceSigningAdministration, client *http.Client, base, host, origin, clientID, resource string, subject func(string) bool) func(*testing.T, string) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +74,7 @@ func activateReferenceUserKeyJWT(t *testing.T, ctx context.Context, features ref
 		jwks.Keys[0].Alg != "ES256" || jwks.Keys[0].Crv != "P-256" ||
 		jwks.Keys[0].X != base64.RawURLEncoding.EncodeToString(key.PublicKey.X.FillBytes(make([]byte, 32))) ||
 		jwks.Keys[0].Y != base64.RawURLEncoding.EncodeToString(key.PublicKey.Y.FillBytes(make([]byte, 32))) {
-		t.Fatal("USER-key exchange JWKS does not serve the installed ES256 public key", response.StatusCode, jwks)
+		t.Fatal("exchange JWKS does not serve the installed ES256 public key", response.StatusCode, jwks)
 	}
 	if err := admin.ActivateAccessSigningKey(ctx, "user-key-access"); err != nil {
 		t.Fatal("activate access signing key", err)
@@ -65,24 +84,50 @@ func activateReferenceUserKeyJWT(t *testing.T, ctx context.Context, features ref
 		t.Helper()
 		parts := strings.Split(access, ".")
 		if len(parts) != 3 {
-			t.Fatal("USER-key exchange access token is not a compact JWT")
+			t.Fatal("exchange access token is not a compact JWT")
 		}
 		header, _ := base64.RawURLEncoding.DecodeString(parts[0])
 		payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
 		var claims map[string]any
 		if string(header) != `{"alg":"ES256","typ":"at+jwt","kid":"user-key-access"}` || json.Unmarshal(payload, &claims) != nil {
-			t.Fatal("USER-key exchange JWT header or payload", string(header))
+			t.Fatal("exchange JWT header or payload", string(header))
 		}
 		sub, _ := claims["sub"].(string)
-		// The keyed subject is opaque: never a raw internal user ID.
 		aud, _ := claims["aud"].([]any)
-		if len(sub) != 43 || claims["client_id"] != clientID || claims["iss"] != origin || len(aud) != 1 || aud[0] != resource {
-			t.Fatal("USER-key exchange JWT claims", claims)
+		if !subject(sub) || claims["client_id"] != clientID || claims["iss"] != origin || len(aud) != 1 || aud[0] != resource {
+			t.Fatal("exchange JWT claims", claims)
 		}
 		signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
 		digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 		if len(signature) != 64 || !ecdsa.Verify(&served, digest[:], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:])) {
-			t.Fatal("USER-key exchange JWT signature does not verify with the served key")
+			t.Fatal("exchange JWT signature does not verify with the served key")
 		}
 	}
+}
+
+// proveReferenceExchangeJWTRefusals proves a JWT access exchange issuer
+// composes only with its JWKS route, its rate owner and an authority that
+// signs for the whole access lifetime, and that opaque access refuses the
+// JWKS rate fields. Every refusal carries the issuer's own field.
+func proveReferenceExchangeJWTRefusals(t *testing.T, c reference.StoreConfiguration, d reference.ReferenceDependencies, field string, mutate func(*reference.StoreConfiguration, string)) {
+	t.Helper()
+	for _, row := range []string{"no-http", "short-authority", "no-authority", "no-degraded", "opaque-with-rate"} {
+		selected := c
+		mutate(&selected, row)
+		_, err := reference.ComposeStores(selected, d)
+		var invalid identity.InvalidInputError
+		if !errors.As(err, &invalid) || invalid.Field != field {
+			t.Fatal("JWT access exchange issuer composed despite", row, err)
+		}
+	}
+}
+
+// shortReferenceAuthority is a signing authority shorter than AccessTTL.
+func shortReferenceAuthority(t *testing.T) *oauth.SigningAuthority {
+	t.Helper()
+	short, err := oauth.NewSigningAuthority(clock.System{}, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return short
 }
