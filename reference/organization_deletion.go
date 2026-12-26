@@ -17,6 +17,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -95,6 +96,12 @@ type OrganizationDeletionClosureConfiguration struct {
 	OAuthServerEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
 	OIDCEvidenceKey        identity.LifecycleAcknowledgementEvidenceKey
 	OAuthBatchLimit        int
+	// APIKeyRevoker is the service actor that revokes a deleted
+	// organization's keys when APIKey.OrganizationOwned is selected without
+	// APIKey.OrganizationArchive, and only then. Provision it like the archive
+	// revoker: identity.apikey.organization-archive-revoke on resource
+	// organization.
+	APIKeyRevoker *APIKeyOrganizationArchiveConfiguration
 }
 
 // Format redacts retained primary configuration and keys.
@@ -167,6 +174,10 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 		slices.Contains(composed, "authorization/valkey") && d.Closure.AuthorizationCacheEvidenceKey == zero ||
 		d.Closure.AuditEvidenceKeyVersion == 0 || len(d.Closure.AuditEvidenceKeys) > 64 || d.Closure.AuditEvidenceKeys[d.Closure.AuditEvidenceKeyVersion] == zero {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
+	}
+	organizationKeys := c.APIKey != nil && c.APIKey.OrganizationOwned
+	if (organizationKeys && c.APIKey.OrganizationArchive == nil) != (d.Closure.APIKeyRevoker != nil) {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_api_key_revoker"}
 	}
 	for version, key := range d.Closure.AuditEvidenceKeys {
 		if version == 0 || key == zero {
@@ -445,8 +456,7 @@ var organizationDeletionModuleFields = map[string][]string{
 // organization archive revoker is selected. The rest stay pending until
 // their consumer is wired.
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
-	archive := c.APIKey != nil && c.APIKey.OrganizationArchive != nil
-	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": archive, "identity/apikey/valkey": archive,
+	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": true, "identity/apikey/valkey": true,
 		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true}
 	return slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return !wired[consumer] })
 }
@@ -582,7 +592,13 @@ func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f Fe
 		return nil
 	}
 	keys := f.state.features.apiKey
-	if keys == nil || keys.archive == nil {
+	if keys == nil {
+		return identity.UnavailableError{}
+	}
+	if !keys.organization {
+		return d.acknowledgeNoOrganizationKeys(ctx, r, profile, event, acknowledged)
+	}
+	if keys.archive == nil {
 		return identity.UnavailableError{}
 	}
 	consumer, err := apikeypg.NewOrganizationDeletionAPIKeyConsumer(keys.archive, d.keys.APIKeyEvidenceKey)
@@ -716,4 +732,69 @@ func organizationDeletionProjection(f FeatureSet) (*organizationpg.Repository, e
 		return nil, identity.UnavailableError{}
 	}
 	return selected.owner.owner.owner.provider.Organizations, nil
+}
+
+// acknowledgeNoOrganizationKeys settles the API-key consumers of a graph that
+// selects no organization-owned keys: keys belong to a user or to an
+// organization, so none can belong to this one. The check runs in the
+// transaction that records the acknowledgements; an organization key found
+// anyway is a configuration fault, and the consumers stay pending.
+func (d *organizationDeletionState) acknowledgeNoOrganizationKeys(ctx context.Context, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string, acknowledged func(string) bool) error {
+	consumers := []struct {
+		id  string
+		key identity.LifecycleAcknowledgementEvidenceKey
+	}{{"identity/apikey", d.keys.APIKeyEvidenceKey}}
+	if slices.Contains(d.reconciled, "identity/apikey/valkey") {
+		consumers = append(consumers, struct {
+			id  string
+			key identity.LifecycleAcknowledgementEvidenceKey
+		}{"identity/apikey/valkey", d.keys.APIKeyCacheEvidenceKey})
+	}
+	consumers = slices.DeleteFunc(consumers, func(c struct {
+		id  string
+		key identity.LifecycleAcknowledgementEvidenceKey
+	}) bool {
+		return acknowledged(c.id)
+	})
+	if len(consumers) == 0 {
+		return nil
+	}
+	return pgx.BeginFunc(ctx, d.pool.Raw(), func(tx pgx.Tx) error {
+		var owned bool
+		var version *string
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=to_regclass('identity_api_keys.keys') AND attname='organization_id' AND NOT attisdropped),
+ (SELECT version::text FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2 AND state='archived' FOR SHARE)`, string(d.tenant), string(r.OrganizationID)).Scan(&owned, &version)
+		if err != nil {
+			return err
+		}
+		if owned {
+			var found bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_api_keys.keys WHERE tenant_id=$1 AND organization_id=$2)`, string(d.tenant), string(r.OrganizationID)).Scan(&found); err != nil {
+				return err
+			}
+			if found {
+				return identity.UnavailableError{}
+			}
+		}
+		// Closed or no longer archived: Close answers instead.
+		if version == nil {
+			return nil
+		}
+		checkpoint, err := strconv.ParseUint(*version, 10, 64)
+		if err != nil || checkpoint == 0 {
+			return identity.UnavailableError{}
+		}
+		for _, consumer := range consumers {
+			ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(r.CascadeID), Generation: r.Generation, ConsumerID: consumer.id, ContractVersion: 1,
+				EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: checkpoint, MutationVersion: checkpoint,
+				Status: identity.LifecycleAcknowledgementNotApplicable, OccurredAtMicroseconds: time.Now().UnixMicro()}, consumer.key)
+			if err != nil {
+				return identity.UnavailableError{}
+			}
+			if err = d.closure.Acknowledge(ctx, tx, d.tenant, r.OrganizationID, ack); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

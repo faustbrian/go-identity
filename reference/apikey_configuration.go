@@ -273,6 +273,22 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 			return nil, identity.InvalidInputError{Field: "reference_api_key_organization_archive"}
 		}
 		organizations.retirement.bind(archive)
+	} else if n.OrganizationOwned && c.Organization != nil && c.Organization.Deletion != nil && c.Organization.Deletion.Closure.APIKeyRevoker != nil {
+		// Without archive revocation, organization deletion still revokes the
+		// organization's keys through its own revoker actor. No archive
+		// observer drives it; only the deletion reconciler does.
+		tenants := c.Velocity.Tenants
+		if c.DurableAdmission != nil {
+			tenants = c.DurableAdmission.Tenants
+		}
+		r := c.Organization.Deletion.Closure.APIKeyRevoker
+		if len(tenants) != 1 {
+			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_api_key_revoker"}
+		}
+		archive, err = apikeypg.NewOrganizationArchiveRevoker(native, organizations.repository.CredentialAuthority(), apikeypg.OrganizationArchiveConfig{TenantID: identity.TenantID(tenants[0]), ActorID: r.ActorID, ActorPolicyNamespace: r.ActorPolicyNamespace, RetentionPolicyVersion: r.RetentionPolicyVersion, BatchSize: r.BatchSize})
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_deletion_api_key_revoker"}
+		}
 	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.

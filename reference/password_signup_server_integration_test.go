@@ -858,6 +858,10 @@ type signupGraphExtensions struct {
 	organizationLifecycle                bool
 	organizationDeletion                 bool
 	organizationArchiveKeys              *referenceOrganizationArchiveFixture
+	// organizationDeletionOrganizationKeys makes the API-key extension's keys
+	// organization-owned without archive revocation, so deletion revokes them
+	// through its own revoker actor.
+	organizationDeletionOrganizationKeys bool
 	organizationTeams                    bool
 	organizationTeamCRUD                 bool
 	organizationTeamMutationsToolkit     *referenceOrganizationTeamMutationsToolkit
@@ -1580,6 +1584,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.organizationArchiveKeys; fixture != nil {
 		selectedAuthorization = fixture.policy
 	}
+	if extensions.organizationDeletionOrganizationKeys {
+		selectedAuthorization = &referenceOrganizationArchivePolicy{}
+	}
 	if extensions.oauthOrganizationAPIKeyExchange {
 		selectedAuthorization = referenceOAuthOrganizationAPIKeyExchangePolicy{}
 	}
@@ -1788,6 +1795,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.apiKey && !extensions.apiKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
+		if extensions.organizationDeletionOrganizationKeys {
+			c.APIKey.OrganizationOwned, c.HTTPAPIKey.OrganizationOwned = true, true
+		}
 		if extensions.apiKeyNarrowing != nil {
 			configureReferenceAPIKeyNarrowing(&c)
 		}
@@ -4152,7 +4162,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.SecurityKeys != nil && c.Passkey == nil {
 		modules = append(modules, "webauthn/postgres")
 	}
-	if extensions.apiKey && !extensions.apiKeyUpgrade {
+	if extensions.apiKey && !extensions.apiKeyUpgrade && !extensions.organizationDeletion {
 		proveReferenceAPIKeyOnlyRateMigrations(t, ctx, f, c, deps, workerConfigs)
 	}
 	t.Cleanup(func() {
@@ -6758,7 +6768,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 	}
-	if extensions.apiKey {
+	// A deletion graph composes API keys only for its consumer; it runs the
+	// deletion journey instead of the API-key proofs.
+	if extensions.apiKey && !extensions.organizationDeletion {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if proof := extensions.apiKeyLegacyAdministrator; proof != nil {
 				proof.prove(t, ctx, f, c, deps, workerConfigs, config, features, workers, client, origin, user, messages)

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
+	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
@@ -49,6 +50,18 @@ func TestReferencePostgresOrganizationDeletionOAuthServerHTTPS(t *testing.T) {
 
 func TestReferencePostgresOrganizationDeletionWithPasskeyPasswordHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, passkey: true, postgresBaseline: true})
+}
+
+// With user-owned API keys only, no key can belong to the organization: the
+// API-key consumer settles not applicable and the deletion closes.
+func TestReferencePostgresOrganizationDeletionWithUserAPIKeysHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, apiKey: true, postgresBaseline: true})
+}
+
+// Organization-owned keys without archive revocation are revoked by the
+// deletion's own revoker actor, and the deletion closes.
+func TestReferencePostgresOrganizationDeletionWithOrganizationAPIKeysHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, apiKey: true, organizationDeletionOrganizationKeys: true, postgresBaseline: true})
 }
 
 // referenceDeletionPrivacyAdmin is the configured legal-hold administrator.
@@ -130,11 +143,14 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 		return selectUser(ctx)
 	}
 	c.HTTPOrganization.DeletionPlan, c.HTTPOrganization.Delete = true, true
+	if c.APIKey != nil && c.APIKey.OrganizationOwned && c.APIKey.OrganizationArchive == nil {
+		c.Organization.Deletion.Closure.APIKeyRevoker = &reference.APIKeyOrganizationArchiveConfiguration{ActorID: archiveKeysActor, ActorPolicyNamespace: archiveKeysNamespace, RetentionPolicyVersion: 1, BatchSize: 1}
+	}
 }
 
 func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
 	t.Helper()
-	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "consumers-omitted", "consumers-uncomposed"} {
+	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "consumers-omitted", "consumers-uncomposed", "api-key-revoker-unused"} {
 		candidate, org := c, *c.Organization
 		candidate.Organization = &org
 		http := *c.HTTPOrganization
@@ -176,6 +192,16 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 		case "consumers-omitted":
 			// Leaving out an installed consumer, the session store, is refused.
 			org.Deletion.Profile.Consumers = slices.DeleteFunc(slices.Clone(org.Deletion.Profile.Consumers), func(c organization.DeletionConsumerContract) bool { return c.ID == "identity/session" })
+		case "api-key-revoker-unused":
+			// A revoker without organization-owned keys lacking archive
+			// revocation has nothing to revoke and is refused.
+			org.Deletion.Closure.APIKeyRevoker = &reference.APIKeyOrganizationArchiveConfiguration{ActorID: "reference-deletion-api-key-revoker", ActorPolicyNamespace: "identity", BatchSize: 10}
+			if candidate.APIKey != nil {
+				keys := *candidate.APIKey
+				keys.OrganizationOwned = false
+				candidate.APIKey = &keys
+				org.Deletion.Profile.Consumers = reference.OrganizationDeletionManifest(candidate)
+			}
 		case "consumers-uncomposed":
 			// Naming a consumer this graph does not compose is refused.
 			org.Deletion.Profile.Consumers = append(slices.Clone(org.Deletion.Profile.Consumers), organization.NewDeletionConsumerContract("identity/impersonation", 1))
@@ -187,6 +213,28 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 			t.Fatal("invalid deletion dependency accepted", mode)
 		}
 	}
+	// Organization-owned keys without archive revocation need the deletion's
+	// own revoker actor: composing them without one is refused by name.
+	if c.APIKey != nil {
+		candidate, org := c, *c.Organization
+		candidate.Organization = &org
+		deletion := *org.Deletion
+		org.Deletion = &deletion
+		keys := *c.APIKey
+		keys.OrganizationOwned, keys.OrganizationArchive = true, nil
+		candidate.APIKey = &keys
+		deletion.Profile.Consumers = reference.OrganizationDeletionManifest(candidate)
+		deletion.Closure.APIKeyRevoker = nil
+		var refused identity.InvalidInputError
+		if graph, err := reference.ComposeStores(candidate, deps); !errors.As(err, &refused) || refused.Field != "reference_organization_deletion_api_key_revoker" {
+			if err == nil {
+				bounded, stop := context.WithTimeout(context.Background(), time.Second)
+				_ = graph.Close(bounded)
+				stop()
+			}
+			t.Fatal("organization keys without a deletion revoker were not refused", err)
+		}
+	}
 }
 
 // Every identity, session, action-proof, organization, legal-hold and
@@ -194,6 +242,12 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 // moves the archive time past the restoration window.
 func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, cookies []*http.Cookie, csrf string) {
 	t.Helper()
+	if c.Organization.Deletion.Closure.APIKeyRevoker != nil {
+		// Provision the revoker actor's authority scope, as a deployment would.
+		if _, err := authority.InitializeAuthority(ctx, f.pool.Raw(), authority.AuthorityScope{TenantID: otpTenant, PolicyNamespace: archiveKeysNamespace, SubjectID: archiveKeysActor}, time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
 	sessions, err := features.Sessions()
 	if err != nil {
 		t.Fatal(err)
