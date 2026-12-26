@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the CAPTCHA variants of the username and verified-phone last-login
+  constructors, single and multi-factor.
+
 - Add username and verified-phone last-login sign-in constructors, single
   and multi-factor: NewUsernameSigninServiceWithLastLoginMethod,
   NewPhoneSigninServiceWithLastLoginMethod and their MFA variants.

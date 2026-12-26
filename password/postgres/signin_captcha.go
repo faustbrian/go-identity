@@ -151,6 +151,50 @@ func NewMFASigninServiceWithCaptchaAndLastLoginMethod(pool *database.Pool, c Sig
 	return attachSigninCaptcha(s, captcha)
 }
 
+// NewUsernameSigninServiceWithCaptchaAndLastLoginMethod is
+// NewUsernameSigninServiceWithCaptcha that also records method, as
+// NewUsernameSigninServiceWithLastLoginMethod does.
+func NewUsernameSigninServiceWithCaptchaAndLastLoginMethod(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig, policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SigninService, error) {
+	s, err := NewUsernameSigninServiceWithLastLoginMethod(pool, c, policy, method)
+	if err != nil {
+		return nil, err
+	}
+	return attachSigninCaptcha(s, captcha)
+}
+
+// NewPhoneSigninServiceWithCaptchaAndLastLoginMethod is
+// NewPhoneSigninServiceWithCaptcha that also records method, as
+// NewPhoneSigninServiceWithLastLoginMethod does.
+func NewPhoneSigninServiceWithCaptchaAndLastLoginMethod(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig, policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SigninService, error) {
+	s, err := NewPhoneSigninServiceWithLastLoginMethod(pool, c, policy, method)
+	if err != nil {
+		return nil, err
+	}
+	return attachSigninCaptcha(s, captcha)
+}
+
+// NewUsernameMFASigninServiceWithCaptchaAndLastLoginMethod is
+// NewUsernameMFASigninServiceWithCaptcha that also records method for
+// known-empty sessions. The challenge consumes the CAPTCHA use.
+func NewUsernameMFASigninServiceWithCaptchaAndLastLoginMethod(pool *database.Pool, c SigninConfig, m MFAChallengeConfig, captcha SigninCaptchaConfig, policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SigninService, error) {
+	s, err := NewUsernameMFASigninServiceWithLastLoginMethod(pool, c, m, policy, method)
+	if err != nil {
+		return nil, err
+	}
+	return attachSigninCaptcha(s, captcha)
+}
+
+// NewPhoneMFASigninServiceWithCaptchaAndLastLoginMethod is
+// NewUsernameMFASigninServiceWithCaptchaAndLastLoginMethod for the
+// verified-phone profile.
+func NewPhoneMFASigninServiceWithCaptchaAndLastLoginMethod(pool *database.Pool, c SigninConfig, m MFAChallengeConfig, captcha SigninCaptchaConfig, policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SigninService, error) {
+	s, err := NewPhoneMFASigninServiceWithLastLoginMethod(pool, c, m, policy, method)
+	if err != nil {
+		return nil, err
+	}
+	return attachSigninCaptcha(s, captcha)
+}
+
 // attachSigninCaptcha freezes the CAPTCHA configuration onto a composed
 // service and proves both the session and, with MFA, the challenge
 // coordinators accept its risk participant.
