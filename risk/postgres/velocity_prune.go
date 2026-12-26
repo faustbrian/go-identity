@@ -18,9 +18,10 @@ import (
 
 // VelocityPruneAge is how long after recording a velocity journal attempt
 // stays: the recovery's one-hour maximum counter window plus the one-hour
-// Valkey replay horizon (risk/valkey.ReplayHorizon). Past it no counter or
+// Valkey replay horizon (risk/valkey.ReplayHorizon), plus the largest
+// tolerated clock lead so a skewed clock never retries a pruned attempt. Past it no counter or
 // replay key the attempt wrote can still exist, so no recovery needs it.
-const VelocityPruneAge = velocityMaximumWindow + velocityReplayHorizon
+const VelocityPruneAge = velocityMaximumWindow + velocityReplayHorizon + identity.MaximumStampLead
 
 // velocityMaximumWindow is the recovery's maximum counter window and
 // velocityReplayHorizon the Valkey replay horizon; Reference checks the latter

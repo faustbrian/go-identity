@@ -12,10 +12,12 @@ import (
 )
 
 // DurableCounterPruneAge is how long after recording a durable counter
-// attempt stays: the one-hour maximum counter window. Past it no retry may
-// charge afresh (VelocityAttemptExpiredError), so its retained outcome is no
-// longer needed.
-const DurableCounterPruneAge = time.Hour
+// attempt stays: the one-hour maximum counter window plus the largest
+// tolerated clock lead between the application and the database. Past the
+// window no retry may charge afresh (VelocityAttemptExpiredError, judged on
+// the application clock), and the margin keeps a skewed application clock
+// from charging an attempt the prune already retired.
+const DurableCounterPruneAge = time.Hour + identity.MaximumStampLead
 
 // DurablePruneResult reports one bounded durable prune batch. Remaining
 // reports more prunable rows beyond the batch, or a scope a live writer held.
@@ -35,7 +37,9 @@ type DurablePruneResult struct {
 // standalone retention worker and inside the identity/risk anonymization wait.
 func (s DurableCounterStore) Prune(ctx context.Context, tenant string, limit int) (DurablePruneResult, error) {
 	var zero DurablePruneResult
-	if s.state == nil || ctx == nil || !s.state.tenants[tenant] || limit < 1 || limit > 1024 {
+	// Any well-formed tenant is accepted: a tenant outside the configured
+	// tenants can hold no durable rows, so it simply prunes nothing.
+	if s.state == nil || ctx == nil || !velocityPruneTenant.MatchString(tenant) || limit < 1 || limit > 1024 {
 		return zero, identity.InvalidInputError{Field: "risk_durable_counter_prune"}
 	}
 	if err := ctx.Err(); err != nil {
@@ -117,8 +121,13 @@ func (s DurableCounterStore) Prune(ctx context.Context, tenant string, limit int
 		}
 		attempts := int(tag.RowsAffected())
 		if attempts > 0 {
-			if _, err := tx.Exec(bounded, `UPDATE `+p.schema+`.durable_counter_scopes SET records=records-$3 WHERE namespace=$1 AND tenant_id=$2 AND records>=$3`, ns, tenant, attempts); err != nil {
+			tag, err := tx.Exec(bounded, `UPDATE `+p.schema+`.durable_counter_scopes SET records=records-$3 WHERE namespace=$1 AND tenant_id=$2 AND records>=$3`, ns, tenant, attempts)
+			if err != nil {
 				return zero, velocityPruneFailure(bounded)
+			}
+			// A records count below the retained attempts is corrupt custody.
+			if tag.RowsAffected() != 1 {
+				return zero, identity.UnavailableError{}
 			}
 		}
 		pruned += attempts
@@ -137,7 +146,7 @@ func (s DurableCounterStore) Prune(ctx context.Context, tenant string, limit int
 // recording plus DurableCounterPruneAge, and legacy attempts from their stored
 // legacy_through. Retained is false when no such row remains.
 func (s DurableCounterStore) RetainedThrough(ctx context.Context, tenant string, at time.Time) (time.Time, bool, error) {
-	if s.state == nil || ctx == nil || !s.state.tenants[tenant] || at.IsZero() {
+	if s.state == nil || ctx == nil || !velocityPruneTenant.MatchString(tenant) || at.IsZero() {
 		return time.Time{}, false, identity.InvalidInputError{Field: "risk_durable_counter_retained"}
 	}
 	if err := ctx.Err(); err != nil {

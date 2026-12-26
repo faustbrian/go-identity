@@ -78,9 +78,9 @@ func TestDurableCounterPruneRetiresExpiredUserDigests(t *testing.T) {
 	// moving the stored legacy_through through its own trigger-free path:
 	// recreate the fixture's retention row as if migrated two hours ago.
 	exec(`ALTER TABLE risk_store.durable_counter_retention DISABLE TRIGGER durable_counter_retention_immutable`)
-	exec(`UPDATE risk_store.durable_counter_retention SET legacy_through=legacy_through-interval '2 hours'`)
+	exec(`UPDATE risk_store.durable_counter_retention SET legacy_through=legacy_through-interval '3 hours'`)
 	exec(`ALTER TABLE risk_store.durable_counter_retention ENABLE TRIGGER durable_counter_retention_immutable`)
-	exec(`UPDATE risk_store.durable_counter_attempts SET recorded_at=recorded_at-interval '2 hours' WHERE recorded_at IS NOT NULL`)
+	exec(`UPDATE risk_store.durable_counter_attempts SET recorded_at=recorded_at-interval '3 hours' WHERE recorded_at IS NOT NULL`)
 	exec(`UPDATE risk_store.durable_counter_windows SET started_at=started_at-interval '2 hours',expires_at=expires_at-interval '2 hours'`)
 	// A live charge holding the scope is never waited on.
 	writer, err := config.Pool.Raw().Begin(ctx)
@@ -110,6 +110,14 @@ func TestDurableCounterPruneRetiresExpiredUserDigests(t *testing.T) {
 	}
 	if _, retained, err := store.RetainedThrough(ctx, "tenant", time.Now()); err != nil || retained {
 		t.Fatal("retained history remains after the prune", err)
+	}
+	// A tenant outside the configured tenants holds no durable rows: it prunes
+	// nothing and retains nothing, never an error.
+	if other, err := store.Prune(ctx, "unlisted-tenant", 8); err != nil || other.Pruned != 0 || other.Remaining {
+		t.Fatal("an unlisted tenant was refused", other, err)
+	}
+	if _, retained, err := store.RetainedThrough(ctx, "unlisted-tenant", time.Now()); err != nil || retained {
+		t.Fatal("an unlisted tenant reported retained history", err)
 	}
 	// A retry prepared a whole window ago never charges afresh.
 	var expired VelocityAttemptExpiredError
