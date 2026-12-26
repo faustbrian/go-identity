@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"errors"
 
 	emailpg "github.com/faustbrian/go-identity/email/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -27,7 +28,8 @@ func (s StoreSet) requireLaneOwnerStorage(ctx context.Context, n *userAnonymizat
 			continue
 		}
 		if err := kernel.RequireUserAnonymizeOwnerStorage(ctx, s.state.pool.Raw(), selected.shape); err != nil {
-			if _, ok := err.(UserAnonymizationOwnerStorageError); ok {
+			var storage UserAnonymizationOwnerStorageError
+			if errors.As(err, &storage) {
 				return err
 			}
 			return checkFailure(ctx, err)
