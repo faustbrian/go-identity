@@ -7,9 +7,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,10 +291,23 @@ func TestBaselineSigningHoldsKeyOnlyForJWTAndRedactsIt(t *testing.T) {
 	if !signing.jwt || signing.key != key || signing.kid != "kid-1" {
 		t.Fatal("JWT access dropped the signing key")
 	}
-	secret := key.D.String()
+	// The scalar is read through crypto/ecdh, never the deprecated field; a
+	// leak would show it as hex or decimal digits, or as its raw bytes.
+	private, err := key.ECDH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scalar := private.Bytes()
+	secrets := []string{hex.EncodeToString(scalar), new(big.Int).SetBytes(scalar).String(), string(scalar)}
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%d", "%x"} {
-		if text := fmt.Sprintf(verb, signing); strings.Contains(text, secret) || !strings.Contains(text, "[redacted]") {
-			t.Fatal("baseline signing formatting leaked the key", verb)
+		text := fmt.Sprintf(verb, signing)
+		if !strings.Contains(text, "[redacted]") {
+			t.Fatal("baseline signing formatting was not redacted", verb)
+		}
+		for _, secret := range secrets {
+			if strings.Contains(text, secret) {
+				t.Fatal("baseline signing formatting leaked the key", verb)
+			}
 		}
 	}
 }
