@@ -452,9 +452,10 @@ var organizationDeletionModuleFields = map[string][]string{
 
 // organizationDeletionReconciledConsumers lists the composed consumers whose
 // acknowledgement ReconcileOrganizationDeletion produces: the organization,
-// the session store and its cache, and API keys and their cache when the
-// organization archive revoker is selected. The rest stay pending until
-// their consumer is wired.
+// the session store and its cache, API keys and their cache, authorization
+// and its cache, the OAuth server and its OpenID Connect provider, and audit,
+// which the closure applies itself. Each is reconciled whenever it is
+// composed; the rest stay pending until their consumer is wired.
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
 	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": true, "identity/apikey/valkey": true,
 		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true}
