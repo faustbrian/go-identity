@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"testing"
@@ -40,5 +41,17 @@ func TestLockoutMigrationConfiguration(t *testing.T) {
 	}
 	if _, err := newLockoutProfile([32]byte{}); err != ErrInvalidConfiguration {
 		t.Fatal("zero key accepted")
+	}
+}
+
+// An active lockout stays ErrInvalidCommand to every caller; only the
+// counted consuming attempt tells it apart to answer a definite denial.
+func TestLockedOutRemainsInvalidCommand(t *testing.T) {
+	var err error = lockedOutError{}
+	if !errors.Is(err, ErrInvalidCommand) || err.Error() != ErrInvalidCommand.Error() {
+		t.Fatal("an active lockout changed its error class for existing callers")
+	}
+	if errors.As(ErrInvalidCommand, new(lockedOutError)) {
+		t.Fatal("an ordinary invalid command was taken for a lockout")
 	}
 }

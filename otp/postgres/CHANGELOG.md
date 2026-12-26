@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A consuming OTP attempt against an exhausted, expired or otherwise spent
+  challenge, or inside an active lockout, is a definite charged-denial
+  outcome (`otp.SigninDeniedError` for signin) with a working recovery,
+  instead of an unknown commit. Nothing more is charged. A suppressed send's
+  decoy answers the same.
+
 - A signin against a suppressed send is charged against the send's decoy
   challenge and returns `otp.SigninDeniedError` with its recovery, exactly
   like a wrong code, instead of `identity.ForbiddenError`. The decoy never

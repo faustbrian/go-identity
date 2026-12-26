@@ -207,11 +207,20 @@ func (p lockoutProfile) loadLockouts(ctx context.Context, query challengeQuery, 
 	}
 	for _, until := range deadlines {
 		if now.Before(until) {
-			return bad(ErrInvalidCommand)
+			return bad(lockedOutError{})
 		}
 	}
 	return locked, now, nil
 }
+
+// lockedOutError is an active lockout of the attempt's scope. It is
+// ErrInvalidCommand to every caller; only a counted consuming attempt tells
+// it apart, to answer it as a definite denial.
+type lockedOutError struct{}
+
+func (lockedOutError) Error() string { return ErrInvalidCommand.Error() }
+
+func (lockedOutError) Is(target error) bool { return target == ErrInvalidCommand }
 
 // Only a newly counted wrong-exhaustion decision may invoke this projection.
 // Persist it with the challenge count, audit and stable denied result in the

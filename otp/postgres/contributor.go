@@ -307,6 +307,11 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 		return w.Query(ctx, sql, args...)
 	}
 	locked, _, err := p.lockout.loadLockouts(ctx, query, p.schema, continuation.Scope)
+	if !metered && errors.As(err, new(lockedOutError)) {
+		// A locked-out scope cannot verify any code: the attempt is a
+		// definite denial with nothing charged, journaled like a wrong code.
+		return kernel.OTPAttemptDenied, nil
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -354,6 +359,12 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 		return 0, ErrInvalidCommand
 	}
 	snapshot, _ := row.challenge.Bindings()
+	if !metered && d.Outcome == otp.AttemptDenied && d.Version == snapshot.Version && snapshot.State != otp.ChallengeIssued {
+		// A challenge that is already exhausted, expired or terminal can
+		// never verify: the attempt is a definite denial with nothing left
+		// to charge, journaled like a wrong code, never a reservation retry.
+		return kernel.OTPAttemptDenied, nil
+	}
 	if d.Outcome == otp.AttemptReserved || !metered && d.Outcome == otp.AttemptChecked || d.Version == snapshot.Version {
 		return kernel.OTPAttemptUnchanged, nil
 	}
