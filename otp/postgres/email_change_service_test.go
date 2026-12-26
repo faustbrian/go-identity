@@ -29,10 +29,11 @@ func TestEmailChangeRequiresNativeOwners(t *testing.T) {
 			t.Fatal("zero source disclosed change recovery")
 		}
 	}
-	if s.UserAnonymizeOTPConsumerOperations() != nil {
+	zero := &otppg.EmailChangeService{}
+	if zero.UserAnonymizeOTPConsumerOperations() != nil {
 		t.Fatal("zero source named an anonymization consumer operation")
 	}
-	if _, err := s.RecoverUserAnonymizeOTPConsumer(context.Background(), nil, kernel.UserAnonymizeCascadeScope{}, "", kernel.UserAnonymizeConsumerSelection{}, nil); err == nil {
+	if _, err := zero.RecoverUserAnonymizeOTPConsumer(context.Background(), nil, kernel.UserAnonymizeCascadeScope{}, "", kernel.UserAnonymizeConsumerSelection{}, nil); err == nil {
 		t.Fatal("zero source recovered an anonymization consumer")
 	}
 }
