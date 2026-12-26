@@ -2,6 +2,7 @@ package reference
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -38,4 +39,43 @@ func TestUserAnonymizationOAuthServerSelection(t *testing.T) {
 	if err := attachUserAnonymizationOAuthServer(unbounded, ReferenceDependencies{}, referenceWorkflowProfiles{}, n); !errors.As(err, &invalid) {
 		t.Fatal("a zero batch size was accepted", err)
 	}
+}
+
+// The native histories cover exactly the installed storage: the checkpoint in
+// the home schema, device indexes in the device schema, and pairwise and hint
+// indexes in the OIDC schema when those suffixes are selected.
+func TestUserAnonymizationOAuthServerMigrations(t *testing.T) {
+	type want struct {
+		namespace, schema string
+		tables            []string
+	}
+	check := func(name string, got []UserAnonymizationOAuthServerMigration, expected []want) {
+		t.Helper()
+		if len(got) != len(expected) {
+			t.Fatal(name, "histories", len(got))
+		}
+		for i, w := range expected {
+			if got[i].Namespace != w.namespace || got[i].schema != w.schema || !slices.Equal(got[i].tables, w.tables) {
+				t.Fatal(name, "history", i, got[i].Namespace, got[i].schema, got[i].tables)
+			}
+			steps, err := got[i].Source.Load(t.Context())
+			if err != nil || len(steps) != len(w.tables) || len(got[i].Namespace) > userAnonymizationOAuthServerNamespaceLimit {
+				t.Fatal(name, "history source", i, len(steps), err)
+			}
+		}
+	}
+	device := &userAnonymizationOAuthServerState{sweep: []string{"oauth_device"}, deviceSchema: "oauth_device"}
+	check("device", device.migrations(nil), []want{
+		{"oauth_anon_ckpt_oauth_device", "oauth_device", []string{"user_anonymizations"}},
+		{"oauth_anon_dev_oauth_device", "oauth_device", []string{"devices_issuance_user", "devices_grant_user"}},
+	})
+	oidcState := &oauthConfidentialOIDCState{schema: "oauth_oidc", pairwise: &oauthConfidentialOIDCPairwiseState{}, logout: &oauthConfidentialOIDCLogoutState{}}
+	oidc := &userAnonymizationOAuthServerState{sweep: []string{"oauth_oidc", "oauth_user_key_history"}}
+	check("oidc", oidc.migrations(oidcState), []want{
+		{"oauth_anon_ckpt_oauth_oidc", "oauth_oidc", []string{"user_anonymizations"}},
+		{"oauth_anon_pw_oauth_oidc", "oauth_oidc", []string{"subject_bindings_user", "grant_subject_bindings_user"}},
+		{"oauth_anon_hint_oauth_oidc", "oauth_oidc", []string{"issued_id_token_hints_grant"}},
+	})
+	plain := &oauthConfidentialOIDCState{schema: "oauth_oidc"}
+	check("oidc without suffixes", oidc.migrations(plain), []want{{"oauth_anon_ckpt_oauth_oidc", "oauth_oidc", []string{"user_anonymizations"}}})
 }
