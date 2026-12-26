@@ -101,6 +101,12 @@
   (readiness reports `schema_incompatible`); Reference never installs or
   adopts this storage. The owners repeat the check inside each operation.
 
+- Composing the global-authority advance with One Tap now composes One
+  Tap's global-cascade consumer: the advance's ledger installs the proxy,
+  risk and One Tap acknowledgement-shape steps after 1500 and readiness
+  requires them. Call `WorkerSet.AcknowledgeOneTapGlobalCompromise` or
+  `AcknowledgeOneTapGlobalLogout` for each committed cascade; One Tap flows
+  started before it already fail, so the acknowledgement is proof-only.
 - `ReconcileOrganizationDeletion` settles the identity/impersonation
   consumer not applicable: impersonation holds no organization authority.
   Set `OrganizationDeletionClosureConfiguration.ImpersonationEvidenceKey`

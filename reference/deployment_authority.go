@@ -116,10 +116,24 @@ func (s StoreSet) globalAuthorityAdvanceMigrationCatalog(ctx context.Context, ca
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, migrationHistory{namespace: globalAuthorityAdvanceHistory, history: steps[len(steps)-1:],
-		owners: map[migrations.Version]ModuleID{version: "identity/postgres"},
-		guards: []migrationGuard{{version: version, schema: "identity", tables: []string{"global_authority_cascades", "global_authority_consumers"}}},
-	}), nil
+	history := steps[len(steps)-1:]
+	owners := map[migrations.Version]ModuleID{version: "identity/postgres"}
+	guards := []migrationGuard{{version: version, schema: "identity", tables: []string{"global_authority_cascades", "global_authority_consumers"}}}
+	if s.state.features.oneTap != nil {
+		// Composing One Tap with the cascade composes its consumer: widen the
+		// acknowledgement shape through the risk arm, which the One Tap arm
+		// must follow, so a cascade can never stay pending on One Tap.
+		shapes, err := oneTapGlobalConsumerMigrations(ctx, version+1)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, shapes...)
+		for _, step := range shapes {
+			owners[step.Version()] = "identity/postgres"
+		}
+		guards = append(guards, migrationGuard{version: shapes[len(shapes)-1].Version(), schema: "identity", constraints: []string{"global_authority_consumers.global_consumer_ack_shape_v3"}})
+	}
+	return append(catalog, migrationHistory{namespace: globalAuthorityAdvanceHistory, history: history, owners: owners, guards: guards}), nil
 }
 
 func (s StoreSet) checkGlobalAuthorityAdvanceStartup(ctx context.Context) error {

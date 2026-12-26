@@ -109,9 +109,12 @@ type featureState struct {
 	scimDeletionHistory                SCIMDeletionHistoryPhase
 	scimConnectionDeletionFinalization *scimConnectionDeletionFinalizationState
 
-	localePreferences                   *localePreferenceState
-	retainLocalePreferenceHistory       bool
-	globalAuthorityAdvance              *kernel.GlobalAuthorityAdvanceService
+	localePreferences             *localePreferenceState
+	retainLocalePreferenceHistory bool
+	globalAuthorityAdvance        *kernel.GlobalAuthorityAdvanceService
+	// oneTapGlobalContract is the identity/oauth/onetap contract the composed
+	// global advance froze; zero unless both the advance and One Tap compose.
+	oneTapGlobalContract                kernel.StatusConsumerContract
 	retainGlobalAuthorityAdvanceHistory bool
 
 	sessionTransfer                       *sessionTransferState
@@ -2437,6 +2440,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.archiveHoldHistory = c.RetainPrivacyArchiveHoldHistory || privacyArchiveHold != nil || s.features.archiveErasureHistory
 	s.features.globalAuthorityAdvance = globalAuthorityAdvance
 	s.features.retainGlobalAuthorityAdvanceHistory = c.RetainGlobalAuthorityAdvanceHistory || globalAuthorityAdvance != nil
+	if globalAuthorityAdvance != nil && s.features.oneTap != nil {
+		s.features.oneTapGlobalContract = c.GlobalAuthorityAdvance.ConsumerContracts[oneTapGlobalConsumerID]
+	}
 	s.features.adminSessionList = adminSessionList
 	s.features.adminSessionRevoke = adminSessionRevoke
 	s.features.adminAuthorization = adminAuthorization

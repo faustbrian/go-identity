@@ -812,6 +812,7 @@ type signupGraphExtensions struct {
 	oneTapPopup                          bool
 	oneTapAssertion                      bool
 	oneTapProviderEpoch                  *referenceOneTapProviderEpochFixture
+	oneTapGlobal                         *referenceOneTapGlobalFixture
 	oneTapSignup                         bool
 	oneTapSignupReadiness                bool
 	oneTapRedirect                       bool
@@ -3589,6 +3590,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.oneTapProviderEpoch; fixture != nil {
 		fixture.configure(t, &c, deps)
 	}
+	if fixture := extensions.oneTapGlobal; fixture != nil {
+		fixture.configure(t, &c)
+	}
 	if extensions.sessionCache != nil {
 		extensions.sessionCache.configure(t, &c)
 	}
@@ -6334,6 +6338,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if oneTapSelected {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if fixture := extensions.oneTapGlobal; fixture != nil {
+				fixture.prove(t, ctx, c, deps, features, workers, client, network.URL, origin, oneTapSigning)
+				return
+			}
 			if fixture := extensions.oneTapProviderEpoch; fixture != nil {
 				fixture.prove(t, ctx, c, deps, workers, client, network.URL, origin, oneTapSigning)
 				return
