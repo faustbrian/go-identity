@@ -24,7 +24,7 @@ module="${CI_MODULE:-reference}"
 case "$module" in
   reference | password/postgres | postgres | session/postgres | mfa/postgres | risk/postgres | apikey/postgres | \
     delivery/postgres | otp/postgres | i18n | anonymous/postgres | magiclink/postgres | http/organization/consumer) ;;
-  *) echo "CI_MODULE must be reference or password/postgres" >&2; exit 2 ;;
+  *) echo "CI_MODULE must name a module this fixture serves (see the allowlist)" >&2; exit 2 ;;
 esac
 pg_bin="${PG_BIN:?PG_BIN must name the PostgreSQL bin directory}"
 # The tests require a clean absolute root, so drop TMPDIR's trailing slash.
@@ -135,6 +135,9 @@ if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
   [[ "$(printf '%s' "$reply" | tr -d '\r' | grep -c '^+OK$')" == 2 ]] || { echo "could not add the reference Valkey credential" >&2; exit 1; }
   export IDENTITY_REFERENCE_VALKEY_PORT="$sport" IDENTITY_REFERENCE_TRUST_FILE="$VALKEY_TLS_STANDALONE_CA_FILE"
   export APIKEY_VALKEY_ENDPOINT="rediss://127.0.0.1:$sport" APIKEY_VALKEY_CA_FILE="$VALKEY_TLS_STANDALONE_CA_FILE" APIKEY_VALKEY_PASSWORD_FILE="$VALKEY_TLS_STANDALONE_PASSWORD_FILE"
+  # The risk velocity TLS tests read the same replica-free primary by name.
+  export IDENTITY_RISK_VALKEY_TEST_ENDPOINT="$VALKEY_TLS_STANDALONE_ENDPOINT" IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE="$VALKEY_TLS_STANDALONE_PASSWORD_FILE" \
+    IDENTITY_RISK_VALKEY_TEST_CA="$VALKEY_TLS_STANDALONE_CA_FILE"
   cache="$work/session-cache"
   mkdir -m 0700 "$cache"
   printf '%s' "$sport" >"$cache/port"
