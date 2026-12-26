@@ -268,13 +268,18 @@ func TestReferenceMigrationPlanFeaturePrerequisites(t *testing.T) {
 		t.Fatal(err)
 	}
 	partial, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: []reference.ModuleID{"identity/postgres"}})
-	if err != nil || len(partial.Plan.Steps) != 7 || partial.Plan.Modules[0].Version != 9 {
+	// The shared suffix is followed by the composition ledger, the other
+	// identity/postgres history every graph installs.
+	if err != nil || len(partial.Plan.Steps) != 8 || partial.Plan.Modules[0].Version != 9 {
 		t.Fatal("completed prerequisite requires unselected later owners", partial, err)
 	}
-	for i, step := range partial.Plan.Steps {
+	for i, step := range partial.Plan.Steps[:7] {
 		if step.Owner != "identity/postgres" || step.ToVersion != uint64(1012+i) {
 			t.Fatal("unselected future migrations added", step)
 		}
+	}
+	if ledger := partial.Plan.Steps[7]; ledger.Owner != "identity/postgres" || ledger.ID != "1_identity_user_anonymization_composition" || ledger.FromVersion != 0 || ledger.ToVersion != 1 {
+		t.Fatal("composition ledger missing from the identity/postgres plan", ledger)
 	}
 	// Install only the real root-outbox source in its independent namespace.
 	source, err := migrations.NewFSSource(fixtureMigrationFiles{fs.FS(outboxpg.Migrations())}, ".")
