@@ -134,9 +134,10 @@ CREATE TABLE public.identity_test_settlement_events(event_id text PRIMARY KEY,co
 	// The policy decides each scope on its own: it denies one tenant, and it
 	// sees exactly the scope's tenant and user, never a configured one.
 	var decided []string
+	denyAll := false
 	policy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 5, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
 		decided = append(decided, string(dc.Request.Tenant)+"/"+string(dc.Request.Resource.ID))
-		if dc.Request.Tenant == "other-tenant" {
+		if dc.Request.Tenant == "other-tenant" || denyAll {
 			return authorization.Decision{Outcome: authorization.Deny, Revision: dc.PolicyRevision}, nil
 		}
 		return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision}, nil
@@ -301,9 +302,20 @@ CREATE TRIGGER identity_test_reopen_settlement AFTER INSERT ON identity.identity
 		t.Fatal("install the reopen barrier", err)
 	}
 	var reopenedConflict identity.ConflictError
-	if _, err := service.Settle(ctx, id(), settle); !errors.As(err, &reopenedConflict) {
+	reopenedID := id()
+	if _, err := service.Settle(ctx, reopenedID, settle); !errors.As(err, &reopenedConflict) {
 		t.Fatal("a closure reopened after the snapshot did not conflict", err)
 	}
+	// The conflicted attempt left a NotCommitted record. A retry of that
+	// command under a policy that now denies the scope is Forbidden before
+	// any reservation: denial discloses no record, so it never reaches
+	// ReserveCommand, and nothing settles.
+	denyAll = true
+	var deniedRetry identity.ForbiddenError
+	if _, err := service.Settle(ctx, reopenedID, settle); !errors.As(err, &deniedRetry) {
+		t.Fatal("a denied retry after a NotCommitted attempt was not Forbidden", err)
+	}
+	denyAll = false
 	if state, status, userVersion := terminal(); state != "pending" || status != "suspended" || userVersion != "4" {
 		t.Fatal("a reopened closure wrote terminal state", state, status, userVersion)
 	}
