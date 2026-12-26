@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -142,5 +143,37 @@ func TestOneTapLinkRecoveryReportsAnUnfinishedLink(t *testing.T) {
 	}
 	if crossed, err := completion.RecoverFlowLink(ctx, flow.FlowID, auth.NewBearerCredential(signinCookie)); err == nil || crossed.Outcome == identity.CommitOutcomeCommitted {
 		t.Fatal("another flow's cookie recovered this link", crossed.Outcome, err)
+	}
+}
+
+// Flow-bound recovery refuses the first user's own cookie once its flow has
+// expired: possession is bound to the flow's original lifetime.
+func TestOneTapLinkFlowRecoveryRefusesAnExpiredFlow(t *testing.T) {
+	f := newOneTapLinkCallbackFixture(t)
+	ctx := f.ctx
+	started, err := f.link.StartLink(ctx, f.request(t, "flow-recovery-first"))
+	flow, delivered := started.Browser()
+	if err != nil || !delivered {
+		t.Fatal("start the link flow", err)
+	}
+	request := f.callback(t, flow, "flow-recovery-subject")
+	if result, err := f.completion.Link(ctx, request); err != nil || result.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("link the flow", result.Outcome, err)
+	}
+	if own, err := f.completion.RecoverFlowLink(ctx, flow.FlowID, request.FlowCookie); err != nil || own.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("the flow's own cookie did not recover the commit", own.Outcome, err)
+	}
+	late := f.start
+	late.Issuance.Clock = oneTapCallbackGrantClock{now: flow.ExpiresAt.Add(time.Second)}
+	lateLink, err := NewAssertionOneTapLinkStartService(f.pool, oneTapLinkStartConfig(late, f.oneTapLinkSignedIn.completion))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lateCompletion, err := NewAssertionOneTapLinkCompletionService(lateLink, OneTapLinkCompletionConfig{ConfigurationID: "onetap-link-completion-v1", FlowKeys: map[uint32]session.DigestKey{1: late.Issuance.LookupKey}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expired, err := lateCompletion.RecoverFlowLink(ctx, flow.FlowID, request.FlowCookie); err == nil || expired.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("an expired flow's cookie recovered the link", expired.Outcome, err)
 	}
 }

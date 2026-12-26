@@ -123,7 +123,8 @@ commit and 202 while in progress or unknown; it never sets a session, CSRF or
 flow cookie. After a 202 or a lost answer, repeat the same callback within the
 flow's lifetime: a link already committed for the flow answers 200 from
 `RecoverLink`, which is bound to the original flow cookie because the link
-ends the session that started it; it is never shown as a refusal. The native owners authenticate the session and token.
+ends the session that started it; it is never shown as a refusal. The native
+owners authenticate the session and token.
 
 ## Public configured-provider catalog
 
