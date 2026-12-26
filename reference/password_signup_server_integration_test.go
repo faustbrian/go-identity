@@ -1163,6 +1163,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.phoneTOTP = extensions.phoneTOTP
 	f.phoneTOTPOnly = extensions.phoneTOTPOnly
 	f.phoneTOTPHTTP = extensions.phoneTOTPHTTP
+	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
 	f.phoneResetRollback = extensions.phoneResetRollback
@@ -1312,7 +1313,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	network := httptest.NewUnstartedServer(nil)
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa || extensions.usernameSigninCaptcha != nil && extensions.usernameSigninCaptcha.mfa || extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa {
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
@@ -2961,6 +2962,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Username.TOTP.Challenge.AllowedMethods = []string{"totp", "security-key"}
 			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
 		}
+		if journey := extensions.usernameSigninCaptcha; journey != nil && journey.mfa {
+			// The CAPTCHA-verified enrolled account completes with its key; a
+			// short continuation lets the journey expire one.
+			c.Username.TOTP.Challenge.AllowedMethods = []string{"totp", "security-key"}
+			c.Username.TOTP.Challenge.Lifetime = 3 * time.Second
+			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
+		}
 		if extensions.usernameTOTPOnly {
 			c.PasswordSignin.MFA, c.PasswordSignin.TOTP, c.PasswordSignin.Recovery, c.PasswordSignin.OTP = nil, nil, nil, nil
 			c.HTTPMFA.PasswordTOTPVerify = false
@@ -2994,6 +3002,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.PhoneSignin = &reference.PhoneSigninConfiguration{Policy: c.Phone.Policy}
 		if extensions.phoneTOTP {
 			c.PhoneSignin.TOTP = &reference.PhoneTOTPConfiguration{Challenge: *c.PasswordSignin.MFA, Completion: *c.PasswordSignin.TOTP}
+			if journey := extensions.phoneSigninCaptcha; journey != nil && journey.mfa {
+				// The CAPTCHA-verified enrolled account completes with its key;
+				// a short continuation lets the journey expire one.
+				c.PhoneSignin.TOTP.Challenge.AllowedMethods = []string{"totp", "security-key"}
+				c.PhoneSignin.TOTP.Challenge.Lifetime = 3 * time.Second
+				configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
+			}
 			if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.phone {
 				c.PhoneSignin.TOTP.Challenge.AllowedMethods = []string{"totp", "security-key"}
 				// The no-usable-factor account enrolls a real email OTP factor.
@@ -4478,7 +4493,7 @@ END $$`); err != nil {
 		config.HTTP.Network.Limits.MaximumBodyBytes = 65536
 		config.HTTP.Network.Limits.MaximumFields = 128
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa || extensions.usernameSigninCaptcha != nil && extensions.usernameSigninCaptcha.mfa || extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa {
 		config.HTTP.Network.TenantHosts = []identityhttp.TenantHost{{Host: "identity.example", TenantID: otpTenant}}
 	}
 	if extensions.passkeyInventoryToolkit || extensions.passkeyRenameToolkit || extensions.passkeyRemovalToolkit || extensions.passkeyLoginToolkit {
@@ -5538,7 +5553,7 @@ END $$`); err != nil {
 		t.Cleanup(target.Close)
 		bearerTarget = referenceBearerHTTPSEndpoint{client: target.Client(), base: target.URL, origin: referenceBearerTargetOrigin}
 	}
-	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa {
+	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa || extensions.usernameSigninCaptcha != nil && extensions.usernameSigninCaptcha.mfa || extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa {
 		if extensions.oauthProxyPreviewConsumer != nil {
 			client.Transport = referenceOAuthProxyPreviewConsumerTransport{next: client.Transport, host: strings.TrimPrefix(origin, "https://")}
 		} else {

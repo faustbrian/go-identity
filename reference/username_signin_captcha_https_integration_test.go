@@ -30,7 +30,11 @@ import (
 )
 
 type referenceUsernameSigninCaptchaJourney struct {
-	provider, deniedToken         string
+	provider, deniedToken string
+	// mfa continues the CAPTCHA-verified attempt to a security-key MFA
+	// challenge; mfaStarted marks that part of the journey.
+	mfa                           bool
+	mfaStarted                    atomic.Bool
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
 	providerCalls                 func() int32
@@ -84,6 +88,16 @@ func TestReferencePostgresUsernameSigninCaptchaHTTPS(t *testing.T) {
 	}
 }
 
+// A CAPTCHA-verified username/password attempt of an enrolled account
+// continues to MFA; the challenge consumes the CAPTCHA use.
+func TestReferencePostgresUsernameSigninCaptchaMFAHTTPS(t *testing.T) {
+	journey := &referenceUsernameSigninCaptchaJourney{provider: "hcaptcha", mfa: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true, usernameTOTP: true, securityKeys: true, usernameSigninCaptcha: journey})
+	if !journey.proved.Load() {
+		t.Fatal("username CAPTCHA MFA journey was skipped")
+	}
+}
+
 func (j *referenceUsernameSigninCaptchaJourney) configure(t *testing.T, c *reference.StoreConfiguration) reference.PasswordSigninCaptchaConfiguration {
 	t.Helper()
 	fixture := reference.StoreConfiguration{PasswordSignup: &reference.PasswordSignupConfiguration{}}
@@ -111,7 +125,7 @@ func (j *referenceUsernameSigninCaptchaJourney) configure(t *testing.T, c *refer
 	now := c.PasswordSignin.Native.Verifier.Now
 	c.PasswordSignin.Native.Verifier.Now = func() time.Time {
 		if flow, _ := j.originalFlow.Load().(string); flow != "" {
-			if j.verifies.Load() != 2 {
+			if !j.mfaStarted.Load() && j.verifies.Load() != 2 {
 				t.Error("username password comparison preceded valid CAPTCHA")
 			}
 			j.comparisons.Add(1)
@@ -158,6 +172,31 @@ func (j *referenceUsernameSigninCaptchaJourney) prove(t *testing.T, ctx context.
 	const name = "STRASSE"
 	const candidate = "synthetic-registration-password"
 	callback := origin + "/reset"
+	if j.mfa {
+		j.mfaStarted.Store(true)
+		invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
+		signin := func(token string) referenceCaptchaMFAStarted {
+			t.Helper()
+			response, wire := invoke(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "username"}, "", "", nil)
+			var flow sessionhttp.PreAuthResponse
+			if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued {
+				t.Fatal("username CAPTCHA MFA flow", response.StatusCode)
+			}
+			j.originalFlow.Store(string(flow.FlowID))
+			body := map[string]any{"flowID": flow.FlowID, "username": name, "password": candidate, "callbackURL": callback}
+			if token != "" {
+				body["captchaToken"] = token
+			}
+			cookies := response.Cookies()
+			response, wire = invoke(http.MethodPost, "/v1/username/signin", body, "", "", cookies)
+			s := referenceCaptchaMFAStarted{flow: flow.FlowID, cookies: cookies, response: response, path: "/v1/username/signin", body: body}
+			_ = json.Unmarshal(wire, &s.out)
+			return s
+		}
+		proveReferenceCaptchaMFA(t, ctx, f, invoke, origin, user, "username_signin_captcha", &j.verifies, &j.comparisons, signin)
+		j.proved.Store(true)
+		return
+	}
 	transport := *client
 	transport.Jar = nil
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

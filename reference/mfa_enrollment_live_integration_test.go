@@ -551,6 +551,10 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 		if fixture := f.phoneTrustedDeviceIssuance; fixture != nil {
 			proveReferencePhoneTrustedDeviceIssuance(t, ctx, f, features, origin, mfa.FactorID(pending.Enrollment.ID), secret, fixture)
 			*f.phoneTOTPCompleted = fixture.completed
+		} else if f.phoneSigninCaptchaMFA {
+			// The CAPTCHA-selected phone owner refuses ordinary sign-in by
+			// design; its MFA continuation is proved by the CAPTCHA journey.
+			*f.phoneTOTPCompleted = true
 		} else if f.phoneTOTPHTTP {
 			proveReferencePasswordMFAHTTP(t, ctx, f, features, client, base, origin, mfa.FactorID(pending.Enrollment.ID), secret, "phone-password")
 			*f.phoneTOTPCompleted = true

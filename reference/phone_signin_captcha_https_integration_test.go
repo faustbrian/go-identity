@@ -30,6 +30,10 @@ import (
 )
 
 type referencePhoneSigninCaptchaJourney struct {
+	// mfa continues the CAPTCHA-verified attempt to a security-key MFA
+	// challenge; mfaStarted marks that part of the journey.
+	mfa                           bool
+	mfaStarted                    atomic.Bool
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
 	providerCalls                 func() int32
@@ -77,6 +81,19 @@ func TestReferencePostgresPhonePasswordSigninCaptchaHTTPS(t *testing.T) {
 	}
 }
 
+// A CAPTCHA-verified phone/password attempt of an enrolled account continues
+// to MFA; the challenge consumes the CAPTCHA use.
+func TestReferencePostgresPhonePasswordSigninCaptchaMFAHTTPS(t *testing.T) {
+	journey := &referencePhoneSigninCaptchaJourney{mfa: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, mfaEnrollment: true,
+		securityKeys: true, phoneSigninCaptcha: journey,
+	}, true)
+	if !journey.proved.Load() {
+		t.Fatal("phone CAPTCHA MFA journey was skipped")
+	}
+}
+
 func (j *referencePhoneSigninCaptchaJourney) configure(t *testing.T, c *reference.StoreConfiguration) reference.PasswordSigninCaptchaConfiguration {
 	t.Helper()
 	fixture := reference.StoreConfiguration{PasswordSignup: &reference.PasswordSignupConfiguration{}}
@@ -100,7 +117,7 @@ func (j *referencePhoneSigninCaptchaJourney) configure(t *testing.T, c *referenc
 		// Enrollment and its later email/password session are real consumers of
 		// this shared verifier; only the selected phone attempt is measured.
 		if flow, _ := j.originalFlow.Load().(string); flow != "" {
-			if j.verifies.Load() != 2 {
+			if !j.mfaStarted.Load() && j.verifies.Load() != 2 {
 				t.Error("phone password comparison preceded valid CAPTCHA")
 			}
 			j.comparisons.Add(1)
@@ -146,6 +163,37 @@ func (j *referencePhoneSigninCaptchaJourney) prove(t *testing.T, ctx context.Con
 	t.Helper()
 	const number = "+12025550123"
 	const candidate = "synthetic-registration-password"
+	if j.mfa {
+		j.mfaStarted.Store(true)
+		invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
+		signin := func(token string) referenceCaptchaMFAStarted {
+			t.Helper()
+			response, wire := invoke(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "phone-password", "identifier": number, "remember": false}, "", "", nil)
+			var flow sessionhttp.PreAuthResponse
+			if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued {
+				t.Fatal("phone CAPTCHA MFA flow", response.StatusCode)
+			}
+			j.originalFlow.Store(string(flow.FlowID))
+			body := map[string]any{"flowID": flow.FlowID, "phoneNumber": number, "password": candidate, "callbackURL": callback, "remember": false}
+			if token != "" {
+				body["captchaToken"] = token
+			}
+			cookies := response.Cookies()
+			response, wire = invoke(http.MethodPost, "/v1/phone/password-signin", body, "", "", cookies)
+			s := referenceCaptchaMFAStarted{flow: flow.FlowID, cookies: cookies, response: response, path: "/v1/phone/password-signin", body: body}
+			_ = json.Unmarshal(wire, &s.out)
+			return s
+		}
+		proveReferenceCaptchaMFA(t, ctx, f, invoke, origin, user, "phone_signin_captcha", &j.verifies, &j.comparisons, signin)
+		j.originalFlow.Store("")
+		// The shared journey signs this account in again by email afterwards:
+		// return it to known-empty factor authority.
+		if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1,active_factors=0 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+			t.Fatal(err)
+		}
+		j.proved.Store(true)
+		return
+	}
 	transport := *client
 	transport.Jar = nil
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

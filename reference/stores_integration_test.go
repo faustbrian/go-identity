@@ -97,6 +97,7 @@ type liveStores struct {
 	phoneTOTP                      bool
 	phoneTOTPOnly                  bool
 	phoneTOTPHTTP                  bool
+	phoneSigninCaptchaMFA          bool
 	phoneTOTPRollback              bool
 	phoneTOTPCompleted             *bool
 	phoneTrustedDeviceIssuance     *referencePhoneTrustedDeviceIssuanceFixture
