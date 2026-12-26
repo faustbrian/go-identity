@@ -28,6 +28,7 @@ require (
 	github.com/faustbrian/go-oauth-server v0.0.0-20261226031048-3e4c622324b4 // indirect
 	github.com/faustbrian/go-password/v2 v2.1.0 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
+	go.uber.org/goleak v1.3.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
