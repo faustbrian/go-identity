@@ -67,9 +67,10 @@ func composeUserAnonymizationOTP(c StoreConfiguration, d ReferenceDependencies, 
 		selection: kernel.UserAnonymizeConsumerSelection{ID: "identity/otp", Contract: contract, RetentionPolicyVersion: n.RetentionPolicyVersion}}, nil
 }
 
-// Routes key each recoverer's operations on the identity a reserved challenge
-// retains. Two operations with one route, even under different schemas, can't
-// be told apart from storage, so composition refuses them.
+// Routes key each recoverer's operations on the identity a pending consumer
+// is routed by: what its reserved challenge retains plus the schema its
+// journal claim retains. One operation named twice can't be told apart, so
+// composition refuses it.
 func userAnonymizationOTPRoutes(recoverers []otppg.UserAnonymizeOTPConsumerRecoverer) (map[otppg.UserAnonymizeOTPConsumerRoute]otppg.UserAnonymizeOTPConsumerRecoverer, error) {
 	routes := make(map[otppg.UserAnonymizeOTPConsumerRoute]otppg.UserAnonymizeOTPConsumerRecoverer)
 	for _, r := range recoverers {

@@ -94,7 +94,8 @@ func (fakeOTPRecoverer) RecoverUserAnonymizeOTPConsumer(context.Context, pgx.Tx,
 
 // Routes key on the retained identity, not the operation ID: a pending phone
 // enrollment confirmation never reaches the signup verification recoverer,
-// and two operations that differ only by schema are refused.
+// two operations that differ only by schema get distinct routes, and one
+// operation named by two recoverers is refused.
 func TestUserAnonymizationOTPRoutesByRetainedIdentity(t *testing.T) {
 	signup := kernel.PhoneSignupVerifyRegistration().Operation
 	enrollment := identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.verify", SchemaID: "identity.phone.verify.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
@@ -111,9 +112,15 @@ func TestUserAnonymizationOTPRoutesByRetainedIdentity(t *testing.T) {
 	confirm := identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.otp-verify", SchemaID: "mfa-otp-enrollment-confirm", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	stepUp := confirm
 	stepUp.SchemaID = "mfa-otp-step-up"
+	pair, err := userAnonymizationOTPRoutes([]otppg.UserAnonymizeOTPConsumerRecoverer{fakeOTPRecoverer{operations: []identity.FeatureOperation{confirm}}, fakeOTPRecoverer{operations: []identity.FeatureOperation{stepUp}}})
+	if err != nil || len(pair) != 2 {
+		t.Fatal("two operations that differ only by schema were not composed as distinct routes", err)
+	}
+	if pair[otppg.UserAnonymizeOTPConsumerRouteOf(confirm)] == nil || pair[otppg.UserAnonymizeOTPConsumerRouteOf(stepUp)] == nil {
+		t.Fatal("a schema-only route lost its recoverer")
+	}
 	for name, recoverers := range map[string][]otppg.UserAnonymizeOTPConsumerRecoverer{
-		"schema-only pair": {fakeOTPRecoverer{operations: []identity.FeatureOperation{confirm}}, fakeOTPRecoverer{operations: []identity.FeatureOperation{stepUp}}},
-		"same operation":   {fakeOTPRecoverer{operations: []identity.FeatureOperation{signup}}, fakeOTPRecoverer{operations: []identity.FeatureOperation{signup}}},
+		"same operation": {fakeOTPRecoverer{operations: []identity.FeatureOperation{signup}}, fakeOTPRecoverer{operations: []identity.FeatureOperation{signup}}},
 	} {
 		var invalid identity.InvalidInputError
 		if _, err := userAnonymizationOTPRoutes(recoverers); !errors.As(err, &invalid) || invalid.Field != "reference_user_anonymization_otp_route_collision" {
