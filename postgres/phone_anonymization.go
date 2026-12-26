@@ -188,6 +188,9 @@ func (p *PhoneLifecycleContributor) ContributeLifecycle(ctx context.Context, c P
 	if err != nil {
 		return zero, err
 	}
+	if err := RequireUserAnonymizeOwnerStorage(call, tx, UserAnonymizePhoneStorageShape()); err != nil {
+		return zero, err
+	}
 	if admission.CommandID != c.CommandID || admission.UserVersion != c.ExpectedVersion || admission.PrivacyEpoch != c.PrivacyEpoch {
 		return zero, identity.ConflictError{}
 	}
@@ -253,6 +256,9 @@ func (p *PhoneLifecycleContributor) ReadUserAnonymizePhoneCompletion(ctx context
 	}
 	call, cancel := context.WithTimeout(ctx, p.config.MaximumDuration)
 	defer cancel()
+	if err := RequireUserAnonymizeOwnerStorage(call, tx, UserAnonymizePhoneStorageShape()); err != nil {
+		return identity.LifecycleAcknowledgementV1{}, err
+	}
 	stored, err := p.read(call, tx, scope)
 	if err != nil {
 		return identity.LifecycleAcknowledgementV1{}, phoneCompletionPending(err)
@@ -280,9 +286,25 @@ func (p *PhoneLifecycleContributor) PurgeExpiredPhoneVerificationHistory(ctx con
 	}
 	call, cancel := context.WithTimeout(ctx, p.config.MaximumDuration)
 	defer cancel()
-	tag, err := p.pool.Raw().Exec(call, `DELETE FROM identity.phone_verification_history_retired WHERE ctid IN (
+	tx, err := p.pool.Raw().BeginTx(call, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return 0, readFailure(call, err)
+	}
+	defer func() {
+		//glippy:ignore context/no-background -- bounded rollback must release this owned transaction after caller cancellation
+		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer stop()
+		_ = tx.Rollback(release)
+	}()
+	if err := RequireUserAnonymizeOwnerStorage(call, tx, UserAnonymizePhoneStorageShape()); err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(call, `DELETE FROM identity.phone_verification_history_retired WHERE ctid IN (
  SELECT ctid FROM identity.phone_verification_history_retired WHERE tenant_id=$1 AND retain_until<=pg_catalog.clock_timestamp() LIMIT $2)`, string(tenant), limit)
 	if err != nil {
+		return 0, readFailure(call, err)
+	}
+	if err := tx.Commit(call); err != nil {
 		return 0, readFailure(call, err)
 	}
 	return int(tag.RowsAffected()), nil

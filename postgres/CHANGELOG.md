@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `RequireUserAnonymizeOwnerStorage`, `UserAnonymizeOwnerStorageShape`
+  and the typed `UserAnonymizeOwnerStorageError` (unwraps to unavailable) to
+  verify an anonymize consumer's operator-installed storage: exact column
+  sets, named triggers and their functions, indexes and constraints. Add
+  `UserAnonymizePhoneStorageShape` and `EmailAnonymizationRetirementConstraint`.
+  `PhoneLifecycleContributor` now runs the check inside the transaction of
+  `ContributeLifecycle`, `ReadUserAnonymizePhoneCompletion` and
+  `PurgeExpiredPhoneVerificationHistory`, which now runs in its own
+  transaction; missing or altered storage refuses with no writes.
+
 - Add `Coordinator.QueryExecutedRequestPreparation`: reads a request-key
   mapping's original input when its command journaled under another
   registration of the same contributor and operation ID, such as a send
