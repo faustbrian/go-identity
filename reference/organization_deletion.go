@@ -739,6 +739,8 @@ func organizationDeletionProjection(f FeatureSet) (*organizationpg.Repository, e
 // organization, so none can belong to this one. The check runs in the
 // transaction that records the acknowledgements; an organization key found
 // anyway is a configuration fault, and the consumers stay pending.
+// The organization_id column is the sole store of key ownership: the
+// organization migration adds it with CHECK((user_id IS NULL) <> (organization_id IS NULL)).
 func (d *organizationDeletionState) acknowledgeNoOrganizationKeys(ctx context.Context, r OrganizationDeletionReconcileRequest, profile identity.LifecycleEventProfileV1, event string, acknowledged func(string) bool) error {
 	consumers := []struct {
 		id  string
