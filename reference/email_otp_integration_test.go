@@ -315,9 +315,17 @@ func proveReferenceEmailOTPVerification(t *testing.T, ctx context.Context, f liv
 				t.Fatal("distinct wrong submission escaped attempt policy", err)
 			}
 		}
+		// The attempt after exhaustion is a definite denial with its own
+		// recovery and nothing charged, never an unknown commit.
 		out, err := service.EmailVerify(ctx, completion)
-		if err == nil || out.Outcome == identity.CommitOutcomeCommitted || out.Address != (identity.IdentifierProjection{}) {
-			t.Fatal("correct code bypassed exhausted attempt budget")
+		if err == nil || out.Outcome != identity.CommitOutcomeNotCommitted || out.CommandID == "" || out.Address != (identity.IdentifierProjection{}) {
+			t.Fatal("correct code on an exhausted challenge was not a definite denial", err, out.Outcome)
+		}
+		for range 2 {
+			history, err := service.RecoverEmailVerify(ctx, otp.EmailVerifyRecoveryRequest{TenantID: otpTenant, UserID: user, Caller: recoveryCaller, Flow: flow, Recovery: out.Recovery})
+			if err != nil || history.CommandID != out.CommandID || history.Outcome != identity.CommitOutcomeNotCommitted || history.Address != (identity.IdentifierProjection{}) {
+				t.Fatal("an exhausted verification attempt's recovery changed its outcome", err, history.Outcome)
+			}
 		}
 		assertEmailOTPUnchanged(t, ctx, f, user, pending, sent.CommandID, 3)
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT failed_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&failed); err != nil || failed != 3 {
