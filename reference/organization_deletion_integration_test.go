@@ -132,6 +132,8 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 			SessionEvidenceKey: referenceDeletionKey(44), SessionCacheEvidenceKey: referenceDeletionKey(45), APIKeyEvidenceKey: referenceDeletionKey(46), APIKeyCacheEvidenceKey: referenceDeletionKey(47), SessionBatchLimit: 50,
 			AuthorizationEvidenceKey: referenceDeletionKey(48), AuthorizationBatchLimit: 50, AuthorizationCacheEvidenceKey: referenceDeletionKey(49),
 			OAuthServerEvidenceKey: referenceDeletionKey(50), OIDCEvidenceKey: referenceDeletionKey(51), OAuthBatchLimit: 50,
+			DeliveryEvidenceKey: referenceDeletionKey(52), DeliveryBatchLimit: 16, DeliveryAuditActorID: referenceDeletionReconciler, DeliveryAuditCorrelationID: "reference-organization-deletion",
+			DeliveryAuditPolicyID: "reference-organization-deletion", DeliveryAuditPolicyVersion: 1,
 			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
@@ -153,7 +155,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 
 func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
 	t.Helper()
-	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "consumers-omitted", "consumers-uncomposed", "api-key-revoker-unused"} {
+	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "delivery-key", "delivery-limit", "delivery-audit", "delivery-audit-token", "delivery-untracked", "consumers-omitted", "consumers-uncomposed", "api-key-revoker-unused"} {
 		candidate, org := c, *c.Organization
 		candidate.Organization = &org
 		http := *c.HTTPOrganization
@@ -192,6 +194,23 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 			org.Deletion.Closure.SessionEvidenceKey = identity.LifecycleAcknowledgementEvidenceKey{}
 		case "session-limit":
 			org.Deletion.Closure.SessionBatchLimit = 0
+		case "delivery-key":
+			org.Deletion.Closure.DeliveryEvidenceKey = identity.LifecycleAcknowledgementEvidenceKey{}
+		case "delivery-limit":
+			// The delivery consumer retires at most 16 payloads per pass.
+			org.Deletion.Closure.DeliveryBatchLimit = 17
+		case "delivery-audit":
+			org.Deletion.Closure.DeliveryAuditPolicyVersion = 0
+		case "delivery-audit-token":
+			// The delivery consumer accepts only [A-Za-z0-9_-]{1,64}
+			// attribution; anything else fails startup.
+			org.Deletion.Closure.DeliveryAuditActorID = "svc:deletion"
+		case "delivery-untracked":
+			// Retiring payloads with their audit transitions needs delivery
+			// state tracking.
+			selected := *candidate.Delivery
+			selected.Enqueue.StateTracking = false
+			candidate.Delivery = &selected
 		case "consumers-omitted":
 			// Leaving out an installed consumer, the session store, is refused.
 			org.Deletion.Profile.Consumers = slices.DeleteFunc(slices.Clone(org.Deletion.Profile.Consumers), func(c organization.DeletionConsumerContract) bool { return c.ID == "identity/session" })
@@ -333,7 +352,27 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 		}
 		return string(out.Proof.ProofID)
 	}
-	if code, wire, _ := call(owner, "/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": 1, "reason": "operator-request", "proofID": proof(organization.Archive)}, "deletion-archive", nil); code != 200 {
+	// The owner invites the privacy administrator and resends the invitation
+	// before either message is sent: the resend replaces the delivery the
+	// invitation names, so the send's queued payload is reachable only
+	// through its send command. The deletion must retire both.
+	var invitations []identity.CommandID
+	code, wire, _ := call(owner, "/v1/organization/invitation-send", map[string]any{"organizationID": org, "organizationVersion": uint64(1), "recipientUserID": admin.user, "recipientIdentifierID": admin.identifier}, "deletion-invitation-send", nil)
+	var sent organizationhttp.InvitationSendResponse
+	if code != 200 || json.Unmarshal(wire, &sent) != nil || !sent.Committed || sent.InvitationID == "" || sent.DeliveryState != "queued" {
+		t.Fatal("invitation before deletion", code, string(wire))
+	}
+	code, wire, _ = call(owner, "/v1/organization/invitation/resend", map[string]any{"organizationID": org, "organizationVersion": uint64(1), "invitationID": sent.InvitationID, "invitationVersion": uint64(1)}, "deletion-invitation-resend", nil)
+	var resent organizationhttp.InvitationResendResponse
+	if code != 200 || json.Unmarshal(wire, &resent) != nil || !resent.Committed || resent.DeliveryState != "queued" {
+		t.Fatal("invitation resend before deletion", code, string(wire))
+	}
+	invitations = append(invitations, sent.CommandID, resent.CommandID)
+	active, err := port.GetLifecycle(ctx, organization.ReadRequest{Authentication: owner.auth, OrganizationID: org, CorrelationID: "deletion-archive-version"})
+	if err != nil {
+		t.Fatal("active organization read", err)
+	}
+	if code, wire, _ := call(owner, "/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": active.Organization.Version, "reason": "operator-request", "proofID": proof(organization.Archive)}, "deletion-archive", nil); code != 200 {
 		t.Fatal("archive before deletion", code, string(wire))
 	}
 	// The 30-day restoration window is satisfied by test-only backdating of
@@ -421,7 +460,7 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 		t.Fatal("the deletion-pending cascade is not durable", status, cascade, err)
 	}
 	proveReferenceOrganizationFixtureDelete(t, ctx, referenceOrganizationFixtureDeleter{t: t, f: f, features: features, owner: owner, admin: admin, call: call, device: device}, org)
-	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, fresh)
+	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, fresh, invitations)
 	if orgKey != "" {
 		// The deletion's own revoker revoked the organization's key.
 		var status apikey.KeyStatus
@@ -490,7 +529,7 @@ var referenceDeletionAuditKey = func() identity.LifecycleAcknowledgementEvidence
 // is exactly the composed consumers, so the reconciler's own
 // acknowledgements complete it; the organization is deleted once, keeping its
 // slug for the tombstone.
-func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, org organization.ID, plan organizationhttp.DeletionPlanResponse) {
+func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, org organization.ID, plan organizationhttp.DeletionPlanResponse, invitations []identity.CommandID) {
 	t.Helper()
 	composed, err := features.OrganizationDeletionComposedConsumers()
 	if err != nil || !slices.Contains(composed, "organization") || !slices.Contains(composed, "identity/session") || !slices.Contains(composed, "audit") || !slices.Contains(composed, "authorization") {
@@ -512,6 +551,9 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
 	}
 	// Audit settles only in the closure Work itself.
 	settled := slices.DeleteFunc(slices.Clone(reconciled), func(consumer string) bool { return consumer == "audit" })
+	if slices.Contains(composed, "identity/delivery") {
+		proveReferenceOrganizationDeletionDelivery(t, ctx, f, features, closer, org, plan, request, reconciled, invitations)
+	}
 	if len(unwired) > 0 {
 		proveReferenceOrganizationDeletionPending(t, ctx, f, features, closer, org, plan, request, composed, reconciled, settled)
 	}
@@ -539,6 +581,12 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
  (SELECT count(*)::int FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$3 AND consumer_id='authorization' AND status='applied')`, otpTenant, cascade, string(plan.CascadeID)).Scan(&receipts, &audits, &authorizations); err != nil || receipts != 1 || audits != 1 || authorizations != 1 {
 		t.Fatal("the closure did not apply audit and authorization exactly once", receipts, audits, authorizations, err)
 	}
+	if slices.Contains(composed, "identity/delivery") {
+		var deliveryAck string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT string_agg(status,',') FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id='identity/delivery'`, otpTenant, string(plan.CascadeID)).Scan(&deliveryAck); err != nil || deliveryAck != "applied" {
+			t.Fatal("the delivery consumer did not acknowledge applied once through the reconciler", deliveryAck, err)
+		}
+	}
 	if slices.Contains(composed, "oauth-server") {
 		if !slices.Contains(reconciled, "oauth-server") || !slices.Contains(reconciled, "oauth-server/oidc") || slices.Contains(unwired, "oauth-server") || slices.Contains(unwired, "oauth-server/oidc") {
 			t.Fatal("the OAuth server consumers were not reconciled", reconciled)
@@ -561,13 +609,25 @@ func installReferenceOrganizationDeletionIndex(t *testing.T, ctx context.Context
 	if err != nil {
 		return
 	}
+	applyReferenceNativeHistory(t, ctx, pool, reference.OrganizationDeletionSessionMigrationNamespace, source)
+	// A graph composing the identity/delivery consumer also needs the
+	// organization owner's invitation delivery index.
+	if source, err = stores.OrganizationDeletionDeliveryMigrationSource(); err == nil {
+		applyReferenceNativeHistory(t, ctx, pool, reference.OrganizationDeletionDeliveryMigrationNamespace, source)
+	}
+}
+
+// applyReferenceNativeHistory applies one native-only history with the native
+// runner under its namespace, outside any transaction.
+func applyReferenceNativeHistory(t *testing.T, ctx context.Context, pool *database.Pool, namespace string, source migrations.Source) {
+	t.Helper()
 	db := stdlib.OpenDBFromPool(pool.Raw())
 	defer db.Close()
 	backend, err := migrationdb.New(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if backend, err = backend.ForNamespace(reference.OrganizationDeletionSessionMigrationNamespace); err != nil {
+	if backend, err = backend.ForNamespace(namespace); err != nil {
 		t.Fatal(err)
 	}
 	runner, err := migrations.NewRunner(source, backend)
@@ -575,7 +635,7 @@ func installReferenceOrganizationDeletionIndex(t *testing.T, ctx context.Context
 		t.Fatal(err)
 	}
 	if _, err := runner.Up(ctx); err != nil {
-		t.Fatal("apply the organization deletion session index", err)
+		t.Fatal("apply the native history", namespace, err)
 	}
 }
 
@@ -670,4 +730,61 @@ func issueReferenceDeletionOrganizationKey(t *testing.T, ctx context.Context, c 
 		t.Fatal("the issued organization key is not live")
 	}
 	return record.ID
+}
+
+// proveReferenceOrganizationDeletionDelivery runs the identity/delivery
+// consumer against the organization owner's real invitation tables. The
+// resent invitation's message is first put with the provider before its
+// expiry (the one direct SQL here, standing in for a provider still holding
+// it): the reconciler retires the send's queued payload, which only its send
+// command names, and the deletion pends without the delivery
+// acknowledgement. Once the provider settles that message the delivery
+// consumer acknowledges applied.
+func proveReferenceOrganizationDeletionDelivery(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, closer *organizationpg.DeletionClosureService, org organization.ID, plan organizationhttp.DeletionPlanResponse, request reference.OrganizationDeletionReconcileRequest, reconciled []string, invitations []identity.CommandID) {
+	t.Helper()
+	if !slices.Contains(reconciled, "identity/delivery") || len(invitations) != 2 {
+		t.Fatal("the delivery consumer is not reconciled", reconciled, invitations)
+	}
+	command := func(id identity.CommandID) []byte {
+		raw, err := base64.RawURLEncoding.DecodeString(string(id))
+		if err != nil || len(raw) != 16 {
+			t.Fatal("invitation command", id, err)
+		}
+		return raw
+	}
+	send, resend := command(invitations[0]), command(invitations[1])
+	payload := func(id []byte) (string, bool) {
+		t.Helper()
+		var state string
+		var held bool
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT state,ciphertext IS NOT NULL FROM identity.delivery_intents WHERE tenant_id=$1 AND command_id=$2`, otpTenant, id).Scan(&state, &held); err != nil {
+			t.Fatal("invitation delivery", err)
+		}
+		return state, held
+	}
+	for _, id := range [][]byte{send, resend} {
+		if state, held := payload(id); state != "planned" || !held {
+			t.Fatal("an invitation message was not queued before the deletion", state, held)
+		}
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.delivery_intents SET state='submitted' WHERE tenant_id=$1 AND command_id=$2`, otpTenant, resend); err != nil {
+		t.Fatal("hand the resent message to the provider", err)
+	}
+	if got, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || got != organization.CascadeDeletionPending {
+		t.Fatal("a deletion with an invitation message at the provider did not pend", got, err)
+	}
+	if state, held := payload(send); state != "cancelled" || held {
+		t.Fatal("the send's queued payload a resend replaced was not retired", state, held)
+	}
+	if state, held := payload(resend); state != "submitted" || !held {
+		t.Fatal("a payload at the provider before its expiry was erased", state, held)
+	}
+	done, err := closer.SettledConsumers(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
+	if err != nil || slices.Contains(done, "identity/delivery") {
+		t.Fatal("the waiting delivery consumer acknowledged", done, err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.delivery_intents SET state='confirmed',ciphertext=NULL,envelope_key_id=NULL,payload_erased_at=clock_timestamp() WHERE tenant_id=$1 AND command_id=$2`, otpTenant, resend); err != nil {
+		t.Fatal("the provider settles the resent message", err)
+	}
+	t.Log("organization deletion delivery proof complete")
 }

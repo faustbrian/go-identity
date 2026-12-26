@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- ReconcileOrganizationDeletion runs the identity/delivery consumer. It
+  retires the deleted organization's queued invitation payloads, including
+  a send a resend replaced, and erases expired ones already with the
+  provider; an unexpired one with the provider keeps the deletion pending.
+  A graph composing delivery with organization deletion requires delivery
+  state tracking and the new OrganizationDeletionClosureConfiguration
+  Delivery* keys, batch limit and audit attribution, and installs
+  go-organization's invitation delivery index under
+  OrganizationDeletionDeliveryMigrationNamespace
+  (StoreSet.OrganizationDeletionDeliveryMigrationSource), outside any
+  transaction, before readiness. The audit identifiers must be 1..64 of
+  [A-Za-z0-9_-]. Keep delivery payload envelope and digest keys until
+  every queued invitation intent sealed with them has expired or settled:
+  a retired key leaves that organization's deletion pending.
+
 - Phone/password sign-in over HTTPS completes with the account's remembered
   device whenever PhoneSignin.TrustedDeviceUse is selected, and the
   phone-password TOTP completion issues one when PhoneSignin.TOTP selects

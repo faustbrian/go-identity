@@ -67,6 +67,12 @@ func (OrganizationDeletionConfig) Format(s fmt.State, _ rune) {
 // names in organization.invitations and in its resend effects. It runs
 // inside the caller's transaction, which must also record the acknowledgement
 // with the organization owner. It owns no goroutine.
+//
+// Each payload is authenticated with the keys that sealed it before it is
+// retired, so keep delivery payload envelope and digest keys retained until
+// every queued invitation intent sealed with them has expired or settled. A
+// payload whose key was retired fails the pass as unavailable, and that
+// organization's deletion stays pending.
 type OrganizationDeletionDeliveryConsumer struct {
 	pool    *database.Pool
 	custody *intentStore

@@ -28,6 +28,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	organization "github.com/faustbrian/go-organization"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
 // OrganizationDeletionConfiguration selects native organization deletion up
@@ -96,6 +97,19 @@ type OrganizationDeletionClosureConfiguration struct {
 	OAuthServerEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
 	OIDCEvidenceKey        identity.LifecycleAcknowledgementEvidenceKey
 	OAuthBatchLimit        int
+	// DeliveryEvidenceKey seals the identity/delivery consumer, which retires
+	// the deleted organization's invitation payloads DeliveryBatchLimit
+	// (1..16) at a time with their protected delivery audit transitions,
+	// attributed to DeliveryAuditActorID, DeliveryAuditCorrelationID and the
+	// DeliveryAuditPolicyID policy at DeliveryAuditPolicyVersion. All are
+	// required when the delivery consumer is composed, which also requires
+	// delivery state tracking.
+	DeliveryEvidenceKey        identity.LifecycleAcknowledgementEvidenceKey
+	DeliveryBatchLimit         int
+	DeliveryAuditActorID       identity.ActorID
+	DeliveryAuditCorrelationID string
+	DeliveryAuditPolicyID      string
+	DeliveryAuditPolicyVersion uint64
 	// APIKeyRevoker is the service actor that revokes a deleted
 	// organization's keys when APIKey.OrganizationOwned is selected without
 	// APIKey.OrganizationArchive, and only then. Provision it like the archive
@@ -138,13 +152,15 @@ type organizationDeletionState struct {
 	// sessionSchema is the session store schema the consumer reads.
 	sessionSchema string
 	// oauth selects the OAuth server consumers.
-	oauth      organizationDeletionOAuth
+	oauth organizationDeletionOAuth
+	// delivery is the identity/delivery consumer; nil when not composed.
+	delivery   *organizationDeletionDelivery
 	cascadeKey [32]byte
 	mu         sync.Mutex
 	plans      *organizationpg.DeletionPlanService
 }
 
-func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService) (*organizationDeletionState, error) {
+func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, envelopeKeys envelope.KeyProvider, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService) (*organizationDeletionState, error) {
 	d := n.Deletion
 	primary := d.Primary
 	if n.Lifecycle == nil || d.CascadeKey == ([32]byte{}) || proofs == nil || proofs.native == nil || primary.Action != string(organization.Delete) || primary.Audience != n.Core.Lifecycle.ProofAudience || primary.Transport != session.CredentialBearer || len(primary.CSRFKeys) != 0 {
@@ -206,6 +222,10 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, err
 	}
+	deliveries, err := composeOrganizationDeletionDelivery(c, envelopeKeys, composed, d.Closure)
+	if err != nil {
+		return nil, err
+	}
 	config := organizationpg.DeletionPlanConfig{Profile: d.Profile, Primary: source}
 	// Every check that needs no database runs now, so misconfiguration fails
 	// startup instead of every request.
@@ -225,7 +245,7 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, oauth: oauth, cascadeKey: d.CascadeKey}, nil
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, oauth: oauth, delivery: deliveries, cascadeKey: d.CascadeKey}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -453,12 +473,13 @@ var organizationDeletionModuleFields = map[string][]string{
 // organizationDeletionReconciledConsumers lists the composed consumers whose
 // acknowledgement ReconcileOrganizationDeletion produces: the organization,
 // the session store and its cache, API keys and their cache, authorization
-// and its cache, the OAuth server and its OpenID Connect provider, and audit,
+// and its cache, the OAuth server and its OpenID Connect provider, delivery,
+// and audit,
 // which the closure applies itself. Each is reconciled whenever it is
 // composed; the rest stay pending until their consumer is wired.
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
 	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": true, "identity/apikey/valkey": true,
-		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true}
+		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true, "identity/delivery": true}
 	return slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return !wired[consumer] })
 }
 
@@ -587,6 +608,9 @@ func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f Fe
 		return err
 	}
 	if err = d.reconcileOAuth(ctx, r, profile, event, acknowledged); err != nil {
+		return err
+	}
+	if err = d.reconcileDelivery(ctx, r, profile, event, acknowledged); err != nil {
 		return err
 	}
 	if !slices.Contains(d.reconciled, "identity/apikey") {
