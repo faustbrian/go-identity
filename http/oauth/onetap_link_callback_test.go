@@ -39,10 +39,10 @@ func oneTapLinkCallbackFixture(t *testing.T) (oauthhttp.OneTapAssertionCallbackC
 			}
 			return p.result, p.err
 		},
-		RecoverLink: func(_ context.Context, flow identity.PreAuthTransactionID, _ oauthhttp.OneTapLinkSession) (oauthhttp.OneTapLinkHTTPResult, error) {
+		RecoverLink: func(_ context.Context, in oauthhttp.OneTapAssertionHTTPInput) (oauthhttp.OneTapLinkHTTPResult, error) {
 			p.recoveries++
-			if flow == "" {
-				t.Fatal("recovery lost the flow")
+			if in.FlowID == "" || in.FlowCookie.Token() == "" {
+				t.Fatal("recovery lost the flow or its cookie")
 			}
 			return p.recovered, p.recoverErr
 		}}

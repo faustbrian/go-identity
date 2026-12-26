@@ -54,12 +54,14 @@ type OneTapAssertionCallbackConfig struct {
 	// provider identity to that session's user. It issues no session. Without
 	// the session cookie, Complete serves the request unchanged.
 	Link func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error)
-	// RecoverLink is required with Link: it reads the signed-in user's
-	// historical link outcome for a flow. When Link refuses a callback whose
-	// flow was already consumed, the handler answers from it, so a link that
-	// committed but whose answer was lost or pending is reported as linked on
-	// the same retried request, never as a refusal.
-	RecoverLink func(context.Context, identity.PreAuthTransactionID, OneTapLinkSession) (OneTapLinkHTTPResult, error)
+	// RecoverLink is required with Link: it reads the historical link outcome
+	// of the callback's flow for the browser that holds its original flow
+	// cookie. A committed link ends the session that started it, so recovery
+	// is bound to the flow, not the session. When Link refuses a callback, the
+	// handler answers from it, so a link that committed but whose answer was
+	// lost or pending is reported as linked on the same retried request within
+	// the flow's lifetime, never as a refusal.
+	RecoverLink func(context.Context, OneTapAssertionHTTPInput) (OneTapLinkHTTPResult, error)
 }
 
 // OneTapLinkHTTPResult is the native link command's outcome. It carries no
@@ -184,7 +186,7 @@ func wireOneTapLinkCallback(op *identityhttp.WireOperation, sessionCookie string
 		return op
 	}
 	description, _ := definition["description"].(string)
-	definition["description"] = description + " Signed-in link mode: the X-CSRF-Token header selects it and then requires the original session cookie, or the callback is refused; a session cookie without the header is ignored and the callback signs in. It links the provider identity to that session's user, answers 200 {status: linked, commitOutcome, commandID} on commit and 202 while in progress or unknown, and never sets a session, CSRF or flow cookie. After a 202 or a lost answer, repeat the same request: a link this user already committed for the flow answers 200 linked, never a refusal."
+	definition["description"] = description + " Signed-in link mode: the X-CSRF-Token header selects it and then requires the original session cookie, or the callback is refused; a session cookie without the header is ignored and the callback signs in. It links the provider identity to that session's user, answers 200 {status: linked, commitOutcome, commandID} on commit and 202 while in progress or unknown, and never sets a session, CSRF or flow cookie. After a 202 or a lost answer, repeat the same request within the flow lifetime: a link already committed for the flow answers 200 linked from flow-bound recovery, never a refusal."
 	parameters, _ := definition["parameters"].([]any)
 	definition["parameters"] = append(parameters, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": false, "description": "Selects link mode, which then requires the session cookie.", "schema": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}})
 	if responses, ok := definition["responses"].(map[string]any); ok {
@@ -216,7 +218,7 @@ func wireOneTapLinkCallback(op *identityhttp.WireOperation, sessionCookie string
 // recoveringOneTapLink answers a refused link callback from the user's
 // historical outcome for the same flow. A refusal stands unless recovery
 // finds that this user's link of the flow committed or is still pending.
-func recoveringOneTapLink(link func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error), recover func(context.Context, identity.PreAuthTransactionID, OneTapLinkSession) (OneTapLinkHTTPResult, error)) func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error) {
+func recoveringOneTapLink(link func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error), recover func(context.Context, OneTapAssertionHTTPInput) (OneTapLinkHTTPResult, error)) func(context.Context, OneTapAssertionHTTPInput, OneTapLinkSession) (OneTapLinkHTTPResult, error) {
 	return func(ctx context.Context, in OneTapAssertionHTTPInput, s OneTapLinkSession) (OneTapLinkHTTPResult, error) {
 		out, err := link(ctx, in, s)
 		var forbidden identity.ForbiddenError
@@ -224,7 +226,7 @@ func recoveringOneTapLink(link func(context.Context, OneTapAssertionHTTPInput, O
 		if err == nil || !errors.As(err, &forbidden) && !errors.As(err, &conflict) {
 			return out, err
 		}
-		recovered, recoverErr := recover(ctx, in.FlowID, s)
+		recovered, recoverErr := recover(ctx, in)
 		if recoverErr == nil && (recovered.Outcome == identity.CommitOutcomeCommitted || recovered.Outcome == identity.CommitOutcomeInProgress) {
 			return recovered, nil
 		}

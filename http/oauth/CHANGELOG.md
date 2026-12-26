@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `OneTapAssertionCallbackConfig.RecoverLink` now takes the callback input
+  and is bound to the original flow cookie, because a committed link ends the
+  session that started it; a retried callback within the flow's lifetime
+  still answers linked.
 - Add the One Tap signed-in explicit link mode on the existing routes:
   `OneTapStartConfig.StartLink` with `SessionCookie`, and
   `OneTapAssertionCallbackConfig.Link` with `RecoverLink` and
