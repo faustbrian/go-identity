@@ -81,3 +81,38 @@ func TestPasswordSigninEffectLastLoginMethodRequiresExplicitPasswordSelection(t 
 		t.Fatal("recording selection bypassed native command custody")
 	}
 }
+
+func TestIdentifierPasswordSigninEffectLastLoginMethodRequiresItsOperationAndMethod(t *testing.T) {
+	c := Config{Schema: "session_store", MaximumDuration: time.Second}
+	p := IdentifierAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"username", "phone-password"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, refused := range []struct {
+		name, operation string
+		policy          session.LastLoginMethodPolicy
+		method          session.LoginMethodID
+	}{
+		{"email operation", "identity.password.signin", policy, "username"},
+		{"unknown operation", "identity.username.signup", policy, "username"},
+		{"empty operation", "", policy, "username"},
+		{"disallowed method", "identity.username.signin", policy, "password"},
+		{"empty method", "identity.phone.password-signin", policy, ""},
+		{"inactive policy", "identity.username.signin", session.LastLoginMethodPolicy{}, "username"},
+	} {
+		if effect, err := NewIdentifierPasswordSigninEffectWithLastLoginMethod(c, p, refused.policy, refused.operation, refused.method); effect != nil || !errors.Is(err, session.ErrInvalidSessionCommand) {
+			t.Fatal("identifier last-login recorder accepted", refused.name, err)
+		}
+	}
+	for _, selected := range []struct {
+		operation string
+		method    session.LoginMethodID
+	}{{"identity.username.signin", "username"}, {"identity.phone.password-signin", "phone-password"}} {
+		if effect, err := NewIdentifierPasswordSigninEffectWithLastLoginMethod(c, p, policy, selected.operation, selected.method); effect == nil || err != nil {
+			t.Fatal("identifier last-login recorder refused", selected.operation, err)
+		}
+	}
+}
