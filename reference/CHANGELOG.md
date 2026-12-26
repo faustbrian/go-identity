@@ -115,6 +115,9 @@
   installing `OAuthProxyGlobalConsumerMigrationSource` and
   `RiskGlobalConsumerMigrationSource` yourself on that primary; keep the chain
   listed with `RetainGlobalConsumerShapeHistory` after deselecting the advance.
+  A primary that already carries a self-installed suffix is refused at startup
+  and is never adopted; the platform is pre-production, so recreate that
+  database rather than reconciling it.
 - With One Tap composed beside the advance, call
   `WorkerSet.AcknowledgeOneTapGlobalCompromise` or
   `AcknowledgeOneTapGlobalLogout` with the separate operator-owned pool for

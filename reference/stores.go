@@ -112,7 +112,9 @@ type StoreConfiguration struct {
 	// graph's exact deployment. It never mounts an HTTP route.
 	GlobalAuthorityAdvance *kernel.GlobalAuthorityAdvanceServiceConfig
 	// RetainGlobalAuthorityAdvanceHistory keeps the installed native history
-	// visible without enabling the operator handle.
+	// visible without enabling the operator handle. A primary that ever
+	// composed the advance also has the consumer shape chain applied, so set
+	// RetainGlobalConsumerShapeHistory too when deselecting it.
 	RetainGlobalAuthorityAdvanceHistory bool
 	// RetainGlobalConsumerShapeHistory keeps the global-consumer
 	// acknowledgement-shape chain (proxy, risk and One Tap, 1501-1506) visible
