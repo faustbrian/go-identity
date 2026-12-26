@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A password/MFA session completed with OTP or a security key, like TOTP,
+  may carry a selected organization. Recovery-code completions still may
+  not.
+
 - Fix: a password, passkey or OAuth primary proof may lead a completed
   factor's VerifiedAt, and the factor's ValidUntil may lie five minutes plus
   the lead after it, by at most `identity.MaximumStampLead`. These record

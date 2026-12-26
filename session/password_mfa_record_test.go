@@ -145,6 +145,8 @@ func TestMFARecordOrganizationStaysPasswordPrimaryOnly(t *testing.T) {
 	if _, err := newSessionWithMFA(spec, OTPAuthentication{}, MagicLinkAuthentication{}, factor); err != nil {
 		t.Fatal("organization-selected password/MFA record refused", err)
 	}
+	// TOTP, OTP and security-key completions may carry a selected
+	// organization; a recovery-code completion may not.
 	for _, method := range []string{"otp", "recovery-code", "security-key"} {
 		metadata, _ := factor.Bindings()
 		metadata.Method = method
@@ -155,8 +157,12 @@ func TestMFARecordOrganizationStaysPasswordPrimaryOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := newSessionWithMFA(spec, OTPAuthentication{}, MagicLinkAuthentication{}, other); err == nil {
-			t.Fatal("organization-selected non-TOTP password/MFA record admitted", method)
+		_, err = newSessionWithMFA(spec, OTPAuthentication{}, MagicLinkAuthentication{}, other)
+		if method == "recovery-code" && err == nil {
+			t.Fatal("organization-selected recovery-code password/MFA record admitted")
+		}
+		if method != "recovery-code" && err != nil {
+			t.Fatal("organization-selected password/MFA record refused", method, err)
 		}
 	}
 	oauth, oauthFactor := oauthMFARecordFixture(t)
@@ -170,4 +176,31 @@ func passwordMFAOrganizationSelectionBinding(t *testing.T, s SessionSpec) identi
 	t.Helper()
 	op := OrganizationSelectionOperation()
 	return identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: s.TenantID, UserID: s.UserID, ActorID: identity.ActorID(s.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: s.SessionID, PolicyID: "session-policy", PolicyVersion: 1, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: "correlation-a"}
+}
+
+func TestPasswordMFARecordSelectsAnOrganizationForEachSessionFactor(t *testing.T) {
+	for _, method := range []string{"otp", "security-key"} {
+		spec, factor := passwordMFARecordFixture(t)
+		metadata, _ := factor.Bindings()
+		metadata.Method = method
+		other, err := NewMFAAuthentication(metadata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := newSessionWithMFA(spec, OTPAuthentication{}, MagicLinkAuthentication{}, other)
+		if err != nil {
+			t.Fatal(method, err)
+		}
+		selection := ActiveOrganizationSelection{TenantID: "tenant", SessionID: "session", SessionVersion: 1, OrganizationID: "org", Authority: AuthorityBinding{ScopeKey: "organization", Version: 1}}
+		command, err := NewOrganizationSelectionCommand(passwordMFAOrganizationSelectionBinding(t, spec), record, selection)
+		if err != nil {
+			t.Fatal("a password/MFA session could not select an organization", method, err)
+		}
+		c, _ := command.Bindings()
+		next, _ := c.Successor.Bindings()
+		vector, _ := next.Authority.Bindings()
+		if c.Successor.MFAAuthentication() != other || !vector.Organization.Present || vector.ActiveOrganizationID != "org" {
+			t.Fatal("selection lost the factor or the organization", method)
+		}
+	}
 }
