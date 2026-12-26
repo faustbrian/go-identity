@@ -285,7 +285,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql]
+    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
