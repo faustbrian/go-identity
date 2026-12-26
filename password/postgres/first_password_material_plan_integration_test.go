@@ -35,6 +35,15 @@ type firstPasswordMaterialPlanPhase struct {
 	reached bool
 }
 
+// AdmitFeaturePreparation scopes admission to this registered witness, not
+// the embedded material phase, which is not itself a registered owner.
+func (p *firstPasswordMaterialPlanPhase) AdmitFeaturePreparation(_ context.Context, w kernel.Work, c identity.Command) error {
+	if _, _, _, err := w.FeatureScope(p); err != nil {
+		return err
+	}
+	return p.ValidateFeatureCommand(c, kernel.CommandPlan{})
+}
+
 func (p *firstPasswordMaterialPlanPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if err := w.RequireFeatureCommand(ctx, p, c); err != nil {
 		return identity.FeatureReceipt{}, err
@@ -142,7 +151,8 @@ SELECT tenant_id,user_id,'passkey-1',9,'argon2id',$1 FROM identity.users WHERE s
 				if err != nil {
 					t.Fatal(err)
 				}
-				registry, err := kernel.NewContributorRegistry([]kernel.Contributor{directory, audits, outbox, p})
+				otp := &firstPasswordMaterialOTP{command: c}
+				registry, err := kernel.NewContributorRegistry([]kernel.Contributor{directory, audits, outbox, p, otp})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -150,11 +160,11 @@ SELECT tenant_id,user_id,'passkey-1',9,'argon2id',$1 FROM identity.users WHERE s
 				if err != nil {
 					t.Fatal(err)
 				}
-				plan, err := coordinator.PrepareCommandPlan(s.Binding, c, firstPasswordMaterialPlan(t, s.Binding, registry.Descriptors()))
+				plan, err := prepareFirstPasswordMaterialOTP(ctx, pool, coordinator, otp, s.Binding, firstPasswordMaterialPlan(t, s.Binding, registry.Descriptors()))
 				if err != nil {
 					t.Fatal(err)
 				}
-				reservation, _, err := coordinator.ReserveCommand(ctx, s.Binding, c, plan)
+				reservation, _, err := coordinator.ReserveOTPCommand(ctx, s.Binding, c, plan)
 				if err != nil {
 					t.Fatal(err)
 				}

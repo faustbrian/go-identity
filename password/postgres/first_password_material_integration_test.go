@@ -65,6 +65,15 @@ func (*firstPasswordMaterialPhase) RecoverParticipant(context.Context, kernel.Re
 	return kernel.RecoveryUnknown, password.ErrPasswordWork
 }
 
+// AdmitFeaturePreparation binds the OTP-consuming first-password command to
+// this exact feature owner before the kernel admits its input.
+func (p *firstPasswordMaterialPhase) AdmitFeaturePreparation(_ context.Context, w kernel.Work, c identity.Command) error {
+	if _, _, _, err := w.FeatureScope(p); err != nil {
+		return err
+	}
+	return p.ValidateFeatureCommand(c, kernel.CommandPlan{})
+}
+
 func (p *firstPasswordMaterialPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	receipt := identity.FeatureReceipt{Operation: kernel.FirstPasswordRegistration().Operation, AfterVersion: 1}
 	if p.mode == "missing-material" {
@@ -224,7 +233,8 @@ func TestFirstPasswordMaterialPostgres(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			registry, err := kernel.NewContributorRegistry([]kernel.Contributor{directory, &firstPasswordMaterialAudit{IdentityContributor: audits, fail: mode == "audit-failure"}, &firstPasswordMaterialLifecycle{Contributor: outbox, fail: mode == "outbox-failure"}, p})
+			otp := &firstPasswordMaterialOTP{command: c}
+			registry, err := kernel.NewContributorRegistry([]kernel.Contributor{directory, &firstPasswordMaterialAudit{IdentityContributor: audits, fail: mode == "audit-failure"}, &firstPasswordMaterialLifecycle{Contributor: outbox, fail: mode == "outbox-failure"}, p, otp})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -233,11 +243,13 @@ func TestFirstPasswordMaterialPostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan := firstPasswordMaterialPlan(t, b, registry.Descriptors())
-			plan, err = coordinator.PrepareCommandPlan(b, c, plan)
+			// First-password execution enlists the consuming OTP owner; the
+			// generic preparation path refuses it.
+			plan, err = prepareFirstPasswordMaterialOTP(ctx, pool, coordinator, otp, b, plan)
 			if err != nil {
 				t.Fatal("first-password preparation", err)
 			}
-			reservation, _, err := coordinator.ReserveCommand(ctx, b, c, plan)
+			reservation, _, err := coordinator.ReserveOTPCommand(ctx, b, c, plan)
 			if err != nil {
 				t.Fatal("first-password reservation", err)
 			}
