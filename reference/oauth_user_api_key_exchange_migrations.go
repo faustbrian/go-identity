@@ -69,15 +69,34 @@ func (s StoreSet) oauthUserAPIKeyExchangeMigrationCatalog(ctx context.Context, c
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, history), nil
+	catalog = append(catalog, history)
+	if n := s.state.features.oauthUserAPIKey; n != nil && n.accessSigning != nil {
+		signing, err := oauthAccessSigningHistoryIn(ctx, oauthUserAPIKeyAccessSigningNamespace, n.schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, signing)
+	}
+	return catalog, nil
 }
+
+// oauthUserAPIKeyAccessSigningNamespace holds the JWT access signing step of
+// the USER API-key exchange issuer, apart from the native exchange ledger.
+const oauthUserAPIKeyAccessSigningNamespace = "identity_oauth_user_api_key_access_signing" // #nosec G101 -- a migration namespace name, not a credential.
 
 func (s StoreSet) requireOAuthUserAPIKeyExchangeMigrations(ctx context.Context) error {
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{oauthUserAPIKeyMigrationOwner}})
 	if err != nil {
 		return err
 	}
-	if len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != oauthUserAPIKeyMigrationVersion ||
+	// The owner's current version is its highest step across namespaces: the
+	// JWT access signing step sits above the exchange history when selected.
+	want := uint64(oauthUserAPIKeyMigrationVersion)
+	n := s.state.features.oauthUserAPIKey
+	if n != nil && n.accessSigning != nil {
+		want = oauthAccessSigningVersion
+	}
+	if len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != want ||
 		checked.Statuses[0].Compatibility != MigrationCompatible {
 		return identity.UnavailableError{}
 	}
@@ -91,6 +110,11 @@ func (s StoreSet) requireOAuthUserAPIKeyExchangeMigrations(ctx context.Context) 
 	}
 	if !present {
 		return identity.UnavailableError{}
+	}
+	if n != nil && n.accessSigning != nil {
+		if err := s.requireOAuthAccessSigningMigration(ctx, n.schema); err != nil {
+			return err
+		}
 	}
 	return ctx.Err()
 }

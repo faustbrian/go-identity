@@ -8,6 +8,7 @@ import (
 	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	oauthjwks "github.com/faustbrian/go-identity/http/oauthserver"
 	oauthhttp "github.com/faustbrian/go-identity/http/oauthserver/base"
 )
 
@@ -51,6 +52,24 @@ func (s *Server) oauthUserAPIKeyExchangeFeature(network identityhttp.NetworkConf
 	})
 	if err != nil {
 		return nil, err
+	}
+	if n.accessSigning != nil {
+		// JWT access: the issuer's only JWKS route, bound to the signing
+		// service of the same authority and store that signs its tokens.
+		safe, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
+			Shared: s.state.httpRate.backend, Namespace: h.Namespace, Now: time.Now, MaximumDuration: n.rateTimeout,
+			Degraded: h.Degraded, EmergencyMaximumKeys: h.EmergencyMaximumKeys,
+		})
+		if err != nil {
+			return nil, err
+		}
+		//glippy:ignore context/no-background -- server construction has no request lifecycle; same root as the issuer feature above
+		if feature, err = oauthjwks.NewFeatureWithOAuthJWKS(context.Background(), feature, oauthjwks.OAuthJWKSConfig{
+			Service: n.service, Signing: n.accessSigning, Network: network, SafeRate: safe, MaximumDuration: min(n.timeout, 5*time.Second),
+		}); err != nil {
+			_ = safe.Close()
+			return nil, err
+		}
 	}
 	operations, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 	if err != nil {

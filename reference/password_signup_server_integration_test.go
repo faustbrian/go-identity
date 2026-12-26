@@ -835,6 +835,7 @@ type signupGraphExtensions struct {
 	apiKeyQuotaCacheReduction            bool
 	apiKeyUpdate                         bool
 	oauthUserAPIKeyExchange              bool
+	oauthUserAPIKeyExchangeJWT           bool
 	organization                         bool
 	organizationActiveSelection          bool
 	organizationActiveRoleHTTP           bool
@@ -6781,7 +6782,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceAPIKeyUsage(t, ctx, f, c, deps, workerConfigs, origin, user)
 				return
 			}
-			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange, extensions.oauthLegacyUserAPIKeyExchange, extensions.oauthOrganizationAPIKeyExchangeUpgrade)
+			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange, extensions.oauthLegacyUserAPIKeyExchange, extensions.oauthOrganizationAPIKeyExchangeUpgrade, extensions.oauthUserAPIKeyExchangeJWT)
 		}
 	}
 	if refreshFixture != nil {

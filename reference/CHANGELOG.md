@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The USER API-key exchange issuer accepts RFC 9068 JWT access: set
+  `Protocol.AccessFormat` to JWT with
+  `OAuthUserAPIKeyExchangeConfiguration.AccessSigning`, an ES256 authority
+  covering the access lifetime, and select `HTTPOAuthUserAPIKeyExchange` with
+  `EmergencyMaximumKeys` and `Degraded` for the JWKS route it mounts. The
+  signing step installs in its own migration namespace, readiness reports
+  `access_signing_custody` until a held key is active, and
+  `FeatureSet.OAuthUserAPIKeyExchangeAdministration` installs, publishes and
+  activates keys. Opaque access is unchanged.
+
 - Breaking: every OAuth proxy preview deployment now carries the preview
   retirement schema, the `identity_social_oauth_preview_lead_retirement`
   history (or the plain retirement already installed), with or without the

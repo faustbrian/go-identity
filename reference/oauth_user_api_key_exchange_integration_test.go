@@ -23,6 +23,7 @@ import (
 	"github.com/faustbrian/go-clock"
 	"github.com/faustbrian/go-identity/apikey"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/reference"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
@@ -32,6 +33,12 @@ import (
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 	"github.com/jackc/pgx/v5/stdlib"
 )
+
+func TestReferencePostgresOAuthUserAPIKeyExchangeJWTHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		apiKey: true, oauthUserAPIKeyExchange: true, oauthUserAPIKeyExchangeJWT: true, postgresBaseline: true,
+	})
+}
 
 func TestReferencePostgresOAuthUserAPIKeyExchangeHTTPS(t *testing.T) {
 	for _, upgrade := range []bool{false, true} {
@@ -76,6 +83,9 @@ func (referenceOAuthUserAPIKeyExchangePolicy) Decide(ctx context.Context, c auth
 type referenceOAuthUserAPIKeyExchangeFixture struct {
 	client oauth.Client
 	secret string
+	// jwt selects RFC 9068 JWT access; prove activates the issuer's signing
+	// key and checks each access token against the served JWKS key.
+	jwt bool
 }
 
 func proveReferenceRetainedOAuthUserAPIKeyExchangeHistory(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers []deliverypg.WorkerConfig, config reference.ReferenceConfig) {
@@ -249,6 +259,10 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 	if err != nil || issuer.Host == "" {
 		t.Fatal("fixture issuer authority unavailable")
 	}
+	var verifyAccess func(*testing.T, string)
+	if f.jwt {
+		verifyAccess = activateReferenceUserKeyJWT(t, ctx, features, client, base, issuer.Host, origin, f.client.ID, f.client.Resource)
+	}
 	authorize, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/oauth2/authorize", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -351,6 +365,9 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 		if json.Unmarshal(payload, &result) != nil || result.AccessToken == "" || result.AccessToken == subject || result.TokenType != "Bearer" || result.IssuedTokenType != oauth.AccessTokenType || result.Scope != scope || result.ExpiresIn < 1 || result.ExpiresIn > 60 || result.RefreshToken != "" || result.IDToken != "" {
 			t.Fatal("USER-key exchange lost bounded access-only authority")
 		}
+		if verifyAccess != nil {
+			verifyAccess(t, result.AccessToken)
+		}
 		return result
 	}
 	const rootRequest = "reference-oauth-exchange-root-original"
@@ -391,7 +408,8 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 	if introspect(child.AccessToken, child.Scope, true) != subject {
 		t.Fatal("child access changed the USER owner's keyed access subject")
 	}
-	if binary := os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_BINARY"); binary != "" {
+	// The external consumer pins the opaque access format.
+	if binary := os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_USER_API_KEY_EXCHANGE_BINARY"); binary != "" && !f.jwt {
 		if !referenceAdminInventoryLoopbackOrigin(base) || !referenceAdminInventoryLoopbackOrigin(origin) || response.TLS == nil ||
 			len(response.TLS.VerifiedChains) == 0 || len(response.TLS.PeerCertificates) == 0 {
 			t.Fatal("invalid isolated USER-key exchange consumer endpoint or trust")
@@ -472,4 +490,19 @@ func (f referenceOAuthUserAPIKeyExchangeFixture) prove(t *testing.T, ctx context
 	if err != nil || current.Record.Status != apikey.KeyRevoked || len(current.Record.Grant) != 0 || current.Record.Version != source.Record.Version+1 || current.Record.Name != source.Record.Name {
 		t.Fatal("source withdrawal did not retain the revocation tombstone", err)
 	}
+}
+
+// configureReferenceOAuthUserAPIKeyExchangeJWT selects RFC 9068 JWT access for
+// the USER API-key exchange issuer.
+func configureReferenceOAuthUserAPIKeyExchangeJWT(t *testing.T, c *reference.StoreConfiguration, origin string) {
+	t.Helper()
+	authority, err := oauth.NewSigningAuthority(clock.System{}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.OAuthUserAPIKeyExchange.Protocol.AccessFormat = oauth.AccessFormatJWT
+	c.OAuthUserAPIKeyExchange.Protocol.Discovery.JWKSURI = origin + "/.well-known/jwks.json"
+	c.OAuthUserAPIKeyExchange.AccessSigning = authority
+	c.HTTPOAuthUserAPIKeyExchange.EmergencyMaximumKeys = 64
+	c.HTTPOAuthUserAPIKeyExchange.Degraded = func(context.Context, identityhttp.SafeRateEvent) error { return nil }
 }

@@ -2,12 +2,14 @@ package reference
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
@@ -40,6 +42,11 @@ type OAuthUserAPIKeyExchangeConfiguration struct {
 	// is never rotated (a new key re-identifies every user to every client),
 	// and is dedicated: never a digest, intent, envelope or signing key.
 	AccessSubjectKey [32]byte
+	// AccessSigning is the ES256 authority for RFC 9068 JWT access. It is
+	// required exactly when Protocol.AccessFormat is JWT, which also requires
+	// the HTTP routes; the same authority signs every access token and backs
+	// the issuer's only JWKS route.
+	AccessSigning *oauth.SigningAuthority
 }
 
 func (OAuthUserAPIKeyExchangeConfiguration) Format(f fmt.State, _ rune) {
@@ -61,6 +68,11 @@ func (OAuthUserAPIKeyExchangeConfiguration) MarshalText() ([]byte, error) {
 type HTTPOAuthUserAPIKeyExchangeConfiguration struct {
 	Token, Introspect, Revoke bool
 	Namespace                 string
+	// EmergencyMaximumKeys and Degraded configure the rate.safe owner of the
+	// JWKS route, which JWT access mounts with these routes. Both are
+	// required exactly when the exchange issuer uses JWT access.
+	EmergencyMaximumKeys int
+	Degraded             func(context.Context, identityhttp.SafeRateEvent) error
 }
 
 type oauthUserAPIKeyExchangeState struct {
@@ -74,6 +86,12 @@ type oauthUserAPIKeyExchangeState struct {
 	http        *HTTPOAuthUserAPIKeyExchangeConfiguration
 	rateTimeout time.Duration
 	legacy      bool
+	// accessSigning is the store-bound signing service of JWT access, nil for
+	// opaque access; the JWKS route serves exactly its published keys.
+	accessSigning *oauth.SigningService
+	// accessCustody guards readiness of JWT access; nil for opaque access.
+	accessCustody *accessSigningCustody
+	schema        string
 }
 
 func selectedOAuthUserAPIKeyExchangeSchema(c StoreConfiguration) (string, error) {
@@ -139,7 +157,14 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 		}
 		clientIDs = append(clientIDs, client.ID)
 	}
-	state := &oauthUserAPIKeyExchangeState{clientIDs: clientIDs, issuer: protocol.Issuer.String(), tenant: p.TenantID, timeout: protocol.MaximumDuration, legacy: legacy}
+	// JWT access needs the HTTP routes, which mount its only JWKS route, and a
+	// signing authority that can sign for the whole access lifetime.
+	jwt, h := protocol.AccessFormat == oauth.AccessFormatJWT, c.HTTPOAuthUserAPIKeyExchange
+	if jwt != (p.AccessSigning != nil) || jwt && (h == nil || p.AccessSigning.MaximumTTL() < protocol.AccessTTL || h.Degraded == nil || h.EmergencyMaximumKeys <= 0) ||
+		!jwt && h != nil && (h.Degraded != nil || h.EmergencyMaximumKeys != 0) {
+		return nil, invalid
+	}
+	state := &oauthUserAPIKeyExchangeState{clientIDs: clientIDs, issuer: protocol.Issuer.String(), tenant: p.TenantID, timeout: protocol.MaximumDuration, legacy: legacy, schema: p.Schema}
 	if selected := c.HTTPOAuthUserAPIKeyExchange; selected != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || !(selected.Token || selected.Introspect || selected.Revoke) ||
 			selected.Namespace == "" || selected.Introspect && !protocol.OwningClientIntrospection {
@@ -163,7 +188,7 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 		Schema: p.Schema, Protocol: protocol, Session: sessionConfig, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion,
 		IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: coordinator, RequestKeys: requestKeys,
-		PolicyID: "reference-oauth-user-api-key", Counters: c.APIKey.Counters,
+		PolicyID: "reference-oauth-user-api-key", Counters: c.APIKey.Counters, AccessSigning: p.AccessSigning,
 		AccessSubjectKey: p.AccessSubjectKey, AccessSubjectSource: keyedAccessSubject(p.AccessSubjectKey, p.IntentKey, p.TokenKeys),
 		APIKeyExchange: &oauthpg.APIKeyExchangeConfig{
 			TenantID: p.TenantID, Configuration: source, Source: keys.selfOnly, ClientPolicyNamespace: p.ClientPolicyNamespace,
@@ -172,6 +197,14 @@ func (s *storeState) composeOAuthUserAPIKeyExchange(c StoreConfiguration, d Refe
 	state.store, err = oauthpg.NewStore(d.PostgreSQL, native, keyringProvider)
 	if err != nil {
 		return nil, invalid
+	}
+	if jwt {
+		// The JWKS route's signing service binds the same authority to the same
+		// store lifecycle the issuer signs through, never a second authority.
+		if state.accessSigning, err = oauth.NewSigningService(p.AccessSigning, state.store); err != nil {
+			return nil, invalid
+		}
+		state.accessCustody = newAccessSigningCustody(d.PostgreSQL, p.Schema, p.AccessSigning)
 	}
 	sessions, err := sessionpg.NewSessionService(d.PostgreSQL, sessionConfig)
 	if err != nil {
@@ -248,4 +281,53 @@ func (f FeatureSet) VerifyOAuthUserAPIKeyAccess(ctx context.Context, req oauth.R
 		return oauth.UserAPIKeyResourcePrincipal{}, identity.UnavailableError{}
 	}
 	return n.verifier.Verify(work, req)
+}
+
+// OAuthUserAPIKeyExchangeAdministration is the selected JWT access USER
+// API-key exchange issuer's in-process signing administration. Calls respect
+// FeatureSet initialization and lifetime.
+type OAuthUserAPIKeyExchangeAdministration struct{ state *storeState }
+
+// OAuthUserAPIKeyExchangeAdministration returns the signing administration of
+// an exchange issuer that uses JWT access. It mounts no route and begins no
+// transaction; an opaque issuer has none.
+func (f FeatureSet) OAuthUserAPIKeyExchangeAdministration() (OAuthUserAPIKeyExchangeAdministration, error) {
+	if f.state == nil || f.state.features == nil || f.state.features.oauthUserAPIKey == nil || f.state.features.oauthUserAPIKey.accessSigning == nil {
+		return OAuthUserAPIKeyExchangeAdministration{}, identity.UnavailableError{}
+	}
+	return OAuthUserAPIKeyExchangeAdministration(f), nil
+}
+
+// InstallAccessSigningKey registers an operator-supplied ES256 key through the
+// native signing lifecycle. Installation alone neither publishes nor selects
+// it; the JWKS route publishes it, and ActivateAccessSigningKey selects it.
+func (a OAuthUserAPIKeyExchangeAdministration) InstallAccessSigningKey(ctx context.Context, kid string, key *ecdsa.PrivateKey) error {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return a.state.features.oauthUserAPIKey.accessSigning.Install(work, kid, key)
+}
+
+// PublishAccessSigningKeys durably publishes every installed key and returns
+// the published public keys, as the JWKS route does on read.
+func (a OAuthUserAPIKeyExchangeAdministration) PublishAccessSigningKeys(ctx context.Context) ([]oauth.PublicSigningKey, error) {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return a.state.features.oauthUserAPIKey.accessSigning.PublicKeys(work)
+}
+
+// ActivateAccessSigningKey selects an already published key through the
+// native lifecycle. It cannot activate out of order or bypass durable state.
+func (a OAuthUserAPIKeyExchangeAdministration) ActivateAccessSigningKey(ctx context.Context, kid string) error {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return a.state.features.oauthUserAPIKey.accessSigning.Activate(work, kid)
 }
