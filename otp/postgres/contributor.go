@@ -199,8 +199,11 @@ func (p *Contributor) originalContext(ctx context.Context, command identity.Comm
 // primary authority and original flow/cookie precede ordered shared lockouts
 // and challenge locking. One new wrong-code/expiry proposal is persisted with
 // any exhaustion lockout; coordinator owns required audits, receipt and commit.
-// Correct codes and unchanged/terminal/stale challenges return Unchanged and
-// roll back all provisional SQL. No code is logged, stored or compared twice.
+// An attempt inside an active lockout or on a terminal (exhausted, expired,
+// finalized or released) challenge returns Denied with nothing persisted or
+// charged, so the coordinator journals a definite denial. Correct codes and
+// stale or changed challenges return Unchanged and roll back all provisional
+// SQL. No code is logged, stored or compared twice.
 // Caller cancellation and bounded Work errors abort; no local retry occurs.
 func (p *Contributor) RecordOTPAttemptDenial(ctx context.Context, w kernel.OTPAttemptWork) (kernel.OTPAttemptDisposition, error) {
 	return p.recordCountedAttempt(ctx, w, false)

@@ -305,6 +305,9 @@ CREATE CONSTRAINT TRIGGER email_reset_abandon AFTER INSERT ON audit.records DEFE
 	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT used_attempts,failed_attempts FROM email_reset_codes.challenges WHERE tenant_id=$1 AND challenge_id=$2`, signinTestTenant, string(sent.CommandID)).Scan(&againUsed, &againFailed); err != nil || againUsed != used || againFailed != failed {
 		t.Fatal("recovery compared or debited the original code again", err)
 	}
+	if mode == "wrong-code" {
+		testNativeEmailOTPResetExhausted(t, f, request, sent.CommandID)
+	}
 	if mode == "commit" {
 		old, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password "))
 		if err != nil || old.State != auth.SignInStateRejected {
@@ -317,4 +320,36 @@ CREATE CONSTRAINT TRIGGER email_reset_abandon AFTER INSERT ON audit.records DEFE
 		testNativeEmailOTPResetErasedRecovery(t, f, sent.CommandID, recoveryRequest)
 	}
 	return result.CommandID
+}
+
+// testNativeEmailOTPResetExhausted spends the remaining attempts with the
+// wrong code, then proves the next completion is a definite uncharged
+// refusal: reset completion refuses a spent code before any attempt, so it
+// never reaches an unknown commit.
+func testNativeEmailOTPResetExhausted(t *testing.T, f *nativeEmailOTPResetFixture, request otp.PasswordResetRequest, challenge identity.CommandID) {
+	t.Helper()
+	for range 2 {
+		if result, err := f.service.PasswordReset(f.ctx, request); err == nil || result.Outcome != identity.CommitOutcomeNotCommitted {
+			t.Fatal("a wrong reset code was not a definite denial", err, result.Outcome)
+		}
+	}
+	spent := func() (int, int) {
+		t.Helper()
+		var used, failed int
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT used_attempts,failed_attempts FROM email_reset_codes.challenges WHERE tenant_id=$1 AND challenge_id=$2`, signinTestTenant, string(challenge)).Scan(&used, &failed); err != nil {
+			t.Fatal(err)
+		}
+		return used, failed
+	}
+	if used, failed := spent(); used != 3 || failed != 3 {
+		t.Fatal("the reset code was not exhausted by three wrong attempts", used, failed)
+	}
+	exhausted, err := f.service.PasswordReset(f.ctx, request)
+	var forbidden identity.ForbiddenError
+	if !errors.As(err, &forbidden) || exhausted.Outcome == identity.CommitOutcomeUnknown || exhausted.Outcome == identity.CommitOutcomeCommitted || exhausted.SessionsRevoked || exhausted.CredentialVersion != 0 {
+		t.Fatal("an attempt on an exhausted reset code was not a definite refusal", err, exhausted.Outcome)
+	}
+	if used, failed := spent(); used != 3 || failed != 3 {
+		t.Fatal("an attempt on an exhausted reset code was charged", used, failed)
+	}
 }
