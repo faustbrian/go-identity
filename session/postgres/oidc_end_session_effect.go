@@ -99,9 +99,10 @@ type OIDCEndSessionEffect struct {
 	config Config
 }
 
-// NewOIDCEndSessionEffect freezes the selected password/single-factor profile
-// without IO. Unsupported factor, organization and passkey authority denies,
-// never falls back. Install OIDCEndSessionMigrationSource after the existing
+// NewOIDCEndSessionEffect freezes the selected password profile without IO.
+// It admits password single-factor sessions and password/MFA sessions
+// completed with TOTP, OTP or a security key, fencing the recorded factor.
+// Other factors, organization and passkey authority deny, never fall back. Install OIDCEndSessionMigrationSource after the existing
 // single-session revocation history. This enables no endpoint by itself.
 func NewOIDCEndSessionEffect(c Config, p IdentifierAdmissionConfig) (*OIDCEndSessionEffect, error) {
 	if !validSchema(c.Schema) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !p.valid() || p.AuthenticationMethod != "password" || p.CredentialKind != identity.CredentialPassword || p.CredentialOwner != "identity/password" {
@@ -110,7 +111,11 @@ func NewOIDCEndSessionEffect(c Config, p IdentifierAdmissionConfig) (*OIDCEndSes
 	c.Schema = strings.Clone(c.Schema)
 	p.GlobalAuthorityID, p.PolicyNamespace, p.Audience, p.AuthenticationMethod, p.CredentialOwner = strings.Clone(p.GlobalAuthorityID), strings.Clone(p.PolicyNamespace), strings.Clone(p.Audience), strings.Clone(p.AuthenticationMethod), strings.Clone(p.CredentialOwner)
 	profile := IssueAdmissionConfig(p)
-	return &OIDCEndSessionEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration, issueAdmission: &profile}, config: c}, nil
+	// The same password profile admits password/MFA sessions completed with
+	// TOTP, OTP or a security key; their recorded factor is fenced in the
+	// end-session Work through that factor's own fence.
+	mfa := p
+	return &OIDCEndSessionEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration, issueAdmission: &profile, revokeMFAPassword: &mfa}, config: c}, nil
 }
 
 func oidcEndSessionScope(b identity.CommandBinding, f kernel.FeatureRegistration, l kernel.LifecyclePlan, source session.Session) bool {

@@ -7,10 +7,11 @@ import (
 	database "github.com/faustbrian/go-postgres"
 )
 
-// NewPasswordTOTPLastLoginMethodPreferenceExecutor adds current password/TOTP
-// browser sessions to the ordinary password preference owner. It retains the
-// exact primary reader, cookie/CSRF custody, namespace, policy and original
-// command transaction. Confirmed TOTP enrollment and factor authority are fenced
+// NewPasswordTOTPLastLoginMethodPreferenceExecutor adds current password/MFA
+// browser sessions completed with TOTP, OTP or a security key to the ordinary
+// password preference owner. It retains the exact primary reader, cookie/CSRF
+// custody, namespace, policy and original command transaction. The confirmed
+// factor and factor authority are fenced through that factor's own fence
 // alongside the original password, directory and user authorization; no factor
 // freshness or authentication is issued. Other MFA methods remain unselected.
 // Construction performs no I/O and borrows the configured pool and dependencies.
@@ -31,7 +32,11 @@ func (e *LastLoginMethodPreferenceExecutor) sourceAdmission(record session.Sessi
 	}
 	profile := IdentifierAdmissionConfig(e.execution.Profile)
 	if e.passwordTOTP && record.MFAAuthentication() != (session.MFAAuthentication{}) {
-		return passwordMFASessionAdmissionMethod(profile, record, binding, source.SessionID, source.Version, "totp")
+		m, err := record.MFAAuthentication().Bindings()
+		if err != nil || !sessionOwnedMFAMethod(m.Method) {
+			return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, session.ErrUnauthenticated
+		}
+		return passwordMFASessionAdmissionMethod(profile, record, binding, source.SessionID, source.Version, m.Method)
 	}
 	return sessionAdmissionBindings(profile, record, binding, source.SessionID, source.Version)
 }

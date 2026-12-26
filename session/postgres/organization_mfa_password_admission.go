@@ -29,7 +29,7 @@ func OriginalOrganizationMFAPasswordSessionAdmission(profile IdentifierAdmission
 	}
 	s, err := original.Bindings()
 	m, me := original.MFAAuthentication().Bindings()
-	if err != nil || me != nil || m.Method != "totp" || profile.AuthenticationMethod != "password" || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || string(m.PrimaryCommandID) != string(s.Authentication.Proof.ID) {
+	if err != nil || me != nil || !sessionOwnedMFAMethod(m.Method) || profile.AuthenticationMethod != "password" || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || string(m.PrimaryCommandID) != string(s.Authentication.Proof.ID) {
 		return deny()
 	}
 	vector, err := s.Authority.Bindings()
@@ -49,22 +49,22 @@ func OriginalOrganizationMFAPasswordSessionAdmission(profile IdentifierAdmission
 	return credentialSessionAdmissionBindingsWithOrganization(profile, original, binding, s.SessionID, s.Version, factor, session.OptionalAuthorityBinding{}, vector.Organization, authentication.AssuranceSingleFactor)
 }
 
-// RequireOrganizationMFAPasswordSessionFactor fences the original TOTP factor
-// of a password/TOTP session in protected Work: its exact factor ID, enrollment
-// and account-wide factor generation. The Work must be that session's own
+// RequireOrganizationMFAPasswordSessionFactor fences the original TOTP, OTP or
+// security-key factor of a password/MFA session in protected Work: its exact
+// factor ID, enrollment and account-wide factor generation. The Work must be that session's own
 // organization selection. A reset, disable, re-enrollment or generation change
 // denies, as do other factor methods and records without a password primary.
 func RequireOrganizationMFAPasswordSessionFactor(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, original session.Session) error {
 	s, err := original.Bindings()
 	m, me := original.MFAAuthentication().Bindings()
-	if ctx == nil || owner == nil || err != nil || me != nil || m.Method != "totp" || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose {
+	if ctx == nil || owner == nil || err != nil || me != nil || !sessionOwnedMFAMethod(m.Method) || s.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose {
 		return identity.ForbiddenError{}
 	}
 	b, _, _, err := w.FeatureScope(owner)
 	if err != nil || !organizationSelectionFactorScope(b, s) {
 		return identity.ForbiddenError{}
 	}
-	return mfapg.RequireTOTPSessionFactor(ctx, w, owner, s.UserID, m.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	return requireSessionMFAFactor(ctx, w, owner, s.UserID, m)
 }
 
 // organizationSelectionFactorScope reports Work bound to the session itself:

@@ -79,11 +79,16 @@ func TestOrganizationMFAPasswordAdmissionKeepsFactorAndOrganization(t *testing.T
 	if _, _, _, err := OriginalOrganizationMFAPasswordSessionAdmission(profile, cookie, b); err == nil {
 		t.Fatal("selected cookie record entered the bearer-only profile")
 	}
-	for _, method := range []string{"otp", "recovery-code"} {
-		other, _, _, _ := organizationMFAPasswordFixture(t, method)
-		if _, _, _, err := OriginalOrganizationMFAPasswordSessionAdmission(profile, other, b); err == nil {
-			t.Fatal("non-TOTP completion entered the organization profile", method)
+	// TOTP, OTP and security-key completions enter; a recovery code does not.
+	for _, method := range []string{"otp", "security-key"} {
+		other, _, ob, _ := organizationMFAPasswordFixture(t, method)
+		if _, _, _, err := OriginalOrganizationMFAPasswordSessionAdmission(profile, other, ob); err != nil {
+			t.Fatal("a session-owned MFA completion was refused by the organization profile", method, err)
 		}
+	}
+	recovery, _, _, _ := organizationMFAPasswordFixture(t, "recovery-code")
+	if _, _, _, err := OriginalOrganizationMFAPasswordSessionAdmission(profile, recovery, b); err == nil {
+		t.Fatal("a recovery-code completion entered the organization profile")
 	}
 }
 
