@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sign-in CAPTCHA selection also moves the OTP-factor and security-key
+  enrollment counters to the selected admission policy, so they compose
+  beside CAPTCHA like TOTP enrollment.
+
 - CAPTCHA and MFA can be selected together on email, username and phone
   password sign-in. The CAPTCHA-verified attempt of an enrolled account
   continues to the selected MFA challenge, which consumes the CAPTCHA use;

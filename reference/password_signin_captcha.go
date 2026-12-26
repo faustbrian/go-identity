@@ -95,7 +95,8 @@ func selectPasswordSigninCaptchaRisk(c StoreConfiguration) (StoreConfiguration, 
 
 // rebindPasswordMFACounters moves every password-first MFA counter that still
 // holds the original admission policy onto the CAPTCHA-selected one, so the
-// MFA completions and enrollment keep the graph's single counter policy. A
+// MFA completions and the TOTP, OTP and security-key enrollments (which also
+// carry active TOTP step-up) keep the graph's single counter policy. A
 // counter selected with another policy is left for its owner to refuse.
 func rebindPasswordMFACounters(c StoreConfiguration, original, selected risk.Policy) StoreConfiguration {
 	if selected == original {
@@ -144,6 +145,17 @@ func rebindPasswordMFACounters(c StoreConfiguration, original, selected risk.Pol
 		enrollment := *e
 		enrollment.Native.Counters = rebind(enrollment.Native.Counters)
 		c.MFAEnrollment = &enrollment
+	}
+	if e := c.MFAOTPEnrollment; e != nil {
+		enrollment := *e
+		enrollment.Native.Counters = rebind(enrollment.Native.Counters)
+		c.MFAOTPEnrollment = &enrollment
+	}
+	if k := c.SecurityKeys; k != nil && k.Enrollment != nil {
+		keys, enrollment := *k, *k.Enrollment
+		enrollment.Native.Counters = rebind(enrollment.Native.Counters)
+		keys.Enrollment = &enrollment
+		c.SecurityKeys = &keys
 	}
 	return c
 }
