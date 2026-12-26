@@ -30,6 +30,16 @@ func TestReferencePostgresPhoneOTPSigninHTTPS(t *testing.T) {
 	}
 }
 
+// A recipient suspended or unverified after the send must stay
+// indistinguishable from an eligible one entering a wrong code.
+func TestReferencePostgresPhoneOTPLateIneligibleHTTPS(t *testing.T) {
+	for _, late := range []string{"suspended", "unverified"} {
+		t.Run(late, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phoneOTP: "browser", phoneOTPLateIneligible: late}, true)
+		})
+	}
+}
+
 func TestReferencePostgresPhoneOTPPasswordUsernameCoexistenceHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phoneOTP: "browser", phonePassword: true, username: true})
 }
@@ -55,7 +65,7 @@ func configureReferencePhoneOTPSignin(t *testing.T, c *reference.StoreConfigurat
 // This begins only after public registration/email confirmation/password proof
 // and real SMS phone enrollment. No phone, account or factor eligibility is
 // seeded to make login pass. Capture replaces only the external sender seam.
-func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, remember bool, afterSignin func([]*http.Cookie, string, string), localization *referencePhoneOTPSigninLocalizationFixture) {
+func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, remember bool, afterSignin func([]*http.Cookie, string, string), localization *referencePhoneOTPSigninLocalizationFixture, lateIneligible string) {
 	t.Helper()
 	call := func(path string, body any, cookies []*http.Cookie, key, requestOrigin, csrf string) (*http.Response, []byte) {
 		t.Helper()
@@ -227,6 +237,35 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if r.StatusCode != http.StatusForbidden || json.Unmarshal(wire, &denialHistory) != nil || denialHistory.Error != "denied" || denialHistory.SignedIn || denialHistory.SessionID != "" || denialHistory.CommitOutcome != "not_committed" || denialHistory.CommandID != denied.CommandID || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != deniedFacts {
 		t.Fatal("phone OTP denied history recharged or disclosed credentials", r.StatusCode)
 	}
+	if lateIneligible != "" {
+		withdraw := map[string]string{
+			"suspended":  `UPDATE identity.users SET status='suspended',version=version+1 WHERE user_id=$1`,
+			"unverified": `UPDATE identity.identifiers SET verified=false,verification_state=1,verified_at=NULL,version=version+1 WHERE user_id=$1 AND kind='phone'`,
+		}[lateIneligible]
+		if withdraw == "" {
+			t.Fatal("unknown late ineligibility", lateIneligible)
+		}
+		if _, err := f.pool.Raw().Exec(ctx, withdraw, string(user)); err != nil {
+			t.Fatal("withdraw the recipient after the send", err)
+		}
+		r, wire = call("/v1/phone/signin", body, browser, "", origin, "")
+		var late otphttp.SigninResponse
+		if r.StatusCode != http.StatusForbidden || json.Unmarshal(wire, &late) != nil || !sameSigninDenialShape(withExpectedVersion(late, 1), denied) || late.Recovery.ExpectedVersion != 2 || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
+			t.Fatal("a recipient withdrawn after the send is distinguishable from a wrong code over HTTPS", lateIneligible, r.StatusCode, late.Error)
+		}
+		r, wire = call("/v1/phone/signin/recover", map[string]any{"flowID": flow.FlowID, "recovery": late.Recovery}, browser, "", origin, "")
+		var lateHistory otphttp.SigninResponse
+		if r.StatusCode != http.StatusForbidden || json.Unmarshal(wire, &lateHistory) != nil || !sameSigninDenialShape(withExpectedVersion(lateHistory, 1), denialHistory) || lateHistory.CommandID != late.CommandID {
+			t.Fatal("a withdrawn recipient's denial history is distinguishable from a wrong code's over HTTPS", lateIneligible, r.StatusCode)
+		}
+		if lateIneligible == "suspended" {
+			// Later graph steps sign the same account in again.
+			if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET status='active',version=version+1 WHERE user_id=$1`, string(user)); err != nil {
+				t.Fatal("restore the suspended recipient", err)
+			}
+		}
+		return
+	}
 	// A number with no account gets a suppressed send and a decoy. Its signin
 	// and recovery answer over HTTPS exactly like the wrong code above.
 	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
@@ -304,4 +343,15 @@ func sameSigninDenialShape(a, b otphttp.SigninResponse) bool {
 		return fmt.Sprintf("error=%q signed=%t session=%q outcome=%q command=%d %s", r.Error, r.SignedIn, r.SessionID, r.CommitOutcome, len(r.CommandID), recovery)
 	}
 	return shape(a) == shape(b)
+}
+
+// withExpectedVersion is r with its recovery's expected challenge version
+// replaced, to compare a later attempt's shape with a first attempt's.
+func withExpectedVersion(r otphttp.SigninResponse, version uint64) otphttp.SigninResponse {
+	if r.Recovery != nil {
+		recovery := *r.Recovery
+		recovery.ExpectedVersion = version
+		r.Recovery = &recovery
+	}
+	return r
 }

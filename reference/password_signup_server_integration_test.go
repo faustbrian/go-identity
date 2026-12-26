@@ -996,8 +996,12 @@ type signupGraphExtensions struct {
 	phoneOTPToolkit            string
 	phoneOTPSendLocalization   *referencePhoneOTPSendLocalizationFixture
 	phoneOTPSigninLocalization *referencePhoneOTPSigninLocalizationFixture
-	phoneRemoval               string
-	phoneChange                bool
+	// phoneOTPLateIneligible ("suspended" or "unverified") withdraws the
+	// recipient after the send and requires the HTTPS signin and recovery to
+	// answer exactly like a wrong code, then ends the phone OTP journey.
+	phoneOTPLateIneligible string
+	phoneRemoval           string
+	phoneChange            bool
 
 	oauthLegacyUserAPIKeyExchange bool
 
@@ -7327,7 +7331,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					if fixture := extensions.phoneOTPSigninLocalization; fixture != nil {
 						fixture.document = server.OpenAPI().JSON()
 					}
-					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin, extensions.phoneOTPSigninLocalization)
+					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin, extensions.phoneOTPSigninLocalization, extensions.phoneOTPLateIneligible)
 				}
 			}
 			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, afterVerified, extensions.phoneVerificationLocale, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)

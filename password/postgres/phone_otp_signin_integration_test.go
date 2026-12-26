@@ -225,6 +225,7 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 						t.Fatal("ineligible phone produced a login code or SMS", codes, decoys, deliveries, err)
 					}
 					assertPhoneOTPNoSuccess(t, ctx, pool, id, "", 0, 0)
+					t.Logf("phone signin source latency decoy: median %s over 20", timePhoneSigninSource(t, ctx, service, otp.SigninSourceRequest{TenantID: r.TenantID, Caller: r.Caller, Flow: flow, SendCommandID: sent.CommandID}, 20))
 					// A signin against the decoy is charged and answered exactly
 					// like a wrong code against a real challenge, whatever the code.
 					guess, err := auth.NewOneTimeCode("000000")
@@ -285,6 +286,7 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 				code := capturePhoneSigninSMS(t, ctx, pool, c, crypto, custody, templates, r.TenantID)
 				if mode == "sessions" {
 					sourceRequest := otp.SigninSourceRequest{TenantID: r.TenantID, Caller: r.Caller, Flow: flow, SendCommandID: sent.CommandID}
+					t.Logf("phone signin source latency real: median %s over 20", timePhoneSigninSource(t, ctx, service, sourceRequest, 20))
 					source, err := service.ResolveSigninSource(ctx, sourceRequest)
 					originalSource, sourceErr := source.Bindings()
 					if err != nil || sourceErr != nil || originalSource.TenantID != r.TenantID || originalSource.SendCommandID != sent.CommandID || originalSource.Channel != otp.ChannelSMS || originalSource.Destination.Value() != "+12025550123" {
@@ -399,6 +401,11 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 				}
 				if err != nil {
 					t.Fatal("phone OTP negative interleave", err)
+				}
+				if mode == "late-account" || mode == "late-phone" {
+					// A recipient withdrawn after the send resolves its source
+					// like an eligible one; Signin charges it like a wrong code.
+					t.Logf("phone signin source latency %s: median %s over 20", mode, timePhoneSigninSource(t, ctx, service, otp.SigninSourceRequest{TenantID: r.TenantID, Caller: r.Caller, Flow: flow, SendCommandID: sent.CommandID}, 20))
 				}
 				if mode == "lost-commit" || mode == "lost-denial" {
 					testPhoneOTPLostCommit(t, ctx, pool, selected, crypto, submission, wrongCode, mode == "lost-denial")
@@ -637,4 +644,19 @@ func capturePhoneSigninSMS(t *testing.T, ctx context.Context, pool *database.Poo
 		t.Fatal("phone signin captured encrypted SMS", err)
 	}
 	return code
+}
+
+// timePhoneSigninSource resolves the source n times, each required to
+// succeed, and returns the median latency.
+func timePhoneSigninSource(t *testing.T, ctx context.Context, service *otppg.PhoneSigninService, r otp.SigninSourceRequest, n int) time.Duration {
+	t.Helper()
+	samples := make([]time.Duration, 0, n)
+	for range n {
+		started := time.Now()
+		if _, err := service.ResolveSigninSource(ctx, r); err != nil {
+			t.Fatal("signin source did not resolve", err)
+		}
+		samples = append(samples, time.Since(started))
+	}
+	return medianPhoneSigninLatency(samples)
 }
