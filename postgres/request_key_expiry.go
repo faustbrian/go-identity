@@ -188,8 +188,12 @@ func restoreRequestKeyExpiry(ctx context.Context, owner RequestKeyExpiryContribu
 	if err != nil {
 		// A typed refusal, such as an input sealed before its codec carried
 		// a deadline, is definite; anything else is an outage.
-		if errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.InvalidInputError)) {
-			return identity.CommandBinding{}, time.Time{}, err
+		// Return the bare typed value, so no codec diagnostic is carried on.
+		if errors.As(err, new(identity.ForbiddenError)) {
+			return identity.CommandBinding{}, time.Time{}, identity.ForbiddenError{}
+		}
+		if errors.As(err, new(identity.InvalidInputError)) {
+			return identity.CommandBinding{}, time.Time{}, identity.InvalidInputError{Field: "request_key_expiry"}
 		}
 		return identity.CommandBinding{}, time.Time{}, identity.UnavailableError{}
 	}
