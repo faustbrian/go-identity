@@ -193,3 +193,45 @@ func TestTrustedDevicePhoneCompletionPreservesConsumedOriginalBrowserRecord(t *t
 		t.Fatal("phone browser borrowed an email primary's committed purpose")
 	}
 }
+
+// A remembered-device sign-in records its primary method, never a factor, and
+// each last-login constructor needs a policy allowing its primaries.
+func TestTrustedDeviceCompletionLastLoginMethodSelection(t *testing.T) {
+	for action, want := range map[string]session.LoginMethodID{
+		"identity.password.signin": "password", "identity.username.signin": "username", "identity.phone.password-signin": "phone-password",
+	} {
+		if got, ok := trustedDeviceLoginMethod(action); !ok || got != want {
+			t.Fatal("remembered-device primary method", action, got)
+		}
+	}
+	for _, action := range []string{"", "identity.mfa.totp-verify", "identity.otp.signin", "identity.passkey.signin-verify"} {
+		if _, ok := trustedDeviceLoginMethod(action); ok {
+			t.Fatal("a non-password intent named a remembered-device method", action)
+		}
+	}
+	policy := func(methods ...session.LoginMethodID) session.LastLoginMethodPolicy {
+		t.Helper()
+		p, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: methods})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	config, profile, devices, cookies := trustedDevicePhoneCompletionFixture(t)
+	for _, refused := range []session.LastLoginMethodPolicy{{}, policy("totp"), policy("phone-password")} {
+		if e, err := NewTrustedDeviceCompletionEffectWithLastLoginMethod(config, profile.Profile, &devicePrimaryProbe{}, devices, cookies, refused); err == nil || e != nil {
+			t.Fatal("email/username device recorder accepted a policy without its primaries")
+		}
+	}
+	for _, refused := range []session.LastLoginMethodPolicy{{}, policy("password")} {
+		if e, err := NewTrustedDevicePhonePasswordCompletionEffectWithLastLoginMethod(config, profile, &devicePrimaryProbe{}, devices, cookies, refused); err == nil || e != nil {
+			t.Fatal("phone device recorder accepted a policy without phone-password")
+		}
+	}
+	if e, err := NewTrustedDeviceCompletionEffectWithLastLoginMethod(config, profile.Profile, &devicePrimaryProbe{}, devices, cookies, policy("username")); err != nil || e == nil || e.lastLogin == nil {
+		t.Fatal("username-only device recorder refused", err)
+	}
+	if e, err := NewTrustedDevicePhonePasswordCompletionEffectWithLastLoginMethod(config, profile, &devicePrimaryProbe{}, devices, cookies, policy("phone-password")); err != nil || e == nil || e.lastLogin == nil || e.phoneNormalizationProfile == "" {
+		t.Fatal("phone device recorder refused", err)
+	}
+}

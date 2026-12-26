@@ -7,6 +7,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -159,6 +160,15 @@ func (p *lastLoginCommandPhase) requireSource(ctx context.Context, w kernel.Work
 			return err
 		}
 		if err := requireSessionMFAFactor(ctx, w, p, source.UserID, factor); err != nil {
+			return err
+		}
+	}
+	if p.owner.passwordTOTP && source.Authentication.Kind == session.AuthenticationTrustedDevice {
+		device, err := p.input.Source.TrustedDeviceAuthentication().Bindings()
+		if err != nil {
+			return identity.ForbiddenError{}
+		}
+		if err := mfapg.RequireTOTPSessionFactor(ctx, w, p, source.UserID, device.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: device.EnrollmentVersion, AuthorityVersion: device.FactorAuthorityVersion}); err != nil {
 			return err
 		}
 	}

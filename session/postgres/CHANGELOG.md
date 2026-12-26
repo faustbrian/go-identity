@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add NewTrustedDeviceCompletionEffectWithLastLoginMethod and its phone
+  variant: a remembered-device sign-in records its primary method
+  ("password", "username" or "phone-password"), never a factor. The
+  password/TOTP last-login preference owner also admits remembered-device
+  password sessions, fencing their original TOTP factor.
+
 - Add NewIdentifierPasswordSigninEffectWithLastLoginMethod for username and
   verified-phone password sign-in, and
   NewMFAPhonePasswordTOTPCompletionEffectWithLastLoginMethod, so those

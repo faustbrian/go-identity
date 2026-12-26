@@ -42,6 +42,9 @@ type TrustedDeviceCompletionEffect struct {
 	cookieKeys                map[uint32]session.DigestKey
 	phoneNormalizationProfile string
 	phoneNormalizationVersion uint32
+	// lastLogin optionally records the sign-in's primary method for the
+	// issued session; nil records nothing.
+	lastLogin *session.LastLoginMethodPolicy
 }
 
 // TrustedDevicePhonePasswordAdmissionConfig selects the exact persisted phone
@@ -161,6 +164,76 @@ func NewTrustedDevicePhonePasswordCompletionEffect(c Config, p TrustedDevicePhon
 	return e, nil
 }
 
+// NewTrustedDeviceCompletionEffectWithLastLoginMethod is
+// NewTrustedDeviceCompletionEffect that also records the durable last-login
+// method of each remembered-device sign-in: the primary method of its
+// original pre-auth intent, "password" for email/password and "username" for
+// username/password sign-in, never a factor. A method the policy does not
+// allow records nothing. Consent stays required; the policy must be active.
+func NewTrustedDeviceCompletionEffectWithLastLoginMethod(c Config, p IdentifierAdmissionConfig, primary TrustedDevicePasswordPrimary, devices *mfapg.TrustedDeviceCompletion, cookieKeys map[uint32]session.DigestKey, policy session.LastLoginMethodPolicy) (*TrustedDeviceCompletionEffect, error) {
+	if !policy.Allows("password") && !policy.Allows("username") {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	e, err := NewTrustedDeviceCompletionEffect(c, p, primary, devices, cookieKeys)
+	if err != nil {
+		return nil, err
+	}
+	e.lastLogin = &policy
+	return e, nil
+}
+
+// NewTrustedDevicePhonePasswordCompletionEffectWithLastLoginMethod is
+// NewTrustedDevicePhonePasswordCompletionEffect that also records
+// "phone-password" for each remembered-device sign-in; the policy must allow
+// it.
+func NewTrustedDevicePhonePasswordCompletionEffectWithLastLoginMethod(c Config, p TrustedDevicePhonePasswordAdmissionConfig, primary TrustedDevicePasswordPrimary, devices *mfapg.TrustedDeviceCompletion, cookieKeys map[uint32]session.DigestKey, policy session.LastLoginMethodPolicy) (*TrustedDeviceCompletionEffect, error) {
+	if !policy.Allows("phone-password") {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	e, err := NewTrustedDevicePhonePasswordCompletionEffect(c, p, primary, devices, cookieKeys)
+	if err != nil {
+		return nil, err
+	}
+	e.lastLogin = &policy
+	return e, nil
+}
+
+// trustedDeviceLoginMethod is the durable last-login method of a remembered-
+// device sign-in: its original primary, never the skipped factor.
+func trustedDeviceLoginMethod(action string) (session.LoginMethodID, bool) {
+	switch action {
+	case "identity.password.signin":
+		return "password", true
+	case "identity.username.signin":
+		return "username", true
+	case "identity.phone.password-signin":
+		return "phone-password", true
+	default:
+		return "", false
+	}
+}
+
+// recordLastLoginMethod records the issued session's primary method when
+// selected and allowed, reading the exact original pre-auth intent.
+func (e *TrustedDeviceCompletionEffect) recordLastLoginMethod(ctx context.Context, w kernel.Work, scope mfa.ContinuationSpec, s session.SessionSpec) error {
+	if e.lastLogin == nil {
+		return nil
+	}
+	flow, err := ReadPreAuth(ctx, w, e.config, scope.TenantID, scope.SourcePreAuthID)
+	if err != nil {
+		return err
+	}
+	f, _ := flow.Bindings()
+	method, ok := trustedDeviceLoginMethod(f.Binding.Intent.Action)
+	if !ok {
+		return identity.ForbiddenError{}
+	}
+	if !e.lastLogin.Allows(method) {
+		return nil
+	}
+	return recordLastLoginMethod(ctx, w, e.native.schema, *e.lastLogin, s, method, s.Authentication.Proof.IssuedAt)
+}
+
 func (e *TrustedDeviceCompletionEffect) requirePrimaryProfile(intent session.PreAuthIntent, recipient kernel.RecipientQuery) error {
 	if e.phoneNormalizationProfile != "" {
 		if intent.Action != "identity.phone.password-signin" || intent.IdentifierBinding == ([32]byte{}) || recipient.Kind != identity.IdentifierPhone || recipient.Eligibility != kernel.RecipientVerified || recipient.NormalizationProfile != e.phoneNormalizationProfile || recipient.NormalizationVersion != e.phoneNormalizationVersion {
@@ -228,6 +301,9 @@ func (e *TrustedDeviceCompletionEffect) Apply(ctx context.Context, w kernel.Work
 		return deny(err)
 	}
 	if err := e.native.writeIssuedSession(bounded, w, b, transition, record, s); err != nil {
+		return deny(err)
+	}
+	if err := e.recordLastLoginMethod(bounded, w, scope, s); err != nil {
 		return deny(err)
 	}
 	if err := RequireSession(bounded, w, e.config, record); err != nil {

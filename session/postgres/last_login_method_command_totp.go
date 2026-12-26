@@ -31,6 +31,11 @@ func (e *LastLoginMethodPreferenceExecutor) sourceAdmission(record session.Sessi
 		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, err
 	}
 	profile := IdentifierAdmissionConfig(e.execution.Profile)
+	if e.passwordTOTP && source.Authentication.Kind == session.AuthenticationTrustedDevice {
+		// A remembered-device password session: its original TOTP factor is
+		// fenced in Work beside the password primary.
+		return trustedDevicePasswordSessionAdmission(profile, record, binding)
+	}
 	if e.passwordTOTP && record.MFAAuthentication() != (session.MFAAuthentication{}) {
 		m, err := record.MFAAuthentication().Bindings()
 		if err != nil || !sessionOwnedMFAMethod(m.Method) {
