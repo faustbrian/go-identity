@@ -2,6 +2,7 @@ package passwordhttp_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -125,5 +126,27 @@ func TestPhonePasswordSigninKnownDeniedAuthorityNeverDowngrades(t *testing.T) {
 				t.Fatal("mismatched original target reached credential work")
 			}
 		})
+	}
+}
+
+// The phone route accepts a remembered-device owner only with its MFA
+// continuation, as the email route does.
+func TestPhonePasswordSigninTrustedDeviceSelection(t *testing.T) {
+	_, c, _, _ := newSignin(t)
+	complete := func(context.Context, passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+		return passwordhttp.TrustedDeviceSigninResult{}, identity.UnavailableError{}
+	}
+	selected, err := passwordhttp.WithTrustedDeviceSignin(c.Service, complete)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Service = selected
+	c.MFAContinuation = true
+	if feature, err := passwordhttp.NewPhoneSigninFeature(c); err != nil || feature.ID() == "" {
+		t.Fatal("phone route refused its remembered-device owner", err)
+	}
+	c.MFAContinuation = false
+	if feature, err := passwordhttp.NewPhoneSigninFeature(c); err == nil || feature.ID() != "" {
+		t.Fatal("phone route accepted a remembered-device owner without its MFA continuation")
 	}
 }

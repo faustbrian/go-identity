@@ -147,7 +147,7 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 	if c.RequiredPasswordChange && (profile != emailSigninProfile || captcha != nil || trustedDevice != nil) {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	if trustedDevice != nil && (profile != emailSigninProfile || !c.MFAContinuation) {
+	if trustedDevice != nil && (profile != emailSigninProfile && profile != phoneSigninProfile || !c.MFAContinuation) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	action, route, identifierField := "identity.password.signin", "/v1/password/signin", "identifier"

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The phone/password route accepts a remembered-device owner
+  (WithTrustedDeviceSignin) with its MFA continuation, as the email route
+  does, with or without CAPTCHA.
+
 - CAPTCHA sign-in accepts SigninConfig.MFAContinuation for the email,
   username and phone profiles: an enrolled account receives the
   challenge-only result with X-MFA-Token.
