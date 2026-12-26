@@ -314,6 +314,14 @@
 - Register phone change as an OTP anonymization recoverer.
 - Register phone enrollment as an OTP anonymization recoverer, so a graph
   with phone enrollment no longer refuses the OTP anonymization worker.
+
+- Add `OneTapConfiguration.Link`: the signed-in One Tap link profile over
+  the existing One Tap routes, with direct assertion completion. A
+  password-signed-in user starts a link flow with the `X-CSRF-Token` header and
+  the callback links the provider identity to them without issuing a session;
+  a retried callback after a lost answer is recovered as linked. It installs
+  the link grant column and pins http/oauth and oauth/postgres with the link
+  mode and flow-bound recovery.
 - Username and verified-phone password sign-in can offer security keys:
   list "security-key" in Username.TOTP.Challenge.AllowedMethods or
   PhoneSignin.TOTP.Challenge.AllowedMethods with SecurityKeys.Assertion

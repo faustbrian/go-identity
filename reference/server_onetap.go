@@ -34,8 +34,7 @@ func (s *Server) oneTapFeature(network identityhttp.NetworkConfig) (*identityhtt
 			return nil, nil, err
 		}
 	} else if n.http.EnableStart {
-		start := func(ctx context.Context, req onetap.BrowserStartRequest) (oauthhttp.OneTapStartHTTPResult, error) {
-			result, err := n.start.Start(ctx, req)
+		project := func(result oauthpg.OneTapStartResult, err error) (oauthhttp.OneTapStartHTTPResult, error) {
 			projection := oauthhttp.OneTapStartHTTPResult{CommandID: result.CommandID, Outcome: result.Outcome, Replayed: result.Replayed, RetryAfter: result.RetryAfter}
 			if browser, ok := result.Browser(); ok && err == nil {
 				projection.FlowID, projection.ClientID, projection.Nonce, projection.Origin = browser.FlowID, browser.ClientID, browser.Nonce, browser.Origin
@@ -43,10 +42,20 @@ func (s *Server) oneTapFeature(network identityhttp.NetworkConfig) (*identityhtt
 			}
 			return projection, err
 		}
-		feature, err := oauthhttp.NewOneTapStartFeature(oauthhttp.OneTapStartConfig{Network: network,
+		start := func(ctx context.Context, req onetap.BrowserStartRequest) (oauthhttp.OneTapStartHTTPResult, error) {
+			return project(n.start.Start(ctx, req))
+		}
+		config := oauthhttp.OneTapStartConfig{Network: network,
 			ProviderID: n.profile.ID, ClientID: n.profile.ClientID, Start: start, Rate: s.state.httpRate.limiter,
 			FlowCookie: n.issuance.Cookie, Device: *f.httpPreAuth.device, Origin: origin, Lifetime: f.httpPreAuth.lifetime,
-			Now: n.issuance.Clock.Now, MaximumDuration: n.duration})
+			Now: n.issuance.Clock.Now, MaximumDuration: n.duration}
+		if n.linkStart != nil {
+			config.SessionCookie = n.finalCookie
+			config.StartLink = func(ctx context.Context, req onetap.BrowserStartRequest, link oauthhttp.OneTapLinkSession) (oauthhttp.OneTapStartHTTPResult, error) {
+				return project(n.linkStart.StartLink(ctx, oauthpg.OneTapLinkStartRequest{Browser: req, Session: link.Session, CSRFToken: link.CSRFToken}))
+			}
+		}
+		feature, err := oauthhttp.NewOneTapStartFeature(config)
 		if err != nil {
 			return nil, nil, err
 		}

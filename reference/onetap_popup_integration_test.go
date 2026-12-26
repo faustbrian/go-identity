@@ -319,8 +319,13 @@ func referenceOneTapPopupCredential(t *testing.T, signing *rsa.PrivateKey, flow 
 
 func referenceOneTapCredentialForIssuer(t *testing.T, signing *rsa.PrivateKey, flow referenceOneTapPopupStart, issuer string) string {
 	t.Helper()
+	return referenceOneTapCredentialForSubject(t, signing, flow, issuer, enterpriseProviderSubject)
+}
+
+func referenceOneTapCredentialForSubject(t *testing.T, signing *rsa.PrivateKey, flow referenceOneTapPopupStart, issuer, subject string) string {
+	t.Helper()
 	now := time.Now().UTC()
-	claims, err := json.Marshal(map[string]any{"iss": issuer, "sub": enterpriseProviderSubject,
+	claims, err := json.Marshal(map[string]any{"iss": issuer, "sub": subject,
 		"aud": flow.ClientID, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": flow.Nonce})
 	if err != nil {
 		t.Fatal(err)

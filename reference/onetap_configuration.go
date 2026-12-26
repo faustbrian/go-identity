@@ -35,6 +35,20 @@ type OneTapConfiguration struct {
 	// Signup explicitly selects first-account creation, only with direct
 	// assertion completion. Nil retains existing-linked-account behavior.
 	Signup *OneTapSignupConfiguration
+	// Link explicitly selects the signed-in explicit link profile, only with
+	// direct assertion completion: a password-signed-in user starts a flow
+	// bound to their session and the callback links the provider identity to
+	// them. It issues no session. Nil selects no linking.
+	Link *OneTapLinkConfiguration
+}
+
+// OneTapLinkConfiguration selects the signed-in link profile. ConfigurationID
+// names this link completion's frozen configuration (1..128 ASCII). CSRFKeys
+// are the graph's existing session synchronizer keys (1..4) that verify the
+// signed-in browser's X-CSRF-Token.
+type OneTapLinkConfiguration struct {
+	ConfigurationID string
+	CSRFKeys        []session.CSRFKey
 }
 
 // HTTPOneTapConfiguration selects the native owner's exact Start and/or
@@ -49,6 +63,8 @@ type HTTPOneTapConfiguration struct {
 type oneTapState struct {
 	start           *oauthpg.OneTapStartService
 	complete        *oauthpg.OneTapCompletionService
+	linkStart       *oauthpg.OneTapStartService
+	linkComplete    *oauthpg.OneTapLinkCompletionService
 	profile         oauth.ProviderProfile
 	issuance        session.PreAuthIssuerConfig
 	finalCookie     session.CookiePolicy
@@ -79,6 +95,9 @@ func validateOneTapSelection(c StoreConfiguration) error {
 		return invalid
 	}
 	if c.OneTap.Signup != nil && (!c.OneTap.DirectAssertion || c.OneTap.Redirect || c.OneTap.Completion == nil || c.OneTap.Signup.PolicyVersion == 0) {
+		return invalid
+	}
+	if l := c.OneTap.Link; l != nil && (!c.OneTap.DirectAssertion || c.OneTap.Redirect || c.OneTap.Completion == nil || l.ConfigurationID == "" || len(l.CSRFKeys) == 0 || len(l.CSRFKeys) > 4) {
 		return invalid
 	}
 	if c.HTTPOneTap != nil && c.OTP.PreAuth == nil {
@@ -164,6 +183,19 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 			}
 		}
 		state.finalCookie = completion.Issuer.Cookie
+		if n.Link != nil {
+			validation := c.Session.Native.Validation
+			validation.Clock = execution.Clock
+			sessions := sessionpg.SessionServiceConfig{Repository: execution.Repository, Profile: c.PasswordSignin.Native.Profile, Validation: validation}
+			state.linkStart, err = oauthpg.NewAssertionOneTapLinkStartService(d.PostgreSQL, oauthpg.OneTapLinkStartConfig{Start: start, Session: sessions, CSRFKeys: slices.Clone(n.Link.CSRFKeys)})
+			if err != nil {
+				return nil, err
+			}
+			state.linkComplete, err = oauthpg.NewAssertionOneTapLinkCompletionService(state.linkStart, oauthpg.OneTapLinkCompletionConfig{ConfigurationID: n.Link.ConfigurationID, FlowKeys: completion.FlowKeys})
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if c.HTTPOneTap != nil {
 		h := *c.HTTPOneTap

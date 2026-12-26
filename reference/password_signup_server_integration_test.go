@@ -815,6 +815,7 @@ type signupGraphExtensions struct {
 	oneTapAssertion                      bool
 	oneTapProviderEpoch                  *referenceOneTapProviderEpochFixture
 	oneTapGlobal                         *referenceOneTapGlobalFixture
+	oneTapLink                           *referenceOneTapLinkFixture
 	oneTapSignup                         bool
 	oneTapSignupReadiness                bool
 	oneTapRedirect                       bool
@@ -1513,6 +1514,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	oneTapSelected := extensions.oneTapPopup || extensions.oneTapRedirect || extensions.oneTapAssertion || extensions.oneTapSignup
 	if oneTapSelected {
 		selectedAuthorization = referenceOneTapPopupPolicy{}
+		if extensions.oneTapLink != nil {
+			selectedAuthorization = referenceOneTapLinkPolicy{}
+		}
 	}
 	var apiKeyAdministratorPolicy *referenceAPIKeyAdministratorPolicy
 	var apiKeyAdministrativeRevocationPolicy *referenceAPIKeyAdministrativeRevocationPolicy
@@ -3593,6 +3597,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		fixture.configure(t, &c, deps)
 	}
 	if fixture := extensions.oneTapGlobal; fixture != nil {
+		fixture.configure(t, &c)
+	}
+	if fixture := extensions.oneTapLink; fixture != nil {
 		fixture.configure(t, &c)
 	}
 	if extensions.sessionCache != nil {
@@ -6339,9 +6346,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if oneTapSelected {
-		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, signedIn []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if fixture := extensions.oneTapGlobal; fixture != nil {
 				fixture.prove(t, ctx, c, deps, features, workers, client, network.URL, origin, oneTapSigning)
+				return
+			}
+			if fixture := extensions.oneTapLink; fixture != nil {
+				fixture.prove(t, ctx, c, deps, client, network.URL, origin, oneTapSigning, user, signedIn, csrf)
 				return
 			}
 			if fixture := extensions.oneTapProviderEpoch; fixture != nil {

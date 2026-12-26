@@ -17,5 +17,16 @@ func (s *Server) oneTapAssertionCallbackFeature(network identityhttp.NetworkConf
 		result, err := n.complete.AssertionCallback(ctx, oauthpg.OneTapAssertionCallbackRequest{FlowID: in.FlowID, FlowCookie: in.FlowCookie, Callback: in.Callback, Network: in.Network, Device: in.Device})
 		return oauthhttp.OneTapCallbackHTTPResult{Session: result.Session, CSRF: result.CSRF}, err
 	}
-	return oauthhttp.NewAssertionOneTapCallbackFeature(oauthhttp.OneTapAssertionCallbackConfig{Network: network, Provider: n.profile, Complete: complete, Rate: s.state.httpRate.limiter, Cookie: n.finalCookie, FlowCookie: n.issuance.Cookie, Device: *s.state.features.httpPreAuth.device, CSRFCookie: n.csrfCookie, Origin: identityhttp.Origin(n.issuance.Origin), TenantID: n.tenant, Audience: n.audience, Now: n.issuance.Clock.Now, MaximumDuration: n.duration})
+	config := oauthhttp.OneTapAssertionCallbackConfig{Network: network, Provider: n.profile, Complete: complete, Rate: s.state.httpRate.limiter, Cookie: n.finalCookie, FlowCookie: n.issuance.Cookie, Device: *s.state.features.httpPreAuth.device, CSRFCookie: n.csrfCookie, Origin: identityhttp.Origin(n.issuance.Origin), TenantID: n.tenant, Audience: n.audience, Now: n.issuance.Clock.Now, MaximumDuration: n.duration}
+	if n.linkComplete != nil {
+		config.Link = func(ctx context.Context, in oauthhttp.OneTapAssertionHTTPInput, link oauthhttp.OneTapLinkSession) (oauthhttp.OneTapLinkHTTPResult, error) {
+			result, err := n.linkComplete.Link(ctx, oauthpg.OneTapLinkCallbackRequest{FlowID: in.FlowID, FlowCookie: in.FlowCookie, Session: link.Session, CSRFToken: link.CSRFToken, Callback: in.Callback, Network: in.Network, Device: in.Device})
+			return oauthhttp.OneTapLinkHTTPResult{CommandID: result.CommandID, Outcome: result.Outcome, Replayed: result.Replayed, RetryAfter: result.RetryAfter}, err
+		}
+		config.RecoverLink = func(ctx context.Context, in oauthhttp.OneTapAssertionHTTPInput) (oauthhttp.OneTapLinkHTTPResult, error) {
+			result, err := n.linkComplete.RecoverFlowLink(ctx, in.FlowID, in.FlowCookie)
+			return oauthhttp.OneTapLinkHTTPResult{CommandID: result.CommandID, Outcome: result.Outcome, Replayed: result.Replayed, RetryAfter: result.RetryAfter}, err
+		}
+	}
+	return oauthhttp.NewAssertionOneTapCallbackFeature(config)
 }
