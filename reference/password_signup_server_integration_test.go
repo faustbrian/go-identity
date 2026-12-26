@@ -2669,6 +2669,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.securityKeyEnrollment != nil {
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
 	}
+	if fixture := extensions.signinCaptcha; fixture != nil && fixture.lastLoginTOTP {
+		// TOTP is enrolled for real from the CAPTCHA-verified session.
+		configureReferenceMFAEnrollment(t, &c, origin)
+		configureReferencePasswordMFA(t, &c, origin)
+	}
 	if fixture := extensions.signinCaptcha; fixture != nil && fixture.mfa {
 		// The CAPTCHA-verified enrolled account completes with its security
 		// key; a short continuation lets the journey expire one.
