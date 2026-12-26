@@ -23,6 +23,7 @@ import (
 	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/email"
 	"github.com/faustbrian/go-identity/otp"
+	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
@@ -31,7 +32,7 @@ import (
 )
 
 func TestReferencePostgresEmailOTPPrimaryChange(t *testing.T) {
-	for _, mode := range []string{"otp-change", "otp-change-factor-missing", "otp-change-factor-enrolled", "otp-change-factor-generation", "otp-change-rollback", "otp-change-unknown", "otp-change-contention", "otp-change-link-race", "otp-change-https", "otp-change-reference-https", "otp-change-expiry", "otp-change-exhaustion", "otp-change-generic", "otp-change-candidate-stale", "otp-change-previous-stale", "otp-change-origin-revoked-send", "otp-change-origin-revoked-confirm", "otp-change-final-expiry"} {
+	for _, mode := range []string{"otp-change", "otp-change-factor-missing", "otp-change-factor-enrolled", "otp-change-factor-generation", "otp-change-rollback", "otp-change-unknown", "otp-change-abandoned", "otp-change-contention", "otp-change-link-race", "otp-change-https", "otp-change-reference-https", "otp-change-expiry", "otp-change-exhaustion", "otp-change-generic", "otp-change-candidate-stale", "otp-change-previous-stale", "otp-change-origin-revoked-send", "otp-change-origin-revoked-confirm", "otp-change-final-expiry"} {
 		t.Run(mode, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailManagementChange: true, emailChangeCase: mode, completionCommitFault: mode == "otp-change-unknown"})
 		})
@@ -499,6 +500,10 @@ func proveReferenceEmailOTPChange(t *testing.T, ctx context.Context, f liveStore
 	if options.mode == "otp-change-unknown" {
 		f.completionFault.armed.Store(true)
 	}
+	if options.mode == "otp-change-abandoned" {
+		proveAbandonedEmailOTPChange(t, ctx, f, workers, service, confirmation, user, oldID, oldVersion)
+		return false
+	}
 	var confirmed otp.EmailChangeResult
 	var linkWinner email.ChangeConfirmResult
 	if options.mode == "otp-change-contention" || options.mode == "otp-change-link-race" {
@@ -733,5 +738,74 @@ EXECUTE FUNCTION public.wait_email_change_final()`); err != nil {
 	var intact int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3 AND version=$4 AND verification_version=$5 AND is_primary AND verified_at=$6`, otpTenant, string(request.UserID), oldID, oldVersion, oldVerification, oldVerified).Scan(&intact); err != nil || intact != 1 || !options.readSession(cookies) {
 		t.Fatal("final issuance expiry changed original primary or newer session", err)
+	}
+}
+
+// proveAbandonedEmailOTPChange loses the confirmation's commit after its
+// journal claim, as a crashed worker would, and proves the Reference worker
+// reconciler leaves the live lease alone, then rolls the expired command
+// back: no new primary, the old primary intact, the code unconsumed.
+func proveAbandonedEmailOTPChange(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, service *reference.EmailOTPChangeService, confirmation otp.EmailChangeConfirmRequest, user identity.UserID, oldID string, oldVersion uint64) {
+	t.Helper()
+	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION public.email_change_abandon() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost commit'; END $$;
+CREATE CONSTRAINT TRIGGER email_change_abandon AFTER INSERT ON audit.records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.outcome=1) EXECUTE FUNCTION public.email_change_abandon()`); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := service.EmailChangeConfirm(ctx, confirmation)
+	if _, dropErr := f.pool.Raw().Exec(ctx, `DROP TRIGGER email_change_abandon ON audit.records; DROP FUNCTION public.email_change_abandon()`); dropErr != nil {
+		t.Fatal(dropErr)
+	}
+	if err == nil || confirmed.Outcome == identity.CommitOutcomeCommitted || confirmed.CommandID == "" {
+		t.Fatal("the lost commit was reported committed", err, confirmed.Outcome)
+	}
+	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(confirmed.CommandID))
+	state := func() string {
+		t.Helper()
+		var value string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, key).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	if got := state(); got != "pending" {
+		t.Fatal("the lost commit did not leave the change pending", got)
+	}
+	reconcile := func() otppg.AbandonedEmailChangeReconcileResult {
+		t.Helper()
+		var cursor kernel.AbandonedFeatureCursor
+		var total otppg.AbandonedEmailChangeReconcileResult
+		for range 64 {
+			got, page, err := workers.ReconcileAbandonedEmailOTPChanges(ctx, cursor, 8)
+			if err != nil {
+				t.Fatal("reconcile abandoned email changes", err)
+			}
+			total.Settled, total.InProgress, total.Contended, total.Unsettleable = total.Settled+got.Settled, total.InProgress+got.InProgress, total.Contended+got.Contended, total.Unsettleable+got.Unsettleable
+			if !page.More {
+				return total
+			}
+			cursor = page.Next
+		}
+		t.Fatal("the reconcile pass did not end")
+		return total
+	}
+	if got := reconcile(); got.Settled != 0 || state() != "pending" {
+		t.Fatal("a live lease was reconciled", got, state())
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE command_id=$1`, key); err != nil {
+		t.Fatal(err)
+	}
+	if got := reconcile(); got.Settled != 1 || got.Contended != 0 || got.Unsettleable != 0 || state() != "aborted" {
+		t.Fatal("the abandoned email change was not rolled back", got, state())
+	}
+	var untouched int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3 AND version=$4 AND is_primary`, otpTenant, string(user), oldID, oldVersion).Scan(&untouched); err != nil || untouched != 1 {
+		t.Fatal("reconciling the abandoned change touched the old primary", err, untouched)
+	}
+	var finalized int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges WHERE challenge_id=$1 AND state='finalized'`, string(confirmation.SendCommandID)).Scan(&finalized); err != nil || finalized != 0 {
+		t.Fatal("reconciling the abandoned change consumed the code", err)
+	}
+	if got := reconcile(); got.Settled != 0 {
+		t.Fatal("a settled change was reconciled again", got)
 	}
 }

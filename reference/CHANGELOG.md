@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `WorkerSet.ReconcileAbandonedEmailOTPChanges` for abandoned email OTP
+  primary change confirmations.
 - Register email OTP primary change as an OTP anonymization recoverer.
 - Add `WorkerSet.ReconcileAbandonedAdminPasswordSets`: whenever
   administrative password set is composed, the deployment can schedule it

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `EmailChangeService.ReconcileAbandonedEmailOTPChanges`: a trusted
+  worker rolls back email OTP primary change confirmations abandoned with an
+  expired lease, through the recovery-only coordinator; it never commits a
+  new effect.
 - `EmailChangeService` is an OTP anonymization consumer recoverer for
   pending email OTP primary change confirmations, through a recovery-only
   coordinator whose empty change origin can admit nothing.
