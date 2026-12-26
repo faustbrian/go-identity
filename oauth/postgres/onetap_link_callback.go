@@ -357,3 +357,52 @@ func (OneTapLinkCallbackRequest) MarshalJSON() ([]byte, error) {
 func (OneTapLinkCallbackRequest) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+// RecoverFlowLink resolves a link callback whose answer was lost or unknown
+// for the browser that holds the original link flow cookie. The link itself
+// advances the linking user's credential authority, which ends the session
+// that started it, so recovery proves possession of the flow instead: the
+// cookie must match the flow's stored digest within its original lifetime,
+// and the flow's initiating-subject commitment must name the user its grant
+// recorded. It then returns RecoverLink's historical outcome for that user's
+// link of the flow, authorized as that user. It needs no session, provider or
+// assertion, and it links nothing; an expired or foreign flow is Forbidden.
+func (s *OneTapLinkCompletionService) RecoverFlowLink(ctx context.Context, flow identity.PreAuthTransactionID, cookie auth.BearerCredential) (OneTapLinkCallbackResult, error) {
+	if ctx == nil || s == nil || s.start == nil || s.start.link == nil || s.start.config == nil {
+		return OneTapLinkCallbackResult{}, identity.InvalidInputError{Field: "oauth_onetap_link_recovery"}
+	}
+	c := s.start.config()
+	bounded, cancel := context.WithTimeout(ctx, c.MaximumDuration)
+	defer cancel()
+	_, original, _, err := s.start.readOneTapCallbackBrowser(bounded, flow, cookie, s.config.FlowKeys)
+	if err != nil {
+		return OneTapLinkCallbackResult{}, err
+	}
+	id, err := base64.RawURLEncoding.Strict().DecodeString(string(flow))
+	if err != nil || len(id) != 16 {
+		return OneTapLinkCallbackResult{}, identity.ForbiddenError{}
+	}
+	var user *string
+	if err := s.start.pool.Raw().QueryRow(bounded, `SELECT origin_user_id FROM `+rpQuotedSchema(c.Schema)+`.onetap_callback_grants
+ WHERE tenant_id=$1 AND flow_id=$2 AND origin_operation=$3`, string(c.TenantID), id, oneTapStartOperationID).Scan(&user); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return OneTapLinkCallbackResult{}, identity.ForbiddenError{}
+		}
+		if cause := identity.CallerCause(bounded); cause != nil {
+			return OneTapLinkCallbackResult{}, cause
+		}
+		return OneTapLinkCallbackResult{}, identity.UnavailableError{}
+	}
+	if user == nil || *user == "" || original.Transaction.Binding.Intent.InitiatingSubject != session.OneTapLinkSubjectCommitment(c.TenantID, identity.UserID(*user), flow) {
+		return OneTapLinkCallbackResult{}, identity.ForbiddenError{}
+	}
+	owner := identity.UserID(*user)
+	q, err := s.LinkRecoveryQuery(bounded, flow, owner)
+	if err != nil {
+		return OneTapLinkCallbackResult{}, err
+	}
+	caller := authorization.DecisionContext{PolicyRevision: authorization.Revision(c.Issuance.PolicyVersion), Request: authorization.Request{Tenant: authorization.TenantID(c.TenantID),
+		Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(owner)}, Action: oneTapCallbackPurpose,
+		Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(owner)}, Environment: authorization.Environment{Time: c.Issuance.Clock.Now().UTC()}}}
+	return s.RecoverLink(bounded, q, caller)
+}

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -113,5 +114,33 @@ func TestOneTapLinkRecoveryReportsAnUnfinishedLink(t *testing.T) {
 	recovered, err := completion.RecoverLink(ctx, query, caller)
 	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.CommandID != query.CommandID {
 		t.Fatal("the resumed link outcome was not recovered as committed", recovered.Outcome, err)
+	}
+	// The browser that holds the link flow cookie recovers the same commit,
+	// although the link ended the session that started it; a wrong cookie
+	// cannot read it.
+	own, err := completion.RecoverFlowLink(ctx, flow.FlowID, request.FlowCookie)
+	if err != nil || own.Outcome != identity.CommitOutcomeCommitted || own.CommandID != query.CommandID {
+		t.Fatal("the flow-bound recovery did not report the commit", own.Outcome, err)
+	}
+	if foreign, err := completion.RecoverFlowLink(ctx, flow.FlowID, auth.NewBearerCredential("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE")); err == nil || foreign.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a foreign flow cookie recovered the link", foreign.Outcome, err)
+	}
+	// Another flow's own cookie cannot read this flow, and an anonymous
+	// sign-in flow's cookie reads nothing even for its own flow.
+	_, anonymous := oneTapStartIntegrationRequest(t, "link-recovery-anonymous")
+	signin, err := f.signin.Start(ctx, anonymous)
+	signinFlow, delivered := signin.Browser()
+	if err != nil || !delivered {
+		t.Fatal("start an anonymous sign-in flow", err)
+	}
+	signinCookie, err := signinFlow.Token.Reveal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read, err := completion.RecoverFlowLink(ctx, signinFlow.FlowID, auth.NewBearerCredential(signinCookie)); err == nil || read.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("an anonymous sign-in flow recovered a link", read.Outcome, err)
+	}
+	if crossed, err := completion.RecoverFlowLink(ctx, flow.FlowID, auth.NewBearerCredential(signinCookie)); err == nil || crossed.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("another flow's cookie recovered this link", crossed.Outcome, err)
 	}
 }

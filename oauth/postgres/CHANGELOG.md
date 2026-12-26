@@ -36,6 +36,13 @@
   commit that surfaced as unavailable. The refused binding keeps its sealed
   proof until expiry; its callback command is terminal, so it is never opened
   again.
+
+- Add `OneTapLinkCompletionService.RecoverFlowLink`: recovers a signed-in
+  link callback's outcome for the browser that holds the original link flow
+  cookie, within the flow's lifetime. A committed link advances the linking
+  user's credential authority and so ends the session that started it;
+  recovery is bound to the flow and its recorded origin user instead, reads
+  only, and returns only the link outcome.
 - Fix: `ProxyPreviewClockLeadMigrationSource` and
   `ProxyPreviewLeadRetirementMigrationSource` decide ownership of the
   clock-lead and temporary checks from the comment marker alone. The
