@@ -13,7 +13,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261224135745-c35058c6ac7e
+	github.com/faustbrian/go-identity v0.0.0-20261226023519-d5604bb749d3
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5
 	github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261114073828-edc2a6e33a3e
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
@@ -90,10 +90,10 @@ require (
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.2 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
-	github.com/faustbrian/go-oauth-server v0.0.0-20261224151740-8313d3354017 // indirect
-	github.com/faustbrian/go-oauth-server/device v0.0.0-20261224151740-8313d3354017 // indirect
-	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261224151740-8313d3354017 // indirect
-	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261224151740-8313d3354017 // indirect
+	github.com/faustbrian/go-oauth-server v0.0.0-20261226031048-3e4c622324b4 // indirect
+	github.com/faustbrian/go-oauth-server/device v0.0.0-20261226031048-3e4c622324b4 // indirect
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261226031048-3e4c622324b4 // indirect
+	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261226031048-3e4c622324b4 // indirect
 	github.com/faustbrian/go-openapi/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932 // indirect
 	github.com/faustbrian/go-passkey/postgres v0.0.0-20261205011502-6297e47f9cf3 // indirect
