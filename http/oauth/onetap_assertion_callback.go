@@ -228,6 +228,13 @@ func recoveringOneTapLink(link func(context.Context, OneTapAssertionHTTPInput, O
 		if recoverErr == nil && (recovered.Outcome == identity.CommitOutcomeCommitted || recovered.Outcome == identity.CommitOutcomeInProgress) {
 			return recovered, nil
 		}
+		// Only a definite recovery answer confirms the refusal. An outage,
+		// deadline or unknown outcome is reported as such (503 or 202), so
+		// a committed link is never shown as a definite refusal.
+		var invalid identity.InvalidInputError
+		if recoverErr != nil && !errors.As(recoverErr, &forbidden) && !errors.As(recoverErr, &conflict) && !errors.As(recoverErr, &invalid) {
+			return recovered, recoverErr
+		}
 		return out, err
 	}
 }

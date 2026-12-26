@@ -170,6 +170,11 @@ func TestOneTapLinkCallbackRecoversAConsumedFlow(t *testing.T) {
 	if w := serveOneTapLinkCallback(t, c, r, true, oneTapLinkTestCSRF); w.Code != http.StatusForbidden || p.recoveries != 1 {
 		t.Fatal("a refusal without a recovered commit was not kept", w.Code)
 	}
+	c, p, r = oneTapLinkCallbackFixture(t)
+	p.err, p.recoverErr = identity.ForbiddenError{}, identity.UnavailableError{}
+	if w := serveOneTapLinkCallback(t, c, r, true, oneTapLinkTestCSRF); w.Code != http.StatusServiceUnavailable || p.recoveries != 1 {
+		t.Fatal("a recovery outage was shown as a definite refusal", w.Code)
+	}
 	bad, _, _ := oneTapLinkCallbackFixture(t)
 	bad.RecoverLink = nil
 	if _, err := oauthhttp.NewAssertionOneTapCallbackHandler(bad); err == nil {
