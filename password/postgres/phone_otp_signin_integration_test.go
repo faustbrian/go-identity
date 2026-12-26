@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -222,6 +225,44 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 						t.Fatal("ineligible phone produced a login code or SMS", codes, decoys, deliveries, err)
 					}
 					assertPhoneOTPNoSuccess(t, ctx, pool, id, "", 0, 0)
+					// A signin against the decoy is charged and answered exactly
+					// like a wrong code against a real challenge, whatever the code.
+					guess, err := auth.NewOneTimeCode("000000")
+					if err != nil {
+						t.Fatal(err)
+					}
+					var latencies []time.Duration
+					for index := range 5 {
+						started := time.Now()
+						denied, err := service.Signin(ctx, otp.SigninRequest{TenantID: r.TenantID, Caller: r.Caller, Flow: flow, SendCommandID: sent.CommandID, Code: guess})
+						latencies = append(latencies, time.Since(started))
+						if index == 0 {
+							if shape := phoneSigninDenialShape(denied, err, r.TenantID, sent.CommandID); shape != wantPhoneSigninDenial {
+								t.Fatalf("a decoy signin is distinguishable from a wrong code:\n got %s\nwant %s", shape, wantPhoneSigninDenial)
+							}
+							caller := r.Caller.Clone()
+							caller.Request.Action = "identity.phone.signin.recover"
+							for range 2 {
+								history, err := service.RecoverSignin(ctx, otp.SigninRecoveryRequest{TenantID: r.TenantID, Caller: caller, Flow: flow, Recovery: denied.Recovery})
+								if shape := phoneSigninDenialShape(history, err, r.TenantID, sent.CommandID); shape != wantPhoneSigninDenialHistory {
+									t.Fatalf("a decoy denial's history is distinguishable from a wrong code's:\n got %s\nwant %s", shape, wantPhoneSigninDenialHistory)
+								}
+							}
+						}
+						if !errors.As(err, new(otp.SigninDeniedError)) {
+							t.Fatal("a decoy signin was not a charged denial", index, err)
+						}
+						var failed int
+						if err := pool.Raw().QueryRow(ctx, `SELECT failed_attempts FROM phone_codes.challenges WHERE decoy AND issue_command_id=$1`, mustPhoneOTPCommandBytes(t, sent.CommandID)).Scan(&failed); err != nil || failed != index+1 {
+							t.Fatal("a decoy signin was not charged exactly once", index, failed, err)
+						}
+					}
+					sixth, err := service.Signin(ctx, otp.SigninRequest{TenantID: r.TenantID, Caller: r.Caller, Flow: flow, SendCommandID: sent.CommandID, Code: guess})
+					if shape := phoneSigninDenialShape(sixth, err, r.TenantID, sent.CommandID); shape != wantPhoneSigninExhausted {
+						t.Fatalf("an exhausted decoy is distinguishable from an exhausted challenge:\n got %s\nwant %s", shape, wantPhoneSigninExhausted)
+					}
+					t.Logf("phone signin denial latency decoy: median %s over %d", medianPhoneSigninLatency(latencies), len(latencies))
+					assertPhoneOTPNoSuccess(t, ctx, pool, id, "", 0, 0, sessionBaseline)
 					return
 				}
 				code := capturePhoneSigninSMS(t, ctx, pool, c, crypto, custody, templates, r.TenantID)
@@ -271,12 +312,20 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 					if mode == "exhausted" {
 						attempts = 5
 					}
+					var latencies []time.Duration
 					for index := range attempts {
 						wrong := submission
 						wrong.Code = wrongCode
+						started := time.Now()
 						denied, err := service.Signin(ctx, wrong)
+						latencies = append(latencies, time.Since(started))
 						if err == nil || denied.Issuance.Token != (session.Token{}) || denied.CSRFToken != (session.CSRFToken{}) {
 							t.Fatal("wrong phone code disclosed credentials")
+						}
+						if index == 0 {
+							if shape := phoneSigninDenialShape(denied, err, r.TenantID, sent.CommandID); shape != wantPhoneSigninDenial {
+								t.Fatalf("wrong-code denial shape changed:\n got %s\nwant %s", shape, wantPhoneSigninDenial)
+							}
 						}
 						assertPhoneOTPNoSuccess(t, ctx, pool, id, sent.CommandID, index+1, index+1)
 						caller := r.Caller.Clone()
@@ -286,9 +335,23 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 							if err == nil || history.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || history.SessionID != "" || history.Issuance.Token != (session.Token{}) || history.CSRFToken != (session.CSRFToken{}) {
 								t.Fatal("wrong phone code recovery changed outcome or delivered secrets", err)
 							}
+							if index == 0 {
+								if shape := phoneSigninDenialShape(history, err, r.TenantID, sent.CommandID); shape != wantPhoneSigninDenialHistory {
+									t.Fatalf("wrong-code denial history shape changed:\n got %s\nwant %s", shape, wantPhoneSigninDenialHistory)
+								}
+							}
 						}
 						assertPhoneOTPNoSuccess(t, ctx, pool, id, sent.CommandID, index+1, index+1)
 					}
+					if mode == "exhausted" {
+						wrong := submission
+						wrong.Code = wrongCode
+						sixth, err := service.Signin(ctx, wrong)
+						if shape := phoneSigninDenialShape(sixth, err, r.TenantID, sent.CommandID); shape != wantPhoneSigninExhausted {
+							t.Fatalf("exhausted challenge answer changed:\n got %s\nwant %s", shape, wantPhoneSigninExhausted)
+						}
+					}
+					t.Logf("phone signin denial latency %s: median %s over %d", mode, medianPhoneSigninLatency(latencies), len(latencies))
 				}
 				switch mode {
 				case "late-account":
@@ -335,6 +398,9 @@ func testNativeVerifiedPhoneOTPSignin(t *testing.T, choice session.RememberChoic
 						// A factor state that forbids single-factor signin is
 						// charged and answered exactly like a wrong code.
 						used, failed = 1, 1
+						if shape := phoneSigninDenialShape(result, err, r.TenantID, sent.CommandID); shape != wantPhoneSigninDenial {
+							t.Fatalf("a refused factor state is distinguishable from a wrong code:\n got %s\nwant %s", shape, wantPhoneSigninDenial)
+						}
 					}
 					if mode == "late-profile" || mode == "late-account" || mode == "late-phone" || mode == "rollback" {
 						// The OTP owner's reservation durably counts its real correct
@@ -443,6 +509,43 @@ func (p *phoneOTPWithdrawalPolicy) Decide(ctx context.Context, c authorization.D
 		})
 	}
 	return decision, err
+}
+
+// wantPhoneSigninDenial is the transport-visible shape of a first charged
+// phone signin denial, per-attempt identities masked. A wrong code, a refused
+// factor state and a suppressed send's decoy must all produce exactly it.
+const wantPhoneSigninDenial = "denied=true notCommitted=true error=\"otp: signin denied\" outcome=1 replayed=false retry=0s token=false csrf=false cookie=false session=\"\" continuation=false recovery=true send=true attempt=true tenant=true attemptID=22 fingerprint=43 fingerprintKey=1 expected=1 digestKey=1 scope=true"
+
+// wantPhoneSigninDenialHistory is that denial's recovered history: the same
+// shape, replayed, for both a wrong code and a decoy.
+const wantPhoneSigninDenialHistory = "denied=true notCommitted=true error=\"otp: signin denied\" outcome=1 replayed=true retry=0s token=false csrf=false cookie=false session=\"\" continuation=false recovery=true send=true attempt=true tenant=true attemptID=22 fingerprint=43 fingerprintKey=1 expected=1 digestKey=1 scope=true"
+
+// wantPhoneSigninExhausted is the answer to a sixth attempt once five are
+// spent, for a real challenge and a decoy alike. It pins today's unknown
+// commit answer, a known defect: exhaustion should become a definite
+// refusal, and this shape then changes for both together.
+const wantPhoneSigninExhausted = "denied=false notCommitted=false error=\"identity: unknown commit\" outcome=3 replayed=false retry=0s token=false csrf=false cookie=false session=\"\" continuation=false recovery=true send=true attempt=true tenant=true attemptID=22 fingerprint=43 fingerprintKey=1 expected=6 digestKey=1 scope=true"
+
+// phoneSigninDenialShape is everything a transport projects from a signin
+// result, with the random command, attempt and fingerprint values reduced to
+// their presence and length.
+func phoneSigninDenialShape(result otp.SigninResult, err error, tenant identity.TenantID, send identity.CommandID) string {
+	b, recoveryErr := result.Recovery.Bindings()
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	return fmt.Sprintf("denied=%t notCommitted=%t error=%q outcome=%d replayed=%t retry=%s token=%t csrf=%t cookie=%t session=%q continuation=%t recovery=%t send=%t attempt=%t tenant=%t attemptID=%d fingerprint=%d fingerprintKey=%d expected=%d digestKey=%d scope=%t",
+		errors.As(err, new(otp.SigninDeniedError)), errors.As(err, new(identity.NotCommittedError)), message, result.Issuance.CommitOutcome, result.Issuance.Replayed, result.Issuance.RetryAfter,
+		result.Issuance.Token != (session.Token{}), result.CSRFToken != (session.CSRFToken{}), result.Issuance.Cookie.Value != "", result.SessionID, result.Continuation != nil,
+		recoveryErr == nil, b.SendCommandID == send, result.Issuance.CommandID != "" && b.Attempt.CommandID == result.Issuance.CommandID, b.Attempt.TenantID == tenant,
+		len(b.Attempt.AttemptID), len(b.Attempt.Fingerprint), b.Attempt.FingerprintKeyVersion, b.ExpectedVersion, b.DigestKeyVersion, b.ScopeDigest != [32]byte{})
+}
+
+func medianPhoneSigninLatency(samples []time.Duration) time.Duration {
+	sorted := slices.Clone(samples)
+	slices.Sort(sorted)
+	return sorted[len(sorted)/2]
 }
 
 func mustPhoneOTPCommandBytes(t *testing.T, command identity.CommandID) []byte {
