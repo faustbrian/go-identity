@@ -1316,7 +1316,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.anonymizeOAuthProxy || extensions.sessionTransfer || extensions.bearerIssuance != nil || extensions.securityKeyEnrollment != nil || extensions.securityKeyAssertion != nil || extensions.signinCaptcha != nil && extensions.signinCaptcha.mfa || extensions.usernameSigninCaptcha != nil && extensions.usernameSigninCaptcha.mfa || extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa {
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
-		origin = "https://identity.example"
+		origin = referenceDNSOrigin
 		if extensions.oauthProxyPreviewConsumer != nil {
 			// A native browser must reach the same configured DNS origin without
 			// replacing its requests or requiring a privileged port-443 listener.

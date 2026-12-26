@@ -67,6 +67,11 @@ func configureReferencePhone(t *testing.T, c *reference.StoreConfiguration, orig
 
 // Every identity, password proof, challenge and delivery is created through the
 // real graph and HTTPS. The only provider substitution is the declared sender.
+// referenceDNSOrigin is the deployment origin of the graphs that need DNS
+// authority (passkeys, security keys and similar); only their TLS listener is
+// local.
+const referenceDNSOrigin = "https://identity.example"
+
 func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, server *reference.Server, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, afterVerified func(), locales *phoneVerificationLocaleFixture, selectedRemoval ...bool) {
 	t.Helper()
 	document := string(server.OpenAPI().JSON())
@@ -139,6 +144,14 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	// DNS origin (security-key relying parties) keeps the in-process journey;
 	// the phone verification tests own the external consumer.
 	externalConsumer := os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY") != "" && base == origin
+	if os.Getenv("IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_BINARY") != "" && base != origin {
+		// Only the DNS-origin profiles may skip it; any other base/origin
+		// drift would silently drop the external consumer's coverage.
+		if origin != referenceDNSOrigin {
+			t.Fatal("phone verification consumer skipped outside a DNS-origin profile", base, origin)
+		}
+		t.Logf("external phone consumer skipped: the graph is served under the DNS origin %s", origin)
+	}
 	if externalConsumer {
 		// Establish the transferred original cookie's positive authority before
 		// Send attaches a pending identifier and advances that session's epoch.
