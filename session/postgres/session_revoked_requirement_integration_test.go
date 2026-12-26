@@ -14,6 +14,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -114,9 +115,10 @@ func testSessionRevokedRequirement(t *testing.T, ctx context.Context, pool *data
 	// The trigger is test-owned in the shared fixture database: later
 	// subtests of the same run restore revoked sessions on purpose, so it is
 	// removed again when this proof ends.
+	installed := pgx.Identifier{c.Repository.Schema}.Sanitize()
 	defer func() {
-		if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER keep_session_revocation_final ON `+executor.native.schema+`.sessions;
-DROP FUNCTION `+executor.native.schema+`.keep_session_revocation_final()`); err != nil {
+		if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER keep_session_revocation_final ON `+installed+`.sessions;
+DROP FUNCTION `+installed+`.keep_session_revocation_final()`); err != nil {
 			t.Error("remove the test-owned final session revocation trigger", err)
 		}
 	}()
