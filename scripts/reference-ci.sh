@@ -4,6 +4,10 @@
 #
 #   tools/testenv -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh SHARD COUNT
 #
+# CI_MODULE selects another module with the same fixture contract, such as
+# password/postgres; it defaults to reference. The identitytest and baseline
+# host binaries are built only for reference.
+#
 # It starts a task-owned PostgreSQL cluster (PG_BIN names its bin directory)
 # under RUNNER_TEMP or TMPDIR, maps the testenv TLS Valkey fixture onto the
 # names the reference tests read, builds the identitytest test binary once for
@@ -15,6 +19,8 @@ set -euo pipefail
 shard="${1:?shard index required}"; count="${2:?shard count required}"
 (( shard >= 0 && shard < count )) || { echo "shard must be in [0, $count)" >&2; exit 2; }
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+module="${CI_MODULE:-reference}"
+[[ -f "$root/$module/go.mod" ]] || { echo "CI_MODULE must name a module directory" >&2; exit 2; }
 pg_bin="${PG_BIN:?PG_BIN must name the PostgreSQL bin directory}"
 # The tests require a clean absolute root, so drop TMPDIR's trailing slash.
 temp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
@@ -85,6 +91,9 @@ export IDENTITY_REFERENCE_POSTGRES_ROOT="$pg" IDENTITY_REFERENCE_POSTGRES_PORT="
 # The risk tests take a DSN; build it from the file without echoing it.
 IDENTITY_RISK_POSTGRES_TEST_DSN="postgres://postgres:$(jq -rn --rawfile p "$password" '$p|@uri')@127.0.0.1:$port/identity_test?sslmode=disable"
 export IDENTITY_RISK_POSTGRES_TEST_DSN
+# Populated-upgrade migration tests take the task-owned loopback cluster and
+# its data directory explicitly.
+export IDENTITY_POSTGRES_TEST_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" IDENTITY_POSTGRES_TEST_DATA_DIRECTORY="$pg/data"
 
 # Valkey: testenv exports VALKEY_TLS_*, the replicated primary the topology
 # tests read directly.
@@ -145,19 +154,21 @@ if [[ -z "${WEBAUTHN_BROWSER_BINARY:-}" ]] && command -v google-chrome >/dev/nul
   export WEBAUTHN_BROWSER_BINARY
 fi
 
-# Every Reference host runs the same identitytest test binary under its own
-# -test.run selector, so one build serves every host variable.
-(cd "$root/identitytest" && GOWORK=off go test -c -tags=integration -o "$work/identitytest.test" .)
-# The baseline registration test runs the normally built baseline executable.
-(cd "$root/reference" && GOWORK=off go build -o "$work/identity-baseline" ./cmd/identity-baseline)
-export IDENTITY_BASELINE_BINARY="$work/identity-baseline"
-while read -r name; do
-  export "$name=$work/identitytest.test"
-done < <(cd "$root/reference" && grep -rhoE 'IDENTITYTEST_REFERENCE_[A-Z0-9_]+_BINARY' --include='*.go' . | sort -u)
+if [[ "$module" == reference ]]; then
+  # Every Reference host runs the same identitytest test binary under its own
+  # -test.run selector, so one build serves every host variable.
+  (cd "$root/identitytest" && GOWORK=off go test -c -tags=integration -o "$work/identitytest.test" .)
+  # The baseline registration test runs the normally built baseline executable.
+  (cd "$root/reference" && GOWORK=off go build -o "$work/identity-baseline" ./cmd/identity-baseline)
+  export IDENTITY_BASELINE_BINARY="$work/identity-baseline"
+  while read -r name; do
+    export "$name=$work/identitytest.test"
+  done < <(cd "$root/reference" && grep -rhoE 'IDENTITYTEST_REFERENCE_[A-Z0-9_]+_BINARY' --include='*.go' . | sort -u)
+fi
 
 # Assign each test to a shard by the FNV-1a hash of its name. Discovery
 # fails closed: a failed or empty listing is an error, never zero tests.
-cd "$root/reference"
+cd "$root/$module"
 listing="$work/tests"
 GOWORK=off go test -tags=integration -list '.*' ./... >"$work/list.out"
 # Tests this job cannot host, each with its reason:

@@ -160,6 +160,42 @@ jobs:
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
           "$RUNNER_TEMP/testenv" -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
 
+  # The password/postgres native integration tests on the same task-owned
+  # PostgreSQL fixture, sharded the same way. Not required yet: it reports
+  # while its known failures are fixed.
+  password-postgres:
+    name: password-postgres (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - name: PostgreSQL 18
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          grep -qx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' < <(gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc) \
+            || { echo "unexpected PGDG signing key" >&2; exit 1; }
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-18=18.7-1.pgdg24.04+5 >/dev/null
+      - name: password/postgres integration tests
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+          CI_MODULE: password/postgres
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: scripts/reference-ci.sh "$SHARD" "$SHARDS"
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
