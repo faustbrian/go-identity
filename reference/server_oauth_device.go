@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,7 +50,12 @@ func (s *Server) oauthDeviceFeatures(network identityhttp.NetworkConfig) ([]iden
 	}
 	if n.accessSigning != nil {
 		// JWT access: the issuer's only JWKS route, bound to the signing
-		// service of the same authority and store that signs its tokens.
+		// service of the same authority and store that signs its tokens. It
+		// wraps the issuer feature, which must be present.
+		issuerFeature := slices.IndexFunc(features, func(f identityhttp.Feature) bool { return f.ID() == "oauth-server" })
+		if issuerFeature < 0 {
+			return nil, identityhttp.ErrInvalidInput
+		}
 		safe, err = identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
 			Shared: s.state.httpRate.backend, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget,
 			Degraded: n.transport.Degraded, EmergencyMaximumKeys: n.transport.EmergencyMaximumKeys,
@@ -57,23 +63,13 @@ func (s *Server) oauthDeviceFeatures(network identityhttp.NetworkConfig) ([]iden
 		if err != nil {
 			return nil, err
 		}
-		mounted := false
-		for i, feature := range features {
-			if feature.ID() != "oauth-server" {
-				continue
-			}
-			//glippy:ignore context/no-background -- server construction has no request lifecycle; same root as the issuer features above
-			if features[i], err = oauthhttp.NewFeatureWithOAuthJWKS(context.Background(), feature, oauthhttp.OAuthJWKSConfig{
-				Service: n.core, Signing: n.accessSigning, Network: network, SafeRate: safe, MaximumDuration: min(n.maximum, 5*time.Second),
-			}); err != nil {
-				release()
-				return nil, err
-			}
-			mounted = true
-		}
-		if !mounted {
+		//glippy:ignore context/no-background -- server construction has no request lifecycle; same root as the issuer features above
+		features[issuerFeature], err = oauthhttp.NewFeatureWithOAuthJWKS(context.Background(), features[issuerFeature], oauthhttp.OAuthJWKSConfig{
+			Service: n.core, Signing: n.accessSigning, Network: network, SafeRate: safe, MaximumDuration: min(n.maximum, 5*time.Second),
+		})
+		if err != nil {
 			release()
-			return nil, identityhttp.ErrInvalidInput
+			return nil, err
 		}
 	}
 	for i, feature := range features {
