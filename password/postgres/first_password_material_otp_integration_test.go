@@ -19,6 +19,9 @@ const firstPasswordMaterialOTPSQL = `CREATE TABLE IF NOT EXISTS public.identity_
 // firstPasswordMaterialOTP is the registered consuming OTP owner for the
 // material tests: it reserves, checks and finalizes exactly one issued
 // challenge for the exact original first-password command and session.
+// It mirrors the kernel's firstPasswordKernelOTPPhase
+// (postgres/first_password_otp_bridge_integration_test.go) on exported
+// interfaces only; keep the two in step when the OTP protocol changes.
 type firstPasswordMaterialOTP struct {
 	command identity.Command
 	plan    kernel.OTPAttemptPlan
