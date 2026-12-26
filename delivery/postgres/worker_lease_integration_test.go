@@ -224,7 +224,7 @@ func testPublicLeaseMaintenance(t *testing.T, ctx context.Context, pool *pgxpool
 	// Prove a real blocked heartbeat, not merely scheduling it after expiry.
 	blocked := false
 	for limit := time.Now().Add(time.Second); time.Now().Before(limit); {
-		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT lease_until,clock_timestamp(),policy_digest%')`).Scan(&blocked); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT generation,lease_owner,lease_until,cancel_requested,clock_timestamp(),policy_digest FROM identity.delivery_processing %')`).Scan(&blocked); err != nil {
 			t.Fatal(err)
 		}
 		if blocked {
