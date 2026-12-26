@@ -229,7 +229,10 @@ func synchronousPasswordCompromiseConsumer(consumer string) bool {
 // the registered compromise owner may call it, once per consumer, for
 // identity/password, identity/session, capability/postgres or identity/mfa,
 // and only applied or not_applicable: a local effect is never limited. Any
-// other use poisons the Work.
+// other use poisons the Work. The kernel cannot observe another module's
+// effect, so the compromise owner vouches for every consumer it stages: it
+// must stage only after that consumer's effect returned successfully in
+// this same ApplyFeature.
 func (w Work) StagePasswordCompromiseConsumerOutcome(ctx context.Context, owner FeatureExecutionContributor, command identity.Command, consumer string, outcome StatusConsumerOutcome) error {
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
 		return err
