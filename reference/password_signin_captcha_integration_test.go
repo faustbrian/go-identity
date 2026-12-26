@@ -37,11 +37,11 @@ import (
 )
 
 type referenceSigninCaptchaJourney struct {
-	localized                     bool
+	localized bool
 	// mfa selects a security-key MFA continuation after the CAPTCHA-verified
 	// comparison; mfaStarted marks the MFA part of the journey.
-	mfa        bool
-	mfaStarted atomic.Bool
+	mfa                           bool
+	mfaStarted                    atomic.Bool
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
 	providerCalls                 func() int32
