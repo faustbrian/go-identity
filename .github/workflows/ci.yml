@@ -194,6 +194,71 @@ jobs:
           SHARDS: ${{ strategy.job-total }}
         run: scripts/reference-ci.sh "$SHARD" "$SHARDS"
 
+  # Every other module's native integration tests on the same task-owned
+  # PostgreSQL and TLS Valkey fixtures, sharded per module by test-name hash.
+  # Not required yet: each module reports while its failures are fixed, then
+  # joins Required. risk/valkey stays out; it needs replica and cluster
+  # topologies testenv cannot lease beside these.
+  integration:
+    name: integration (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { module: postgres, shard: 0, shards: 6 }
+          - { module: postgres, shard: 1, shards: 6 }
+          - { module: postgres, shard: 2, shards: 6 }
+          - { module: postgres, shard: 3, shards: 6 }
+          - { module: postgres, shard: 4, shards: 6 }
+          - { module: postgres, shard: 5, shards: 6 }
+          - { module: session/postgres, shard: 0, shards: 4 }
+          - { module: session/postgres, shard: 1, shards: 4 }
+          - { module: session/postgres, shard: 2, shards: 4 }
+          - { module: session/postgres, shard: 3, shards: 4 }
+          - { module: mfa/postgres, shard: 0, shards: 3 }
+          - { module: mfa/postgres, shard: 1, shards: 3 }
+          - { module: mfa/postgres, shard: 2, shards: 3 }
+          - { module: risk/postgres, shard: 0, shards: 2 }
+          - { module: risk/postgres, shard: 1, shards: 2 }
+          - { module: apikey/postgres, shard: 0, shards: 2 }
+          - { module: apikey/postgres, shard: 1, shards: 2 }
+          - { module: delivery/postgres, shard: 0, shards: 2 }
+          - { module: delivery/postgres, shard: 1, shards: 2 }
+          - { module: otp/postgres, shard: 0, shards: 2 }
+          - { module: otp/postgres, shard: 1, shards: 2 }
+          - { module: i18n, shard: 0, shards: 1 }
+          - { module: anonymous/postgres, shard: 0, shards: 1 }
+          - { module: magiclink/postgres, shard: 0, shards: 1 }
+          - { module: http/organization/consumer, shard: 0, shards: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - name: PostgreSQL 18
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          grep -qx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' < <(gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc) \
+            || { echo "unexpected PGDG signing key" >&2; exit 1; }
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-18=18.7-1.pgdg24.04+5 >/dev/null
+      - name: Integration tests
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+          CI_MODULE: ${{ matrix.module }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
+          "$RUNNER_TEMP/testenv" -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

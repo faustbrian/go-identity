@@ -4,8 +4,8 @@
 #
 #   tools/testenv -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh SHARD COUNT
 #
-# CI_MODULE selects another module with the same fixture contract, such as
-# password/postgres; it defaults to reference. The identitytest and baseline
+# CI_MODULE selects another module whose integration tests run on the same
+# task-owned fixtures, such as password/postgres; it defaults to reference. The identitytest and baseline
 # host binaries are built only for reference.
 #
 # It starts a task-owned PostgreSQL cluster (PG_BIN names its bin directory)
@@ -22,7 +22,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 module="${CI_MODULE:-reference}"
 # Only modules built for this fixture contract; anything else fails closed.
 case "$module" in
-  reference | password/postgres) ;;
+  reference | password/postgres | postgres | session/postgres | mfa/postgres | risk/postgres | apikey/postgres | \
+    delivery/postgres | otp/postgres | i18n | anonymous/postgres | magiclink/postgres | http/organization/consumer) ;;
   *) echo "CI_MODULE must be reference or password/postgres" >&2; exit 2 ;;
 esac
 pg_bin="${PG_BIN:?PG_BIN must name the PostgreSQL bin directory}"
@@ -98,6 +99,12 @@ export IDENTITY_RISK_POSTGRES_TEST_DSN
 # Populated-upgrade migration tests take the task-owned loopback cluster and
 # its data directory explicitly.
 export IDENTITY_POSTGRES_TEST_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" IDENTITY_POSTGRES_TEST_DATA_DIRECTORY="$pg/data"
+# Each module's integration tests name the same task-owned cluster under
+# their own variable.
+export IDENTITY_SESSION_POSTGRES_TEST_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" IDENTITY_MFA_TEST_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" \
+  IDENTITY_OTP_POSTGRES_TEST_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" IDENTITY_TEST_POSTGRES_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" \
+  IDENTITY_I18N_POSTGRES_TEST_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" GOLIB_APIKEY_TEST_POSTGRES_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" \
+  GOLIB_ORGANIZATION_TEST_POSTGRES_DSN="$IDENTITY_RISK_POSTGRES_TEST_DSN" IDENTITY_EMAIL_OTP_RESET_PGROOT="$pg"
 
 # Valkey: testenv exports VALKEY_TLS_*, the replicated primary the topology
 # tests read directly.
