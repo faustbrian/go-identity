@@ -61,11 +61,11 @@ require (
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/otp v0.0.0-20261225151629-7218e46f6afb
-	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261226061756-8c2b879e4593
+	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261226091301-cc9fb9dd5ee7
 	github.com/faustbrian/go-identity/password v0.0.0-20261224102217-b9a88a175a41
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261226051140-35c3a5a06637
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261226083449-f3bba19f16eb
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261226091209-532567b587ff
 	github.com/faustbrian/go-identity/risk v0.0.0-20261226075003-e8684595f237
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261220115823-f07582fac86e
