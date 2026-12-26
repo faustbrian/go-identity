@@ -38,6 +38,9 @@ import (
 
 type referenceSigninCaptchaJourney struct {
 	localized bool
+	// lastLogin also records the advisory last-login method of the
+	// CAPTCHA-verified session, for an account that consented to it.
+	lastLogin bool
 	// mfa selects a security-key MFA continuation after the CAPTCHA-verified
 	// comparison; mfaStarted marks the MFA part of the journey.
 	mfa                           bool
@@ -88,6 +91,12 @@ func TestReferencePostgresPasswordSigninCaptchaMFAHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, signinCaptcha: &referenceSigninCaptchaJourney{mfa: true}})
 }
 
+// A CAPTCHA-verified email/password session records the advisory last-login
+// method for an account that consented to it.
+func TestReferencePostgresPasswordSigninCaptchaLastLoginHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, signinCaptcha: &referenceSigninCaptchaJourney{lastLogin: true}})
+}
+
 func TestReferencePostgresLocalizedPasswordSigninCaptchaHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, passwordSigninLocalization: true,
@@ -120,6 +129,17 @@ func (j *referenceSigninCaptchaJourney) configure(t *testing.T, c *reference.Sto
 		}
 		j.comparisons.Add(1)
 		return now()
+	}
+	if j.lastLogin {
+		policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+			Namespace: referenceEmailOTPLastLoginNamespace, NoticeVersion: "login-method.explicit.1",
+			Methods: []session.LoginMethodID{"password"}, Retention: 72 * time.Hour,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Session.LastLoginMethodHistory = true
+		c.Session.LastLoginMethod = &policy
 	}
 	j.signin, j.device = c.PasswordSignin.Native, *c.HTTPPreAuth.Device
 	return reference.PasswordSigninCaptchaConfiguration{
@@ -244,6 +264,14 @@ func (j *referenceSigninCaptchaJourney) prove(t *testing.T, ctx context.Context,
 	var emptyFactors int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2 AND active_factors=0 AND version=1`, otpTenant, string(confirmed.Address.UserID)).Scan(&emptyFactors); err != nil || emptyFactors != 1 {
 		t.Fatal("native registration did not establish known-empty factor authority", err)
+	}
+	if j.lastLogin {
+		// The account's explicit consent is the precondition; the durable
+		// last-login tests prove the consent workflow itself.
+		if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO session_store.last_login_methods(tenant_id,user_id,namespace,notice_version,consented_at) VALUES($1,$2,$3,'login-method.explicit.1',$4)`,
+			otpTenant, string(confirmed.Address.UserID), referenceEmailOTPLastLoginNamespace, time.Now().UTC().Add(-time.Minute).Format("2006-01-02T15:04:05.000000000Z")); err != nil {
+			t.Fatal("last-login consent precondition", err)
+		}
 	}
 	if j.mfa {
 		// The enrolled-account journey keeps the identifier's sign-in budget
@@ -384,6 +412,12 @@ func (j *referenceSigninCaptchaJourney) prove(t *testing.T, ctx context.Context,
 	for _, value := range []string{candidate, address, referenceSignupCaptchaToken, referenceWrongHostnameToken, flowCookie.Value, deviceCookie.Value, sessionCookies[0].Value, csrfWire} {
 		if bytes.Contains(wire, []byte(value)) {
 			t.Fatal("selected signin JSON disclosed submitted or delivered credentials")
+		}
+	}
+	if j.lastLogin {
+		var method string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT COALESCE(method,'') FROM session_store.last_login_methods WHERE tenant_id=$1 AND user_id=$2 AND namespace=$3`, otpTenant, string(confirmed.Address.UserID), referenceEmailOTPLastLoginNamespace).Scan(&method); err != nil || method != "password" {
+			t.Fatal("the CAPTCHA-verified session did not record the last-login method", method, err)
 		}
 	}
 	want := effects{sessions: before.sessions + 1, proofs: before.proofs + 1, evidence: before.evidence + 1, winners: before.winners + 1, aliases: before.aliases + 1}

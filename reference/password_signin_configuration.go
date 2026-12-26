@@ -102,6 +102,20 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 		if (c.PasswordSignin.TOTP != nil || c.PasswordSignin.Recovery != nil || c.PasswordSignin.OTP != nil) && m == nil {
 			return nil, invalid
 		}
+		// Last-login recording follows the same selection rules as without
+		// CAPTCHA: durable history, and with MFA only the TOTP profile.
+		if c.Session != nil && c.Session.LastLoginMethod != nil {
+			if !c.Session.LastLoginMethodHistory {
+				return nil, invalid
+			}
+			if m != nil {
+				if !passwordTOTPLastLoginSelected(c) {
+					return nil, invalid
+				}
+				return passwordpg.NewMFASigninServiceWithCaptchaAndLastLoginMethod(d.PostgreSQL, n, *m, *captcha, *c.Session.LastLoginMethod)
+			}
+			return passwordpg.NewSigninServiceWithCaptchaAndLastLoginMethod(d.PostgreSQL, n, *captcha, *c.Session.LastLoginMethod)
+		}
 		if m != nil {
 			return passwordpg.NewMFASigninServiceWithCaptcha(d.PostgreSQL, n, *m, *captcha)
 		}

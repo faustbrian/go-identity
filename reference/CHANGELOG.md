@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Email/password sign-in CAPTCHA composes with Session.LastLoginMethod, under
+  the same history and TOTP-only MFA rules as without CAPTCHA.
+
 - Organization deletion reconciles the API-key consumers in every graph.
   Without organization-owned keys they settle not applicable after a check
   that no key belongs to the organization (a key found is refused as a

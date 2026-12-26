@@ -42,8 +42,9 @@ func (PasswordSigninCaptchaConfiguration) MarshalText() ([]byte, error) {
 // routes. Ordinary Signin fails closed; RecoverSignin remains provider-free.
 // With PasswordSignin.MFA an enrolled account's CAPTCHA-verified attempt
 // continues to MFA: the CAPTCHA use is consumed with the challenge and
-// completion asks for no CAPTCHA. This profile does not select bearer,
-// username or phone signin, or native last-login-method writes. Construction performs no I/O; install the selected
+// completion asks for no CAPTCHA. With Session.LastLoginMethod the fresh
+// session records the advisory method as without CAPTCHA. This profile does
+// not select bearer, username or phone signin. Construction performs no I/O; install the selected
 // migration catalog before serving traffic. Do not mutate inputs concurrently.
 func ComposeStoresWithPasswordSigninCaptcha(c StoreConfiguration, d ReferenceDependencies, captcha PasswordSigninCaptchaConfiguration) (StoreSet, error) {
 	if err := validatePasswordSigninCaptchaSelection(c); err != nil {
@@ -60,8 +61,7 @@ func validatePasswordSigninCaptchaSelection(c StoreConfiguration) error {
 	// The native CAPTCHA constructor owns only the email/cookie primary. The
 	// other constructors retain their own factor, identifier and write graphs.
 	if p.Native.Transport != password.CookieSignin || p.Native.Username != nil || p.Native.Phone != nil ||
-		c.Username != nil && c.Username.Signin || c.PhoneSignin != nil ||
-		c.Session != nil && c.Session.LastLoginMethod != nil {
+		c.Username != nil && c.Username.Signin || c.PhoneSignin != nil {
 		return invalidPasswordSigninCaptcha()
 	}
 	return nil
