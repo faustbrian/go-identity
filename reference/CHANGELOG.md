@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Organization deletion reconciles the API-key consumers in every graph.
+  Without organization-owned keys they settle not applicable after a check
+  that no key belongs to the organization (a key found is refused as a
+  configuration fault). Organization-owned keys without
+  `APIKey.OrganizationArchive` are revoked by
+  `OrganizationDeletionClosureConfiguration.APIKeyRevoker`, required in
+  exactly that case.
 - `ReconcileOrganizationDeletion` now runs the `oauth-server` and
   `oauth-server/oidc` consumers, so an organization deletion in a graph with
   the OAuth server closes instead of pending forever. Set
@@ -34,6 +41,7 @@
   existing registration file without `accessFormat` now selects JWT access;
   run `provision-oauth-registration` again before `serve`, or set
   `accessFormat` to `opaque` to keep opaque access.
+||||||| parent of 82ce418d0 (docs(reference): note API-key deletion reconcile)
 
 - Breaking: organization deletion now reconciles the authorization,
   authorization/valkey and audit consumers. `OrganizationDeletionClosureConfiguration`
