@@ -17,6 +17,7 @@ require (
 	github.com/faustbrian/go-passkey/postgres v0.0.0-20261205011502-6297e47f9cf3
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/jackc/pgx/v5 v5.13.0
+	go.uber.org/goleak v1.3.0
 	golang.org/x/text v0.45.0
 )
 

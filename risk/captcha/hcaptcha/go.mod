@@ -20,6 +20,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261220062826-662bad77b40f // indirect
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff // indirect
 	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20 // indirect
+	go.uber.org/goleak v1.3.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect

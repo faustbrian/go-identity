@@ -33,6 +33,7 @@ require (
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1 // indirect
 	github.com/faustbrian/go-webauthn v0.0.0-20261222070629-4d49dd76443b // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
+	go.uber.org/goleak v1.3.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.63.0 // indirect

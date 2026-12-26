@@ -26,6 +26,7 @@ require (
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.2 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
+	go.uber.org/goleak v1.3.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

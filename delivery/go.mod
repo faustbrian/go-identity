@@ -5,6 +5,7 @@ go 1.27.0
 require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-identity v0.0.0-20261015054516-5afeba0ac471
+	go.uber.org/goleak v1.3.0
 	golang.org/x/net v0.59.0
 )
 
