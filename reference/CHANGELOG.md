@@ -6,6 +6,22 @@
   consumer not applicable: impersonation holds no organization authority.
   Set `OrganizationDeletionClosureConfiguration.ImpersonationEvidenceKey`
   when impersonation is composed beside deletion.
+
+- ReconcileOrganizationDeletion observes the scim and scim/organization
+  consumers: a deleted organization's SCIM connection that is not deleted
+  keeps its consumer pending, and each acknowledges once none blocks it.
+  A graph composing SCIM with organization deletion requires
+  OrganizationDeletionClosureConfiguration.SCIMEvidenceKey,
+  SCIMOrganizationEvidenceKey and SCIMBatchLimit. The SCIM connection
+  deletion cascade admits only an active organization, so delete an
+  organization's SCIM connections before archiving it: a connection left
+  behind keeps the deletion pending, and no SCIM consumer produces a
+  limited acknowledgement yet, so a waiver cannot release it. Add
+  FeatureSet.OrganizationDeletionWaivers, the privacy administrator's
+  waiver of an external consumer's limited unsupported external delete,
+  after which the deletion closes as completed locally with an external
+  limitation.
+
 - ReconcileOrganizationDeletion runs the identity/delivery consumer. It
   retires the deleted organization's queued invitation payloads, including
   a send a resend replaced, and erases expired ones already with the

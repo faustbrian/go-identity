@@ -51,6 +51,15 @@ func TestReferencePostgresOrganizationDeletionOAuthServerHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, postgresBaseline: true, oauthPublicOIDC: true})
 }
 
+// With SCIM composed, the reconciler observes the deleted organization's SCIM
+// connections: a connection left undeleted keeps scim pending, and
+// scim/organization, holding no managed connection, settles not applicable.
+// The privacy administrator then waives scim's unsupported external delete,
+// and the deletion closes as completed locally with an external limitation.
+func TestReferencePostgresOrganizationDeletionWithSCIMHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, organizationDeletionSCIM: true, postgresBaseline: true})
+}
+
 func TestReferencePostgresOrganizationDeletionWithPasskeyPasswordHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, passkey: true, postgresBaseline: true})
 }
@@ -84,7 +93,7 @@ func (p referenceLegalHoldPolicy) Decide(ctx context.Context, c authorization.De
 		return authorization.Decision{}, err
 	}
 	outcome := authorization.Deny
-	if string(c.Request.Tenant) == otpTenant && string(c.Request.Subject.ID) == referenceDeletionPrivacyAdmin && c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Action == authorization.Action(organization.Update) && c.Request.Resource.Type == "organization.legal-hold" {
+	if string(c.Request.Tenant) == otpTenant && string(c.Request.Subject.ID) == referenceDeletionPrivacyAdmin && c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Action == authorization.Action(organization.Update) && (c.Request.Resource.Type == "organization.legal-hold" || c.Request.Resource.Type == organization.DeletionWaiverResource) {
 		outcome = authorization.Allow
 	}
 	return authorization.Decision{Outcome: outcome, Revision: authorization.Revision(p.revision)}, nil
@@ -134,6 +143,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 			OAuthServerEvidenceKey: referenceDeletionKey(50), OIDCEvidenceKey: referenceDeletionKey(51), OAuthBatchLimit: 50,
 			DeliveryEvidenceKey: referenceDeletionKey(52), DeliveryBatchLimit: 16, DeliveryAuditActorID: referenceDeletionReconciler, DeliveryAuditCorrelationID: "reference-organization-deletion",
 			DeliveryAuditPolicyID: "reference-organization-deletion", DeliveryAuditPolicyVersion: 1,
+			SCIMEvidenceKey: referenceDeletionKey(55), SCIMOrganizationEvidenceKey: referenceDeletionKey(56), SCIMBatchLimit: 50,
 			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7, ImpersonationEvidenceKey: referenceDeletionKey(53)},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
@@ -155,7 +165,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 
 func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
 	t.Helper()
-	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "delivery-key", "delivery-limit", "delivery-audit", "delivery-audit-token", "delivery-untracked", "consumers-omitted", "consumers-uncomposed", "api-key-revoker-unused"} {
+	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "delivery-key", "delivery-limit", "delivery-audit", "delivery-audit-token", "delivery-untracked", "scim-key", "scim-organization-key", "scim-limit", "consumers-omitted", "consumers-uncomposed", "api-key-revoker-unused"} {
 		candidate, org := c, *c.Organization
 		candidate.Organization = &org
 		http := *c.HTTPOrganization
@@ -163,6 +173,10 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 		if org.Deletion != nil {
 			selected := *org.Deletion
 			org.Deletion = &selected
+		}
+		if strings.HasPrefix(mode, "scim-") && !slices.Contains(reference.OrganizationDeletionManifest(c), organization.NewDeletionConsumerContract("scim", 1)) {
+			// The SCIM consumer settings are required only with SCIM composed.
+			continue
 		}
 		switch mode {
 		case "no-lifecycle":
@@ -205,6 +219,12 @@ func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.Store
 			// The delivery consumer accepts only [A-Za-z0-9_-]{1,64}
 			// attribution; anything else fails startup.
 			org.Deletion.Closure.DeliveryAuditActorID = "svc:deletion"
+		case "scim-key":
+			org.Deletion.Closure.SCIMEvidenceKey = identity.LifecycleAcknowledgementEvidenceKey{}
+		case "scim-organization-key":
+			org.Deletion.Closure.SCIMOrganizationEvidenceKey = identity.LifecycleAcknowledgementEvidenceKey{}
+		case "scim-limit":
+			org.Deletion.Closure.SCIMBatchLimit = 1001
 		case "delivery-untracked":
 			// Retiring payloads with their audit transitions needs delivery
 			// state tracking.
@@ -460,7 +480,7 @@ func proveReferenceOrganizationDeletion(t *testing.T, ctx context.Context, f liv
 		t.Fatal("the deletion-pending cascade is not durable", status, cascade, err)
 	}
 	proveReferenceOrganizationFixtureDelete(t, ctx, referenceOrganizationFixtureDeleter{t: t, f: f, features: features, owner: owner, admin: admin, call: call, device: device}, org)
-	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, fresh, invitations)
+	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, fresh, invitations, admin)
 	if orgKey != "" {
 		// The deletion's own revoker revoked the organization's key.
 		var status apikey.KeyStatus
@@ -529,7 +549,7 @@ var referenceDeletionAuditKey = func() identity.LifecycleAcknowledgementEvidence
 // is exactly the composed consumers, so the reconciler's own
 // acknowledgements complete it; the organization is deleted once, keeping its
 // slug for the tombstone.
-func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, org organization.ID, plan organizationhttp.DeletionPlanResponse, invitations []identity.CommandID) {
+func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, org organization.ID, plan organizationhttp.DeletionPlanResponse, invitations []identity.CommandID, admin organizationTestHuman) {
 	t.Helper()
 	composed, err := features.OrganizationDeletionComposedConsumers()
 	if err != nil || !slices.Contains(composed, "organization") || !slices.Contains(composed, "identity/session") || !slices.Contains(composed, "audit") || !slices.Contains(composed, "authorization") {
@@ -551,17 +571,28 @@ func proveReferenceOrganizationDeletionClosure(t *testing.T, ctx context.Context
 	}
 	// Audit settles only in the closure Work itself.
 	settled := slices.DeleteFunc(slices.Clone(reconciled), func(consumer string) bool { return consumer == "audit" })
+	scimComposed := slices.Contains(composed, "scim")
+	if scimComposed {
+		seedReferenceDeletionSCIMConnection(t, ctx, f, org)
+	}
 	if slices.Contains(composed, "identity/delivery") {
 		proveReferenceOrganizationDeletionDelivery(t, ctx, f, features, closer, org, plan, request, reconciled, invitations)
+	}
+	if scimComposed {
+		proveReferenceOrganizationDeletionSCIMWaiver(t, ctx, f, features, closer, org, plan, request, reconciled, admin)
 	}
 	if len(unwired) > 0 {
 		proveReferenceOrganizationDeletionPending(t, ctx, f, features, closer, org, plan, request, composed, reconciled, settled)
 	}
-	got, err := features.ReconcileOrganizationDeletion(ctx, request)
-	if err != nil || got != organization.CascadeDeleted {
-		t.Fatal("the reconciler did not close the deletion as deleted", got, err)
+	closed := organization.CascadeDeleted
+	if scimComposed {
+		closed = organization.CascadeCompletedLocalWithExternalLimitation
 	}
-	if again, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || again != organization.CascadeDeleted {
+	got, err := features.ReconcileOrganizationDeletion(ctx, request)
+	if err != nil || got != closed {
+		t.Fatal("the reconciler did not close the deletion", got, closed, err)
+	}
+	if again, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || again != closed {
 		t.Fatal("a closed deletion did not answer its closure", again, err)
 	}
 	var state, name, slug string
@@ -787,4 +818,98 @@ func proveReferenceOrganizationDeletionDelivery(t *testing.T, ctx context.Contex
 		t.Fatal("the provider settles the resent message", err)
 	}
 	t.Log("organization deletion delivery proof complete")
+}
+
+// seedReferenceDeletionSCIMConnection stands in for a SCIM connection the
+// organization kept when it was archived (the one direct SQL here: this graph
+// composes no SCIM connection writer). It is a bootstrap connection, so no
+// managed connection names it.
+func seedReferenceDeletionSCIMConnection(t *testing.T, ctx context.Context, f liveStores, org organization.ID) {
+	t.Helper()
+	if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO scim.connections(tenant_id,organization_id,provider_id,connection_id,credential_id,credential_digest,configuration_digest,
+ version,state,expires_at,authority_version,organization_credential_version,command_id,effect_digest)
+ VALUES($1,$2,'reference-bootstrap-provider','AAAAAAAAAAAAAAAAAAAAAw','AAAAAAAAAAAAAAAAAAAADA',sha256('credential'),sha256('configuration'),1,'active',
+ clock_timestamp()+interval '1 day',1,1,'AAAAAAAAAAAAAAAAAAAADQ',sha256('effect'))`, otpTenant, string(org)); err != nil {
+		t.Fatal("seed the organization's SCIM connection", err)
+	}
+}
+
+// proveReferenceOrganizationDeletionSCIMWaiver checks the reconciler left
+// scim pending on the undeleted connection while scim/organization settled
+// not applicable through its own observation, then plays scim's unsupported
+// external delete (a test-only sealed limited acknowledgement: the SCIM
+// connection deletion records no provider outcome yet) and has the privacy
+// administrator waive it through the Reference accessor.
+func proveReferenceOrganizationDeletionSCIMWaiver(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, closer *organizationpg.DeletionClosureService, org organization.ID, plan organizationhttp.DeletionPlanResponse, request reference.OrganizationDeletionReconcileRequest, reconciled []string, admin organizationTestHuman) {
+	t.Helper()
+	if !slices.Contains(reconciled, "scim") || !slices.Contains(reconciled, "scim/organization") {
+		t.Fatal("the SCIM consumers are not reconciled", reconciled)
+	}
+	if got, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || got != organization.CascadeDeletionPending {
+		t.Fatal("a deletion with an undeleted SCIM connection did not pend", got, err)
+	}
+	// A retried pending reconcile adds no acknowledgement and changes none.
+	snapshot := func() string {
+		t.Helper()
+		var rows string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT coalesce(string_agg(consumer_id||':'||status||':'||encode(digest,'hex'),',' ORDER BY consumer_id,occurred_at),'') FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2`, otpTenant, string(plan.CascadeID)).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	before := snapshot()
+	if again, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || again != organization.CascadeDeletionPending {
+		t.Fatal("a retried pending reconcile changed its status", again, err)
+	}
+	if after := snapshot(); after != before {
+		t.Fatal("a retried pending reconcile changed the acknowledgements", before, after)
+	}
+	var acks []string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT coalesce(array_agg(consumer_id||':'||status ORDER BY consumer_id),'{}') FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id IN ('scim','scim/organization')`,
+		otpTenant, string(plan.CascadeID)).Scan(&acks); err != nil || !slices.Equal(acks, []string{"scim/organization:not-applicable"}) {
+		t.Fatal("the SCIM observers did not settle exactly scim/organization", acks, err)
+	}
+	profile, event, err := closer.AdmissionEvent(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(plan.CascadeID), Generation: plan.Generation, ConsumerID: "scim", ContractVersion: 1,
+		EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: 3, MutationVersion: 3,
+		Status: identity.LifecycleAcknowledgementLimited, LimitationCode: identity.LifecycleLimitationExternalOperationUnsupported, OccurredAtMicroseconds: time.Now().UnixMicro()}, referenceDeletionKey(55))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = closer.Acknowledge(ctx, tx, otpTenant, org, limited); err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatal("record scim's unsupported external delete", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || got != organization.CascadeDeletionPending {
+		t.Fatal("an unwaived limited consumer did not keep the deletion pending", got, err)
+	}
+	var raw []byte
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT digest FROM organization.deletion_acknowledgements WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id='scim' ORDER BY occurred_at DESC LIMIT 1`, otpTenant, string(plan.CascadeID)).Scan(&raw); err != nil || len(raw) != 32 {
+		t.Fatal("read scim's acknowledgement digest", err)
+	}
+	var digest [32]byte
+	copy(digest[:], raw)
+	waivers, err := features.OrganizationDeletionWaivers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := identity.NewIdempotencyKey([]byte("deletion-scim-waiver"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := waivers.Waive(ctx, organizationpg.DeletionWaiverOperationRequest{Authentication: admin.auth, IdempotencyKey: key, OrganizationID: org, CascadeID: plan.CascadeID, Generation: plan.Generation,
+		ConsumerID: "scim", AcknowledgementDigest: digest, Purpose: "external-delete-unsupported", CorrelationID: "deletion-scim-waiver"}, "127.0.0.1"); err != nil {
+		t.Fatal("the privacy administrator did not waive scim's unsupported external delete", err)
+	}
+	t.Log("organization deletion SCIM waiver proof complete")
 }
