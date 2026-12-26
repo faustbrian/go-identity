@@ -499,9 +499,11 @@ func TestBaselineOperatorCommandInstallsRealNativeMigrations(t *testing.T) {
 		}
 	}
 	// Five durable counter tables plus the durable_counter_retention row
-	// the durable retention history installs.
-	var users, counterTables int
-	if err := database.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users), (SELECT count(*) FROM information_schema.tables WHERE table_schema='risk_store' AND table_name LIKE 'durable_counter_%')`).Scan(&users, &counterTables); err != nil || users != 0 || counterTables != 6 {
+	// the durable retention history installs, and the native concurrent
+	// prune indexes the operator command applies after the plan.
+	var users, counterTables, pruneIndexes int
+	if err := database.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users), (SELECT count(*) FROM information_schema.tables WHERE table_schema='risk_store' AND table_name LIKE 'durable_counter_%'),
+ (SELECT count(*) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='risk_store' AND c.relname IN('risk_durable_attempt_age','risk_durable_window_expiry') AND i.indisvalid)`).Scan(&users, &counterTables, &pruneIndexes); err != nil || users != 0 || counterTables != 6 || pruneIndexes != 2 {
 		t.Fatal("operator command did not install real owners or created an implicit account")
 	}
 	if strings.Contains(output.String(), dsn) || strings.Contains(output.String(), "PRIVATE KEY") {

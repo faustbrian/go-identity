@@ -153,6 +153,9 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 		if err := migrateBaselineWithRequest(ctx, graph.stores, o.directory, migrationRequestName(o), syncDirectory, additional...); err != nil {
 			return err
 		}
+		if err := migrateBaselineDurableRetention(ctx, pool, graph.stores); err != nil {
+			return err
+		}
 		if o.hibpLifecycle {
 			if err := migrateBaselineHIBPLifecycle(ctx, pool, graph.lifecycle, graph.hibpLifecycle); err != nil {
 				return err
