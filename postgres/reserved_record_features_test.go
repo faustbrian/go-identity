@@ -24,9 +24,10 @@ func TestReservedRecordFeaturesRefuseAliases(t *testing.T) {
 		OrganizationDeletionCloseRegistration().Operation.OperationID:         organizationDeletionCloseSubject,
 		SSODirectorySyncSourcePassFinishRegistration().Operation.OperationID:  ssoDirectorySyncGenerationSubject,
 		SSODirectorySyncSourcePassAdvanceRegistration().Operation.OperationID: ssoDirectorySyncGenerationSubject,
+		UserAnonymizeSettleRegistration().Operation.OperationID:               userAnonymizeSettleSubject,
 	}
 	features := recordFeatureTable
-	if len(features) != 11 {
+	if len(features) != 12 {
 		t.Fatal("record feature table changed size; reserve the new registration", len(features))
 	}
 	for _, f := range features {

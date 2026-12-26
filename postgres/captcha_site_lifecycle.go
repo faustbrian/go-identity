@@ -54,6 +54,7 @@ var recordFeatureTable = []recordFeature{
 	{TenantDisableRegistration(), tenantLifecycleRecordEvent(TenantDisableRegistration()), tenantLifecycleSubject},
 	{TenantRestoreRegistration(), tenantLifecycleRecordEvent(TenantRestoreRegistration()), tenantLifecycleSubject},
 	{OrganizationDeletionCloseRegistration(), organizationDeletionCloseRecordEvent(OrganizationDeletionCloseRegistration()), organizationDeletionCloseSubject},
+	{UserAnonymizeSettleRegistration(), identity.UserAnonymizedEvent, userAnonymizeSettleSubject},
 	{SSODirectorySyncSourcePassFinishRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassFinishRegistration()), ssoDirectorySyncGenerationSubject},
 	{SSODirectorySyncSourcePassAdvanceRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassAdvanceRegistration()), ssoDirectorySyncGenerationSubject},
 }

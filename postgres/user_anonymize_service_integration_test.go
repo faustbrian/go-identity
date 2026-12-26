@@ -116,7 +116,9 @@ func TestUserAnonymizeServiceNativeAdmissionAndRecovery(t *testing.T) {
 }
 
 // userAnonymizeAdmissionCheck runs on the committed held-target admission,
-// after the session applications, with the frozen consumer contracts.
+// after the session applications and every pending-state check of the
+// harness, with the frozen consumer contracts. A check may therefore
+// terminalize the cascade, as settlement does.
 type userAnonymizeAdmissionCheck func(t *testing.T, ctx context.Context, pool *database.Pool, result identity.CommandResult, contracts map[string]StatusConsumerContract)
 
 // proveUserAnonymizeServiceAdmission proves every admission mode; given after
@@ -308,9 +310,6 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				t.Run("apply exact session and Valkey completions independently", func(t *testing.T) {
 					proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"], contracts["identity/session/valkey"], contracts["identity/i18n"])
 				})
-				for _, check := range after {
-					check(t, ctx, pool, result, contracts)
-				}
 			}
 			allow = false
 			var forbidden identity.ForbiddenError
@@ -393,6 +392,9 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				t.Run("password MFA origin", func(t *testing.T) {
 					proveUserAnonymizePasswordMFAOrigin(t, ctx, pool, result, contracts[passwordOutputConsumer])
 				})
+				for _, check := range after {
+					check(t, ctx, pool, result, contracts)
+				}
 			}
 		})
 	}

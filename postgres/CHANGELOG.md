@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeSettlementMigrationSource`, the
+  `UserAnonymizeSettlement` record contributor and
+  `UserAnonymizeSettlementService`. Settlement terminalizes one pending
+  generation once every frozen consumer has an owner application and no
+  export object blocks it: the user becomes anonymized and the cascade
+  anonymized, or anonymized-held under the live hold, with one protected
+  audit and one `identity.anonymized.v1`. An incomplete closure is
+  `ErrUserAnonymizeSettlementPending` and reserves nothing; a database
+  without the whole owner-application chain is `ForbiddenError`.
+
 - Add `Work.StagePasswordCompromiseConsumerOutcome`. During its own
   ApplyFeature, the password compromise owner stages the outcome of a
   synchronous consumer (identity/password, identity/session,
