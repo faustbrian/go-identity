@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,18 +131,40 @@ CREATE TABLE public.identity_test_settlement_events(event_id text PRIMARY KEY,co
  before_version numeric NOT NULL,after_version numeric NOT NULL);`); err != nil {
 		t.Fatal(err)
 	}
+	// The policy decides each scope on its own: it denies one tenant, and it
+	// sees exactly the scope's tenant and user, never a configured one.
+	var decided []string
 	policy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 5, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+		decided = append(decided, string(dc.Request.Tenant)+"/"+string(dc.Request.Resource.ID))
+		if dc.Request.Tenant == "other-tenant" {
+			return authorization.Decision{Outcome: authorization.Deny, Revision: dc.PolicyRevision}, nil
+		}
 		return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision}, nil
 	})}
-	caller := authorization.DecisionContext{PolicyRevision: 5, Request: authorization.Request{Tenant: "test-tenant",
+	caller := authorization.DecisionContext{PolicyRevision: 5, Request: authorization.Request{
 		Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AQEBAQEBAQEBAQEBAQEBAQ"},
-		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID), Resource: authorization.Resource{Type: "identity.user", ID: "target-user"}}}
+		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID), Resource: authorization.Resource{Type: "identity.user"}}}
 	service, err := NewUserAnonymizeSettlementService(UserAnonymizeSettlementServiceConfig{Pool: pool, Audit: settlementAuditFixture{}, Lifecycle: settlementLifecycleFixture{},
 		Coordinator: CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
 			RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy},
 		Caller: caller, PolicyID: "identity-settlement", PolicyVersion: 5, RetentionPolicyVersion: 11})
 	if err != nil {
 		t.Fatal("compose settlement service", err)
+	}
+	// A caller pinned to one tenant or user is refused at construction.
+	for name, pin := range map[string]func(*authorization.DecisionContext){
+		"tenant":        func(dc *authorization.DecisionContext) { dc.Request.Tenant = "test-tenant" },
+		"resource":      func(dc *authorization.DecisionContext) { dc.Request.Resource.ID = "target-user" },
+		"resource type": func(dc *authorization.DecisionContext) { dc.Request.Resource.Type = "identity.organization" },
+	} {
+		pinned := caller.Clone()
+		pin(&pinned)
+		if _, err := NewUserAnonymizeSettlementService(UserAnonymizeSettlementServiceConfig{Pool: pool, Audit: settlementAuditFixture{}, Lifecycle: settlementLifecycleFixture{},
+			Coordinator: CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
+				RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy},
+			Caller: pinned, PolicyID: "identity-settlement", PolicyVersion: 5, RetentionPolicyVersion: 11}); err == nil {
+			t.Fatal("settlement service accepted a caller pinned by", name)
+		}
 	}
 	scope := UserAnonymizeCascadeScope{TenantID: result.Binding.TenantID, UserID: result.Binding.UserID, CascadeID: result.UserAnonymize.CascadeID, Generation: 1}
 	// Before the MFA allowance and the widening, the live allowance admits
@@ -341,6 +364,16 @@ UPDATE identity.privacy_export_objects SET status='retained-encrypted-under-hold
 		t.Fatal("held settlement terminal state", state, status, userVersion)
 	}
 	provePendingUserAnonymizeSelection(t, ctx, pool, scope, false)
+	// A second tenant's scope is decided for that tenant and user: the policy
+	// denies it, so its settle is Forbidden while this tenant's settled.
+	var denied identity.ForbiddenError
+	other := UserAnonymizeCascadeScope{TenantID: "other-tenant", UserID: "target-user", CascadeID: scope.CascadeID, Generation: 1}
+	if _, err := service.Settle(ctx, id(), UserAnonymizeSettlementScope{Cascade: other, UserVersion: version}); !errors.As(err, &denied) {
+		t.Fatal("a denied tenant's settlement was not Forbidden", err)
+	}
+	if !slices.Contains(decided, "test-tenant/target-user") || !slices.Contains(decided, "other-tenant/target-user") {
+		t.Fatal("settlement was not decided per scope", decided)
+	}
 	// Committed is final: every consumer's late exact retry replays its
 	// recorded application instead of conflicting with the settled
 	// generation, so a source that quietly needs a pending cascade fails here.

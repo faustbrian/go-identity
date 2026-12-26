@@ -16,7 +16,9 @@ import (
 
 // UserAnonymizeSettlementServiceConfig borrows the pool and the same-Work audit
 // and lifecycle owners. Caller is the deployment reconciler's service-account
-// decision context for the settlement action on the identity.user resource.
+// decision context for the settlement action: it fixes only the subject, the
+// action and the policy revision, and must leave the tenant and the resource
+// ID empty. Each call decides for its own scope's tenant and identity.user.
 // Construction performs no IO; the host owns every dependency's lifetime.
 type UserAnonymizeSettlementServiceConfig struct {
 	Pool                   *database.Pool
@@ -56,7 +58,8 @@ func NewUserAnonymizeSettlementService(c UserAnonymizeSettlementServiceConfig) (
 	if c.Pool == nil || c.Pool.Raw() == nil || c.RetentionPolicyVersion == 0 || c.PolicyVersion == 0 || !queryScopeText(c.PolicyID) ||
 		c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.MaximumDuration <= 0 ||
 		r.Subject.Kind != authorization.SubjectServiceAccount || r.Action != authorization.Action(identity.UserAnonymizeSettleOperation().OperationID) ||
-		uint64(c.Caller.PolicyRevision) != c.PolicyVersion || c.Coordinator.QueryPolicy.PolicyVersion != c.PolicyVersion || c.Coordinator.AdmissionPolicy.PolicyVersion != c.PolicyVersion {
+		uint64(c.Caller.PolicyRevision) != c.PolicyVersion || c.Coordinator.QueryPolicy.PolicyVersion != c.PolicyVersion || c.Coordinator.AdmissionPolicy.PolicyVersion != c.PolicyVersion ||
+		r.Tenant != "" || r.Resource.ID != "" || r.Resource.Type != "" && r.Resource.Type != "identity.user" {
 		return nil, invalid
 	}
 	if _, err := identity.ParseSubjectID(string(r.Subject.ID)); err != nil {
@@ -90,6 +93,17 @@ func (s *UserAnonymizeSettlementService) binding(id identity.CommandID, scope Us
 	return identity.CommandBinding{CommandID: id, TenantID: scope.TenantID, ActorID: identity.ActorID(s.caller.Request.Subject.ID), ActorKind: s.caller.Request.Subject.Kind,
 		RecordID: string(scope.UserID), OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: s.policyID, PolicyVersion: s.policy,
 		CorrelationID: string(id)}
+}
+
+// callerFor is the per-scope decision context: the configured subject, action
+// and revision for exactly this cascade's tenant and user. The policy decides
+// each scope on its own.
+func (s *UserAnonymizeSettlementService) callerFor(scope UserAnonymizeCascadeScope) authorization.DecisionContext {
+	dc := s.caller.Clone()
+	dc.Request.Tenant = authorization.TenantID(scope.TenantID)
+	dc.Request.Resource.Type = "identity.user"
+	dc.Request.Resource.ID = authorization.ResourceID(scope.UserID)
+	return dc
 }
 
 func userAnonymizeSettleRecoveryQuery(b identity.CommandBinding) identity.RecoveryQuery {
@@ -184,7 +198,7 @@ func (s *UserAnonymizeSettlementService) Settle(ctx context.Context, id identity
 	if err := RequireUserAnonymizeConsumerOwners(ctx, s.pool); err != nil {
 		return identity.CommandResult{}, err
 	}
-	observed, admissionErr := s.coordinator.ObserveCommandAdmission(ctx, userAnonymizeSettleRecoveryQuery(b), s.caller)
+	observed, admissionErr := s.coordinator.ObserveCommandAdmission(ctx, userAnonymizeSettleRecoveryQuery(b), s.callerFor(scope.Cascade))
 	if admissionErr != nil && (observed.Validate() != nil || observed.Absent || observed.Record.Outcome != identity.CommitOutcomeNotCommitted) {
 		return identity.CommandResult{}, admissionErr
 	}
@@ -241,7 +255,7 @@ func (s *UserAnonymizeSettlementService) Recover(ctx context.Context, id identit
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	return s.coordinator.RecoverFeatureCommand(ctx, userAnonymizeSettleRecoveryQuery(s.binding(id, scope)), s.caller)
+	return s.coordinator.RecoverFeatureCommand(ctx, userAnonymizeSettleRecoveryQuery(s.binding(id, scope)), s.callerFor(scope))
 }
 
 func (s *UserAnonymizeSettlementService) plan(b identity.CommandBinding, c identity.Command, scope UserAnonymizeSettlementScope) (CommandPlan, error) {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `UserAnonymizeSettlementService` decides each settle, recover and
+  admission observation for the scope's own tenant and `identity.user`: the
+  configured `Caller` fixes only the service-account subject, the action and
+  the policy revision, and construction refuses a caller with a tenant or
+  resource ID set. A policy can deny one tenant while others settle.
+
 - Add `UserAnonymizeConsumerAbsenceMigrationSource` and
   `UserAnonymizeConsumerAbsence`. With `UserAnonymizeSettlementServiceConfig.Absence`
   set, settlement closes a frozen consumer the composition owner proves was
