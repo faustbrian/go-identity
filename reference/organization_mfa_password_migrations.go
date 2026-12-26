@@ -12,8 +12,13 @@ import (
 
 const organizationMFAPasswordNamespace = "identity_organization_mfa_password_session"
 
-// organizationMFAPasswordMigrationCatalog admits password/TOTP session records
-// with a selected organization when a password MFA graph selects active
+// organizationMFAFactorNamespace extends the organization MFA record pair to
+// password/OTP and password/security-key sessions; it follows the password
+// namespace directly.
+const organizationMFAFactorNamespace = "identity_organization_mfa_factor_session"
+
+// organizationMFAPasswordMigrationCatalog admits password/TOTP, password/OTP
+// and password/security-key session records with a selected organization when a password MFA graph selects active
 // organizations. It extends whichever session record check the catalog
 // installed last, so it runs after every other record-check suffix.
 func (s StoreSet) organizationMFAPasswordMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
@@ -46,12 +51,24 @@ func (s StoreSet) organizationMFAPasswordMigrationCatalog(ctx context.Context, c
 	for _, step := range records {
 		owners[step.Version()] = "identity/session/postgres"
 	}
-	return append(catalog, migrationHistory{namespace: organizationMFAPasswordNamespace, history: records, owners: owners, guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"sessions.session_record_binding_organization_mfa_password_v1", "sessions.session_credential_continuation_organization_mfa_password_v1"}}}}), nil
+	catalog = append(catalog, migrationHistory{namespace: organizationMFAPasswordNamespace, history: records, owners: owners, guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"sessions.session_record_binding_organization_mfa_password_v1", "sessions.session_credential_continuation_organization_mfa_password_v1"}}}})
+	// OTP and security-key password/MFA sessions select organizations too:
+	// their record branch extends the organization pair right after it.
+	factors, err := (sessionpg.OrganizationMFAPasswordFactorRecordMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	factorOwners := make(map[migrations.Version]ModuleID, len(factors))
+	for _, step := range factors {
+		factorOwners[step.Version()] = "identity/session/postgres"
+	}
+	return append(catalog, migrationHistory{namespace: organizationMFAFactorNamespace, history: factors, owners: factorOwners, guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"sessions.session_record_binding_organization_mfa_factor_v1", "sessions.session_credential_continuation_organization_mfa_factor_v1"}}}}), nil
 }
 
-// The organization password/MFA suffix is installed last and replaces the
-// preceding session-record and continuation CHECKs of its schema. Readiness
-// then requires the installed successors instead of the dropped names.
+// The organization MFA suffixes are installed last and replace the preceding
+// session-record and continuation CHECKs of their schema; the factor pair
+// replaces the password pair. Readiness then requires the installed factor
+// successors instead of the dropped names.
 func organizationMFAPasswordReadinessGuards(state *storeState, guards []migrationGuard) []migrationGuard {
 	f := state.features
 	if f == nil || !f.migrations.organizationMFAPassword {
@@ -67,9 +84,9 @@ func organizationMFAPasswordReadinessGuards(state *storeState, guards []migratio
 		for j, name := range guards[i].constraints {
 			switch {
 			case strings.HasPrefix(name, "sessions.session_record_binding_"):
-				guards[i].constraints[j] = "sessions.session_record_binding_organization_mfa_password_v1"
+				guards[i].constraints[j] = "sessions.session_record_binding_organization_mfa_factor_v1"
 			case strings.HasPrefix(name, "sessions.session_credential_continuation_"):
-				guards[i].constraints[j] = "sessions.session_credential_continuation_organization_mfa_password_v1"
+				guards[i].constraints[j] = "sessions.session_credential_continuation_organization_mfa_factor_v1"
 			}
 		}
 	}

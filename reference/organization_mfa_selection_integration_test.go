@@ -83,7 +83,7 @@ func proveReferenceOrganizationMFATeamSelectionHTTPS(t *testing.T, ctx context.C
 	// browser session carries CSRF state, so selecting its organization is
 	// refused rather than delivered without a replacement synchronizer.
 	var suffix bool
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conname='session_record_binding_organization_mfa_password_v1' AND convalidated)`).Scan(&suffix); err != nil || !suffix {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conname='session_record_binding_organization_mfa_factor_v1' AND convalidated)`).Scan(&suffix); err != nil || !suffix {
 		t.Fatal("the MFA active-selection graph did not install its validated record suffix", err)
 	}
 	sessionRecord := func() string {

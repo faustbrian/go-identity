@@ -27,7 +27,7 @@ const (
 // follows them.
 var (
 	mfaClockLeadLastRecords   = []string{"session_record_binding_oauth_mfa_v1", "session_record_binding_v9", "session_record_binding_passkey_mfa_v1", "session_record_binding_trusted_device_v1"}
-	mfaClockLeadStagedRecords = []string{"session_record_binding_security_key_mfa_v1", "session_record_binding_phone_otp_mfa_v1", "session_record_binding_organization_mfa_password_v1", "session_record_binding_password_mfa_v1"}
+	mfaClockLeadStagedRecords = []string{"session_record_binding_security_key_mfa_v1", "session_record_binding_phone_otp_mfa_v1", "session_record_binding_organization_mfa_password_v1", "session_record_binding_organization_mfa_factor_v1", "session_record_binding_password_mfa_v1"}
 )
 
 // sessionRecordSchema is the record-CHECK lineage one session schema's
