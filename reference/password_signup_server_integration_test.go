@@ -836,6 +836,7 @@ type signupGraphExtensions struct {
 	apiKeyUpdate                         bool
 	oauthUserAPIKeyExchange              bool
 	oauthUserAPIKeyExchangeJWT           bool
+	oauthOrganizationAPIKeyExchangeJWT   bool
 	organization                         bool
 	organizationActiveSelection          bool
 	organizationActiveRoleHTTP           bool
@@ -7053,7 +7054,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.oauthOrganizationAPIKeyExchange {
-				proveReferenceOAuthOrganizationAPIKeyExchange(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user)
+				proveReferenceOAuthOrganizationAPIKeyExchange(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.oauthOrganizationAPIKeyExchangeJWT)
 				return
 			}
 			proveReferenceOrganizationKey(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.organizationKeyUpgrade, extensions.organizationKeyMetadata, extensions.organizationKeyUpdate, extensions.organizationKeyCreationMetadata, extensions.apiKeyUserDeletion)

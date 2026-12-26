@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The ORGANIZATION API-key exchange issuer accepts RFC 9068 JWT access with
+  `OAuthOrganizationAPIKeyExchangeConfiguration.AccessSigning`, on the same
+  terms as the USER exchange: an ES256 authority covering the access
+  lifetime, the HTTP routes with `EmergencyMaximumKeys` and `Degraded` for
+  the JWKS route, its own signing migration namespace, `access_signing_custody`
+  readiness and `FeatureSet.OAuthOrganizationAPIKeyExchangeAdministration`.
+  Its userless access tokens carry the client subject.
+
 - The USER API-key exchange issuer accepts RFC 9068 JWT access: set
   `Protocol.AccessFormat` to JWT with
   `OAuthUserAPIKeyExchangeConfiguration.AccessSigning`, an ES256 authority

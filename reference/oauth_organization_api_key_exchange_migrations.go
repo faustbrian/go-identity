@@ -76,15 +76,35 @@ func (s StoreSet) oauthOrganizationAPIKeyExchangeMigrationCatalog(ctx context.Co
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, history), nil
+	catalog = append(catalog, history)
+	if n := s.state.features.oauthOrganizationAPIKey; n != nil && n.accessSigning != nil {
+		signing, err := oauthAccessSigningHistoryIn(ctx, oauthOrganizationAPIKeyAccessSigningNamespace, n.schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, signing)
+	}
+	return catalog, nil
 }
+
+// oauthOrganizationAPIKeyAccessSigningNamespace holds the JWT access signing
+// step of the ORGANIZATION API-key exchange issuer, apart from its ledger. It
+// stays within the migration backend's namespace length limit.
+const oauthOrganizationAPIKeyAccessSigningNamespace = "identity_oauth_org_api_key_access_signing" // #nosec G101 -- a migration namespace name, not a credential.
 
 func (s StoreSet) requireOAuthOrganizationAPIKeyExchangeMigrations(ctx context.Context) error {
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{oauthUserAPIKeyMigrationOwner}})
 	if err != nil {
 		return err
 	}
-	if len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != oauthOrganizationAPIKeyMigrationVersion ||
+	// The owner's current version is its highest step across namespaces: the
+	// JWT access signing step sits above the exchange history when selected.
+	want := uint64(oauthOrganizationAPIKeyMigrationVersion)
+	n := s.state.features.oauthOrganizationAPIKey
+	if n != nil && n.accessSigning != nil {
+		want = oauthAccessSigningVersion
+	}
+	if len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != want ||
 		checked.Statuses[0].Compatibility != MigrationCompatible {
 		return identity.UnavailableError{}
 	}
@@ -98,6 +118,11 @@ func (s StoreSet) requireOAuthOrganizationAPIKeyExchangeMigrations(ctx context.C
 	}
 	if !present {
 		return identity.UnavailableError{}
+	}
+	if n != nil && n.accessSigning != nil {
+		if err := s.requireOAuthAccessSigningMigration(ctx, n.schema); err != nil {
+			return err
+		}
 	}
 	return ctx.Err()
 }

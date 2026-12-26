@@ -22,6 +22,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
@@ -34,6 +35,12 @@ import (
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 	"github.com/jackc/pgx/v5/stdlib"
 )
+
+func TestReferencePostgresOAuthOrganizationAPIKeyExchangeJWTHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		organizationKey: true, oauthOrganizationAPIKeyExchange: true, oauthOrganizationAPIKeyExchangeJWT: true, postgresBaseline: true,
+	})
+}
 
 func TestReferencePostgresOAuthOrganizationAPIKeyExchangeHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
@@ -73,6 +80,8 @@ func (referenceOAuthOrganizationAPIKeyExchangePolicy) Decide(ctx context.Context
 type referenceOAuthOrganizationAPIKeyExchangeFixture struct {
 	client oauth.Client
 	secret string
+	// jwt selects RFC 9068 JWT access; install also applies the signing step.
+	jwt bool
 }
 
 func configureReferenceOAuthOrganizationAPIKeySource(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -188,6 +197,25 @@ func (f referenceOAuthOrganizationAPIKeyExchangeFixture) install(t *testing.T, c
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("apply actual native organization exchange history", err)
 	}
+	if f.jwt {
+		// The JWT access signing step is Reference-applied, apart from the
+		// native exchange ledger, and bootstrap requires it.
+		// The plan names the whole selected graph; only the signing step is
+		// still pending.
+		planned, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres",
+			"identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity",
+			"rate-limit/postgres", "identity/password/postgres", "identity/mfa/postgres", "capability/postgres/identity", "organization/postgres", "identity/apikey/postgres", "oauth-server/postgres"}})
+		if err != nil {
+			t.Fatal("plan the organization exchange signing step", err)
+		}
+		key, err := identity.NewIdempotencyKey([]byte("organization-exchange-signing-apply"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := stores.ReferenceMigrationApply(ctx, reference.ReferenceMigrationApplyRequest{CommandID: "migration_org_signing_0001", Plan: planned.Plan, IdempotencyKey: key}); err != nil || out.Result.State() != reference.MigrationApplied {
+			t.Fatal("apply the organization exchange signing step", err)
+		}
+	}
 	request := &http.Request{Header: make(http.Header)}
 	request.SetBasicAuth(url.QueryEscape(f.client.ID), url.QueryEscape(f.secret))
 	basic, err := oauth.ParseClientAuthentication(request.Header.Values("Authorization"))
@@ -202,7 +230,7 @@ func (f referenceOAuthOrganizationAPIKeyExchangeFixture) install(t *testing.T, c
 // Registration and verification stay with the existing live baseline. The
 // genuine organization is created before the OAuth graph is configured, so its
 // fixed owner is deployment input and never a token request's choice.
-func proveReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, ctx context.Context, live liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseline reference.FeatureSet, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, client *http.Client, base, origin string, messages <-chan string, user identity.UserID) {
+func proveReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, ctx context.Context, live liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseline reference.FeatureSet, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, client *http.Client, base, origin string, messages <-chan string, user identity.UserID, jwt ...bool) {
 	t.Helper()
 	recipient := registerReferenceOrganizationHuman(t, ctx, client, base, origin, baseline, workers, messages)
 	signin := *c.PasswordSignin
@@ -335,16 +363,62 @@ func proveReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, ctx context.Con
 		t.Fatal("genuine source aliased its creator as owner", err)
 	}
 	fixture := configureReferenceOAuthOrganizationAPIKeyExchange(t, &c, deps, origin, apikey.OrganizationID(orgID))
+	if len(jwt) == 1 && jwt[0] {
+		authority, err := oauth.NewSigningAuthority(clock.System{}, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.OAuthOrganizationAPIKeyExchange.Protocol.AccessFormat = oauth.AccessFormatJWT
+		c.OAuthOrganizationAPIKeyExchange.Protocol.Discovery.JWKSURI = origin + "/.well-known/jwks.json"
+		c.OAuthOrganizationAPIKeyExchange.AccessSigning = authority
+		c.HTTPOAuthOrganizationAPIKeyExchange.EmergencyMaximumKeys = 64
+		c.HTTPOAuthOrganizationAPIKeyExchange.Degraded = func(context.Context, identityhttp.SafeRateEvent) error { return nil }
+		fixture.jwt = true
+		proveReferenceExchangeJWTRefusals(t, c, deps, "reference_oauth_organization_api_key_exchange", func(s *reference.StoreConfiguration, row string) {
+			issuer, transport := *s.OAuthOrganizationAPIKeyExchange, *s.HTTPOAuthOrganizationAPIKeyExchange
+			switch row {
+			case "no-http":
+				s.HTTPOAuthOrganizationAPIKeyExchange = nil
+			case "short-authority":
+				issuer.AccessSigning = shortReferenceAuthority(t)
+			case "no-authority":
+				issuer.AccessSigning = nil
+			case "no-degraded":
+				transport.Degraded = nil
+			case "opaque-with-rate":
+				issuer.AccessSigning, issuer.Protocol.AccessFormat, issuer.Protocol.Discovery.JWKSURI = nil, oauth.AccessFormatOpaque, ""
+			}
+			s.OAuthOrganizationAPIKeyExchange = &issuer
+			if s.HTTPOAuthOrganizationAPIKeyExchange != nil {
+				s.HTTPOAuthOrganizationAPIKeyExchange = &transport
+			}
+		})
+	}
 	exchangeStores, exchangeFeatures := composeReferenceAPIKeyGraph(t, c, deps, workerConfigs)
 	fixture.install(t, ctx, exchangeStores, live.pool)
 	if err := exchangeFeatures.Initialize(ctx); err != nil {
 		t.Fatal("native organization exchange initialization", err)
 	}
 	checked, err := exchangeStores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"oauth-server/postgres"}})
-	if err != nil || len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != 12 || checked.Statuses[0].Compatibility != reference.MigrationCompatible {
+	wantVersion := uint64(12)
+	if fixture.jwt {
+		wantVersion = 100
+	}
+	if err != nil || len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != wantVersion || checked.Statuses[0].Compatibility != reference.MigrationCompatible {
 		t.Fatal("selected organization history not ready", err)
 	}
 	exchangeServer, api := serve(exchangeFeatures)
+	var verifyAccess func(*testing.T, string)
+	if fixture.jwt {
+		admin, err := exchangeFeatures.OAuthOrganizationAPIKeyExchangeAdministration()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// An organization-owned token is userless: its subject is the
+		// authenticated client, never a user.
+		verifyAccess = activateReferenceExchangeJWT(t, ctx, admin, api.Client(), api.URL, issuer.Host, origin, fixture.client.ID, fixture.client.Resource,
+			func(sub string) bool { return sub == "client:"+fixture.client.ID })
+	}
 	exchangeForm := func(subject, subjectType, scope string) []byte {
 		return []byte(url.Values{"grant_type": {string(oauth.TokenExchangeGrant)}, "subject_token": {subject},
 			"subject_token_type": {subjectType}, "requested_token_type": {oauth.AccessTokenType},
@@ -367,6 +441,9 @@ func proveReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, ctx context.Con
 			result.IssuedTokenType != oauth.AccessTokenType || result.Scope != scope || result.ExpiresIn < 1 || result.ExpiresIn > 60 ||
 			bytes.Contains(body, []byte(issued.Secret)) {
 			t.Fatal("organization exchange lost bounded access-only custody")
+		}
+		if verifyAccess != nil {
+			verifyAccess(t, result.AccessToken)
 		}
 		return result
 	}
@@ -506,7 +583,7 @@ func proveReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, ctx context.Con
 		t.Fatal(err)
 	}
 	checked, err = exchangeStores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"oauth-server/postgres"}})
-	if err != nil || len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != 12 || checked.Statuses[0].Compatibility != reference.MigrationCompatible {
+	if err != nil || len(checked.Statuses) != 1 || checked.Statuses[0].CurrentVersion != wantVersion || checked.Statuses[0].Compatibility != reference.MigrationCompatible {
 		t.Fatal("client epoch withdrawal changed the installed organization history", err)
 	}
 	ready := exchangeServer.Readiness(ctx)

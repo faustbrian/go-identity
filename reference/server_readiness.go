@@ -239,6 +239,9 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		if err := owner.check(bounded); err != nil {
 			return deny("native_unavailable")
 		}
+		if owner.accessCustody != nil && owner.accessCustody.check(bounded) != nil {
+			return deny("access_signing_custody")
+		}
 	}
 	if owner := state.features.auditRetentionDeletion; owner != nil {
 		if err := owner.check(bounded); err != nil {
