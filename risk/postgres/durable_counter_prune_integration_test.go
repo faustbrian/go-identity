@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 )
 
@@ -125,7 +126,7 @@ func TestDurableCounterPruneRetiresExpiredUserDigests(t *testing.T) {
 		t.Fatal("a command prepared within the prune age was refused", err)
 	}
 	var expired VelocityAttemptExpiredError
-	if _, err := store.Mutate(ctx, prepare(time.Now().Add(-DurableCounterPruneAge-time.Second), "stale")); !errors.As(err, &expired) {
+	if _, err := store.Mutate(ctx, prepare(time.Now().Add(-DurableCounterPruneAge+identity.MaximumStampLead), "stale")); !errors.As(err, &expired) {
 		t.Fatal("a stale retry was charged afresh", err)
 	}
 	// Both scans are index-backed.

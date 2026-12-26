@@ -11,7 +11,8 @@
   its default for new rows and stores an immutable `legacy_through` that
   every older NULL row counts as recorded at, then builds two indexes
   concurrently; no step rewrites a table. Behavior change: a command
-  prepared at least `DurableCounterPruneAge` ago is refused with
+  prepared at least the one-hour maximum window ago (`DurableCounterPruneAge`
+  less `identity.MaximumStampLead`) is refused with
   `VelocityAttemptExpiredError` instead of charged afresh. The identity/risk anonymization contributor
   takes the store as `Durable` and waits for its prune too.
 

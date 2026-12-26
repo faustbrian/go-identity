@@ -208,10 +208,12 @@ func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command ris
 	if b.PreparedAt.After(appNow) {
 		return risk.CounterResult{}, risk.ErrInvalidCounterCommand
 	}
-	// A command prepared at least DurableCounterPruneAge ago may be a retry of
-	// an attempt the prune already retired; never charge it afresh. Younger
+	// A command prepared a whole maximum window ago may be a retry of an
+	// attempt the prune already retired; never charge it afresh. PreparedAt is
+	// on the application clock and the prune on the database clock, so the
+	// refusal sits one MaximumStampLead below DurableCounterPruneAge. Younger
 	// commands, including ones prepared before a long user step, still charge.
-	if appNow.Sub(b.PreparedAt) >= DurableCounterPruneAge {
+	if appNow.Sub(b.PreparedAt) >= DurableCounterPruneAge-identity.MaximumStampLead {
 		return risk.CounterResult{}, VelocityAttemptExpiredError{}
 	}
 	// Windows and observations stay on the database clock that stamps them.
