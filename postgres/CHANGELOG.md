@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeRiskApplication`, which settles the `identity/risk`
+  anonymization consumer from the risk contributor's durable acknowledgement
+  read through `UserAnonymizeRiskCompletionSource`. Applied is accepted at any
+  checkpoint and not-applicable only at the first.
+
 - The SCIM connection deletion Work guards admit the organization deletion
   service actor's steps beside the administrator's: the original-audit,
   unstarted and aborted bulk child, pending group recovery, standalone
