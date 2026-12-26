@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -72,6 +73,10 @@ func platformRoutes() []route {
 				if json.Unmarshal(f["role_id"], &id) != nil || json.Unmarshal(f["name"], &name) != nil || json.Unmarshal(f["statement_ids"], &ids) != nil || ids == nil {
 					return nil, identityhttp.ErrInvalidInput
 				}
+				ids, err := canonicalStatementIDs(ids)
+				if err != nil {
+					return nil, err
+				}
 				return RoleCreate{IdempotencyKey: key, RoleID: authorization.RoleID(id), Name: name, StatementIDs: ids}, nil
 			},
 			run: func(ctx context.Context, o Owner, r Request, a session.PlatformAdminAdmission) (any, error) {
@@ -85,6 +90,10 @@ func platformRoutes() []route {
 				var ids []authorization.StatementID
 				if json.Unmarshal(f["role_id"], &id) != nil || json.Unmarshal(f["expected_version"], &expected) != nil || json.Unmarshal(f["name"], &name) != nil || json.Unmarshal(f["statement_ids"], &ids) != nil || ids == nil {
 					return nil, identityhttp.ErrInvalidInput
+				}
+				ids, err := canonicalStatementIDs(ids)
+				if err != nil {
+					return nil, err
 				}
 				return RoleUpdate{IdempotencyKey: key, RoleID: authorization.RoleID(id), ExpectedVersion: expected, Name: name, StatementIDs: ids}, nil
 			},
@@ -147,6 +156,8 @@ type requestFailure struct {
 	status int
 	code   string
 	retry  time.Duration
+	// field names the request member at fault, when one is known.
+	field string
 }
 
 func (f requestFailure) Error() string { return f.code }
@@ -323,6 +334,10 @@ func decode(r *http.Request, c Config, rt route, cookie string, network *identit
 		}
 	}
 	request, err := rt.build(fields, key)
+	var specific requestFailure
+	if errors.As(err, &specific) {
+		return zero, specific
+	}
 	if err != nil || request == nil {
 		return zero, identityhttp.ErrInvalidInput
 	}
@@ -356,7 +371,11 @@ func reject(w http.ResponseWriter, _ *http.Request, err error) {
 	if f.status == http.StatusMethodNotAllowed {
 		w.Header().Set("Allow", http.MethodPost)
 	}
-	writeJSON(w, f.status, map[string]string{"error": f.code})
+	body := map[string]string{"error": f.code}
+	if f.field != "" {
+		body["field"] = f.field
+	}
+	writeJSON(w, f.status, body)
 }
 
 // writeFailure maps the owner's error. A delete step that stopped keeps its
@@ -494,4 +513,23 @@ func statementStrings(ids []authorization.StatementID) []string {
 		out[i] = string(id)
 	}
 	return out
+}
+
+// ErrDuplicateStatementIDs refuses a role request that names one statement
+// more than once. The response is 400 {"error":"invalid_request",
+// "field":"statement_ids"}.
+var ErrDuplicateStatementIDs error = requestFailure{status: http.StatusBadRequest, code: "invalid_request", field: "statement_ids"}
+
+// canonicalStatementIDs sorts a role request's statement IDs bytewise, the
+// order the domain stores, so a client may send them in any order. A repeated
+// ID is refused rather than silently collapsed.
+func canonicalStatementIDs(ids []authorization.StatementID) ([]authorization.StatementID, error) {
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+	for i := 1; i < len(sorted); i++ {
+		if sorted[i] == sorted[i-1] {
+			return nil, ErrDuplicateStatementIDs
+		}
+	}
+	return sorted, nil
 }

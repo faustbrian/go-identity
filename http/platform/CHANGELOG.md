@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Role create and update accept `statement_ids` in any order and sort them
+  bytewise before calling the owner, so an unsorted list is no longer an
+  opaque `invalid_request`. A repeated ID is refused with
+  `{"error":"invalid_request","field":"statement_ids"}`
+  (`ErrDuplicateStatementIDs`); error bodies gain the optional `field`
+  member. The OpenAPI schemas document both.
 - Add the platform authority catalog routes: POST
   `/v1/platform/permission-statement/{create,update,delete}` and
   `/v1/platform/role/{create,update,delete}`. They answer only on the

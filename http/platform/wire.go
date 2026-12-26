@@ -51,7 +51,7 @@ func routeWire(cookie session.CookiePolicy, rt route, includeScheme bool) (*iden
 		"detach_from_roles":   map[string]any{"type": "boolean"},
 		"role_id":             text,
 		"name":                text,
-		"statement_ids":       ids,
+		"statement_ids":       map[string]any{"type": "array", "maxItems": 256, "items": text, "description": "Statement IDs in any order; the server stores them sorted bytewise. A repeated ID is refused with error invalid_request and field statement_ids."},
 		"replacement_role_id": map[string]any{"type": "string", "maxLength": 128, "description": "Empty removes the role from its holders."},
 	}
 	body := map[string]any{}
@@ -78,6 +78,7 @@ func routeWire(cookie session.CookiePolicy, rt route, includeScheme bool) (*iden
 	errorBody := object([]string{"error"}, map[string]any{
 		"error":    map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "not_found", "method_not_allowed", "conflict", "catalog_moved", "actor_moved", "misdirected_request", "rate_limited", "configuration_error", "unavailable"}},
 		"progress": deletionSchema(),
+		"field":    map[string]any{"type": "string", "description": "The request member at fault, when known, such as statement_ids for a repeated statement ID."},
 	})
 	unknown := object([]string{"commit_outcome", "command_id"}, map[string]any{"commit_outcome": map[string]any{"const": "unknown"}, "command_id": map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$"}})
 	content := func(schema any) map[string]any {
