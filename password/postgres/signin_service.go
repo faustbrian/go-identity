@@ -453,7 +453,7 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 		}
 	}
 	if challengeRequired {
-		result, e := s.signinMFA(ctx, r, b, recipient, usernameRecord, observation.last, flow, key, admission, authority, factorVersion, upgrade, replacement, out)
+		result, e := s.signinMFA(ctx, r, b, recipient, usernameRecord, observation.last, flow, key, admission, authority, factorVersion, upgrade, replacement, captchaUse, out)
 		if e != nil {
 			return result, fmt.Errorf("password MFA: %w", e)
 		}

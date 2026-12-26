@@ -77,17 +77,72 @@ func NewUsernameSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, ca
 }
 
 func newSigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
-	frozen, err := freezeSignupCaptcha((*SignupCaptchaConfig)(&captcha))
-	if err != nil {
-		return nil, password.ErrPasswordWork
-	}
 	s, err := newSigninService(pool, c, nil)
 	if err != nil {
 		return nil, err
 	}
+	return attachSigninCaptcha(s, captcha)
+}
+
+// NewMFASigninServiceWithCaptcha selects native one-use CAPTCHA for
+// email/password cookie signin followed by MFA, as NewMFASigninService. The
+// provider response is verified before password comparison. A known-empty
+// account consumes the CAPTCHA use in its session Work; an enrolled account
+// consumes it in the challenge Work that mints the continuation, and
+// completion asks for no CAPTCHA. Ordinary Signin fails closed.
+func NewMFASigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, m MFAChallengeConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
+	if c.Transport != password.CookieSignin {
+		return nil, password.ErrPasswordWork
+	}
+	s, err := NewMFASigninService(pool, c, m)
+	if err != nil {
+		return nil, err
+	}
+	return attachSigninCaptcha(s, captcha)
+}
+
+// NewUsernameMFASigninServiceWithCaptcha is NewMFASigninServiceWithCaptcha for
+// the username/password profile of NewUsernameMFASigninService.
+func NewUsernameMFASigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, m MFAChallengeConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
+	if c.Transport != password.CookieSignin {
+		return nil, password.ErrPasswordWork
+	}
+	s, err := NewUsernameMFASigninService(pool, c, m)
+	if err != nil {
+		return nil, err
+	}
+	return attachSigninCaptcha(s, captcha)
+}
+
+// NewPhoneMFASigninServiceWithCaptcha is NewMFASigninServiceWithCaptcha for
+// the verified-phone/password profile of NewPhoneMFASigninService.
+func NewPhoneMFASigninServiceWithCaptcha(pool *database.Pool, c SigninConfig, m MFAChallengeConfig, captcha SigninCaptchaConfig) (*SigninService, error) {
+	if c.Transport != password.CookieSignin {
+		return nil, password.ErrPasswordWork
+	}
+	s, err := NewPhoneMFASigninService(pool, c, m)
+	if err != nil {
+		return nil, err
+	}
+	return attachSigninCaptcha(s, captcha)
+}
+
+// attachSigninCaptcha freezes the CAPTCHA configuration onto a composed
+// service and proves both the session and, with MFA, the challenge
+// coordinators accept its risk participant.
+func attachSigninCaptcha(s *SigninService, captcha SigninCaptchaConfig) (*SigninService, error) {
+	frozen, err := freezeSignupCaptcha((*SignupCaptchaConfig)(&captcha))
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
 	s.captcha = (*SigninCaptchaConfig)(frozen)
 	if _, _, err := s.coordinator(&signinPhase{operation: s.operation()}); err != nil {
 		return nil, password.ErrPasswordWork
+	}
+	if s.mfa != nil {
+		if _, _, err := s.mfaCoordinator(&signinMFAChallengePhase{service: s}); err != nil {
+			return nil, password.ErrPasswordWork
+		}
 	}
 	return s, nil
 }

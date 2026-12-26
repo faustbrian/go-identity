@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add NewMFASigninServiceWithCaptcha, NewUsernameMFASigninServiceWithCaptcha
+  and NewPhoneMFASigninServiceWithCaptcha. CAPTCHA is verified before the
+  password comparison; an enrolled account's challenge consumes the CAPTCHA
+  use with its continuation, and completion asks for no CAPTCHA.
+
 - Add `AdminPasswordSetService.ReconcileAbandonedAdminPasswordSets` and the
   keyed service's forwarder: a trusted worker settles one bounded page of
   administrative password sets whose lease expired with no retry, rolling

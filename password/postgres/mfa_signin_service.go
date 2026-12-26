@@ -145,7 +145,7 @@ func (s *SigninService) mfaPrimaryProfile() string {
 	return mfaSigninPrimaryProfile
 }
 
-func (s *SigninService) signinMFA(ctx context.Context, r password.SigninRequest, b identity.CommandBinding, recipient kernel.RecipientRecord, username kernel.UsernameRecord, material password.CredentialSnapshot, flow session.PreAuthTransaction, key session.DigestKey, admission risk.AuthenticationAdmission, authority session.AuthoritySnapshot, factor uint64, upgrade *kernel.PasswordHashUpgradeIntent, replacement primitive.EncodedHash, out password.SigninResult) (password.SigninResult, error) {
+func (s *SigninService) signinMFA(ctx context.Context, r password.SigninRequest, b identity.CommandBinding, recipient kernel.RecipientRecord, username kernel.UsernameRecord, material password.CredentialSnapshot, flow session.PreAuthTransaction, key session.DigestKey, admission risk.AuthenticationAdmission, authority session.AuthoritySnapshot, factor uint64, upgrade *kernel.PasswordHashUpgradeIntent, replacement primitive.EncodedHash, captchaUse risk.CaptchaEvidenceUse, out password.SigninResult) (password.SigninResult, error) {
 	at := s.c.Issuance.Clock.Now().UTC().Truncate(time.Second)
 	until := at.Add(min(s.c.ProofTTL, s.mfa.config.Lifetime))
 	f, _ := flow.Bindings()
@@ -232,7 +232,11 @@ func (s *SigninService) signinMFA(ctx context.Context, r password.SigninRequest,
 	if err != nil {
 		return out, err
 	}
-	p := &signinMFAChallengePhase{service: s, command: command, request: r, recipient: recipient, username: username, material: material, flow: flow, key: key, admission: admission, authority: vector, primary: primary, continuation: continuation, prepared: prepared, upgrade: upgrade, replacement: replacement}
+	command, captchaPlan, err := s.bindSigninCaptcha(command, captchaUse)
+	if err != nil {
+		return out, err
+	}
+	p := &signinMFAChallengePhase{service: s, command: command, captchaPlan: captchaPlan, request: r, recipient: recipient, username: username, material: material, flow: flow, key: key, admission: admission, authority: vector, primary: primary, continuation: continuation, prepared: prepared, upgrade: upgrade, replacement: replacement}
 	coordinator, registry, err := s.mfaCoordinator(p)
 	if err != nil {
 		return out, fmt.Errorf("password MFA coordinator: %w", err)

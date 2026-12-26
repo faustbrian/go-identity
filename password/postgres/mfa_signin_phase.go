@@ -40,6 +40,9 @@ type signinMFAChallengePhase struct {
 	prepared     issuerpg.PreparedIssuance
 	upgrade      *kernel.PasswordHashUpgradeIntent
 	replacement  primitive.EncodedHash
+	// captchaPlan is the attempt's one CAPTCHA use, consumed in this
+	// challenge Work; completion carries none.
+	captchaPlan *kernel.CaptchaEvidencePlan
 }
 
 var _ kernel.PasswordMFAChallengeContributor = (*signinMFAChallengePhase)(nil)
@@ -89,6 +92,13 @@ func (p *signinMFAChallengePhase) ValidateFeatureCommand(c identity.Command, pla
 	if err := p.ValidatePasswordMFAChallenge(c, *plan.MFAContinuation); err != nil {
 		return err
 	}
+	if p.captchaPlan == nil {
+		if plan.CaptchaEvidence != nil || p.service.captcha != nil {
+			return password.ErrPasswordWork
+		}
+	} else if plan.CaptchaEvidence == nil || *plan.CaptchaEvidence != *p.captchaPlan || p.service.captcha == nil || p.service.captcha.Repository.ValidateCaptchaUseCommand(c, *p.captchaPlan) != nil {
+		return password.ErrPasswordWork
+	}
 	state := signinPhase{operation: p.service.operation(), username: p.username, recipient: p.recipient, factorVersion: plan.MFAContinuation.FactorVersion}
 	if state.validateUsernameFields() != nil || p.primary.Profile != p.service.mfaPrimaryProfile() {
 		return password.ErrPasswordWork
@@ -119,7 +129,12 @@ func (s *SigninService) mfaCoordinator(p *signinMFAChallengePhase) (*kernel.Coor
 	if err != nil {
 		return nil, nil, err
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{s.domain, a, l, p, s.mfa.issuer})
+	participants := []kernel.Contributor{s.domain, a, l, p}
+	if s.captcha != nil {
+		// The CAPTCHA use is consumed here; the issuer stays last.
+		participants = append(participants, s.captcha.Repository)
+	}
+	registry, err := kernel.NewContributorRegistry(append(participants, s.mfa.issuer))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -153,7 +168,7 @@ func (p *signinMFAChallengePhase) plan(c *kernel.Coordinator, registry *kernel.C
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	return c.PrepareCommandPlan(b, p.command, kernel.CommandPlan{Contributors: registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, SubjectType: "authentication_attempt", Lifecycle: &kernel.LifecyclePlan{EventType: "mfa.challenge.created.v1"}, MFAContinuation: &challenge, CapabilityIssuance: &issued, Audits: []kernel.AuditPlan{{EventType: op.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}})
+	return c.PrepareCommandPlan(b, p.command, kernel.CommandPlan{Contributors: registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, SubjectType: "authentication_attempt", Lifecycle: &kernel.LifecyclePlan{EventType: "mfa.challenge.created.v1"}, MFAContinuation: &challenge, CapabilityIssuance: &issued, CaptchaEvidence: p.captchaPlan, Audits: []kernel.AuditPlan{{EventType: op.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}})
 }
 func (p *signinMFAChallengePhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if !p.matches(c) {
