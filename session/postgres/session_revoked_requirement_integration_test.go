@@ -111,6 +111,15 @@ func testSessionRevokedRequirement(t *testing.T, ctx context.Context, pool *data
 			t.Fatal("install final session revocation", err)
 		}
 	}
+	// The trigger is test-owned in the shared fixture database: later
+	// subtests of the same run restore revoked sessions on purpose, so it is
+	// removed again when this proof ends.
+	defer func() {
+		if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER keep_session_revocation_final ON `+executor.native.schema+`.sessions;
+DROP FUNCTION `+executor.native.schema+`.keep_session_revocation_final()`); err != nil {
+			t.Error("remove the test-owned final session revocation trigger", err)
+		}
+	}()
 	active, err := issue(t, "").Bindings()
 	if err != nil {
 		t.Fatal("probe step 8", err)
