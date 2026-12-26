@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `AdminPasswordSetService.ReconcileAbandonedAdminPasswordSets` and the
+  keyed service's forwarder: a trusted worker settles one bounded page of
+  administrative password sets whose lease expired with no retry, rolling
+  each back to an aborted terminal. One coordinator serves native and keyed
+  commands, since recovery reads only the replacement and the session
+  revocation.
 - `PhoneChangeService` is an OTP anonymization consumer recoverer for
   pending phone change updates, through a recovery-only coordinator.
 - `PhoneVerificationService` is an OTP anonymization consumer recoverer for
