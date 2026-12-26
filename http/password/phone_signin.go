@@ -39,7 +39,8 @@ func NewPhoneSigninFeature(c SigninConfig) (identityhttp.Feature, error) {
 // an exact 1..8192-byte UTF-8 string borrowed only for the native call and cleared
 // after the request. Provider verification and target-bound flow consumption
 // remain native-owned; no ordinary signin fallback or other phone route is
-// selected. MFAContinuation must remain false with CAPTCHA. Construction
+// selected. With MFAContinuation an enrolled account receives the
+// challenge-only result; completion asks for no CAPTCHA. Construction
 // performs no IO.
 func NewPhoneSigninFeatureWithCaptcha(c SigninConfig) (identityhttp.Feature, error) {
 	if nilOwner(c.Service) {

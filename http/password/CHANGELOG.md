@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- CAPTCHA sign-in accepts SigninConfig.MFAContinuation for the email,
+  username and phone profiles: an enrolled account receives the
+  challenge-only result with X-MFA-Token.
+
 - Phone/password sign-in accepts SigninConfig.MFAContinuation: an enrolled
   account receives a challenge-only result with X-MFA-Token. It stays
   refused together with CAPTCHA.

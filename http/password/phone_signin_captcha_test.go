@@ -220,7 +220,7 @@ func TestPhoneSigninCaptchaRetainsBrowserAndRateAdmission(t *testing.T) {
 	}
 }
 
-func TestPhoneSigninCaptchaRequiresSameNativeOwnerAndRejectsMFA(t *testing.T) {
+func TestPhoneSigninCaptchaRequiresSameNativeOwnerAndAdmitsMFA(t *testing.T) {
 	_, c, work, _ := newPhoneSigninCaptcha(t)
 	ordinary := c
 	ordinary.Service = work.signinWork
@@ -229,11 +229,15 @@ func TestPhoneSigninCaptchaRequiresSameNativeOwnerAndRejectsMFA(t *testing.T) {
 	typedNil.Service = absent
 	mfa := c
 	mfa.MFAContinuation = true
-	for _, config := range []passwordhttp.SigninConfig{{}, ordinary, typedNil, mfa} {
+	for _, config := range []passwordhttp.SigninConfig{{}, ordinary, typedNil} {
 		feature, err := passwordhttp.NewPhoneSigninFeatureWithCaptcha(config)
 		if !errors.Is(err, identityhttp.ErrInvalidInput) || feature.ID() != "" {
-			t.Fatal("phone CAPTCHA accepted absent, ordinary-only or unsupported MFA owner")
+			t.Fatal("phone CAPTCHA accepted an absent or ordinary-only owner")
 		}
+	}
+	// A CAPTCHA-verified phone attempt for an enrolled account continues to MFA.
+	if feature, err := passwordhttp.NewPhoneSigninFeatureWithCaptcha(mfa); err != nil || feature.ID() == "" {
+		t.Fatal("phone CAPTCHA refused its MFA continuation", err)
 	}
 }
 

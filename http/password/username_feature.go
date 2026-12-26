@@ -34,8 +34,10 @@ func NewUsernameFeature(c UsernameFeatureConfig) (identityhttp.Feature, error) {
 // (password.SigninResult, error). Closed JSON additionally requires captchaToken,
 // an exact 1..8192-byte UTF-8 string borrowed for the native call and cleared
 // after the request. Provider verification and original-flow consumption remain
-// native-owned; no ordinary signin fallback is selected. MFAContinuation must
-// be false. Other configured username operations retain their original profiles.
+// native-owned; no ordinary signin fallback is selected. With MFAContinuation
+// an enrolled account receives the challenge-only result, and completion asks
+// for no CAPTCHA. Other configured username operations retain their original
+// profiles.
 // Construction performs no IO; borrowed owners must outlive concurrent requests.
 func NewUsernameFeatureWithSigninCaptcha(c UsernameFeatureConfig) (identityhttp.Feature, error) {
 	if c.Signin == nil || nilOwner(c.Signin.Service) {

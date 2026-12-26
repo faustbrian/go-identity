@@ -143,9 +143,6 @@ func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 }
 
 func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy, captcha captchaSigninService) (http.Handler, error) {
-	if captcha != nil && (profile == usernameSigninProfile || profile == phoneSigninProfile) && c.MFAContinuation {
-		return nil, identityhttp.ErrInvalidInput
-	}
 	trustedDevice := selectedTrustedDeviceSignin(c.Service)
 	if c.RequiredPasswordChange && (profile != emailSigninProfile || captcha != nil || trustedDevice != nil) {
 		return nil, identityhttp.ErrInvalidInput

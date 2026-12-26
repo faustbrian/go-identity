@@ -252,11 +252,15 @@ func TestUsernameSigninCaptchaRequiresSameOwnerAndKeepsSiblingSelections(t *test
 	var absent *signinCaptchaWork
 	typedNil.Service = absent
 	continuation.MFAContinuation = true
-	for _, config := range []passwordhttp.UsernameFeatureConfig{{}, {Signin: &ordinary}, {Signin: &typedNil}, {Signin: &continuation}} {
+	for _, config := range []passwordhttp.UsernameFeatureConfig{{}, {Signin: &ordinary}, {Signin: &typedNil}} {
 		feature, err := passwordhttp.NewUsernameFeatureWithSigninCaptcha(config)
 		if !errors.Is(err, identityhttp.ErrInvalidInput) || feature.ID() != "" {
-			t.Fatal("username CAPTCHA accepted missing, ordinary-only or continuation owner")
+			t.Fatal("username CAPTCHA accepted a missing or ordinary-only owner")
 		}
+	}
+	// A CAPTCHA-verified username attempt for an enrolled account continues to MFA.
+	if feature, err := passwordhttp.NewUsernameFeatureWithSigninCaptcha(passwordhttp.UsernameFeatureConfig{Signin: &continuation}); err != nil || feature.ID() == "" {
+		t.Fatal("username CAPTCHA refused its MFA continuation", err)
 	}
 	sf, signup, signupWork, device := newSignup(t)
 	query, flow, err := signupWork.result.Recovery.Bindings()
