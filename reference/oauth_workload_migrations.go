@@ -48,7 +48,11 @@ func (s StoreSet) requireOAuthAccessSigningMigration(ctx context.Context, schema
 	const owner ModuleID = "oauth-server/postgres"
 	status, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{owner}})
 	if err != nil || len(status.Statuses) != 1 || status.Statuses[0].CurrentVersion < oauthAccessSigningVersion || status.Statuses[0].Compatibility != MigrationCompatible {
-		return oauthWorkloadFailure(ctx)
+		// Shared by every JWT access issuer: the caller's cause, else unavailable.
+		if err := identity.CallerCause(ctx); err != nil {
+			return err
+		}
+		return identity.UnavailableError{}
 	}
 	present, err := readinessSchemaPresent(ctx, s.state, []migrationHistory{{
 		owners: map[migrations.Version]ModuleID{oauthAccessSigningVersion: "oauth-server/postgres"}, guards: []migrationGuard{oauthAccessSigningGuard(schema)},
