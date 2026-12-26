@@ -480,7 +480,7 @@ func TestPhoneEnrollmentRecoveryContributorCannotExecute(t *testing.T) {
 	if err != nil || recovery.send != nil || recovery.phoneConfirmation == nil || recovery.phoneConfirmation.store != recovery || recovery.phoneConfirmation.replacement != nil {
 		t.Fatal("recovery contributor kept send custody or lost its confirmation owner", err)
 	}
-	if issuer.state().store.phoneConfirmation != nil {
+	if native := issuer.state(); native == nil || native.store == nil || native.store.phoneConfirmation != nil {
 		t.Fatal("the recovery contributor changed the issuer's own store")
 	}
 	spec.Operation = phoneConfirmationOperation()
