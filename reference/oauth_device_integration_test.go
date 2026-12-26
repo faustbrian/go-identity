@@ -446,6 +446,12 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 		return call(http.MethodPost, "/v1/oauth-server/device-"+action, "application/json", string(wire), selectedOrigin, selectedCSRF, cookies, status)
 	}
 	toolkit := selectReferenceDeviceToolkit(t, base, origin, certificate)
+	if toolkit != nil && len(verifyAccess) == 1 && verifyAccess[0] != nil {
+		// The external public device consumer pins the opaque access format,
+		// so the JWT access journey runs natively and says so.
+		t.Log("JWT access: external public device consumer skipped; it pins the opaque access format")
+		toolkit = nil
+	}
 	var approved issuedDevice
 	if toolkit == nil {
 		approved = issue()
