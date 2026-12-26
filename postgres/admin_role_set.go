@@ -568,6 +568,11 @@ func (s *AdminRoleService) committed(ctx context.Context, p *adminRoleSetPhase) 
 	var zero authorization.AdminUserRoleSetResult
 	var version, roles, statements string
 	err := s.pool.Raw().QueryRow(ctx, `SELECT authority_version::text,role_ids::text,statement_ids::text FROM identity.user_role_assignment_updates WHERE command_id=$1 AND tenant_id=$2 AND user_id=$3 AND actor_id=$4`, string(p.binding.CommandID), string(s.tenant), string(p.target), string(p.actor)).Scan(&version, &roles, &statements)
+	if errors.Is(err, pgx.ErrNoRows) && s.targetAnonymized(ctx, p.target) {
+		// Anonymization erased the target's role-set evidence, so the
+		// original receipt is gone for good: the replay is refused.
+		return zero, roleSetError(authorization.AdminUserRoleSetForbidden)
+	}
 	if err != nil {
 		return zero, roleSetUnknown(p.binding.CommandID)
 	}
@@ -585,6 +590,14 @@ func (s *AdminRoleService) committed(ctx context.Context, p *adminRoleSetPhase) 
 		return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
 	}
 	return out, nil
+}
+
+// targetAnonymized reports whether the user is pending or past
+// anonymization; a read failure reports false, keeping the unknown class.
+func (s *AdminRoleService) targetAnonymized(ctx context.Context, user identity.UserID) bool {
+	var anonymized bool
+	err := s.pool.Raw().QueryRow(ctx, `SELECT u.status='anonymized' OR to_jsonb(u)->>'privacy_disposition'='anonymization-pending' FROM identity.users u WHERE u.tenant_id=$1 AND u.user_id=$2`, string(s.tenant), string(user)).Scan(&anonymized)
+	return err == nil && anonymized
 }
 
 func roleStrings(ids []authorization.RoleID) []string {

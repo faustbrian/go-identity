@@ -898,3 +898,29 @@ func adminRoleJournal(t *testing.T, f *adminRoleFixture, r authorization.AdminUs
 	}
 	return state, *class
 }
+
+// Anonymization erases the target's role-set evidence. A same-key replay of
+// the committed command then has no receipt and is refused, instead of being
+// reported as an unknown commit to retry.
+func TestAdminUserRoleSetReplayAfterAnonymizationErasureIsForbidden(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	r := adminRoleRequest(t, "admin", "target", "assign-before-erasure", 1, []authorization.RoleID{"reader"}, nil)
+	if _, err := f.service.AdminUserRoleSet(f.ctx, r); err != nil {
+		t.Fatal("commit the role set", err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `DELETE FROM identity.user_role_assignment_updates WHERE tenant_id=$1 AND user_id='target'`, string(adminRoleTenant)); err != nil {
+		t.Fatal(err)
+	}
+	// Before the target is anonymized, missing evidence stays an unknown commit.
+	if _, err := f.service.AdminUserRoleSet(f.ctx, r); adminRoleKind(err) != authorization.AdminUserRoleSetUnknownCommit {
+		t.Fatal("missing evidence of an active target was not unknown", err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='anonymized' WHERE tenant_id=$1 AND user_id='target'`, string(adminRoleTenant)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := f.service.AdminUserRoleSet(f.ctx, r); adminRoleKind(err) != authorization.AdminUserRoleSetForbidden {
+			t.Fatal("a replay after anonymization erased its evidence was not refused", err)
+		}
+	}
+}
