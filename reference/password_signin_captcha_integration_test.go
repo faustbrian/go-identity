@@ -24,6 +24,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
 	emailhttp "github.com/faustbrian/go-identity/http/email"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
@@ -44,6 +45,12 @@ type referenceSigninCaptchaJourney struct {
 	// lastLoginTOTP additionally enrolls TOTP and proves the CAPTCHA-verified
 	// challenge's TOTP completion records it.
 	lastLogin, lastLoginTOTP bool
+	// recovery enrolls TOTP with recovery codes from a CAPTCHA-verified
+	// session and completes the next CAPTCHA-verified challenge with a code.
+	recovery bool
+	// otp enrolls an email OTP factor from a CAPTCHA-verified session and
+	// completes the next CAPTCHA-verified challenge with a sent code.
+	otp bool
 	// mfa selects a security-key MFA continuation after the CAPTCHA-verified
 	// comparison; mfaStarted marks the MFA part of the journey.
 	mfa                           bool
@@ -103,6 +110,18 @@ func TestReferencePostgresPasswordSigninCaptchaLastLoginHTTPS(t *testing.T) {
 // A CAPTCHA-verified email/password sign-in of a TOTP account continues to a
 // challenge that consumes the CAPTCHA use; the TOTP completion records the
 // last-login method.
+// A CAPTCHA-verified email/password attempt continues to MFA that a recovery
+// code completes, asking for no CAPTCHA.
+func TestReferencePostgresPasswordSigninCaptchaRecoveryHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, passwordRecovery: true, signinCaptcha: &referenceSigninCaptchaJourney{recovery: true}}, true)
+}
+
+// A CAPTCHA-verified email/password attempt continues to MFA that a sent OTP
+// completes, asking for no CAPTCHA.
+func TestReferencePostgresPasswordSigninCaptchaOTPHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true, signinCaptcha: &referenceSigninCaptchaJourney{otp: true}}, true)
+}
+
 func TestReferencePostgresPasswordSigninCaptchaTOTPLastLoginHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, signinCaptcha: &referenceSigninCaptchaJourney{lastLogin: true, lastLoginTOTP: true}}, true)
 }
@@ -492,6 +511,12 @@ func (j *referenceSigninCaptchaJourney) prove(t *testing.T, ctx context.Context,
 	if j.lastLoginTOTP {
 		j.proveLastLoginTOTP(t, ctx, f, features, client, base, origin, confirmed.Address.UserID, address, candidate)
 	}
+	if j.recovery {
+		j.proveRecovery(t, ctx, f, features, client, base, origin, address, candidate)
+	}
+	if j.otp {
+		j.proveOTP(t, ctx, f, features, workers, client, base, origin, messages, confirmed.Address.UserID, address, candidate)
+	}
 }
 
 // referenceCaptchaMFAStarted is one CAPTCHA password sign-in attempt.
@@ -759,5 +784,130 @@ func (j *referenceSigninCaptchaJourney) proveLastLoginTOTP(t *testing.T, ctx con
 	}
 	if method != "totp" || after == before {
 		t.Fatal("the TOTP completion did not record the last-login method", method, before == after)
+	}
+}
+
+// proveRecovery enrolls TOTP and recovery codes through the real workflow from
+// a CAPTCHA-verified session, then proves the next CAPTCHA-verified attempt
+// continues to a challenge that consumes the CAPTCHA use and that a recovery
+// code completes without asking for another CAPTCHA.
+func (j *referenceSigninCaptchaJourney) proveRecovery(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin, address, candidate string) {
+	t.Helper()
+	j.mfaStarted.Store(true)
+	invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
+	signin := func(token string) referenceCaptchaMFAStarted {
+		t.Helper()
+		response, wire := invoke(http.MethodPost, "/v1/session/preauth-issue", map[string]string{"method": "password"}, "", "", nil)
+		var flow sessionhttp.PreAuthResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued {
+			t.Fatal("CAPTCHA recovery flow", response.StatusCode)
+		}
+		j.originalFlow.Store(string(flow.FlowID))
+		body := map[string]any{"flowID": flow.FlowID, "identifier": address, "password": candidate, "callbackURL": origin + "/reset", "captchaToken": token}
+		cookies := response.Cookies()
+		response, wire = invoke(http.MethodPost, "/v1/password/signin", body, "", "", cookies)
+		s := referenceCaptchaMFAStarted{flow: flow.FlowID, cookies: cookies, response: response, path: "/v1/password/signin", body: body}
+		_ = json.Unmarshal(wire, &s.out)
+		return s
+	}
+	session := signin(referenceFreshCaptchaToken)
+	if session.response.StatusCode != http.StatusOK || !session.out.SignedIn {
+		t.Fatal("CAPTCHA sign-in of a known-empty account did not sign in", session.response.StatusCode, session.out.Error)
+	}
+	var code string
+	enrollment := f
+	enrollment.afterRecoveryCode = func(c string) { code = c }
+	proveReferenceMFAEnrollment(t, ctx, enrollment, features, client, base, origin, session.response.Cookies(), session.response.Header.Get("X-CSRF-Token"), session.out.SessionID, false, true)
+	if code == "" {
+		t.Fatal("TOTP enrollment issued no recovery code")
+	}
+	challenge := signin(referenceLaterCaptchaToken)
+	if challenge.response.StatusCode != http.StatusOK || !challenge.out.ChallengeRequired || challenge.response.Header.Get("X-MFA-Token") == "" || len(challenge.response.Cookies()) != 0 {
+		t.Fatal("a CAPTCHA-verified enrolled account did not continue to MFA", challenge.response.StatusCode, challenge.out.Error)
+	}
+	var state string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM signin_captcha.captcha_issued_evidence WHERE tenant_id=$1 AND anonymous_flow_id=$2`, otpTenant, string(challenge.flow)).Scan(&state); err != nil || state != "finalized" {
+		t.Fatal("the challenge did not consume the CAPTCHA use", state, err)
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"commandID": command, "preAuthID": challenge.flow, "continuationID": challenge.out.ChallengeID, "token": challenge.response.Header.Get("X-MFA-Token"), "recoveryCode": code, "callbackURL": origin + "/reset"}
+	response, wire := invoke(http.MethodPost, "/v1/mfa/recovery-use", body, "", "", challenge.cookies)
+	if response.StatusCode != http.StatusOK || len(response.Cookies()) == 0 || !bytes.Contains(wire, []byte(`"signedIn":true`)) {
+		t.Fatal("recovery-code completion of a CAPTCHA-verified challenge failed", response.StatusCode, string(wire))
+	}
+}
+
+// proveOTP enrolls an email OTP factor through the real workflow from a
+// CAPTCHA-verified session, then proves the next CAPTCHA-verified attempt
+// continues to a challenge that consumes the CAPTCHA use and that a sent OTP
+// completes without asking for another CAPTCHA.
+func (j *referenceSigninCaptchaJourney) proveOTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, user identity.UserID, address, candidate string) {
+	t.Helper()
+	j.mfaStarted.Store(true)
+	invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
+	signin := func(token string) referenceCaptchaMFAStarted {
+		t.Helper()
+		response, wire := invoke(http.MethodPost, "/v1/session/preauth-issue", map[string]string{"method": "password"}, "", "", nil)
+		var flow sessionhttp.PreAuthResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued {
+			t.Fatal("CAPTCHA OTP flow", response.StatusCode)
+		}
+		j.originalFlow.Store(string(flow.FlowID))
+		body := map[string]any{"flowID": flow.FlowID, "identifier": address, "password": candidate, "callbackURL": origin + "/reset", "captchaToken": token}
+		cookies := response.Cookies()
+		response, wire = invoke(http.MethodPost, "/v1/password/signin", body, "", "", cookies)
+		s := referenceCaptchaMFAStarted{flow: flow.FlowID, cookies: cookies, response: response, path: "/v1/password/signin", body: body}
+		_ = json.Unmarshal(wire, &s.out)
+		return s
+	}
+	session := signin(referenceFreshCaptchaToken)
+	if session.response.StatusCode != http.StatusOK || !session.out.SignedIn {
+		t.Fatal("CAPTCHA sign-in of a known-empty account did not sign in", session.response.StatusCode, session.out.Error)
+	}
+	var recipient identity.IdentifierID
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT identifier_id FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND kind='email' AND verified`, otpTenant, string(user)).Scan(&recipient); err != nil {
+		t.Fatal(err)
+	}
+	var factor mfa.FactorID
+	enrollment := f
+	enrollment.afterOTPEnrollment = func(id mfa.FactorID) { factor = id }
+	proveReferenceMFAOTPEnrollment(t, ctx, enrollment, features, workers, client, base, origin, session.response.Cookies(), session.response.Header.Get("X-CSRF-Token"), messages, delivery.ChannelEmail, recipient, nil)
+	if factor == "" {
+		t.Fatal("OTP enrollment yielded no factor")
+	}
+	challenge := signin(referenceLaterCaptchaToken)
+	if challenge.response.StatusCode != http.StatusOK || !challenge.out.ChallengeRequired || challenge.response.Header.Get("X-MFA-Token") == "" || len(challenge.response.Cookies()) != 0 {
+		t.Fatal("a CAPTCHA-verified OTP account did not continue to MFA", challenge.response.StatusCode, challenge.out.Error)
+	}
+	var state string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM signin_captcha.captcha_issued_evidence WHERE tenant_id=$1 AND anonymous_flow_id=$2`, otpTenant, string(challenge.flow)).Scan(&state); err != nil || state != "finalized" {
+		t.Fatal("the challenge did not consume the CAPTCHA use", state, err)
+	}
+	proof := challenge.response.Header.Get("X-MFA-Token")
+	sending := map[string]any{"preAuthID": challenge.flow, "continuationID": challenge.out.ChallengeID, "factorID": factor, "channel": "email", "token": proof, "callbackURL": origin + "/reset"}
+	response, wire := invoke(http.MethodPost, "/v1/mfa/otp-send", sending, "reference-captcha-mfa-otp-send", "", challenge.cookies)
+	if response.StatusCode != http.StatusAccepted || len(response.Cookies()) != 0 {
+		t.Fatal("OTP send for a CAPTCHA-verified challenge failed", response.StatusCode, string(wire))
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal("OTP login delivery worker", err)
+	}
+	var code string
+	select {
+	case code = <-messages:
+	case <-ctx.Done():
+		t.Fatal("OTP login code unavailable")
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"commandID": command, "preAuthID": challenge.flow, "continuationID": challenge.out.ChallengeID, "token": proof, "code": code, "callbackURL": origin + "/reset", "trustDevice": false}
+	response, wire = invoke(http.MethodPost, "/v1/mfa/otp-verify", body, "", "", challenge.cookies)
+	if response.StatusCode != http.StatusOK || len(response.Cookies()) == 0 || !bytes.Contains(wire, []byte(`"signedIn":true`)) {
+		t.Fatal("OTP completion of a CAPTCHA-verified challenge failed", response.StatusCode, string(wire))
 	}
 }

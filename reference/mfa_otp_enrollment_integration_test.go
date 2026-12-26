@@ -311,6 +311,11 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 			replacement(request, [][]*http.Cookie{cookies, issued})
 		}
 	}
+	if f.afterOTPEnrollment != nil {
+		// The caller completes with this factor itself.
+		f.afterOTPEnrollment(send.FactorID)
+		return
+	}
 	proveReferencePasswordOTPHTTP(t, ctx, f, features, workers, client, base, origin, send.FactorID, messages, previous, replace)
 }
 

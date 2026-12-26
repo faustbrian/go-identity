@@ -101,6 +101,15 @@ type liveStores struct {
 	phoneSigninCaptchaMFA          bool
 	identifierLastLogin            *referenceIdentifierLastLoginFixture
 	deviceLastLogin                *referenceDeviceLastLoginFixture
+	// mfaEnableKey replaces the enrollment idempotency key for a journey
+	// that enrolls a second time in one graph.
+	mfaEnableKey string
+	// afterRecoveryCode receives one issued recovery code instead of the
+	// enrollment journey's own recovery sign-in.
+	afterRecoveryCode func(string)
+	// afterOTPEnrollment receives the confirmed OTP factor instead of the
+	// enrollment journey\'s own OTP sign-in.
+	afterOTPEnrollment             func(mfa.FactorID)
 	phoneTOTPRollback              bool
 	phoneTOTPCompleted             *bool
 	phoneTrustedDeviceIssuance     *referencePhoneTrustedDeviceIssuanceFixture

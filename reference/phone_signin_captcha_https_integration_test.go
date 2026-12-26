@@ -30,6 +30,9 @@ import (
 )
 
 type referencePhoneSigninCaptchaJourney struct {
+	// totp enrolls TOTP from a CAPTCHA-verified session and completes the
+	// next CAPTCHA-verified challenge with it over HTTPS.
+	totp bool
 	// lastLogin, when set, proves the CAPTCHA-verified session records the
 	// primary's last-login method for a consenting account.
 	lastLogin *referenceIdentifierLastLoginFixture
@@ -89,6 +92,20 @@ func TestReferencePostgresPhonePasswordSigninCaptchaHTTPS(t *testing.T) {
 
 // A CAPTCHA-verified phone/password attempt of an enrolled account continues
 // to MFA; the challenge consumes the CAPTCHA use.
+// A CAPTCHA-verified verified-phone/password attempt of a TOTP-enrolled
+// account continues to a TOTP challenge that its HTTPS TOTP completion
+// finishes.
+func TestReferencePostgresPhonePasswordSigninCaptchaTOTPHTTPS(t *testing.T) {
+	journey := &referencePhoneSigninCaptchaJourney{totp: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPHTTP: true, mfaEnrollment: true,
+		phoneSigninCaptcha: journey,
+	}, true)
+	if !journey.proved.Load() {
+		t.Fatal("phone CAPTCHA TOTP journey was skipped")
+	}
+}
+
 func TestReferencePostgresPhonePasswordSigninCaptchaMFAHTTPS(t *testing.T) {
 	journey := &referencePhoneSigninCaptchaJourney{mfa: true}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
@@ -170,6 +187,34 @@ func (j *referencePhoneSigninCaptchaJourney) prove(t *testing.T, ctx context.Con
 	const number = "+12025550123"
 	const candidate = "synthetic-registration-password"
 	if j.deviceUse {
+		return
+	}
+	if j.totp {
+		j.mfaStarted.Store(true)
+		invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
+		signin := func(token string) referenceCaptchaMFAStarted {
+			t.Helper()
+			response, wire := invoke(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "phone-password", "identifier": number, "remember": false}, "", "", nil)
+			var flow sessionhttp.PreAuthResponse
+			if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued {
+				t.Fatal("phone CAPTCHA TOTP flow", response.StatusCode)
+			}
+			j.originalFlow.Store(string(flow.FlowID))
+			body := map[string]any{"flowID": flow.FlowID, "phoneNumber": number, "password": candidate, "callbackURL": callback, "remember": false, "captchaToken": token}
+			cookies := response.Cookies()
+			response, wire = invoke(http.MethodPost, "/v1/phone/password-signin", body, "", "", cookies)
+			s := referenceCaptchaMFAStarted{flow: flow.FlowID, cookies: cookies, response: response, path: "/v1/phone/password-signin", body: body}
+			_ = json.Unmarshal(wire, &s.out)
+			return s
+		}
+		proveReferenceCaptchaTOTPCompletion(t, ctx, f, features, client, base, origin, callback, "phone_signin_captcha", "phone-password", signin)
+		j.originalFlow.Store("")
+		// The shared journey signs this account in again by email afterwards:
+		// return it to known-empty factor authority.
+		if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1,active_factors=0 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
+			t.Fatal(err)
+		}
+		j.proved.Store(true)
 		return
 	}
 	if j.mfa {

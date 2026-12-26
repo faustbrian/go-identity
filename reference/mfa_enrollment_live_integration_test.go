@@ -138,7 +138,11 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	if err != nil || proof.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatalf("native enrollment verification failed: outcome=%d error=%T", proof.Outcome, err)
 	}
-	key, _ := identity.NewIdempotencyKey([]byte("reference-native-mfa-enable"))
+	enableKey := "reference-native-mfa-enable"
+	if f.mfaEnableKey != "" {
+		enableKey = f.mfaEnableKey
+	}
+	key, _ := identity.NewIdempotencyKey([]byte(enableKey))
 	caller.Request.Action = "identity.mfa.enable"
 	enable := mfa.EnableRequest{TenantID: otpTenant, PrimaryProof: spec.Authentication.Proof, Reauthentication: proof.Proof, Session: auth.NewBearerCredential(cookies[0].Value), Caller: caller, IdempotencyKey: key, Network: "127.0.0.1", FactorPolicy: mfa.FactorPolicy{Method: "totp", RecoveryCodes: 10}, CSRFToken: csrf}
 	body, _ := json.Marshal(map[string]any{"proofID": proof.Proof.Proof.ID})
@@ -150,7 +154,7 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-CSRF-Token", csrfToken)
-		r.Header.Set("Idempotency-Key", "reference-native-mfa-enable")
+		r.Header.Set("Idempotency-Key", enableKey)
 		r.AddCookie(cookies[0])
 		response, err := client.Do(r)
 		if err != nil {
@@ -166,6 +170,11 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 		}
 		return response.StatusCode, out
 	}
+	// A journey enrolling again in one graph starts from earlier factors.
+	var baseline int64
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&baseline); err != nil {
+		t.Fatal(err)
+	}
 	badStatus, bad := requestEnable(strings.Repeat("A", 43))
 	defer clear(bad.RecoveryCodes)
 	// A wrong original synchronizer is the owner's definite denial, not a
@@ -174,7 +183,7 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 		t.Fatal("wrong original synchronizer response", badStatus, "code", bad.Error, "outcome", bad.CommitOutcome, "has-command", bad.CommandID != "")
 	}
 	var factors, proofUses int64
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&factors); err != nil || factors != 0 {
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&factors); err != nil || factors != baseline {
 		t.Fatal("wrong synchronizer created a pending factor")
 	}
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_password.reauthentication_records WHERE proof_id=$1 AND consumed_command_id IS NOT NULL`, string(proof.Proof.Proof.ID)).Scan(&proofUses); err != nil || proofUses != 0 {
@@ -214,7 +223,7 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 			}
 			clear(denied.RecoveryMaterial.Codes)
 			var totp int64
-			if countErr := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&totp); err == nil || denied.Outcome == identity.CommitOutcomeCommitted || countErr != nil || totp != 0 {
+			if countErr := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&totp); err == nil || denied.Outcome == identity.CommitOutcomeCommitted || countErr != nil || totp != baseline {
 				t.Fatal("eight live pending security keys did not fill the shared budget", err, countErr, totp)
 			}
 			// Two expire, leaving room for this sibling and the HTTP enrollment.
@@ -569,6 +578,11 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 			// initiating session; do not expect a fresh authenticated logout.
 			return
 		}
+	}
+	if len(recovery) > 0 && recovery[0] && f.afterRecoveryCode != nil {
+		// The caller completes with this code itself.
+		f.afterRecoveryCode(out.RecoveryCodes[0])
+		return
 	}
 	if len(recovery) > 0 && recovery[0] {
 		proveReferencePasswordRecoveryHTTP(t, ctx, f, features, client, base, origin, out.RecoveryCodes[0])

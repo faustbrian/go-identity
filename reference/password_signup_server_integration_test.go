@@ -1186,7 +1186,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.phoneTOTPHTTP = extensions.phoneTOTPHTTP
 	f.identifierLastLogin = extensions.identifierLastLogin
 	f.deviceLastLogin = extensions.deviceLastLogin
-	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && extensions.phoneSigninCaptcha.mfa
+	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && (extensions.phoneSigninCaptcha.mfa || extensions.phoneSigninCaptcha.totp)
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
 	f.phoneResetRollback = extensions.phoneResetRollback
@@ -2706,7 +2706,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.deviceLastLogin; fixture != nil {
 		fixture.configure(t, &c)
 	}
-	if fixture := extensions.signinCaptcha; fixture != nil && fixture.lastLoginTOTP {
+	if fixture := extensions.signinCaptcha; fixture != nil && (fixture.lastLoginTOTP || fixture.recovery) {
 		// TOTP is enrolled for real from the CAPTCHA-verified session.
 		configureReferenceMFAEnrollment(t, &c, origin)
 		configureReferencePasswordMFA(t, &c, origin)
@@ -5758,6 +5758,10 @@ END $$`); err != nil {
 	}
 	if extensions.signinCaptcha != nil {
 		assertReferenceSigninCaptchaWire(t, server, extensions.signinCaptcha.localized)
+		if extensions.signinCaptcha.otp {
+			// OTP enrollment reads the selected graph's enrollment policy.
+			f.config = c
+		}
 		extensions.signinCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
 		return
 	}

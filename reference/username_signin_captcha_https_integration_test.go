@@ -36,7 +36,10 @@ type referenceUsernameSigninCaptchaJourney struct {
 	provider, deniedToken string
 	// mfa continues the CAPTCHA-verified attempt to a security-key MFA
 	// challenge; mfaStarted marks that part of the journey.
-	mfa                           bool
+	mfa bool
+	// totp enrolls TOTP from a CAPTCHA-verified session and completes the
+	// next CAPTCHA-verified challenge with it.
+	totp                          bool
 	mfaStarted                    atomic.Bool
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
@@ -88,6 +91,16 @@ func TestReferencePostgresUsernameSigninCaptchaHTTPS(t *testing.T) {
 				t.Fatal("selected username CAPTCHA consumer was skipped")
 			}
 		})
+	}
+}
+
+// A CAPTCHA-verified username/password attempt of a TOTP-enrolled account
+// continues to a TOTP challenge that its TOTP completion finishes.
+func TestReferencePostgresUsernameSigninCaptchaTOTPHTTPS(t *testing.T) {
+	journey := &referenceUsernameSigninCaptchaJourney{provider: "hcaptcha", totp: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true, usernameTOTP: true, usernameSigninCaptcha: journey})
+	if !journey.proved.Load() {
+		t.Fatal("username CAPTCHA TOTP journey was skipped")
 	}
 }
 
@@ -175,6 +188,28 @@ func (j *referenceUsernameSigninCaptchaJourney) prove(t *testing.T, ctx context.
 	const name = "STRASSE"
 	const candidate = "synthetic-registration-password"
 	callback := origin + "/reset"
+	if j.totp {
+		j.mfaStarted.Store(true)
+		invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
+		signin := func(token string) referenceCaptchaMFAStarted {
+			t.Helper()
+			response, wire := invoke(http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "username"}, "", "", nil)
+			var flow sessionhttp.PreAuthResponse
+			if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued {
+				t.Fatal("username CAPTCHA TOTP flow", response.StatusCode)
+			}
+			j.originalFlow.Store(string(flow.FlowID))
+			body := map[string]any{"flowID": flow.FlowID, "username": name, "password": candidate, "callbackURL": callback, "captchaToken": token}
+			cookies := response.Cookies()
+			response, wire = invoke(http.MethodPost, "/v1/username/signin", body, "", "", cookies)
+			s := referenceCaptchaMFAStarted{flow: flow.FlowID, cookies: cookies, response: response, path: "/v1/username/signin", body: body}
+			_ = json.Unmarshal(wire, &s.out)
+			return s
+		}
+		proveReferenceCaptchaTOTPCompletion(t, ctx, f, features, client, base, origin, callback, "username_signin_captcha", "username", signin)
+		j.proved.Store(true)
+		return
+	}
 	if j.mfa {
 		j.mfaStarted.Store(true)
 		invoke := referenceCaptchaMFAInvoke(t, ctx, client, base, origin)
