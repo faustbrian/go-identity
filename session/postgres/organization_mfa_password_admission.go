@@ -13,9 +13,12 @@ import (
 // OriginalOrganizationMFAPasswordSessionAdmission derives the exact original
 // directory, password and user-policy expectations of a completed password/MFA
 // bearer session without dropping its selected organization. Selected and
-// explicitly unselected records are both supported. Only a TOTP-completed
-// password primary is admitted; OTP and recovery-code completions, single-factor,
-// passkey, OAuth, trusted-device and cookie-bound selected records deny.
+// explicitly unselected records are both supported. A password primary
+// completed with TOTP, OTP or a security key is admitted; recovery-code
+// completions, single-factor, passkey, OAuth, trusted-device and cookie-bound
+// selected records deny. A session record carries a selected organization only
+// for TOTP today, so OTP and security-key sessions can clear an organization
+// but not select one.
 //
 // It retains the password-primary linkage and the original factor authority
 // dimension. The caller must authenticate possession, fence this same

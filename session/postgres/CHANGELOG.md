@@ -6,6 +6,8 @@
   and `NewOIDCEndSessionEffect` admit sessions completed with OTP or a
   security key as well as TOTP, fencing the recorded factor through that
   factor's own fence. Recovery-code and other completions stay refused.
+  Organization selection is clear-only for OTP and security-key sessions:
+  their records cannot carry a selected organization yet.
 
 - Add NewMFAPhonePasswordSecurityKeyCompletionEffect: verified-phone
   password sign-in completed with a security key persists the
