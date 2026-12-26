@@ -35,6 +35,7 @@ type completionCommitFault struct {
 	privacyExport            bool
 	auditExport              bool
 	apiKeyExpiry             bool
+	adminPasswordSet         bool
 	armed                    atomic.Bool
 	hit                      atomic.Bool
 }
@@ -117,6 +118,9 @@ func (c *completionCommitConn) Write(p []byte) (int, error) {
 	}
 	if c.fault.emailVerification {
 		selected = bytes.Contains(p, []byte("UPDATE identity.identifiers SET kind="))
+	}
+	if c.fault.adminPasswordSet {
+		selected = bytes.Contains(p, []byte("INSERT INTO identity_password.replacements("))
 	}
 	if c.fault.registrationVerification {
 		selected = bytes.Contains(p, []byte("UPDATE identity.identifiers SET verified=true,version=version+1"))

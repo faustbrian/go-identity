@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `WorkerSet.ReconcileAbandonedAdminPasswordSets`: whenever
+  administrative password set is composed, the deployment can schedule it
+  to roll abandoned native or keyed sets back to an aborted terminal, one
+  bounded page per call, keeping the page's cursor.
 - The OAuth device issuer accepts RFC 9068 JWT access: set
   `Protocol.AccessFormat` to JWT with `OAuthDeviceConfiguration.AccessSigning`,
   an ES256 authority covering the access lifetime, and select

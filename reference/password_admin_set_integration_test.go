@@ -4,11 +4,14 @@ package reference_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	bearer "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
@@ -22,6 +25,7 @@ import (
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	primitive "github.com/faustbrian/go-password/v2"
+	database "github.com/faustbrian/go-postgres"
 )
 
 func TestReferencePostgresNativeAdminPasswordSet(t *testing.T) {
@@ -225,5 +229,87 @@ func proveReferenceAdminPasswordSetNative(t *testing.T, ctx context.Context, f l
 	fresh, _ := referencePasswordLogin(t, ctx, f, &transport, base, origin, nil, p, "synthetic-administrator-set-password", "password-admin-target@example.invalid")
 	if !fresh.SignedIn || fresh.SessionID == target.sessionID {
 		t.Fatal("replacement password did not establish a fresh native session")
+	}
+	proveReferenceAbandonedAdminPasswordSet(t, ctx, f, owner, config, request, readTarget)
+}
+
+// proveReferenceAbandonedAdminPasswordSet loses a set's connection after its
+// replacement write and before COMMIT reaches PostgreSQL, so the command stays
+// pending with no retry. Once its lease lapses, the worker reconciler rolls it
+// back to an aborted terminal, and the target credential and sessions keep
+// the prior set's state.
+func proveReferenceAbandonedAdminPasswordSet(t *testing.T, ctx context.Context, f liveStores, owner *passwordpg.AdminPasswordSetService, config passwordpg.AdminPasswordSetConfig, committed passwordpg.AdminPasswordSetRequest, readTarget func() (uint64, uint64, uint64)) {
+	t.Helper()
+	fault := &completionCommitFault{adminPasswordSet: true, beforeCommit: true}
+	pool, err := database.Connect(ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 2, Configure: func(c *database.PoolConfig) error {
+		c.ConnConfig.DialFunc = fault.dial
+		c.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := pool.Shutdown(ctx); err != nil {
+			t.Error("abandoned admin password set pool shutdown", err)
+		}
+	}()
+	faulted, err := passwordpg.NewAdminPasswordSetService(pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, a, v := readTarget()
+	secret, err := primitive.NewSecret([]byte("synthetic-abandoned-administrator-password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secret.Destroy()
+	request := committed
+	request.CommandID, _ = identity.NewCommandID()
+	request.Password = secret
+	request.ExpectedUserVersion, request.ExpectedAuthorityVersion, request.ExpectedCredentialVersion = u, a, v
+	request.Caller = committed.Caller.Clone()
+	request.Caller.Request.Environment.Time = time.Now().UTC()
+	fault.armed.Store(true)
+	out, err := faulted.Set(ctx, request)
+	fault.armed.Store(false)
+	if err == nil || !fault.hit.Load() || out.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("the lost admin password set fabricated a commitment", out.Outcome, err)
+	}
+	key, err := base64.RawURLEncoding.DecodeString(string(request.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The native set is single-phase: it retains no preparation, so its
+	// abort has nothing to erase, before or after reconciliation.
+	var state string
+	var retained bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE command_id=$1`, key).Scan(&state, &retained); err != nil || state != "pending" || retained {
+		t.Fatal("the lost admin password set left no pending, preparation-free command", state, retained, err)
+	}
+	bounded, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	for {
+		settled, _, err := owner.ReconcileAbandonedAdminPasswordSets(bounded, kernel.AbandonedFeatureCursor{}, 64)
+		if err == nil && settled.Settled == 1 {
+			break
+		}
+		if err != nil || settled.Unsettleable != 0 || settled.Contended != 0 {
+			t.Fatal("the abandoned admin password set was refused", settled, err)
+		}
+		select {
+		case <-bounded.Done():
+			t.Fatal("the abandoned admin password set was not reconciled")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state,preparation_ciphertext IS NOT NULL FROM identity.commands WHERE command_id=$1`, key).Scan(&state, &retained); err != nil || state != "aborted" || retained {
+		t.Fatal("the reconciled admin password set did not end aborted", state, err)
+	}
+	if nu, na, nv := readTarget(); nu != u || na != a || nv != v {
+		t.Fatal("the aborted admin password set changed the target credential")
+	}
+	if again, _, err := owner.ReconcileAbandonedAdminPasswordSets(ctx, kernel.AbandonedFeatureCursor{}, 64); err != nil || again != (passwordpg.AbandonedCompletionReconcileResult{}) {
+		t.Fatal("a settled admin password set was reconciled again", again, err)
 	}
 }

@@ -5,6 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,14 +14,23 @@ import (
 	"testing"
 	"time"
 
+	bearer "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	"github.com/faustbrian/go-identity/password"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/risk"
+	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	primitive "github.com/faustbrian/go-password/v2"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
+	"github.com/jackc/pgx/v5"
 )
 
 type referenceAdminPasswordSetHTTPFixture struct{ screens *atomic.Int32 }
@@ -210,6 +220,125 @@ func (x *referenceAdminPasswordSetHTTPFixture) prove(t *testing.T, ctx context.C
 	var exactReason bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*),coalesce(bool_and(convert_from(canonical_record,'UTF8')::jsonb #>> '{attributes,admin.reason}'=$3),false) FROM audit.records WHERE tenant_id=$1 AND correlation_id=$2 AND action='identity.admin.user-password-set'`, otpTenant, string(out.CommandID), "helpdesk identity recovery").Scan(&auditCount, &exactReason); err != nil || auditCount != 1 || !exactReason {
 		t.Fatal("required original audit reason was not immutable and exact", err)
+	}
+	// The composed worker reconciler serves keyed sets; the committed one
+	// leaves nothing to settle.
+	if settled, page, err := workers.ReconcileAbandonedAdminPasswordSets(ctx, kernel.AbandonedFeatureCursor{}, 64); err != nil || settled != (passwordpg.AbandonedCompletionReconcileResult{}) || page.More {
+		t.Fatal("the abandoned admin password set reconciler is unavailable", err, settled)
+	}
+	// The original administrator signed out above; the other, still signed
+	// in, is now the authorized one and loses a set.
+	abandoner := organizationHumanFromSession(t, ctx, sessions, otherCookies, otherCSRF)
+	policy.actor = abandoner.user
+	proveReferenceAbandonedKeyedAdminPasswordSet(t, ctx, f, workers, c, abandoner.user, target.user, otherCookies, otherCSRF, origin)
+}
+
+// proveReferenceAbandonedKeyedAdminPasswordSet loses a keyed set's connection
+// after its replacement write and before COMMIT reaches PostgreSQL. The
+// composed worker rolls the command back, and a retry with the same
+// idempotency key then receives the NotCommitted receipt, not a new set.
+func proveReferenceAbandonedKeyedAdminPasswordSet(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, c reference.StoreConfiguration, actor, target identity.UserID, cookies []*http.Cookie, csrfToken, origin string) {
+	t.Helper()
+	p, login := c.AdminPasswordSet, c.PasswordSignin.Native
+	keys, err := keyring.New(map[string][]byte{"issue-envelope": bytes.Repeat([]byte{0x71}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyed := func(pool *database.Pool) *passwordpg.KeyedAdminPasswordSetService {
+		t.Helper()
+		clock := c.Session.Native.Execution.Clock
+		validation := c.Session.Native.Validation
+		validation.Clock = clock
+		counters, err := riskpg.NewRepository(p.Counters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		screening, verifier := p.Screening, login.Verifier
+		screening.Now, verifier.Now = clock.Now, clock.Now
+		native, err := passwordpg.NewAdminPasswordSetService(pool, passwordpg.AdminPasswordSetConfig{Repository: login.Repository, Coordinator: login.Coordinator, Session: sessionpg.SessionServiceConfig{Repository: login.Session, Profile: login.Profile, Validation: validation}, CSRF: login.CSRFKey, Screening: screening, Verifier: verifier, Counters: counters, PolicyID: p.PolicyID, Origin: c.PasswordSignin.PreAuth.Origin, RevokeAllSessions: true, MaximumSessions: p.MaximumSessions})
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := passwordpg.NewKeyedAdminPasswordSetConfig(p.RequestKeys, p.IntentKey, p.ActiveEnvelopeKeyID, p.ConfigurationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := passwordpg.NewKeyedAdminPasswordSetService(native, config, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return service
+	}
+	fault := &completionCommitFault{adminPasswordSet: true, beforeCommit: true}
+	faultPool, err := database.Connect(ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 2, Configure: func(pc *database.PoolConfig) error {
+		pc.ConnConfig.DialFunc = fault.dial
+		pc.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := faultPool.Shutdown(ctx); err != nil {
+			t.Error("abandoned keyed admin password set pool shutdown", err)
+		}
+	}()
+	csrf, err := session.ParseCSRFToken(csrfToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := identity.NewIdempotencyKey([]byte("abandoned-keyed-administrator-password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func() password.KeyedAdminPasswordSetRequest {
+		secret, err := primitive.NewSecret([]byte("synthetic-abandoned-keyed-administrator-password"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return password.KeyedAdminPasswordSetRequest{TenantID: otpTenant, TargetSubjectID: identity.SubjectID(target), Session: bearer.NewBearerCredential(cookies[0].Value), CSRFToken: csrf, NewPassword: secret, SessionDisposition: session.NewRevokeAllPolicy(), Reason: "abandoned helpdesk recovery", IdempotencyKey: key, Origin: origin, Network: "127.0.0.1",
+			Caller: authorization.DecisionContext{PolicyRevision: authorization.Revision(p.RequestKeys.Policy.PolicyVersion), Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(actor)}, Action: "identity.admin.user-password-set", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(target)}}}}
+	}
+	lost := request()
+	fault.armed.Store(true)
+	out, err := keyed(faultPool).Set(ctx, lost)
+	fault.armed.Store(false)
+	lost.NewPassword.Destroy()
+	if err == nil || !fault.hit.Load() || out.Outcome == identity.CommitOutcomeCommitted || out.CommandID == "" {
+		t.Fatal("the lost keyed admin password set fabricated a commitment", out.Outcome, err)
+	}
+	command, err := base64.RawURLEncoding.DecodeString(string(out.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, command).Scan(&state); err != nil || state != "pending" {
+		t.Fatal("the lost keyed admin password set left no pending command", state, err)
+	}
+	bounded, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	for {
+		settled, _, err := workers.ReconcileAbandonedAdminPasswordSets(bounded, kernel.AbandonedFeatureCursor{}, 64)
+		if err == nil && settled.Settled == 1 {
+			break
+		}
+		if err != nil || settled.Unsettleable != 0 || settled.Contended != 0 {
+			t.Fatal("the abandoned keyed admin password set was refused", settled, err)
+		}
+		select {
+		case <-bounded.Done():
+			t.Fatal("the abandoned keyed admin password set was not reconciled")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM identity.commands WHERE command_id=$1`, command).Scan(&state); err != nil || state != "aborted" {
+		t.Fatal("the reconciled keyed admin password set did not end aborted", state, err)
+	}
+	retry := request()
+	defer retry.NewPassword.Destroy()
+	receipt, err := keyed(f.pool).Set(ctx, retry)
+	if receipt.CommandID != out.CommandID || receipt.Outcome != identity.CommitOutcomeNotCommitted || receipt.CredentialVersion != 0 || receipt.SessionRevocation != (session.RevocationResult{}) {
+		t.Fatal("the same-key retry did not receive the aborted receipt", receipt.Outcome, err)
 	}
 }
 
