@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Add `Coordinator.SelectExpirableRequestKeys` and
+  `Coordinator.ExpireAbandonedRequestKey`: a trusted worker pages, by
+  command ID, the request-key mappings of one feature that hold a sealed
+  input and never gained a command claim, and resolves each from its exact
+  authenticated binding and sealed deadline. Before the deadline it answers
+  Unknown and changes nothing; after it, it commits the same permanent fence
+  as `ExpirePreparedFeatureCommand`. No caller or query policy is involved.
+  Both now return a codec's typed `ForbiddenError` or `InvalidInputError`
+  refusal of an input as is, rather than as `UnavailableError`.
+- Add `CoordinatorConfig.EraseExpiredRequestInputs`,
+  `RequestKeyExpiryInputMigrationSource`,
+  `RequireRequestKeyExpiryInputErasure` and `RetireExpiredRequestInputs`.
+  With the opt-in, an expiry fence on an admin password set mapping erases
+  its sealed input in the same write, marked with the first 16 bytes of
+  the fence's fingerprint; replaying a fence committed before erasure
+  existed erases it too, and the bounded sweep erases the rest. The guard
+  admits no other erasure of that route's input. After erasure the key
+  stays permanently fenced: recovery answers NotCommitted, and a same-key
+  retry conflicts because the input that would restore it is gone.
 - Breaking: the admin password set success audit no longer carries the
   free-text reason in the record. `admin.reason` holds
   `AuditFreeTextReference`, and `StagedAudit.FreeText` carries the original

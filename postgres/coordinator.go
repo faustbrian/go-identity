@@ -72,6 +72,13 @@ type CoordinatorConfig struct {
 	// Completions prepared without it keep profile 2 and stay unrecoverable
 	// until their lease owner returns.
 	RetainResetCompletionDeclarations bool
+	// EraseExpiredRequestInputs erases the sealed request input of an
+	// admin password set mapping in the same transaction as its
+	// ExpirePreparedFeatureCommand fence. Install
+	// RequestKeyExpiryInputMigrationSource first and check it with
+	// RequireRequestKeyExpiryInputErasure at composition; the erasure fails
+	// while the guard is missing.
+	EraseExpiredRequestInputs bool
 	// TrackMFAActiveTOTPPreparationSubjects records the original native session
 	// subject on new direct active-TOTP step-up preparation only. Install and
 	// validate direct-origin attribution first; select every active-TOTP writer.
@@ -130,6 +137,7 @@ type Coordinator struct {
 	trackMFAOTPLoginSubjects          bool
 	eraseAbortedPasswordPreparations  bool
 	retainResetCompletionDeclarations bool
+	eraseExpiredRequestInputs         bool
 	trackMFAActiveTOTPSubjects        bool
 	requestKeyBegin                   func(context.Context) (pgx.Tx, error)
 	preparationCommit                 func(context.Context, pgx.Tx) error
@@ -180,6 +188,7 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 	c.trackMFAOTPLoginSubjects = config.TrackMFAOTPLoginPreparationSubjects
 	c.eraseAbortedPasswordPreparations = config.EraseAbortedPasswordPreparations
 	c.retainResetCompletionDeclarations = config.RetainResetCompletionDeclarations
+	c.eraseExpiredRequestInputs = config.EraseExpiredRequestInputs
 	c.trackMFAActiveTOTPSubjects = config.TrackMFAActiveTOTPPreparationSubjects
 	if config.FinalAuthentication != nil {
 		if config.FinalAuthentication.Authority == nil || !queryScopeText(config.FinalAuthentication.Namespace) {

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -68,6 +69,15 @@ func (c *Coordinator) ExpirePreparedFeatureCommand(ctx context.Context, q identi
 	if !allowed {
 		return identity.CommandResult{}, identity.ForbiddenError{}
 	}
+	return c.fenceExpiredRequestKey(ctx, input, original, deadline, exclusive, wire, feature, unknown, func() (identity.CommandResult, error) {
+		return c.RecoverPreparedFeatureCommand(ctx, q, caller, feature, owner)
+	})
+}
+
+// fenceExpiredRequestKey commits the irreversible expiry fence for one exact
+// mapped origin after its deadline, or replays a committed one, and erases
+// the sealed input with it when selected. A live claim is handed to started.
+func (c *Coordinator) fenceExpiredRequestKey(ctx context.Context, input RequestKeyPreparationBinding, original identity.CommandBinding, deadline, exclusive time.Time, wire []byte, feature FeatureRegistration, unknown identity.CommandResult, started func() (identity.CommandResult, error)) (identity.CommandResult, error) {
 	origin := c.requestKeyExpiryFingerprint(input, original, deadline, wire)
 	begin := c.pool.Raw().Begin
 	if c.requestKeyBegin != nil {
@@ -77,6 +87,7 @@ func (c *Coordinator) ExpirePreparedFeatureCommand(ctx context.Context, q identi
 	if err != nil {
 		return identity.CommandResult{}, readFailure(ctx, err)
 	}
+	//glippy:ignore callee-drops-context -- rollback must still run after the caller's context is cancelled; rollbackList bounds it with its own timeout
 	defer rollbackList(tx, c.maximumDuration)
 	raw, _ := base64.RawURLEncoding.DecodeString(string(original.CommandID))
 	// Unique-key arbitration serializes this irreversible refusal with every
@@ -101,10 +112,17 @@ SELECT $1,true,$2 WHERE clock_timestamp()>=$3 ON CONFLICT DO NOTHING`, raw, orig
 		if err := tx.Rollback(ctx); err != nil {
 			return unknown, identity.UnknownCommitError{CommandID: original.CommandID}
 		}
-		return c.RecoverPreparedFeatureCommand(ctx, q, caller, feature, owner)
+		return started()
 	}
 	if len(retained) != len(origin) || !hmac.Equal(retained, origin[:]) {
 		return identity.CommandResult{}, identity.ForbiddenError{}
+	}
+	// The ID can never start, so its sealed input is useless: erase it with
+	// the fence, or on a replay of a fence committed before erasure existed.
+	if c.eraseExpiredRequestInputs && slices.Contains(requestKeyExpiryInputRoutes(), input.Scope.RouteID) {
+		if _, err := tx.Exec(ctx, eraseExpiredRequestInputSQL, raw, string(input.Scope.TenantID), input.Scope.RouteID, origin[:16]); err != nil {
+			return identity.CommandResult{}, readFailure(ctx, err)
+		}
 	}
 	if inserted.RowsAffected() == 1 {
 		// Arbitration may have waited for a competing insertion to roll back.
@@ -168,7 +186,17 @@ func restoreRequestKeyExpiry(ctx context.Context, owner RequestKeyExpiryContribu
 	}
 	binding, deadline, err = owner.RestoreRequestKeyExpiry(ctx, input, wire)
 	if err != nil {
+		// A typed refusal, such as an input sealed before its codec carried
+		// a deadline, is definite; anything else is an outage.
+		if errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.InvalidInputError)) {
+			return identity.CommandBinding{}, time.Time{}, err
+		}
 		return identity.CommandBinding{}, time.Time{}, identity.UnavailableError{}
 	}
 	return binding, deadline, nil
 }
+
+const eraseExpiredRequestInputSQL = `UPDATE identity.request_key_mappings
+ SET request_preparation_ciphertext=NULL,request_preparation_erased_by=$4
+ WHERE command_id=$1 AND tenant_id=$2 AND route_id=$3 AND actor_kind='user' AND method='POST'
+ AND request_preparation_ciphertext IS NOT NULL AND request_preparation_erased_by IS NULL`
