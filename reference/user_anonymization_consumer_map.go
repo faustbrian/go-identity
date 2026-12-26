@@ -66,7 +66,15 @@ var userAnonymizationConsumerMap = []userAnonymizationConsumerEntry{
 		composed: func(c StoreConfiguration, _ referenceWorkflowProfiles) bool {
 			return c.Email != nil || c.EmailOTPReset != nil
 		},
-		probes: []userAnonymizationConsumerProbe{{schema: "identity", table: "identifiers", predicate: "tenant_id=$1 AND user_id=$2 AND kind='email'"}}},
+		// Password signup writes the email verification ledger in the
+		// identity_registration history, so it composes identity/email too.
+		namespaces: []string{"identity_registration"},
+		probes: []userAnonymizationConsumerProbe{
+			{schema: "identity", table: "identifiers", predicate: "tenant_id=$1 AND user_id=$2 AND kind='email'"},
+			{schema: "identity", table: "email_verifications", predicate: "tenant_id=$1 AND user_id=$2"},
+			{schema: "identity", table: "email_verification_history", predicate: "tenant_id=$1 AND user_id=$2"},
+			{schema: "identity", table: "email_verification_tracking", predicate: "tenant_id=$1 AND user_id=$2"},
+		}},
 	{id: "identity/phone",
 		composed: func(c StoreConfiguration, _ referenceWorkflowProfiles) bool {
 			return c.Phone != nil || c.PhoneChange != nil || c.PhoneRemoval != nil || c.PhoneSignin != nil || c.PhoneOTPSignin != nil ||

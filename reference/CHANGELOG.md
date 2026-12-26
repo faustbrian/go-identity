@@ -22,9 +22,12 @@
   it takes FOR SHARE on the ledger row, so a concurrent composition waits.
   Consumers whose storage lives in a configured schema with no default
   (identity/oauth, identity/oauth/onetap, oauth-server, oauth-server/oidc)
-  are never proven absent, nor are off-database consumers (a graph without
-  user anonymization composes them unrecorded) or consumers without a
+  are never proven absent, nor are off-database consumers (their storage
+  cannot be searched for the user's rows) or consumers without a
   witnessing native history once the ledger predates the accounts.
+  Password signup's identity_registration history records identity/email
+  as composed, and the email probes include the email verification
+  ledger and its history and tracking tables.
   These limits fail closed: such a consumer stays open and named, so
   settlement stays pending rather than closing on an unproven absence.
   Owner application Apply and Status answer a consumer settlement closed

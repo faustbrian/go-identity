@@ -56,7 +56,7 @@ func proveReferenceCompositionLedgerWithoutAnonymization(t *testing.T, ctx conte
 	if rows.Err() != nil {
 		t.Fatal(rows.Err())
 	}
-	for _, want := range []string{"identity/session", "identity/password", "identity/mfa", "passkey", "webauthn"} {
+	for _, want := range []string{"identity/session", "identity/password", "identity/email", "identity/mfa", "passkey", "webauthn"} {
 		if !slices.Contains(recorded, want) {
 			t.Fatal("a graph without user anonymization did not record a consumer it composes", want, recorded)
 		}
