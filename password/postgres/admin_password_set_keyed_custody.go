@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -22,6 +23,12 @@ type keyedAdminPasswordSetInput struct {
 	UserVersion, CredentialVersion, AuthorityVersion uint64
 	SessionID                                        string
 	SessionVersion                                   uint64
+	// ValidUntil (schema 2) is the administrator's original validity
+	// ceiling at preparation: its primary proof's 15-minute freshness,
+	// narrowed by its session and factor bounds where present. It is the
+	// preparation deadline RestoreRequestKeyExpiry restores; schema-1
+	// inputs carry none.
+	ValidUntil time.Time `json:",omitempty"`
 }
 
 type keyedAdminPasswordSetPhase struct {
@@ -77,9 +84,12 @@ func (p *keyedAdminPasswordSetPhase) PrepareRequestKey(ctx context.Context, k ke
 		return nil, err
 	}
 	r := p.request()
-	actor, err := p.owner.currentActor(ctx, r)
+	actor, until, err := p.owner.currentActorUntil(ctx, r)
 	if err != nil {
 		return nil, err
+	}
+	if until.IsZero() {
+		return nil, password.ErrPasswordWork
 	}
 	if k.Scope.TenantID != r.TenantID || k.Scope.ActorID != identity.ActorID(actor.UserID) {
 		return nil, identity.ForbiddenError{}
@@ -103,7 +113,7 @@ func (p *keyedAdminPasswordSetPhase) PrepareRequestKey(ctx context.Context, k ke
 	}
 	op := identity.AdminPasswordSetOperation()
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: r.TenantID, UserID: identity.UserID(r.TargetSubjectID), ActorID: identity.ActorID(actor.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: n.c.PolicyID, PolicyVersion: n.c.Coordinator.AdmissionPolicy.PolicyVersion, RecordID: string(a.Credential.ID), CorrelationID: string(k.Admission.CommandID)}
-	input := keyedAdminPasswordSetInput{Schema: 1, Binding: b, UserVersion: a.User.Version, CredentialVersion: a.Credential.Version, AuthorityVersion: a.AuthorityVersion, SessionID: actor.SessionID, SessionVersion: actor.Version}
+	input := keyedAdminPasswordSetInput{Schema: 2, ValidUntil: until.UTC(), Binding: b, UserVersion: a.User.Version, CredentialVersion: a.Credential.Version, AuthorityVersion: a.AuthorityVersion, SessionID: actor.SessionID, SessionVersion: actor.Version}
 	plain, err := json.Marshal(input)
 	if err != nil || len(plain) > maximumAdminPasswordCorrelation {
 		return nil, password.ErrPasswordWork
@@ -144,7 +154,7 @@ func (p *keyedAdminPasswordSetPhase) openInput(ctx context.Context, k kernel.Req
 		return bad()
 	}
 	var input keyedAdminPasswordSetInput
-	if decodeKeyedPasswordJSON(plain, &input) != nil || input.Schema != 1 {
+	if decodeKeyedPasswordJSON(plain, &input) != nil || input.Schema != 1 && input.Schema != 2 || (input.Schema == 2) == input.ValidUntil.IsZero() {
 		return bad()
 	}
 	b := input.Binding
@@ -164,4 +174,18 @@ func (p *keyedAdminPasswordSetPhase) openInput(ctx context.Context, k kernel.Req
 func (p *keyedAdminPasswordSetPhase) RestoreRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) (identity.CommandBinding, error) {
 	input, err := p.openInput(ctx, k, wire)
 	return input.Binding, err
+}
+
+// RestoreRequestKeyExpiry restores the exact original binding and the sealed
+// preparation deadline. A schema-1 input sealed before the deadline existed
+// has none and cannot expire.
+func (p *keyedAdminPasswordSetPhase) RestoreRequestKeyExpiry(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) (identity.CommandBinding, time.Time, error) {
+	input, err := p.openInput(ctx, k, wire)
+	if err != nil {
+		return identity.CommandBinding{}, time.Time{}, err
+	}
+	if input.Schema != 2 {
+		return identity.CommandBinding{}, time.Time{}, identity.ForbiddenError{}
+	}
+	return input.Binding, input.ValidUntil, nil
 }

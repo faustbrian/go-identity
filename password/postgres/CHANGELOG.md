@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `KeyedAdminPasswordSetService.ExpireAbandonedAdminPasswordSetKeys`:
+  a trusted worker resolves one page of keyed administrative password set
+  requests whose command never started; a key past its sealed deadline gets
+  the kernel's permanent expiry fence. New keyed inputs (schema 2) seal the
+  administrator's validity ceiling (its primary proof's 15-minute
+  freshness, narrowed by its session and factor bounds where present) as
+  that deadline. Limitation:
+  inputs sealed before this release (schema 1) carry no deadline and are
+  counted Unexpirable. A key before its deadline counts Live; a lost fence
+  acknowledgement counts Unknown and is re-read on a later pass.
 - Add the CAPTCHA variants of the username and verified-phone last-login
   constructors, single and multi-factor.
 

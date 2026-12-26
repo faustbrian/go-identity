@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"time"
 	"unicode/utf8"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -207,31 +208,46 @@ func (s *KeyedAdminPasswordSetService) set(ctx context.Context, r password.Keyed
 }
 
 func (s *KeyedAdminPasswordSetService) currentActor(ctx context.Context, r password.KeyedAdminPasswordSetRequest) (session.SessionSpec, error) {
+	spec, _, err := s.currentActorUntil(ctx, r)
+	return spec, err
+}
+
+// currentActorUntil also returns the actor's original validity ceiling: its
+// primary proof's 15-minute freshness, narrowed by the actor's session and
+// factor bounds where present.
+func (s *KeyedAdminPasswordSetService) currentActorUntil(ctx context.Context, r password.KeyedAdminPasswordSetRequest) (session.SessionSpec, time.Time, error) {
 	token, err := session.ParseToken(r.Session.Token())
 	if err != nil {
-		return session.SessionSpec{}, identity.ForbiddenError{}
+		return session.SessionSpec{}, time.Time{}, identity.ForbiddenError{}
 	}
 	credential, err := session.NewCredential(session.CredentialCookie, token)
 	if err != nil {
-		return session.SessionSpec{}, err
+		return session.SessionSpec{}, time.Time{}, err
 	}
 	actor, err := s.native.actors.Prepare(ctx, session.GetRequest{TenantID: r.TenantID, Credential: credential}, r.CSRFToken, identity.UserID(r.TargetSubjectID))
 	if err != nil {
-		return session.SessionSpec{}, err
+		return session.SessionSpec{}, time.Time{}, err
 	}
 	original, err := actor.Original()
 	if err != nil {
-		return session.SessionSpec{}, err
+		return session.SessionSpec{}, time.Time{}, err
 	}
 	spec, err := original.Session.Bindings()
 	if err != nil {
-		return session.SessionSpec{}, err
+		return session.SessionSpec{}, time.Time{}, err
 	}
 	b := identity.CommandBinding{TenantID: r.TenantID, UserID: identity.UserID(r.TargetSubjectID), ActorID: identity.ActorID(spec.UserID), ActorKind: authorization.SubjectUser, OperationID: identity.AdminPasswordSetOperation().OperationID}
 	if err := s.native.authorize(ctx, r.Caller, b); err != nil {
-		return session.SessionSpec{}, err
+		return session.SessionSpec{}, time.Time{}, err
 	}
-	return spec, nil
+	// The administrator's primary proof is fresh for 15 minutes; the actor's
+	// ceiling narrows that when its session or factor bound is meaningful
+	// (an absent bound reads as a time before the proof and is ignored).
+	until := spec.Authentication.Proof.IssuedAt.Add(15 * time.Minute)
+	if bound := actor.ValidUntil(); bound.After(spec.Authentication.Proof.IssuedAt) && bound.Before(until) {
+		until = bound
+	}
+	return spec, until, nil
 }
 
 func (s *KeyedAdminPasswordSetService) validateInput(r password.KeyedAdminPasswordSetRequest) error {
