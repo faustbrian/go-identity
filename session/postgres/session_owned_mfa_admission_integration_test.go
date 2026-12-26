@@ -455,12 +455,56 @@ func testSessionOwnedMFALastLoginPreference(t *testing.T, f *sessionOwnedMFAFixt
 		}
 		consent(false)
 	}
+	// Discriminating row: after the request is prepared, change only the
+	// factor's own row, which only this factor kind's fence reads; the account
+	// generation stays put, so a denial proves that fence ran.
+	{
+		_, token, proof := f.store(t, method, true, false)
+		request := prepare(token, proof)
+		restore := f.moveOwnFactorVersion(t, method)
+		result, err := executor.Execute(f.ctx, request)
+		restore()
+		var denied identity.ForbiddenError
+		if !errors.As(err, &denied) || result.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal(method, "preference admitted a session whose factor row moved", result.Outcome, err)
+		}
+		consent(false)
+	}
 	_, token, proof := f.store(t, method, true, false)
 	result, err := executor.Execute(f.ctx, prepare(token, proof))
 	if err != nil || result.Validate() != nil || result.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal(method, "preference refused a session at its recorded factor", result.Outcome, err)
 	}
 	consent(true)
+}
+
+// moveOwnFactorVersion changes only the recorded factor row, which only this
+// factor kind's fence reads, and returns its restoration. An OTP factor's
+// enrollment_version moves; a security-key factor's row_version is pinned by
+// its check, so the row is set aside instead.
+func (f *sessionOwnedMFAFixture) moveOwnFactorVersion(t *testing.T, method string) func() {
+	t.Helper()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Raw().Exec(f.ctx, sql, args...); err != nil {
+			t.Fatal(method, "change the factor's own row", err)
+		}
+	}
+	switch method {
+	case "otp":
+		const move = `UPDATE identity_mfa.otp_factors SET enrollment_version=enrollment_version+$3 WHERE tenant_id=$1 AND user_id=$2`
+		exec(move, sessionOwnedMFATenant, sessionOwnedMFAUser, 1)
+		return func() { exec(move, sessionOwnedMFATenant, sessionOwnedMFAUser, -1) }
+	case "security-key":
+		exec(`CREATE TABLE public.identity_test_security_key_aside AS SELECT * FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2`, sessionOwnedMFATenant, sessionOwnedMFAUser)
+		exec(`DELETE FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2`, sessionOwnedMFATenant, sessionOwnedMFAUser)
+		return func() {
+			exec(`INSERT INTO identity_mfa.security_key_factors SELECT * FROM public.identity_test_security_key_aside`)
+			exec(`DROP TABLE public.identity_test_security_key_aside`)
+		}
+	}
+	t.Fatal("no own factor row for", method)
+	return nil
 }
 
 func testSessionOwnedMFAOrganizationSelection(t *testing.T, f *sessionOwnedMFAFixture, method string) {
@@ -575,6 +619,29 @@ func testSessionOwnedMFAOIDCEndSession(t *testing.T, f *sessionOwnedMFAFixture, 
 		}
 		if stored, err := native.Get(f.ctx, s.TenantID, s.SessionID); err != nil || stored.Revoked {
 			t.Fatal(method, "denied end-session revoked the session", stale, err)
+		}
+	}
+	if method == "otp" {
+		// A recovery-code completion never reaches end-session.
+		stored, _, _ := f.store(t, method, false, false)
+		spec, _ := stored.Bindings()
+		metadata, _ := stored.MFAAuthentication().Bindings()
+		metadata.Method, metadata.RecoverySetID, metadata.RecoverySetVersion = "recovery-code", "BwcHBwcHBwcHBwcHBwcHBw", 1
+		recovery, err := session.NewMFAAuthentication(metadata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source, err := session.NewSessionWithPasswordMFA(spec, recovery)
+		if err != nil {
+			t.Fatal("recovery-code password/MFA record", err)
+		}
+		result, err := run(source)
+		var denied identity.ForbiddenError
+		if !errors.As(err, &denied) || result.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("end-session admitted a recovery-code session", result.Outcome, err)
+		}
+		if got, err := native.Get(f.ctx, spec.TenantID, spec.SessionID); err != nil || got.Revoked {
+			t.Fatal("denied recovery-code end-session revoked the session", err)
 		}
 	}
 	source, _, _ := f.store(t, method, false, false)

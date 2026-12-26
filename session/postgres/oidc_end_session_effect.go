@@ -130,6 +130,14 @@ func (e *OIDCEndSessionEffect) intent(w kernel.Work, owner kernel.FeatureExecuti
 	if err != nil || se != nil || !ok || spec.Binding != b || owner.Descriptor() != oidcEndSessionOwner() || !oidcEndSessionScope(b, f, l, source) {
 		return identity.CommandBinding{}, kernel.FeatureRegistration{}, kernel.LifecyclePlan{}, session.Session{}, time.Time{}, session.ErrInvalidSessionCommand
 	}
+	// Only TOTP, OTP and security-key completions reach end-session; a
+	// recovery-code or any other completed factor is refused before storage.
+	if source.MFAAuthentication() != (session.MFAAuthentication{}) {
+		m, err := source.MFAAuthentication().Bindings()
+		if err != nil || !sessionOwnedMFAMethod(m.Method) {
+			return identity.CommandBinding{}, kernel.FeatureRegistration{}, kernel.LifecyclePlan{}, session.Session{}, time.Time{}, identity.ForbiddenError{}
+		}
+	}
 	return b, f, l, source, until, nil
 }
 
