@@ -32,6 +32,17 @@ import (
 // in a continuation that allows security-key. Assertion options over HTTPS
 // bind the key's credential and spend one continuation attempt; a same-key
 // retry returns metadata only, and the last attempt is never spent.
+// A security-key session exports an audit investigation over HTTPS; its
+// factor is fenced in the export Work like TOTP and OTP sessions.
+func TestReferenceSecurityKeyAuditExportHTTPS(t *testing.T) {
+	p := &referenceSecurityKeyAssertionFixture{}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p,
+		passwordSecurityKeySessionRefresh: true, auditSearch: true, auditInvestigationIntents: true, auditExport: true, auditExportHTTPS: true}, true)
+	if !p.proven || !p.auditExported {
+		t.Fatal("security-key audit export journey was not reached")
+	}
+}
+
 func TestReferenceSecurityKeyAssertOptionsHTTPS(t *testing.T) {
 	p := &referenceSecurityKeyAssertionFixture{}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p,
@@ -43,7 +54,13 @@ func TestReferenceSecurityKeyAssertOptionsHTTPS(t *testing.T) {
 
 // referenceSecurityKeyAssertionFixture proves security-key login for the
 // email/password owner, or for the verified-phone or username password owner.
-type referenceSecurityKeyAssertionFixture struct{ phone, username, proven bool }
+type referenceSecurityKeyAssertionFixture struct {
+	phone, username, proven bool
+	// auditExport, when selected, exports an audit investigation with a
+	// security-key session's cookie and synchronizer over HTTPS.
+	auditExport   func(identity.UserID, *http.Cookie, string)
+	auditExported bool
+}
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
 	t.Helper()
@@ -271,7 +288,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		t.Helper()
 		flow, cookies, response, primary := signin()
 		if response.StatusCode != http.StatusOK || !primary.ChallengeRequired {
-			t.Fatal("password sign-in did not require the security key", response.StatusCode)
+			t.Fatal("password sign-in did not require the security key", response.StatusCode, primary.Error)
 		}
 		proof := response.Header.Get("X-MFA-Token")
 		response, data := invoke("/v1/mfa/security-key-assert-options", map[string]any{"preAuthID": flow.FlowID, "continuationID": primary.ChallengeID, "token": proof, "callbackURL": callback}, key, cookies)
@@ -283,7 +300,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 			} `json:"publicKey"`
 		}
 		if response.StatusCode != http.StatusOK || json.Unmarshal(data, &out) != nil || json.Unmarshal(out["commandID"], &id) != nil || json.Unmarshal(out["options"], &options) != nil {
-			t.Fatal("assertion options unavailable", response.StatusCode)
+			t.Fatal("assertion options unavailable", response.StatusCode, string(data))
 		}
 		body := map[string]any{"commandID": newCommand(), "preAuthID": flow.FlowID, "continuationID": primary.ChallengeID, "token": proof, "ceremonyID": id, "credential": json.RawMessage(referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), options.PublicKey.Challenge, origin, host.Hostname(), counter)), "callbackURL": callback}
 		response, data = invoke("/v1/mfa/security-key-assert-verify", body, "", cookies)
@@ -310,23 +327,59 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	if !readSession(successor) || readSession(rotating) {
 		t.Fatal("a refreshed security-key session did not move to its successor")
 	}
-	// A further security-key session is unauthenticated by a factor
-	// generation bump.
-	counter++
-	later := keySession("reference-security-key-assert-e", counter)
-	laterCSRF := keyCSRF
-	if !readSession(later) {
-		t.Fatal("a later security-key session is unavailable")
+	// The successor carries its session cookie and, in a separate cookie,
+	// its synchronizer.
+	var successorCookie *http.Cookie
+	var successorCSRF string
+	for _, c := range successor {
+		if c.HttpOnly {
+			successorCookie = c
+		} else {
+			successorCSRF = c.Value
+		}
 	}
+	if successorCookie == nil || successorCSRF == "" {
+		t.Fatal("the refreshed security-key session lacks its cookie or synchronizer")
+	}
+	// A security-key session exports an audit investigation like other MFA
+	// sessions.
+	if p.auditExport != nil {
+		p.auditExport(user, successorCookie, successorCSRF)
+		p.auditExported = true
+	}
+	// A factor generation bump unauthenticates the security-key session, which
+	// can then neither refresh nor revoke a sibling issued after the bump.
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)); err != nil {
 		t.Fatal(err)
 	}
-	if readSession(later) {
-		t.Fatal("a factor generation bump left a security-key session authenticated")
-	}
-	proveReferenceSecurityKeySessionRefresh(t, ctx, client, base, origin, later, laterCSRF, false)
 	if readSession(successor) {
 		t.Fatal("a factor generation bump left a refreshed security-key session authenticated")
+	}
+	proveReferenceSecurityKeySessionRefresh(t, ctx, client, base, origin, successor, successorCSRF, false)
+	counter++
+	afterBump := keySession("reference-security-key-assert-f", counter)
+	afterID, afterVersion := referenceSecurityKeySessionVersion(t, ctx, client, base, afterBump)
+	revokeBody, err := json.Marshal(map[string]string{"sessionID": afterID, "expectedVersion": afterVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revokeRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/session/revoke-one", bytes.NewReader(revokeBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	revokeRequest.Header.Set("Origin", origin)
+	revokeRequest.Header.Set("Content-Type", "application/json")
+	revokeRequest.Header.Set("X-CSRF-Token", successorCSRF)
+	for _, cookie := range successor {
+		revokeRequest.AddCookie(cookie)
+	}
+	revoked, err := client.Do(revokeRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = revoked.Body.Close()
+	if revoked.StatusCode == http.StatusOK || !readSession(afterBump) {
+		t.Fatal("a session left unauthenticated by a factor generation bump revoked a sibling", revoked.StatusCode)
 	}
 	p.proven = true
 }
@@ -439,4 +492,32 @@ func referenceSecurityKeyAssertion(t *testing.T, key *ecdsa.PrivateKey, id, hand
 		t.Fatal(err)
 	}
 	return wire
+}
+
+// referenceSecurityKeySessionVersion reads a session's ID and current version.
+func referenceSecurityKeySessionVersion(t *testing.T, ctx context.Context, client *http.Client, base string, cookies []*http.Cookie) (string, string) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/session/get", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range cookies {
+		request.AddCookie(cookie)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+	closed := response.Body.Close()
+	var got struct {
+		Authenticated bool `json:"authenticated"`
+		Session       *struct {
+			ID string `json:"id"`
+		} `json:"session"`
+	}
+	if err != nil || closed != nil || json.Unmarshal(payload, &got) != nil || !got.Authenticated || got.Session == nil || response.Header.Get("X-Session-Version") == "" {
+		t.Fatal("session read failed", response.StatusCode)
+	}
+	return got.Session.ID, response.Header.Get("X-Session-Version")
 }

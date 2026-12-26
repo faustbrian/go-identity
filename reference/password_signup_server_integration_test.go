@@ -6194,6 +6194,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if fixture := extensions.securityKeyAssertion; fixture != nil && !fixture.phone && !fixture.username {
+		if extensions.auditExportHTTPS {
+			fixture.auditExport = func(user identity.UserID, cookie *http.Cookie, csrf string) {
+				proveReferenceAuditInvestigationForCookie(t, ctx, f, features, auditGetPolicy, auditSearchPolicy, client, network.URL, origin,
+					user, cookie, csrf, false, true, true, referenceSessionSameSite(t, c))
+			}
+		}
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			fixture.prove(t, ctx, f, c, features, workers, messages, client, network.URL, origin, user, readSession)
 		}
@@ -8240,7 +8246,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferenceAuditGet(t, ctx, f, features, workers, c, auditGetPolicy, server, client, network.URL, origin, messages)
 		return
 	}
-	if extensions.auditSearch && !passkeyAuditExport {
+	if extensions.auditSearch && !passkeyAuditExport && extensions.securityKeyAssertion == nil {
 		if extensions.auditInvestigationIntents {
 			proveReferenceAuditInvestigationIntent(t, ctx, f, features, workers, auditGetPolicy, auditSearchPolicy, client, network.URL, origin, messages, extensions.auditSearchHTTP, extensions.auditExport, extensions.auditExportHTTPS, referenceSessionSameSite(t, c))
 			return
