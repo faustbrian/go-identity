@@ -7,7 +7,8 @@
   is absent, as it is once the authorization consumer erases it. A new
   command against an absent authority is still refused with
   `ForbiddenError`, now recorded as a terminal denial with its protected
-  audit, so its replay keeps that class.
+  audit, so its replay keeps that class. Such a denial permanently consumes
+  its command ID: it is not retryable with the same key.
 
 - Add `UserAnonymizeRiskApplication`, which settles the `identity/risk`
   anonymization consumer from the risk contributor's durable acknowledgement
