@@ -145,8 +145,10 @@ func (s *UserAnonymizeService[Authentication]) Request(ctx context.Context, comm
 	}()
 	if denied {
 		if err := stageUserAnonymizeAbortAudits(request, w, spec); err != nil {
+			//glippy:ignore callee-drops-context -- Abort terminalizes in bounded detached cleanup by contract (domain.go); caller cancellation must not prevent the denial receipt and audit.
 			return userAnonymizeOutcome(c.Abort(w, err))
 		}
+		//glippy:ignore callee-drops-context -- Abort terminalizes in bounded detached cleanup by contract (domain.go); caller cancellation must not prevent the denial receipt and audit.
 		return userAnonymizeOutcome(c.Abort(w, identity.ForbiddenError{}))
 	}
 	return userAnonymizeOutcome(s.apply(request, w, spec, password, deadline, current.Version))
