@@ -213,6 +213,14 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("schema_unavailable")
 		}
 	}
+	if owner := state.features.userAnonymization; owner != nil && owner.eraseExpiredRequestInputs {
+		var lost identity.ForbiddenError
+		if err := kernel.RequireRequestKeyExpiryInputErasure(bounded, state.pool); errors.As(err, &lost) {
+			return deny("schema_incompatible")
+		} else if err != nil {
+			return deny("schema_unavailable")
+		}
+	}
 	if owner := state.features.userAnonymization; owner != nil && owner.eraseAbortedPreparations {
 		var lost identity.ForbiddenError
 		if err := kernel.RequireAbortedPasswordPreparationErasure(bounded, state.pool); errors.As(err, &lost) {

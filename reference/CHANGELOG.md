@@ -81,6 +81,15 @@
   completions record "totp", and their routes carry the hint cookie,
   including under username and phone sign-in CAPTCHA.
 
+
+- Add `WorkerSet.ExpireAbandonedAdminPasswordSetKeys` for a composed
+  administrative password set. Composing user anonymization with
+  administrative password set now erases a never-started keyed set's sealed
+  input with its expiry fence (kernel `EraseExpiredRequestInputs`): the
+  graph installs request-key expiry if no selection did, the shared request
+  preparation guard split, and the expiry input guard
+  (`identity_request_key_expiry_input`); Initialize and readiness refuse
+  until it is live.
 - Breaking startup prerequisite: any composition that selects the user
   anonymization owner-application chain now requires the operator-installed
   identity/email and identity/phone anonymization storage

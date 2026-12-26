@@ -236,6 +236,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
+	if n.eraseExpiredRequestInputs {
+		if err := kernel.RequireRequestKeyExpiryInputErasure(ctx, s.state.pool); err != nil {
+			return err
+		}
+	}
 	if n.localePreferences != nil {
 		if err := s.requireUserAnonymizationLocalePreferenceStorage(ctx); err != nil {
 			return err
@@ -712,6 +717,40 @@ const resetCompletionDeclarationMigrationNamespace = "identity_reset_declaration
 
 // userAnonymizationPasswordOutputsNamespace holds the reset output histories.
 const userAnonymizationPasswordOutputsNamespace = "identity_user_anonymization_password_outputs"
+
+// expiredRequestInputMigrationCatalog appends request-key expiry when no
+// selected history installed it, then the expiry input guard, which extends
+// the split request preparation guard installed above.
+func (s StoreSet) expiredRequestInputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	n := s.state.features.userAnonymization
+	if n == nil || !n.eraseExpiredRequestInputs {
+		return catalog, nil
+	}
+	installed := false
+	for _, h := range catalog {
+		for _, step := range h.history {
+			installed = installed || step.Name() == "identity_request_key_expiry"
+		}
+	}
+	if !installed {
+		expiry, err := s.organizationRequestKeyExpiryHistory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, expiry)
+	}
+	steps, err := (kernel.RequestKeyExpiryInputMigrationSource{Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: expiredRequestInputMigrationNamespace, history: steps,
+		owners: map[migrations.Version]ModuleID{1: "identity/postgres"},
+		guards: []migrationGuard{{version: 1, schema: "identity", functions: []string{"guard_request_key_expiry_input_disposition"}}}}), nil
+}
+
+// expiredRequestInputMigrationNamespace owns the guard that lets an expiry
+// fence erase a never-started keyed admin password set's sealed input.
+const expiredRequestInputMigrationNamespace = "identity_request_key_expiry_input"
 
 // abortedPasswordPreparationMigrationNamespace owns the exemption that lets
 // the selected coordinators end aborted password completion preparation.

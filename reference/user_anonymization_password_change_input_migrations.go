@@ -32,7 +32,9 @@ func (s StoreSet) UserAnonymizationPasswordChangeInputMigrationSource() (migrati
 
 func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	n := s.state.features.userAnonymization
-	if !n.passwordChangeInputHistory && !n.signupInputHistory && !n.passwordChangeUnclaimedHistory && !n.passwordChangeInputObservationHistory && n.mfaCompletion == nil {
+	// Expiry input erasure needs the shared guard split, so it selects this
+	// metadata-only prefix too.
+	if !n.passwordChangeInputHistory && !n.signupInputHistory && !n.passwordChangeUnclaimedHistory && !n.passwordChangeInputObservationHistory && n.mfaCompletion == nil && !n.eraseExpiredRequestInputs {
 		return catalog, nil
 	}
 	const first migrations.Version = 5200

@@ -347,6 +347,44 @@ func proveReferenceAbandonedKeyedAdminPasswordSet(t *testing.T, ctx context.Cont
 	if receipt.CommandID != out.CommandID || receipt.Outcome != identity.CommitOutcomeNotCommitted || receipt.CredentialVersion != 0 || receipt.SessionRevocation != (session.RevocationResult{}) {
 		t.Fatal("the same-key retry did not receive the aborted receipt", receipt.Outcome, err)
 	}
+	// A keyed set lost before its command claim leaves only its sealed
+	// input. The expiry worker lists it and, before the administrator's
+	// sealed validity ceiling, leaves it live.
+	claimFault := &completionCommitFault{commandClaim: true, beforeCommit: true}
+	claimPool, err := database.Connect(ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 2, Configure: func(pc *database.PoolConfig) error {
+		pc.ConnConfig.DialFunc = claimFault.dial
+		pc.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := claimPool.Shutdown(ctx); err != nil {
+			t.Error("unstarted keyed admin password set pool shutdown", err)
+		}
+	}()
+	unstarted := request()
+	unstarted.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("unstarted-keyed-administrator-password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimFault.armed.Store(true)
+	lostClaim, err := keyed(claimPool).Set(ctx, unstarted)
+	claimFault.armed.Store(false)
+	unstarted.NewPassword.Destroy()
+	if err == nil || !claimFault.hit.Load() || lostClaim.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("the keyed set lost before its claim fabricated a commitment", lostClaim.Outcome, err)
+	}
+	expired, page, err := workers.ExpireAbandonedAdminPasswordSetKeys(ctx, kernel.ExpirableRequestKey{}, 64)
+	if err != nil || expired.Live != 1 || expired.Expired != 0 || expired.Unexpirable != 0 || len(page.Keys) != 1 || page.More {
+		t.Fatal("the expiry worker did not keep a live unstarted key", expired, err)
+	}
+	var retained bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT request_preparation_ciphertext IS NOT NULL FROM identity.request_key_mappings
+ WHERE route_id='identity.admin.user-password-set' AND command_id=decode(translate($1,'-_','+/')||repeat('=',(4-length($1)%4)%4),'base64')`, string(page.Keys[0].CommandID)).Scan(&retained); err != nil || !retained {
+		t.Fatal("a live unstarted key lost its sealed input", err)
+	}
 }
 
 type referenceAdminPasswordSetClock struct{ now time.Time }

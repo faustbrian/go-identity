@@ -83,6 +83,7 @@ func composeAdminPasswordSet(c StoreConfiguration, d ReferenceDependencies, rate
 	}
 	login := c.PasswordSignin.Native
 	login.Coordinator.EraseAbortedPasswordPreparations = c.eraseAbortedPasswordPreparations()
+	login.Coordinator.EraseExpiredRequestInputs = c.eraseExpiredRequestInputs()
 	validation := c.Session.Native.Validation
 	clock := c.Session.Native.Execution.Clock
 	validation.Clock = clock

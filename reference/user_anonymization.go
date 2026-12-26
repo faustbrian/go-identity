@@ -385,22 +385,24 @@ type UserAnonymizationService struct{ state *storeState }
 type userAnonymizationState struct {
 	// eraseAbortedPreparations mirrors the implied erasure selection.
 	eraseAbortedPreparations bool
-	coordinator              *kernel.Coordinator
-	authorizer               authorization.Service
-	http                     *userAnonymizationHTTPState
-	native                   *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
-	payloads                 *sessionpg.AnonymizedSessionPayloadCleaner
-	members                  *sessionpg.AnonymizedSessionAccountMemberCleaner
-	lastLogin                *sessionpg.AnonymizedLastLoginMethodCleaner
-	updateSnapshots          *sessionpg.AnonymizedSessionUpdateSnapshotCleaner
-	verifier                 *passwordpg.CookieVerificationWorkflow
-	sessions                 *session.SessionService
-	clock                    clock.Clock
-	csrf                     session.CSRFKey
-	audience                 string
-	policyID                 string
-	revision                 uint64
-	pendingStatus            bool
+	// eraseExpiredRequestInputs mirrors the implied expiry erasure selection.
+	eraseExpiredRequestInputs bool
+	coordinator               *kernel.Coordinator
+	authorizer                authorization.Service
+	http                      *userAnonymizationHTTPState
+	native                    *kernel.UserAnonymizeService[passwordpg.UserAnonymizePrimaryRequest]
+	payloads                  *sessionpg.AnonymizedSessionPayloadCleaner
+	members                   *sessionpg.AnonymizedSessionAccountMemberCleaner
+	lastLogin                 *sessionpg.AnonymizedLastLoginMethodCleaner
+	updateSnapshots           *sessionpg.AnonymizedSessionUpdateSnapshotCleaner
+	verifier                  *passwordpg.CookieVerificationWorkflow
+	sessions                  *session.SessionService
+	clock                     clock.Clock
+	csrf                      session.CSRFKey
+	audience                  string
+	policyID                  string
+	revision                  uint64
+	pendingStatus             bool
 
 	rotationSnapshots                     *sessionpg.AnonymizedSessionRotationSnapshotCleaner
 	organizationSelections                *sessionpg.AnonymizedSessionOrganizationSelectionCleaner
@@ -1017,7 +1019,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}
 	}
-	state := &userAnonymizationState{eraseAbortedPreparations: c.eraseAbortedPasswordPreparations(), coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
+	state := &userAnonymizationState{eraseAbortedPreparations: c.eraseAbortedPasswordPreparations(), eraseExpiredRequestInputs: c.eraseExpiredRequestInputs(), coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
@@ -1251,6 +1253,16 @@ func (n *userAnonymizationState) caller(b identity.CommandBinding) authorization
 // cannot settle while their aborted preparation is retained. It is applied
 // to the password reset and password signin coordinators that execute them,
 // installs the exemption migration, and Initialize refuses until it is live.
+// eraseExpiredRequestInputs is implied whenever user anonymization is
+// composed with administrative password set: the identity/password consumer
+// cannot settle while a never-started keyed set's sealed input is retained.
+// It is applied to the admin password set coordinator, installs the
+// request-key expiry, shared guard split and expiry input histories, and
+// Initialize and readiness refuse until it is live.
+func (c StoreConfiguration) eraseExpiredRequestInputs() bool {
+	return c.UserAnonymization != nil && c.AdminPasswordSet != nil
+}
+
 func (c StoreConfiguration) eraseAbortedPasswordPreparations() bool {
 	return c.UserAnonymization != nil && (c.PasswordReset != nil || c.EmailOTPReset != nil || c.PhonePasswordReset != nil || c.AdminPasswordSet != nil)
 }
