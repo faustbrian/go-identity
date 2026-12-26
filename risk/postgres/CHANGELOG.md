@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Behavior change: `VelocityJournal.RecordAttempt` refuses an attempt
+  prepared longer ago than its window plus the one-hour Valkey replay horizon
+  with `VelocityAttemptExpiredError`, including an exact retry of an attempt
+  whose journal row still exists, which previously replayed its receipt.
+  `Prune` now also retires pending and unknown attempts past
+  `VelocityPruneAge`, since no retry can resolve them after that, so an
+  abandoned attempt no longer blocks recovery closure or the identity/risk
+  anonymization wait. The anonymization wait retries no faster than every
+  30 seconds.
+
 - Add `VelocityJournal.Prune`, a bounded tenant retention prune of resolved
   velocity journal attempts recorded at least `VelocityPruneAge` (2h) ago,
   with their targets, aliases and snapshots. It takes the writers' shared

@@ -48,9 +48,15 @@ type VelocityPruneResult struct {
 
 var velocityPruneTenant = regexp.MustCompile(`^[!-~]{1,128}$`)
 
-// Prune deletes at most limit (1..1024) of tenant's resolved velocity journal
-// attempts recorded at least VelocityPruneAge ago, with their targets, aliases
-// and snapshots, oldest first. Unpositioned and unresolved attempts stay.
+// Prune deletes at most limit (1..1024) of tenant's positioned velocity
+// journal attempts recorded at least VelocityPruneAge ago, with their targets,
+// aliases and snapshots, oldest first. Unpositioned attempts stay until
+// recovery positions them. Pending and unknown attempts are pruned too: past
+// that age RecordAttempt refuses every retry (VelocityAttemptExpiredError),
+// so nothing can resolve an abandoned attempt any more, and no counter or
+// replay key it could have written still exists. Prune is therefore the
+// worker that retires abandoned attempts, which would otherwise block
+// recovery closure and the identity/risk anonymization wait forever.
 // Each batch advances the namespace's sealed pruned_through watermark in the
 // same transaction, so recovery closure can tell a pruned head from a lost
 // one. It takes the writers' shared scope lock and skips locked rows, so it
@@ -84,7 +90,7 @@ func (j VelocityJournal) Prune(ctx context.Context, tenant string, limit int) (V
 	}
 	rows, err := tx.Query(bounded, `SELECT sequence,replay_position FROM `+s.schema+`.velocity_attempts
  WHERE tenant_id=$1 AND namespace_digest=$2 AND recorded_at<=$3
- AND replay_position IS NOT NULL AND outcome IN('committed','not_committed')
+ AND replay_position IS NOT NULL
  ORDER BY recorded_at,sequence LIMIT $4 FOR UPDATE SKIP LOCKED`, tenant, s.namespace, cutoff, limit+1)
 	if err != nil {
 		return zero, velocityPruneFailure(bounded)

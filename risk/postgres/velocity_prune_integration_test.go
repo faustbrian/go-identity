@@ -139,13 +139,13 @@ func testVelocityPrune(t *testing.T, ctx context.Context, journal VelocityJourna
 		t.Fatal("a head lost outside the prune granted closure", err)
 	}
 
-	// Unresolved and recent history stays, and the prune never waits on a
-	// live writer holding the shared scope lock and a row lock.
+	// The prune retires abandoned pending history past its age and never
+	// waits on a live writer holding the shared scope lock and a row lock.
 	pending, err := journal.RecordAttempt(ctx, prepare(now, "busy-tenant", "pending"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = pending // stays pending, so unresolved
+	_ = pending // abandoned: never resolved
 	resolved, err := journal.RecordAttempt(ctx, prepare(now, "busy-tenant", "resolved"))
 	if err != nil {
 		t.Fatal(err)
@@ -175,15 +175,41 @@ func testVelocityPrune(t *testing.T, ctx context.Context, journal VelocityJourna
 	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 	busy, err := journal.Prune(bounded, "busy-tenant", 8)
 	cancel()
-	if err != nil || busy.Pruned != 1 {
-		t.Fatal("prune waited on a live writer or pruned unresolved or locked history", busy, err)
+	if err != nil || busy.Pruned != 2 {
+		t.Fatal("prune waited on a live writer, pruned a locked row or kept abandoned history", busy, err)
 	}
 	if err := writer.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
 	oldest, retained, err := journal.RetainedThrough(ctx, "busy-tenant", now)
 	if err != nil || !retained || oldest.After(now) {
-		t.Fatal("unresolved history not reported as retained", err)
+		t.Fatal("the locked attempt was not reported as retained", err)
+	}
+	if again, err := journal.Prune(ctx, "busy-tenant", 8); err != nil || again.Pruned != 1 {
+		t.Fatal("the released attempt was not pruned", again, err)
+	}
+	if _, retained, err := journal.RetainedThrough(ctx, "busy-tenant", now); err != nil || retained {
+		t.Fatal("retained history remains after the prune", err)
+	}
+
+	// An abandoned pending attempt blocks recovery closure until the prune
+	// retires it past VelocityPruneAge, after which no retry can resolve it.
+	if _, err := journal.RecordAttempt(ctx, prepare(now, "stuck-tenant", "abandoned")); err != nil {
+		t.Fatal(err)
+	}
+	stuck, err := recovery.Acquire(ctx, "stuck-tenant", [16]byte{94})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recovery.PrepareClosure(ctx, stuck); err == nil {
+		t.Fatal("an abandoned pending attempt granted closure")
+	}
+	age("stuck-tenant")
+	if retired, err := journal.Prune(ctx, "stuck-tenant", 8); err != nil || retired.Pruned != 1 {
+		t.Fatal("the abandoned attempt was not retired", retired, err)
+	}
+	if _, err := recovery.PrepareClosure(ctx, stuck); err != nil {
+		t.Fatal("retiring the abandoned attempt did not unblock closure", err)
 	}
 
 	// The candidate scan is index-backed.

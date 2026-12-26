@@ -21,6 +21,10 @@ import (
 // risk store (LIFECYCLE_CONSUMERS.md).
 const userAnonymizeConsumer = "identity/risk"
 
+// userAnonymizeVelocityRetryFloor is the shortest RetryAfter the velocity
+// journal wait reports.
+const userAnonymizeVelocityRetryFloor = 30 * time.Second
+
 // MaximumUserAnonymizeVelocityWindow bounds the velocity window the risk
 // consumer waits out: Valkey velocity state outlives no window longer than
 // this, so the wait after admission stays provable.
@@ -302,8 +306,9 @@ func (s *UserAnonymizeContributor) pruneVelocity(ctx context.Context, tx pgx.Tx,
 	if err != nil || !retained {
 		return 0, err
 	}
-	// Unresolved or locked attempts are never pruned; retry after a second.
-	return max(oldest.Add(VelocityPruneAge).Sub(now), time.Second), nil
+	// Unpositioned or locked attempts may outlive their prune age briefly;
+	// never retry faster than every 30 seconds.
+	return max(oldest.Add(VelocityPruneAge).Sub(now), userAnonymizeVelocityRetryFloor), nil
 }
 
 func (s *UserAnonymizeContributor) sql(template string) string {
