@@ -40,6 +40,17 @@ func NewPhoneChangeIssuer(c PhoneEnrollmentIssuerConfig) (*PhoneChangeIssuer, er
 	return &PhoneChangeIssuer{read: func() *PhoneEnrollmentIssuer { return owner }}, nil
 }
 
+// NewConfirmationRecoveryContributor selects the native OTP owner for kernel
+// recovery of a phone change confirmation only, exactly as the enrollment
+// issuer's does, under the replacement configuration.
+func (s *PhoneChangeIssuer) NewConfirmationRecoveryContributor() (*Contributor, error) {
+	owner := s.state()
+	if owner == nil {
+		return nil, ErrInvalidCommand
+	}
+	return owner.NewConfirmationRecoveryContributor()
+}
+
 func phoneChangeSendOperation() identity.FeatureOperation {
 	op := phoneEnrollmentSendOperation()
 	op.SchemaID = "identity.phone.send-verification.change.native-v1"

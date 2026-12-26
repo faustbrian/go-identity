@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Register phone change as an OTP anonymization recoverer.
 - Register phone enrollment as an OTP anonymization recoverer, so a graph
   with phone enrollment no longer refuses the OTP anonymization worker.
 - Username and verified-phone password sign-in can offer security keys:

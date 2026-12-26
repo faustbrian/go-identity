@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `PhoneChangeIssuer.NewConfirmationRecoveryContributor`, the phone
+  change counterpart of the enrollment recovery contributor.
 - Add `PhoneEnrollmentIssuer.NewConfirmationRecoveryContributor`: the
   native OTP owner for kernel recovery of a phone confirmation only, without
   live source, session or code custody; it cannot admit a submission.

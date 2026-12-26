@@ -2300,7 +2300,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	s.features.phoneRemoval = phoneRemovalOwner
 	s.features.phoneChange = phoneChangeOwner
-	s.features.registerOTPConsumer("phoneChange", phoneChangeOwner != nil, nil)
+	if phoneChangeOwner != nil {
+		s.features.registerOTPConsumer("phoneChange", true, phoneChangeOwner.owner)
+	}
 	s.features.phonePasswordReset = phonePasswordResetOwner
 	if phonePasswordResetOwner != nil {
 		s.features.registerOTPConsumer("phonePasswordReset", true, phonePasswordResetOwner.owner)

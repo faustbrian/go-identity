@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `PhoneChangeService` is an OTP anonymization consumer recoverer for
+  pending phone change updates, through a recovery-only coordinator.
 - `PhoneVerificationService` is an OTP anonymization consumer recoverer for
   pending phone enrollment confirmations, through a recovery-only
   coordinator.
