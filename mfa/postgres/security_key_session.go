@@ -95,8 +95,10 @@ func (*SecurityKeySessionFactorReader) MarshalText() ([]byte, error) { return ni
 // RequireSecurityKeySessionFactor fences a security-key session's confirmed
 // factor at its recorded row version and the exact account factor generation
 // inside the protected Work of an allowed consumer: native session revoke-one,
-// revoke-other and revoke-all, and native session rotation of the self-owned
-// record. Other consumers, including MFA management actions, are refused. Locks follow account, factor authority, then factor
+// revoke-other and revoke-all, native session rotation of the self-owned
+// record, and the session owner's own audit export. Other consumers,
+// including MFA management actions, are refused. Locks follow account,
+// factor authority, then factor
 // and stay with the coordinator. Missing, stale or unavailable state denies;
 // propagate every error to abort.
 func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, user identity.UserID, factorID string, expected SecurityKeySessionFactorState) error {
@@ -110,7 +112,7 @@ func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner k
 	if err != nil {
 		return invalidAuthority()
 	}
-	if !nativeSecurityKeySessionFactorConsumer(b, f, life) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
+	if !nativeSecurityKeySessionFactorConsumer(b, f, life) && !auditExportSessionFactorConsumer(b, f, life) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
 		return invalidAuthority()
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {

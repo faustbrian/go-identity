@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- RequireSecurityKeySessionFactor also admits the session owner's own audit
+  export, so a security-key session can export an audit investigation with
+  its confirmed factor and factor generation fenced, like TOTP and OTP
+  sessions.
+
 - RequirePasswordSigninFactorMethods admits "security-key" for username
   and verified-phone password sign-in, alone or with "totp", under the
   same locked-generation fence. OTP and recovery codes stay refused there.

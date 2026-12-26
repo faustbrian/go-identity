@@ -50,9 +50,25 @@ func (p *securityKeyRotationProbe) ApplyFeature(ctx context.Context, w kernel.Wo
 	return identity.FeatureReceipt{}, p.fenceErr
 }
 
-// A security-key session's rotation Work admits the confirmed factor at its
-// recorded row version and account generation, and refuses it after a
-// generation bump or after the factor is removed.
+// securityKeyAuditExportProbe stands in for the audit owner's export
+// participant, which also persists the export's audit record.
+type securityKeyAuditExportProbe struct{ securityKeyRotationProbe }
+
+func (*securityKeyAuditExportProbe) PersistAudits(context.Context, kernel.Work) error {
+	return identity.ForbiddenError{}
+}
+
+// ApplyFeature fences as the registered export participant itself.
+func (p *securityKeyAuditExportProbe) ApplyFeature(ctx context.Context, w kernel.Work, command identity.Command) (identity.FeatureReceipt, error) {
+	p.entered = true
+	spec, _ := command.Feature()
+	p.fenceErr = RequireSecurityKeySessionFactor(ctx, w, p, spec.Binding.UserID, p.factorID, p.state)
+	return identity.FeatureReceipt{}, p.fenceErr
+}
+
+// A security-key session's rotation and audit export Work admit the
+// confirmed factor at its recorded row version and account generation, and
+// refuse it after a generation bump; rotation also after factor removal.
 func TestSecurityKeySessionRotationFencePostgres(t *testing.T) {
 	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -133,6 +149,61 @@ func TestSecurityKeySessionRotationFencePostgres(t *testing.T) {
 		}
 		return probe
 	}
+	// The session owner's own audit export is the other consumer outside the
+	// session store: its exact audit-only registration and plan, no lifecycle.
+	export := kernel.AuditExportRegistration()
+	runExport := func(t *testing.T) *securityKeyAuditExportProbe {
+		t.Helper()
+		id, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding := identity.CommandBinding{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", ActorKind: authorization.SubjectUser,
+			OperationID: export.Operation.OperationID, SchemaID: export.Operation.SchemaID, SchemaVersion: export.Operation.SchemaVersion, RecordID: "Investigation-1", PolicyID: "audit-access", PolicyVersion: 1, CorrelationID: string(id)}
+		probe := &securityKeyAuditExportProbe{securityKeyRotationProbe{operation: export.Operation, descriptor: export.Contributor, factorID: factorID,
+			state: SecurityKeySessionFactorState{EnrollmentVersion: enrollment, AuthorityVersion: authority}}}
+		digest := [32]byte{7}
+		command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: binding, Operation: export.Operation,
+			Fields: []identity.FeatureField{{Name: "export.request-digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry, err := kernel.NewContributorRegistry([]kernel.Contributor{repository, probe})
+		if err != nil {
+			t.Fatal(err)
+		}
+		coordinator, err := kernel.NewCoordinator(pool, registry, kernel.CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {2}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared, err := kernel.AuditExportPlan(binding, 1, registry.Descriptors())
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := coordinator.PrepareCommandPlan(binding, command, declared)
+		if err != nil {
+			t.Fatal("prepare audit export Work", err)
+		}
+		reservation, _, err := coordinator.ReserveCommand(ctx, binding, command, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		work, err := coordinator.Begin(ctx, reservation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, applyErr := coordinator.ApplyFeature(ctx, work, command)
+		_, _ = coordinator.Abort(work, errors.Join(applyErr, identity.UnavailableError{}))
+		if !probe.entered {
+			t.Fatal("audit export consumer was not invoked", applyErr)
+		}
+		return probe
+	}
+	t.Run("audit export at its generation", func(t *testing.T) {
+		if probe := runExport(t); probe.fenceErr != nil {
+			t.Fatal("audit export refused the current confirmed security key", probe.fenceErr)
+		}
+	})
 	t.Run("confirmed factor at its generation", func(t *testing.T) {
 		if probe := run(t); probe.fenceErr != nil {
 			t.Fatal("rotation refused the current confirmed security key", probe.fenceErr)
@@ -155,6 +226,9 @@ func TestSecurityKeySessionRotationFencePostgres(t *testing.T) {
 		})
 		if probe := run(t); !forbidden(probe.fenceErr) {
 			t.Fatal("rotation admitted a security-key session after a factor generation bump", probe.fenceErr)
+		}
+		if probe := runExport(t); !forbidden(probe.fenceErr) {
+			t.Fatal("audit export admitted a security-key session after a factor generation bump", probe.fenceErr)
 		}
 	})
 	t.Run("factor removed", func(t *testing.T) {
