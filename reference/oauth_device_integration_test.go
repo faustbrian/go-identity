@@ -338,7 +338,9 @@ func proveReferenceIssuerWithoutHTTP(t *testing.T, ctx context.Context, c refere
 	}
 }
 
-func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, certificate *x509.Certificate) {
+// verifyAccess, when set, checks a JWT access token in place of the opaque
+// access format; the refresh token stays opaque either way.
+func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, certificate *x509.Certificate, verifyAccess ...func(*testing.T, string)) {
 	t.Helper()
 	if len(cookies) != 1 || len(csrf) != 43 {
 		t.Fatal("genuine signin omitted browser cookie or CSRF custody")
@@ -518,6 +520,10 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 	}
 	for _, name := range []string{"access_token", "refresh_token"} {
 		secret := text(tokens, name)
+		if name == "access_token" && len(verifyAccess) == 1 && verifyAccess[0] != nil {
+			verifyAccess[0](t, secret)
+			continue
+		}
 		decoded, err := base64.RawURLEncoding.DecodeString(secret)
 		if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != secret || secret == approved.code || secret == csrf {
 			t.Fatal("device token custody or canonical format changed", name)

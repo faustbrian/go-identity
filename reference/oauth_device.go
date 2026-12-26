@@ -2,12 +2,14 @@ package reference
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
@@ -55,13 +57,25 @@ type OAuthDeviceConfiguration struct {
 	// is never rotated (a new key re-identifies every user to every client),
 	// and is dedicated: never a digest, intent, envelope or signing key.
 	AccessSubjectKey [32]byte
+	// AccessSigning is the ES256 authority for RFC 9068 JWT access. It is
+	// required exactly when Protocol.AccessFormat is JWT, which also requires
+	// the HTTP routes; the same authority signs every access token and backs
+	// the issuer's only JWKS route.
+	AccessSigning *oauth.SigningAuthority
 }
 
 // HTTPOAuthDeviceConfiguration enables the device authorization and consent
 // operations and the device grant on the canonical token endpoint. The issuer
 // host must resolve to the device policy's exact tenant, and a shared strict
 // HTTP rate store must be selected. No verification UI is included.
-type HTTPOAuthDeviceConfiguration struct{ Namespace string }
+type HTTPOAuthDeviceConfiguration struct {
+	Namespace string
+	// EmergencyMaximumKeys and Degraded configure the rate.safe owner of the
+	// JWKS route, which JWT access mounts on the issuer. Both are required
+	// exactly when the device issuer uses JWT access.
+	EmergencyMaximumKeys int
+	Degraded             func(context.Context, identityhttp.SafeRateEvent) error
+}
 
 type oauthDeviceState struct {
 	core                 *oauth.Service
@@ -78,6 +92,11 @@ type oauthDeviceState struct {
 	rateBudget           time.Duration
 	subjectBoundSessions bool
 	consentBoundSessions bool
+	// accessSigning is the store-bound signing service of JWT access, nil for
+	// opaque access; the JWKS route serves exactly its published keys.
+	accessSigning *oauth.SigningService
+	// accessCustody guards readiness of JWT access; nil for opaque access.
+	accessCustody *accessSigningCustody
 }
 
 func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState) (*oauthDeviceState, error) {
@@ -130,16 +149,35 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	selected.Validation.Clock = selected.Execution.Clock
 	profile := sessionpg.SessionServiceConfig{Repository: selected.Execution.Repository,
 		Profile: sessionpg.IdentifierAdmissionConfig(selected.Execution.Profile), Validation: selected.Validation}
-	store, err := oauthpg.NewStore(d.PostgreSQL, oauthpg.Config{
+	// JWT access needs the HTTP routes, which mount its only JWKS route, and a
+	// signing authority that can sign for the whole access lifetime.
+	jwt := protocol.AccessFormat == oauth.AccessFormatJWT
+	if jwt != (p.AccessSigning != nil) || jwt && (c.HTTPOAuthDevice == nil || p.AccessSigning.MaximumTTL() < protocol.AccessTTL ||
+		c.HTTPOAuthDevice.Degraded == nil || c.HTTPOAuthDevice.EmergencyMaximumKeys <= 0) ||
+		!jwt && c.HTTPOAuthDevice != nil && (c.HTTPOAuthDevice.Degraded != nil || c.HTTPOAuthDevice.EmergencyMaximumKeys != 0) {
+		return nil, identity.InvalidInputError{Field: "reference_oauth_device_access_signing"}
+	}
+	storeConfig := oauthpg.Config{
 		Schema: p.Schema, Protocol: protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion,
 		IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID,
 		Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID,
-		Counters: counters, ConsentManagement: true,
+		Counters: counters, ConsentManagement: true, AccessSigning: p.AccessSigning,
 		AccessSubjectKey: p.AccessSubjectKey, AccessSubjectSource: keyedAccessSubject(p.AccessSubjectKey, p.IntentKey, p.TokenKeys),
-	}, keys)
+	}
+	store, err := oauthpg.NewStore(d.PostgreSQL, storeConfig, keys)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_store"}
+	}
+	var accessSigning *oauth.SigningService
+	var accessCustody *accessSigningCustody
+	if jwt {
+		// The JWKS route's signing service binds the same authority to the same
+		// store lifecycle the issuer signs through, never a second authority.
+		if accessSigning, err = oauth.NewSigningService(p.AccessSigning, store); err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_oauth_device_access_signing"}
+		}
+		accessCustody = newAccessSigningCustody(d.PostgreSQL, p.Schema, p.AccessSigning)
 	}
 	// Use the same primary profile as sign-out; never pass the general-purpose
 	// multi-profile reader or its optional positive cache to device review.
@@ -170,7 +208,8 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	state := &oauthDeviceState{core: core, native: service, directory: directory, cookie: selected.Cookie, crypto: crypto,
 		scope:  kernel.DirectoryAuthorityQuery{GlobalAuthorityID: profile.Profile.GlobalAuthorityID, TenantID: p.Device.Policy.TenantID},
 		keyRef: p.ActiveEnvelopeKeyID, schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration,
-		subjectBoundSessions: p.SubjectBoundSessions, consentBoundSessions: p.ConsentBoundSessions}
+		subjectBoundSessions: p.SubjectBoundSessions, consentBoundSessions: p.ConsentBoundSessions,
+		accessSigning: accessSigning, accessCustody: accessCustody}
 	if c.HTTPOAuthDevice != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthDevice.Namespace == "" || !protocol.Discovery.Enabled {
 			return nil, identity.InvalidInputError{Field: "reference_http_oauth_device"}
@@ -226,9 +265,14 @@ func (n *oauthDeviceState) check(ctx context.Context) error {
 	return nil
 }
 
-func (n *oauthDeviceState) initialize(ctx context.Context) error {
+func (n *oauthDeviceState) initialize(ctx context.Context, stores StoreSet) error {
 	if err := n.check(ctx); err != nil {
 		return err
+	}
+	if n.accessSigning != nil {
+		if err := stores.requireOAuthAccessSigningMigration(ctx, n.schema); err != nil {
+			return err
+		}
 	}
 	aad, err := envelope.NewContext(map[string]string{"purpose": "identity.reference.oauth-device.key-readiness"})
 	if err != nil {
@@ -254,4 +298,53 @@ func (OAuthDeviceConfiguration) MarshalJSON() ([]byte, error) {
 }
 func (OAuthDeviceConfiguration) MarshalText() ([]byte, error) {
 	return nil, risk.ErrSensitiveSerialization
+}
+
+// OAuthDeviceAdministration is the selected JWT access device issuer's
+// in-process signing administration. Calls respect FeatureSet initialization
+// and lifetime.
+type OAuthDeviceAdministration struct{ state *storeState }
+
+// OAuthDeviceAdministration returns the signing administration of a device
+// issuer that uses JWT access. It mounts no route and begins no transaction;
+// an opaque issuer has none.
+func (f FeatureSet) OAuthDeviceAdministration() (OAuthDeviceAdministration, error) {
+	if f.state == nil || f.state.features == nil || f.state.features.oauthDevice == nil || f.state.features.oauthDevice.accessSigning == nil {
+		return OAuthDeviceAdministration{}, identity.UnavailableError{}
+	}
+	return OAuthDeviceAdministration(f), nil
+}
+
+// InstallAccessSigningKey registers an operator-supplied ES256 key through the
+// native signing lifecycle. Installation alone neither publishes nor selects
+// it; the JWKS route publishes it, and ActivateAccessSigningKey selects it.
+func (a OAuthDeviceAdministration) InstallAccessSigningKey(ctx context.Context, kid string, key *ecdsa.PrivateKey) error {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return a.state.features.oauthDevice.accessSigning.Install(work, kid, key)
+}
+
+// PublishAccessSigningKeys durably publishes every installed key and returns
+// the published public keys, as the JWKS route does on read.
+func (a OAuthDeviceAdministration) PublishAccessSigningKeys(ctx context.Context) ([]oauth.PublicSigningKey, error) {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return a.state.features.oauthDevice.accessSigning.PublicKeys(work)
+}
+
+// ActivateAccessSigningKey selects an already published key through the
+// native lifecycle. It cannot activate out of order or bypass durable state.
+func (a OAuthDeviceAdministration) ActivateAccessSigningKey(ctx context.Context, kid string) error {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return a.state.features.oauthDevice.accessSigning.Activate(work, kid)
 }

@@ -2821,7 +2821,7 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		}
 	}
 	if owner := s.features.oauthDevice; owner != nil {
-		if err := owner.initialize(w); err != nil {
+		if err := owner.initialize(w, StoreSet{state: s}); err != nil {
 			return err
 		}
 	}

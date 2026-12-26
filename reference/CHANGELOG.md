@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The OAuth device issuer accepts RFC 9068 JWT access: set
+  `Protocol.AccessFormat` to JWT with `OAuthDeviceConfiguration.AccessSigning`,
+  an ES256 authority covering the access lifetime, and select
+  `HTTPOAuthDevice` with `EmergencyMaximumKeys` and `Degraded` for the JWKS
+  route it mounts. The signing lifecycle installs in its own migration
+  namespace, readiness reports `access_signing_custody` until a held key is
+  active, and `FeatureSet.OAuthDeviceAdministration` installs, publishes and
+  activates keys. Opaque access is unchanged.
+
 - Phone/password MFA over HTTPS: HTTPPhoneSignin delivers the challenge
   whenever PhoneSignin.TOTP is selected, and HTTPMFA.PhonePasswordTOTPVerify
   completes it with X-MFA-Variant: phone-password.

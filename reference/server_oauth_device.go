@@ -41,6 +41,35 @@ func (s *Server) oauthDeviceFeatures(network identityhttp.NetworkConfig) ([]iden
 	if err != nil {
 		return nil, err
 	}
+	if n.accessSigning != nil {
+		// JWT access: the issuer's only JWKS route, bound to the signing
+		// service of the same authority and store that signs its tokens.
+		safe, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
+			Shared: s.state.httpRate.backend, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget,
+			Degraded: n.transport.Degraded, EmergencyMaximumKeys: n.transport.EmergencyMaximumKeys,
+		})
+		if err != nil {
+			return nil, err
+		}
+		mounted := false
+		for i, feature := range features {
+			if feature.ID() != "oauth-server" {
+				continue
+			}
+			//glippy:ignore context/no-background -- server construction has no request lifecycle; same root as the issuer features above
+			if features[i], err = oauthhttp.NewFeatureWithOAuthJWKS(context.Background(), feature, oauthhttp.OAuthJWKSConfig{
+				Service: n.core, Signing: n.accessSigning, Network: network, SafeRate: safe, MaximumDuration: min(n.maximum, 5*time.Second),
+			}); err != nil {
+				_ = safe.Close()
+				return nil, err
+			}
+			mounted = true
+		}
+		if !mounted {
+			_ = safe.Close()
+			return nil, identityhttp.ErrInvalidInput
+		}
+	}
 	for i, feature := range features {
 		ops := feature.Operations()
 		for j := range ops {

@@ -28,7 +28,7 @@ func (s StoreSet) oauthDeviceMigrationCatalog(ctx context.Context, catalog []mig
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, migrationHistory{
+	catalog = append(catalog, migrationHistory{
 		namespace: "identity_oauth_device", history: steps,
 		owners: map[migrations.Version]ModuleID{1: "oauth-server/postgres", 2: "oauth-server/postgres", 3: "oauth-server/postgres"},
 		guards: []migrationGuard{
@@ -41,7 +41,15 @@ func (s StoreSet) oauthDeviceMigrationCatalog(ctx context.Context, catalog []mig
 				columns:     []string{"artifacts.device_root", "artifacts.device_root_grant"},
 				constraints: []string{"devices.devices_device_lookup", "devices.devices_user_lookup", "artifacts.artifacts_device_parent", "artifacts.artifacts_device_root_kind", "artifacts.artifacts_device_origin"}},
 		},
-	}), nil
+	})
+	if n.oauthDevice.accessSigning != nil {
+		signing, err := oauthAccessSigningHistoryIn(ctx, "identity_oauth_device_access_signing", schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, signing)
+	}
+	return catalog, nil
 }
 
 func oauthCounterMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {

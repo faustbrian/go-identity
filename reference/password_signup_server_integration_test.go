@@ -717,6 +717,7 @@ type signupGraphExtensions struct {
 	oauthDeviceConfidential               bool
 	oauthDeviceBasicToolkit               bool
 	oauthDeviceBaseInstalled              bool
+	oauthDeviceJWT                        bool
 	oauthConfidentialOIDC                 bool
 	oauthConfidentialOIDCJWT              bool
 	oauthConfidentialOIDCHumanExchange    bool
@@ -2056,6 +2057,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.OAuthDevice.ConsentBoundSessions = extensions.oauthDeviceConsentBound
 		if extensions.oauthDeviceConfidential {
 			oauthDeviceSecret = configureReferenceConfidentialDevice(t, &c)
+		}
+		if extensions.oauthDeviceJWT {
+			configureReferenceDeviceJWT(t, &c, origin)
 		}
 	}
 	var oidcLogout reference.OAuthConfidentialOIDCLogoutConfiguration
@@ -4581,6 +4585,8 @@ END $$`); err != nil {
 			if _, err := composeNativeIssuer(shortConfig, deps); err == nil {
 				t.Fatal("JWT access OIDC issuer composed with an authority shorter than AccessTTL")
 			}
+		} else if extensions.oauthDeviceJWT {
+			proveReferenceDeviceJWTRefusals(t, nativeIssuerConfig, deps, composeNativeIssuer)
 		} else {
 			proveReferenceIssuerWithoutHTTP(t, ctx, nativeIssuerConfig, deps, config, origin, workerConfigs, composeNativeIssuer)
 		}
@@ -5281,7 +5287,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.revoke", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.introspect", extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthResourceAccess != nil},
 		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
-		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil || extensions.oauthDeviceJWT},
 		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.consent-get", consentReadsSelected},
 		{"identity.oauth-server.consent-list", consentReadsSelected},
@@ -6059,7 +6065,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if r := referenceSetupReadiness(ctx, t, server); !r.Ready {
 		// A JWT access issuer is not ready until its signing key is installed
 		// and activated, which the issuer trial does next; nothing else may fail.
-		if !extensions.oauthConfidentialOIDCJWT || !slices.Equal(r.Failures, []reference.ReadinessCode{"access_signing_custody"}) {
+		if !extensions.oauthConfidentialOIDCJWT && !extensions.oauthDeviceJWT || !slices.Equal(r.Failures, []reference.ReadinessCode{"access_signing_custody"}) {
 			t.Fatal("selected native readiness", r.Failures)
 		}
 	}
@@ -6069,6 +6075,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.assertReadiness(t, ctx, server)
+	}
+	var deviceAccess func(*testing.T, string)
+	if extensions.oauthDeviceJWT {
+		deviceAccess = activateReferenceDeviceJWT(t, ctx, server, features, client, origin)
 	}
 	if extensions.oauthDevice {
 		proveReferenceDeviceReadiness(t, ctx, server, f.pool)
@@ -7726,7 +7736,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
 				}
 			} else {
-				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, network.Certificate())
+				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, network.Certificate(), deviceAccess)
 			}
 		}
 	}

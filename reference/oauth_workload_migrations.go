@@ -30,12 +30,18 @@ func oauthAccessSigningGuard(schema string) migrationGuard {
 // JWT access issuer. The SQL is the owner's fixed schema; the step is loaded
 // beneath an unrelated fixed base only to satisfy the owner's ordering rule.
 func oauthAccessSigningHistory(ctx context.Context, schema string) (migrationHistory, error) {
+	return oauthAccessSigningHistoryIn(ctx, oauthAccessSigningNamespace, schema)
+}
+
+// oauthAccessSigningHistoryIn is oauthAccessSigningHistory under an issuer's
+// own namespace, so issuers with separate schemas never share a history.
+func oauthAccessSigningHistoryIn(ctx context.Context, namespace, schema string) (migrationHistory, error) {
 	steps, err := (oauthpg.SigningMigrationSource{Base: oauthpg.MigrationSource{Schema: schema, Version: 1}, Schema: schema, Version: oauthAccessSigningVersion}).Load(ctx)
 	if err != nil {
 		return migrationHistory{}, err
 	}
 	step := steps[len(steps)-1:]
-	return migrationHistory{namespace: oauthAccessSigningNamespace, history: step, owners: map[migrations.Version]ModuleID{oauthAccessSigningVersion: "oauth-server/postgres"}, guards: []migrationGuard{oauthAccessSigningGuard(schema)}}, nil
+	return migrationHistory{namespace: namespace, history: step, owners: map[migrations.Version]ModuleID{oauthAccessSigningVersion: "oauth-server/postgres"}, guards: []migrationGuard{oauthAccessSigningGuard(schema)}}, nil
 }
 
 func (s StoreSet) requireOAuthAccessSigningMigration(ctx context.Context, schema string) error {
