@@ -128,12 +128,11 @@ jobs:
 
   # The reference module's integration tests, host proofs included, against a
   # task-owned PostgreSQL cluster and the TLS Valkey fixture. Shards split by
-  # test-name hash. Not required yet: it reports while its failures are fixed.
+  # test-name hash. Required since it passed on consecutive main runs.
   reference:
     name: reference (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -351,7 +350,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required]
+    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required, reference]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
