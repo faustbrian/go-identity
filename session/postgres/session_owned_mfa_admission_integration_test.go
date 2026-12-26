@@ -498,10 +498,18 @@ func (f *sessionOwnedMFAFixture) moveOwnFactorVersion(t *testing.T, method strin
 	case "security-key":
 		exec(`CREATE TABLE public.identity_test_security_key_aside AS SELECT * FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2`, sessionOwnedMFATenant, sessionOwnedMFAUser)
 		exec(`DELETE FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2`, sessionOwnedMFATenant, sessionOwnedMFAUser)
-		return func() {
+		restored := false
+		restore := func() {
+			if restored {
+				return
+			}
+			restored = true
 			exec(`INSERT INTO identity_mfa.security_key_factors SELECT * FROM public.identity_test_security_key_aside`)
 			exec(`DROP TABLE public.identity_test_security_key_aside`)
 		}
+		// Restore the row even when the test fails before the caller does.
+		t.Cleanup(restore)
+		return restore
 	}
 	t.Fatal("no own factor row for", method)
 	return nil
