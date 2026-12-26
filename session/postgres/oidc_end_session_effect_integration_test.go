@@ -113,7 +113,9 @@ func testOIDCEndSessionEffect(t *testing.T, ctx context.Context, pool *database.
 				}
 				until = until.UTC().Truncate(time.Microsecond)
 				if mode == "oversized-window" {
-					until = until.Add(21 * time.Second)
+					// One second past the observation ceiling, which admits the
+					// 20s read window plus the allowed cross-clock stamp lead.
+					until = until.Add(20*time.Second + identity.MaximumStampLead + time.Second)
 				}
 				if mode == "expired-final-window" {
 					until = until.Add(time.Second)

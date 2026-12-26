@@ -125,7 +125,11 @@ func TestNativeFamilyRevocationIntegration(t *testing.T) {
 	if dsn == "" || err != nil || config.Host != "127.0.0.1" || config.Database != "identity_test" {
 		t.Fatal("explicit disposable loopback identity_test required")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	// One context bounds the whole family suite: issuance, every native
+	// effect and their subtests share one fixture database. It is sized for
+	// that suite on a loaded developer machine (about 45s observed); each
+	// operation still carries its own short deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	admin, err := pgx.ConnectConfig(ctx, config)
 	if err != nil {
