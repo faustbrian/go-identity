@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Password-first MFA challenge plans (email, username and phone) may carry
+  the attempt's CAPTCHA use. It is consumed in the challenge Work with the
+  continuation; no other risk effect is admitted there.
+
 - After settlement, an owner application's exact retry replays its
   recorded application instead of returning ConflictError. A different
   acknowledgement still conflicts.

@@ -70,9 +70,12 @@ func validMFAContinuationPlanMode(b identity.CommandBinding, p CommandPlan, allo
 	return validMagicLinkMFAPlanMode(b, p, allowUngenerated)
 }
 
+// A CAPTCHA-verified password attempt for an enrolled account consumes its
+// one CAPTCHA use here, in the challenge Work that mints the continuation;
+// completion carries no CAPTCHA plan. Other risk effects stay refused.
 func validPasswordMFAPlanMode(b identity.CommandBinding, p CommandPlan, allowUngenerated bool) bool {
 	m, i := p.MFAContinuation, p.CapabilityIssuance
-	if m == nil || !passwordMFAOperation(p) || b.UserID != "" || b.AnonymousFlowID == "" || p.SubjectType != "authentication_attempt" || p.MFACompletion != nil || p.MagicLinkRegistration != nil || p.MagicLinkRequestAcceptance || p.SignupAcceptance || p.Delivery != nil || p.RiskEvidence != nil || p.OTP != nil || p.CaptchaEvidence != nil || p.CaptchaReplayReservation || p.IdentifierAdmission != nil || p.Capability != nil || p.Lifecycle == nil || p.Lifecycle.EventType != "mfa.challenge.created.v1" || p.Lifecycle.BeforeVersion != 0 || p.Lifecycle.AfterVersion != 0 || len(p.Contributors) == 0 || (identity.User{ID: m.UserID, TenantID: b.TenantID, Status: identity.StatusActive, Version: 1}).Validate(b.TenantID) != nil || m.PolicyVersion == 0 || m.FactorVersion == 0 {
+	if m == nil || !passwordMFAOperation(p) || b.UserID != "" || b.AnonymousFlowID == "" || p.SubjectType != "authentication_attempt" || p.MFACompletion != nil || p.MagicLinkRegistration != nil || p.MagicLinkRequestAcceptance || p.SignupAcceptance || p.Delivery != nil || p.RiskEvidence != nil || p.OTP != nil || validateCaptchaEvidencePlan(b, p) != nil || p.CaptchaReplayReservation || p.IdentifierAdmission != nil || p.Capability != nil || p.Lifecycle == nil || p.Lifecycle.EventType != "mfa.challenge.created.v1" || p.Lifecycle.BeforeVersion != 0 || p.Lifecycle.AfterVersion != 0 || len(p.Contributors) == 0 || (identity.User{ID: m.UserID, TenantID: b.TenantID, Status: identity.StatusActive, Version: 1}).Validate(b.TenantID) != nil || m.PolicyVersion == 0 || m.FactorVersion == 0 {
 		return false
 	}
 	if allowUngenerated && ungeneratedMFAContinuation(m) {
@@ -177,11 +180,14 @@ func decodePrimaryMFAPlanMode(b identity.CommandBinding, fp [32]byte, data []byt
 		return fail()
 	}
 	decodeBase := func(b identity.CommandBinding, fp [32]byte, wire []byte) (CommandPlan, error) {
-		if len(wire) == 0 || wire[0] != 0xa8 && wire[0] != 0xa9 && !(wire[0] == 0xaa && origin == "passkey") {
+		// Ten fields carry a CAPTCHA use beside the counters: the passkey
+		// bridge, or a CAPTCHA-verified password-first challenge.
+		passwordOrigin := origin == "password" || origin == "username" || origin == "phone"
+		if len(wire) == 0 || wire[0] != 0xa8 && wire[0] != 0xa9 && !(wire[0] == 0xaa && (origin == "passkey" || passwordOrigin)) {
 			return fail()
 		}
 		p, err := decodeFeaturePlanMode(b, fp, wire, true)
-		if err != nil || wire[0] == 0xaa && !validPasskeySigninCaptchaBridge(b, p) {
+		if err != nil || wire[0] == 0xaa && origin == "passkey" && !validPasskeySigninCaptchaBridge(b, p) || wire[0] == 0xaa && passwordOrigin && p.CaptchaEvidence == nil {
 			return fail()
 		}
 		return p, nil

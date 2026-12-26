@@ -188,3 +188,46 @@ func FuzzUsernameMFAOriginalChallenge(f *testing.F) {
 		}
 	})
 }
+
+// A CAPTCHA-verified password challenge declares its one CAPTCHA use in the
+// challenge plan; every field is bound and the use cannot be its own command.
+func TestPasswordMFAChallengePlanCarriesCaptchaUse(t *testing.T) {
+	b, p := passwordMFAPlanFixture(t)
+	// The issuance participant stays last; the risk store joins before it.
+	last := p.Contributors[len(p.Contributors)-1]
+	p.Contributors = append(append(p.Contributors[:len(p.Contributors)-1:len(p.Contributors)-1], ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1}), last)
+	at := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
+	p.CaptchaEvidence = &CaptchaEvidencePlan{IssuanceCommandID: "AQEBAQEBAQEBAQEBAQEBAQ", KeyVersion: 1, PolicyVersion: 3, OriginalSignature: [32]byte{1}, EvidenceDigest: [32]byte{2}, Signature: [32]byte{3}, IssuedAt: at, CheckedAt: at.Add(time.Nanosecond), ExpiresAt: at.Add(time.Minute)}
+	if p.CaptchaEvidence.IssuanceCommandID == string(b.CommandID) {
+		t.Fatal("fixture identities collide")
+	}
+	wire, err := encodeMFAContinuationPlanMode(b, [32]byte{1}, p, false)
+	if err != nil {
+		t.Fatal("CAPTCHA-verified password challenge plan refused", err)
+	}
+	decoded, err := decodeMFAContinuationPlanMode(b, [32]byte{1}, wire, false)
+	if err != nil || decoded.CaptchaEvidence == nil || *decoded.CaptchaEvidence != *p.CaptchaEvidence {
+		t.Fatal("CAPTCHA use lost in the password challenge plan", err)
+	}
+	counted := p
+	counted.CommandCounters = &CommandCounterPlan{Fingerprint: [32]byte{4}, PolicyVersion: 3}
+	wire, err = encodeMFAContinuationPlanMode(b, [32]byte{1}, counted, false)
+	if err != nil {
+		t.Fatal("CAPTCHA-verified password challenge with counters refused", err)
+	}
+	if decoded, err := decodeMFAContinuationPlanMode(b, [32]byte{1}, wire, false); err != nil || decoded.CaptchaEvidence == nil || decoded.CommandCounters == nil {
+		t.Fatal("CAPTCHA use or counters lost in the password challenge plan", err)
+	}
+	self := p
+	use := *p.CaptchaEvidence
+	use.IssuanceCommandID = string(b.CommandID)
+	self.CaptchaEvidence = &use
+	if _, err := encodeMFAContinuationPlanMode(b, [32]byte{1}, self, false); err == nil {
+		t.Fatal("a CAPTCHA use issued by the challenge command itself was admitted")
+	}
+	risk := p
+	risk.RiskEvidence = &RiskEvidencePlan{PolicyVersion: 3}
+	if _, err := encodeMFAContinuationPlanMode(b, [32]byte{1}, risk, false); err == nil {
+		t.Fatal("risk evidence was admitted beside the CAPTCHA use")
+	}
+}
