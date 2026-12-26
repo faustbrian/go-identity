@@ -217,6 +217,26 @@ func testPublicSigninAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn
 			if err := db.QueryRow(ctx, `SELECT used_attempts,failed_attempts,(SELECT count(*) FROM session_store.session_issuances) FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, string(request.TenantID), string(sent.CommandID)).Scan(&used, &failed, &sessions); err != nil || used != 1 || failed != 1 || sessions != 0 {
 				t.Fatal("the changed recipient's wrong code was not charged exactly once", err, used, failed, sessions)
 			}
+			// The correct code must not sign anyone in either: the protected
+			// phase refuses the changed recipient, so no session is issued to
+			// the original user or to whoever holds the identifier now, and
+			// no further failure is charged.
+			raw, _ := base64.RawURLEncoding.DecodeString(string(sent.CommandID))
+			correct, err := auth.NewOneTimeCode(persistedSendMessage(t, ctx, db, raw).Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			accepted, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID, Code: correct})
+			if err == nil || accepted.Issuance.CommitOutcome == identity.CommitOutcomeCommitted || accepted.SessionID != "" {
+				t.Fatal("the correct code signed in a changed recipient", err, accepted.Issuance.CommitOutcome)
+			}
+			if _, err := accepted.Issuance.Token.Reveal(); err == nil {
+				t.Fatal("a changed recipient's correct code delivered a bearer")
+			}
+			var issued int
+			if err := db.QueryRow(ctx, `SELECT failed_attempts,(SELECT count(*) FROM session_store.session_issuances) FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, string(request.TenantID), string(sent.CommandID)).Scan(&failed, &issued); err != nil || failed != 1 || issued != 0 {
+				t.Fatal("a changed recipient's correct code charged a failure or issued a session", err, failed, issued)
+			}
 			return
 		}
 		if err == nil || source != (otp.SigninSource{}) {
