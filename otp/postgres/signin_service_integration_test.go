@@ -602,6 +602,12 @@ func testPublicSigninDecoyParity(t *testing.T, ctx context.Context, db *pgx.Conn
 		t.Fatal("suppressed email signin send did not commit like a real one", err)
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(string(suppressed.CommandID))
+	// Rate admission resolves the suppressed send's source like a real one.
+	source, err := service.ResolveSigninSource(ctx, otp.SigninSourceRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: suppressed.CommandID})
+	resolved, bindingErr := source.Bindings()
+	if err != nil || bindingErr != nil || resolved.SendCommandID != suppressed.CommandID || resolved.Channel != otp.ChannelEmail || resolved.Destination.Value() != "missing@example.invalid" {
+		t.Fatal("a suppressed send's signin source did not resolve like a real one", err)
+	}
 	decoy, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: suppressed.CommandID, Code: wrong})
 	if got := publicSigninDenialShape(decoy, err, suppressed.CommandID); got != want {
 		t.Fatalf("an email decoy signin is distinguishable from a wrong code:\n got %s\nwant %s", got, want)

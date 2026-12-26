@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `ResolveSigninSource` resolves a suppressed send's source to the channel
+  and destination its caller submitted, after the same current-flow check,
+  instead of refusing it. The HTTP signin route's rate admission no longer
+  answers 503 for an unknown recipient before the decoy denial runs.
+
 - A metered `CheckService.Check` inside an active lockout, past the separate
   check allowance or on a spent challenge is a definite not-committed denial
   with its recovery, instead of an unknown or conflict outcome. Nothing more

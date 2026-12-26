@@ -14,7 +14,9 @@ import (
 // No code, attempt, command, reservation, session or credential is created.
 // Sender/caller deadlines bound all work. Calls are concurrent-safe, retain no
 // per-request state and require no new schema or application-supplied reader.
-// Suppression and mismatched possession deny without disclosing a destination.
+// A suppressed send resolves like a real one, to the destination its caller
+// submitted, so rate admission and the signin after it cannot tell an unknown
+// recipient apart. Mismatched possession denies without disclosing one.
 func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSourceRequest) (result otp.SigninSource, err error) {
 	if ctx == nil || s == nil || s.sender == nil {
 		return result, ErrInvalidCommand
@@ -32,9 +34,12 @@ func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSou
 			result, err = otp.SigninSource{}, ErrUnavailable
 		}
 	}()
-	command, custody, flow, err := s.source.restoreSource(ctx, r.TenantID, r.UserID, r.Caller, r.Flow, r.SendCommandID)
+	command, custody, flow, decoy, err := s.source.restoreSourceOrDecoy(ctx, r.TenantID, r.UserID, r.Caller, r.Flow, r.SendCommandID, true)
 	if err != nil {
 		return result, err
+	}
+	if decoy != nil {
+		return s.resolveDecoySigninSource(ctx, r, flow, *decoy)
 	}
 	spec, _ := command.Feature()
 	issued, err := custody.challenge.Bindings()
@@ -84,4 +89,18 @@ func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSou
 		return result, identity.ForbiddenError{}
 	}
 	return otp.NewSigninSource(otp.SigninSourceBindings{TenantID: spec.Binding.TenantID, SendCommandID: r.SendCommandID, Channel: continuation.Scope.Channel, Destination: continuation.Scope.Destination})
+}
+
+// resolveDecoySigninSource is ResolveSigninSource for a suppressed send: the
+// same current-flow check, then the original channel and destination from
+// its retained request, exactly what a real send's source carries.
+func (s *SigninService) resolveDecoySigninSource(ctx context.Context, r otp.SigninSourceRequest, flow nativeFlow, source decoySource) (otp.SigninSource, error) {
+	continuation, err := source.request.continuation.Bindings()
+	if err != nil || continuation.Scope.Purpose != otp.PurposeSignin || source.binding.UserID != "" {
+		return otp.SigninSource{}, identity.ForbiddenError{}
+	}
+	if err := s.source.requireCurrent(ctx, source.binding, source.request.authority, flow); err != nil {
+		return otp.SigninSource{}, err
+	}
+	return otp.NewSigninSource(otp.SigninSourceBindings{TenantID: source.binding.TenantID, SendCommandID: r.SendCommandID, Channel: continuation.Scope.Channel, Destination: continuation.Scope.Destination})
 }
