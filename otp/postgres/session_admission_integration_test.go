@@ -387,11 +387,21 @@ func TestNativeSessionOTPPrimaryComposition(t *testing.T) {
 					if err == nil || result.Outcome == identity.CommitOutcomeCommitted {
 						t.Fatal("unavailable check committed", result.Outcome, err)
 					}
+					// A check on a challenge with checks disabled is a definite
+					// denial journaled with its denied audit; a failed audit
+					// leaves nothing at all.
+					wantAudits := 0
+					if mode == "metered-disabled" {
+						wantAudits = 1
+						if result.Outcome != identity.CommitOutcomeNotCommitted {
+							t.Fatal("a check with checks disabled was not a definite denial", result.Outcome, err)
+						}
+					}
 					var used, checks, audits, effects int
 					if err := db.QueryRow(ctx, `SELECT (SELECT used_attempts FROM otp_store.challenges),(SELECT checks FROM otp_store.challenges),(SELECT count(*) FROM public.native_otp_audits),(SELECT count(*) FROM public.native_otp_domain)+(SELECT count(*) FROM public.native_otp_lifecycle)`).Scan(&used, &checks, &audits, &effects); err != nil {
 						t.Fatal(err)
 					}
-					if used != 0 || checks != 0 || audits != 0 || effects != 0 {
+					if used != 0 || checks != 0 || audits != wantAudits || effects != 0 {
 						t.Fatal("failed check leaked provisional effects", used, checks, audits, effects)
 					}
 					return
@@ -438,8 +448,10 @@ func TestNativeSessionOTPPrimaryComposition(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if r, err := coordinator.RecordOTPMeteredCheck(ctx, thirdSpec.Binding, third, thirdPlan); err == nil || r.Outcome == identity.CommitOutcomeCommitted {
-						t.Fatal("check-specific cap bypassed", r.Outcome, err)
+					// A check past the separate allowance is a definite,
+					// journaled denial that charges nothing more.
+					if r, err := coordinator.RecordOTPMeteredCheck(ctx, thirdSpec.Binding, third, thirdPlan); err == nil || r.Outcome != identity.CommitOutcomeNotCommitted {
+						t.Fatal("check-specific cap bypassed or not a definite denial", r.Outcome, err)
 					}
 				}
 				freshCodec, err := NewAttemptCodec(codecConfig())
@@ -479,7 +491,8 @@ func TestNativeSessionOTPPrimaryComposition(t *testing.T) {
 				}
 				wantState, wantUsed, wantChecks, wantAudits := "issued", 1, 1, 1
 				if mode == "metered-cap" {
-					wantUsed, wantChecks, wantAudits = 2, 2, 2
+					// Two committed checks and the capped check's denied audit.
+					wantUsed, wantChecks, wantAudits = 2, 2, 3
 				}
 				if strings.HasPrefix(mode, "metered-final-") {
 					wantState, wantUsed, wantChecks, failed = "exhausted", 3, 2, failed+1
