@@ -65,3 +65,51 @@ func TestPasswordTOTPDurableLastLoginRequiresBothOriginalWriters(t *testing.T) {
 		})
 	}
 }
+
+// A username or phone TOTP completion records "totp" without email MFA, as
+// long as its owner records its own method; the preference owner then
+// accepts password/TOTP sessions.
+func TestIdentifierTOTPLastLoginRecordedWithoutEmailMFA(t *testing.T) {
+	policy := func(methods ...session.LoginMethodID) *session.LastLoginMethodPolicy {
+		t.Helper()
+		p, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+			Namespace: "application", NoticeVersion: "explicit-v1", Methods: methods, Retention: time.Hour,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &p
+	}
+	for _, variant := range []string{"username", "phone", "no identifier TOTP", "username unselected", "identifier method missing", "totp missing", "history missing"} {
+		t.Run(variant, func(t *testing.T) {
+			c := StoreConfiguration{
+				Session:        &SessionConfiguration{LastLoginMethodHistory: true, LastLoginMethod: policy("password", UsernameLoginMethod, PhonePasswordLoginMethod, "totp")},
+				PasswordSignin: &PasswordSigninConfiguration{},
+			}
+			switch variant {
+			case "username":
+				c.Username = &UsernameConfiguration{Signin: true, TOTP: &UsernameTOTPConfiguration{}}
+			case "phone":
+				c.PhoneSignin = &PhoneSigninConfiguration{TOTP: &PhoneTOTPConfiguration{}}
+			case "username unselected":
+				c.Username = &UsernameConfiguration{TOTP: &UsernameTOTPConfiguration{}}
+			case "identifier method missing":
+				c.Username = &UsernameConfiguration{Signin: true, TOTP: &UsernameTOTPConfiguration{}}
+				c.Session.LastLoginMethod = policy("password", "totp")
+			case "totp missing":
+				c.Username = &UsernameConfiguration{Signin: true, TOTP: &UsernameTOTPConfiguration{}}
+				c.Session.LastLoginMethod = policy("password", UsernameLoginMethod)
+			case "history missing":
+				c.Username = &UsernameConfiguration{Signin: true, TOTP: &UsernameTOTPConfiguration{}}
+				c.Session.LastLoginMethodHistory = false
+			}
+			want := variant == "username" || variant == "phone"
+			if got := identifierTOTPLastLoginRecorded(c); got != want {
+				t.Fatalf("identifier TOTP recorded=%t wanted=%t", got, want)
+			}
+			if got := passwordTOTPPreferencesSelected(c); got != want {
+				t.Fatalf("password/TOTP preferences=%t wanted=%t", got, want)
+			}
+		})
+	}
+}

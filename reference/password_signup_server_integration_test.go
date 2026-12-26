@@ -4743,6 +4743,10 @@ END $$`); err != nil {
 	if extensions.sessionDurableLastLoginHTTP {
 		wantOperations += 4
 	}
+	if fixture := extensions.identifierLastLogin; fixture != nil && fixture.hint != nil {
+		// The selected hint codec adds the three advisory last-method routes.
+		wantOperations += 3
+	}
 	if proof := extensions.sessionLastLoginMethod; proof != nil {
 		proof.document(t, server.OpenAPI().JSON())
 		if proof.enabled {
@@ -7260,7 +7264,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						fixture.provePhone(t, ctx, f, features, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, current, currentCSRF, readSession)
 						return
 					}
-					if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp && extensions.phoneSigninCaptcha == nil {
+					if fixture := extensions.identifierLastLogin; fixture != nil && (!fixture.totp || fixture.fallback) && extensions.phoneSigninCaptcha == nil {
 						fixture.provePhone(t, ctx, f, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user)
 						return
 					}
@@ -7420,6 +7424,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				fixture.terminal(t, ctx, f, features, c, user, fresh)
 			}
 		}
+	}
+	if extensions.identifierLastLogin != nil {
+		// The shared registration journey expects the selected hint cookie
+		// on its email sign-in.
+		f.config = c
 	}
 	if extensions.emailManagementResend || extensions.emailManagementChange {
 		if extensions.emailRemoval {
@@ -7586,7 +7595,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
 			return
 		}
-		if fixture := extensions.identifierLastLogin; fixture != nil && !fixture.totp && extensions.usernameSigninCaptcha == nil {
+		if fixture := extensions.identifierLastLogin; fixture != nil && (!fixture.totp || fixture.fallback) && extensions.usernameSigninCaptcha == nil {
 			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
 			return
 		}

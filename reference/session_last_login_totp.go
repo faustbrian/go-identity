@@ -80,7 +80,7 @@ func lastLoginMethodsRecorded(c StoreConfiguration) bool {
 	for _, method := range c.Session.LastLoginMethod.Methods() {
 		switch {
 		case method == "password":
-		case method == "totp" && passwordTOTPLastLoginSelected(c):
+		case method == "totp" && (passwordTOTPLastLoginSelected(c) || identifierTOTPLastLoginRecorded(c)):
 		case method == EmailOTPLoginMethod && emailOTPLastLoginSelected(c):
 		case method == PhoneOTPLoginMethod && phoneOTPLastLoginSelected(c):
 		case method == PasskeyLoginMethod && passkeyLastLoginSelected(c):
@@ -132,4 +132,26 @@ func identifierPasswordTOTPLastLoginSelected(c StoreConfiguration) bool {
 	return ok && c.Session.LastLoginMethod.Allows("totp") && p.MFA != nil && p.TOTP != nil && p.OTP == nil && p.Recovery == nil &&
 		p.TrustedDevice == nil && p.TrustedDeviceUse == nil &&
 		(len(p.MFA.AllowedMethods) == 0 || slices.Equal(p.MFA.AllowedMethods, []string{"totp"}))
+}
+
+// identifierTOTPLastLoginRecorded reports that a selected username or phone
+// TOTP completion records "totp": its owner records its own method, so the
+// completion composes with the "totp" observation. Each owner still proves
+// identifierPasswordTOTPLastLoginSelected on its own profile, refusing the
+// graph when its challenge profile cannot record the method.
+func identifierTOTPLastLoginRecorded(c StoreConfiguration) bool {
+	if c.Session == nil || !c.Session.LastLoginMethodHistory || c.Session.LastLoginMethod == nil {
+		return false
+	}
+	policy := c.Session.LastLoginMethod
+	username := c.Username != nil && c.Username.Signin && c.Username.TOTP != nil && policy.Allows(UsernameLoginMethod)
+	phone := c.PhoneSignin != nil && c.PhoneSignin.TOTP != nil && policy.Allows(PhonePasswordLoginMethod)
+	return policy.Allows("totp") && (username || phone)
+}
+
+// passwordTOTPPreferencesSelected reports that the preference owner must
+// accept current password/TOTP browser sessions: the email, username or
+// phone TOTP completion records into the same history.
+func passwordTOTPPreferencesSelected(c StoreConfiguration) bool {
+	return passwordTOTPLastLoginSelected(c) || identifierTOTPLastLoginRecorded(c)
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +56,35 @@ func TestReferencePostgresUsernameTOTPLastLoginHTTPS(t *testing.T) {
 	}
 }
 
+// With email sign-in single-factor, the username TOTP completion alone
+// records "totp" and selects the password/TOTP preference owner.
+func TestReferencePostgresUsernameTOTPOnlyLastLoginHTTPS(t *testing.T) {
+	fixture := &referenceIdentifierLastLoginFixture{method: reference.UsernameLoginMethod, totp: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true, usernameTOTP: true, usernameTOTPOnly: true, identifierLastLogin: fixture})
+	if !fixture.proven {
+		t.Fatal("username TOTP-only last-login journey was not reached")
+	}
+}
+
+// An account with no enrolled factor signs in directly through the selected
+// username or phone TOTP owner, and the session records the primary's method.
+func TestReferencePostgresIdentifierTOTPKnownEmptyLastLoginHTTPS(t *testing.T) {
+	t.Run("username", func(t *testing.T) {
+		fixture := &referenceIdentifierLastLoginFixture{method: reference.UsernameLoginMethod, totp: true, fallback: true}
+		proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true, usernameTOTP: true, identifierLastLogin: fixture})
+		if !fixture.proven {
+			t.Fatal("username known-empty journey was not reached")
+		}
+	})
+	t.Run("phone", func(t *testing.T) {
+		fixture := &referenceIdentifierLastLoginFixture{method: reference.PhonePasswordLoginMethod, totp: true, fallback: true}
+		proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneTOTP: true, phoneTOTPHTTP: true, mfaEnrollment: true, identifierLastLogin: fixture}, true)
+		if !fixture.proven {
+			t.Fatal("phone known-empty journey was not reached")
+		}
+	})
+}
+
 // A CAPTCHA-verified username/password session of a consenting account
 // records "username".
 func TestReferencePostgresUsernameSigninCaptchaLastLoginHTTPS(t *testing.T) {
@@ -83,6 +113,12 @@ func TestReferencePostgresPhonePasswordSigninCaptchaLastLoginHTTPS(t *testing.T)
 type referenceIdentifierLastLoginFixture struct {
 	method       session.LoginMethodID
 	totp, proven bool
+	// fallback signs in an account with no enrolled factor through the
+	// selected TOTP owner, which must issue the session directly.
+	fallback bool
+	// hint is the selected browser hint codec, which direct username and
+	// phone sign-in must issue for their own method.
+	hint *session.LastLoginMethodCookieCodec
 }
 
 func (p *referenceIdentifierLastLoginFixture) configure(t *testing.T, c *reference.StoreConfiguration) {
@@ -99,6 +135,49 @@ func (p *referenceIdentifierLastLoginFixture) configure(t *testing.T, c *referen
 	}
 	c.Session.LastLoginMethodHistory = true
 	c.Session.LastLoginMethod = &policy
+	if p.totp || p.fallback || c.HTTPSession == nil {
+		return
+	}
+	key, err := session.NewLastLoginMethodKey(1, []byte(strings.Repeat("a", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-identity_last_method", SameSite: http.SameSiteLaxMode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.hint, err = session.NewLastLoginMethodCookieCodec(session.LastLoginMethodCookieConfig{
+		Namespace: "reference.last-method.test", NoticeVersion: "login-hint.en.1",
+		Keys: []session.LastLoginMethodKey{key}, ActiveVersion: 1,
+		Methods: []session.LoginMethodID{"password", p.method}, Cookie: cookie,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTPSession.LastLoginMethod = p.hint
+}
+
+// assertHint proves a direct sign-in response delivered the host-only hint
+// cookie naming the primary's own method.
+func (p *referenceIdentifierLastLoginFixture) assertHint(t *testing.T, ctx context.Context, response *http.Response, origin string) {
+	t.Helper()
+	if p.hint == nil {
+		t.Fatal("identifier last-login journey has no hint codec")
+	}
+	for _, cookie := range response.Cookies() {
+		if cookie.Name != "__Host-identity_last_method" {
+			continue
+		}
+		if !cookie.Secure || !cookie.HttpOnly || cookie.Domain != "" || cookie.Path != "/" || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge <= 0 {
+			t.Fatal("identifier sign-in hint is not host-only, secure and bounded")
+		}
+		method, err := p.hint.Read(ctx, time.Now(), otpTenant, origin, cookie.Value)
+		if err != nil || method != p.method {
+			t.Fatal("identifier sign-in hint names another method", method, err)
+		}
+		return
+	}
+	t.Fatal("identifier sign-in delivered no last-login hint")
 }
 
 // consent seeds the account's explicit consent, the precondition the durable
@@ -172,6 +251,9 @@ func (p *referenceIdentifierLastLoginFixture) proveUsername(t *testing.T, ctx co
 	if response.StatusCode != http.StatusOK {
 		t.Fatal("username sign-in", response.StatusCode, string(wire))
 	}
+	if !p.fallback {
+		p.assertHint(t, ctx, response, origin)
+	}
 	if method := p.recorded(t, ctx, f, user); method != string(reference.UsernameLoginMethod) {
 		t.Fatal("the username session did not record its last-login method", method)
 	}
@@ -193,6 +275,9 @@ func (p *referenceIdentifierLastLoginFixture) provePhone(t *testing.T, ctx conte
 	response, wire = invoke(http.MethodPost, "/v1/phone/password-signin", map[string]any{"flowID": flow.FlowID, "phoneNumber": "+12025550123", "password": "synthetic-registration-password", "callbackURL": callback, "remember": false}, "", "", response.Cookies())
 	if response.StatusCode != http.StatusOK {
 		t.Fatal("phone sign-in", response.StatusCode, string(wire))
+	}
+	if !p.fallback {
+		p.assertHint(t, ctx, response, origin)
 	}
 	if method := p.recorded(t, ctx, f, user); method != string(reference.PhonePasswordLoginMethod) {
 		t.Fatal("the phone session did not record its last-login method", method)
