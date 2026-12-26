@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add NewIdentifierPasswordSigninEffectWithLastLoginMethod for username and
+  verified-phone password sign-in, and
+  NewMFAPhonePasswordTOTPCompletionEffectWithLastLoginMethod, so those
+  sessions and the phone TOTP completion record the last-login method.
+
 - The password/MFA last-login preference executor, organization selection
   and `NewOIDCEndSessionEffect` admit sessions completed with OTP or a
   security key as well as TOTP, fencing the recorded factor through that

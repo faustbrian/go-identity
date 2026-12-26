@@ -26,6 +26,10 @@ type PasswordSigninEffect struct {
 	config    Config
 	profile   IdentifierAdmissionConfig
 	lastLogin *session.LastLoginMethodPolicy
+	// lastLoginOperation and lastLoginMethod name the sign-in operation whose
+	// fresh session records the advisory method, and the method recorded.
+	lastLoginOperation string
+	lastLoginMethod    session.LoginMethodID
 }
 
 // Format hides correlated deployment configuration.
@@ -68,7 +72,25 @@ func NewPasswordSigninEffectWithLastLoginMethod(c Config, p IdentifierAdmissionC
 	if err != nil {
 		return nil, err
 	}
-	effect.lastLogin = &policy
+	effect.lastLogin, effect.lastLoginOperation, effect.lastLoginMethod = &policy, "identity.password.signin", "password"
+	return effect, nil
+}
+
+// NewIdentifierPasswordSigninEffectWithLastLoginMethod selects the durable
+// observation for username or verified-phone password sign-in: operation is
+// identity.username.signin or identity.phone.password-signin, and the fresh
+// session of exactly that operation records method, which the policy must
+// allow. Storage, consent and installation follow
+// NewPasswordSigninEffectWithLastLoginMethod.
+func NewIdentifierPasswordSigninEffectWithLastLoginMethod(c Config, p IdentifierAdmissionConfig, policy session.LastLoginMethodPolicy, operation string, method session.LoginMethodID) (*PasswordSigninEffect, error) {
+	if operation != "identity.username.signin" && operation != "identity.phone.password-signin" || !policy.Allows(method) {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := NewPasswordSigninEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	effect.lastLogin, effect.lastLoginOperation, effect.lastLoginMethod = &policy, operation, method
 	return effect, nil
 }
 
@@ -162,7 +184,7 @@ func (e *PasswordSigninEffect) Apply(ctx context.Context, w kernel.Work, owner k
 	if err := FinalizePreAuth(bounded, w, e.config, preauth, use); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if e.lastLogin != nil && f.Operation.OperationID == "identity.password.signin" {
+	if e.lastLogin != nil && f.Operation.OperationID == e.lastLoginOperation {
 		if err := e.recordLastLoginMethod(bounded, w, s); err != nil {
 			return identity.FeatureReceipt{}, err
 		}

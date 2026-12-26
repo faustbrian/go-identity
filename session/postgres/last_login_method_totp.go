@@ -21,3 +21,16 @@ func NewMFAPasswordTOTPCompletionEffectWithLastLoginMethod(c Config, p Identifie
 	effect.lastLogin = &policy
 	return effect, nil
 }
+
+// NewMFAPhonePasswordTOTPCompletionEffectWithLastLoginMethod is
+// NewMFAPhonePasswordTOTPCompletionEffect that also records "totp" for the
+// completed verified-phone password session, as the email/password TOTP
+// completion does. The policy must allow "totp"; consent stays required.
+func NewMFAPhonePasswordTOTPCompletionEffectWithLastLoginMethod(c Config, p IdentifierAdmissionConfig, policy session.LastLoginMethodPolicy) (*MFATOTPCompletionEffect, error) {
+	effect, err := NewMFAPasswordTOTPCompletionEffectWithLastLoginMethod(c, p, policy)
+	if err != nil {
+		return nil, err
+	}
+	effect.phone = true
+	return effect, nil
+}

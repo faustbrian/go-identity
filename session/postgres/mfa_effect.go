@@ -192,7 +192,7 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 	} else if method != "totp" {
 		return deny()
 	}
-	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phone || e.phoneOTP || e.passkey != nil || e.oauth != nil) {
+	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phoneOTP || e.passkey != nil || e.oauth != nil) {
 		return deny()
 	}
 	_, browser := command.PreAuthCookie()

@@ -10,7 +10,7 @@ import (
 )
 
 func (e *PasswordSigninEffect) recordLastLoginMethod(ctx context.Context, w kernel.Work, spec session.SessionSpec) error {
-	return recordLastLoginMethod(ctx, w, e.native.schema, *e.lastLogin, spec, "password", spec.Authentication.Proof.IssuedAt)
+	return recordLastLoginMethod(ctx, w, e.native.schema, *e.lastLogin, spec, e.lastLoginMethod, spec.Authentication.Proof.IssuedAt)
 }
 
 func recordLastLoginMethod(ctx context.Context, w kernel.Work, schema string, policy session.LastLoginMethodPolicy, spec session.SessionSpec, method session.LoginMethodID, authenticatedAt time.Time) error {
