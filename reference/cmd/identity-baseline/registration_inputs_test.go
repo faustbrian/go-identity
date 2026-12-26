@@ -9,8 +9,10 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -271,6 +273,26 @@ func TestBaselineRegistrationDefaultsToJWTAccess(t *testing.T) {
 	for _, refused := range []string{"JWT", "at+jwt", "none", " opaque"} {
 		if _, _, ok := baselineAccessFormat(refused, origin); ok {
 			t.Fatal("baseline accepted an unknown access format", refused)
+		}
+	}
+}
+
+func TestBaselineSigningHoldsKeyOnlyForJWTAndRedactsIt(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opaque := newBaselineSigning("kid-1", key, oauth.AccessFormatOpaque); opaque.jwt || opaque.key != nil || opaque.kid != "" {
+		t.Fatal("opaque access kept the signing key")
+	}
+	signing := newBaselineSigning("kid-1", key, oauth.AccessFormatJWT)
+	if !signing.jwt || signing.key != key || signing.kid != "kid-1" {
+		t.Fatal("JWT access dropped the signing key")
+	}
+	secret := key.D.String()
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%d", "%x"} {
+		if text := fmt.Sprintf(verb, signing); strings.Contains(text, secret) || !strings.Contains(text, "[redacted]") {
+			t.Fatal("baseline signing formatting leaked the key", verb)
 		}
 	}
 }

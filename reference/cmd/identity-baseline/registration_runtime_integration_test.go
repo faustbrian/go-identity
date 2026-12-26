@@ -112,6 +112,7 @@ func TestBaselineOAuthRegistrationNormalExecutable(t *testing.T) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: trust}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	assertBaselineJWKS(t, ctx, client, origin, input.SigningKeyID)
 	metadata, err := json.Marshal(map[string]any{
 		"public": true, "client_name": "Local executable registration",
 		"redirect_uris": input.Redirects, "token_endpoint_auth_method": "none",
@@ -170,4 +171,47 @@ func TestBaselineOAuthRegistrationNormalExecutable(t *testing.T) {
 			}
 		}
 	}
+}
+
+// assertBaselineJWKS proves the default JWT access issuer advertises the
+// canonical jwks_uri and serves the original key provisioning activated.
+func assertBaselineJWKS(t *testing.T, ctx context.Context, client *http.Client, origin, kid string) {
+	t.Helper()
+	get := func(path string, into any) {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+path, nil)
+		if err != nil {
+			t.Fatal(path, "request unavailable")
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(path, "HTTPS request failed")
+		}
+		defer func() { _ = response.Body.Close() }()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%s status=%d; want=200", path, response.StatusCode)
+		}
+		if err := json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(into); err != nil {
+			t.Fatal(path, "response is not JSON")
+		}
+	}
+	var discovery struct {
+		JWKSURI string `json:"jwks_uri"`
+	}
+	get("/.well-known/openid-configuration", &discovery)
+	if discovery.JWKSURI != origin+"/.well-known/jwks.json" {
+		t.Fatalf("discovery jwks_uri=%q; want the canonical JWKS route", discovery.JWKSURI)
+	}
+	var set struct {
+		Keys []struct {
+			KID string `json:"kid"`
+		} `json:"keys"`
+	}
+	get("/.well-known/jwks.json", &set)
+	for _, key := range set.Keys {
+		if key.KID == kid {
+			return
+		}
+	}
+	t.Fatalf("JWKS serves %d keys without the original kid", len(set.Keys))
 }

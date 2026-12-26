@@ -56,9 +56,19 @@ before running. `init` creates the directory, so choose a new one:
 `migrate` installs selected native histories through the existing saved-plan
 mechanism. The separate provisioning operation delegates the configured original
 token and original expiry to the selected native owner. Repeating identical
-provisioning does not renew expiry or replenish a consumed token. `serve` only
-checks matching unexpired native custody; missing or changed custody denies
-startup. It never bootstraps a token or installs native signing-key state.
+provisioning does not renew expiry or replenish a consumed token. With JWT
+access, the default, provisioning also installs, publishes and activates the
+original signing key through the native signing lifecycle, and repeating it
+replays that state. With `accessFormat` set to `opaque`, provisioning installs
+no signing key. `serve` only checks matching unexpired native custody, and under
+JWT access also the active original signing key; missing or changed custody
+denies startup. It never bootstraps a token or installs native signing-key
+state.
+
+Upgrading: an existing registration file without `accessFormat` now selects
+JWT access. Run `provision-oauth-registration` again before `serve` so the
+original signing key becomes active, or set `accessFormat` to `opaque` to keep
+opaque access tokens.
 
 A client using the baseline's local certificate as its explicit HTTPS trust can
 POST RFC 7591 metadata to `https://127.0.0.1:8443/oauth2/register`, with the original
@@ -70,9 +80,11 @@ token supplied as an Authorization bearer from private client custody. Select
 registration returns a public `client_id` without a client secret or registration
 management credential. The initial token is consumed atomically with creation.
 
-The borrowed private signing key is restored only in process memory. To use
-ID-token issuance, its matching public key must already be installed, published
-and activated through the existing native signing lifecycle. This registration
-walkthrough does not provision that lifecycle or claim an OIDC token journey.
+The borrowed private signing key is restored only in process memory. Under JWT
+access, provisioning makes its public key the installed, published and active
+key, which JWT access tokens and ID tokens both use, and `/.well-known/jwks.json`
+serves it. Under opaque access, ID-token issuance needs that key installed,
+published and activated through the native signing lifecycle separately. This
+walkthrough does not claim an OIDC token journey.
 Do not operate concurrent signing instances or use this finite local profile as
 a signing rotation or lifecycle-recovery procedure.

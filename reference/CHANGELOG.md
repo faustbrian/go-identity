@@ -7,7 +7,10 @@
   registration file to keep opaque access. With JWT access,
   `provision-oauth-registration` makes the original signing key the durable
   active key, so readiness holds once serving restores it. Public and
-  confidential OIDC administration gain `PublishSigningKeys`.
+  confidential OIDC administration gain `PublishSigningKeys`. Upgrading: an
+  existing registration file without `accessFormat` now selects JWT access;
+  run `provision-oauth-registration` again before `serve`, or set
+  `accessFormat` to `opaque` to keep opaque access.
 
 - Breaking: organization deletion now reconciles the authorization,
   authorization/valkey and audit consumers. `OrganizationDeletionClosureConfiguration`

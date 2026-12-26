@@ -107,11 +107,17 @@ func loadRegistrationInputs(path string) (registrationInputs, error) {
 }
 
 // baselineSigning is the original issuer key provisioning must make the
-// durable active signing key when the issuer uses JWT access.
+// durable active signing key when the issuer uses JWT access. It holds the
+// key only under JWT access, and it never formats the key.
 type baselineSigning struct {
 	kid string
 	key *ecdsa.PrivateKey
 	jwt bool
+}
+
+// Format redacts the private key from every fmt verb.
+func (s baselineSigning) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(f, "baselineSigning{kid:%q jwt:%t key:[redacted]}", s.kid, s.jwt)
 }
 
 func configureBaselineRegistration(ctx context.Context, c *reference.StoreConfiguration, o options, secrets credentials, input registrationInputs) (reference.OAuthDynamicRegistrationConfiguration, baselineSigning, error) {
@@ -202,7 +208,16 @@ func configureBaselineRegistration(ctx context.Context, c *reference.StoreConfig
 	}
 	c.HTTPOAuthPublicOIDC = &reference.HTTPOAuthPublicOIDCConfiguration{Namespace: "local-oauth", EmergencyMaximumKeys: 128, Degraded: func(ctx context.Context, _ identityhttp.SafeRateEvent) error { return ctx.Err() }}
 	return reference.OAuthDynamicRegistrationConfiguration{Enabled: true, InitialAccessToken: input.InitialAccessToken},
-		baselineSigning{kid: input.SigningKeyID, key: private, jwt: accessFormat == oauth.AccessFormatJWT}, nil
+		newBaselineSigning(input.SigningKeyID, private, accessFormat), nil
+}
+
+// newBaselineSigning keeps the original key for provisioning only when the
+// issuer uses JWT access; opaque access provisions no signing key.
+func newBaselineSigning(kid string, key *ecdsa.PrivateKey, format oauth.AccessFormat) baselineSigning {
+	if format != oauth.AccessFormatJWT {
+		return baselineSigning{}
+	}
+	return baselineSigning{kid: kid, key: key, jwt: true}
 }
 
 // baselineAccessFormat selects the baseline issuer's access tokens. JWT
