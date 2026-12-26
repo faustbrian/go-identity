@@ -892,6 +892,55 @@ func testPreparedFeature(t *testing.T, ctx context.Context, pool *database.Pool,
 		if b, err := read(*plan.Feature); !errors.As(err, new(identity.InProgressError)) || b != (identity.CommandBinding{}) {
 			t.Fatal("a live lease disclosed its binding", err)
 		}
+		// Routing reads only the claimed operation, schema included, live
+		// lease or not; an unknown command is refused.
+		operation := func(command identity.CommandID) (identity.FeatureOperation, error) {
+			t.Helper()
+			call, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			tx, err := pool.Raw().Begin(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			return ReadCommandFeatureOperation(call, tx, command)
+		}
+		if op, err := operation(spec.Binding.CommandID); err != nil || op != plan.Feature.Operation {
+			t.Fatal("the claimed operation was not the retained one", op, err)
+		}
+		if op, err := operation("AgICAgICAgICAgICAgICAg"); !errors.As(err, new(identity.ForbiddenError)) || op != (identity.FeatureOperation{}) {
+			t.Fatal("an unknown command disclosed an operation", err)
+		}
+		// Every other claim that cannot name its operation exactly fails
+		// closed with a typed refusal, never an empty schema.
+		claimed := func(n byte, purpose string, scope []byte) identity.CommandID {
+			t.Helper()
+			id := bytes.Repeat([]byte{n}, 16)
+			if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES($1,$2,$3,$4,1,$5)`, id, string(spec.Binding.TenantID), purpose, bytes.Repeat([]byte{n}, 32), scope); err != nil {
+				t.Fatal("seed a claim", err)
+			}
+			return identity.CommandID(base64.RawURLEncoding.EncodeToString(id))
+		}
+		mismatchedBinding := spec.Binding
+		mismatchedBinding.CommandID = identity.CommandID(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xa3}, 16)))
+		mismatchedScope := commandSafeFields(mismatchedBinding, &plan.Feature.Operation)
+		retiredBinding := spec.Binding
+		retiredBinding.CommandID = identity.CommandID(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xa4}, 16)))
+		retiredScope := commandSafeFields(retiredBinding, &plan.Feature.Operation)
+		retired := claimed(0xa4, spec.Binding.OperationID, retiredScope)
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.identity_command_id_claims SET retired=true,tenant_id=NULL,purpose=NULL,fingerprint=NULL,fingerprint_key_version=NULL,safe_fields=NULL WHERE command_id=$1`, bytes.Repeat([]byte{0xa4}, 16)); err != nil {
+			t.Fatal("retire a claim", err)
+		}
+		for name, command := range map[string]identity.CommandID{
+			"undecodable scope": claimed(0xa1, spec.Binding.OperationID, []byte{1}),
+			"foreign command":   claimed(0xa2, spec.Binding.OperationID, mismatchedScope),
+			"foreign purpose":   claimed(0xa3, "identity.other", mismatchedScope),
+			"retired claim":     retired,
+		} {
+			if op, err := operation(command); !errors.As(err, new(identity.ForbiddenError)) || op != (identity.FeatureOperation{}) {
+				t.Fatal("a claim that cannot name its operation was not refused", name, op, err)
+			}
+		}
 		expire(command)
 		foreign := *plan.Feature
 		foreign.Operation.SchemaVersion++

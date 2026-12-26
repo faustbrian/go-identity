@@ -80,3 +80,41 @@ func ReadAbandonedFeatureBinding(ctx context.Context, tx pgx.Tx, original identi
 	}
 	return b, nil
 }
+
+// ReadCommandFeatureOperation returns the feature operation original was
+// claimed under, read from its retained safe scope, so a trusted worker can
+// route a pending command to the owner that recovers it even when owners
+// differ only by schema. It is for a trusted worker only and only reads, in
+// the caller's transaction: it takes no lock and writes nothing. A missing,
+// retired or mismatched claim is refused with ForbiddenError. The operation
+// grants nothing; recovery still goes through the owner's own kernel path.
+func ReadCommandFeatureOperation(ctx context.Context, tx pgx.Tx, original identity.CommandID) (identity.FeatureOperation, error) {
+	var zero identity.FeatureOperation
+	if ctx == nil || nilQueryDependency(tx) {
+		return zero, identity.InvalidInputError{Field: "command_feature_operation"}
+	}
+	if _, bounded := ctx.Deadline(); !bounded {
+		return zero, identity.InvalidInputError{Field: "command_feature_operation"}
+	}
+	if _, err := identity.ParseCommandID(string(original)); err != nil {
+		return zero, identity.InvalidInputError{Field: "command_feature_operation"}
+	}
+	call, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(original))
+	var tenant, purpose string
+	var scope []byte
+	var retired bool
+	err := tx.QueryRow(call, `SELECT coalesce(tenant_id::text,''),coalesce(purpose,''),safe_fields,retired FROM identity.identity_command_id_claims WHERE command_id=$1`, key).Scan(&tenant, &purpose, &scope, &retired)
+	if errors.Is(err, pgx.ErrNoRows) && call.Err() == nil {
+		return zero, identity.ForbiddenError{}
+	}
+	if err != nil {
+		return zero, readFailure(call, err)
+	}
+	b, op, err := decodeObservedScope(scope)
+	if retired || err != nil || op == nil || b.CommandID != original || string(b.TenantID) != tenant || b.OperationID != purpose || string(op.OperationID) != purpose {
+		return zero, identity.ForbiddenError{}
+	}
+	return *op, nil
+}

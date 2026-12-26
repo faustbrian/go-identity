@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `ReadCommandFeatureOperation`, a trusted worker's read of the feature
+  operation (schema included) a journaled command was claimed under. A
+  missing, retired, undecodable or mismatched claim is refused with
+  `identity.ForbiddenError`.
 - Add `UserAnonymizeAuthorization`, the owner of the `authorization` and
   `authorization/valkey` anonymization consumers. `Erase` deletes, in one
   transaction under the admission locks, the user's role assignment, the
