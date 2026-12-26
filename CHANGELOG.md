@@ -9,6 +9,11 @@
   are native record operations by exact descriptor; any other SCIM record
   operation is refused.
 
+- Add `FeatureVersionUnchanged`, a record version policy that admits only a
+  positive unchanged version. The SCIM organization deletion steps between
+  admission and settlement select it, so they can never advance the
+  connection.
+
 - Add `UserAnonymizeSettleOperation` and `UserAnonymizedEvent`
   (`identity.anonymized.v1`), the record feature that terminalizes one
   pending user anonymization generation.

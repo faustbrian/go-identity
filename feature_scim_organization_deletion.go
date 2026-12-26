@@ -14,19 +14,11 @@ var scimOrganizationDeletionSteps = [...]struct {
 	{"scim-ack", false}, {"sso-ack", false}, {"organization-ack", false}, {"audit-ack", false}, {"settle", true},
 }
 
-// SCIMConnectionOrganizationDeletionOperations returns, in cascade order, the
-// exact operations a service actor runs to delete a deleted organization's
-// SCIM connection through the connection deletion cascade. Each targets the
-// connection as its record, with no user: admission and settlement advance
-// the connection's version, and every other step records the unchanged
-// version. These and only these SCIM record operations are native; a
-// descriptor that differs in any field is refused. A descriptor grants no
-// execution authority: the SCIM owner authorizes the service actor and
-// fences the pending organization deletion in each step's Work.
-func SCIMConnectionOrganizationDeletionOperations() []FeatureOperation {
+// scimOrganizationDeletionOperations is the descriptor list, built once.
+var scimOrganizationDeletionOperations = func() []FeatureOperation {
 	out := make([]FeatureOperation, 0, len(scimOrganizationDeletionSteps))
 	for _, s := range scimOrganizationDeletionSteps {
-		policy := FeatureVersionSequentialOrUnchanged
+		policy := FeatureVersionUnchanged
 		if s.advances {
 			policy = FeatureVersionSequential
 		}
@@ -35,13 +27,26 @@ func SCIMConnectionOrganizationDeletionOperations() []FeatureOperation {
 			RecordRequirement: FeatureRecordRequired, SubjectRequirement: FeatureSubjectRecord, VersionPolicy: policy})
 	}
 	return out
+}()
+
+// SCIMConnectionOrganizationDeletionOperations returns, in cascade order, the
+// exact operations a service actor runs to delete a deleted organization's
+// SCIM connection through the connection deletion cascade. Each targets the
+// connection as its record, with no user: admission and settlement advance
+// the connection's version, and every other step records it unchanged
+// (FeatureVersionUnchanged). These and only these SCIM record operations are native; a
+// descriptor that differs in any field is refused. A descriptor grants no
+// execution authority: the SCIM owner authorizes the service actor and
+// fences the pending organization deletion in each step's Work.
+func SCIMConnectionOrganizationDeletionOperations() []FeatureOperation {
+	return append([]FeatureOperation(nil), scimOrganizationDeletionOperations...)
 }
 
 // scimOrganizationDeletionOperation reports whether d is exactly one of the
 // SCIM organization deletion operations, and claimed whether it names one's
 // operation or schema.
 func scimOrganizationDeletionOperation(d FeatureOperation) (native, claimed bool) {
-	for _, o := range SCIMConnectionOrganizationDeletionOperations() {
+	for _, o := range scimOrganizationDeletionOperations {
 		if d == o {
 			return true, true
 		}

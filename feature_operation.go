@@ -80,6 +80,12 @@ const (
 	// native owner must fence actual no-op/current state; this grants no write
 	// authority. Only record-targeted operations may select this policy.
 	FeatureVersionSequentialOrUnchanged
+	// FeatureVersionUnchanged admits only a positive unchanged record version:
+	// the operation records a step against an existing record without
+	// advancing it. The native owner must fence the record's current version;
+	// this grants no write authority. Only record-targeted operations may
+	// select this policy.
+	FeatureVersionUnchanged
 )
 
 // FeatureOperation identifies one storage-neutral feature-owned operation.
@@ -112,7 +118,7 @@ type FeatureOperation struct {
 // before admission. Names alone never enable an execution phase. Invalid input
 // returns a redacted InvalidInputError; zero is invalid.
 func (d FeatureOperation) Validate() error {
-	if !validFeatureName(d.Owner, '/') || d.Owner == "identity" || !validFeatureName(d.OperationID, '.') || kernelOperationID(d.OperationID) || !validDirectoryID(d.SchemaID) || d.SchemaVersion == 0 || (d.RecordRequirement != FeatureRecordOmitted && d.RecordRequirement != FeatureRecordRequired) || d.SubjectRequirement > FeatureSubjectRecord || d.VersionPolicy > FeatureVersionSequentialOrUnchanged || d.VersionPolicy != FeatureVersionSequential && d.RecordRequirement != FeatureRecordRequired {
+	if !validFeatureName(d.Owner, '/') || d.Owner == "identity" || !validFeatureName(d.OperationID, '.') || kernelOperationID(d.OperationID) || !validDirectoryID(d.SchemaID) || d.SchemaVersion == 0 || (d.RecordRequirement != FeatureRecordOmitted && d.RecordRequirement != FeatureRecordRequired) || d.SubjectRequirement > FeatureSubjectRecord || d.VersionPolicy > FeatureVersionUnchanged || d.VersionPolicy != FeatureVersionSequential && d.RecordRequirement != FeatureRecordRequired {
 		return InvalidInputError{Field: "feature_operation"}
 	}
 	scimNative, scimClaimed := scimOrganizationDeletionOperation(d)
@@ -155,6 +161,8 @@ func (d FeatureOperation) ValidateRecordVersions(before, after uint64) error {
 	if d.RecordRequirement == FeatureRecordRequired {
 		if d.VersionPolicy == FeatureVersionSnapshotImport {
 			valid = before == 0 && after > 0
+		} else if d.VersionPolicy == FeatureVersionUnchanged {
+			valid = before > 0 && after == before
 		} else {
 			valid = before < ^uint64(0) && after == before+1
 			if d.VersionPolicy == FeatureVersionSequentialOrUnchanged && before > 0 && after == before {
