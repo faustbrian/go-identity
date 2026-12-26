@@ -21,7 +21,9 @@ concurrency:
 jobs:
   # Splits the modules into shards for the check job; one run over all of
   # them takes longer than a job should. Modules whose tests need the TLS
-  # Valkey fixture get a shard of their own, run under tools/testenv.
+  # Valkey fixture get a shard of their own, run under tools/testenv. The
+  # slowest modules go first, one to a shard, so no shard holds two of them;
+  # the rest follow round-robin.
   prepare:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -33,16 +35,20 @@ jobs:
           persist-credentials: false
       - id: shards
         env:
-          SHARDS: '6'
+          SHARDS: '7'
           VALKEY_TLS_MODULES: apikey/valkey session/valkey
+          SLOW_MODULES: reference identitytest/reference http/scim oauth/postgres
         run: |
           git ls-files -- '*go.mod' ':!:tools/go.mod' ':(exclude,glob)**/testdata/**' \
             | xargs -n1 dirname | sort \
-            | jq -Rsc --argjson n "$SHARDS" --arg tls "$VALKEY_TLS_MODULES" '
+            | jq -Rsc --argjson n "$SHARDS" --arg tls "$VALKEY_TLS_MODULES" --arg slow "$SLOW_MODULES" '
                 (split("\n") | map(select(. != ""))) as $modules
                 | ($tls | split(" ")) as $tls
+                | ($slow | split(" ")) as $slow
                 | if ($tls - $modules) != [] then error("not modules: \($tls - $modules)") else . end
-                | ($modules - $tls) as $rest
+                | if ($slow - $modules) != [] then error("not modules: \($slow - $modules)") else . end
+                | if ($slow | length) > $n then error("more slow modules than shards") else . end
+                | ($slow + ($modules - $tls - $slow)) as $rest
                 | [range($n) as $i | {
                     name: "\($i + 1)/\($n)",
                     modules: ([$rest | to_entries[] | select(.key % $n == $i) | .value] | join(" ")),
