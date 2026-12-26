@@ -112,8 +112,8 @@ func proveAuthorizationCacheAndNeverComposed(t *testing.T, ctx context.Context, 
 		t.Fatal("settle the cascade", err)
 	}
 	if !sealFirst {
-		if _, err := owner.CompleteCache(ctx, scope); err == nil {
-			t.Fatal("authorization/valkey was sealed after settlement closed the generation")
+		if _, err := owner.CompleteCache(ctx, scope); !errors.As(err, new(identity.ConflictError)) {
+			t.Fatal("authorization/valkey was sealed after settlement closed the generation", err)
 		}
 		if _, err := cache.Apply(ctx, scope); !errors.Is(err, ErrUserAnonymizeConsumerNeverComposed) {
 			t.Fatal("authorization/valkey was applied over its never-composed row", err)
