@@ -44,7 +44,7 @@ type recordFeature struct {
 // recordFeatureSubject and the registry's reservation of record-feature IDs
 // and schemas all read it, so a record feature added here is reserved with
 // it. It is built once, since it is read for every command.
-var recordFeatureTable = []recordFeature{
+var recordFeatureTable = append([]recordFeature{
 	{RiskPolicyChangeRegistration(), string(identity.LifecycleRiskPolicyChangedV1), "risk_policy"},
 	{HIBPConfigurationChangeRegistration(), string(identity.LifecycleHIBPConfigurationChangedV1), "hibp_configuration"},
 	{HIBPCacheResetRegistration(), string(identity.LifecycleHIBPCacheResetV1), "hibp_configuration"},
@@ -57,7 +57,7 @@ var recordFeatureTable = []recordFeature{
 	{UserAnonymizeSettleRegistration(), identity.UserAnonymizedEvent, userAnonymizeSettleSubject},
 	{SSODirectorySyncSourcePassFinishRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassFinishRegistration()), ssoDirectorySyncGenerationSubject},
 	{SSODirectorySyncSourcePassAdvanceRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassAdvanceRegistration()), ssoDirectorySyncGenerationSubject},
-}
+}, scimOrganizationDeletionRecordFeatures()...)
 
 func recordFeatureSubject(reg FeatureRegistration) string {
 	for _, r := range recordFeatureTable {

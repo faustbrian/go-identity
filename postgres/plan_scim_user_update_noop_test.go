@@ -68,7 +68,9 @@ func TestSCIMUnchangedObservedScopeConservesExactPolicy(t *testing.T) {
 	if err != nil || binding != intent.Binding || restored == nil || *restored != operation {
 		t.Fatal("historical no-op PATCH scope lost immutable version policy", err)
 	}
-	for _, bad := range []uint64{0, 3, 255} {
+	// 0 is the omitted default and 3 is FeatureVersionUnchanged; anything
+	// past it is unknown.
+	for _, bad := range []uint64{0, uint64(identity.FeatureVersionUnchanged) + 1, 255} {
 		changed := bytes.Replace(encoded, append(cborText("version_policy"), cborUint(2)...), append(cborText("version_policy"), cborUint(bad)...), 1)
 		if _, _, err := decodeObservedScope(changed); err == nil {
 			t.Fatal("unknown/noncanonical version policy admitted", bad)

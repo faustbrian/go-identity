@@ -59,7 +59,7 @@ func decodeObservedScope(encoded []byte) (identity.CommandBinding, *identity.Fea
 			}
 			switch key {
 			case "version_policy":
-				if value != uint64(identity.FeatureVersionSnapshotImport) && value != uint64(identity.FeatureVersionSequentialOrUnchanged) {
+				if value != uint64(identity.FeatureVersionSnapshotImport) && value != uint64(identity.FeatureVersionSequentialOrUnchanged) && value != uint64(identity.FeatureVersionUnchanged) {
 					return invalid()
 				}
 				feature.VersionPolicy = identity.FeatureVersionPolicy(value)

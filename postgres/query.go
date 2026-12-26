@@ -755,6 +755,12 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 		}
 		return authorizeCommandResource(ctx, q, caller, policy, admission, OrganizationResource, q.RecordID)
 	}
+	if scimOrganizationDeletionOperationID(q.OperationID) {
+		if !validQuerySubject(q) {
+			return false, nil
+		}
+		return authorizeCommandResource(ctx, q, caller, policy, admission, SCIMConnectionResource, q.RecordID)
+	}
 	if q.OperationID == identity.UserAnonymizeSettleOperation().OperationID {
 		if !validQuerySubject(q) {
 			return false, nil
@@ -827,7 +833,7 @@ func validQuerySubject(q identity.RecoveryQuery) bool {
 	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}
-	if tenantLifecycleOperation(q.OperationID) || q.OperationID == identity.OrganizationDeletionCloseOperation().OperationID || q.OperationID == identity.UserAnonymizeSettleOperation().OperationID {
+	if tenantLifecycleOperation(q.OperationID) || q.OperationID == identity.OrganizationDeletionCloseOperation().OperationID || q.OperationID == identity.UserAnonymizeSettleOperation().OperationID || scimOrganizationDeletionOperationID(q.OperationID) {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}
 	if q.AnonymousFlowID != "" {

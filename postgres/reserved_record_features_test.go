@@ -26,8 +26,11 @@ func TestReservedRecordFeaturesRefuseAliases(t *testing.T) {
 		SSODirectorySyncSourcePassAdvanceRegistration().Operation.OperationID: ssoDirectorySyncGenerationSubject,
 		UserAnonymizeSettleRegistration().Operation.OperationID:               userAnonymizeSettleSubject,
 	}
+	for _, reg := range SCIMConnectionOrganizationDeletionRegistrations() {
+		wantSubjects[reg.Operation.OperationID] = scimOrganizationDeletionSubject
+	}
 	features := recordFeatureTable
-	if len(features) != 12 {
+	if len(features) != 12+len(SCIMConnectionOrganizationDeletionRegistrations()) {
 		t.Fatal("record feature table changed size; reserve the new registration", len(features))
 	}
 	for _, f := range features {

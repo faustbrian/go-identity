@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `SCIMConnectionOrganizationDeletionRegistrations` and
+  `SCIMConnectionOrganizationDeletionDescriptor`, the record-feature
+  registrations of the SCIM organization deletion steps: contributor
+  scim/postgres `scim.connection-deletion.organization-deletion`, one
+  lifecycle event per step and the `scim_connection` audit subject.
+  Their recovery queries accept only a service account, authorized on
+  `SCIMConnectionResource` for the connection.
+
 - Add `UserAnonymizePasswordApplication`: trusted dispatch records the
   Password consumer's original checkpoint (password/postgres
   `AnonymizedPasswordCompletion`, read through its
