@@ -88,7 +88,10 @@ func testNativeIssueIntegration(t *testing.T, ctx context.Context, pool *databas
 	}
 	prepareUser := func(t *testing.T, user identity.UserID) inputs {
 		t.Helper()
-		now := time.Now().UTC()
+		// Production stamps session times on PostgreSQL, which keeps
+		// microseconds; a Linux clock adds nanoseconds the stored record
+		// cannot hold, so the fixture stamps microseconds too.
+		now := time.Now().UTC().Truncate(time.Microsecond)
 		s, _ := testSession(t).Bindings()
 		sessionID, e := identity.NewSubjectID()
 		if e != nil {
