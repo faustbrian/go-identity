@@ -143,7 +143,7 @@ func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 }
 
 func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, profile signinProfile, localization *signinLocalization, csrfCookie *session.CSRFCookiePolicy, captcha captchaSigninService) (http.Handler, error) {
-	if captcha != nil && profile == usernameSigninProfile && c.MFAContinuation {
+	if captcha != nil && (profile == usernameSigninProfile || profile == phoneSigninProfile) && c.MFAContinuation {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	trustedDevice := selectedTrustedDeviceSignin(c.Service)
@@ -159,11 +159,6 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 		action, route, identifierField = "identity.username.signin", "/v1/username/signin", "username"
 	case phoneSigninProfile:
 		action, route, identifierField = "identity.phone.password-signin", "/v1/phone/password-signin", "phoneNumber"
-		// The native phone owner deliberately selects authoritative known-empty
-		// factors; it cannot mint the email/username TOTP continuation contract.
-		if c.MFAContinuation {
-			return nil, identityhttp.ErrInvalidInput
-		}
 	case emailSigninProfile:
 	default:
 		return nil, identityhttp.ErrInvalidInput

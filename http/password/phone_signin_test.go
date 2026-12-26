@@ -1,6 +1,7 @@
 package passwordhttp_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,7 @@ import (
 // This is the transport/native-owner seam. The reference PostgreSQL journey
 // separately proves actual verified-phone lookup and password authentication.
 func TestPhonePasswordSigninSelectedOriginalActionAndClosedInput(t *testing.T) {
-	for _, mode := range []string{"selected", "email-field", "username-field", "wrong-route", "mfa-unavailable"} {
+	for _, mode := range []string{"selected", "email-field", "username-field", "wrong-route", "mfa-selected"} {
 		t.Run(mode, func(t *testing.T) {
 			f, c, owner, device := newSignin(t)
 			q, flow, err := owner.result.Recovery.Bindings()
@@ -29,20 +30,25 @@ func TestPhonePasswordSigninSelectedOriginalActionAndClosedInput(t *testing.T) {
 				t.Fatal(err)
 			}
 			owner.canonical = "+12025550123"
-			c.MFAContinuation = mode == "mfa-unavailable"
+			c.MFAContinuation = mode == "mfa-selected"
 			feature, err := passwordhttp.NewPhoneSigninFeature(c)
-			if mode == "mfa-unavailable" {
-				if err == nil {
-					t.Fatal("unsupported phone MFA profile advertised")
-				}
-				return
-			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			h, document, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Identity", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if mode == "mfa-selected" {
+				// A selected phone MFA profile documents its challenge-only
+				// continuation; without it the phone wire has none.
+				if !bytes.Contains(document.JSON(), []byte("X-MFA-Token")) || !bytes.Contains(document.JSON(), []byte("verified-phone/password-first MFA")) {
+					t.Fatal("selected phone MFA continuation is not documented")
+				}
+				return
+			}
+			if bytes.Contains(document.JSON(), []byte("X-MFA-Token")) {
+				t.Fatal("phone signin without MFA documents a continuation")
 			}
 			r := signinRequest(f, device)
 			if mode != "wrong-route" {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Phone/password sign-in accepts SigninConfig.MFAContinuation: an enrolled
+  account receives a challenge-only result with X-MFA-Token. It stays
+  refused together with CAPTCHA.
+
 - Signup maps an operation hook rejection (`identity.HookRejectedError`)
   to `403 {"error":"rejected"}` with `commit_outcome` `not_committed`; hook
   reasons are never sent to the client. A hook failure stays `503`.

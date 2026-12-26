@@ -9,8 +9,9 @@ import (
 // NewPhoneSigninHandler selects only POST /v1/phone/password-signin. Closed JSON
 // requires flowID, phoneNumber, password and callbackURL, with optional remember.
 // The native phone-enabled owner must enforce the original target-bound flow,
-// verified canonical phone, current credential/account and known-empty factors.
-// This adapter never enables enrollment, OTP or MFA continuation. Other cookie,
+// verified canonical phone, current credential/account and factor authority.
+// MFAContinuation selects challenge-only results for enrolled accounts,
+// delivered as X-MFA-Token; this adapter never enables enrollment or OTP. Other cookie,
 // rate, timeout, response-custody and recovery semantics match NewSigninHandler.
 func NewPhoneSigninHandler(c SigninConfig) (http.Handler, error) {
 	return NewPhoneSigninHandlerWithMiddleware(c, nil)
@@ -38,7 +39,8 @@ func NewPhoneSigninFeature(c SigninConfig) (identityhttp.Feature, error) {
 // an exact 1..8192-byte UTF-8 string borrowed only for the native call and cleared
 // after the request. Provider verification and target-bound flow consumption
 // remain native-owned; no ordinary signin fallback or other phone route is
-// selected. MFAContinuation must remain false. Construction performs no IO.
+// selected. MFAContinuation must remain false with CAPTCHA. Construction
+// performs no IO.
 func NewPhoneSigninFeatureWithCaptcha(c SigninConfig) (identityhttp.Feature, error) {
 	if nilOwner(c.Service) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -55,8 +57,9 @@ func NewPhoneSigninFeatureWithCaptcha(c SigninConfig) (identityhttp.Feature, err
 }
 
 // NewPhoneSigninFeatureWithMiddleware binds trusted middleware to the selected
-// native phases. MFAContinuation must be false; unsupported factor authority
-// must deny natively rather than downgrade to single-factor authentication.
+// native phases. With MFAContinuation false, enrolled or unsupported factor
+// authority must deny natively rather than downgrade to single-factor
+// authentication.
 func NewPhoneSigninFeatureWithMiddleware(c SigninConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
 	op, err := signinOperationProfile(c, m, phoneSigninProfile)
 	if err != nil {
