@@ -5,7 +5,8 @@
 - Add `RequireUserAnonymizeOwnerStorage`, `UserAnonymizeOwnerStorageShape`
   and the typed `UserAnonymizeOwnerStorageError` (unwraps to unavailable) to
   verify an anonymize consumer's operator-installed storage: exact column
-  sets, named triggers and their functions, indexes and constraints. Add
+  sets, enabled named triggers with their timing, events and functions,
+  indexes and constraints. Add
   `UserAnonymizePhoneStorageShape` and `EmailAnonymizationRetirementConstraint`.
   `PhoneLifecycleContributor` now runs the check inside the transaction of
   `ContributeLifecycle`, `ReadUserAnonymizePhoneCompletion` and

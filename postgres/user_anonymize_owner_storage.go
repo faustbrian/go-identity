@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
@@ -32,11 +33,17 @@ type UserAnonymizeOwnerStorageTable struct {
 	Triggers      []UserAnonymizeOwnerStorageTrigger
 }
 
-// UserAnonymizeOwnerStorageTrigger is one user trigger a table must carry and
-// the schema-qualified function it must execute.
+// UserAnonymizeOwnerStorageTrigger is one user trigger a table must carry, the
+// schema-qualified function it must execute and its pg_trigger.tgtype bits
+// (timing, level and events). The trigger must also be enabled.
 type UserAnonymizeOwnerStorageTrigger struct {
 	Name, Function string
+	Type           int16
 }
+
+// UserAnonymizeImmutableRowTrigger is the tgtype of a BEFORE UPDATE OR DELETE
+// FOR EACH ROW trigger: ROW (1) | BEFORE (2) | DELETE (8) | UPDATE (16).
+const UserAnonymizeImmutableRowTrigger int16 = 1 | 2 | 8 | 16
 
 // UserAnonymizeOwnerStorageShape is the catalog shape one consumer's native
 // anonymization storage must have.
@@ -54,8 +61,9 @@ type UserAnonymizeOwnerStorageReader interface {
 
 // RequireUserAnonymizeOwnerStorage verifies, through q, that each table
 // exists with exactly the named columns (no more, no fewer; dropped columns
-// ignored), that each named trigger exists on its table and executes exactly
-// the named schema-qualified function, that each index exists and that each
+// ignored), that each named trigger exists on its table, is not disabled, has
+// exactly the named tgtype and executes exactly the named schema-qualified
+// function, that each index exists and that each
 // named constraint exists on its table. Column types, constraint definitions
 // and other objects are not compared. Owners call it inside the same
 // transaction as the operation it guards, so storage dropped or altered after
@@ -69,9 +77,9 @@ func RequireUserAnonymizeOwnerStorage(ctx context.Context, q UserAnonymizeOwnerS
 		if err := q.QueryRow(ctx, `SELECT
  COALESCE((SELECT array_agg(a.attname::text ORDER BY a.attname) FROM pg_catalog.pg_attribute a
   WHERE a.attrelid=to_regclass(pg_catalog.quote_ident($1)||'.'||pg_catalog.quote_ident($2)) AND a.attnum>0 AND NOT a.attisdropped),'{}'),
- COALESCE((SELECT array_agg(t.tgname::text||'='||n.nspname::text||'.'||p.proname::text ORDER BY t.tgname) FROM pg_catalog.pg_trigger t
+ COALESCE((SELECT array_agg(t.tgname::text||'='||n.nspname::text||'.'||p.proname::text||'/'||t.tgtype::text ORDER BY t.tgname) FROM pg_catalog.pg_trigger t
   JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-  WHERE t.tgrelid=to_regclass(pg_catalog.quote_ident($1)||'.'||pg_catalog.quote_ident($2)) AND NOT t.tgisinternal),'{}')`,
+  WHERE t.tgrelid=to_regclass(pg_catalog.quote_ident($1)||'.'||pg_catalog.quote_ident($2)) AND NOT t.tgisinternal AND t.tgenabled<>'D'),'{}')`,
 			table.Schema, table.Table).Scan(&columns, &triggers); err != nil {
 			return readFailure(ctx, err)
 		}
@@ -80,7 +88,7 @@ func RequireUserAnonymizeOwnerStorage(ctx context.Context, q UserAnonymizeOwnerS
 			return UserAnonymizeOwnerStorageError{Consumer: shape.Consumer}
 		}
 		for _, trigger := range table.Triggers {
-			if !slices.Contains(triggers, trigger.Name+"="+trigger.Function) {
+			if trigger.Type == 0 || !slices.Contains(triggers, trigger.Name+"="+trigger.Function+"/"+strconv.Itoa(int(trigger.Type))) {
 				return UserAnonymizeOwnerStorageError{Consumer: shape.Consumer}
 			}
 		}
@@ -126,7 +134,7 @@ func UserAnonymizePhoneStorageShape() UserAnonymizeOwnerStorageShape {
 				"tenant_id", "subject_id", "snapshot_id", "generation", "command_id", "user_version", "privacy_epoch", "policy_version",
 				"contributor_version", "contract_fingerprint", "content_digest", "retired_count", "history_count", "tracking_deleted", "outcome",
 				"occurred_at", "key_version", "acknowledgement",
-			}, Triggers: []UserAnonymizeOwnerStorageTrigger{{Name: "keep_phone_lifecycle_checkpoint", Function: "identity.keep_phone_lifecycle_checkpoint"}}},
+			}, Triggers: []UserAnonymizeOwnerStorageTrigger{{Name: "keep_phone_lifecycle_checkpoint", Function: "identity.keep_phone_lifecycle_checkpoint", Type: UserAnonymizeImmutableRowTrigger}}},
 		},
 		// Phone retirement writes several identifiers under one command,
 		// which needs the per-identifier uniqueness of the email retirement
