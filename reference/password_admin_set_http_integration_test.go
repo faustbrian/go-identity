@@ -216,10 +216,17 @@ func (x *referenceAdminPasswordSetHTTPFixture) prove(t *testing.T, ctx context.C
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.admin.user-password-set'`, otpTenant).Scan(&commands); err != nil || commands != 1 {
 		t.Fatal("retry created another administrative command", err)
 	}
+	// The digest-bound record holds only the free-text reference; the exact
+	// reason lives beside it for the target user, where anonymization can
+	// erase it without touching the record.
 	var auditCount int
 	var exactReason bool
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*),coalesce(bool_and(convert_from(canonical_record,'UTF8')::jsonb #>> '{attributes,admin.reason}'=$3),false) FROM audit.records WHERE tenant_id=$1 AND correlation_id=$2 AND action='identity.admin.user-password-set'`, otpTenant, string(out.CommandID), "helpdesk identity recovery").Scan(&auditCount, &exactReason); err != nil || auditCount != 1 || !exactReason {
-		t.Fatal("required original audit reason was not immutable and exact", err)
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*),coalesce(bool_and(convert_from(r.canonical_record,'UTF8')::jsonb #>> '{attributes,admin.reason}'='free-text:v1'
+ AND t.free_text=$3 AND t.subject_id=$4 AND t.tenant_id=r.tenant_id),false)
+ FROM audit.records r JOIN audit.record_free_text t ON t.record_id=r.record_id AND t.attribute_key='admin.reason'
+ WHERE r.tenant_id=$1 AND r.correlation_id=$2 AND r.action='identity.admin.user-password-set'`,
+		otpTenant, string(out.CommandID), "helpdesk identity recovery", string(target.user)).Scan(&auditCount, &exactReason); err != nil || auditCount != 1 || !exactReason {
+		t.Fatal("required original audit reason was not kept exactly beside its reference record", err)
 	}
 	// The composed worker reconciler serves keyed sets; the committed one
 	// leaves nothing to settle.

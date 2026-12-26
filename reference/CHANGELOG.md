@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Admin password set reasons are now kept beside their audit record
+  (go-audit migration 16, `audit.record_free_text`); the record holds
+  only the `free-text:v1` reference, so anonymization can erase the reason.
+  Reference guards audit migration 16. Upgrade note: the role audit appends
+  run as needs `auditpg.FreeTextPrivilegeSQL` (EXECUTE on
+  `audit.append_record_free_text`); without it a deployment whose audit
+  writer is not the migration owner answers admin password set with 503
+  `not_committed`. The eraser role grant comes with the audit anonymization
+  wiring.
 - Breaking: `UserAnonymization.Risk` is required whenever
   `UserAnonymization` is selected, since the risk store is always composed.
   It composes the identity/risk consumer over the graph's risk schema, its
