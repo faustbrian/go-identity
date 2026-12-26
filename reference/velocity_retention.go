@@ -61,27 +61,29 @@ type VelocityRetentionResult struct {
 }
 
 // VelocityPruneMigrationNamespace owns the sealed pruned_through watermark of
-// the velocity journal. It is a transactional Reference history, selected
-// whenever Valkey velocity is journaled.
+// the velocity journal. It is not part of the Reference plan, so existing
+// velocity histories stay exactly as installed: apply
+// VelocityPruneMigrationSource with the native runner. Until it exists the
+// velocity prune, and so the identity/risk anonymization wait, is
+// unavailable, and readiness reports velocity_prune_watermark_missing.
 const VelocityPruneMigrationNamespace = "identity_risk_velocity_prune"
 
 // velocityPruneMigrationVersion sits above the risk module's selectable
-// prefix versions, so a target version within that prefix never includes it.
+// prefix versions.
 const velocityPruneMigrationVersion = 2100
 
-func (s StoreSet) velocityPruneMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.durable {
-		return catalog, nil
+// VelocityPruneMigrationSource returns the velocity prune watermark history of
+// a graph that journals Valkey velocity.
+func (s StoreSet) VelocityPruneMigrationSource() (migrations.Source, error) {
+	if s.state == nil {
+		return nil, identity.UnavailableError{}
 	}
-	steps, err := (riskpg.VelocityPruneMigrationSource{Schema: s.state.config.Schema, Version: velocityPruneMigrationVersion}).Load(ctx)
-	if err != nil {
-		return nil, err
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	if s.state.closed || s.state.durable {
+		return nil, identity.UnavailableError{}
 	}
-	return append(catalog, migrationHistory{
-		namespace: VelocityPruneMigrationNamespace, history: steps,
-		owners: map[migrations.Version]ModuleID{velocityPruneMigrationVersion: "identity/risk/postgres"},
-		guards: []migrationGuard{{version: velocityPruneMigrationVersion, schema: s.state.config.Schema, tables: []string{"velocity_prune_watermarks"}}},
-	}), nil
+	return riskpg.VelocityPruneMigrationSource{Schema: s.state.config.Schema, Version: velocityPruneMigrationVersion}, nil
 }
 
 // DurableCounterPruneMigrationNamespace owns the durable counter retention

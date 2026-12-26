@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The velocity prune watermark history (`identity_risk_velocity_prune`) is no
+  longer part of the Reference plan, so existing velocity graphs keep
+  exactly their installed histories: apply `StoreSet.VelocityPruneMigrationSource`
+  with the native runner. Until it exists the velocity prune and the
+  identity/risk anonymization wait are unavailable and readiness reports
+  `velocity_prune_watermark_missing` as degraded. The risk-owned Reference
+  histories were renumbered above the risk prefix (prune 2100, durable
+  retention 2101-2104, risk checkpoint 2105); a database that applied the
+  earlier numbers needs a fresh migration.
+
 - Admin password set reasons are now kept beside their audit record
   (go-audit migration 16, `audit.record_free_text`); the record holds
   only the `free-text:v1` reference, so anonymization can erase the reason.

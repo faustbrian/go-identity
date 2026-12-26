@@ -279,6 +279,15 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	// Optional dependencies degrade without blocking: the durable counter
 	// prune is correct without its concurrent indexes, only slower.
 	var degraded []DegradationCode
+	if !durable {
+		present, err := velocityPruneWatermarkPresent(bounded, state)
+		if err != nil {
+			return deny("schema_unavailable")
+		}
+		if !present {
+			degraded = append(degraded, "velocity_prune_watermark_missing")
+		}
+	}
 	if durable {
 		present, err := durableCounterPruneIndexesPresent(bounded, state)
 		if err != nil {
@@ -299,6 +308,14 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		}
 	}
 	return Readiness{Ready: true, Degraded: degraded}
+}
+
+// velocityPruneWatermarkPresent reports whether the velocity prune watermark
+// table exists in the velocity schema.
+func velocityPruneWatermarkPresent(ctx context.Context, state *storeState) (bool, error) {
+	var present bool
+	err := state.pool.Raw().QueryRow(ctx, `SELECT pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.velocity_prune_watermarks') IS NOT NULL`, state.config.Schema).Scan(&present)
+	return present, err
 }
 
 // durableCounterPruneIndexesPresent reports whether both valid durable prune

@@ -519,12 +519,6 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		return nil, err
 	}
 	catalog = append(catalog, clockLead)
-	// The velocity prune watermark belongs with the risk base, ahead of the
-	// independently owned HTTP rate history.
-	catalog, err = s.velocityPruneMigrationCatalog(ctx, catalog)
-	if err != nil {
-		return nil, err
-	}
 	if s.state.durable {
 		steps, err := (riskpg.DurableCounterMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
 		if err != nil {
