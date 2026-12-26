@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -263,7 +264,7 @@ func (s *PermissionReductionStore) readEffect(ctx context.Context, command ident
 	var binding, actual, wire []byte
 	err := s.primary.pool.Raw().QueryRow(ctx, `SELECT binding,fingerprint,record FROM identity_api_keys.command_effects WHERE command_id=$1 AND tenant_id=$2`, string(command), string(s.config.TenantID)).Scan(&binding, &actual, &wire)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apikey.PermissionReductionResult{}, ErrRetryHorizonExpired
+		return apikey.PermissionReductionResult{}, s.absentEffect(ctx, command)
 	}
 	if err != nil {
 		return apikey.PermissionReductionResult{}, err
@@ -272,6 +273,36 @@ func (s *PermissionReductionStore) readEffect(ctx context.Context, command ident
 		return apikey.PermissionReductionResult{}, apikey.ErrDenied
 	}
 	return s.decodeEffect(command, binding, wire)
+}
+
+// absentEffect classifies a command without its effect row by the
+// coordinator's retained claim. Effects commit with their command, so a
+// committed claim without an effect was purged: ErrRetryHorizonExpired. A
+// claim still pending or aborted, or none at all, never committed:
+// pgx.ErrNoRows, which recovery reports as unknown rather than purged.
+//
+// It reads the claim and journal tables directly: every public coordinator
+// read (ObserveCommandAdmission, RecoverFeatureCommand and the like) takes a
+// RecoveryQuery whose RecordID is the key, which a reconcile query carrying
+// only the command ID cannot rebuild once the effect row is gone. The pool's
+// role therefore needs SELECT on identity.identity_command_id_claims and
+// identity.commands, which the coordinator sharing this pool already has.
+func (s *PermissionReductionStore) absentEffect(ctx context.Context, command identity.CommandID) error {
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(string(command))
+	if err != nil || len(raw) != 16 {
+		return apikey.ErrDenied
+	}
+	var committed bool
+	err = s.primary.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.identity_command_id_claims c JOIN identity.commands j
+ ON j.command_id=c.command_id AND j.tenant_id=c.tenant_id AND j.purpose=c.purpose
+ WHERE c.command_id=$1 AND c.tenant_id=$2 AND NOT c.retired AND j.state='committed' AND j.terminal_class='committed')`, raw, string(s.config.TenantID)).Scan(&committed)
+	if err != nil {
+		return err
+	}
+	if committed {
+		return ErrRetryHorizonExpired
+	}
+	return pgx.ErrNoRows
 }
 
 func (p *reductionPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {

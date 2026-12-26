@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `ReconcilePermissionReduction` again reports a reduction that has not
+  committed as unknown: a missing effect row means purged evidence, and
+  `ErrRetryHorizonExpired`, only when the coordinator's retained claim
+  shows the command committed. The pool role reads the claim and journal
+  tables to tell them apart.
+
 - Add `UserAnonymization`, the identity/apikey and identity/apikey/valkey user
   anonymization consumer: it revokes the user's keys, blanks their Name and
   Metadata, removes their command evidence (blanking legacy import provenance

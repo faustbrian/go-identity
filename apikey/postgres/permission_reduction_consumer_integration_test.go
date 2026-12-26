@@ -258,6 +258,14 @@ func TestNativePermissionReductionPendingOriginalHandleRecoveryAndWrongFingerpri
 	if err != nil || retry.Record == nil || retry.Record.AuthorityVersion != recovered.Record.AuthorityVersion || gate.calls.Load() != 1 {
 		t.Fatal("original retry regenerated/re-evaluated preparation or advanced effect", err)
 	}
+	// Once its evidence is purged, the committed claim stays: the same
+	// recovery query reports the expired horizon, not a pending command.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM identity_api_keys.command_effects WHERE command_id=$1`, string(decision.CommandID)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := store.ReconcilePermissionReduction(ctx, lost.Recovery); !errors.Is(err, apikeypg.ErrRetryHorizonExpired) || out.Record != nil || out.ConfigurationAuthority != nil {
+		t.Fatal("a purged committed reduction did not report the expired horizon", err)
+	}
 }
 
 func TestNativePermissionReductionMaximumEscapedGrantOriginalRetry(t *testing.T) {
