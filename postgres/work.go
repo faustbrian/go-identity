@@ -120,6 +120,7 @@ type workState struct {
 	credentialReceipt                  *CredentialCompromiseReceipt
 	passwordCompromiseCascade          *identity.LifecycleCascadeAdmission
 	passwordCompromiseOutcomes         map[string]StatusConsumerOutcome
+	passwordCompromiseConsumer         PasswordCompromiseConsumerContributor
 	passkeyRemoval                     *passkeyCredentialRemovalProgress
 	replacementIntent                  *CredentialReplacementIntent
 	replacementReceipt                 *CredentialReplacementReceipt

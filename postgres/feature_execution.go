@@ -1012,6 +1012,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		if _, ok := feature.contributor.(CredentialCompromiseContributor); !ok {
 			return nil, invalidPlan()
 		}
+		if passwordCompromiseCascadeSelected(p.Feature.Operation) {
+			if err := validatePasswordCompromiseConsumers(r, entries); err != nil {
+				return nil, err
+			}
+		}
 		for _, entry := range entries {
 			if entry.descriptor.Owner == "identity/postgres" {
 				if _, ok := entry.contributor.(*Repository); !ok {
@@ -1383,6 +1388,11 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	}
 	if e = w.usable(); e != nil {
 		return result, e
+	}
+	if passwordCompromiseCascadeSelected(p.feature.Operation) {
+		if e = applyPasswordCompromiseConsumers(ctx, w, p.contributors); e != nil {
+			return result, e
+		}
 	}
 	if p.scimBulkDenial != 0 {
 		// This profile can only reach a terminal result through the typed

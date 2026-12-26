@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -21,8 +22,49 @@ import (
 type compromiseNativePhase struct {
 	fail, wrongReceipt bool
 	cascade            PasswordCompromiseCascadePolicy
-	// stage lists synchronous consumer outcomes ApplyFeature stages.
-	stage []stagedCompromiseOutcome
+	// consumer, when set, is a consumer contributor the owner tries to
+	// scope itself as during its own ApplyFeature; ownerScope keeps the
+	// refusal.
+	consumer   PasswordCompromiseConsumerContributor
+	ownerScope error
+}
+
+// compromiseConsumerPhase is a registered synchronous consumer contributor.
+type compromiseConsumerPhase struct {
+	consumer   string
+	descriptor ContributorDescriptor
+	outcome    StatusConsumerOutcome
+	fail       bool
+	panics     bool
+	// foreign is another consumer this one tries to scope itself as.
+	foreign PasswordCompromiseConsumerContributor
+	calls   int
+}
+
+func (p *compromiseConsumerPhase) Descriptor() ContributorDescriptor  { return p.descriptor }
+func (p *compromiseConsumerPhase) PasswordCompromiseConsumer() string { return p.consumer }
+func (p *compromiseConsumerPhase) ApplyPasswordCompromiseConsumer(ctx context.Context, w Work) (StatusConsumerOutcome, error) {
+	p.calls++
+	b, life, err := w.PasswordCompromiseConsumerScope(p)
+	if err != nil || b.OperationID != identity.PasswordCompromiseOperationID || life.EventType != "password.compromised.v1" {
+		return "", identity.UnavailableError{}
+	}
+	if p.foreign != nil {
+		if _, _, err := w.PasswordCompromiseConsumerScope(p.foreign); err == nil {
+			return StatusConsumerApplied, nil
+		}
+		return "", identity.ForbiddenError{}
+	}
+	if p.panics {
+		panic("consumer effect")
+	}
+	if p.fail {
+		return "", identity.ConflictError{}
+	}
+	return p.outcome, nil
+}
+func (p *compromiseConsumerPhase) RecoverParticipant(ctx context.Context, w RecoveryWork) (RecoveryStatus, error) {
+	return w.RecoverPasswordCompromiseConsumer(ctx, p)
 }
 
 type stagedCompromiseOutcome struct {
@@ -74,10 +116,8 @@ func (p *compromiseNativePhase) ApplyFeature(ctx context.Context, w Work, c iden
 	if n != 1 || p.fail {
 		return identity.FeatureReceipt{}, identity.ConflictError{}
 	}
-	for _, staged := range p.stage {
-		if err := w.StagePasswordCompromiseConsumerOutcome(ctx, p, c, staged.consumer, staged.outcome); err != nil {
-			return identity.FeatureReceipt{}, err
-		}
+	if p.consumer != nil {
+		_, _, p.ownerScope = w.PasswordCompromiseConsumerScope(p.consumer)
 	}
 	r := identity.FeatureReceipt{Operation: s.Operation, BeforeVersion: intent.Credential.Version, AfterVersion: intent.Credential.Version + 1}
 	if p.wrongReceipt {
@@ -138,7 +178,9 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 		t.Fatal(err)
 	}
 	native, auditing, outbox := &compromiseNativePhase{cascade: cascadePolicy}, &recoveryAuditPhase{}, &compromiseOutboxPhase{}
-	registry, err := NewContributorRegistry([]Contributor{repo, auditing, outbox, native})
+	sessions := &compromiseConsumerPhase{consumer: "identity/session", descriptor: ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.password-compromise", Version: 1}}
+	factors := &compromiseConsumerPhase{consumer: "identity/mfa", descriptor: ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa.password-compromise", Version: 1}}
+	registry, err := NewContributorRegistry([]Contributor{repo, auditing, outbox, native, sessions, factors})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,22 +190,26 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"commit", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "terminal", "disabled", "full-width", "recovery-negative", "recovery-retained", "recovery-missing", "no-cascade-policy", "async-stage", "double-stage", "limited-stage"} {
+	for _, scenario := range []string{"commit", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "terminal", "disabled", "full-width", "recovery-negative", "recovery-retained", "recovery-missing", "no-cascade-policy", "consumer-error", "consumer-panic", "consumer-limited", "consumer-foreign-scope", "omitted-consumer"} {
 		t.Run(scenario, func(t *testing.T) {
 			native.fail, native.wrongReceipt = scenario == "native-failure", scenario == "receipt-failure"
 			// An owner without the cascade policy its command binds cannot commit.
 			native.cascade = cascadePolicy
 			// The compromise owner applied these consumers' effects in its Work.
-			native.stage = nil
+			native.consumer, native.ownerScope = sessions, nil
+			for _, consumer := range []*compromiseConsumerPhase{sessions, factors} {
+				consumer.fail, consumer.panics, consumer.foreign, consumer.calls = false, false, nil, 0
+			}
+			sessions.outcome, factors.outcome = StatusConsumerApplied, StatusConsumerNotApplicable
 			switch scenario {
-			case "commit":
-				native.stage = []stagedCompromiseOutcome{{"identity/password", StatusConsumerApplied}, {"identity/session", StatusConsumerNotApplicable}}
-			case "async-stage":
-				native.stage = []stagedCompromiseOutcome{{"audit", StatusConsumerApplied}}
-			case "limited-stage":
-				native.stage = []stagedCompromiseOutcome{{"identity/mfa", StatusConsumerLimited}}
-			case "double-stage":
-				native.stage = []stagedCompromiseOutcome{{"identity/session", StatusConsumerApplied}, {"identity/session", StatusConsumerApplied}}
+			case "consumer-error":
+				sessions.fail = true
+			case "consumer-panic":
+				factors.panics = true
+			case "consumer-limited":
+				sessions.outcome = StatusConsumerLimited
+			case "consumer-foreign-scope":
+				sessions.foreign = factors
 			}
 			if scenario == "no-cascade-policy" {
 				native.cascade = PasswordCompromiseCascadePolicy{}
@@ -232,6 +278,14 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			if e != nil {
 				t.Fatal(e)
 			}
+			if scenario == "omitted-consumer" {
+				// A compromise plan cannot skip a registered consumer.
+				plan.Contributors = slices.DeleteFunc(slices.Clone(plan.Contributors), func(d ContributorDescriptor) bool { return d == factors.Descriptor() })
+				if _, e := c.PrepareCommandPlan(b, command, plan); e == nil {
+					t.Fatal("a plan without a registered compromise consumer was admitted")
+				}
+				return
+			}
 			plan, e = c.PrepareCommandPlan(b, command, plan)
 			if e != nil {
 				t.Fatal("prepare", e)
@@ -286,6 +340,9 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			if success && (e != nil || result.Outcome != identity.CommitOutcomeCommitted) {
 				t.Fatal("commit", e)
 			}
+			if scenario == "native-failure" && sessions.calls+factors.calls != 0 {
+				t.Fatal("a failed owner apply must run no consumer")
+			}
 			if !success && e == nil {
 				t.Fatal("unsafe commit")
 			}
@@ -326,7 +383,13 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 				t.Fatal("the password compromise cascade was not admitted atomically", cascades, consumers, linked)
 			}
 			if scenario == "commit" {
-				testStatusCascadeConsumers(t, ctx, pool, StatusCascadeConsumerScope{TenantID: b.TenantID, UserID: b.UserID, CascadeID: result.Cascade.CascadeID, CommandID: b.CommandID}, contracts, native.stage)
+				// The kernel invoked each consumer once; the owner could not scope
+				// itself as one.
+				if sessions.calls != 1 || factors.calls != 1 || native.ownerScope == nil {
+					t.Fatal("consumers must run once, and only as themselves", sessions.calls, factors.calls, native.ownerScope)
+				}
+				testStatusCascadeConsumers(t, ctx, pool, StatusCascadeConsumerScope{TenantID: b.TenantID, UserID: b.UserID, CascadeID: result.Cascade.CascadeID, CommandID: b.CommandID}, contracts,
+					[]stagedCompromiseOutcome{{"identity/password", StatusConsumerApplied}, {"identity/session", StatusConsumerApplied}, {"identity/mfa", StatusConsumerNotApplicable}})
 			}
 			if success {
 				if _, e := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), string(b.UserID)); e != nil {

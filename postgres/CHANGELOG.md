@@ -195,13 +195,20 @@
   `ErrUserAnonymizeSettlementPending` and reserves nothing; a database
   without the whole owner-application chain is `ForbiddenError`.
 
-- Add `Work.StagePasswordCompromiseConsumerOutcome`. During its own
-  ApplyFeature, the password compromise owner stages the outcome of a
-  synchronous consumer (identity/password, identity/session,
-  capability/postgres or identity/mfa) whose effects that Work already
-  applied. The cascade's admission acknowledges it in the same commit,
-  through the status consumer acknowledgement ledger. Any other caller,
-  consumer, outcome or a repeat poisons the Work.
+- Replace `Work.StagePasswordCompromiseConsumerOutcome`, which nothing
+  called, with kernel-invoked consumers. A registered
+  `PasswordCompromiseConsumerContributor` (identity/session,
+  capability/postgres or identity/mfa) is invoked by the coordinator after
+  the compromise owner's successful ApplyFeature, scoped to itself through
+  `Work.PasswordCompromiseConsumerScope`, and the outcome it returns is
+  acknowledged with the cascade's admission; identity/password is
+  acknowledged as applied once the owner succeeds. A compromise plan must
+  select every registered consumer contributor. An error, a panic or an
+  outcome other than applied or not_applicable aborts the compromise. The
+  compromise now always writes acknowledgements, so a deployment must
+  install `StatusConsumerAcknowledgementMigrationSource` first.
+  `RecoveryWork.RecoverPasswordCompromiseConsumer` recovers a consumer from
+  its acknowledgement.
 
 - `ReadAbandonedFeatureBinding` answers `ErrAbandonedFeatureSettled` for a
   command of exactly the feature that already reached a terminal state, so
