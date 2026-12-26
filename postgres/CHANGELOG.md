@@ -109,6 +109,10 @@
   admits no other erasure of that route's input. After erasure the key
   stays permanently fenced: recovery answers NotCommitted, and a same-key
   retry conflicts because the input that would restore it is gone.
+- Add `UserAnonymizeAuditApplication`, the owner application for the audit
+  user anonymization consumer (go-audit postgres
+  `UserAnonymizeAuditContributor`). It accepts only a first-checkpoint
+  Applied or NotApplicable closure.
 - Breaking: the admin password set success audit no longer carries the
   free-text reason in the record. `admin.reason` holds
   `AuditFreeTextReference`, and `StagedAudit.FreeText` carries the original
