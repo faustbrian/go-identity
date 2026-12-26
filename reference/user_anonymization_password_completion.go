@@ -86,7 +86,7 @@ func (f FeatureSet) UserAnonymizationPasswordCompletion() (*UserAnonymizationPas
 	if f.state.closed || graph == nil || !graph.composed || graph.userAnonymization == nil || graph.userAnonymization.passwordCompletion == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return &UserAnonymizationPasswordCompletionWorker{service: UserAnonymizationService{state: f.state}}, nil
+	return &UserAnonymizationPasswordCompletionWorker{service: UserAnonymizationService(f)}, nil
 }
 
 // Complete records the sole identity/password checkpoint once the residue
