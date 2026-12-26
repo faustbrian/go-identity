@@ -208,9 +208,10 @@ func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command ris
 	if b.PreparedAt.After(appNow) {
 		return risk.CounterResult{}, risk.ErrInvalidCounterCommand
 	}
-	// A command prepared a whole window ago may be a retry of an attempt the
-	// prune already retired; never charge it afresh.
-	if appNow.Sub(b.PreparedAt) >= b.Window {
+	// A command prepared at least DurableCounterPruneAge ago may be a retry of
+	// an attempt the prune already retired; never charge it afresh. Younger
+	// commands, including ones prepared before a long user step, still charge.
+	if appNow.Sub(b.PreparedAt) >= DurableCounterPruneAge {
 		return risk.CounterResult{}, VelocityAttemptExpiredError{}
 	}
 	// Windows and observations stay on the database clock that stamps them.

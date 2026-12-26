@@ -119,9 +119,13 @@ func TestDurableCounterPruneRetiresExpiredUserDigests(t *testing.T) {
 	if _, retained, err := store.RetainedThrough(ctx, "unlisted-tenant", time.Now()); err != nil || retained {
 		t.Fatal("an unlisted tenant reported retained history", err)
 	}
-	// A retry prepared a whole window ago never charges afresh.
+	// A command prepared before a long user step still charges, but one old
+	// enough to be a retry of pruned history never charges afresh.
+	if _, err := store.Mutate(ctx, prepare(time.Now().Add(-10*time.Minute), "slow")); err != nil {
+		t.Fatal("a command prepared within the prune age was refused", err)
+	}
 	var expired VelocityAttemptExpiredError
-	if _, err := store.Mutate(ctx, prepare(time.Now().Add(-time.Hour), "stale")); !errors.As(err, &expired) {
+	if _, err := store.Mutate(ctx, prepare(time.Now().Add(-DurableCounterPruneAge-time.Second), "stale")); !errors.As(err, &expired) {
 		t.Fatal("a stale retry was charged afresh", err)
 	}
 	// Both scans are index-backed.
