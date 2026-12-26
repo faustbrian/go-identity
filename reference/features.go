@@ -1155,6 +1155,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if userAnonymization != nil {
+		userAnonymization.composition = newUserAnonymizationComposition(c, profiles)
+	}
 	selfDeletion, err := composeSelfDeletion(c, d, passwordVerificationOwner, sessionOwner)
 	if err != nil {
 		return err

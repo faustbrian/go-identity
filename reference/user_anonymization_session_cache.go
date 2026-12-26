@@ -141,7 +141,7 @@ func (w *UserAnonymizationSessionCacheWorker) ApplyToOwner(ctx context.Context, 
 	if cache.application == nil {
 		return kernel.AppliedUserAnonymizeSession{}, identity.UnavailableError{}
 	}
-	return cache.application.Apply(ctx, scope)
+	return userAnonymizationOwnerApplication(cache.application.Apply(ctx, scope))
 }
 
 // ApplicationStatus reads only the original Valkey owner application when
@@ -155,7 +155,7 @@ func (w *UserAnonymizationSessionCacheWorker) ApplicationStatus(ctx context.Cont
 	if cache.application == nil {
 		return kernel.AppliedUserAnonymizeSession{}, identity.UnavailableError{}
 	}
-	return cache.application.Status(ctx, scope)
+	return userAnonymizationOwnerApplication(cache.application.Status(ctx, scope))
 }
 
 func (w *UserAnonymizationSessionCacheWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *userAnonymizationSessionCacheState, error) {

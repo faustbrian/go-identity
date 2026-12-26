@@ -383,6 +383,9 @@ func (AdminUserAnonymizeSession) MarshalText() ([]byte, error) {
 type UserAnonymizationService struct{ state *storeState }
 
 type userAnonymizationState struct {
+	// composition is the set of lifecycle consumers this graph composes,
+	// which startup records and the never-composed absence proof reads.
+	composition *userAnonymizationComposition
 	// eraseAbortedPreparations mirrors the implied erasure selection.
 	eraseAbortedPreparations bool
 	// eraseExpiredRequestInputs mirrors the implied expiry erasure selection.

@@ -93,7 +93,7 @@ func (w *UserAnonymizationRiskWorker) ApplyToOwner(ctx context.Context, scope ke
 	if !w.service.state.features.userAnonymization.ownerApplicationsComposed() {
 		return kernel.AppliedUserAnonymizeRisk{}, identity.UnavailableError{}
 	}
-	return state.application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(state.application.Apply(call, scope))
 }
 
 // ApplicationStatus returns the owner's original application.
@@ -109,7 +109,7 @@ func (w *UserAnonymizationRiskWorker) ApplicationStatus(ctx context.Context, sco
 	if !w.service.state.features.userAnonymization.ownerApplicationsComposed() {
 		return kernel.AppliedUserAnonymizeRisk{}, identity.UnavailableError{}
 	}
-	return state.application.Status(call, scope)
+	return userAnonymizationOwnerApplication(state.application.Status(call, scope))
 }
 
 func (w *UserAnonymizationRiskWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *userAnonymizationRiskState, error) {

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- User anonymization adds the composition ledger (history
+  `identity_user_anonymization_composition`, owner identity/postgres):
+  `identity.composed_lifecycle_consumers` and the single-row
+  `identity.composition_ledger`, whose `predates_users` records whether
+  accounts existed when it was created. Initialize records every lifecycle
+  consumer the graph composes, after its other startup checks and before
+  any feature serves, under an update of the ledger row. The graph's
+  never-composed absence proof (`postgres.UserAnonymizeConsumerAbsence`)
+  answers true only for a consumer that no graph on the database recorded
+  or installed a history for and whose storage holds no rows for the user;
+  it takes FOR SHARE on the ledger row, so a concurrent composition waits.
+  Consumers whose storage lives in a configured schema with no default
+  (identity/oauth, identity/oauth/onetap, oauth-server, oauth-server/oidc)
+  are never proven absent, nor are off-database consumers or consumers
+  without a witnessing native history once the ledger predates the
+  accounts.
+  These limits fail closed: such a consumer stays open and named, so
+  settlement stays pending rather than closing on an unproven absence.
+  Owner application Apply and Status answer a consumer settlement closed
+  as never composed with the terminal
+  `UserAnonymizationConsumerNeverComposedError`.
+
 - The velocity prune watermark history (`identity_risk_velocity_prune`) is no
   longer part of the Reference plan, so existing velocity graphs keep
   exactly their installed histories: apply `StoreSet.VelocityPruneMigrationSource`

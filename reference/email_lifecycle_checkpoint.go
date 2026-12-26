@@ -83,7 +83,7 @@ func (w *EmailLifecycleCheckpointWorker) ApplyToOwner(ctx context.Context, scope
 		return kernel.AppliedUserAnonymizeEmail{}, err
 	}
 	defer done()
-	return w.application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(w.application.Apply(call, scope))
 }
 
 // ApplicationStatus reads the retained owner record without reapplying it.
@@ -96,5 +96,5 @@ func (w *EmailLifecycleCheckpointWorker) ApplicationStatus(ctx context.Context, 
 		return kernel.AppliedUserAnonymizeEmail{}, err
 	}
 	defer done()
-	return w.application.Status(call, scope)
+	return userAnonymizationOwnerApplication(w.application.Status(call, scope))
 }

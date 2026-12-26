@@ -69,7 +69,7 @@ func (w *UserAnonymizationOAuthWorker) ApplyToOwner(ctx context.Context, scope k
 		return kernel.AppliedUserAnonymizeOAuth{}, err
 	}
 	defer done()
-	return application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(application.Apply(call, scope))
 }
 
 // ApplicationStatus reads the retained owner record without reapplying it.
@@ -79,7 +79,7 @@ func (w *UserAnonymizationOAuthWorker) ApplicationStatus(ctx context.Context, sc
 		return kernel.AppliedUserAnonymizeOAuth{}, err
 	}
 	defer done()
-	return application.Status(call, scope)
+	return userAnonymizationOwnerApplication(application.Status(call, scope))
 }
 
 func (w *UserAnonymizationOAuthWorker) enterApplication(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *kernel.UserAnonymizeOAuthApplication, error) {

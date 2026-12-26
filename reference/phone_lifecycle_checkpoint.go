@@ -83,7 +83,7 @@ func (w *PhoneLifecycleCheckpointWorker) ApplyToOwner(ctx context.Context, scope
 		return kernel.AppliedUserAnonymizePhone{}, err
 	}
 	defer done()
-	return w.application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(w.application.Apply(call, scope))
 }
 
 // ApplicationStatus reads the retained owner record without reapplying it.
@@ -96,7 +96,7 @@ func (w *PhoneLifecycleCheckpointWorker) ApplicationStatus(ctx context.Context, 
 		return kernel.AppliedUserAnonymizePhone{}, err
 	}
 	defer done()
-	return w.application.Status(call, scope)
+	return userAnonymizationOwnerApplication(w.application.Status(call, scope))
 }
 
 // PurgeExpiredPhoneVerificationHistory deletes at most limit (1..1000)

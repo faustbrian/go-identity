@@ -104,7 +104,7 @@ func (w *UserAnonymizationOAuthServerWorker) ApplyToOwner(ctx context.Context, s
 	if application == nil {
 		return kernel.AppliedUserAnonymizeOAuthServer{}, identity.InvalidInputError{Field: "reference_user_anonymization_oauth_server_consumer"}
 	}
-	return application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(application.Apply(call, scope))
 }
 
 // ApplicationStatus returns the owner's original application of the consumer.
@@ -118,7 +118,7 @@ func (w *UserAnonymizationOAuthServerWorker) ApplicationStatus(ctx context.Conte
 	if application == nil {
 		return kernel.AppliedUserAnonymizeOAuthServer{}, identity.InvalidInputError{Field: "reference_user_anonymization_oauth_server_consumer"}
 	}
-	return application.Status(call, scope)
+	return userAnonymizationOwnerApplication(application.Status(call, scope))
 }
 
 func (w *UserAnonymizationOAuthServerWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *userAnonymizationOAuthServerState, error) {

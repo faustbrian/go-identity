@@ -88,7 +88,7 @@ func (w *UserAnonymizationImpersonationReasonWorker) ApplyToOwner(ctx context.Co
 		return kernel.AppliedUserAnonymizeImpersonation{}, err
 	}
 	defer done()
-	return application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(application.Apply(call, scope))
 }
 
 // ApplicationStatus reads the retained owner record without reapplying it.
@@ -98,7 +98,7 @@ func (w *UserAnonymizationImpersonationReasonWorker) ApplicationStatus(ctx conte
 		return kernel.AppliedUserAnonymizeImpersonation{}, err
 	}
 	defer done()
-	return application.Status(call, scope)
+	return userAnonymizationOwnerApplication(application.Status(call, scope))
 }
 
 func (w *UserAnonymizationImpersonationReasonWorker) enterApplication(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *kernel.UserAnonymizeImpersonationApplication, error) {

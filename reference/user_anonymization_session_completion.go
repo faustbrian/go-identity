@@ -99,7 +99,7 @@ func (w *UserAnonymizationSessionCompletionWorker) ApplyToOwner(ctx context.Cont
 		return kernel.AppliedUserAnonymizeSession{}, err
 	}
 	defer done()
-	return application.Apply(ctx, scope)
+	return userAnonymizationOwnerApplication(application.Apply(ctx, scope))
 }
 
 // ApplicationStatus reads only the owner's retained application for the
@@ -110,7 +110,7 @@ func (w *UserAnonymizationSessionCompletionWorker) ApplicationStatus(ctx context
 		return kernel.AppliedUserAnonymizeSession{}, err
 	}
 	defer done()
-	return application.Status(ctx, scope)
+	return userAnonymizationOwnerApplication(application.Status(ctx, scope))
 }
 
 func (w *UserAnonymizationSessionCompletionWorker) enterApplication(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *kernel.UserAnonymizeSessionApplication, error) {

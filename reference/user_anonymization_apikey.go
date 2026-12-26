@@ -103,7 +103,7 @@ func (w *UserAnonymizationAPIKeyWorker) apply(ctx context.Context, scope kernel.
 	if application == nil {
 		return kernel.AppliedUserAnonymizeAPIKey{}, identity.UnavailableError{}
 	}
-	return application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(application.Apply(call, scope))
 }
 
 func (w *UserAnonymizationAPIKeyWorker) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *apikeypg.UserAnonymization, error) {

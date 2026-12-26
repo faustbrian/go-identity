@@ -138,7 +138,7 @@ func (w *UserAnonymizationMFAMaterialWorker) ApplyToOwner(ctx context.Context, s
 		return kernel.AppliedUserAnonymizeMFA{}, err
 	}
 	defer done()
-	return state.application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(state.application.Apply(call, scope))
 }
 
 // ApplicationStatus reads the retained owner record without reapplying it.
@@ -148,7 +148,7 @@ func (w *UserAnonymizationMFAMaterialWorker) ApplicationStatus(ctx context.Conte
 		return kernel.AppliedUserAnonymizeMFA{}, err
 	}
 	defer done()
-	return state.application.Status(call, scope)
+	return userAnonymizationOwnerApplication(state.application.Status(call, scope))
 }
 
 func (w *UserAnonymizationMFAMaterialWorker) enterCompletion(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *mfaCompletionState, error) {

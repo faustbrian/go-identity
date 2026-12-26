@@ -77,7 +77,7 @@ func (w *UserAnonymizationLocalePreferenceWorker) ApplyToOwner(ctx context.Conte
 		return kernel.AppliedUserAnonymizeLocale{}, err
 	}
 	defer done()
-	return application.Apply(call, scope)
+	return userAnonymizationOwnerApplication(application.Apply(call, scope))
 }
 
 // ApplicationStatus reads the retained owner record without reapplying it.
@@ -87,7 +87,7 @@ func (w *UserAnonymizationLocalePreferenceWorker) ApplicationStatus(ctx context.
 		return kernel.AppliedUserAnonymizeLocale{}, err
 	}
 	defer done()
-	return application.Status(call, scope)
+	return userAnonymizationOwnerApplication(application.Status(call, scope))
 }
 
 func (w *UserAnonymizationLocalePreferenceWorker) enterApplication(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *kernel.UserAnonymizeLocaleApplication, error) {
