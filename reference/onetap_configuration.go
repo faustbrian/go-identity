@@ -38,14 +38,23 @@ type OneTapConfiguration struct {
 	// Link explicitly selects the signed-in explicit link profile, only with
 	// direct assertion completion: a password-signed-in user starts a flow
 	// bound to their session and the callback links the provider identity to
-	// them. It issues no session. Nil selects no linking.
+	// them. It issues no session. Nil selects no linking. The deployment's
+	// authorization policy must admit a signed-in user (SubjectUser) for
+	// identity.oauth.onetap-start and identity.oauth.onetap-callback on the
+	// identity.request-admission resource, their own identity.user resource
+	// and the identity.anonymous-flow resource; otherwise every link start,
+	// callback and recovery is Forbidden.
 	Link *OneTapLinkConfiguration
+	// RetainLinkHistory keeps the link grant column step (identity_onetap_oauth
+	// v3) listed after Link is deselected, like the other Retain*History flags.
+	RetainLinkHistory bool
 }
 
 // OneTapLinkConfiguration selects the signed-in link profile. ConfigurationID
 // names this link completion's frozen configuration (1..128 ASCII). CSRFKeys
 // are the graph's existing session synchronizer keys (1..4) that verify the
-// signed-in browser's X-CSRF-Token.
+// signed-in browser's X-CSRF-Token; each must be one of the graph session's
+// CSRFKeys, which the configuration checks at startup.
 type OneTapLinkConfiguration struct {
 	ConfigurationID string
 	CSRFKeys        []session.CSRFKey
@@ -64,6 +73,7 @@ type oneTapState struct {
 	start           *oauthpg.OneTapStartService
 	complete        *oauthpg.OneTapCompletionService
 	linkStart       *oauthpg.OneTapStartService
+	retainLink      bool
 	linkComplete    *oauthpg.OneTapLinkCompletionService
 	profile         oauth.ProviderProfile
 	issuance        session.PreAuthIssuerConfig
@@ -97,7 +107,7 @@ func validateOneTapSelection(c StoreConfiguration) error {
 	if c.OneTap.Signup != nil && (!c.OneTap.DirectAssertion || c.OneTap.Redirect || c.OneTap.Completion == nil || c.OneTap.Signup.PolicyVersion == 0) {
 		return invalid
 	}
-	if l := c.OneTap.Link; l != nil && (!c.OneTap.DirectAssertion || c.OneTap.Redirect || c.OneTap.Completion == nil || l.ConfigurationID == "" || len(l.CSRFKeys) == 0 || len(l.CSRFKeys) > 4) {
+	if l := c.OneTap.Link; l != nil && (!c.OneTap.DirectAssertion || c.OneTap.Redirect || c.OneTap.Completion == nil || l.ConfigurationID == "" || len(l.CSRFKeys) == 0 || len(l.CSRFKeys) > 4 || !oneTapLinkKeysRetained(l.CSRFKeys, c.Session.CSRFKeys)) {
 		return invalid
 	}
 	if c.HTTPOneTap != nil && c.OTP.PreAuth == nil {
@@ -168,7 +178,7 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 	if err != nil {
 		return nil, err
 	}
-	state := &oneTapState{start: service, complete: complete, profile: start.Provider.Profile(), issuance: start.Issuance, signup: n.Signup != nil,
+	state := &oneTapState{start: service, complete: complete, retainLink: n.Link != nil || n.RetainLinkHistory, profile: start.Provider.Profile(), issuance: start.Issuance, signup: n.Signup != nil,
 		schema: start.Schema, session: execution.Repository, tenant: start.TenantID, audience: execution.Profile.Audience, duration: start.MaximumDuration, redirect: n.Redirect, directAssertion: n.DirectAssertion}
 	if selectedCompletion != nil {
 		completion := *selectedCompletion
@@ -245,3 +255,38 @@ func (OneTapConfiguration) Format(w fmt.State, _ rune) {
 }
 func (OneTapConfiguration) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
 func (OneTapConfiguration) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
+
+// oneTapLinkKeysRetained reports whether every link CSRF key is one of the
+// graph session's synchronizer keys, compared by an owned digest probe.
+func oneTapLinkKeysRetained(link, retained []session.CSRFKey) bool {
+	probe, err := session.ParseCSRFToken("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE")
+	if err != nil {
+		return false
+	}
+	binding := session.CSRFBinding{TenantID: "reference-link-key-probe", SessionID: "AQEBAQEBAQEBAQEBAQEBAQ", SessionVersion: 1}
+	for _, key := range link {
+		want, err := oneTapLinkKeyDigest(probe, key, binding)
+		if err != nil {
+			return false
+		}
+		found := false
+		for _, candidate := range retained {
+			if got, err := oneTapLinkKeyDigest(probe, candidate, binding); err == nil && got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func oneTapLinkKeyDigest(probe session.CSRFToken, key session.CSRFKey, binding session.CSRFBinding) (session.CSRFStateSpec, error) {
+	state, err := probe.Digest(key, binding)
+	if err != nil {
+		return session.CSRFStateSpec{}, err
+	}
+	return state.Bindings()
+}

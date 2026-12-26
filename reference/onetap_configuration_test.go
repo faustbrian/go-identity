@@ -1,10 +1,12 @@
 package reference
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/session"
 )
 
 func TestOneTapSelectionDoesNotDisappearInAnUnrelatedGraph(t *testing.T) {
@@ -36,5 +38,23 @@ func TestOneTapSelectionDoesNotDisappearInAnUnrelatedGraph(t *testing.T) {
 				t.Fatalf("foreign graph did not reject One Tap selection before composing: %v", err)
 			}
 		})
+	}
+}
+
+func TestOneTapLinkKeysMustBeSessionKeys(t *testing.T) {
+	key := func(version uint32, b byte) session.CSRFKey {
+		t.Helper()
+		k, err := session.NewCSRFKey(version, bytes.Repeat([]byte{b}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	a, b, other := key(1, 11), key(2, 12), key(1, 13)
+	if !oneTapLinkKeysRetained([]session.CSRFKey{b}, []session.CSRFKey{a, b}) {
+		t.Fatal("a session synchronizer key was refused for the link")
+	}
+	if oneTapLinkKeysRetained([]session.CSRFKey{other}, []session.CSRFKey{a, b}) {
+		t.Fatal("a key outside the session's synchronizer keys was accepted for the link")
 	}
 }

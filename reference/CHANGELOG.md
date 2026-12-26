@@ -321,7 +321,12 @@
   the callback links the provider identity to them without issuing a session;
   a retried callback after a lost answer is recovered as linked. It installs
   the link grant column and pins http/oauth and oauth/postgres with the link
-  mode and flow-bound recovery.
+  mode and flow-bound recovery. The deployment's authorization policy must
+  admit a signed-in user (SubjectUser) for `identity.oauth.onetap-start` and
+  `identity.oauth.onetap-callback` on `identity.request-admission`, their own
+  `identity.user` and `identity.anonymous-flow`, or every link is Forbidden.
+  `Link.CSRFKeys` must be session synchronizer keys; `RetainLinkHistory` keeps
+  the link grant step listed after Link is deselected.
 - Username and verified-phone password sign-in can offer security keys:
   list "security-key" in Username.TOTP.Challenge.AllowedMethods or
   PhoneSignin.TOTP.Challenge.AllowedMethods with SecurityKeys.Assertion

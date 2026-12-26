@@ -46,3 +46,20 @@ selected with `OneTap.Signup`; it does not broaden this linked-account default.
 The optional [registered connection-epoch profile](onetap_provider_disable.md)
 fences Start and callback against provider disable and stale re-enable without
 claiming lifecycle retirement or acknowledgement.
+
+## Signed-in explicit link
+
+Set `OneTap.Link` with a `ConfigurationID` and the graph session's
+synchronizer `CSRFKeys` to let a password-signed-in user link a One Tap
+identity to their own account. On the same two routes, the `X-CSRF-Token`
+header selects link mode and requires the original session cookie; a session
+cookie without it stays a sign-in. The callback answers
+`{"status":"linked","commitOutcome":"committed","commandID":...}` and issues no
+session; a retried callback within the flow's lifetime after a lost answer is
+recovered from the original flow cookie. The deployment's authorization policy
+must admit a signed-in user (`SubjectUser`) for `identity.oauth.onetap-start`
+and `identity.oauth.onetap-callback` on the `identity.request-admission`
+resource, their own `identity.user` resource and the `identity.anonymous-flow`
+resource; without those grants every link start, callback and recovery is
+Forbidden. Set `RetainLinkHistory` to keep the installed link grant step listed
+after deselecting `Link`.

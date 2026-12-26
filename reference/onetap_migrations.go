@@ -54,8 +54,9 @@ func (s StoreSet) oneTapMigrationCatalog(ctx context.Context, catalog []migratio
 	history := append(rp, grants...)
 	owners := map[migrations.Version]ModuleID{1: "identity/oauth/postgres", 2: "identity/oauth/postgres"}
 	guards := []migrationGuard{{version: 1, schema: n.schema}, {version: 2, schema: n.schema, tables: []string{"onetap_callback_grants"}}}
-	if n.linkStart != nil {
-		// The signed-in link records its initiating user beside the grant.
+	if n.retainLink {
+		// The signed-in link records its initiating user beside the grant;
+		// Link or RetainLinkHistory keeps this applied step listed.
 		link, err := (oauthpg.OneTapLinkCallbackGrantMigrationSource{Schema: n.schema, Version: 3}).Load(ctx)
 		if err != nil {
 			return nil, err
