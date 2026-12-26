@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	bearerauth "github.com/faustbrian/go-authentication/v2"
 	auth "github.com/faustbrian/go-authentication/v3"
@@ -86,6 +87,35 @@ func testPublicCheckAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn,
 		})
 	}
 	recoveryReaders.Wait()
+	// A check inside an active lockout is a definite denial with nothing
+	// charged, even for the correct code; never an unknown commit.
+	// Lockouts only move forward, so this one is short and is waited out.
+	var lockedUntil time.Time
+	if err := db.QueryRow(ctx, `WITH changed AS (UPDATE otp_store.lockouts SET version=version+1,blocked_until=clock_timestamp()+interval '2 seconds' WHERE tenant_id=$1 RETURNING blocked_until) SELECT max(blocked_until) FROM changed`, string(send.TenantID)).Scan(&lockedUntil); err != nil {
+		t.Fatal(err)
+	}
+	locked, err := service.Check(ctx, request)
+	if err == nil || locked.Valid || locked.Outcome != identity.CommitOutcomeNotCommitted || locked.CommandID == "" {
+		t.Fatal("a check inside a lockout was not a definite denial", err, locked.Outcome)
+	}
+	recovery.Recovery = locked.Recovery
+	if again, err := restarted.RecoverCheck(ctx, recovery); err == nil || again != locked {
+		t.Fatal("a locked-out check's recovery changed its outcome", err)
+	}
+	recovery.Recovery = checked.Recovery
+	for {
+		var now time.Time
+		if err := db.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			t.Fatal(err)
+		}
+		if !now.Before(lockedUntil) {
+			break
+		}
+		time.Sleep(lockedUntil.Sub(now))
+	}
+	if err := db.QueryRow(ctx, `SELECT used_attempts,failed_attempts,checks FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, string(send.TenantID), string(issued.CommandID)).Scan(&used, &failed, &checks); err != nil || used != 1 || failed != 0 || checks != 1 {
+		t.Fatal("a locked-out check was charged", used, failed, checks, err)
+	}
 	wrong := request
 	wrong.Code, _ = auth.NewOneTimeCode("000000")
 	if message.Body == "000000" {
@@ -106,8 +136,14 @@ func testPublicCheckAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn,
 	if used != 2 || failed != 1 || checks != 2 || state != "issued" {
 		t.Fatal("recovery recharged or check consumed")
 	}
-	if capped, err := service.Check(ctx, request); err == nil || capped.Valid {
-		t.Fatal("separate check allowance bypassed")
+	capped, err := service.Check(ctx, request)
+	if err == nil || capped.Valid || capped.Outcome != identity.CommitOutcomeNotCommitted || capped.CommandID == "" {
+		t.Fatal("a check past the separate allowance was not a definite denial", err, capped.Outcome)
+	}
+	cappedRecovery := recovery
+	cappedRecovery.Recovery = capped.Recovery
+	if again, err := restarted.RecoverCheck(ctx, cappedRecovery); err == nil || again != capped {
+		t.Fatal("a capped check's recovery changed its outcome", err)
 	}
 	if err := db.QueryRow(ctx, `SELECT used_attempts,failed_attempts,checks,state FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, string(send.TenantID), string(issued.CommandID)).Scan(&used, &failed, &checks, &state); err != nil {
 		t.Fatal(err)
@@ -123,6 +159,10 @@ func testPublicCheckAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn,
 	recovery.Recovery = checked.Recovery
 	if again, err := restarted.RecoverCheck(ctx, recovery); err != nil || again != checked {
 		t.Fatal("historical result replaced with current challenge state", err)
+	}
+	// A check on a terminal challenge is a definite denial, never a retry.
+	if spent, err := service.Check(ctx, request); err == nil || spent.Valid || spent.Outcome != identity.CommitOutcomeNotCommitted || spent.CommandID == "" {
+		t.Fatal("a check on a revoked challenge was not a definite denial", err, spent.Outcome)
 	}
 	denying := queryPolicy
 	denying.Authorization = checkDenyPolicy{}

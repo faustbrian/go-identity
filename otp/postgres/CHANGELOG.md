@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A metered `CheckService.Check` inside an active lockout, past the separate
+  check allowance or on a spent challenge is a definite not-committed denial
+  with its recovery, instead of an unknown or conflict outcome. Nothing more
+  is charged.
+
 - A consuming OTP attempt against an exhausted, expired or otherwise spent
   challenge, or inside an active lockout, is a definite charged-denial
   outcome (`otp.SigninDeniedError` for signin) with a working recovery,

@@ -310,9 +310,9 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 		return w.Query(ctx, sql, args...)
 	}
 	locked, _, err := p.lockout.loadLockouts(ctx, query, p.schema, continuation.Scope)
-	if !metered && errors.As(err, new(lockedOutError)) {
-		// A locked-out scope cannot verify any code: the attempt is a
-		// definite denial with nothing charged, journaled like a wrong code.
+	if errors.As(err, new(lockedOutError)) {
+		// A locked-out scope cannot verify or check any code: the attempt is
+		// a definite denial with nothing charged, journaled like a wrong code.
 		return kernel.OTPAttemptDenied, nil
 	}
 	if err != nil {
@@ -362,10 +362,11 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 		return 0, ErrInvalidCommand
 	}
 	snapshot, _ := row.challenge.Bindings()
-	if !metered && d.Outcome == otp.AttemptDenied && d.Version == snapshot.Version && snapshot.State != otp.ChallengeIssued {
+	if d.Outcome == otp.AttemptDenied && d.Version == snapshot.Version && (snapshot.State != otp.ChallengeIssued || metered && checksSpent(snapshot)) {
 		// A challenge that is already exhausted, expired or terminal can
-		// never verify: the attempt is a definite denial with nothing left
-		// to charge, journaled like a wrong code, never a reservation retry.
+		// never verify, and one whose check allowance is spent can never be
+		// checked: the attempt is a definite denial with nothing left to
+		// charge, journaled like a wrong code, never a reservation retry.
 		return kernel.OTPAttemptDenied, nil
 	}
 	if d.Outcome == otp.AttemptReserved || !metered && d.Outcome == otp.AttemptChecked || d.Version == snapshot.Version {
@@ -408,4 +409,11 @@ func (p *Contributor) RecoverParticipant(ctx context.Context, w kernel.RecoveryW
 		return p.recoverSignin(ctx, w)
 	}
 	return p.recoverConsuming(ctx, w)
+}
+
+// checksSpent reports a challenge whose separate check allowance is disabled
+// or used up: a metered check can no longer be counted against it.
+func checksSpent(s otp.ChallengeSpec) bool {
+	_, checks, err := s.Policy.Bindings()
+	return err == nil && (!checks.Enabled || s.Checks >= checks.MaximumChecks)
 }
