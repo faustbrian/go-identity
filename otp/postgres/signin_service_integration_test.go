@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -114,6 +115,13 @@ type publicSigninScenario struct {
 	sourceDenialSQL                                              string
 	firstPassword                                                string
 	phoneMFA                                                     *phoneMFAScenario
+	decoy                                                        bool
+}
+
+// A signin against a suppressed email send's decoy answers, and recovers,
+// exactly like a wrong code against a real send.
+func TestPublicSigninPostgresDecoyMatchesWrongCode(t *testing.T) {
+	testPublicSendPostgresScenario(t, false, false, &publicSigninScenario{anonymous: true, decoy: true})
 }
 
 func TestPublicSigninPostgresLostCommitAcknowledgment(t *testing.T) {
@@ -303,6 +311,10 @@ func testPublicSigninAndRecovery(t *testing.T, ctx context.Context, db *pgx.Conn
 	denied, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: sent.CommandID, Code: wrong})
 	if !errors.As(err, new(otp.SigninDeniedError)) || denied.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.SessionID != "" {
 		t.Fatal("wrong code was not the charged signin denial", err)
+	}
+	if scenario.decoy {
+		testPublicSigninDecoyParity(t, ctx, db, sender, service, request, wrong, publicSigninDenialShape(denied, err, sent.CommandID), denied)
+		return
 	}
 	deniedRecovery := otp.SigninRecoveryRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, Recovery: denied.Recovery}
 	for range 2 {
@@ -566,4 +578,58 @@ func (p *signinAdmissionInterleave) Decide(ctx context.Context, c authorization.
 		}
 	}
 	return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision}, nil
+}
+
+func testPublicSigninDecoyParity(t *testing.T, ctx context.Context, db *pgx.Conn, sender *SendService, service *SigninService, request otp.SendRequest, wrong auth.OneTimeCode, want string, real otp.SigninResult) {
+	t.Helper()
+	recovery := func(r otp.SigninResult) otp.SigninRecoveryRequest {
+		return otp.SigninRecoveryRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, Recovery: r.Recovery}
+	}
+	realHistory, err := service.RecoverSignin(ctx, recovery(real))
+	realSend, _ := real.Recovery.Bindings()
+	wantHistory := publicSigninDenialShape(realHistory, err, realSend.SendCommandID)
+	unknown := request
+	unknown.Destination, err = otp.NewDestinationInput("missing@example.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("public-signin-decoy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	suppressed, err := sender.Send(ctx, unknown)
+	if err != nil || suppressed.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("suppressed email signin send did not commit like a real one", err)
+	}
+	raw, _ := base64.RawURLEncoding.DecodeString(string(suppressed.CommandID))
+	decoy, err := service.Signin(ctx, otp.SigninRequest{TenantID: request.TenantID, UserID: request.UserID, Caller: request.Caller, Flow: request.Flow, SendCommandID: suppressed.CommandID, Code: wrong})
+	if got := publicSigninDenialShape(decoy, err, suppressed.CommandID); got != want {
+		t.Fatalf("an email decoy signin is distinguishable from a wrong code:\n got %s\nwant %s", got, want)
+	}
+	for range 2 {
+		history, err := service.RecoverSignin(ctx, recovery(decoy))
+		if got := publicSigninDenialShape(history, err, suppressed.CommandID); got != wantHistory {
+			t.Fatalf("an email decoy denial's history is distinguishable from a wrong code's:\n got %s\nwant %s", got, wantHistory)
+		}
+	}
+	var failed, sessions int
+	if err := db.QueryRow(ctx, `SELECT failed_attempts,(SELECT count(*) FROM session_store.session_issuances) FROM otp_store.challenges WHERE decoy AND issue_command_id=$1`, raw).Scan(&failed, &sessions); err != nil || failed != 1 || sessions != 0 {
+		t.Fatal("an email decoy signin was not charged exactly once without a session", failed, sessions, err)
+	}
+}
+
+// publicSigninDenialShape is everything a transport projects from a signin
+// result, with the random command, attempt and fingerprint values reduced to
+// their presence and length.
+func publicSigninDenialShape(result otp.SigninResult, err error, send identity.CommandID) string {
+	b, recoveryErr := result.Recovery.Bindings()
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	return fmt.Sprintf("denied=%t notCommitted=%t error=%q outcome=%d replayed=%t retry=%s token=%t csrf=%t cookie=%t session=%q continuation=%t recovery=%t send=%t attempt=%t attemptID=%d fingerprint=%d fingerprintKey=%d expected=%d digestKey=%d scope=%t",
+		errors.As(err, new(otp.SigninDeniedError)), errors.As(err, new(identity.NotCommittedError)), message, result.Issuance.CommitOutcome, result.Issuance.Replayed, result.Issuance.RetryAfter,
+		result.Issuance.Token != (session.Token{}), result.CSRFToken != (session.CSRFToken{}), result.Issuance.Cookie.Value != "", result.SessionID, result.Continuation != nil,
+		recoveryErr == nil, b.SendCommandID == send, result.Issuance.CommandID != "" && b.Attempt.CommandID == result.Issuance.CommandID,
+		len(b.Attempt.AttemptID), len(b.Attempt.Fingerprint), b.Attempt.FingerprintKeyVersion, b.ExpectedVersion, b.DigestKeyVersion, b.ScopeDigest != [32]byte{})
 }
