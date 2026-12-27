@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `SecurityKeyCompletionService` (`NewSecurityKeyCompletionService`,
+  `SecurityKeyCompletionConfig`), the native owner of
+  `identity.mfa.security-key-assert-verify`: it completes a password-MFA
+  continuation with a verified security-key assertion and issues the
+  session in one transaction. Add `SecurityKeyContinuations`
+  (`NewSecurityKeyContinuations`, `SecurityKeyContinuationsConfig`,
+  `SecurityKeyContinuationLane`), the per-lane continuation source the
+  assertion options owner authenticates against. Both moved from the
+  Reference composition unchanged.
+
 - Action primaries accept an OTP-backed organization profile:
   `NewActionTOTPPrimarySource` takes a factor source from
   `mfapostgres.NewOrganizationActionOTPFactorSource` as well, and authorizes
