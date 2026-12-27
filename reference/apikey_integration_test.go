@@ -483,7 +483,8 @@ func composeReferenceAPIKeyGraph(t *testing.T, c reference.StoreConfiguration, d
 	t.Helper()
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
-		t.Fatal("API-key actual bearer graph composition", err)
+		invalid, _ := errors.AsType[identity.InvalidInputError](err)
+		t.Fatal("API-key actual bearer graph composition", err, invalid.Field)
 	}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)

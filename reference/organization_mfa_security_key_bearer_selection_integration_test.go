@@ -87,5 +87,5 @@ func proveReferenceOrganizationMFASecurityKeyBearerSelection(t *testing.T, ctx c
 	if err != nil {
 		t.Fatal(err)
 	}
-	proveReferenceBearerOrganizationSelectionHTTPS(t, ctx, f, features, deps, config, user, bearer, "security-key")
+	proveReferenceBearerOrganizationSelectionHTTPS(t, ctx, f, features, deps, config, origin, user, bearer, "security-key")
 }

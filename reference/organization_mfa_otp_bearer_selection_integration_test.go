@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -108,7 +110,7 @@ func proveReferenceOrganizationMFAOTPBearerSelection(t *testing.T, ctx context.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	proveReferenceBearerOrganizationSelectionHTTPS(t, ctx, f, features, deps, config, user, bearer, "otp")
+	proveReferenceBearerOrganizationSelectionHTTPS(t, ctx, f, features, deps, config, origin, user, bearer, "otp")
 }
 
 // referenceBearerPrimary is a bearer graph's password primary that requires
@@ -179,8 +181,18 @@ func referenceBearerPasswordPrimary(t *testing.T, ctx context.Context, c referen
 // proveReferenceBearerOrganizationSelectionHTTPS creates an organization with a
 // completed bearer password/MFA session, selects it over HTTPS, and shows a
 // factor generation change ending the selected session.
-func proveReferenceBearerOrganizationSelectionHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, deps reference.ReferenceDependencies, config reference.ReferenceConfig, user identity.UserID, bearer, method string) {
+func proveReferenceBearerOrganizationSelectionHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, deps reference.ReferenceDependencies, config reference.ReferenceConfig, origin string, user identity.UserID, bearer, method string) {
 	t.Helper()
+	// A graph deployed under a DNS origin serves only that host; requests to
+	// the local TLS listener keep the selected Host.
+	selected, err := url.Parse(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := ""
+	if net.ParseIP(selected.Hostname()) == nil {
+		host = selected.Host
+	}
 	// The bearer session creates its own organization through the real owner,
 	// which also writes the organization's authority.
 	port, err := features.Organizations()
@@ -206,6 +218,9 @@ func proveReferenceBearerOrganizationSelectionHTTPS(t *testing.T, ctx context.Co
 		req, err := http.NewRequestWithContext(ctx, method, api.URL+path, bytes.NewBufferString(body))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if host != "" {
+			req.Host = host
 		}
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		if body != "" {

@@ -14,6 +14,9 @@
   security-key session can select an active organization. A bearer graph
   refuses a CSRF key, the phone primary, HTTP password sign-in and the
   HTTP security-key options and verify.
+- A bearer sign-in graph now refuses every password MFA HTTP route,
+  including the password/TOTP verify and recovery-code use forms
+  (`reference_http_mfa_transport`): bearer completion has no HTTP form.
 
 - Breaking: user anonymization erases passkey mapping state. A composition
   that selects `UserAnonymization` beside `Passkey` must set

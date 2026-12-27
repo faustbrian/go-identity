@@ -167,3 +167,27 @@ func TestPasswordSecurityKeyCompletionTransportIsExplicit(t *testing.T) {
 		t.Fatal("bearer security-key completion accepted a CSRF key")
 	}
 }
+
+// Bearer completion has no HTTP form: every password MFA route is refused
+// for a bearer sign-in graph.
+func TestBearerPasswordMFARoutesHaveNoHTTPForm(t *testing.T) {
+	for name, route := range map[string]func(*HTTPMFAConfiguration){
+		"TOTP verify":          func(h *HTTPMFAConfiguration) { h.PasswordTOTPVerify = true },
+		"recovery use":         func(h *HTTPMFAConfiguration) { h.PasswordRecoveryUse = true },
+		"OTP verify":           func(h *HTTPMFAConfiguration) { h.PasswordOTPVerify = true },
+		"OTP send":             func(h *HTTPMFAConfiguration) { h.PasswordOTPSend = true },
+		"security-key options": func(h *HTTPMFAConfiguration) { h.PasswordSecurityKeyOptions = true },
+		"security-key verify":  func(h *HTTPMFAConfiguration) { h.PasswordSecurityKeyVerify = true },
+	} {
+		c := bearerPasswordTOTPStore()
+		c.HTTPMFA = &HTTPMFAConfiguration{}
+		route(c.HTTPMFA)
+		if _, err := composeMFAHTTP(c, nil, nil); refusedField(t, err) != "reference_http_mfa_transport" {
+			t.Fatal("a bearer graph composed a password MFA HTTP route", name, err)
+		}
+		c.PasswordSignin.Native.Transport = password.CookieSignin
+		if _, err := composeMFAHTTP(c, nil, nil); refusedField(t, err) != "reference_http_mfa" {
+			t.Fatal("a cookie graph refused a password MFA HTTP route for its transport", name, err)
+		}
+	}
+}

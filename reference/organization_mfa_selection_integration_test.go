@@ -382,8 +382,15 @@ func referenceBearerOrganizationGraph(c reference.StoreConfiguration) (reference
 		ActiveSet: true, ActiveGet: true, SafeNamespace: "reference-organization-mfa-selection",
 		EmergencyMaximumKeys: httpSession.EmergencyMaximumKeys, Degraded: httpSession.Degraded,
 	}
-	httpSession.Transport, httpSession.TrustedOrigins = session.CredentialBearer, nil
-	c.HTTPSession = &httpSession
+	// The bearer session HTTP serves only reads: every cookie-only route of
+	// the cookie graph (refresh, last-login method, transfer, account
+	// sessions, self devices and revocation, labels, cookie cache) is
+	// unselected, keeping only the transport-neutral rate and enrichment.
+	c.HTTPSession = &reference.HTTPSessionConfiguration{
+		Transport: session.CredentialBearer, RateNamespace: httpSession.RateNamespace,
+		EmergencyMaximumKeys: httpSession.EmergencyMaximumKeys, Degraded: httpSession.Degraded,
+		Enrichment: httpSession.Enrichment, FamilyReplayRevocation: httpSession.FamilyReplayRevocation,
+	}
 	// A bearer graph cannot also serve the cookie HTTP completion, browser
 	// password verification or record the browser's last sign-in method.
 	c.HTTPMFA, c.HTTPPasswordVerification = nil, nil
