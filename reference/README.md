@@ -944,12 +944,22 @@ maximum cleanup duration. Use the same `identity-self` authority namespace
 for password signup and the authenticated session profile. Select native
 password verification with a matching `identity.user.anonymize` target,
 password/TOTP sessions, MFA enrollment, and the native Passkey adapter.
+A graph that composes Passkey or SecurityKeys must also set
+`UserAnonymizationConfiguration.WebAuthn`, and one that composes Passkey must
+set `UserAnonymizationConfiguration.Passkey`; each takes the consumer's current
+lifecycle acknowledgement key version and retained keys. Composition is
+refused with `reference_user_anonymization_webauthn` or
+`reference_user_anonymization_passkey` otherwise.
 
 Apply the selected transactional Reference plan first. Then apply
 `StoreSet.UserAnonymizationPasskeyMigrationSource()` using the native PostgreSQL
-migrations runner in `UserAnonymizationPasskeyMigrationNamespace`; its index
-is built concurrently outside a transaction. The selected graph will not
-initialize if either migration phase is missing or incompatible.
+migrations runner in `UserAnonymizationPasskeyMigrationNamespace`. It holds
+the passkey authority index and, with the passkey consumer, its checkpoint
+table and subject indexes; the indexes are built concurrently outside a
+transaction. With the webauthn consumer, apply
+`StoreSet.UserAnonymizationWebAuthnMigrations` the same way in
+`UserAnonymizationWebAuthnMigrationNamespace`. The selected graph will not
+initialize if any migration phase is missing or incompatible.
 
 Obtain `FeatureSet.UserAnonymization()` from the initialized graph. Call
 `Prepare` with a new command ID, the target tenant/user, reason, and the current
