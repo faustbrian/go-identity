@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `NewPermissionNarrowingSweeper` accepts a primary with a retained revision.
+  A stale key at the retained revision is decided and narrowed under its own
+  stored revision while the retained lease is open (enabled row and cutoff
+  held at database time); it keeps its revision and cutoff. After the cutoff
+  the sweeper skips it without failing the page.
+
 - `Rotate` now rotates a retained-revision key within its live verification
   lease (selected retained profile, enabled retained row and cutoff at
   database time). The old key is revoked at its own stored revision; the

@@ -69,14 +69,16 @@ type PermissionNarrowingSweeper struct {
 // NewPermissionNarrowingSweeper validates composition without I/O. users is a
 // NewService primary for user-owned keys; organizations, when non-nil, is a
 // NewOrganizationService primary for organization-owned keys. Both must select
-// a profile PermissionReductionStore supports and no retained revision, whose
-// older-revision keys the current profile cannot decode. Keys of a legacy
+// a profile PermissionReductionStore supports. A key at the primary's retained
+// revision is decided and narrowed under its own stored revision while the
+// retained lease is open, and skipped once it closes: verification already
+// denies it, and narrowing never renews its cutoff. Keys of a legacy
 // configuration are never swept. Under the Revoke disposition a sweep revokes
 // irreversibly every key whose owner's current policy dropped a permission,
 // dormant ones included, so a transient policy misconfiguration revokes keys
 // at the next page; prefer Narrow where that risk matters.
 func NewPermissionNarrowingSweeper(users, organizations *Service, c PermissionNarrowingConfig) (*PermissionNarrowingSweeper, error) {
-	if !scope(string(c.TenantID)) || !scope(string(c.ActorID)) || !reductionPrimary(users, false, c.ActorPolicyNamespace) || organizations != nil && !reductionPrimary(organizations, true, c.ActorPolicyNamespace) || users.config().RetainedRevision != nil || organizations != nil && organizations.config().RetainedRevision != nil {
+	if !scope(string(c.TenantID)) || !scope(string(c.ActorID)) || !reductionPrimary(users, false, c.ActorPolicyNamespace) || organizations != nil && !reductionPrimary(organizations, true, c.ActorPolicyNamespace) {
 		return nil, apikey.ErrInvalid
 	}
 	return &PermissionNarrowingSweeper{users: users, organizations: organizations, config: c}, nil
@@ -111,7 +113,7 @@ func (s *PermissionNarrowingSweeper) NarrowStalePermissions(ctx context.Context,
 	}
 	out := PermissionNarrowingPage{Next: after, Done: len(rows) < limit}
 	var failures []error
-	authorities := map[*Service]apikey.ConfigurationAuthorityBinding{}
+	authorities := map[narrowingAuthority]apikey.ConfigurationAuthorityBinding{}
 	for _, row := range rows {
 		narrowed, err := s.narrow(page, row, authorities)
 		if page.Err() != nil {
@@ -162,14 +164,26 @@ func (s *PermissionNarrowingSweeper) page(ctx context.Context, after PermissionN
 	return out, nil
 }
 
+// narrowingAuthority keys the per-page configuration authority read: a
+// primary's current and retained profiles share one configuration row, but
+// only the retained read holds the retained lease.
+type narrowingAuthority struct {
+	primary  *Service
+	retained bool
+}
+
 // narrow decides one key from its owner's current policy and, when the grant
 // shrinks, applies the reduction as its own command.
-func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRow, authorities map[*Service]apikey.ConfigurationAuthorityBinding) (bool, error) {
+func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRow, authorities map[narrowingAuthority]apikey.ConfigurationAuthorityBinding) (bool, error) {
 	primary := s.users
 	if s.organizations != nil && row.configuration == s.organizations.config().Configuration.Spec().ID && row.configuration != s.users.config().Configuration.Spec().ID {
 		primary = s.organizations
 	}
-	record, err := decodeRecord(row.wire, primary.config().Configuration)
+	profile, err := primary.recordConfiguration(row.configuration, row.wire)
+	if err != nil {
+		return false, identity.UnavailableError{}
+	}
+	record, err := decodeRecord(row.wire, profile)
 	if err != nil {
 		return false, identity.UnavailableError{}
 	}
@@ -183,14 +197,25 @@ func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRo
 		}
 		primary = s.organizations
 	}
-	// One configuration authority read per primary per page.
-	configuration, ok := authorities[primary]
+	base, retained := primary, primary.isRetainedRevision(profile)
+	if retained {
+		// The policy-bound retained profile exists only while its lease is
+		// open; a closed lease leaves the key to verification and retire.
+		selected, err := primary.selectedConfiguration(profile.Spec().ID, profile.Spec().Revision)
+		if err != nil {
+			return false, nil
+		}
+		primary = primary.withConfiguration(selected)
+	}
+	// One configuration authority read per primary and profile per page.
+	slot := narrowingAuthority{primary: base, retained: retained}
+	configuration, ok := authorities[slot]
 	if !ok {
 		var err error
 		if configuration, err = primary.configurationAuthority(ctx, s.config.TenantID); err != nil {
 			return false, err
 		}
-		authorities[primary] = configuration
+		authorities[slot] = configuration
 	}
 	binding := sourceBindingForRecord(record, configuration)
 	var current apikey.CurrentAuthority
@@ -204,7 +229,7 @@ func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRo
 			return false, err
 		}
 		record, current = observed.Record, currentOrganizationReductionAuthority(observed)
-		store, err = NewOrganizationPermissionReductionStore(primary, OrganizationPermissionReductionStoreConfig{TenantID: s.config.TenantID, OrganizationID: owner.OrganizationID, ActorID: s.config.ActorID, ActorPolicyNamespace: s.config.ActorPolicyNamespace})
+		store, err = NewOrganizationPermissionReductionStore(base, OrganizationPermissionReductionStoreConfig{TenantID: s.config.TenantID, OrganizationID: owner.OrganizationID, ActorID: s.config.ActorID, ActorPolicyNamespace: s.config.ActorPolicyNamespace})
 		if err != nil {
 			return false, err
 		}
@@ -219,11 +244,15 @@ func (s *PermissionNarrowingSweeper) narrow(ctx context.Context, row narrowingRo
 			return false, err
 		}
 		record, current = observed.Record, currentReductionAuthority(observed)
-		store, err = NewPermissionReductionStore(primary, PermissionReductionStoreConfig{TenantID: s.config.TenantID, UserID: owner.UserID, ActorID: s.config.ActorID, ActorPolicyNamespace: s.config.ActorPolicyNamespace})
+		store, err = NewPermissionReductionStore(base, PermissionReductionStoreConfig{TenantID: s.config.TenantID, UserID: owner.UserID, ActorID: s.config.ActorID, ActorPolicyNamespace: s.config.ActorPolicyNamespace})
 		if err != nil {
 			return false, err
 		}
 	}
+	// The store is composed on the current profile and then bound, like the
+	// legacy store, to the key's own profile for decoding, the decision and
+	// the fences, which hold the retained lease at database time.
+	store.primary = primary
 	command, err := identity.NewCommandID()
 	if err != nil {
 		return false, err

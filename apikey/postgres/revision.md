@@ -92,8 +92,9 @@ verification lease holds (enabled retained row, before the cutoff); it keeps
 or narrows the grant, never widens it, and rewrites neither the retained row
 nor the cutoff. `Rotate` revokes a retained key at its own revision within
 the same lease and issues a current-revision successor that keeps the original
-deadline but not the cutoff. Permission reduction on retained keys is not yet
-part of this profile and fails closed.
+deadline but not the cutoff. `PermissionNarrowingSweeper` narrows a stale
+retained key under its own stored revision while the lease is open, holding the
+retained row and cutoff at database time, and skips it once the lease closes.
 
 The existing USER and organization source observations/fences also preserve the
 cutoff. They cannot reset it by copying a selected configuration or taking a
