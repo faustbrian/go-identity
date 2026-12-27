@@ -53,9 +53,15 @@ retire the installed one after its cutoff:
    rule makes lossless. A live retained key, a retained key's effect, the
    cutoff not yet passed or a changed deployment refuses with `ConflictError`.
    The final call removes the retained row and advances the configuration
-   epoch once from `expectedVersion`; reruns report done.
-5. Drop `RetainedRevision` from every instance, then adopt the next revision
-   with `MigrateConfigurationRevision`.
+   epoch once from `expectedVersion`; reruns report done. Key operations
+   advance that epoch too, so on a busy tenant the final call often conflicts:
+   re-read the configuration row's `authority_version` and repeat only the
+   final call.
+5. Drop `RetainedRevision` from every instance, and `Config.RetainedConfiguration`
+   from every apikey/valkey cache configured directly (Reference derives it
+   from `RetainedRevision`). A leftover pass-through arm refuses definitely but
+   blocks constructing a cache for a later retained revision. Then adopt the
+   next revision with `MigrateConfigurationRevision`.
 
 A key of the retired revision then verifies as a definite refusal: a row stored
 at another revision of the configuration is no credential of the requested one.
