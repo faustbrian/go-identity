@@ -2495,7 +2495,14 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.passwordChange = passwordChangeOwner
 	s.features.mfaEnrollment = mfaEnrollmentOwner
 	s.features.mfaOTPEnrollment = mfaOTPEnrollmentOwner
-	s.features.registerOTPConsumer("mfaOTPEnrollment", mfaOTPEnrollmentOwner != nil, nil)
+	if mfaOTPEnrollmentOwner != nil {
+		confirmation, err := mfaOTPEnrollmentOwner.confirmationConsumerRecoverer()
+		if err != nil {
+			return err
+		}
+		s.features.registerOTPConsumer("mfaOTPEnrollment.confirmation", true, confirmation)
+		s.features.registerOTPConsumer("mfaOTPEnrollment.stepUp", mfaOTPEnrollmentOwner.active != nil, mfaOTPEnrollmentOwner.active)
+	}
 	s.features.passkey = passkeyOwner
 	s.features.mfaListing = mfaListingOwner
 	s.features.httpPasswordVerification = httpPasswordVerification

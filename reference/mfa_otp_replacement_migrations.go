@@ -16,6 +16,10 @@ import (
 // indexes required before native OTP replacement is ready.
 const MFAOTPReplacementIndexNamespace = "identity_mfa_otp_replacement_indexes"
 
+// MFAOTPReplacementBindingNamespace is the permanent ledger of the trigger
+// that keeps an OTP factor's replacement binding immutable.
+const MFAOTPReplacementBindingNamespace = "identity_mfa_otp_replacement_binding"
+
 func appendMFAOTPReplacementFactorHistory(ctx context.Context, catalog []migrationHistory, index int) ([]migrationHistory, error) {
 	h := &catalog[index]
 	source := mfapg.OTPReplacementMigrationSource{
@@ -33,6 +37,17 @@ func appendMFAOTPReplacementFactorHistory(ctx context.Context, catalog []migrati
 	h.guards = append(h.guards, migrationGuard{version: 21, schema: "identity_mfa",
 		columns:     []string{"otp_factors.replaces_factor_id", "otp_factors.replaces_version", "otp_factor_update_effects.replacement_factor_id"},
 		constraints: []string{"otp_factors.otp_replacement_binding", "otp_factor_update_effects.otp_factor_update_replacement_target"},
+	})
+	// The anonymization worker routes a pending OTP confirmation by its
+	// factor's replacement binding; this ledger makes that binding immutable.
+	guarded, err := (mfapg.OTPReplacementBindingGuardMigrationSource{Base: fixedMigrationSource(h.history), Version: 42}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog = append(catalog, migrationHistory{
+		namespace: MFAOTPReplacementBindingNamespace, history: guarded[len(guarded)-1:],
+		owners: map[migrations.Version]ModuleID{42: "identity/mfa/postgres"},
+		guards: []migrationGuard{{version: 42, schema: "identity_mfa", functions: []string{"guard_otp_replacement_binding"}}},
 	})
 	return append(catalog, migrationHistory{
 		namespace: MFAOTPReplacementIndexNamespace, history: steps[split:], nativeOnly: true, nativeAfterReference: true,

@@ -176,3 +176,17 @@ func (MFAOTPEnrollmentConfiguration) MarshalText() ([]byte, error) {
 func (MFAOTPEnrollmentConfiguration) LogValue() slog.Value {
 	return slog.StringValue("reference.MFAOTPEnrollmentConfiguration(redacted)")
 }
+
+// confirmationConsumerRecoverer is the anonymization recoverer for the OTP
+// confirmation route. With factor replacement composed, its confirmation
+// shares the enrollment confirmation's exact operation, so one recoverer
+// routes each pending confirmation to its owner by the factor it names.
+func (m *mfaOTPEnrollmentState) confirmationConsumerRecoverer() (otppg.UserAnonymizeOTPConsumerRecoverer, error) {
+	if m == nil || m.confirm == nil {
+		return nil, identity.InvalidInputError{Field: "reference_mfa_otp_confirmation_recoverer"}
+	}
+	if m.replacement == nil || m.replacement.confirm == nil {
+		return m.confirm, nil
+	}
+	return mfapg.NewOTPConfirmationConsumerRecoverer(m.confirm, m.replacement.confirm)
+}
