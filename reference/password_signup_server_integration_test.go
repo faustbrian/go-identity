@@ -1866,7 +1866,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.apiKeyQuotaReduction || extensions.apiKeyQuotaCacheReduction || extensions.apiKeyRetainedManagement {
 			configureReferenceAPIKeyQuotaReduction(t, &c)
 		}
-		if extensions.apiKeyValkeyProjection {
+		if extensions.apiKeyValkeyProjection || extensions.apiKeyValkeyRetained {
 			configureReferenceAPIKeyValkeyQuota(t, &c)
 		}
 		if extensions.oauthUserAPIKeyExchange {
