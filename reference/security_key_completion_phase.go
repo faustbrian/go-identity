@@ -85,7 +85,7 @@ func (p *securityKeyCompletionPhase) compose() error {
 		return err
 	}
 	p.delivery = &securityKeyCompletionDelivery{}
-	p.issuer, err = session.NewMFAPasswordSessionIssuerWithCSRF(p.delivery, p.state.native.Issuance, p.state.native.CSRFKey)
+	p.issuer, err = newSecurityKeyCompletionIssuer(p.delivery, p.state.native, p.state.bearer)
 	return err
 }
 

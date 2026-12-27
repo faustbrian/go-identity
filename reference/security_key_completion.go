@@ -77,6 +77,8 @@ type passwordSecurityKeyCompletionState struct {
 	evaluation  risk.Evaluator
 	identity    [32]byte
 	allowedRPID string
+	// bearer selects bearer-only session issuance for a bearer sign-in.
+	bearer bool
 }
 
 func invalidSecurityKeyCompletion() error {
@@ -97,6 +99,10 @@ func composeSecurityKeyCompletion(c StoreConfiguration, d ReferenceDependencies,
 	if !ok || keys == nil || d.PostgreSQL == nil || lanes == nil || c.SecurityKeys.Assertion == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil {
 		return nil, invalid
 	}
+	bearer, err := passwordSecurityKeyCompletionBearer(c)
+	if err != nil {
+		return nil, err
+	}
 	p, a := c.PasswordSignin.Native, c.SecurityKeys.Assertion.Native
 	if n.MaximumDuration < time.Millisecond || n.MaximumDuration > 5*time.Second || p.Coordinator.AdmissionPolicy == nil || p.Issuance.MaximumDuration <= 0 || p.Issuance.MaximumDuration > n.MaximumDuration {
 		return nil, invalid
@@ -112,7 +118,7 @@ func composeSecurityKeyCompletion(c StoreConfiguration, d ReferenceDependencies,
 	if err != nil {
 		return nil, invalid
 	}
-	if _, err := session.NewMFAPasswordSessionIssuerWithCSRF(&securityKeyCompletionDelivery{}, p.Issuance, p.CSRFKey); err != nil {
+	if _, err := newSecurityKeyCompletionIssuer(&securityKeyCompletionDelivery{}, p, bearer); err != nil {
 		return nil, invalid
 	}
 	crypto, err := envelope.NewService(keys)
@@ -127,7 +133,7 @@ func composeSecurityKeyCompletion(c StoreConfiguration, d ReferenceDependencies,
 	if _, err := webauthn.New(a.Protocol, webauthn.Dependencies{Store: store}); err != nil {
 		return nil, invalid
 	}
-	state := &passwordSecurityKeyCompletionState{pool: d.PostgreSQL, config: n, native: p, lanes: lanes, factors: factors, store: store, protocol: a.Protocol, crypto: crypto, custody: custody, evaluation: evaluator, allowedRPID: a.Protocol.RelyingParty.ID}
+	state := &passwordSecurityKeyCompletionState{pool: d.PostgreSQL, config: n, native: p, lanes: lanes, factors: factors, store: store, protocol: a.Protocol, crypto: crypto, custody: custody, evaluation: evaluator, allowedRPID: a.Protocol.RelyingParty.ID, bearer: bearer}
 	mac := hmac.New(sha256.New, []byte("reference-security-key-completion-v1"))
 	_, _ = mac.Write([]byte(n.ConfigurationID + "\x00" + n.PolicyID + "\x00" + a.Protocol.RelyingParty.ID))
 	copy(state.identity[:], mac.Sum(nil))
@@ -224,10 +230,39 @@ func (s *passwordSecurityKeyCompletionService) AssertVerify(ctx context.Context,
 	}
 	out.Session, err = p.issuer.Issue(ctx, bound)
 	out.Outcome = out.Session.CommitOutcome
-	if err == nil && out.Session.Token != (session.Token{}) {
+	// Bearer sessions carry no CSRF state to deliver.
+	if err == nil && out.Session.Token != (session.Token{}) && !p.state.bearer {
 		out.CSRFToken, err = bound.CSRFToken()
 	}
 	return out, err
+}
+
+// newSecurityKeyCompletionIssuer builds the selected issuance: bearer-only
+// with no CSRF key, or cookie sessions with CSRF.
+func newSecurityKeyCompletionIssuer(delivery session.IssueExecutor, p passwordpg.SigninConfig, bearer bool) (*session.SessionIssuer, error) {
+	if bearer {
+		if p.CSRFKey != (session.CSRFKey{}) {
+			return nil, invalidSecurityKeyCompletion()
+		}
+		return session.NewMFAPasswordBearerSessionIssuer(delivery, p.Issuance)
+	}
+	return session.NewMFAPasswordSessionIssuerWithCSRF(delivery, p.Issuance, p.CSRFKey)
+}
+
+// passwordSecurityKeyCompletionBearer selects the security-key completion's
+// session issuance from the sign-in transport, as password/TOTP does. Bearer
+// completion has no HTTP form, so a bearer graph also refuses the HTTP
+// security-key options and verify.
+func passwordSecurityKeyCompletionBearer(c StoreConfiguration) (bool, error) {
+	invalid := identity.InvalidInputError{Field: "reference_security_key_completion_transport"}
+	bearer, err := passwordTOTPCompletionBearer(c)
+	if err != nil {
+		return false, invalid
+	}
+	if bearer && c.HTTPMFA != nil && (c.HTTPMFA.PasswordSecurityKeyOptions || c.HTTPMFA.PasswordSecurityKeyVerify) {
+		return false, invalid
+	}
+	return bearer, nil
 }
 
 // RecoverAssertVerify reconciles only the exact original command under the

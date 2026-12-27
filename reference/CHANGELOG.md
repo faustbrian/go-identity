@@ -9,6 +9,11 @@
   bearer graph refuses a CSRF key, trusted devices, the phone primary, HTTP
   password sign-in and the HTTP OTP send and verify. Bearer completion has
   no HTTP form.
+- A BearerSignin password/security-key graph likewise completes the
+  security-key assertion with bearer-only sessions, so a password/
+  security-key session can select an active organization. A bearer graph
+  refuses a CSRF key, the phone primary, HTTP password sign-in and the
+  HTTP security-key options and verify.
 
 - Breaking: user anonymization erases passkey mapping state. A composition
   that selects `UserAnonymization` beside `Passkey` must set

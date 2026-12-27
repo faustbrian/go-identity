@@ -5,6 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
@@ -383,6 +384,12 @@ type organizationOAuthReadHTTPWitness interface {
 
 type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Client, string, *httptest.Server,
 	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
+
+// organizationBearerSelection reports a journey that composes organizations
+// for a bearer password/MFA session without the cookie organization journey.
+func (e signupGraphExtensions) organizationBearerSelection() bool {
+	return e.organizationMFAOTPBearer != nil || e.securityKeyAssertion != nil && e.securityKeyAssertion.bearerOrganization
+}
 
 type signupGraphExtensions struct {
 	// securityKeys selects security-key MFA storage for every MFA owner.
@@ -1557,7 +1564,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	// The user-anonymization policy already delegates organization actions to
 	// referenceOrganizationPolicy, so it stays selected with organizations.
-	if (extensions.organization || extensions.organizationMFAOTPBearer != nil || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil) && userAnonymizationPolicy == nil {
+	if (extensions.organization || extensions.organizationBearerSelection() || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil) && userAnonymizationPolicy == nil {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
 	if extensions.organizationFields != nil {
@@ -1856,9 +1863,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	var enforcementOrganization *reference.OrganizationConfiguration
-	// The OTP bearer journey composes organizations without the cookie
-	// organization journey, which would replace the password/OTP sign-in.
-	if extensions.organization || extensions.organizationMFAOTPBearer != nil {
+	// The bearer MFA journeys compose organizations without the cookie
+	// organization journey, which would replace their password/MFA sign-in.
+	if extensions.organization || extensions.organizationBearerSelection() {
 		configureReferenceOrganization(t, &c, origin)
 		if extensions.organizationRecipientDetailHTTP {
 			c.HTTPOrganization.RecipientInvitationDetails = true
@@ -1951,7 +1958,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Organization.ActiveTeamSelection = true
 		c.HTTPOrganization.ActiveTeamSet = true
 	}
-	if extensions.organizationMFATeam || extensions.organizationMFAOTPBearer != nil {
+	if extensions.organizationMFATeam || extensions.organizationBearerSelection() {
 		// The cookie MFA graph also composes active organization selection and
 		// installs its record suffix; its cookie sessions still cannot select.
 		c.Organization.ActiveSelection = true
@@ -4199,7 +4206,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			return features
 		}
 	}
-	if extensions.organization || extensions.organizationMFAOTPBearer != nil {
+	if extensions.organization || extensions.organizationBearerSelection() {
 		if c.Organization != nil {
 			if _, err := reference.ComposeWorkers(stores, providers, worker); err == nil {
 				t.Fatal("organization graph accepted missing selected invitation worker")
@@ -5642,7 +5649,7 @@ END $$`); err != nil {
 		})
 	}
 	var organizationHandler atomic.Pointer[http.Handler]
-	if extensions.organization || extensions.organizationMFAOTPBearer != nil || extensions.organizationMFAInvitationMine != nil {
+	if extensions.organization || extensions.organizationBearerSelection() || extensions.organizationMFAInvitationMine != nil {
 		initial := server.Handler()
 		organizationHandler.Store(&initial)
 		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -6357,6 +6364,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if fixture := extensions.securityKeyAssertion; fixture != nil && !fixture.phone && !fixture.username {
+		if fixture.bearerOrganization {
+			fixture.bearerOrganizationJourney = func(user identity.UserID, signer *ecdsa.PrivateKey, credential []byte) {
+				proveReferenceOrganizationMFASecurityKeyBearerSelection(t, ctx, f, c, deps, workerConfigs, config, origin, user, signer, credential)
+			}
+		}
 		if extensions.auditExportHTTPS {
 			fixture.auditExport = func(user identity.UserID, cookie *http.Cookie, csrf string) {
 				proveReferenceAuditInvestigationForCookie(t, ctx, f, features, auditGetPolicy, auditSearchPolicy, client, network.URL, origin,

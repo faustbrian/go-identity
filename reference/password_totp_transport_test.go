@@ -134,3 +134,36 @@ func TestPasswordOTPCompletionIssuerFollowsTransport(t *testing.T) {
 		t.Fatal("bearer OTP completion accepted a CSRF key")
 	}
 }
+
+func TestPasswordSecurityKeyCompletionTransportIsExplicit(t *testing.T) {
+	if bearer, err := passwordSecurityKeyCompletionBearer(bearerPasswordTOTPStore()); err != nil || !bearer {
+		t.Fatal("bearer sign-in did not select bearer security-key completion", err)
+	}
+	cookie := bearerPasswordTOTPStore()
+	cookie.PasswordSignin.Native.Transport = password.CookieSignin
+	cookie.HTTPMFA = &HTTPMFAConfiguration{PasswordSecurityKeyOptions: true, PasswordSecurityKeyVerify: true}
+	if bearer, err := passwordSecurityKeyCompletionBearer(cookie); err != nil || bearer {
+		t.Fatal("cookie sign-in did not select cookie security-key completion", err)
+	}
+	csrf, err := session.NewCSRFKey(1, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*StoreConfiguration){
+		"unknown transport":    func(c *StoreConfiguration) { c.PasswordSignin.Native.Transport = password.SigninTransport(99) },
+		"CSRF key":             func(c *StoreConfiguration) { c.PasswordSignin.Native.CSRFKey = csrf },
+		"phone primary":        func(c *StoreConfiguration) { c.PasswordSignin.Native.Phone = &phone.NumberPolicy{} },
+		"HTTP password signin": func(c *StoreConfiguration) { c.HTTPPasswordSignin = &HTTPPasswordSigninConfiguration{} },
+		"HTTP options":         func(c *StoreConfiguration) { c.HTTPMFA = &HTTPMFAConfiguration{PasswordSecurityKeyOptions: true} },
+		"HTTP verify":          func(c *StoreConfiguration) { c.HTTPMFA = &HTTPMFAConfiguration{PasswordSecurityKeyVerify: true} },
+	} {
+		c := bearerPasswordTOTPStore()
+		mutate(&c)
+		if _, err := passwordSecurityKeyCompletionBearer(c); refusedField(t, err) != "reference_security_key_completion_transport" {
+			t.Fatal("bearer security-key completion refusal for another reason", name, err)
+		}
+	}
+	if _, err := newSecurityKeyCompletionIssuer(&securityKeyCompletionDelivery{}, passwordpg.SigninConfig{CSRFKey: csrf}, true); err == nil {
+		t.Fatal("bearer security-key completion accepted a CSRF key")
+	}
+}

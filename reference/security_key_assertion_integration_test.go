@@ -60,6 +60,11 @@ type referenceSecurityKeyAssertionFixture struct {
 	// security-key session's cookie and synchronizer over HTTPS.
 	auditExport   func(identity.UserID, *http.Cookie, string)
 	auditExported bool
+	// bearerOrganization, when selected, recomposes the graph as a bearer
+	// graph right after the key is seeded and selects an organization with a
+	// bearer password/security-key session instead of the cookie journey.
+	bearerOrganization        bool
+	bearerOrganizationJourney func(user identity.UserID, signer *ecdsa.PrivateKey, credential []byte)
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -171,6 +176,11 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		t.Fatal(err)
 	}
 	credential := seedReferenceConfirmedSecurityKeyWith(t, ctx, f, user, host.Hostname(), origin, referenceSecurityKeyCOSE(signer))
+	if p.bearerOrganization {
+		p.bearerOrganizationJourney(user, signer, credential)
+		p.proven = true
+		return
+	}
 	flow, cookies, response, primary := signin()
 	callback := origin + "/reset"
 	if response.StatusCode != http.StatusOK || !primary.ChallengeRequired || primary.SignedIn || response.Header.Get("X-MFA-Token") == "" {
