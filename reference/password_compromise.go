@@ -180,22 +180,30 @@ func passwordCompromiseCascadeCatalog(ctx context.Context, catalog []migrationHi
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, migrationHistory{namespace: passwordCompromiseCascadeHistory, history: history[len(base):], owners: map[migrations.Version]ModuleID{5500: "identity/postgres", 5501: "identity/postgres"},
-		guards: []migrationGuard{{version: 5500, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "lifecycle.cascade.password_compromise"}}}), nil
+	catalog = append(catalog, migrationHistory{namespace: passwordCompromiseCascadeHistory, history: history[len(base):], owners: map[migrations.Version]ModuleID{5500: "identity/postgres", 5501: "identity/postgres"},
+		guards: []migrationGuard{{version: 5500, schema: "identity", constraints: []string{"status_cascades.identity_cascade_scope"}, constraintValue: "lifecycle.cascade.password_compromise"}}})
+	// Every committed compromise acknowledges its synchronous consumers in
+	// the status consumer acknowledgement ledger, so it follows the cascade.
+	acknowledgements, err := (kernel.StatusConsumerAcknowledgementMigrationSource{Version: 5502}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: statusConsumerAcknowledgementHistory, history: acknowledgements, owners: map[migrations.Version]ModuleID{5502: "identity/postgres"},
+		guards: []migrationGuard{{version: 5502, schema: "identity", tables: []string{"status_consumer_acknowledgements"}}}}), nil
 }
 
 // selectCredentialCompromiseLedgers returns the ledgers a selected compromise
 // owner requires: the evidence ledger, shared by password and passkey
-// compromise, and for a password compromise also its cascade ledger. A
-// missing one is Unavailable.
+// compromise, and for a password compromise also its cascade ledger and the
+// status consumer acknowledgement ledger. A missing one is Unavailable.
 func selectCredentialCompromiseLedgers(catalog []migrationHistory, password bool) ([]migrationHistory, error) {
 	required := 1
 	if password {
-		required = 2
+		required = 3
 	}
 	var selected []migrationHistory
 	for _, history := range catalog {
-		if history.namespace == "identity_credential_compromise" || password && history.namespace == passwordCompromiseCascadeHistory {
+		if history.namespace == "identity_credential_compromise" || password && (history.namespace == passwordCompromiseCascadeHistory || history.namespace == statusConsumerAcknowledgementHistory) {
 			selected = append(selected, history)
 		}
 	}
@@ -205,7 +213,10 @@ func selectCredentialCompromiseLedgers(catalog []migrationHistory, password bool
 	return selected, nil
 }
 
-const passwordCompromiseCascadeHistory = "identity_password_compromise_cascade"
+const (
+	passwordCompromiseCascadeHistory     = "identity_password_compromise_cascade"
+	statusConsumerAcknowledgementHistory = "identity_status_consumer_acknowledgement"
+)
 
 func (s StoreSet) requireCredentialCompromiseMigrations(ctx context.Context) error {
 	catalog, err := s.migrationCatalog(ctx)

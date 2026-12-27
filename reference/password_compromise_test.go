@@ -137,12 +137,17 @@ func TestPasswordCompromiseCascadeCatalogKeepsTheSharedPrefix(t *testing.T) {
 		return out
 	}
 	if !reflect.DeepEqual(versions("identity_phone_removal_kernel"), []migrations.Version{1900}) || !reflect.DeepEqual(versions("identity_phone_change_kernel"), []migrations.Version{1901}) ||
-		!reflect.DeepEqual(versions(adminMFAResetKernelHistory), []migrations.Version{5400, 5401}) || !reflect.DeepEqual(versions(passwordCompromiseCascadeHistory), []migrations.Version{5500, 5501}) {
+		!reflect.DeepEqual(versions(adminMFAResetKernelHistory), []migrations.Version{5400, 5401}) || !reflect.DeepEqual(versions(passwordCompromiseCascadeHistory), []migrations.Version{5500, 5501}) ||
+		!reflect.DeepEqual(versions(statusConsumerAcknowledgementHistory), []migrations.Version{5502}) {
 		t.Fatal("cascade storage versions changed")
+	}
+	// The acknowledgement ledger follows the cascade it acknowledges.
+	if n := len(alone); n < 2 || alone[n-2].namespace != passwordCompromiseCascadeHistory || alone[n-1].namespace != statusConsumerAcknowledgementHistory {
+		t.Fatal("the acknowledgement ledger does not follow the compromise cascade")
 	}
 	for _, h := range alone {
 		for _, step := range h.history {
-			if h.namespace != passwordCompromiseCascadeHistory && step.Version() >= 5500 && h.namespace != "identity" {
+			if h.namespace != passwordCompromiseCascadeHistory && h.namespace != statusConsumerAcknowledgementHistory && step.Version() >= 5500 && h.namespace != "identity" {
 				t.Fatal("a scope rebuild was allocated after the compromise cascade", h.namespace, step.Version())
 			}
 		}
@@ -153,19 +158,24 @@ func TestPasswordCompromiseCascadeCatalogKeepsTheSharedPrefix(t *testing.T) {
 	}
 }
 
-// Readiness requires both the compromise evidence and the cascade ledgers.
+// Readiness requires the compromise evidence, the cascade and the
+// acknowledgement ledgers.
 func TestPasswordCompromiseReadinessRequiresBothLedgers(t *testing.T) {
 	var unavailable identity.UnavailableError
 	evidence := migrationHistory{namespace: "identity_credential_compromise"}
 	cascade := migrationHistory{namespace: passwordCompromiseCascadeHistory}
-	if _, err := selectCredentialCompromiseLedgers([]migrationHistory{evidence}, true); !errors.As(err, &unavailable) {
+	acknowledgements := migrationHistory{namespace: statusConsumerAcknowledgementHistory}
+	if _, err := selectCredentialCompromiseLedgers([]migrationHistory{evidence, acknowledgements}, true); !errors.As(err, &unavailable) {
 		t.Fatal("a missing 5500/5501 cascade ledger was ready", err)
 	}
-	if _, err := selectCredentialCompromiseLedgers([]migrationHistory{cascade}, true); !errors.As(err, &unavailable) {
+	if _, err := selectCredentialCompromiseLedgers([]migrationHistory{cascade, acknowledgements}, true); !errors.As(err, &unavailable) {
 		t.Fatal("a missing evidence ledger was ready", err)
 	}
-	if selected, err := selectCredentialCompromiseLedgers([]migrationHistory{evidence, cascade}, true); err != nil || len(selected) != 2 {
-		t.Fatal("both ledgers were not selected", err)
+	if _, err := selectCredentialCompromiseLedgers([]migrationHistory{evidence, cascade}, true); !errors.As(err, &unavailable) {
+		t.Fatal("a missing 5502 acknowledgement ledger was ready", err)
+	}
+	if selected, err := selectCredentialCompromiseLedgers([]migrationHistory{evidence, cascade, acknowledgements}, true); err != nil || len(selected) != 3 {
+		t.Fatal("every ledger was not selected", err)
 	}
 	if selected, err := selectCredentialCompromiseLedgers([]migrationHistory{evidence}, false); err != nil || len(selected) != 1 {
 		t.Fatal("a passkey-only selection required the password cascade ledger", err)
