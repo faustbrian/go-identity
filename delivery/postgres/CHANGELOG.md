@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeDeliveryCompletion`, the `identity/delivery` account
+  anonymization acknowledgement. `Complete` locks the pending admission and
+  hold and records one signed applied acknowledgement only when no delivery
+  intent attributable to the user (account binding, native signup
+  registration, Capability reset and magic-link origins, each where its
+  owner table exists) still holds ciphertext in any state: queued payloads
+  are erased first, and submitted or unknown ones keep the consumer pending
+  until they are due for the expired erasers. `Status` and the trusted
+  same-primary `ReadUserAnonymizeDeliveryCompletion` authenticate it for
+  the kernel owner application. Install
+  `UserAnonymizeDeliveryCompletionMigrationSource` after the delivery and
+  payload eraser storage. The go-identity/postgres pin is raised to
+  c5b0b855, which moves its dependencies forward.
+
 - Add `OrganizationDeletionDeliveryConsumer`, the `identity/delivery`
   organization deletion consumer. `Apply` runs in the caller's transaction
   and retires, Limit (1..16) per pass, the payloads of the deleted
