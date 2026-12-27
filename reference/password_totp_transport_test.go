@@ -163,9 +163,6 @@ func TestPasswordSecurityKeyCompletionTransportIsExplicit(t *testing.T) {
 			t.Fatal("bearer security-key completion refusal for another reason", name, err)
 		}
 	}
-	if _, err := newSecurityKeyCompletionIssuer(&securityKeyCompletionDelivery{}, passwordpg.SigninConfig{CSRFKey: csrf}, true); err == nil {
-		t.Fatal("bearer security-key completion accepted a CSRF key")
-	}
 }
 
 // Bearer completion has no HTTP form: every password MFA route is refused

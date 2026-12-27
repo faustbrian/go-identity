@@ -43,6 +43,17 @@ func TestReferenceSecurityKeyAuditExportHTTPS(t *testing.T) {
 	}
 }
 
+// A lost security-key completion commit answers unknown without
+// credentials, and a retry of the same command replays without them.
+func TestReferenceSecurityKeyAssertVerifyUnknownCommitHTTPS(t *testing.T) {
+	p := &referenceSecurityKeyAssertionFixture{}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p,
+		passwordSecurityKeySessionRefresh: true, completionCommitFault: true}, true)
+	if !p.unknownProven {
+		t.Fatal("security-key unknown-commit journey was not reached")
+	}
+}
+
 func TestReferenceSecurityKeyAssertOptionsHTTPS(t *testing.T) {
 	p := &referenceSecurityKeyAssertionFixture{}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p,
@@ -55,7 +66,7 @@ func TestReferenceSecurityKeyAssertOptionsHTTPS(t *testing.T) {
 // referenceSecurityKeyAssertionFixture proves security-key login for the
 // email/password owner, or for the verified-phone or username password owner.
 type referenceSecurityKeyAssertionFixture struct {
-	phone, username, proven bool
+	phone, username, proven, unknownProven bool
 	// auditExport, when selected, exports an audit investigation with a
 	// security-key session's cookie and synchronizer over HTTPS.
 	auditExport   func(identity.UserID, *http.Cookie, string)
@@ -271,6 +282,25 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		t.Fatal("an assertion from another key was accepted or spent an attempt", response.StatusCode, string(out["error"]))
 	}
 	command := newCommand()
+	if f.completionFault != nil {
+		// The completion commits but its acknowledgement is lost: the
+		// outcome is unknown and no credential is delivered. The commit
+		// landed, so a retry of the same command is a credential-free replay.
+		f.completionFault.armed.Store(true)
+		response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 2))
+		if response.StatusCode != http.StatusServiceUnavailable || string(out["commitOutcome"]) != `"unknown"` || string(out["signedIn"]) == "true" || len(out["sessionID"]) != 0 || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || !f.completionFault.hit.Load() {
+			t.Fatal("an ambiguous security-key commit exposed credentials or hid its unknown outcome", response.StatusCode, string(out["commitOutcome"]), string(out["error"]))
+		}
+		var state int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM identity_mfa.continuations WHERE tenant_id=$1 AND user_id=$2 AND continuation_id=$3`, otpTenant, string(user), primary.ChallengeID).Scan(&state); err != nil || state == 1 {
+			t.Fatal("the lost security-key commit did not complete the continuation", state, err)
+		}
+		if response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 3)); response.StatusCode != http.StatusConflict || string(out["error"]) != `"replay"` || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+			t.Fatal("a retry after an unknown security-key commit redelivered a session", response.StatusCode, string(out["error"]))
+		}
+		p.unknownProven = true
+		return
+	}
 	response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 2))
 	if response.StatusCode != http.StatusOK || string(out["signedIn"]) != "true" || string(out["commitOutcome"]) != `"committed"` || len(out["sessionID"]) == 0 || len(response.Cookies()) == 0 {
 		t.Fatal("security-key verification did not sign in", response.StatusCode, string(out["error"]))

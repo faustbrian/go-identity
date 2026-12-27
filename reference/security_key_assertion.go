@@ -9,6 +9,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
 	webauthnpg "github.com/faustbrian/go-webauthn/postgres"
@@ -46,7 +47,7 @@ func (SecurityKeyAssertionConfiguration) LogValue() slog.Value {
 	return slog.StringValue("reference.SecurityKeyAssertionConfiguration(redacted)")
 }
 
-func composeSecurityKeyAssertion(c StoreConfiguration, d ReferenceDependencies, lanes *passwordSecurityKeyLanes) (*mfapg.SecurityKeyAssertionService, error) {
+func composeSecurityKeyAssertion(c StoreConfiguration, d ReferenceDependencies, lanes *passwordpg.SecurityKeyContinuations) (*mfapg.SecurityKeyAssertionService, error) {
 	if c.SecurityKeys == nil || c.SecurityKeys.Assertion == nil {
 		return nil, nil
 	}

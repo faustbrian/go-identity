@@ -278,7 +278,7 @@ type featureState struct {
 	mfaEnrollment                      *mfaEnrollmentState
 	securityKeyEnrollment              *securityKeyEnrollmentState
 	securityKeyAssertion               mfa.SecurityKeyAssertionService
-	securityKeyCompletion              *passwordSecurityKeyCompletionService
+	securityKeyCompletion              *passwordpg.SecurityKeyCompletionService
 	retainSecurityKeyEnrollmentHistory bool
 	mfaOTPEnrollment                   *mfaOTPEnrollmentState
 	mfaListing                         *mfa.ListService
