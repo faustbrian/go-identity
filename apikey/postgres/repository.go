@@ -57,10 +57,7 @@ func (p *creationPhase) requirePrevious(ctx context.Context, w kernel.Work) erro
 	if p.applied {
 		expected = p.tombstone()
 	}
-	configuration := p.input.Configuration
-	if p.input.PreviousConfiguration != nil {
-		configuration = *p.input.PreviousConfiguration
-	}
+	configuration := p.input.priorConfiguration()
 	want, err := encodeRecord(expected, configuration)
 	if err != nil {
 		return err

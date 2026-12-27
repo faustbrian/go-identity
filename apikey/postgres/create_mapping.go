@@ -82,11 +82,14 @@ func managementProofDeadline(s session.SessionSpec) time.Time {
 // directory/status and policy owners. Mapping is not authentication or current
 // authority. It preserves the original read window without acquiring a lease.
 type creationInput struct {
-	Configuration                         apikey.Configuration
-	Record                                apikey.Record
-	PreviousRecord                        *apikey.Record
-	PreviousConfiguration                 *apikey.Configuration
-	PreviousConfigurationAuthority        *apikey.ConfigurationAuthorityBinding
+	Configuration                  apikey.Configuration
+	Record                         apikey.Record
+	PreviousRecord                 *apikey.Record
+	PreviousConfiguration          *apikey.Configuration
+	PreviousConfigurationAuthority *apikey.ConfigurationAuthorityBinding
+	// RetainedPrevious is the retained revision a rotated key is stored at,
+	// under the same configuration ID and authority row as Configuration.
+	RetainedPrevious                      *apikey.Configuration
 	Import                                *legacyImportBinding
 	Binding                               identity.CommandBinding
 	Session                               session.Session
@@ -99,7 +102,25 @@ type creationInput struct {
 	QuotaReduction                        *quotaCapacityChange
 }
 
+// priorConfiguration encodes the mutated prior key: a legacy predecessor's
+// own configuration, the retained revision it is stored at, or Configuration.
+func (x creationInput) priorConfiguration() apikey.Configuration {
+	if x.PreviousConfiguration != nil {
+		return *x.PreviousConfiguration
+	}
+	if x.RetainedPrevious != nil {
+		return *x.RetainedPrevious
+	}
+	return x.Configuration
+}
+
 func (x creationInput) validate() error {
+	if x.RetainedPrevious != nil {
+		p, c := x.RetainedPrevious.Spec(), x.Configuration.Spec()
+		if x.Binding.OperationID != "identity.apikey.rotate" || x.PreviousConfiguration != nil || x.PreviousConfigurationAuthority != nil || p.ID != c.ID || p.Revision == c.Revision || p.Algorithm != apikey.AlgorithmModernHMACSHA256 {
+			return apikey.ErrInvalid
+		}
+	}
 	if x.QuotaReduction != nil && (x.Binding.OperationID != "identity.apikey.update" || x.Organization != nil || x.PreviousConfiguration != nil) {
 		return apikey.ErrInvalid
 	}
@@ -145,9 +166,8 @@ func (x creationInput) validate() error {
 			return apikey.ErrInvalid
 		}
 		prior := *x.PreviousRecord
-		previousConfiguration := x.Configuration
+		previousConfiguration := x.priorConfiguration()
 		if x.PreviousConfiguration != nil {
-			previousConfiguration = *x.PreviousConfiguration
 			if b.OperationID != "identity.apikey.rotate" || x.PreviousConfigurationAuthority == nil || x.PreviousConfigurationAuthority.Validate(b.TenantID, previousConfiguration.Spec().ID) != nil || x.PreviousConfigurationAuthority.Version == ^uint64(0) || previousConfiguration.Spec().Algorithm != apikey.AlgorithmLegacySHA256V1 {
 				return apikey.ErrInvalid
 			}
@@ -210,11 +230,7 @@ func (x creationInput) commitment() ([32]byte, error) {
 	}
 	var previous []byte
 	if x.PreviousRecord != nil {
-		previousConfiguration := x.Configuration
-		if x.PreviousConfiguration != nil {
-			previousConfiguration = *x.PreviousConfiguration
-		}
-		previous, err = encodeRecord(*x.PreviousRecord, previousConfiguration)
+		previous, err = encodeRecord(*x.PreviousRecord, x.priorConfiguration())
 		if err != nil {
 			return [32]byte{}, err
 		}
@@ -226,6 +242,11 @@ func (x creationInput) commitment() ([32]byte, error) {
 		spec := x.PreviousConfiguration.Spec()
 		previousConfiguration = &spec
 		previousAuthority = x.PreviousConfigurationAuthority.Version
+	}
+	var retainedPrevious *apikey.ConfigurationSpec
+	if x.RetainedPrevious != nil {
+		spec := x.RetainedPrevious.Spec()
+		retainedPrevious = &spec
 	}
 	preimage, err := json.Marshal(struct {
 		Profile                               string
@@ -240,10 +261,11 @@ func (x creationInput) commitment() ([32]byte, error) {
 		Network                               string
 		PreviousConfiguration                 *apikey.ConfigurationSpec                    `json:",omitempty"`
 		PreviousAuthority                     uint64                                       `json:",omitempty"`
+		RetainedPrevious                      *apikey.ConfigurationSpec                    `json:",omitempty"`
 		Import                                *legacyImportBinding                         `json:",omitempty"`
 		Organization                          *organization.CredentialAuthorityObservation `json:",omitempty"`
 		QuotaReduction                        *quotaCapacityChange                         `json:",omitempty"`
-	}{x.Binding.OperationID, record, previous, x.Configuration.Spec(), x.OwnerStatus.User.Version, x.OwnerStatus.AuthorityVersion, a.TenantID, a.ConfigurationID, a.Version, x.ReadStartedAt.UTC(), x.VerifiedAt.UTC(), x.ValidUntil.UTC(), x.Network, previousConfiguration, previousAuthority, x.Import, x.Organization, x.QuotaReduction})
+	}{x.Binding.OperationID, record, previous, x.Configuration.Spec(), x.OwnerStatus.User.Version, x.OwnerStatus.AuthorityVersion, a.TenantID, a.ConfigurationID, a.Version, x.ReadStartedAt.UTC(), x.VerifiedAt.UTC(), x.ValidUntil.UTC(), x.Network, previousConfiguration, previousAuthority, retainedPrevious, x.Import, x.Organization, x.QuotaReduction})
 	if err != nil {
 		return [32]byte{}, apikey.ErrInvalid
 	}

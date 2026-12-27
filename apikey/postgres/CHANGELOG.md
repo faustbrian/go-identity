@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `Rotate` now rotates a retained-revision key within its live verification
+  lease (selected retained profile, enabled retained row and cutoff at
+  database time). The old key is revoked at its own stored revision; the
+  successor is a current-revision key that keeps the original deadline but
+  not the retained cutoff. After the cutoff a new rotation is a definite
+  `ErrDenied`, while the retry of a rotation committed before it returns its
+  original receipt. The retained row and its cutoff are never rewritten.
+
 - `NewUserAnonymization` accepts a primary with a retained revision. Scrub
   and the completion residue lock the parent configuration, then the exact
   installed retained row (`FOR SHARE`, ignoring its cutoff and enabled

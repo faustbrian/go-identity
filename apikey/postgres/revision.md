@@ -90,8 +90,10 @@ attempt after the cutoff returns `ErrDebitOutcomeUnknown`, as a disabled
 configuration does. `Update` changes a retained key in place at its own revision while its
 verification lease holds (enabled retained row, before the cutoff); it keeps
 or narrows the grant, never widens it, and rewrites neither the retained row
-nor the cutoff. Rotate of retained keys and permission reduction on them are
-not yet part of this profile and fail closed.
+nor the cutoff. `Rotate` revokes a retained key at its own revision within
+the same lease and issues a current-revision successor that keeps the original
+deadline but not the cutoff. Permission reduction on retained keys is not yet
+part of this profile and fails closed.
 
 The existing USER and organization source observations/fences also preserve the
 cutoff. They cannot reset it by copying a selected configuration or taking a

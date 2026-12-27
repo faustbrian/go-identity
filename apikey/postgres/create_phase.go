@@ -211,6 +211,7 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 	var previous *apikey.Record
 	var previousConfiguration *apikey.Configuration
 	var previousAuthority *apikey.ConfigurationAuthorityBinding
+	var retainedPrevious *apikey.Configuration
 	var imported *legacyImportBinding
 	if p.imported != nil {
 		record = p.imported.Record
@@ -259,7 +260,16 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 			record.Status, record.Grant = apikey.KeyRevoked, []string{}
 			binding.RecordID = string(prior.ID)
 		} else {
-			if priorConfiguration.Spec().ID != c.Configuration.Spec().ID {
+			if s.isRetainedRevision(priorConfiguration) {
+				// A retained key rotates within its live verification lease;
+				// its successor is a current-revision key, and the stored
+				// cutoff is neither inherited nor renewed.
+				selected, err := s.selectedConfiguration(priorConfiguration.Spec().ID, priorConfiguration.Spec().Revision)
+				if err != nil || !selected.AllowsVerificationAt(verified) {
+					return apikey.ErrDenied
+				}
+				retainedPrevious = &selected
+			} else if priorConfiguration.Spec().ID != c.Configuration.Spec().ID {
 				if err := s.withConfiguration(priorConfiguration).allow(ctx, s.decision(sessionSpec.TenantID, sessionSpec.UserID, p.operation().OperationID, "api-key", priorConfiguration.Spec().ID, p.request.CorrelationID)); err != nil {
 					return err
 				}
@@ -291,6 +301,7 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 	}
 	p.input.PreviousRecord = previous
 	p.input.PreviousConfiguration, p.input.PreviousConfigurationAuthority, p.input.Import = previousConfiguration, previousAuthority, imported
+	p.input.RetainedPrevious = retainedPrevious
 	if err := p.prepareQuotaReduction(ctx); err != nil {
 		return err
 	}
@@ -456,6 +467,13 @@ func (p *creationPhase) admit(ctx context.Context, w kernel.Work, c identity.Com
 	// in this configuration share this lifecycle epoch, not their credential root.
 	if err := p.requireConfiguration(ctx, w); err != nil {
 		return err
+	}
+	if p.input.RetainedPrevious != nil {
+		// The rotated retained key keeps its exact enabled child and its
+		// cutoff at database time, after the parent and before the key.
+		if err := p.service.withConfiguration(*p.input.RetainedPrevious).requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, p.input.ConfigurationAuthority.Version); err != nil {
+			return err
+		}
 	}
 	if err := p.requirePrevious(ctx, w); err != nil {
 		return err
@@ -750,10 +768,7 @@ func (p *creationPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 	}
 	if p.mutation != nil {
 		tombstone := p.tombstone()
-		previousConfiguration := p.input.Configuration
-		if p.input.PreviousConfiguration != nil {
-			previousConfiguration = *p.input.PreviousConfiguration
-		}
+		previousConfiguration := p.input.priorConfiguration()
 		wire, err := encodeRecord(tombstone, previousConfiguration)
 		if err != nil {
 			return identity.FeatureReceipt{}, err
