@@ -130,6 +130,43 @@ func TestOrganizationMFAPasswordFactorRecordMigrationPostgres(t *testing.T) {
 			for _, method := range []string{"totp", "otp", "security-key", "recovery-code"} {
 				probe(method, false, true)
 			}
+			// After cutover a selected organization is admitted only on the
+			// bearer record: a selected cookie record (the OTP and
+			// security-key cookie schemas 20 and 24, carrying CSRF) and a
+			// selected trusted-device record stay refused.
+			refuse := func(name, method string, change func(map[string]json.RawMessage)) {
+				t.Helper()
+				var record map[string]json.RawMessage
+				w := organizationMFAFactorWire(t, method, true)
+				if err := json.Unmarshal(w.payload, &record); err != nil {
+					t.Fatal(err)
+				}
+				change(record)
+				payload, err := json.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tx, err := pool.Raw().Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tx.Rollback(ctx)
+				_, err = tx.Exec(ctx, `UPDATE org_factor_sessions.sessions SET record=$1::jsonb,expires_at=$2 WHERE tenant_id=$3 AND session_id=$4`, payload, w.expires, spec.TenantID, spec.SessionID)
+				if denied, ok := errors.AsType[*pgconn.PgError](err); !ok || denied.Code != "23514" {
+					t.Fatal("record check admitted a selected record", name, method, err)
+				}
+			}
+			cookie := func(schema string) func(map[string]json.RawMessage) {
+				return func(r map[string]json.RawMessage) {
+					r["Schema"], r["CSRF"] = json.RawMessage(schema), json.RawMessage(`{}`)
+				}
+			}
+			refuse("cookie-schema-20", "otp", cookie("20"))
+			refuse("cookie-schema-24", "security-key", cookie("24"))
+			for _, method := range []string{"totp", "otp", "security-key"} {
+				refuse("csrf", method, func(r map[string]json.RawMessage) { r["CSRF"] = json.RawMessage(`{}`) })
+				refuse("trusted-device", method, func(r map[string]json.RawMessage) { r["TrustedDevice"] = json.RawMessage(`{}`) })
+			}
 			if organizationMFAFactorRow(t, ctx, pool) != retained {
 				t.Fatal("migration rewrote a stored record")
 			}
