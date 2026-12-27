@@ -8,7 +8,8 @@
   password sign-in does when the OIDC issuer's RP-initiated logout is selected,
   so an MFA-signed-in browser can confirm logout. Retries, ambiguity, failures
   and cancellation deliver neither cookie, and a name shared with another
-  completion cookie is refused.
+  completion cookie is refused. The username/password and phone/password TOTP
+  routes take it through their `TOTPVerifyConfig` too.
 
 - **Client-visible contract change:** the password-MFA login completions
   (`/v1/mfa/totp-verify` login variant, `/v1/mfa/otp-verify`,

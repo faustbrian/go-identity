@@ -10,6 +10,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -180,4 +181,55 @@ func (securityKeyVerifyStub) AssertVerify(context.Context, mfa.SecurityKeyAssert
 
 func (securityKeyVerifyStub) SecurityKeyVerificationRateSource(context.Context, mfa.SecurityKeyAssertVerifyRequest) (identity.UserID, string, time.Duration, error) {
 	return "", "", 0, identity.UnavailableError{}
+}
+
+// The username/password and phone/password TOTP routes also deliver the
+// selected synchronizer on a fresh commit: both produce password-primary MFA
+// sessions the OAuth issuer admits.
+func TestPasswordVariantTOTPRoutesDeliverLogoutCSRFCookie(t *testing.T) {
+	synchronizer, err := session.NewCSRFCookiePolicy(session.CookieConfig{Name: "__Host-identity_logout_csrf", SameSite: http.SameSiteLaxMode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, variant := range []string{"username", "phone-password"} {
+		t.Run(variant, func(t *testing.T) {
+			c, owner, body, device := handlerFixture(t)
+			c.LogoutCSRFCookie = &synchronizer
+			selected := c
+			selected.PasswordPrimary = true
+			owner.result = func(r mfa.TotpVerifyRequest) (mfa.TotpVerifyResult, error) {
+				return issuance(t, selected, r), nil
+			}
+			selection := FeatureConfig{UsernameTOTPVerify: &c}
+			if variant == "phone-password" {
+				selection = FeatureConfig{PhonePasswordTOTPVerify: &c}
+			}
+			feature, err := NewFeature(selection)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+			if err != nil || len(ops) != 1 {
+				t.Fatal("selected verification operation missing", err)
+			}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
+			r.RequestURI = r.URL.RequestURI()
+			r.RemoteAddr = "127.0.0.1:4242"
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", string(c.Origin))
+			r.Header.Set("X-MFA-Variant", variant)
+			r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+			r.AddCookie(device)
+			w := httptest.NewRecorder()
+			ops[0].Handler.ServeHTTP(w, r)
+			cookies := map[string]*http.Cookie{}
+			for _, cookie := range w.Result().Cookies() {
+				cookies[cookie.Name] = cookie
+			}
+			readable, csrf := cookies["__Host-identity_logout_csrf"], w.Header().Get("X-CSRF-Token")
+			if w.Code != 200 || len(cookies) != 2 || cookies["__Host-identity_session"] == nil || readable == nil || csrf == "" || readable.Value != csrf || readable.HttpOnly {
+				t.Fatal(variant, "route did not deliver the readable synchronizer beside the session", w.Code, len(cookies))
+			}
+		})
+	}
 }
