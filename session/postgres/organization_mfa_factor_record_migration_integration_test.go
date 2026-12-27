@@ -42,11 +42,14 @@ func TestOrganizationMFAPasswordFactorRecordMigrationPostgres(t *testing.T) {
 		name               string
 		beforeOrganization []migrations.Source
 		organization       migrations.Source
+		trustedDevice      bool
 	}{
 		{
 			"after security key",
 			append(organizationMFAFactorBase(), SecurityKeyMFARecordMigrationSource{Schema: schema, Version: 40, PreviousConstraint: "session_record_binding_v9"}),
 			OrganizationMFAPasswordRecordMigrationSource{Schema: schema, Version: 60, PreviousConstraint: "session_record_binding_security_key_mfa_v1"},
+
+			false,
 		},
 		{
 			"after every record source",
@@ -58,6 +61,7 @@ func TestOrganizationMFAPasswordFactorRecordMigrationPostgres(t *testing.T) {
 				PhoneOTPMFARecordMigrationSource{Schema: schema, Version: 50, PreviousConstraint: "session_record_binding_security_key_mfa_v1"},
 			),
 			OrganizationMFAPasswordRecordMigrationSource{Schema: schema, Version: 60, PreviousConstraint: "session_record_binding_phone_otp_mfa_v1"},
+			true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,41 +135,43 @@ func TestOrganizationMFAPasswordFactorRecordMigrationPostgres(t *testing.T) {
 				probe(method, false, true)
 			}
 			// After cutover a selected organization is admitted only on the
-			// bearer record: a selected cookie record (the OTP and
-			// security-key cookie schemas 20 and 24, carrying CSRF) and a
-			// selected trusted-device record stay refused.
-			refuse := func(name, method string, change func(map[string]json.RawMessage)) {
+			// bearer record. Well-formed cookie records (the OTP and
+			// security-key cookie schemas 20 and 24, with a real CSRF state)
+			// and a well-formed trusted-device record are admitted unselected
+			// and refused once only their organization authority is selected.
+			write := func(name string, w organizationMFAFactorPayload, want bool) {
 				t.Helper()
-				var record map[string]json.RawMessage
-				w := organizationMFAFactorWire(t, method, true)
-				if err := json.Unmarshal(w.payload, &record); err != nil {
-					t.Fatal(err)
-				}
-				change(record)
-				payload, err := json.Marshal(record)
-				if err != nil {
-					t.Fatal(err)
-				}
 				tx, err := pool.Raw().Begin(ctx)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer tx.Rollback(ctx)
-				_, err = tx.Exec(ctx, `UPDATE org_factor_sessions.sessions SET record=$1::jsonb,expires_at=$2 WHERE tenant_id=$3 AND session_id=$4`, payload, w.expires, spec.TenantID, spec.SessionID)
-				if denied, ok := errors.AsType[*pgconn.PgError](err); !ok || denied.Code != "23514" {
-					t.Fatal("record check admitted a selected record", name, method, err)
+				_, err = tx.Exec(ctx, `UPDATE org_factor_sessions.sessions SET record=$1::jsonb,expires_at=$2 WHERE tenant_id=$3 AND session_id=$4`, w.payload, w.expires, spec.TenantID, spec.SessionID)
+				if want && err != nil {
+					t.Fatal("record check refused the unselected control", name, err)
+				}
+				if denied, ok := errors.AsType[*pgconn.PgError](err); !want && (!ok || denied.Code != "23514") {
+					t.Fatal("record check admitted a selected record", name, err)
 				}
 			}
-			cookie := func(schema string) func(map[string]json.RawMessage) {
-				return func(r map[string]json.RawMessage) {
-					r["Schema"], r["CSRF"] = json.RawMessage(schema), json.RawMessage(`{}`)
+			controlled := func(name string, record session.Session) {
+				t.Helper()
+				payload, expires, err := encodeRecord(record)
+				if err != nil {
+					t.Fatal(err)
 				}
+				write(name+"-unselected", organizationMFAFactorPayload{payload: payload, expires: expires}, true)
+				write(name+"-selected", organizationMFAFactorSelected(t, record), false)
 			}
-			refuse("cookie-schema-20", "otp", cookie("20"))
-			refuse("cookie-schema-24", "security-key", cookie("24"))
-			for _, method := range []string{"totp", "otp", "security-key"} {
-				refuse("csrf", method, func(r map[string]json.RawMessage) { r["CSRF"] = json.RawMessage(`{}`) })
-				refuse("trusted-device", method, func(r map[string]json.RawMessage) { r["TrustedDevice"] = json.RawMessage(`{}`) })
+			for _, method := range []string{"otp", "security-key"} {
+				record, err := organizationMFAFactorRecordTransport(t, method, false, true)
+				if err != nil {
+					t.Fatal("session owner refused the cookie record", method, err)
+				}
+				controlled("cookie-"+method, record)
+			}
+			if tc.trustedDevice {
+				controlled("trusted-device", trustedDeviceRecordFixture(t, false))
 			}
 			if organizationMFAFactorRow(t, ctx, pool) != retained {
 				t.Fatal("migration rewrote a stored record")
@@ -219,11 +225,19 @@ func organizationMFAFactorWire(t *testing.T, method string, selected bool) organ
 
 func organizationMFAFactorRecordFixture(t *testing.T, method string, selected bool) (session.Session, error) {
 	t.Helper()
+	return organizationMFAFactorRecordTransport(t, method, selected, false)
+}
+
+// organizationMFAFactorRecordTransport is organizationMFAFactorRecordFixture
+// for a bearer record or, with csrf, the well-formed cookie record of the
+// same password/MFA completion.
+func organizationMFAFactorRecordTransport(t *testing.T, method string, selected, csrf bool) (session.Session, error) {
+	t.Helper()
 	base := method
 	if method == "security-key" {
 		base = "totp"
 	}
-	_, record := mfaCompletionMappingMethod(t, false, true, base)
+	_, record := mfaCompletionMappingMethod(t, csrf, true, base)
 	s, err := record.Bindings()
 	if err != nil {
 		return session.Session{}, err
@@ -251,7 +265,72 @@ func organizationMFAFactorRecordFixture(t *testing.T, method string, selected bo
 	if err != nil {
 		return session.Session{}, err
 	}
+	if csrf {
+		return session.NewSessionWithPasswordMFAAndCSRF(s, factor, record.CSRFState())
+	}
 	return session.NewSessionWithPasswordMFA(s, factor)
+}
+
+// organizationMFAFactorSelected copies only the selected bearer record's
+// organization fields (Organization, ActiveOrganizationID) into an otherwise
+// well-formed record's own authority, so the selection is the only
+// difference from the unselected control.
+func organizationMFAFactorSelected(t *testing.T, record session.Session) organizationMFAFactorPayload {
+	t.Helper()
+	payload, expires, err := encodeRecord(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored, selected map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(organizationMFAFactorWire(t, "totp", true).payload, &selected); err != nil {
+		t.Fatal(err)
+	}
+	var own, chosen map[string]json.RawMessage
+	if err := json.Unmarshal(stored["Authority"], &own); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(selected["Authority"], &chosen); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"Organization", "ActiveOrganizationID"} {
+		value, ok := chosen[field]
+		if !ok || string(value) == string(own[field]) {
+			t.Fatal("selected authority does not carry its own organization field", field)
+		}
+		own[field] = value
+	}
+	if stored["Authority"], err = json.Marshal(own); err != nil {
+		t.Fatal(err)
+	}
+	// The selected authority equals the record's original authority apart
+	// from Organization and ActiveOrganizationID, so no other difference can
+	// cause the refusal.
+	var original, swapped map[string]json.RawMessage
+	if err := json.Unmarshal(organizationMFAFactorAuthority(t, record), &original); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(stored["Authority"], &swapped); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"Organization", "ActiveOrganizationID"} {
+		delete(original, field)
+		delete(swapped, field)
+	}
+	if len(original) != len(swapped) {
+		t.Fatal("selected authority changed a field other than the organization")
+	}
+	for field, value := range original {
+		if string(swapped[field]) != string(value) {
+			t.Fatal("selected authority changed a field other than the organization", field)
+		}
+	}
+	if payload, err = json.Marshal(stored); err != nil {
+		t.Fatal(err)
+	}
+	return organizationMFAFactorPayload{payload: payload, expires: expires}
 }
 
 func seedOrganizationMFAFactorSession(t *testing.T, ctx context.Context, pool *database.Pool, seed organizationMFAFactorPayload) sessionSpecIDs {
@@ -316,4 +395,18 @@ func organizationMFAFactorRow(t *testing.T, ctx context.Context, pool *database.
 		t.Fatal(err)
 	}
 	return value
+}
+
+// organizationMFAFactorAuthority is a record's encoded authority as stored.
+func organizationMFAFactorAuthority(t *testing.T, record session.Session) json.RawMessage {
+	t.Helper()
+	payload, _, err := encodeRecord(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &stored); err != nil {
+		t.Fatal(err)
+	}
+	return stored["Authority"]
 }
