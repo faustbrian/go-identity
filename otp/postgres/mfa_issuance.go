@@ -376,7 +376,7 @@ func originalMFASend(ctx context.Context, store *Contributor, root identity.Comm
 		}
 	}
 	if operation == mfaActiveSendOperation() {
-		if parent != "" || action != "identity.mfa.factor-update" && action != "identity.mfa.disable" && action != "identity.mfa.recovery-regenerate" {
+		if parent != "" || !mfaActivePurpose(auth.Purpose(action)) {
 			return bad(ErrInvalidCommand)
 		}
 	} else {
