@@ -918,7 +918,8 @@ func infrastructureMigrationCatalog(ctx context.Context, catalog []migrationHist
 				migrationGuard{version: 11, schema: "audit", tables: []string{"investigation_intents", "investigation_intents_expiration"}, functions: []string{"investigation_intent_record_valid", "commit_investigation_intent", "read_investigation_intent", "prune_expired_investigation_intents"}},
 				migrationGuard{version: 12, schema: "audit", tables: []string{"audit_export_artifacts", "audit_export_artifact_chunks", "audit_export_artifacts_expiration"}, functions: []string{"stage_audit_export_artifact", "stage_audit_export_artifact_chunk", "audit_export_artifact_ready", "read_audit_export_artifact", "read_audit_export_artifact_chunk", "prune_expired_audit_export_artifacts"}},
 				migrationGuard{version: 15, schema: "audit", tables: []string{"organization_deletion_acknowledgements"}, functions: []string{"keep_organization_deletion_acknowledgement"}},
-				migrationGuard{version: 16, schema: "audit", tables: []string{"record_free_text"}, functions: []string{"guard_record_free_text", "append_record_free_text", "record_free_text_held", "erase_record_free_text", "require_record_free_text"}})
+				migrationGuard{version: 16, schema: "audit", tables: []string{"record_free_text"}, functions: []string{"guard_record_free_text", "append_record_free_text", "record_free_text_held", "erase_record_free_text", "require_record_free_text"}},
+				migrationGuard{version: 17, schema: "audit", tables: []string{"user_anonymize_audit"}, functions: []string{"keep_user_anonymize_audit", "count_retained_admin_reasons"}})
 		}
 		for _, step := range steps {
 			owned.owners[step.Version()] = source.owner

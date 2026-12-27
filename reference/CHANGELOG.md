@@ -71,6 +71,18 @@
   passkey signup); apply it natively after the Reference plan as before.
   go-passkey/postgres is raised to 9b5a594.
 
+- Breaking: `UserAnonymization.Audit` is required. It holds the audit
+  consumer's evidence keys; the audit store is always composed, so every
+  cascade would otherwise stay pending on audit. Add
+  `FeatureSet.UserAnonymizationAudit`, the worker that erases the free text
+  go-audit keeps about the user and applies the audit acknowledgement to the
+  identity owner. Admin password set records written before go-audit
+  migration 000016 hold their reason inside the record; the worker counts
+  them across every password credential the user held and they leave only
+  through retention deletion. Grant the identity primary go-audit's
+  `FreeTextPrivilegeSQL` eraser and `UserAnonymizeAuditPrivilegeSQL`;
+  startup refuses user anonymization without them. Run `Contribute` on a
+  bounded schedule while held records keep a scope pending.
 - Breaking: user anonymization erases WebAuthn state. A composition that
   selects `UserAnonymization` beside `Passkey` or `SecurityKeys` must set
   `UserAnonymizationConfiguration.WebAuthn` (current key version and

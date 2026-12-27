@@ -147,7 +147,7 @@ func configureReferenceUserAnonymization(c *reference.StoreConfiguration) {
 	}
 	c.UserAnonymization = &reference.UserAnonymizationConfiguration{PolicyID: "reference-administrative-privacy", Audience: "reference-user-anonymization", ProofMaximumAge: time.Minute,
 		RetentionPolicyVersion: 11, MaximumCascadeDuration: time.Hour, ConsumerContracts: consumers,
-		Authorization: referenceAuthorizationAnonymizationKeys()}
+		Authorization: referenceAuthorizationAnonymizationKeys(), Audit: referenceAuditAnonymizationKeys()}
 	riskKey, err := identity.NewLifecycleAcknowledgementEvidenceKey(13, [32]byte{0x72})
 	if err != nil {
 		panic(err) // a constant valid key
@@ -864,6 +864,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferencePasswordCompletion(t, ctx, f, result)
 	}
 	proveReferenceAuthorizationAnonymization(t, ctx, f, features, result)
+	proveReferenceAuditAnonymization(t, ctx, f, features, result)
 }
 
 func installReferenceNativeRecoveryCodeErasure(t *testing.T, ctx context.Context, pool *database.Pool) {

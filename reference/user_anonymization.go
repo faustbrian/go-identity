@@ -154,6 +154,10 @@ type UserAnonymizationConfiguration struct {
 	// consumers' evidence keys. It is required: authorization is always
 	// composed, so every cascade stays pending on it without its owner.
 	Authorization *UserAnonymizationAuthorizationConfig
+	// Audit holds the audit consumer's evidence keys. It is required: the
+	// audit store is always composed. The identity primary needs go-audit's
+	// FreeTextPrivilegeSQL eraser grant and UserAnonymizeAuditPrivilegeSQL.
+	Audit *UserAnonymizationAuditConfig
 	// RetainQueuedDeliveryHistory keeps the native migrations selected
 	// without making the queued delivery worker available.
 	RetainQueuedDeliveryHistory bool
@@ -457,6 +461,8 @@ type userAnonymizationState struct {
 	authorization                         *kernel.UserAnonymizeAuthorization
 	authorizationApplication              *kernel.UserAnonymizeAuthorizationApplication
 	authorizationCacheApplication         *kernel.UserAnonymizeAuthorizationApplication
+	audit                                 *auditpg.UserAnonymizeAuditContributor
+	auditApplication                      *kernel.UserAnonymizeAuditApplication
 	oauthServer                           *userAnonymizationOAuthServerState
 	risk                                  *userAnonymizationRiskState
 	emailApplication                      bool
@@ -1048,6 +1054,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	auditOwner, auditApplication, err := composeUserAnonymizationAudit(d, n, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	passwordCompletion, err := composeUserAnonymizationPasswordCompletion(c, d, n, config.MaximumDuration, phoneResetHistoricalInputs)
 	if err != nil {
 		return nil, err
@@ -1129,6 +1139,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		mfaMaterialCleanup:            mfaMaterial,
 		mfaCompletion:                 mfaCompletion,
 		authorization:                 authorizationOwner, authorizationApplication: authorizationApplication, authorizationCacheApplication: authorizationCacheApplication,
+		audit: auditOwner, auditApplication: auditApplication,
 		passwordCompletion:            passwordCompletion,
 		totpUnattachedOutputCleanup:   unattachedTOTP,
 		totpUnattachedOutputSelection: unattachedSelection,
