@@ -1,8 +1,8 @@
-# W1+: 67/67 · W2 by v1 operation coverage: ~13 W2 items in flight · W3: harnesses landing (coverage floors, goleak, fuzz) · slots busy: 12 (2026-12-27 11:15 EET)
+# W1+: 67/67 · W2: deferred-findings reconciled 2026-12-27 (~40 groups resolved, 11 owned, 51 open unowned) · W3: harnesses landing · slots busy: 12 (2026-12-27 14:50 EET)
 
-Overall launch-scope estimate: ~95% (judgment). Rulings since 04:20: main red on 092d01e2 was a test fixture sharing one password Secret across concurrent contenders (test-only fix); settlement ships with an explicit shrink-only pinned set (risk, password completion, email composability follow-ups are W2-blocking); SSO org-deletion remote revocation runs as a scoped service-actor kernel command, non-acknowledged outcomes seal outcome-unknown with local erasure; OTP step-up purpose sets widened to org actions (three copies found), Work-level refusals surfacing as Unknown/Unavailable logged W2; heavy-lock edits are atomic only. Queues: ~/.cache/golib-identity-claude/deferred-findings.md, decisions.log.
+Overall launch-scope estimate: W2 roughly two-thirds by reconciled finding count (judgment); the earlier ~95% figure is withdrawn. Rulings since 11:15: S2 organization deletion stays TOTP-only (session and proof) until slice D; OTP step-up refusals become startup composition guards; MFA completion routes move to 202 for unknown (repo convention); settlement lands with a shrink-only pinned set (audit, capability, delivery, email, otp, password, risk, session) and each owner drops its own ID; deletion ConsumerKeys + SameMaterial bind each acknowledgement to its consumer's distinct key; Valkey cluster profiles rebuild shards only via CheckTopology; API-key retained revision ships as 7 slices. Queues: ~/.cache/golib-identity-claude/deferred-findings.md (reconciliation section at top), W2_QUEUE.md (reconciled: 48/50 done), decisions.log.
 
-Landed since 04:20 (go-identity unless noted): passkey owner stack 092d01e2; delivery owner stack 78c6ed7a..9d17f516; main-red phone contender fix 4b55e9a1; TOTP-owner deletion go-organization 04f8f48 (CI green) + Reference e0aa2455; One Tap anonymization kernel/native/index 4a26c67d/be2b968a/921bab23; P2 MFA OTP recoverers mfa a49b50cd + Reference f19c7383; go-capability PR #76, go-audit PR #55 merged; go-scim P2b-1 92dec98; go-sso a1 80f4a50, a2 8e7bf41; go-oauth-server c492b31/c5ae5e9. Main CI: last completed red 092d01e2 (fixed by 4b55e9a1); runs for 4b55e9a1..f19c7383 queued/in progress. In review/running: settlement sweep, One Tap #11 Reference 17a78b27, bearer stack 6ff18c33 (+ username/phone TOTP bearer follow-up), audit wiring c28, S2 OTP org-action step-up, SSO a3, SCIM P2b-2, OIDC issuer with MFA.
+Landed since 11:15 (go-identity unless noted): OTP kernel owner application 8075dcbf; W2 otp send typed refusals 9e6f2d7a; bearer stack 9bb11805 + username/phone TOTP bearer refusal e5b398c8; TOTP-owner deletion fix-forward e6c50def/125d42ed + changelogs (go-organization b8094b1); ConsumerKeys go-organization 5670512 + Reference 0dec3557; SameMaterial eb1adc03 + go-organization d5c0dde + Reference d163e673; S2 OTP org-action step-up b609dd96..e4a9959f + go-organization 32af7f0; One Tap anonymization Reference d8619562; audit wiring c28 b8890fda; Valkey keyspace isolation a8257f5d; security-key completion native owner 635f8f85..0262af81; W2 mfa early admission 7bf7b024; API-key retained Update 887fde7e..3342fdf9; go-audit PR #56 dc15202. Main CI: green through 4b55e9a1; later heads queued (hosted backlog), f19c7383 red on a test fixed by e6c50def.
 
 ## Unit table
 
@@ -82,18 +82,18 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in ~/.cache/golib-identity-claude/decisions.log.
 
-- email_current_address → settlement sweep on fresh main (journey now really runs; early-return audit), review_hibp, push
-- mfa_security_key → S2 OTP org-action step-up (owner-transfer send budget), review_mfa_pending; then HTTP OTP step-up route (W2)
-- phone_signin_ref → kernel OTP owner-application design; identity/otp owner worker after settlement lands
-- onetap_retirement → #11 Reference 17a78b27 exact-head row with completion marker, push
-- onetap_link_c → capability #27 Reference wiring rows, review_hibp, rebase onto sweep; issuance-owner sweep after
-- impersonation_status → Reference audit wiring (c28) exact-head PG, push
-- sso_registry → go-sso a3 revoke-then-erase (service actor) plus marker-deny fold-in, review_sso_cutover; Reference slice b
-- session_valkey_family → bearer stack 6ff18c33 full PG set, push; username/phone TOTP bearer refusal follow-up
-- oauth_signin_token → go-scim P2b-2 service admission (Unavailable diagnosis)
-- password_change → Reference delivery worker after the settlement sweep lands
-- ci_lint_sweep → deletion ConsumerKeys binding
-- linear_deferrals → Reference OIDC issuer with password MFA (A/B/C); fuzz promotion after two clean main runs
+- email_current_address → settlement sweep (MFA completion + HTTPS + passkey + webauthn graph), review_hibp, push
+- mfa_security_key → HTTP OTP step-up route, then slice D (OTP deletion), then security-key org step-up
+- phone_signin_ref → row 57 A2 Reference pin, W2 mfa half push, MFA completion routes 202 for unknown, then identity/otp settlement worker
+- onetap_retirement → L81 One Tap older-policy retirement
+- onetap_link_c → capability #27 Reference wiring (re-pick, 87 rows), issuance-owner sweep
+- impersonation_status → L17 status revocation for quorum/direct grants; audit settlement slice after sweep
+- sso_registry → go-sso a3 revoke-then-erase (service actor), Reference slice b
+- session_valkey_family → S1 trusted-device control diagnosis, then Valkey cluster profiles (L6-L7)
+- oauth_signin_token → go-scim P2b-2 service admission (review_totp_http), P3 Reference
+- password_change → API-key retained revision S6, S2..S5, S7; Reference delivery worker after sweep
+- ci_lint_sweep → L473 deletion manifest for OAuth entry points, L475 MFA definite 403s, then S-list from reconciliation
+- linear_deferrals → Reference OIDC issuer with password MFA (A/B/C)
 
 ## Ready
 
