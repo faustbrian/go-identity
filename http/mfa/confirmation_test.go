@@ -60,7 +60,7 @@ func (*confirmationOwner) RecoverTotpVerify(context.Context, identity.RecoveryQu
 }
 
 func TestConfirmationHTTPUsesClosedEnrollmentVariantAndNoSessionDelivery(t *testing.T) {
-	for _, mode := range []string{"success", "unknown", "denied", "expired", "missing-variant", "duplicate-variant", "login-fields"} {
+	for _, mode := range []string{"success", "unknown", "in-progress", "unknown-outage", "unknown-denied", "denied", "expired", "missing-variant", "duplicate-variant", "login-fields"} {
 		t.Run(mode, func(t *testing.T) {
 			c, _, _, clock, r := uriFixture(t)
 			factor, _ := identity.NewCommandID()
@@ -79,6 +79,15 @@ func TestConfirmationHTTPUsesClosedEnrollmentVariantAndNoSessionDelivery(t *test
 			switch mode {
 			case "unknown":
 				owner.result.Outcome = identity.CommitOutcomeUnknown
+			case "in-progress":
+				owner.result.Outcome = identity.CommitOutcomeInProgress
+				owner.err = identity.InProgressError{CommandID: command, RetryAfter: 2 * time.Second}
+			case "unknown-outage":
+				owner.result.Outcome = identity.CommitOutcomeUnknown
+				owner.err = identity.UnavailableError{}
+			case "unknown-denied":
+				owner.result.Outcome = identity.CommitOutcomeUnknown
+				owner.err = identity.ForbiddenError{}
 			case "denied":
 				owner.err = identity.ForbiddenError{}
 			case "expired":
@@ -127,6 +136,15 @@ func TestConfirmationHTTPUsesClosedEnrollmentVariantAndNoSessionDelivery(t *test
 				}
 			} else if w.Code == 200 || strings.Contains(w.Body.String(), `"activated":true`) {
 				t.Fatal("invalid result delivered activation", mode, w.Code)
+			}
+			if mode == "in-progress" && (w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"commitOutcome":"in_progress"`) || !strings.Contains(w.Body.String(), `"commandID":"`+string(command)+`"`) || w.Header().Get("Retry-After") != "2" || w.Header().Get("Set-Cookie") != "") {
+				t.Fatal("an in-progress confirmation was not a credential-free 202 with its retry", w.Code, w.Body.String())
+			}
+			if mode == "unknown-outage" && (w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"commitOutcome":"unknown"`) || w.Header().Get("Set-Cookie") != "") {
+				t.Fatal("an unknown confirmation beside an outage was not 202", w.Code, w.Body.String())
+			}
+			if mode == "unknown-denied" && w.Code != http.StatusForbidden {
+				t.Fatal("a definite confirmation denial lost its status", w.Code, w.Body.String())
 			}
 			if mode == "unknown" && (w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"commitOutcome":"unknown"`) || !strings.Contains(w.Body.String(), `"commandID":"`+string(command)+`"`) || w.Header().Get("Set-Cookie") != "") {
 				t.Fatal("an unknown confirmation was not a credential-free 202", w.Code, w.Body.String())
