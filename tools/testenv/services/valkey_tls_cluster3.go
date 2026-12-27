@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -90,7 +89,10 @@ func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Le
 		files = operatingFiles{}
 	}
 	for i, node := range nodes {
-		config := string(baseConfig) + "tls-port " + ports[i] + "\ncluster-announce-hostname " + valkeyTLSServerName + "\n"
+		// The bus port stays fixed at 16379 inside each container: it is not
+		// published, and deriving it from an ephemeral P (P+10000) could
+		// exceed 65535 and stop the node from starting.
+		config := string(baseConfig) + "tls-port " + ports[i] + "\ncluster-port 16379\ncluster-announce-hostname " + valkeyTLSServerName + "\n"
 		if i >= 3 {
 			config += "tls-replication yes\nmasterauth " + password + "\n"
 		}
@@ -117,7 +119,7 @@ func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Le
 			return fmt.Errorf("start TLS Valkey cluster node: %w", serviceProcessError(err, &diagnostic))
 		}
 		if err := manager.waitValkeyTLSPort(ctx, node, password, ports[i], []string{"PING"}, "PONG"); err != nil {
-			return fmt.Errorf("TLS Valkey cluster node did not become ready: %w", err)
+			return fmt.Errorf("TLS Valkey cluster node did not become ready: %w; node log: %s", err, manager.valkeyNodeLog(ctx, node, password))
 		}
 		var output boundedWriter
 		format := `--format={{(index .NetworkSettings.Networks "` + topology.network + `").IPAddress}}`
@@ -147,8 +149,7 @@ func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Le
 		return fmt.Errorf("read TLS Valkey image identity: %w", err)
 	}
 	for i, address := range addresses[1:] {
-		bus, _ := strconv.Atoi(ports[i+1])
-		if err := manager.waitValkeyTLSPort(ctx, nodes[0], password, ports[0], []string{"CLUSTER", "MEET", address, ports[i+1], strconv.Itoa(bus + 10000)}, "OK"); err != nil {
+		if err := manager.waitValkeyTLSPort(ctx, nodes[0], password, ports[0], []string{"CLUSTER", "MEET", address, ports[i+1], "16379"}, "OK"); err != nil {
 			return fmt.Errorf("join TLS Valkey cluster node: %w", err)
 		}
 	}
@@ -204,4 +205,12 @@ func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Le
 	}
 	lease.identities["valkey-tls-"+name] = identity
 	return nil
+}
+
+// valkeyNodeLog is the tail of a node's server log, bounded and with the
+// password redacted, for a startup failure's diagnostic.
+func (manager Manager) valkeyNodeLog(ctx context.Context, node, password string) string {
+	diagnostic := newBoundedDiagnosticWriter(password)
+	_ = manager.Process(ctx, "docker", []string{"logs", "--tail", "40", node}, nil, &diagnostic, &diagnostic)
+	return fmt.Sprintf("%q", diagnostic.String())
 }
