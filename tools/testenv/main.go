@@ -7,10 +7,11 @@
 // It exists for fixtures that a CI service container cannot express, such as
 // valkey-tls: a TLS-only, password-protected Valkey primary with a replica
 // and a per-run CA. valkey-tls-cluster is the same pair as a single-shard
-// cluster: an all-slot primary and an empty primary peer, and
+// cluster: an all-slot primary and an empty primary peer,
+// valkey-tls-cluster3 is three such primaries sharing the slot space, and
 // valkey-tls-standalone is one such primary with no replica. Supported
 // services: postgresql, valkey, valkey-tls, valkey-tls-cluster,
-// valkey-tls-standalone, redis, nats, nsq and rabbitmq.
+// valkey-tls-cluster3, valkey-tls-standalone, redis, nats, nsq and rabbitmq.
 package main
 
 import (
