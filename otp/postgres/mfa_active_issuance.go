@@ -82,11 +82,12 @@ func NewMFAActiveIssuerForPurposes(c MFAActiveIssuerConfig, purposes []auth.Purp
 
 // mfaActivePurpose is the closed set of active step-up actions: the MFA
 // factor-update, disable and recovery-regenerate actions and the
-// organization owner archive, restore, delete and owner-transfer actions.
+// organization owner archive, restore and owner-transfer actions
+// (deletion stays TOTP-only).
 func mfaActivePurpose(p auth.Purpose) bool {
 	switch p {
 	case "identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate",
-		"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		"identity.organization.archive", "identity.organization.restore", "identity.organization.owner-transfer":
 		return true
 	default:
 		return false
