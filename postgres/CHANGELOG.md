@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeDeliveryApplication`, the kernel's application of the
+  `identity/delivery` anonymization acknowledgement, read through a trusted
+  `UserAnonymizeDeliveryCompletionSource` such as delivery/postgres
+  `UserAnonymizeDeliveryCompletion`. It accepts only applied evidence at
+  the native single checkpoint.
+
 - Add `UserAnonymizeCapabilityApplication`, the kernel's application of the
   capability/postgres anonymization acknowledgement, read through a trusted
   `UserAnonymizeCapabilityCompletionSource` such as go-capability
