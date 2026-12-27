@@ -2,14 +2,20 @@
 
 ## Unreleased
 
-- Add the capability/postgres anonymization consumer:
+- Breaking: add the capability/postgres anonymization consumer:
   `UserAnonymizationConfiguration.Capability`,
   `FeatureSet.UserAnonymizationCapability` (Contribute,
   AcknowledgementStatus, ApplyToOwner, ApplicationStatus), its checkpoint
   history and the native-only usable-subject index
   (`StoreSet.UserAnonymizationCapabilityIndexMigrationSource`). It is
   required whenever user anonymization and a capability-issuing feature are
-  both composed, and refused without one.
+  both composed, and refused without one, so such a graph refuses at
+  catalog build until upgraded. To upgrade: set `Capability` (evidence keys
+  and batch size) and keep the capability/postgres entry in
+  `ConsumerContracts`; apply the `identity_capability_user_anonymization`
+  checkpoint history; then run `UserAnonymizationCapabilityIndexMigrationSource`
+  through the native runner in the
+  `identity_capability_user_anonymization_subject` namespace.
 
 - `APIKey.RetainedRevision` composes with `QuotaReduction` and with
   `PermissionNarrowing`. Retained keys are reduced and narrowed under their
