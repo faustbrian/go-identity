@@ -398,7 +398,7 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 	}
 	decodeErr := json.Unmarshal(data, &result)
 	if f.completionFault != nil {
-		if !f.completionFault.hit.Load() || response.StatusCode != http.StatusAccepted || decodeErr != nil || result.SignedIn || result.CommitOutcome != "unknown" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+		if !f.completionFault.hit.Load() || response.StatusCode != http.StatusAccepted || decodeErr != nil || result.SignedIn || result.CommitOutcome != "unknown" || result.CommandID != string(command) || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("lost commit acknowledgement did not withhold credentials", response.StatusCode, result.CommitOutcome, "fault hit", f.completionFault.hit.Load())
 		}
 		trustedDevice.assertIssued(t, ctx, f, command, factor, challenge.ChallengeID, "", nil)

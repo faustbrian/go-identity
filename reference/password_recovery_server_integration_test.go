@@ -172,11 +172,11 @@ func proveReferencePasswordRecoveryHTTP(t *testing.T, ctx context.Context, f liv
 	}
 	response, data = invoke("/v1/mfa/recovery-use", body, cookies)
 	var result struct {
-		SignedIn                        bool
-		CommitOutcome, SessionID, Error string
+		SignedIn                                   bool
+		CommitOutcome, CommandID, SessionID, Error string
 	}
 	if f.completionFault != nil {
-		if response.StatusCode != http.StatusAccepted || json.Unmarshal(data, &result) != nil || result.SignedIn || result.CommitOutcome != "unknown" || !f.completionFault.hit.Load() || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+		if response.StatusCode != http.StatusAccepted || json.Unmarshal(data, &result) != nil || result.SignedIn || result.CommitOutcome != "unknown" || result.CommandID != string(command) || !f.completionFault.hit.Load() || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("recovery lost commit acknowledgement disclosed credentials", response.StatusCode, result.CommitOutcome)
 		}
 		owner, err := features.PasswordRecovery()
