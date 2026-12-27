@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Breaking: user anonymization now always composes settlement.
+  `UserAnonymizationConfiguration.SettlementSubject` (the service-account
+  subject the sweep acts as) is required, and the admission policy must
+  allow it `identity.user.anonymize-settle` on `identity.user` in each
+  tenant. The catalog installs the never-composed absence history, the
+  settlement history and the full privacy export history (a forward suffix
+  of `identity_privacy_archive` for fence-only installs), all transactional;
+  apply `StoreSet.UserAnonymizationSettlementIndexMigrationSource()` (the
+  concurrent pending-cascade index) with the native runner in
+  `UserAnonymizationSettlementIndexNamespace` after the Reference plan.
+  Startup and readiness require the settlement and absence constraints and
+  the index. Schedule `FeatureSet.UserAnonymizationSettlement().Sweep`
+  (limit 1..64, resume from `Next` until `More` is false); Reference runs no
+  loop for it. Composing settlement selects the owner-application chain and,
+  with it, the email and phone owner applications and their storage.
+
 - The managed OIDC issuer composes with password MFA. Its browser reader
   admits completed password/MFA sessions beside single-factor ones; the
   go-oauth-server store fences the session's TOTP, OTP or security-key factor

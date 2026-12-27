@@ -1198,6 +1198,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.anonymizeGenuineMFAEstate = extensions.anonymizeGenuineMFAEstate
+	f.expiredDeliveryProof = extensions.anonymizeExpiredDelivery
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.organizationMFARead = extensions.organizationMFARead
 	f.organizationMFAReadHTTP = extensions.organizationMFAReadHTTP

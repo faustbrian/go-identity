@@ -37,7 +37,7 @@ func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
 		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.auditApplication != nil || n.oauthApplication != nil || n.oneTapApplication != nil || n.webauthnApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.capability != nil || n.emailApplication ||
-		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil || n.passkeyApplication != nil
+		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil || n.passkeyApplication != nil || n.settlementComposed
 }
 
 // requireLaneOwnerApplications refuses a composition whose shared owner chain
@@ -232,6 +232,9 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 		if !present {
 			return identity.UnavailableError{}
 		}
+	}
+	if err := s.requireUserAnonymizationSettlementStorage(ctx); err != nil {
+		return err
 	}
 	if err := s.requireLaneOwnerStorage(ctx, n); err != nil {
 		return err
@@ -605,6 +608,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.apiKeyUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.userAnonymizationSettlementMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

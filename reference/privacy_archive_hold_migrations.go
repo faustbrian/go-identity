@@ -17,7 +17,12 @@ func (s StoreSet) privacyArchiveHoldMigrationCatalog(ctx context.Context, catalo
 	const first = 3500
 	base := fixedMigrationSource(catalog[0].history)
 	var source migrations.Source = kernel.PrivacyExportMigrationSource{Base: base, Version: first}
-	if !f.archiveHoldHistory {
+	// Settlement, composed with every user anonymization, reads the export
+	// object cut, so it needs the whole export history. A graph that once
+	// installed only the fence gets the rest as a forward suffix of the same
+	// namespace; landed steps are unchanged.
+	settlement := f.userAnonymization != nil && f.userAnonymization.settlement != nil
+	if !f.archiveHoldHistory && !settlement {
 		// Anonymization needs the same durable privacy fence, not export jobs
 		// or object workers. Preserve the existing namespace and prefix bytes.
 		full, err := source.Load(ctx)

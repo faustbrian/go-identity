@@ -1163,6 +1163,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	// taken for never composed.
 	lifecycleComposition := newUserAnonymizationComposition(c, profiles)
 	if userAnonymization != nil {
+		userAnonymization.settlement, err = composeUserAnonymizationSettlement(c, d, userAnonymizationAbsence{composition: lifecycleComposition})
+		if err != nil {
+			return err
+		}
+	}
+	if userAnonymization != nil {
 		userAnonymization.composition = lifecycleComposition
 	}
 	selfDeletion, err := composeSelfDeletion(c, d, passwordVerificationOwner, sessionOwner)

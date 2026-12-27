@@ -33,7 +33,12 @@ import (
 // cleanup manifest. The graph supplies real password, MFA, passkey, authorization,
 // audit and outbox owners. Selecting it never completes or runs any cleanup.
 type UserAnonymizationConfiguration struct {
-	PolicyID               string
+	PolicyID string
+	// SettlementSubject is the service-account subject the settlement sweep
+	// acts as; the admission policy must allow it identity.user.anonymize-settle
+	// on identity.user in each tenant. Required: user anonymization always
+	// composes settlement.
+	SettlementSubject      authorization.SubjectID
 	Audience               string
 	ProofMaximumAge        time.Duration
 	RetentionPolicyVersion uint64
@@ -473,6 +478,8 @@ type userAnonymizationState struct {
 	risk                                  *userAnonymizationRiskState
 	capability                            *userAnonymizationCapabilityState
 	emailApplication                      bool
+	settlementComposed                    bool
+	settlement                            *kernel.UserAnonymizeSettlementService
 	phoneApplication                      bool
 	queuedDeliveryHistory                 bool
 	queuedDelivery                        *deliverypg.UserAnonymizePayloadCleaner
@@ -1087,6 +1094,9 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}
 	}
+	if n.SettlementSubject == "" {
+		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_settlement"}
+	}
 	state := &userAnonymizationState{eraseAbortedPreparations: c.eraseAbortedPasswordPreparations(), eraseExpiredRequestInputs: c.eraseExpiredRequestInputs(), coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
@@ -1100,6 +1110,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		oneTapSchema: oneTapSchema, oneTap: oneTap, oneTapApplication: oneTapApplication,
 		sso: sso, ssoApplication: ssoApplication, ssoErasesTokens: sso != nil && c.enterpriseSSOSignInComposed(),
 		emailApplication:      n.EnableEmailOwnerApplication,
+		settlementComposed:    true,
 		phoneApplication:      n.EnablePhoneOwnerApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
 		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery,

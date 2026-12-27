@@ -47,6 +47,10 @@ type organizationMFAReadHTTPWitness interface {
 }
 
 type liveStores struct {
+	// expiredDeliveryProof selects the expired-delivery anonymization proof.
+	// It is a test choice, not derived from the composed QueuedDelivery
+	// flags, which other graphs also enable by default.
+	expiredDeliveryProof                  bool
 	signinOracle                          *signinOracleToggle
 	anonymizeGenuineMFAEstate             *referenceGenuineMFAEstateFixture
 	recomposeLegacySignupOutputMigration  func() reference.StoreSet

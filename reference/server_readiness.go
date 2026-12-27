@@ -200,6 +200,12 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		} else if err != nil {
 			return deny("schema_unavailable")
 		}
+		var mismatch userAnonymizationSettlementStorageMismatch
+		if err := stores.requireUserAnonymizationSettlementStorage(bounded); errors.As(err, &mismatch) {
+			return deny("schema_incompatible")
+		} else if err != nil {
+			return deny("schema_unavailable")
+		}
 	}
 	if state.features.retainResetDeclarations {
 		var lost identity.ForbiddenError

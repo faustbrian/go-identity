@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +70,34 @@ func TestReferencePostgresUserAnonymizationMFAGeneratedOutputPages(t *testing.T)
 	}, true)
 }
 
+const (
+	referenceUserAnonymizationSettlementTest              = "TestReferencePostgresUserAnonymizationSettlement"
+	referenceUserAnonymizationSettlementNeverComposedTest = "TestReferencePostgresUserAnonymizationSettlementNeverComposed"
+)
+
+// TestReferencePostgresUserAnonymizationSettlementNeverComposed commits a
+// settlement through the Reference catalog and sweep, with the frozen
+// consumers this graph never composed closed by absence. Until every
+// composed consumer has an owner that composes here, this row alone records
+// fixture applications for the still-open composed consumers; the journey
+// above never does.
+func TestReferencePostgresUserAnonymizationSettlementNeverComposed(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, userAnonymizationHTTP: true, anonymizeWebAuthn: true, anonymizePasskey: true,
+	}, true)
+}
+
+// TestReferencePostgresUserAnonymizationSettlement admits over HTTPS and
+// applies the composed consumers whose Reference owners compose in one graph
+// (passkey, WebAuthn, authorization and audit) before the settlement sweep.
+func TestReferencePostgresUserAnonymizationSettlement(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, userAnonymizationHTTP: true, anonymizeWebAuthn: true, anonymizePasskey: true,
+	}, true)
+}
+
 func TestReferencePostgresUserAnonymizationHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, userAnonymizationHTTP: true,
@@ -116,6 +146,17 @@ func (p *referenceUserAnonymizationPolicy) Decide(ctx context.Context, dc author
 	if dc.Request.Action == "identity.session.update" || dc.Request.Action == "identity.session.update.recover" {
 		return (referenceAnonymizationUpdateSnapshotPolicy{}).Decide(ctx, dc)
 	}
+	// The settlement sweep's service account may settle the target only.
+	if dc.Request.Action == authorization.Action(identity.UserAnonymizeSettleOperation().OperationID) {
+		r := dc.Request
+		allow := dc.PolicyRevision == 9 && p.target != "" && r.Tenant == otpTenant && r.Subject.Kind == authorization.SubjectServiceAccount &&
+			r.Subject.ID == referenceSettlementSubject && r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(p.target)
+		decision := authorization.Decision{Outcome: authorization.Deny, Revision: dc.PolicyRevision}
+		if allow {
+			decision.Outcome = authorization.Allow
+		}
+		return decision, nil
+	}
 	if dc.Request.Action != identity.UserAnonymizeOperation {
 		return (referenceRegistrationPolicy{}).Decide(ctx, dc)
 	}
@@ -147,7 +188,7 @@ func configureReferenceUserAnonymization(c *reference.StoreConfiguration) {
 	}
 	c.UserAnonymization = &reference.UserAnonymizationConfiguration{PolicyID: "reference-administrative-privacy", Audience: "reference-user-anonymization", ProofMaximumAge: time.Minute,
 		RetentionPolicyVersion: 11, MaximumCascadeDuration: time.Hour, ConsumerContracts: consumers,
-		Authorization: referenceAuthorizationAnonymizationKeys(), Audit: referenceAuditAnonymizationKeys()}
+		Authorization: referenceAuthorizationAnonymizationKeys(), Audit: referenceAuditAnonymizationKeys(), SettlementSubject: referenceSettlementSubject}
 	riskKey, err := identity.NewLifecycleAcknowledgementEvidenceKey(13, [32]byte{0x72})
 	if err != nil {
 		panic(err) // a constant valid key
@@ -162,6 +203,9 @@ func configureReferenceUserAnonymization(c *reference.StoreConfiguration) {
 		Purpose: "identity.password.verify", Action: identity.UserAnonymizeOperation, Audience: c.UserAnonymization.Audience,
 	})
 }
+
+// referenceSettlementSubject is the settlement sweep's service account.
+const referenceSettlementSubject authorization.SubjectID = "AAAAAAAAAAAAAAAAAAAABQ"
 
 func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, stores reference.StoreSet, pool *database.Pool) {
 	t.Helper()
@@ -195,9 +239,33 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	if err != nil || len(check.Statuses) != 1 || check.Statuses[0].Compatibility != reference.MigrationCompatible {
 		t.Fatal("native index did not satisfy the selected graph's readiness", err)
 	}
+	// Settlement is composed with every user anonymization; its pending
+	// cascade index is native-only too.
+	settlement, err := stores.UserAnonymizationSettlementIndexMigrationSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexBackend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexBackend, err = indexBackend.ForNamespace(reference.UserAnonymizationSettlementIndexNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexRunner, err := migrations.NewRunner(settlement, indexBackend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := indexRunner.Up(ctx); err != nil {
+		t.Fatal("apply the real concurrent pending cascade index", err)
+	}
 }
 
 func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation, nativeTOTPProofOrigin, nativeTOTPEnrollmentOutput, riskJourney, capabilityJourney bool) {
+	// The settlement journey must reach its sweep, so owner proofs that end
+	// their own journeys early carry on in it instead of returning.
+	settlementJourney := t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -444,7 +512,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		estate.freeze(t, ctx, f, target, recoveryOrigin, proofOrigin, regenerationOrigin, targetMFAOrigin)
 	}
 	var expiredDelivery referenceExpiredDeliveryAnonymization
-	expirySelected := c.UserAnonymization.QueuedDelivery != nil && c.UserAnonymization.QueuedDelivery.EnableExpiredUncertain
+	expirySelected := f.expiredDeliveryProof
 	if expirySelected {
 		expiredDelivery = prepareReferenceExpiredDeliveryAnonymization(t, ctx, f, features, c, target)
 	} else if c.UserAnonymization.QueuedDelivery != nil {
@@ -668,88 +736,100 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 			t.Fatal("account anonymization without a WebAuthn store enabled the webauthn worker")
 		}
 	} else if f.webauthnAnonymization {
-		// The webauthn proof releases the hold and acknowledges its consumer,
-		// so it ends the journey: later steps expect neither.
+		// The webauthn proof needs the live hold, then releases it and
+		// acknowledges its consumer, so it ends the journey: later steps
+		// expect neither. The settlement journey carries on to its sweep.
 		proveReferenceWebAuthnAnonymization(t, ctx, f, features, result)
-		return
+		if !settlementJourney {
+			return
+		}
 	}
 	if c.UserAnonymization.SessionCompletion != nil {
+		// Session completion needs the admission's live hold, so the
+		// settlement journey runs it here and carries on.
 		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)
-		return
+		if !settlementJourney {
+			return
+		}
 	}
-	if selections != nil {
-		selections.prove(t, ctx, f, features, result)
-	} else if worker, err := features.UserAnonymizationOrganizationSelections(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the organization-selection worker")
-	}
-	if recoverySessions != nil {
-		recoverySessions.prove(t, ctx, f, features, result)
-	} else if worker, err := features.UserAnonymizationSSORecoverySessions(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the SSO recovery cleanup worker")
-	}
-	if c.UserAnonymization.EnableUpdateSnapshotSweep {
-		proveReferenceUserAnonymizationUpdateSnapshots(t, ctx, f, features, updates, result)
-	} else if worker, err := features.UserAnonymizationUpdateSnapshots(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the update-snapshot worker")
-	}
-	if c.UserAnonymization.EnableRotationSnapshotSweep {
-		proveReferenceUserAnonymizationRotationSnapshots(t, ctx, f, features, c, rotations, result)
-	} else if worker, err := features.UserAnonymizationRotationSnapshots(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the rotation-snapshot worker")
-	}
-	if c.UserAnonymization.EnableAccountMemberSweep {
-		proveReferenceUserAnonymizationAccountMembers(t, ctx, f, features, accountMembers, result)
-	} else if worker, err := features.UserAnonymizationAccountMembers(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the account-member worker")
-	}
-	if c.UserAnonymization.EnableSessionPayloadSweep {
-		proveReferenceUserAnonymizationPayloads(t, ctx, f, features, c, result)
-	} else if worker, err := features.UserAnonymizationSessionPayloads(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the session payload worker")
-	}
-	if c.UserAnonymization.EnableLastLoginMethodSweep {
-		proveReferenceUserAnonymizationLastLoginMethods(t, ctx, f, features, lastLogin, result)
-	} else if worker, err := features.UserAnonymizationLastLoginMethods(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the last-login-method worker")
-	}
-	if expirySelected {
-		expiredDelivery.prove(t, ctx, f, features, result)
-	} else if c.UserAnonymization.QueuedDelivery != nil {
-		queuedDelivery.prove(t, ctx, f, features, result)
-	} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the queued delivery worker")
-	}
-	if passwordChangeInputObservation {
-		proveReferencePasswordChangeInputObservation(t, ctx, f, features, c.UserAnonymization, passwordOutput, result)
-	} else if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
-		durablePasswordOutput.prove(t, ctx, f, features, result)
-	} else if c.UserAnonymization.EnablePasswordChangeOutputSweep {
-		passwordOutput.prove(t, ctx, f, features, result)
-	} else if worker, err := features.UserAnonymizationPasswordChangeOutputs(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the password-change output worker")
-	}
-	if fixture, ok := ctx.Value(referencePasswordChangePreparationRecoveryContextKey{}).(*referencePasswordChangePreparationRecoveryFixture); ok && fixture.eraseAfterAdmission {
-		fixture.proveErasure(t, ctx, f, features, passwordOutput, result)
-	}
-	if c.UserAnonymization.EnableSignupOutputErasure {
-		proveReferenceSignupOutputErasure(t, ctx, f, features, result)
-	} else if worker, err := features.UserAnonymizationSignupOutput(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the signup output worker")
-	}
-	if signupReplay != nil {
-		proveReferenceSignupInputErasure(t, ctx, f, features, c.PasswordSignup.Native.Session.Schema, signupReplay, result)
-	} else if worker, err := features.UserAnonymizationSignupInput(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the signup input worker")
-	}
-	if c.UserAnonymization.EnablePasswordMaterialErasure {
-		proveReferencePasswordMaterialErasure(t, ctx, f, features, result)
-	} else if worker, err := features.UserAnonymizationPasswordMaterial(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the current-verifier worker")
-	}
-	if c.UserAnonymization.EnablePasswordSigninRecordSweep {
-		proveReferencePasswordSigninRecordSweep(t, ctx, f, features, result)
-	} else if worker, err := features.UserAnonymizationPasswordSigninRecords(); err == nil || worker != nil {
-		t.Fatal("anonymization admission alone enabled the signed sign-in worker")
+	// The settlement journey's session-completion and webauthn proofs end
+	// their own graphs before these sweep and negative-worker checks, which
+	// assume a minimal graph; skip them there as those graphs do.
+	if !settlementJourney {
+		if selections != nil {
+			selections.prove(t, ctx, f, features, result)
+		} else if worker, err := features.UserAnonymizationOrganizationSelections(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the organization-selection worker")
+		}
+		if recoverySessions != nil {
+			recoverySessions.prove(t, ctx, f, features, result)
+		} else if worker, err := features.UserAnonymizationSSORecoverySessions(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the SSO recovery cleanup worker")
+		}
+		if c.UserAnonymization.EnableUpdateSnapshotSweep {
+			proveReferenceUserAnonymizationUpdateSnapshots(t, ctx, f, features, updates, result)
+		} else if worker, err := features.UserAnonymizationUpdateSnapshots(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the update-snapshot worker")
+		}
+		if c.UserAnonymization.EnableRotationSnapshotSweep {
+			proveReferenceUserAnonymizationRotationSnapshots(t, ctx, f, features, c, rotations, result)
+		} else if worker, err := features.UserAnonymizationRotationSnapshots(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the rotation-snapshot worker")
+		}
+		if c.UserAnonymization.EnableAccountMemberSweep {
+			proveReferenceUserAnonymizationAccountMembers(t, ctx, f, features, accountMembers, result)
+		} else if worker, err := features.UserAnonymizationAccountMembers(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the account-member worker")
+		}
+		if c.UserAnonymization.EnableSessionPayloadSweep {
+			proveReferenceUserAnonymizationPayloads(t, ctx, f, features, c, result)
+		} else if worker, err := features.UserAnonymizationSessionPayloads(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the session payload worker")
+		}
+		if c.UserAnonymization.EnableLastLoginMethodSweep {
+			proveReferenceUserAnonymizationLastLoginMethods(t, ctx, f, features, lastLogin, result)
+		} else if worker, err := features.UserAnonymizationLastLoginMethods(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the last-login-method worker")
+		}
+		if expirySelected {
+			expiredDelivery.prove(t, ctx, f, features, result)
+		} else if c.UserAnonymization.QueuedDelivery != nil {
+			queuedDelivery.prove(t, ctx, f, features, result)
+		} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the queued delivery worker")
+		}
+		if passwordChangeInputObservation {
+			proveReferencePasswordChangeInputObservation(t, ctx, f, features, c.UserAnonymization, passwordOutput, result)
+		} else if c.UserAnonymization.EnablePasswordChangeOutputDurableProgress {
+			durablePasswordOutput.prove(t, ctx, f, features, result)
+		} else if c.UserAnonymization.EnablePasswordChangeOutputSweep {
+			passwordOutput.prove(t, ctx, f, features, result)
+		} else if worker, err := features.UserAnonymizationPasswordChangeOutputs(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the password-change output worker")
+		}
+		if fixture, ok := ctx.Value(referencePasswordChangePreparationRecoveryContextKey{}).(*referencePasswordChangePreparationRecoveryFixture); ok && fixture.eraseAfterAdmission {
+			fixture.proveErasure(t, ctx, f, features, passwordOutput, result)
+		}
+		if c.UserAnonymization.EnableSignupOutputErasure {
+			proveReferenceSignupOutputErasure(t, ctx, f, features, result)
+		} else if worker, err := features.UserAnonymizationSignupOutput(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the signup output worker")
+		}
+		if signupReplay != nil {
+			proveReferenceSignupInputErasure(t, ctx, f, features, c.PasswordSignup.Native.Session.Schema, signupReplay, result)
+		} else if worker, err := features.UserAnonymizationSignupInput(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the signup input worker")
+		}
+		if c.UserAnonymization.EnablePasswordMaterialErasure {
+			proveReferencePasswordMaterialErasure(t, ctx, f, features, result)
+		} else if worker, err := features.UserAnonymizationPasswordMaterial(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the current-verifier worker")
+		}
+		if c.UserAnonymization.EnablePasswordSigninRecordSweep {
+			proveReferencePasswordSigninRecordSweep(t, ctx, f, features, result)
+		} else if worker, err := features.UserAnonymizationPasswordSigninRecords(); err == nil || worker != nil {
+			t.Fatal("anonymization admission alone enabled the signed sign-in worker")
+		}
 	}
 	if targetMFAOrigin != nil {
 		if f.anonymizeMFAContinuationScopes {
@@ -873,6 +953,152 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	proveReferenceAuthorizationAnonymization(t, ctx, f, features, result)
 	proveReferenceAuditAnonymization(t, ctx, f, features, result)
+	if settlementJourney {
+		// The settlement journey sweeps after every owner proof above.
+		proveReferenceUserAnonymizationSettlement(t, ctx, f, features, result)
+	}
+}
+
+// proveReferenceUserAnonymizationSettlement drives the HTTPS-admitted
+// anonymization to its terminal state through the composed settlement sweep.
+// Composed consumers are applied by their own owners; only uncomposed ones
+// that never-composed closure cannot prove absent get fixture rows.
+func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, result identity.CommandResult) {
+	t.Helper()
+	worker, err := features.UserAnonymizationSettlement()
+	if err != nil {
+		t.Fatal("settlement worker is not composed with user anonymization", err)
+	}
+	t.Log("settlement journey: sweeping the admitted cascade")
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: result.Binding.TenantID, UserID: result.Binding.UserID, CascadeID: result.UserAnonymize.CascadeID, Generation: result.UserAnonymize.Generation}
+	sweep := func() reference.UserAnonymizationSettlementSweep {
+		t.Helper()
+		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		var all reference.UserAnonymizationSettlementSweep
+		var cursor kernel.UserAnonymizePendingCursor
+		for range 100 {
+			page, err := worker.Sweep(bounded, cursor, 8)
+			if err != nil {
+				t.Fatal("settlement sweep", err)
+			}
+			all.Settled = append(all.Settled, page.Settled...)
+			all.Pending = append(all.Pending, page.Pending...)
+			all.Failed = append(all.Failed, page.Failed...)
+			if !page.More {
+				return all
+			}
+			cursor = page.Next
+		}
+		t.Fatal("settlement sweep did not finish")
+		return all
+	}
+	state := func() (string, string) {
+		t.Helper()
+		var cascade, user string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT c.state,u.status FROM identity.user_anonymize_cascades c JOIN identity.users u ON (u.tenant_id,u.user_id)=(c.tenant_id,c.user_id)
+ WHERE c.tenant_id=$1 AND c.cascade_id=$2`, string(scope.TenantID), string(scope.CascadeID)).Scan(&cascade, &user); err != nil {
+			t.Fatal(err)
+		}
+		return cascade, user
+	}
+	first := sweep()
+	var blocked []string
+	pending := false
+	for _, p := range first.Pending {
+		if p.Scope == scope && p.Blocked.Consumers > 0 {
+			pending, blocked = true, p.Blocked.ConsumerIDs
+		}
+	}
+	for _, failure := range first.Failed {
+		t.Log("settlement sweep failure", failure.Err)
+	}
+	// Composed consumers must be applied by their own owners, never closed
+	// by a fixture row. The ledger names what this graph composes.
+	rows, err := f.pool.Raw().Query(ctx, `SELECT consumer_id FROM identity.composed_lifecycle_consumers ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	composed, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unapplied []string
+	for _, id := range blocked {
+		if slices.Contains(composed, id) {
+			unapplied = append(unapplied, id)
+		}
+	}
+	// missingOwners is an explicit, sorted allowlist of composed consumers
+	// still open in this graph: no Reference owner wired here yet
+	// (capability, delivery, otp), or an owner whose proof does not yet compose
+	// with this graph's (email, mfa, password, risk, session). It must equal the composed
+	// but unapplied set exactly, so it can only shrink: a pinned consumer
+	// that its real worker now applies, or that this graph stops composing,
+	// fails here until its commit removes it. An empty list asserts settled.
+	missingOwners := []string{"capability/postgres", "identity/delivery", "identity/email", "identity/mfa", "identity/otp", "identity/password", "identity/risk", "identity/session"}
+	if !pending || len(first.Settled) != 0 || len(first.Failed) != 0 {
+		t.Fatal("an open closure did not stay pending in the sweep", composed, blocked, first.Failed)
+	}
+	if !slices.Equal(unapplied, missingOwners) {
+		t.Fatal("composed consumers without an owner application differ from the pinned set", unapplied, "composed", composed)
+	}
+	if cascade, user := state(); cascade != "pending" || user == "anonymized" {
+		t.Fatal("a pending sweep wrote the terminal state", cascade, user)
+	}
+	var events int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM public.outbox_messages WHERE topic='identity.anonymized.v1'`).Scan(&events); err != nil || events != 0 {
+		t.Fatal("a pending sweep emitted identity.anonymized.v1", events, err)
+	}
+	neverComposedRow := t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+	if len(missingOwners) != 0 && !neverComposedRow {
+		return
+	}
+	// Uncomposed consumers that never-composed closure cannot prove absent
+	// (off-database or unknowable) get fixture owner applications. Only the
+	// never-composed row also records the still-open composed consumers, so
+	// the commit can run before every owner exists.
+	fixtured := []string{}
+	for _, id := range blocked {
+		if !slices.Contains(composed, id) || neverComposedRow {
+			fixtured = append(fixtured, id)
+		}
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity.user_anonymize_consumer_applications(tenant_id,cascade_id,generation,consumer_id,acknowledgement_digest,evidence_key_version,applied_at)
+ SELECT m.tenant_id,m.cascade_id,m.generation,m.consumer_id,decode(repeat('5a',32),'hex'),1,statement_timestamp() FROM identity.user_anonymize_consumers m
+ WHERE m.tenant_id=$1 AND m.cascade_id=$2 AND m.consumer_id=ANY($3::text[]) AND NOT EXISTS (SELECT 1 FROM identity.user_anonymize_consumer_applications a
+  WHERE (a.tenant_id,a.cascade_id,a.generation,a.consumer_id)=(m.tenant_id,m.cascade_id,m.generation,m.consumer_id))`, string(scope.TenantID), string(scope.CascadeID), fixtured); err != nil {
+		t.Fatal("record the fixture owner applications", err)
+	}
+	second := sweep()
+	settled := false
+	for _, s := range second.Settled {
+		settled = settled || s == scope
+	}
+	if !settled || len(second.Failed) != 0 {
+		t.Fatal("the closed cascade did not settle in the sweep", second.Failed)
+	}
+	cascade, user := state()
+	if user != "anonymized" || cascade != "anonymized" && cascade != "anonymized-held" {
+		t.Fatal("settlement terminal state", cascade, user)
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM public.outbox_messages WHERE topic='identity.anonymized.v1'`).Scan(&events); err != nil || events != 1 {
+		t.Fatal("settlement did not emit exactly one identity.anonymized.v1", events, err)
+	}
+	// The never-composed consumers were closed by absence rows the settle
+	// itself committed, through the Reference-installed absence history.
+	var absent int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.user_anonymize_consumer_applications
+ WHERE tenant_id=$1 AND cascade_id=$2 AND absence_reason='never-composed' AND acknowledgement_digest IS NULL`, string(scope.TenantID), string(scope.CascadeID)).Scan(&absent); err != nil || absent == 0 {
+		t.Fatal("settlement recorded no never-composed absence rows", absent, err)
+	}
+	t.Log("settlement committed with", absent, "never-composed consumers closed by absence")
+	third := sweep()
+	for _, s := range third.Settled {
+		if s == scope {
+			t.Fatal("a settled cascade was swept again")
+		}
+	}
 }
 
 func installReferenceNativeRecoveryCodeErasure(t *testing.T, ctx context.Context, pool *database.Pool) {

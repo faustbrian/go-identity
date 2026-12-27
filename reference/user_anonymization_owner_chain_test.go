@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -308,5 +309,40 @@ func TestUserAnonymizationOneTapCompleteness(t *testing.T) {
 		if (err == nil) != tc.ok {
 			t.Fatal(tc.name, err)
 		}
+	}
+}
+
+// Settlement reads the export object cut, so a graph composing it takes the
+// whole export history in the archive namespace; anonymization without
+// settlement keeps only the fence.
+func TestUserAnonymizationSettlementSelectsExportHistory(t *testing.T) {
+	kernelHistory, err := (kernel.MigrationSource{}).Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := []migrationHistory{{namespace: "identity", history: kernelHistory}}
+	archive := func(n *userAnonymizationState) migrationHistory {
+		t.Helper()
+		stores := StoreSet{state: &storeState{features: &featureState{userAnonymization: n}}}
+		got, err := stores.privacyArchiveHoldMigrationCatalog(context.Background(), base)
+		if err != nil || len(got) != 2 || got[1].namespace != "identity_privacy_archive" {
+			t.Fatal("unexpected archive history", err, len(got))
+		}
+		return got[1]
+	}
+	fence := archive(&userAnonymizationState{})
+	full := archive(&userAnonymizationState{settlement: &kernel.UserAnonymizeSettlementService{}})
+	if len(fence.history) != 1 || len(full.history) <= len(fence.history) {
+		t.Fatal("settlement did not extend the fence with the export history", len(fence.history), len(full.history))
+	}
+	if full.history[0].Version() != fence.history[0].Version() || full.history[0].UpSQL() != fence.history[0].UpSQL() {
+		t.Fatal("the export history rewrote the landed fence step")
+	}
+	tables := false
+	for _, g := range full.guards {
+		tables = tables || slices.Contains(g.tables, "privacy_export_objects")
+	}
+	if !tables {
+		t.Fatal("export object table is not guarded")
 	}
 }
