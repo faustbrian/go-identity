@@ -110,22 +110,34 @@ const passwordCompromiseAuditAction = "identity.password.mark_compromised"
 
 // withPasswordCompromiseReasonReference adds the admin.reason free-text
 // reference to a native password compromise's success audit attributes when
-// its command carries an operator reason and the composition stores audit
-// free text; the reason itself is staged beside the record, never in it.
-// Otherwise the attributes are unchanged.
-func withPasswordCompromiseReasonReference(w Work, declared map[string]string) map[string]string {
+// command carries an operator reason and the composition stores audit free
+// text; the reason itself is staged beside the record, never in it. Without
+// a free-text contributor or a reason the attributes are unchanged. A
+// command that carries a reason the kernel cannot stage fails closed.
+func withPasswordCompromiseReasonReference(w Work, command identity.Command, declared map[string]string) (map[string]string, error) {
 	if w.state == nil || w.state.feature == nil || w.state.feature.Operation.OperationID != identity.PasswordCompromiseOperationID || !workHasAuditFreeTextContributor(w) {
-		return declared
+		return declared, nil
+	}
+	spec, ok := command.Feature()
+	if !ok {
+		return nil, invalidAudit()
+	}
+	carried := false
+	for _, field := range spec.Fields {
+		carried = carried || field.Name == "admin.reason"
+	}
+	if !carried {
+		return declared, nil
 	}
 	if _, ok := stagedAdminPasswordSetReason(w); !ok {
-		return declared
+		return nil, invalidAudit()
 	}
 	out := make(map[string]string, len(declared)+1)
 	for key, value := range declared {
 		out[key] = value
 	}
 	out["admin.reason"] = AuditFreeTextReference
-	return out
+	return out, nil
 }
 
 // passwordCompromiseCommandReason returns the operator reason bound into a

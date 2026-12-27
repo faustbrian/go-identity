@@ -1568,8 +1568,10 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 					original := command
 					w.state.auditReasonCommand = &original
 				}
-				declaredAudit = withPasswordCompromiseReasonReference(w, declaredAudit)
-				success, e = featureMutationAuditsWith(ctx, p, now, "committed", declaredAudit)
+				declaredAudit, e = withPasswordCompromiseReasonReference(w, command, declaredAudit)
+				if e == nil {
+					success, e = featureMutationAuditsWith(ctx, p, now, "committed", declaredAudit)
+				}
 				w.state.featureAuditValues = declaredAudit
 			}
 		}

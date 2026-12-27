@@ -97,7 +97,7 @@ func (*compromiseNativePhase) CredentialCompromise(c identity.Command) (Credenti
 }
 func (p *compromiseNativePhase) ValidateFeatureCommand(c identity.Command, plan CommandPlan) error {
 	s, ok := c.Feature()
-	if !ok || s.Operation != p.FeatureOperations()[0] || len(s.Fields) != 10 || len(plan.Audits) != 1 || plan.Audits[0].EventType != "identity.password.mark_compromised" {
+	if !ok || s.Operation != p.FeatureOperations()[0] || len(s.Fields) != 10 && len(s.Fields) != 11 || len(plan.Audits) != 1 || plan.Audits[0].EventType != "identity.password.mark_compromised" {
 		return invalidPlan()
 	}
 	for _, f := range s.Fields {
@@ -134,6 +134,28 @@ func (*compromiseNativePhase) RecoverParticipant(ctx context.Context, w Recovery
 }
 
 type compromiseOutboxPhase struct{ recoveryLifecyclePhase }
+
+// freeTextCompromiseAudit is the audit contributor of a composition that
+// stores audit free text: it records what the kernel staged with each record.
+type freeTextCompromiseAudit struct {
+	recoveryAuditPhase
+	free      []AuditFreeText
+	reference string
+}
+
+func (p *freeTextCompromiseAudit) PersistAudits(ctx context.Context, w Work) error {
+	staged, err := w.StagedAudits()
+	if err != nil {
+		return err
+	}
+	for _, s := range staged {
+		p.free = append(p.free, s.FreeText...)
+		p.reference = s.Record.Attributes()["admin.reason"]
+	}
+	return p.recoveryAuditPhase.PersistAudits(ctx, w)
+}
+
+func (*freeTextCompromiseAudit) PersistsAuditFreeText() {}
 
 func (p *compromiseOutboxPhase) PersistCredentialCompromise(ctx context.Context, w Work) error {
 	r, err := w.StagedCredentialCompromise()
@@ -194,7 +216,18 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"commit", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "terminal", "disabled", "full-width", "recovery-negative", "recovery-retained", "recovery-missing", "no-cascade-policy", "consumer-error", "consumer-panic", "consumer-limited", "consumer-foreign-scope", "omitted-consumer"} {
+	freeAudit := &freeTextCompromiseAudit{}
+	freeRegistry, err := NewContributorRegistry([]Contributor{repo, freeAudit, outbox, native, sessions, factors})
+	if err != nil {
+		t.Fatal(err)
+	}
+	freeCoordinator, err := NewCoordinator(pool, freeRegistry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+	})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"commit", "free-text-reason", "reason-without-free-text", "native-failure", "receipt-failure", "audit-failure", "outbox-failure", "stale-user", "stale-epoch", "stale-record", "banned", "terminal", "disabled", "full-width", "recovery-negative", "recovery-retained", "recovery-missing", "no-cascade-policy", "consumer-error", "consumer-panic", "consumer-limited", "consumer-foreign-scope", "omitted-consumer"} {
 		t.Run(scenario, func(t *testing.T) {
 			native.fail, native.wrongReceipt = scenario == "native-failure", scenario == "receipt-failure"
 			// An owner without the cascade policy its command binds cannot commit.
@@ -269,6 +302,16 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 				t.Fatal(e)
 			}
 			fields = append(fields, identity.FeatureField{Name: "reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "confirmed-compromise"}}, policyField)
+			// The real plan path stages an operator reason only for an owner
+			// that binds one, in a composition that stores audit free text.
+			c, registry := c, registry
+			if scenario == "free-text-reason" || scenario == "reason-without-free-text" {
+				fields = append(fields, identity.FeatureField{Name: "admin.reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "operator reason naming the user"}})
+			}
+			if scenario == "free-text-reason" {
+				c, registry = freeCoordinator, freeRegistry
+				freeAudit.free, freeAudit.reference = nil, ""
+			}
 			command := featureCodecCommand(t, identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 			_, _, plan := featurePlanFixture(t)
 			plan.Contributors, plan.SubjectType, plan.Feature = registry.Descriptors(), "credential", &FeatureRegistration{Contributor: native.Descriptor(), Operation: op}
@@ -340,9 +383,12 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			} else {
 				c.Abort(w, e)
 			}
-			success := scenario == "commit" || scenario == "banned" || scenario == "full-width"
+			success := scenario == "commit" || scenario == "banned" || scenario == "full-width" || scenario == "free-text-reason" || scenario == "reason-without-free-text"
 			if success && (e != nil || result.Outcome != identity.CommitOutcomeCommitted) {
 				t.Fatal("commit", e)
+			}
+			if scenario == "free-text-reason" && (freeAudit.reference != AuditFreeTextReference || len(freeAudit.free) != 1 || freeAudit.free[0] != (AuditFreeText{Key: "admin.reason", SubjectID: b.UserID, Text: "operator reason naming the user"})) {
+				t.Fatal("the real compromise plan did not stage its reason as free text beside the reference", freeAudit.reference, freeAudit.free)
 			}
 			if scenario == "native-failure" && sessions.calls+factors.calls != 0 {
 				t.Fatal("a failed owner apply must run no consumer")

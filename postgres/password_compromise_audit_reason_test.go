@@ -96,16 +96,29 @@ func TestPasswordCompromiseSuccessAuditCarriesOnlyTheReasonReference(t *testing.
 	native := ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}
 	field := identity.FeatureField{Name: "admin.reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "leaked in a breach dump"}}
 	declared := map[string]string{"feature.attribute": "value"}
-	got := withPasswordCompromiseReasonReference(passwordCompromiseReasonWork(t, native, true, field), declared)
-	if len(got) != 2 || got["admin.reason"] != AuditFreeTextReference || got["feature.attribute"] != "value" || len(declared) != 1 {
-		t.Fatal("the compromise success audit did not carry exactly the reason reference", got, declared)
+	w := passwordCompromiseReasonWork(t, native, true, field)
+	got, err := withPasswordCompromiseReasonReference(w, *w.state.auditReasonCommand, declared)
+	if err != nil || len(got) != 2 || got["admin.reason"] != AuditFreeTextReference || got["feature.attribute"] != "value" || len(declared) != 1 {
+		t.Fatal("the compromise success audit did not carry exactly the reason reference", got, declared, err)
 	}
 	for name, w := range map[string]Work{
 		"no free-text contributor": passwordCompromiseReasonWork(t, native, false, field),
 		"no reason":                passwordCompromiseReasonWork(t, native, true),
 	} {
-		if got := withPasswordCompromiseReasonReference(w, declared); len(got) != 1 || got["admin.reason"] != "" {
-			t.Fatal("the compromise success audit carried a reason reference with", name, got)
+		if got, err := withPasswordCompromiseReasonReference(w, *w.state.auditReasonCommand, declared); err != nil || len(got) != 1 || got["admin.reason"] != "" {
+			t.Fatal("the compromise success audit carried a reason reference with", name, got, err)
 		}
+	}
+	// A carried reason the kernel cannot locate fails closed instead of
+	// silently going unaudited.
+	lost := passwordCompromiseReasonWork(t, native, true, field)
+	command := *lost.state.auditReasonCommand
+	lost.state.auditReasonCommand = nil
+	if _, err := withPasswordCompromiseReasonReference(lost, command, declared); err == nil {
+		t.Fatal("a carried compromise reason the kernel could not stage went unaudited")
+	}
+	invalid := passwordCompromiseReasonWork(t, native, true, identity.FeatureField{Name: "admin.reason", Value: identity.FeatureValue{Kind: identity.FeatureBool}})
+	if _, err := withPasswordCompromiseReasonReference(invalid, *invalid.state.auditReasonCommand, declared); err == nil {
+		t.Fatal("an invalid compromise reason went unaudited")
 	}
 }
