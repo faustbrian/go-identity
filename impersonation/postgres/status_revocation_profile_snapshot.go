@@ -28,45 +28,44 @@ func statusRevocationProvenanceSQL(before string) string {
   AND c.trigger_event_type='identity.suspended.v1' AND c.trigger_schema_version=1`
 }
 
+// Fragments of the default projections that the status-aware variants
+// rewrite; each occurs exactly once in its projection (see the derivation
+// test).
+const configurableRevocationFragment = ` r.grant_id IS NOT NULL,r.after_version,
+ CASE WHEN r.grant_id IS NULL THEN true ELSE`
+
+const directRevocationFragment = ` r.grant_id IS NOT NULL,
+ CASE WHEN r.grant_id IS NULL THEN true ELSE`
+
+const stopsJoinFragment = `
+ LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id`
+
 const statusRevocationJoinSQL = `
  LEFT JOIN identity_impersonation.status_revocations z ON z.tenant_id=g.tenant_id AND z.grant_id=g.grant_id
  LEFT JOIN identity.status_cascades c ON c.tenant_id=z.tenant_id AND c.cascade_id=z.cascade_id`
 
-// replaceOnce rewrites exactly one occurrence, failing at package load when
-// a default projection drifts from the fragment this derivation expects.
+// replaceOnce rewrites the first occurrence. Each fragment it rewrites must
+// occur exactly once in its default projection; the derivation test proves
+// that, so a drifting default projection fails the build's tests rather than
+// silently selecting an unmodified projection.
 func replaceOnce(sql, old, replacement string) string {
-	if strings.Count(sql, old) != 1 {
-		panic("impersonation status projection drifted from its default projection")
-	}
 	return strings.Replace(sql, old, replacement, 1)
 }
 
 var configurableStatusSnapshotProjectionSQL = func() string {
-	sql := replaceOnce(configurableQuorumSnapshotProjectionSQL,
-		` r.grant_id IS NOT NULL,r.after_version,
- CASE WHEN r.grant_id IS NULL THEN true ELSE`,
+	sql := replaceOnce(configurableQuorumSnapshotProjectionSQL, configurableRevocationFragment,
 		` (r.grant_id IS NOT NULL OR z.grant_id IS NOT NULL),coalesce(r.after_version,z.after_version),
  CASE WHEN z.grant_id IS NOT NULL THEN `+statusRevocationProvenanceSQL(`CASE WHEN a.grant_id IS NULL THEN g.version ELSE g.required_approvals+2 END`)+`
  WHEN r.grant_id IS NULL THEN true ELSE`)
-	return replaceOnce(sql,
-		`
- LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id`,
-		`
- LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id`+statusRevocationJoinSQL)
+	return replaceOnce(sql, stopsJoinFragment, stopsJoinFragment+statusRevocationJoinSQL)
 }()
 
 var directStatusSnapshotProjectionSQL = func() string {
-	sql := replaceOnce(directQuorumSnapshotProjectionSQL,
-		` r.grant_id IS NOT NULL,
- CASE WHEN r.grant_id IS NULL THEN true ELSE`,
+	sql := replaceOnce(directQuorumSnapshotProjectionSQL, directRevocationFragment,
 		` (r.grant_id IS NOT NULL OR z.grant_id IS NOT NULL),
  CASE WHEN z.grant_id IS NOT NULL THEN `+statusRevocationProvenanceSQL(`1`)+`
  WHEN r.grant_id IS NULL THEN true ELSE`)
-	return replaceOnce(sql,
-		`
- LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id`,
-		`
- LEFT JOIN identity_impersonation.stops s ON s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id`+statusRevocationJoinSQL)
+	return replaceOnce(sql, stopsJoinFragment, stopsJoinFragment+statusRevocationJoinSQL)
 }()
 
 var configurableStatusSnapshotSQL = configurableStatusSnapshotProjectionSQL + `
