@@ -59,9 +59,11 @@ retire the installed one after its cutoff:
    final call.
 5. Drop `RetainedRevision` from every instance, and `Config.RetainedConfiguration`
    from every apikey/valkey cache configured directly (Reference derives it
-   from `RetainedRevision`). A leftover pass-through arm refuses definitely but
-   blocks constructing a cache for a later retained revision. Then adopt the
-   next revision with `MigrateConfigurationRevision`.
+   from `RetainedRevision`). When the next revision is adopted, replace that
+   arm with the new retained revision: a leftover arm for the retired one
+   still passes construction, and keys of the new retained revision are then
+   refused as invalid through the cache. Then adopt the next revision with
+   `MigrateConfigurationRevision`.
 
 A key of the retired revision then verifies as a definite refusal: a row stored
 at another revision of the configuration is no credential of the requested one.
