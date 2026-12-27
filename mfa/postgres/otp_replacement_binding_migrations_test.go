@@ -20,7 +20,7 @@ func TestOTPReplacementBindingGuardMigrationSource(t *testing.T) {
 		t.Fatal("the guard did not append exactly one step", err)
 	}
 	step := guarded[len(guarded)-1]
-	if step.Version() != 42 || step.Name() != "identity_mfa_otp_replacement_binding_guard" || step.DownSQL() != "" || !strings.HasPrefix(step.UpSQL(), "SET LOCAL lock_timeout = '5s';") || !strings.Contains(step.UpSQL(), "BEFORE UPDATE OF replaces_factor_id,replaces_version ON identity_mfa.otp_factors") {
+	if step.Version() != 42 || step.Name() != "identity_mfa_otp_replacement_binding_guard" || step.DownSQL() != "" || !strings.HasPrefix(step.UpSQL(), "SET LOCAL lock_timeout = '5s';") || !strings.Contains(step.UpSQL(), "BEFORE UPDATE OF replaces_factor_id,replaces_version,created_purpose ON identity_mfa.otp_factors") {
 		t.Fatal("the guard step lost its exact shape or lock bound")
 	}
 	for name, source := range map[string]OTPReplacementBindingGuardMigrationSource{

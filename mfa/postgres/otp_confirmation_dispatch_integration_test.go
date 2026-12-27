@@ -72,11 +72,32 @@ VALUES('tenant-a','dispatch-user','AAAAAAAAAAAAAAAAAAAAAw',1,1,1,'email','dispat
 	if _, err := tx.Exec(f.ctx, `SAVEPOINT immutable_kind`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(f.ctx, `UPDATE identity_mfa.otp_factors SET replaces_factor_id=NULL,replaces_version=NULL WHERE factor_id='AAAAAAAAAAAAAAAAAAAAAw'`); err == nil {
-		t.Fatal("the database let a pending replacement's binding change after insert; the dispatch kind would race")
+	for name, change := range map[string]string{
+		"binding": `UPDATE identity_mfa.otp_factors SET replaces_factor_id=NULL,replaces_version=NULL WHERE factor_id='AAAAAAAAAAAAAAAAAAAAAw'`,
+		"purpose": `UPDATE identity_mfa.otp_factors SET created_purpose='identity.mfa.enable' WHERE factor_id='AAAAAAAAAAAAAAAAAAAAAw'`,
+	} {
+		if _, err := tx.Exec(f.ctx, change); err == nil {
+			t.Fatal("the database let a replacement factor's kind change after insert; the dispatch would race", name)
+		}
+		if _, err := tx.Exec(f.ctx, `ROLLBACK TO SAVEPOINT immutable_kind`); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := tx.Exec(f.ctx, `ROLLBACK TO SAVEPOINT immutable_kind`); err != nil {
-		t.Fatal(err)
+	// Without the replacement owner composed, only an enrollment's own factor
+	// reaches the enrollment owner; a leftover replacement confirmation is
+	// refused by name, never settled as an enrollment.
+	if err := otpConfirmationEnrolls(f.ctx, tx, binding("AAAAAAAAAAAAAAAAAAAAAg"), original); err != nil {
+		t.Fatal("an enrollment's pending factor did not reach the enrollment owner", err)
+	}
+	for name, record := range map[string]string{
+		"replacement factor": "AAAAAAAAAAAAAAAAAAAAAw",
+		"missing factor":     "AAAAAAAAAAAAAAAAAAAABA",
+		"malformed record":   "not-a-command-id",
+	} {
+		var refused OTPConfirmationDispatchError
+		if err := otpConfirmationEnrolls(f.ctx, tx, binding(record), original); !errors.As(err, &refused) || refused.CommandID != original {
+			t.Fatal("without the replacement owner, a confirmation that is no enrollment was not refused by name", name, err)
+		}
 	}
 	// Any existing row routes by its immutable kind, whatever its state: an
 	// active factor replaces none, and a pending replacement the expiry sweep

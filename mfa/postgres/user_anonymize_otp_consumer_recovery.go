@@ -70,21 +70,24 @@ type OTPConfirmationConsumerRecoverer struct {
 }
 
 // NewOTPConfirmationConsumerRecoverer composes the confirmation route's
-// recoverer from both composed confirmation owners.
+// recoverer. replacement is nil when factor replacement is not composed;
+// a pending confirmation of a replacement factor, left from a graph that
+// once composed it, is then refused by name, never settled as an enrollment.
 func NewOTPConfirmationConsumerRecoverer(enrollment, replacement *OTPEnrollmentConfirmationService) (*OTPConfirmationConsumerRecoverer, error) {
-	if enrollment.UserAnonymizeOTPConsumerOperations() == nil || replacement.UserAnonymizeOTPConsumerOperations() == nil || enrollment == replacement {
+	if enrollment.UserAnonymizeOTPConsumerOperations() == nil || replacement != nil && replacement.UserAnonymizeOTPConsumerOperations() == nil || enrollment == replacement {
 		return nil, invalidEnrollment()
 	}
 	return &OTPConfirmationConsumerRecoverer{enrollment: enrollment, replacement: replacement}, nil
 }
 
-// OTPConfirmationDispatchError names a pending OTP confirmation whose binding
-// names no existing OTP factor, so neither owner can be chosen. It is a ForbiddenError and
-// does not clear on retry.
+// OTPConfirmationDispatchError names a pending OTP confirmation that no
+// composed owner can take: its binding names no OTP factor, or, without the
+// replacement owner, a factor no enrollment created. It is a ForbiddenError
+// and does not clear on retry.
 type OTPConfirmationDispatchError struct{ CommandID identity.CommandID }
 
 func (e OTPConfirmationDispatchError) Error() string {
-	return "mfa: pending OTP confirmation " + string(e.CommandID) + " names no pending factor to route by"
+	return "mfa: pending OTP confirmation " + string(e.CommandID) + " names no OTP factor a composed owner can take"
 }
 
 // Unwrap keeps the definite refusal class.
@@ -93,7 +96,7 @@ func (OTPConfirmationDispatchError) Unwrap() error { return identity.ForbiddenEr
 // UserAnonymizeOTPConsumerOperations returns the shared confirmation
 // operation.
 func (r *OTPConfirmationConsumerRecoverer) UserAnonymizeOTPConsumerOperations() []identity.FeatureOperation {
-	if r == nil || r.enrollment == nil || r.replacement == nil {
+	if r == nil || r.enrollment == nil {
 		return nil
 	}
 	return []identity.FeatureOperation{otpConfirmationOperation()}
@@ -126,6 +129,14 @@ func (r *OTPConfirmationConsumerRecoverer) RecoverUserAnonymizeOTPConsumer(ctx c
 	if b.TenantID != scope.TenantID || b.UserID != scope.UserID {
 		return kernel.UserAnonymizeOTPConsumerRecoveryResult{}, identity.ForbiddenError{}
 	}
+	if r.replacement == nil {
+		// Without the replacement owner, only an enrollment's own factor may
+		// reach the enrollment owner; the replacement columns may not exist.
+		if err := otpConfirmationEnrolls(ctx, tx, b, original); err != nil {
+			return kernel.UserAnonymizeOTPConsumerRecoveryResult{}, err
+		}
+		return r.enrollment.RecoverUserAnonymizeOTPConsumer(ctx, tx, scope, original, selection, owner)
+	}
 	replacement, err := pendingOTPConfirmationReplaces(ctx, tx, b, original)
 	if err != nil {
 		return kernel.UserAnonymizeOTPConsumerRecoveryResult{}, err
@@ -157,4 +168,28 @@ func pendingOTPConfirmationReplaces(ctx context.Context, tx pgx.Tx, b identity.C
 		return false, identity.UnavailableError{}
 	}
 	return replaces, nil
+}
+
+// otpConfirmationEnrolls requires the OTP factor b names to have been created
+// by an enrollment. A replacement factor is created by the factor update, so
+// a confirmation of one is refused by name when no replacement owner is
+// composed. It reads only base columns, present with or without replacement
+// storage.
+func otpConfirmationEnrolls(ctx context.Context, tx pgx.Tx, b identity.CommandBinding, original identity.CommandID) error {
+	refuse := OTPConfirmationDispatchError{CommandID: original}
+	if _, err := identity.ParseCommandID(b.RecordID); err != nil || b.RecordID == string(b.UserID) {
+		return refuse
+	}
+	var purpose string
+	err := tx.QueryRow(ctx, `SELECT created_purpose FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`, string(b.TenantID), string(b.UserID), b.RecordID).Scan(&purpose)
+	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+		return refuse
+	}
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	if purpose != "identity.mfa.enable" {
+		return refuse
+	}
+	return nil
 }
