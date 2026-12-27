@@ -61,8 +61,8 @@ func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPLogoutHTTPS(t *test
 }
 
 // TestReferencePostgresManagedConfidentialOIDCPasswordTOTPRefusalsHTTPS proves
-// a browser awaiting its second factor gets login_required at authorize and a
-// recovery-code-completed session gets exactly 400 invalid_grant.
+// a browser awaiting its second factor and a recovery-code-completed session
+// both get login_required at authorize.
 func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPRefusalsHTTPS(t *testing.T) {
 	proveReferenceOIDCPasswordTOTP(t, "refusals")
 }
@@ -531,9 +531,9 @@ func proveReferenceOIDCPendingMFARefused(t *testing.T, ctx context.Context, c re
 
 // proveReferenceOIDCRecoverySessionRefused presents a genuine password session
 // completed with a recovery code at authorize. The issuer's reader
-// authenticates it as password/MFA, but the issuer refuses it as access
-// denied, which the authorize transport writes as exactly 400 invalid_grant:
-// no consent interaction, continuation, code, redirect or cookie.
+// authenticates it as password/MFA, but it is below the issuer's factor
+// policy, so authorize answers exactly 200 with outcome login_required: no
+// consent interaction, continuation, code, redirect or cookie.
 func proveReferenceOIDCRecoverySessionRefused(t *testing.T, ctx context.Context, c reference.StoreConfiguration, client *http.Client, origin, bearer, clientID string) {
 	t.Helper()
 	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
@@ -570,9 +570,9 @@ func proveReferenceOIDCRecoverySessionRefused(t *testing.T, ctx context.Context,
 		Continuation string `json:"continuation"`
 		Error        string `json:"error"`
 	}
-	if json.Unmarshal(wire, &refusal) != nil || response.StatusCode != http.StatusBadRequest || refusal.Error != "invalid_grant" ||
-		refusal.Outcome != "" || refusal.Continuation != "" || response.Header.Get("Location") != "" || len(response.Cookies()) != 0 {
-		t.Fatal("a recovery-code-completed session did not get exactly 400 invalid_grant", response.StatusCode, refusal.Error, refusal.Outcome)
+	if json.Unmarshal(wire, &refusal) != nil || response.StatusCode != http.StatusOK || refusal.Outcome != "login_required" ||
+		refusal.Error != "" || refusal.Continuation != "" || response.Header.Get("Location") != "" || len(response.Cookies()) != 0 {
+		t.Fatal("a recovery-code-completed session did not get exactly 200 login_required", response.StatusCode, refusal.Error, refusal.Outcome)
 	}
 }
 

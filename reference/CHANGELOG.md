@@ -22,7 +22,7 @@
   admits completed password/MFA sessions beside single-factor ones; the
   go-oauth-server store fences the session's TOTP, OTP or security-key factor
   on every grant-issuing step and on introspection; ID tokens carry `amr`.
-  Recovery-code sessions are refused at authorize (400 `invalid_grant`). The
+  Recovery-code sessions get `login_required` at authorize. The
   password-primary TOTP, OTP and security-key completions deliver the
   RP-logout CSRF cookie, so an MFA-signed-in browser can confirm logout.
 
