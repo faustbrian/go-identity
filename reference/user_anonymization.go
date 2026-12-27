@@ -111,6 +111,10 @@ type UserAnonymizationConfiguration struct {
 	// is composed, needs unlink revocation history, and adds no routes or
 	// automatic dispatch.
 	OAuth *UserAnonymizationOAuthConfig
+	// OneTap selects the trusted identity/oauth/onetap link-custody erasure
+	// worker, its owner application and its history. It is required whenever
+	// One Tap is composed, and adds no routes or automatic dispatch.
+	OneTap *UserAnonymizationOneTapConfig
 	// OAuthServer selects the oauth-server and oauth-server/oidc consumers,
 	// their owner applications and their histories. It is required whenever
 	// an OAuth server schema is composed, a retained user API-key exchange
@@ -440,6 +444,9 @@ type userAnonymizationState struct {
 	passkey                               *passkeypg.UserAnonymizeContributor
 	passkeyApplication                    *kernel.UserAnonymizePasskeyApplication
 	passkeySignup                         bool
+	oneTapSchema                          string
+	oneTap                                *oauthpg.OneTapUserAnonymization
+	oneTapApplication                     *kernel.UserAnonymizeOneTapApplication
 	oauthProxy                            *userAnonymizationOAuthProxyState
 	sso                                   *ssopg.SSOAnonymization
 	ssoApplication                        *kernel.UserAnonymizeSSOApplication
@@ -565,6 +572,9 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	// passkey worker is required, and refused without the store.
 	if (c.Passkey != nil) != (c.UserAnonymization.Passkey != nil) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_passkey"}
+	}
+	if err := validateUserAnonymizationOneTap(c); err != nil {
+		return err
 	}
 	// A composed proxy preview is a lifecycle consumer: its worker is always
 	// composed, never silently absent.
@@ -898,6 +908,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	oneTapSchema, oneTap, oneTapApplication, err := composeUserAnonymizationOneTap(c, d, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	oauthProxy, err := composeUserAnonymizationOAuthProxy(c, d, config.MaximumDuration)
 	if err != nil {
 		return nil, err
@@ -1066,6 +1080,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication, oauthProxy: oauthProxy,
 		webauthn: webauthn, webauthnApplication: webauthnApplication,
 		passkey: passkey, passkeyApplication: passkeyApplication, passkeySignup: passkey != nil && c.Passkey.Signup != nil,
+		oneTapSchema: oneTapSchema, oneTap: oneTap, oneTapApplication: oneTapApplication,
 		sso: sso, ssoApplication: ssoApplication, ssoErasesTokens: sso != nil && c.enterpriseSSOSignInComposed(),
 		emailApplication:      n.EnableEmailOwnerApplication,
 		phoneApplication:      n.EnablePhoneOwnerApplication,
@@ -1316,4 +1331,14 @@ func (c StoreConfiguration) eraseAbortedPasswordPreparations() bool {
 // readiness refuse until it is live.
 func (c StoreConfiguration) retainResetCompletionDeclarations() bool {
 	return c.PasswordReset != nil || c.EmailOTPReset != nil || c.PhonePasswordReset != nil
+}
+
+// validateUserAnonymizationOneTap requires the One Tap worker exactly when
+// One Tap is composed: its user-bound link custody must be erased, never
+// silently left behind.
+func validateUserAnonymizationOneTap(c StoreConfiguration) error {
+	if c.UserAnonymization != nil && (c.OneTap != nil) != (c.UserAnonymization.OneTap != nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_onetap"}
+	}
+	return nil
 }

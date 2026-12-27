@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.webauthnApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.emailApplication ||
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.oneTapApplication != nil || n.webauthnApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.emailApplication ||
 		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil || n.passkeyApplication != nil
 }
 
@@ -329,6 +329,11 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
+	if n.oneTap != nil {
+		if err := s.requireUserAnonymizationOneTapStorage(ctx, n.oneTapSchema); err != nil {
+			return err
+		}
+	}
 	if n.passwordChangeOutputHistory || n.passwordChangeAbortedCustodyHistory || n.passwordResetOutputHistory || n.phoneResetOutputHistory || n.resetRequestOutputHistory {
 		if err := s.requireUserAnonymizationPasswordChangeOutputStorage(ctx); err != nil {
 			return err
@@ -579,6 +584,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.socialOAuthUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.oneTapUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

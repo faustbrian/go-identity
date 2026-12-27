@@ -632,6 +632,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationOAuth(); err == nil || worker != nil {
 		t.Fatal("account anonymization alone enabled the OAuth worker")
 	}
+	if c.UserAnonymization.OneTap != nil {
+		proveReferenceOneTapAnonymization(t, ctx, f, c, features, owner, admin, result)
+	} else if worker, err := features.UserAnonymizationOneTap(); err == nil || worker != nil {
+		t.Fatal("account anonymization alone enabled the One Tap worker")
+	}
 	if c.UserAnonymization.OAuthProxy != nil {
 		proveReferenceOAuthProxyAnonymization(t, ctx, f, features, owner, admin, result, c, &targetTransport, url, origin)
 	} else if worker, err := features.UserAnonymizationOAuthProxy(); err == nil || worker != nil {

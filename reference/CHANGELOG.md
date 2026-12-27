@@ -81,6 +81,18 @@
   immutability trigger function. Every committed compromise acknowledges its
   synchronous consumers there.
 
+- Breaking: a graph that composes both One Tap and user anonymization now
+  requires `UserAnonymizationConfig.OneTap` (its evidence keys) and a
+  `UserAnonymizationConfig.ConsumerContracts["identity/oauth/onetap"]` entry;
+  construction refuses the graph without them. The identity/oauth/onetap
+  consumer erases the user's One Tap link custody:
+  `FeatureSet.UserAnonymizationOneTap` returns its worker (Complete,
+  AcknowledgementStatus, ApplyToOwner, ApplicationStatus), history
+  `identity_onetap_user_anonymization` holds its acknowledgements, and the
+  One Tap link grant step is installed with it. Before Initialize, apply
+  `StoreSet.UserAnonymizationOneTapIndexMigrationSource` with the native
+  runner under `UserAnonymizationOneTapIndexNamespace`; Initialize refuses an
+  absent or invalid concurrent index.
 - `StoreSet.UserAnonymizationCompositionMigrationSource` and
   `UserAnonymizationCompositionMigrationNamespace` install the composition
   ledger after `MigrationSource` with the native runner. Until it is

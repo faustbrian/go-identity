@@ -451,6 +451,7 @@ type signupGraphExtensions struct {
 	anonymizeLocalePreferences              bool
 	anonymizeImpersonationReasons           bool
 	anonymizeOAuth                          bool
+	anonymizeOneTap                         bool
 	anonymizeOAuthProxy                     bool
 	anonymizeSSO                            bool
 	anonymizeSSOWithoutTokens               bool
@@ -1531,7 +1532,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = socialPolicy
 	}
 	oneTapSelected := extensions.oneTapPopup || extensions.oneTapRedirect || extensions.oneTapAssertion || extensions.oneTapSignup
-	if oneTapSelected {
+	// The One Tap anonymization row composes One Tap storage only: it keeps
+	// the anonymization authorization and journeys and drives no One Tap route.
+	if oneTapSelected && !extensions.anonymizeOneTap {
 		selectedAuthorization = referenceOneTapPopupPolicy{}
 		if extensions.oneTapLink != nil {
 			selectedAuthorization = referenceOneTapLinkPolicy{}
@@ -2364,6 +2367,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.organizationDeletion && extensions.organizationMFAOwner {
 		// The TOTP owner profiles select the lifecycle and its proofs.
 		configureReferenceOrganizationDeletion(t, &c)
+	}
+	if extensions.anonymizeOneTap {
+		// Select the One Tap OAuth provider discovery before any factor binds
+		// its counters, so the durable admission policy copied from it later
+		// is the one every counter shares.
+		c.Velocity.Native.Policy = referenceOneTapDiscoveryPolicy(t, c.Velocity.Native.Policy)
 	}
 	if extensions.anonymizeOAuthProxy {
 		// Select OAuth provider discovery and the Lax browser session cookies
@@ -3613,10 +3622,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		oneTapSigning = configureReferenceOneTapRedirect(t, &c, origin)
 	} else if extensions.oneTapSignup {
 		oneTapSigning = configureReferenceOneTapSignup(t, &c, origin, extensions.oneTapSignupReadiness)
+	} else if extensions.oneTapAssertion && extensions.anonymizeOneTap {
+		oneTapSigning = configureReferenceOneTapProfileWithPolicy(t, &c, origin, true)
 	} else if extensions.oneTapAssertion {
 		oneTapSigning = configureReferenceOneTapAssertion(t, &c, origin)
 	} else if extensions.oneTapPopup {
 		oneTapSigning = configureReferenceOneTapPopup(t, &c, origin)
+	}
+	if extensions.anonymizeOneTap {
+		configureReferenceOneTapAnonymization(t, &c)
 	}
 	if fixture := extensions.oneTapProviderEpoch; fixture != nil {
 		fixture.configure(t, &c, deps)
@@ -4525,6 +4539,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizeSessionCache {
 		installReferenceSessionAnonymizationCacheIndex(t, ctx, f, stores, features, c.Session.Native.Execution.Repository.Schema)
+	}
+	if extensions.anonymizeOneTap {
+		installReferencePasswordAnonymizationOriginIndex(t, ctx, features, f.pool, stores.UserAnonymizationOneTapIndexMigrationSource, reference.UserAnonymizationOneTapIndexNamespace)
 	}
 	if extensions.anonymizeAPIKey {
 		installReferenceAPIKeyAnonymizationHistory(t, ctx, f, stores, features)
@@ -6394,7 +6411,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			witness.prove(t, ctx, f, workers, client, network.URL, origin, user, cookies, readSession, messages)
 		}
 	}
-	if oneTapSelected {
+	if oneTapSelected && !extensions.anonymizeOneTap {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, signedIn []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if fixture := extensions.oneTapGlobal; fixture != nil {
 				fixture.prove(t, ctx, c, deps, features, workers, client, network.URL, origin, oneTapSigning)

@@ -2453,7 +2453,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.retainGlobalAuthorityAdvanceHistory = c.RetainGlobalAuthorityAdvanceHistory || globalAuthorityAdvance != nil
 	s.features.retainGlobalConsumerShapeHistory = c.RetainGlobalConsumerShapeHistory || globalAuthorityAdvance != nil
 	if globalAuthorityAdvance != nil && s.features.oneTap != nil {
-		s.features.oneTapGlobalContract = c.GlobalAuthorityAdvance.ConsumerContracts[oneTapGlobalConsumerID]
+		s.features.oneTapGlobalContract = c.GlobalAuthorityAdvance.ConsumerContracts[oneTapConsumerID]
 	}
 	s.features.adminSessionList = adminSessionList
 	s.features.adminSessionRevoke = adminSessionRevoke

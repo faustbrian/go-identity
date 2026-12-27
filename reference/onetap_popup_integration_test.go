@@ -55,9 +55,17 @@ func configureReferenceOneTapPopup(t *testing.T, c *reference.StoreConfiguration
 
 func configureReferenceOneTapProfile(t *testing.T, c *reference.StoreConfiguration, origin string, assertion bool) *rsa.PrivateKey {
 	t.Helper()
+	c.DurableAdmission.Policy = referenceOneTapDiscoveryPolicy(t, c.DurableAdmission.Policy)
+	return configureReferenceOneTapProfileWithPolicy(t, c, origin, assertion)
+}
+
+// referenceOneTapDiscoveryPolicy keeps base's profiles and version and adds
+// the OAuth provider discovery One Tap needs.
+func referenceOneTapDiscoveryPolicy(t *testing.T, base risk.Policy) risk.Policy {
+	t.Helper()
 	pc := registrationRiskPolicyConfig(3, false)
 	for i, operation := range []risk.Action{"identity.password.signin", "identity.password.change", "identity.oauth-server.client-create", "identity.session.get"} {
-		admitted, err := c.DurableAdmission.Policy.Admit(operation)
+		admitted, err := base.Admit(operation)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +76,14 @@ func configureReferenceOneTapProfile(t *testing.T, c *reference.StoreConfigurati
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.DurableAdmission.Policy = policy
+	return policy
+}
+
+// configureReferenceOneTapProfileWithPolicy composes One Tap on a durable
+// admission policy that already selects OAuth provider discovery, for graphs
+// whose factors bound their counters to that policy earlier.
+func configureReferenceOneTapProfileWithPolicy(t *testing.T, c *reference.StoreConfiguration, origin string, assertion bool) *rsa.PrivateKey {
+	t.Helper()
 	signing, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal("create controlled Google signing key", err)

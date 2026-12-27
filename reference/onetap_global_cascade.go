@@ -10,7 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const oneTapGlobalConsumerID = "identity/oauth/onetap"
+// oneTapConsumerID is the identity/oauth/onetap consumer of both the global
+// authority advance and user anonymization.
+const oneTapConsumerID = "identity/oauth/onetap"
 
 // oneTapGlobalConsumerMigrations returns, from version first, the ordered
 // acknowledgement-shape chain the One Tap arm depends on: the proxy arm adds

@@ -8,6 +8,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 func TestUserAnonymizationOwnerChainOrderRefusesNarrowingAfterWidening(t *testing.T) {
@@ -52,6 +53,8 @@ func TestUserAnonymizationOwnerApplicationsComposed(t *testing.T) {
 		{"oauth erasure without owner application", userAnonymizationState{oauth: &oauthpg.UserAnonymization{}}, false},
 		{"oauth owner application", userAnonymizationState{oauthApplication: &kernel.UserAnonymizeOAuthApplication{}}, true},
 		{"oauth proxy owner application", userAnonymizationState{oauthProxy: &userAnonymizationOAuthProxyState{}}, true},
+		{"onetap erasure without owner application", userAnonymizationState{oneTap: &oauthpg.OneTapUserAnonymization{}}, false},
+		{"onetap owner application", userAnonymizationState{oneTapApplication: &kernel.UserAnonymizeOneTapApplication{}}, true},
 		{"email owner application", userAnonymizationState{emailApplication: true}, true},
 		{"phone owner application", userAnonymizationState{phoneApplication: true}, true},
 	} {
@@ -251,6 +254,59 @@ func TestUserAnonymizationRequiresPasskeyWorkerWithItsStore(t *testing.T) {
 		var invalid identity.InvalidInputError
 		if test.valid && err != nil && errors.As(err, &invalid) && invalid.Field == "reference_user_anonymization_passkey" || !test.valid && (!errors.As(err, &invalid) || invalid.Field != "reference_user_anonymization_passkey") {
 			t.Fatal("passkey worker selection", test.name, err)
+		}
+	}
+}
+
+// The One Tap anonymization history follows the kernel cascade it references,
+// in its own namespace, only when the consumer is composed.
+func TestOneTapUserAnonymizationMigrationCatalog(t *testing.T) {
+	base := []migrationHistory{{namespace: "identity"}}
+	for _, state := range []*userAnonymizationState{nil, {}} {
+		stores := StoreSet{state: &storeState{features: &featureState{userAnonymization: state}}}
+		if got, err := stores.oneTapUserAnonymizationMigrationCatalog(context.Background(), base); err != nil || len(got) != 1 {
+			t.Fatal("an uncomposed consumer added history", err)
+		}
+	}
+	stores := StoreSet{state: &storeState{features: &featureState{userAnonymization: &userAnonymizationState{oneTapSchema: "onetap_oauth", oneTap: &oauthpg.OneTapUserAnonymization{}}}}}
+	got, err := stores.oneTapUserAnonymizationMigrationCatalog(context.Background(), base)
+	if err != nil || len(got) != 3 {
+		t.Fatal("the composed consumer did not add its histories", err)
+	}
+	h := got[1]
+	if h.namespace != "identity_onetap_user_anonymization" || len(h.history) != 1 || h.owners[1] != "identity/oauth/postgres" || h.nativeOnly ||
+		h.history[0].TransactionMode() != migrations.TransactionModeDefault ||
+		len(h.guards) != 1 || h.guards[0].schema != "onetap_oauth" || h.guards[0].tables[0] != "onetap_user_anonymize_acknowledgements" {
+		t.Fatal("unexpected One Tap anonymization history", h.namespace, len(h.history), h.owners, h.guards)
+	}
+	// The grants keep their rows, so the user index is a separate native-only
+	// concurrent history that never blocks One Tap starts or callbacks.
+	i := got[2]
+	if i.namespace != UserAnonymizationOneTapIndexNamespace || len(i.history) != 1 || i.owners[1] != "identity/oauth/postgres" ||
+		!i.nativeOnly || !i.nativeAfterReference || i.history[0].TransactionMode() != migrations.TransactionModeNone ||
+		len(i.guards) != 1 || i.guards[0].schema != "onetap_oauth" || i.guards[0].tables[0] != "onetap_callback_grants_origin_user" {
+		t.Fatal("unexpected One Tap anonymization index history", i.namespace, len(i.history), i.owners, i.guards)
+	}
+}
+
+// User anonymization with One Tap must compose the One Tap worker, and the
+// worker needs One Tap.
+func TestUserAnonymizationOneTapCompleteness(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		onetap, worker bool
+		ok             bool
+	}{{"neither", false, false, true}, {"both", true, true, true}, {"One Tap without worker", true, false, false}, {"worker without One Tap", false, true, false}} {
+		c := StoreConfiguration{UserAnonymization: &UserAnonymizationConfiguration{}}
+		if tc.onetap {
+			c.OneTap = &OneTapConfiguration{}
+		}
+		if tc.worker {
+			c.UserAnonymization.OneTap = &UserAnonymizationOneTapConfig{}
+		}
+		err := validateUserAnonymizationOneTap(c)
+		if (err == nil) != tc.ok {
+			t.Fatal(tc.name, err)
 		}
 	}
 }
