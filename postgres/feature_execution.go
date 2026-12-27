@@ -1013,7 +1013,7 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 		if passwordCompromiseCascadeSelected(p.Feature.Operation) {
-			if err := validatePasswordCompromiseConsumers(r, entries); err != nil {
+			if err := validatePasswordCompromiseConsumers(r, p.Feature.Contributor, entries); err != nil {
 				return nil, err
 			}
 		}

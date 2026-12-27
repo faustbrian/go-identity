@@ -288,7 +288,12 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if p.CommandCounters != nil && (p.SubjectType == "" || p.RiskEvidence != nil || p.CommandCounters.PolicyVersion == 0 || p.CommandCounters.Fingerprint == ([32]byte{})) {
 		return nil, invalidPlan()
 	}
-	if p.Feature == nil || fingerprint == ([32]byte{}) || binding.ValidateFor(p.Feature.Operation) != nil || !featureContributorOwns(p.Feature.Contributor, p.Feature.Operation) || !validContributorDescriptor(p.Feature.Contributor) || p.Capability != nil || len(p.Contributors) != count || len(p.Audits) == 0 || len(p.Audits) > 64 || !noLifecycle && (p.Lifecycle == nil || !featureEventName(p.Lifecycle.EventType)) || validateRiskPlan(binding, p) != nil {
+	// A password compromise plan adds its registered synchronous consumer
+	// contributors after the base roles. Their number comes from the plan's
+	// own list; the coordinator checks each against the registry by name.
+	compromise := p.Feature != nil && passwordCompromiseCascadeSelected(p.Feature.Operation)
+	if p.Feature == nil || fingerprint == ([32]byte{}) || binding.ValidateFor(p.Feature.Operation) != nil || !featureContributorOwns(p.Feature.Contributor, p.Feature.Operation) || !validContributorDescriptor(p.Feature.Contributor) || p.Capability != nil ||
+		!compromise && len(p.Contributors) != count || compromise && len(p.Contributors) < count || len(p.Audits) == 0 || len(p.Audits) > 64 || !noLifecycle && (p.Lifecycle == nil || !featureEventName(p.Lifecycle.EventType)) || validateRiskPlan(binding, p) != nil {
 		return nil, invalidPlan()
 	}
 	if p.SubjectType != "" && !auditName(p.SubjectType) {
@@ -305,7 +310,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	entries := make([][]byte, len(p.Contributors))
 	seen := make(map[string]bool, len(p.Contributors))
-	domains, audits, outboxes, features, risks, otps := 0, 0, 0, 0, 0, 0
+	domains, audits, outboxes, features, risks, otps, consumers := 0, 0, 0, 0, 0, 0, 0
 	for i, d := range p.Contributors {
 		if !validContributorDescriptor(d) || seen[d.ContractID] {
 			return nil, invalidPlan()
@@ -330,12 +335,14 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 			outboxes++
 		case (p.RiskEvidence != nil || p.CommandCounters != nil || p.CaptchaEvidence != nil) && d == (ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1}):
 			risks++
+		case compromise:
+			consumers++
 		default:
 			return nil, invalidPlan()
 		}
 		entries[i] = cborMap(map[string][]byte{"owner": cborText(d.Owner), "contract_id": cborText(d.ContractID), "version": cborUint(uint64(d.Version))})
 	}
-	if domains != 1 || audits != 1 || outboxes != requiredOutboxes || features != 1 || p.OTP != nil && otps != 1 || (p.RiskEvidence != nil || p.CommandCounters != nil || p.CaptchaEvidence != nil) && risks != 1 {
+	if domains != 1 || audits != 1 || outboxes != requiredOutboxes || features != 1 || len(p.Contributors) != count+consumers || p.OTP != nil && otps != 1 || (p.RiskEvidence != nil || p.CommandCounters != nil || p.CaptchaEvidence != nil) && risks != 1 {
 		return nil, invalidPlan()
 	}
 	events := make([][]byte, len(p.Audits))

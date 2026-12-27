@@ -36,8 +36,16 @@ func synchronousPasswordCompromiseConsumer(consumer string) bool {
 
 // validatePasswordCompromiseConsumers requires a compromise plan to select
 // every registered consumer contributor, each naming a distinct synchronous
-// consumer, so no plan can skip one.
-func validatePasswordCompromiseConsumers(r *ContributorRegistry, entries []registeredContributor) error {
+// consumer, so no plan can skip one. Every other plan entry must hold one of
+// the feature plan's base roles.
+func validatePasswordCompromiseConsumers(r *ContributorRegistry, feature ContributorDescriptor, entries []registeredContributor) error {
+	for _, entry := range entries {
+		_, consumer := entry.contributor.(PasswordCompromiseConsumerContributor)
+		base := entry.descriptor == feature || entry.descriptor.Owner == "identity/postgres" || entry.descriptor.Owner == "audit/postgres" || entry.descriptor.Owner == "outbox/postgres"
+		if consumer == base {
+			return invalidPlan()
+		}
+	}
 	seen := map[string]bool{}
 	for _, entry := range r.state.entries {
 		c, ok := entry.contributor.(PasswordCompromiseConsumerContributor)

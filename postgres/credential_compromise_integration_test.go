@@ -39,6 +39,9 @@ type compromiseConsumerPhase struct {
 	// foreign is another consumer this one tries to scope itself as.
 	foreign PasswordCompromiseConsumerContributor
 	calls   int
+	// recovered keeps the last recovery answer, for diagnosis.
+	recovered  RecoveryStatus
+	recoverErr error
 }
 
 func (p *compromiseConsumerPhase) Descriptor() ContributorDescriptor  { return p.descriptor }
@@ -64,7 +67,8 @@ func (p *compromiseConsumerPhase) ApplyPasswordCompromiseConsumer(ctx context.Co
 	return p.outcome, nil
 }
 func (p *compromiseConsumerPhase) RecoverParticipant(ctx context.Context, w RecoveryWork) (RecoveryStatus, error) {
-	return w.RecoverPasswordCompromiseConsumer(ctx, p)
+	p.recovered, p.recoverErr = w.RecoverPasswordCompromiseConsumer(ctx, p)
+	return p.recovered, p.recoverErr
 }
 
 type stagedCompromiseOutcome struct {
@@ -322,7 +326,7 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 					want = identity.CommitOutcomeNotCommitted
 				}
 				if !errors.As(e, &unavailable) || observed.Outcome != want {
-					t.Fatal("unsafe recovery conclusion", observed.Outcome, e)
+					t.Fatal("unsafe recovery conclusion", observed.Outcome, e, sessions.recovered, sessions.recoverErr, factors.recovered, factors.recoverErr)
 				}
 				return
 			}

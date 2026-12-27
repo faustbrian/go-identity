@@ -341,7 +341,20 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if auditRetentionOwnedSelected(p.Feature) || auditExport {
 		contributors--
 	}
-	r.expect(4, uint64(contributors))
+	if p.Feature != nil && passwordCompromiseCascadeSelected(p.Feature.Operation) {
+		// A compromise plan carries its consumer contributors after the base
+		// roles; their number comes from the stored list itself, bounded by the
+		// registry size. Re-encoding below proves the exact shape, and the
+		// coordinator checks each consumer against the registry by name.
+		n, ok := r.head(4)
+		if !ok || n < uint64(contributors) || n > 64 {
+			r.ok = false
+		} else {
+			contributors = int(n)
+		}
+	} else {
+		r.expect(4, uint64(contributors))
+	}
 	for range contributors {
 		p.Contributors = append(p.Contributors, readFeaturePlanContributor(&r))
 	}
