@@ -976,8 +976,8 @@ type signupGraphExtensions struct {
 	organizationMFAInvitationMine      *referenceOrganizationMFAInvitationMineWitness
 	organizationMFA                    bool
 	organizationMFAOwner               bool
-	// organizationMFAOTPOwner adds the OTP owner profiles beside the TOTP
-	// ones and hands the OTP-completed session to the OTP owner journey.
+	// organizationMFAOTPOwner selects the OTP owner profiles in an OTP-only
+	// graph and hands the OTP-completed session to the OTP owner journey.
 	organizationMFAOTPOwner bool
 	// organizationOTPOwnerCalled records that the OTP owner journey ran.
 	organizationOTPOwnerCalled  *bool
