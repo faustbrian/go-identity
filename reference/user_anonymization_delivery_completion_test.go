@@ -54,3 +54,11 @@ func TestUserAnonymizationDeliveryCompletionNeedsDelivery(t *testing.T) {
 		t.Fatal("delivery without the completion was refused")
 	}
 }
+
+// The completion's native ledger namespace fits the migration ledger's
+// 46-byte bound, which an overlong name fails only at discovery.
+func TestUserAnonymizationDeliveryCompletionNamespaceFitsTheLedger(t *testing.T) {
+	if len(UserAnonymizationDeliveryCompletionMigrationNamespace) > 63-len("golib_migrations_") {
+		t.Fatal("the delivery completion namespace exceeds the migration ledger bound")
+	}
+}

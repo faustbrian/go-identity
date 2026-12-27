@@ -14,7 +14,7 @@ import (
 
 // UserAnonymizationDeliveryCompletionMigrationNamespace owns the retained
 // native identity/delivery anonymization acknowledgement table.
-const UserAnonymizationDeliveryCompletionMigrationNamespace = "identity_delivery_user_anonymization_completion"
+const UserAnonymizationDeliveryCompletionMigrationNamespace = "identity_delivery_user_anonymize_completion"
 
 // UserAnonymizationDeliveryCompletionConfig selects the identity/delivery
 // acknowledgement and its owner application. It requires the queued payload
