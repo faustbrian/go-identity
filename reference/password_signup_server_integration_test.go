@@ -458,6 +458,7 @@ type signupGraphExtensions struct {
 	anonymizeAPIKey                         bool
 	anonymizeOAuthServer                    bool
 	anonymizeRisk                           bool
+	anonymizeCapability                     bool
 	anonymizeCompositionAbsence             bool
 	compositionLedgerWithoutAnonymization   bool
 	anonymizePendingStatus                  bool
@@ -8499,7 +8500,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			// The passkey proof seeds signup contexts in the graph's namespace.
 			f.passkeySignupRPNamespace = c.Passkey.RPNamespace
 		}
-		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput, extensions.anonymizeRisk)
+		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput, extensions.anonymizeRisk, extensions.anonymizeCapability)
 		return
 	}
 	if extensions.compositionLedgerWithoutAnonymization {

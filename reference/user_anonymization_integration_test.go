@@ -197,7 +197,7 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 	}
 }
 
-func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation, nativeTOTPProofOrigin, nativeTOTPEnrollmentOutput, riskJourney bool) {
+func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation, nativeTOTPProofOrigin, nativeTOTPEnrollmentOutput, riskJourney, capabilityJourney bool) {
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -653,7 +653,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if riskJourney {
 		proveReferenceRiskAnonymization(t, ctx, f, features, result, referenceRiskSchema(c))
 	}
-	proveReferenceCapabilityAnonymization(t, ctx, f, features, result)
+	// Other journeys assert that no consumer acknowledged, so only the
+	// capability journey runs the always-configured worker.
+	if capabilityJourney {
+		proveReferenceCapabilityAnonymization(t, ctx, f, features, result)
+	}
 	if c.UserAnonymization.OAuthServer != nil {
 		proveReferenceOAuthServerAnonymization(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationOAuthServer(); err == nil || worker != nil {
