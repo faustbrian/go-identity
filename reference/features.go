@@ -229,6 +229,7 @@ type featureState struct {
 	httpMFA                               *mfaHTTPState
 	httpMFAEnrollment                     *mfaEnrollmentHTTPState
 	httpMFAActiveStepUp                   *mfaActiveStepUpHTTPState
+	httpMFAOTPActiveStepUp                *mfaOTPActiveStepUpHTTPState
 	httpMFARecoveryRegeneration           *mfaRecoveryRegenerationHTTPState
 	httpMFATrustedDeviceRevoke            *mfaTrustedDeviceRevokeHTTPState
 	httpMFAFactorUpdate                   *mfaFactorUpdateHTTPState
@@ -2069,6 +2070,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			_ = httpMFAActiveStepUp.rate.Close()
 		}
 	}()
+	httpMFAOTPActiveStepUp, err := composeMFAOTPActiveStepUpHTTP(c, mfaOTPEnrollmentOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if httpMFAOTPActiveStepUp != nil && !retainedResetHTTP {
+			_ = httpMFAOTPActiveStepUp.rate.Close()
+		}
+	}()
 	httpMFAEnrollment, err := composeMFAEnrollmentHTTP(c, mfaEnrollmentOwner, passwordVerificationOwner, s.httpRate)
 	if err != nil {
 		return err
@@ -2536,6 +2546,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpMFA = httpMFA
 	s.features.httpMFAEnrollment = httpMFAEnrollment
 	s.features.httpMFAActiveStepUp = httpMFAActiveStepUp
+	s.features.httpMFAOTPActiveStepUp = httpMFAOTPActiveStepUp
 	s.features.httpMFARecoveryRegeneration = httpMFARecoveryRegeneration
 	s.features.httpMFATrustedDeviceRevoke = httpMFATrustedDeviceRevoke
 	s.features.httpMFAFactorUpdate = httpMFAFactorUpdate

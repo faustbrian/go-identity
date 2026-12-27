@@ -11,14 +11,13 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
 	proofauth "github.com/faustbrian/go-authentication/v3"
-	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/delivery"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	"github.com/faustbrian/go-identity/mfa"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -53,6 +52,12 @@ func configureReferenceOrganizationMFAOTPOwner(c *reference.StoreConfiguration) 
 	stepUp.Native.OrganizationActions = actions
 	enrollment := *c.MFAOTPEnrollment
 	enrollment.ActiveStepUp, c.MFAOTPEnrollment = &stepUp, &enrollment
+	// The owner takes its proofs from the HTTP OTP step-up arms.
+	origins := make([]identityhttp.Origin, 0, len(stepUp.Native.AllowedOrigins))
+	for _, origin := range stepUp.Native.AllowedOrigins {
+		origins = append(origins, identityhttp.Origin(origin))
+	}
+	c.HTTPMFAOTPActiveStepUp = &reference.HTTPMFAOTPActiveStepUpConfiguration{Purposes: slices.Clone(actions), TrustedOrigins: origins, VerificationNamespace: "reference-mfa-otp-step-up-http", VerificationKey: [32]byte{197}}
 	audience := stepUp.Native.Audience
 	primary := func(op organization.Operation) passwordpg.ActionPrimaryConfig {
 		return passwordpg.ActionPrimaryConfig{Action: string(op), Audience: audience, MaximumAge: 2 * time.Minute, Transport: session.CredentialBearer}
@@ -106,24 +111,64 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		t.Fatal("the OTP-completed session belongs to another user")
 	}
 	member := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "org-otp-owner-member")
-	stepUp, err := features.MFAOTPActiveStepUp()
-	if err != nil {
-		t.Fatal("the OTP step-up is not composed", err)
-	}
-	csrf, err := session.ParseCSRFToken(csrfWire)
-	if err != nil {
-		t.Fatal(err)
-	}
 	sends := 0
 	var lastSend time.Time
-	// otpProof sends a real OTP step-up challenge for purpose, reads the
-	// delivered code and verifies it into an action-bound OTP proof. It uses
-	// the Go API because no HTTP OTP step-up route exists yet (a recorded W2
-	// gap); the organization actions themselves run over HTTPS.
+	// stepUpPost posts one OTP step-up request through the real HTTP route
+	// with the original cookie, Origin and synchronizer.
+	stepUpPost := func(path, variant, csrfToken string, body map[string]any, key string) (int, map[string]any) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-CSRF-Token", csrfToken)
+		if variant != "" {
+			r.Header.Set("X-MFA-Variant", variant)
+		}
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		response, err := transport.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		if readErr != nil || response.Body.Close() != nil || len(out) > 16384 || len(response.Cookies()) != 0 {
+			t.Fatal("OTP step-up response custody")
+		}
+		var decoded map[string]any
+		_ = json.Unmarshal(out, &decoded)
+		return response.StatusCode, decoded
+	}
+	// Refusals answer before any native work: no challenge is sent.
+	for name, c := range map[string]struct {
+		variant, csrf, purpose string
+		status                 int
+	}{
+		"enrollment variant":   {"enrollment", csrfWire, string(organization.Archive), http.StatusBadRequest},
+		"organization delete":  {"step-up", csrfWire, "identity.organization.delete", http.StatusBadRequest},
+		"unselected purpose":   {"step-up", csrfWire, "identity.mfa.disable", http.StatusBadRequest},
+		"foreign synchronizer": {"step-up", strings.Repeat("A", 43), string(organization.Archive), http.StatusForbidden},
+	} {
+		if code, out := stepUpPost("/v1/mfa/otp-send", c.variant, c.csrf, map[string]any{"factorID": string(factor), "channel": "email", "purpose": c.purpose}, "reference-org-otp-owner-refused-"+strings.ReplaceAll(name, " ", "-")); code != c.status || out["challengeID"] != nil {
+			t.Fatal("an OTP step-up refusal answered otherwise", name, code, out)
+		}
+	}
+	// otpProof sends a real OTP step-up challenge for purpose over HTTPS,
+	// reads the delivered code and verifies it into an action-bound proof.
 	otpProof := func(purpose organization.Operation) proofauth.ReauthenticationProof {
 		t.Helper()
-		// The step-up policy spaces sends by its 30-second resend interval
-		// and allows three; this journey sends exactly three.
+		// The step-up policy spaces sends by its 30-second resend interval;
+		// this journey sends exactly three.
 		if sends > 0 {
 			select {
 			case <-time.After(time.Until(lastSend.Add(31 * time.Second))):
@@ -133,12 +178,11 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		}
 		sends++
 		lastSend = time.Now()
-		caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.mfa.otp-send", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}, Environment: authorization.Environment{Time: time.Now().UTC()}}}
-		key, _ := identity.NewIdempotencyKey([]byte("reference-org-otp-owner-send-" + string(purpose)))
-		custody := mfa.OTPAuthenticatedStepUp{Session: auth.NewBearerCredential(cookies[0].Value), CSRFToken: csrf, Purpose: proofauth.Purpose(purpose)}
-		sent, err := stepUp.OtpSend(ctx, mfa.OtpSendRequest{TenantID: otpTenant, FactorID: factor, Channel: delivery.ChannelEmail, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, StepUp: &custody})
-		if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.CommandID == "" {
-			t.Fatal("the OTP step-up did not send an organization action challenge", purpose, err)
+		key := "reference-org-otp-owner-send-" + string(purpose)
+		sendBody := map[string]any{"factorID": string(factor), "channel": "email", "purpose": string(purpose)}
+		code, sent := stepUpPost("/v1/mfa/otp-send", "step-up", csrfWire, sendBody, key)
+		if code != http.StatusOK || sent["commandID"] == nil || sent["challengeID"] != sent["commandID"] || sent["deliveryState"] != "queued" {
+			t.Fatal("the OTP step-up route did not send an organization action challenge", purpose, code, sent)
 		}
 		if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 			t.Fatal("OTP step-up delivery", err)
@@ -149,19 +193,30 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		case <-ctx.Done():
 			t.Fatal("OTP step-up code not delivered")
 		}
-		code, err := proofauth.NewOneTimeCode(raw)
-		if err != nil {
-			t.Fatal(err)
+		if sends == 1 {
+			// A same-key replay answers the original command and challenge
+			// and queues no second email.
+			again, replayed := stepUpPost("/v1/mfa/otp-send", "step-up", csrfWire, sendBody, key)
+			if again != http.StatusOK || replayed["commandID"] != sent["commandID"] || replayed["challengeID"] != sent["challengeID"] {
+				t.Fatal("a same-key OTP step-up send changed its command or challenge", again, replayed)
+			}
+			if next, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || next.Claimed {
+				t.Fatal("a same-key OTP step-up send queued a second email", err)
+			}
 		}
 		command, _ := identity.NewCommandID()
-		caller.Request.Action = "identity.mfa.otp-verify"
-		custody.SendCommandID = sent.CommandID
-		out, err := stepUp.OtpVerify(ctx, mfa.OtpVerifyRequest{TenantID: otpTenant, CommandID: command, FactorID: factor, Code: code, Caller: caller, Origin: origin, Network: "127.0.0.1", StepUp: &custody})
-		proof := out.StepUpProof.Bindings()
-		if err != nil || out.Outcome != identity.CommitOutcomeCommitted || proof.Proof.Method != "otp" || proof.Proof.Purpose != proofauth.Purpose(purpose) {
-			t.Fatal("the OTP step-up did not issue an action-bound OTP proof", purpose, err)
+		verifyBody := map[string]any{"commandID": string(command), "factorID": string(factor), "sendCommandID": sent["commandID"], "code": raw, "purpose": string(purpose)}
+		code, verified := stepUpPost("/v1/mfa/otp-verify", "step-up", csrfWire, verifyBody, "")
+		if code != http.StatusOK || verified["proofID"] != string(command) {
+			t.Fatal("the OTP step-up route did not issue an action-bound OTP proof", purpose, code, verified)
 		}
-		return proof
+		if sends == 1 {
+			// A replayed verification never redelivers its proof.
+			if again, replayed := stepUpPost("/v1/mfa/otp-verify", "step-up", csrfWire, verifyBody, ""); again == http.StatusOK || replayed["proofID"] != nil {
+				t.Fatal("a replayed OTP step-up verification redelivered its proof", again, replayed)
+			}
+		}
+		return proofauth.ReauthenticationProof{Proof: proofauth.Proof{ID: proofauth.ProofID(command)}}
 	}
 	mutateAs := func(h organizationTestHuman, path string, body map[string]any, key string) (int, organizationhttp.MutationResponse) {
 		t.Helper()

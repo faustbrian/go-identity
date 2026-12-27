@@ -580,6 +580,9 @@ type StoreConfiguration struct {
 	HTTPMFAEnrollment *HTTPMFAEnrollmentConfiguration
 	// HTTPMFAActiveStepUp independently selects authenticated TOTP proof HTTP.
 	HTTPMFAActiveStepUp *HTTPMFAActiveStepUpConfiguration
+	// HTTPMFAOTPActiveStepUp independently selects the authenticated OTP
+	// step-up arms of the OTP send and verify routes.
+	HTTPMFAOTPActiveStepUp *HTTPMFAOTPActiveStepUpConfiguration
 	// HTTPMFARecoveryRegeneration independently selects whole-set replacement HTTP.
 	HTTPMFARecoveryRegeneration *HTTPMFARecoveryRegenerationConfiguration
 	// HTTPMFATrustedDeviceRevoke independently exposes native self-revocation.
@@ -1420,6 +1423,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	}
 	if state.features != nil && state.features.httpMFAActiveStepUp != nil {
 		_ = state.features.httpMFAActiveStepUp.rate.Close()
+	}
+	if state.features != nil && state.features.httpMFAOTPActiveStepUp != nil {
+		_ = state.features.httpMFAOTPActiveStepUp.rate.Close()
 	}
 	if state.features != nil && state.features.httpMFARecoveryRegeneration != nil {
 		_ = state.features.httpMFARecoveryRegeneration.rate.Close()

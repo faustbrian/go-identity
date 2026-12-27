@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 
+	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -257,5 +261,39 @@ func TestPhoneAndPasswordTOTPRoutesShareOneActor(t *testing.T) {
 	var invalid identity.InvalidInputError
 	if !errors.As(err, &invalid) || invalid.Field != "reference_http_mfa_phone_otp_actor" {
 		t.Fatal("split phone and password actors not refused with a clear field", err)
+	}
+}
+
+// The HTTP OTP step-up selects only purposes the native OTP step-up issues,
+// never organization deletion, and only native allowed origins.
+func TestOTPActiveStepUpHTTPRequiresSelectedNativeOwners(t *testing.T) {
+	if h, err := composeMFAOTPActiveStepUpHTTP(StoreConfiguration{}, nil, nil); err != nil || h != nil {
+		t.Fatal("an unselected OTP step-up acquired transport authority")
+	}
+	selected := StoreConfiguration{HTTPMFAOTPActiveStepUp: &HTTPMFAOTPActiveStepUpConfiguration{}}
+	if h, err := composeMFAOTPActiveStepUpHTTP(selected, nil, nil); err == nil || h != nil {
+		t.Fatal("a missing OTP step-up owner exposed the arms")
+	}
+	native := mfapg.OTPActiveStepUpConfig{AllowedOrigins: []string{"https://login.example"}, OrganizationActions: []auth.Purpose{"identity.organization.archive"}}
+	base := StoreConfiguration{
+		MFAOTPEnrollment: &MFAOTPEnrollmentConfiguration{ActiveStepUp: &MFAOTPActiveStepUpConfiguration{Native: native}},
+		Session:          &SessionConfiguration{Native: sessionpg.SignOutServiceConfig{Execution: sessionpg.IssueExecutorConfig{Clock: clock.System{}}}},
+		HTTPRate:         &HTTPRateConfiguration{MaximumDuration: time.Second},
+		OTP:              &OTPSendConfiguration{},
+	}
+	owner := &mfaOTPEnrollmentState{active: &mfapg.OTPActiveStepUpService{}}
+	rate := &httpRateState{limiter: &identityhttp.AuthRateLimiter{}}
+	for name, h := range map[string]HTTPMFAOTPActiveStepUpConfiguration{
+		"organization delete": {Purposes: []auth.Purpose{"identity.organization.delete"}, TrustedOrigins: []identityhttp.Origin{"https://login.example"}},
+		"unissued action":     {Purposes: []auth.Purpose{"identity.organization.restore"}, TrustedOrigins: []identityhttp.Origin{"https://login.example"}},
+		"unissued purpose":    {Purposes: []auth.Purpose{"identity.mfa.disable"}, TrustedOrigins: []identityhttp.Origin{"https://login.example"}},
+		"foreign origin":      {Purposes: []auth.Purpose{"identity.organization.archive"}, TrustedOrigins: []identityhttp.Origin{"https://other.example"}},
+		"no purpose":          {TrustedOrigins: []identityhttp.Origin{"https://login.example"}},
+	} {
+		c := base
+		c.HTTPMFAOTPActiveStepUp = &h
+		if got, err := composeMFAOTPActiveStepUpHTTP(c, owner, rate); err == nil || got != nil {
+			t.Fatal("an OTP step-up HTTP selection the native owner withholds was composed", name)
+		}
 	}
 }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `StoreConfiguration.HTTPMFAOTPActiveStepUp` selects the authenticated
+  `X-MFA-Variant: step-up` arms of `POST /v1/mfa/otp-send` and
+  `POST /v1/mfa/otp-verify` over the graph's OTP step-up. Its purposes must
+  be ones the native OTP step-up issues (never organization deletion) and
+  its origins native allowed origins. The verify arm keeps its own
+  challenge quota (`VerificationNamespace`, `VerificationKey`); sends use
+  the shared HTTP rate.
+
 - Breaking: user anonymization now always composes settlement.
   `UserAnonymizationConfiguration.SettlementSubject` (the service-account
   subject the sweep acts as) is required, and the admission policy must

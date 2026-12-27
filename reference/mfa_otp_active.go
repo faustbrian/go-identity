@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -72,6 +73,17 @@ func (f composedMFAOTPActive) OtpVerify(ctx context.Context, r mfa.OtpVerifyRequ
 	}
 	defer done()
 	return f.state.features.mfaOTPEnrollment.active.OtpVerify(w, r)
+}
+
+// OTPStepUpRateSource reads the step-up verification's quota policy and
+// original deadline under the graph's startup and tenant guards.
+func (f composedMFAOTPActive) OTPStepUpRateSource(ctx context.Context, r mfa.OtpVerifyRequest) (time.Duration, time.Time, error) {
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	defer done()
+	return f.state.features.mfaOTPEnrollment.active.OTPStepUpRateSource(w, r)
 }
 func (f composedMFAOTPActive) RecoverOtpSend(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext) (mfa.OtpSendResult, error) {
 	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, q.TenantID)
