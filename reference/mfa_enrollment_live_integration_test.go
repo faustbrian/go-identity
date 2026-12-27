@@ -447,6 +447,49 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	if _, err := current.Session.MFAAuthentication().Bindings(); err == nil {
 		t.Fatal("activation silently promoted original session")
 	}
+	// With a factor active, enrolling another through this route is the
+	// owner's definite refusal of this caller's request (403), not a
+	// retryable outage, and it enrolls and consumes nothing.
+	{
+		againCaller := caller.Clone()
+		againCaller.Request.Action = "identity.password.verify"
+		againProof, err := verifier.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: auth.NewBearerCredential(cookies[0].Value), Password: candidate, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.mfa.enable", Audience: "reference-mfa-enable"}, Caller: againCaller, Network: "127.0.0.1", Device: "reference-enrollment-device"}, CSRFToken: csrf})
+		if err != nil || againProof.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("second enrollment proof unavailable", err)
+		}
+		var before int64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+		againBody, _ := json.Marshal(map[string]any{"proofID": againProof.Proof.Proof.ID})
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/mfa/enable", strings.NewReader(string(againBody)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-CSRF-Token", csrfWire)
+		r.Header.Set("Idempotency-Key", enableKey+"-again")
+		r.AddCookie(cookies[0])
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("second enrollment transport unavailable")
+		}
+		var again enrollmentHTTPObservation
+		decodeErr := json.NewDecoder(io.LimitReader(response.Body, 32769)).Decode(&again)
+		_ = response.Body.Close()
+		clear(again.RecoveryCodes)
+		if decodeErr != nil || response.StatusCode != http.StatusForbidden || again.Error != "denied" || again.Enabled || len(again.RecoveryCodes) != 0 {
+			t.Fatal("a second enrollment with an active factor was not a definite denial", response.StatusCode, again.Error)
+		}
+		var after, used int64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&after); err != nil || after != before {
+			t.Fatal("a refused second enrollment created a factor", before, after, err)
+		}
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_password.reauthentication_records WHERE proof_id=$1 AND consumed_command_id IS NOT NULL`, string(againProof.Proof.Proof.ID)).Scan(&used); err != nil || used != 0 {
+			t.Fatal("a refused second enrollment consumed its proof", used, err)
+		}
+	}
 	if f.mfaListing {
 		proveReferenceMFAListing(t, ctx, features, cookies[0].Value, string(pending.Enrollment.ID), 10)
 		if f.mfaListHTTP {
