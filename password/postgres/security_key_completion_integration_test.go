@@ -47,12 +47,33 @@ func testSecurityKeyCompletionRefusals(t *testing.T, ctx context.Context, pool *
 	if err != nil {
 		t.Fatal(err)
 	}
-	lane := SecurityKeyContinuationLane{Action: "identity.password.signin", Primary: primary, IssuerURL: securityKeyCompletionTestOrigin, Issuer: issuer}
+	lane := SecurityKeyContinuationLane{Action: "identity.password.signin", Primary: primary, IssuerURL: securityKeyCompletionTestOrigin, Issuer: issuer, Effect: SecurityKeyPasswordEffect}
 	continuationsConfig := SecurityKeyContinuationsConfig{Session: c.Session, Profile: c.Profile, CookieKeys: map[uint32]session.DigestKey{digest.KeyVersion: c.FlowKeys[0]}, Admission: c.Coordinator.AdmissionPolicy, MaximumDuration: 3 * time.Second, Lanes: []SecurityKeyContinuationLane{lane}}
-	duplicate := continuationsConfig
-	duplicate.Lanes = []SecurityKeyContinuationLane{lane, lane}
-	if got, err := NewSecurityKeyContinuations(pool, duplicate); got != nil || err == nil {
-		t.Fatal("two continuation lanes for one action composed")
+	otherAdmission := *c.Coordinator.AdmissionPolicy
+	otherKey, _ := session.NewDigestKey(digest.KeyVersion, bytes.Repeat([]byte{0xa8}, 32))
+	otherProfile := c.Profile
+	otherProfile.PolicyNamespace = "other-namespace"
+	for name, mutate := range map[string]func(*SecurityKeyContinuationsConfig){
+		"two lanes for one action": func(x *SecurityKeyContinuationsConfig) { x.Lanes = []SecurityKeyContinuationLane{lane, lane} },
+		"unknown lane effect": func(x *SecurityKeyContinuationsConfig) {
+			unknown := lane
+			unknown.Effect = 0
+			x.Lanes = []SecurityKeyContinuationLane{unknown}
+		},
+		"another admission policy":   func(x *SecurityKeyContinuationsConfig) { x.Admission = &otherAdmission },
+		"another identifier profile": func(x *SecurityKeyContinuationsConfig) { x.Profile = otherProfile },
+		"another flow key": func(x *SecurityKeyContinuationsConfig) {
+			x.CookieKeys = map[uint32]session.DigestKey{digest.KeyVersion: otherKey}
+		},
+		"an extra flow key": func(x *SecurityKeyContinuationsConfig) {
+			x.CookieKeys = map[uint32]session.DigestKey{digest.KeyVersion: c.FlowKeys[0], digest.KeyVersion + 1: otherKey}
+		},
+	} {
+		candidate := continuationsConfig
+		mutate(&candidate)
+		if got, err := NewSecurityKeyContinuations(pool, candidate); got != nil || err == nil {
+			t.Fatal("continuations composed with", name)
+		}
 	}
 	continuations, err := NewSecurityKeyContinuations(pool, continuationsConfig)
 	if err != nil {
@@ -67,13 +88,28 @@ func testSecurityKeyCompletionRefusals(t *testing.T, ctx context.Context, pool *
 		t.Fatal(err)
 	}
 	evidence, _ := risk.NewEvidenceKey(1, bytes.Repeat([]byte{0xa5}, 32), bytes.Repeat([]byte{0xa6}, 32))
-	service, err := NewSecurityKeyCompletionService(pool, SecurityKeyCompletionConfig{
+	completionConfig := SecurityKeyCompletionConfig{
 		ConfigurationID: "AAAAAAAAAAAAAAAAAAAAoA", PolicyID: "security-key-completion", ActiveEnvelopeKeyID: "security-key-envelope", RiskKeys: []risk.EvidenceKey{evidence}, MaximumDuration: 3 * time.Second,
 		Signin:              c,
 		Protocol:            webauthn.Config{TenantID: signinTestTenant, RelyingParty: webauthn.RelyingParty{ID: "identity.test", Name: "Example", Origins: []string{securityKeyCompletionTestOrigin}, Version: 1}, ChallengeKey: challenge, MaximumDuration: 3 * time.Second},
 		SecurityKeyPolicyID: "security-key", SecurityKeyPolicyVersion: c.Coordinator.QueryPolicy.PolicyVersion,
-		EnvelopeKeys: keys, Evaluation: c.Risk.Evaluation, Continuations: continuations,
-	})
+		Evaluation: c.Risk.Evaluation, Continuations: continuations,
+	}
+	if got, err := NewSecurityKeyCompletionService(pool, completionConfig, nil); got != nil || err == nil {
+		t.Fatal("completion composed without envelope keys")
+	}
+	for name, mutate := range map[string]func(*SecurityKeyCompletionConfig){
+		"an unknown transport":                      func(x *SecurityKeyCompletionConfig) { x.Signin.Transport = 99 },
+		"continuations of another admission policy": func(x *SecurityKeyCompletionConfig) { x.Signin.Coordinator.AdmissionPolicy = &otherAdmission },
+		"continuations of another profile":          func(x *SecurityKeyCompletionConfig) { x.Signin.Profile = otherProfile },
+	} {
+		candidate := completionConfig
+		mutate(&candidate)
+		if got, err := NewSecurityKeyCompletionService(pool, candidate, keys); got != nil || err == nil {
+			t.Fatal("completion composed with", name)
+		}
+	}
+	service, err := NewSecurityKeyCompletionService(pool, completionConfig, keys)
 	if err != nil {
 		t.Fatal("native security-key completion composition", err)
 	}

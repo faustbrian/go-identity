@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	bearerauth "github.com/faustbrian/go-authentication/v2"
@@ -50,7 +51,7 @@ type passwordSecurityKeyContinuationSource struct {
 }
 
 func invalidPasswordSecurityKey() error {
-	return identity.InvalidInputError{Field: "reference_password_security_key"}
+	return identity.InvalidInputError{Field: "password_security_key_continuation"}
 }
 
 func newPasswordSecurityKeyContinuationSource(pool *database.Pool, c passwordSecurityKeyContinuationConfig) (*passwordSecurityKeyContinuationSource, error) {
@@ -235,7 +236,7 @@ func (c *passwordSecurityKeyContinuation) Check(ctx context.Context, w kernel.Wo
 
 // Format redacts continuation and primary custody.
 func (*passwordSecurityKeyContinuation) Format(s fmt.State, _ rune) {
-	_, _ = s.Write([]byte("reference.passwordSecurityKeyContinuation(redacted)"))
+	_, _ = s.Write([]byte("passwordpostgres.securityKeyContinuation(redacted)"))
 }
 
 var _ mfapg.SecurityKeyAssertionContinuationSource = (*passwordSecurityKeyContinuationSource)(nil)
@@ -256,21 +257,36 @@ type passwordSecurityKeyLane struct {
 // Selection authenticates nothing: the lane's source repeats the flow,
 // cookie, proof and primary checks.
 type SecurityKeyContinuations struct {
-	pool    *database.Pool
-	session sessionpg.Config
-	lanes   []passwordSecurityKeyLane
+	pool      *database.Pool
+	session   sessionpg.Config
+	profile   sessionpg.IdentifierAdmissionConfig
+	admission *kernel.CommandQueryPolicy
+	lanes     []passwordSecurityKeyLane
 }
+
+// SecurityKeyLaneEffect selects the session effect a lane's completion
+// persists. The zero value is refused.
+type SecurityKeyLaneEffect uint8
+
+const (
+	// SecurityKeyPasswordEffect persists an email or username password-primary
+	// security-key session.
+	SecurityKeyPasswordEffect SecurityKeyLaneEffect = iota + 1
+	// SecurityKeyPhonePasswordEffect persists a verified-phone password-primary
+	// security-key session.
+	SecurityKeyPhonePasswordEffect
+)
 
 // SecurityKeyContinuationLane is one password-first owner whose MFA challenge
 // offers security-key: Action is the browser flow action its owner begins,
-// IssuerURL and Issuer the owner's continuation capability issuance.
-// PhoneOrigin selects the verified-phone session effect.
+// IssuerURL and Issuer the owner's continuation capability issuance, and
+// Effect the session effect its completion persists.
 type SecurityKeyContinuationLane struct {
-	Action      string
-	Primary     *SigninService
-	IssuerURL   string
-	Issuer      capabilitypg.IssuerConfig
-	PhoneOrigin bool
+	Action    string
+	Primary   *SigninService
+	IssuerURL string
+	Issuer    capabilitypg.IssuerConfig
+	Effect    SecurityKeyLaneEffect
 }
 
 // SecurityKeyContinuationsConfig is the password flow custody every lane
@@ -287,24 +303,35 @@ type SecurityKeyContinuationsConfig struct {
 
 // NewSecurityKeyContinuations builds one continuation source and session
 // effect per lane without IO. It refuses an empty selection, a lane without
-// an owner and two lanes for one action.
+// an owner, an unknown effect, two lanes for one action, and a lane whose
+// owner does not share this configuration's flow custody: its flow keys
+// (which must be exactly CookieKeys), session storage, identifier profile and
+// admission policy.
 func NewSecurityKeyContinuations(pool *database.Pool, c SecurityKeyContinuationsConfig) (*SecurityKeyContinuations, error) {
 	invalid := invalidPasswordSecurityKey()
 	if pool == nil || len(c.Lanes) == 0 {
 		return nil, invalid
 	}
-	out := &SecurityKeyContinuations{pool: pool, session: c.Session}
+	out := &SecurityKeyContinuations{pool: pool, session: c.Session, profile: c.Profile, admission: c.Admission}
 	for _, l := range c.Lanes {
 		if l.Primary == nil || l.Action == "" || slices.ContainsFunc(out.lanes, func(existing passwordSecurityKeyLane) bool { return existing.action == l.Action }) {
+			return nil, invalid
+		}
+		if !borrowsSecurityKeyFlowCustody(l.Primary.c, c) {
 			return nil, invalid
 		}
 		source, err := newPasswordSecurityKeyContinuationSource(pool, passwordSecurityKeyContinuationConfig{IssuerURL: l.IssuerURL, Primary: l.Primary, Issuer: l.Issuer, Session: c.Session, Profile: c.Profile, CookieKeys: c.CookieKeys, Admission: c.Admission, MaximumDuration: c.MaximumDuration})
 		if err != nil {
 			return nil, invalid
 		}
-		constructor := sessionpg.NewMFAPasswordSecurityKeyCompletionEffect
-		if l.PhoneOrigin {
+		var constructor func(sessionpg.Config, sessionpg.IdentifierAdmissionConfig) (*sessionpg.MFASecurityKeyCompletionEffect, error)
+		switch l.Effect {
+		case SecurityKeyPasswordEffect:
+			constructor = sessionpg.NewMFAPasswordSecurityKeyCompletionEffect
+		case SecurityKeyPhonePasswordEffect:
 			constructor = sessionpg.NewMFAPhonePasswordSecurityKeyCompletionEffect
+		default:
+			return nil, invalid
 		}
 		effect, err := constructor(c.Session, c.Profile)
 		if err != nil {
@@ -313,6 +340,34 @@ func NewSecurityKeyContinuations(pool *database.Pool, c SecurityKeyContinuations
 		out.lanes = append(out.lanes, passwordSecurityKeyLane{action: l.Action, primary: l.Primary, source: source, effect: effect})
 	}
 	return out, nil
+}
+
+// borrowsSecurityKeyFlowCustody reports whether a lane owner was composed with
+// the shared flow custody: the same session storage, identifier profile and
+// admission policy, and flow keys that are exactly the configured cookie keys.
+func borrowsSecurityKeyFlowCustody(owner SigninConfig, c SecurityKeyContinuationsConfig) bool {
+	if owner.Session != c.Session || owner.Profile != c.Profile || owner.Coordinator.AdmissionPolicy == nil || owner.Coordinator.AdmissionPolicy != c.Admission || len(owner.FlowKeys) != len(c.CookieKeys) {
+		return false
+	}
+	probe, err := session.ParseToken(strings.Repeat("A", 43))
+	if err != nil {
+		return false
+	}
+	for _, key := range owner.FlowKeys {
+		digest, err := probe.Digest(key, "password-security-key-flow-keys")
+		if err != nil {
+			return false
+		}
+		configured, ok := c.CookieKeys[digest.KeyVersion]
+		if !ok {
+			return false
+		}
+		other, err := probe.Digest(configured, "password-security-key-flow-keys")
+		if err != nil || other != digest {
+			return false
+		}
+	}
+	return true
 }
 
 // selectLane reads the original browser flow and returns the lane its

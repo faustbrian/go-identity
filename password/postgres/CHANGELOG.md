@@ -10,7 +10,12 @@
   (`NewSecurityKeyContinuations`, `SecurityKeyContinuationsConfig`,
   `SecurityKeyContinuationLane`), the per-lane continuation source the
   assertion options owner authenticates against. Both moved from the
-  Reference composition unchanged.
+  Reference composition. The completion takes its envelope keys as a
+  constructor argument and its bearer or cookie issuance from
+  `Signin.Transport`; each lane names its session effect with
+  `SecurityKeyLaneEffect`. Both constructors refuse a lane or completion
+  that does not share one flow custody (flow keys, session storage,
+  identifier profile and admission policy).
 
 - Action primaries accept an OTP-backed organization profile:
   `NewActionTOTPPrimarySource` takes a factor source from

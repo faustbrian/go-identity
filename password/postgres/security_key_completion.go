@@ -15,6 +15,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
@@ -32,9 +33,11 @@ import (
 // relying party and challenge configuration it verifies against.
 // ConfigurationID pins the immutable session and callback semantics; change
 // it when they change. ActiveEnvelopeKeyID seals the retained session
-// preparation with EnvelopeKeys. RiskKeys protect the retained risk
-// admission. Bearer selects bearer-only session issuance. Construction
-// performs no IO or callbacks.
+// preparation with the constructor's envelope keys. RiskKeys protect the
+// retained risk admission. Signin's transport selects cookie or bearer-only
+// session issuance. Continuations must share Signin's session storage,
+// identifier profile and admission policy. Construction performs no IO or
+// callbacks.
 type SecurityKeyCompletionConfig struct {
 	ConfigurationID          string
 	PolicyID                 string
@@ -45,9 +48,7 @@ type SecurityKeyCompletionConfig struct {
 	Protocol                 webauthn.Config
 	SecurityKeyPolicyID      string
 	SecurityKeyPolicyVersion uint64
-	EnvelopeKeys             *keyring.Provider
 	Evaluation               risk.Evaluator
-	Bearer                   bool
 	Continuations            *SecurityKeyContinuations
 }
 
@@ -91,7 +92,7 @@ type passwordSecurityKeyCompletionState struct {
 }
 
 func invalidSecurityKeyCompletion() error {
-	return identity.InvalidInputError{Field: "reference_security_key_completion"}
+	return identity.InvalidInputError{Field: "password_security_key_completion"}
 }
 
 func securityKeyCompletionOperation() identity.FeatureOperation {
@@ -100,13 +101,24 @@ func securityKeyCompletionOperation() identity.FeatureOperation {
 
 // NewSecurityKeyCompletionService validates the selected completion and
 // builds it without IO. Invalid or partial configuration is refused.
-func NewSecurityKeyCompletionService(pool *database.Pool, n SecurityKeyCompletionConfig) (*SecurityKeyCompletionService, error) {
-	invalid := identity.InvalidInputError{Field: "reference_security_key_completion"}
-	lanes, keys, bearer := n.Continuations, n.EnvelopeKeys, n.Bearer
+func NewSecurityKeyCompletionService(pool *database.Pool, n SecurityKeyCompletionConfig, keys *keyring.Provider) (*SecurityKeyCompletionService, error) {
+	invalid := identity.InvalidInputError{Field: "password_security_key_completion"}
+	lanes := n.Continuations
 	if keys == nil || pool == nil || lanes == nil {
 		return nil, invalid
 	}
 	p, protocol, evaluator := n.Signin, n.Protocol, n.Evaluation
+	var bearer bool
+	switch p.Transport {
+	case password.CookieSignin:
+	case password.BearerSignin:
+		bearer = true
+	default:
+		return nil, invalid
+	}
+	if lanes.session != p.Session || lanes.profile != p.Profile || lanes.admission == nil || lanes.admission != p.Coordinator.AdmissionPolicy {
+		return nil, invalid
+	}
 	if n.MaximumDuration < time.Millisecond || n.MaximumDuration > 5*time.Second || p.Coordinator.AdmissionPolicy == nil || p.Issuance.MaximumDuration <= 0 || p.Issuance.MaximumDuration > n.MaximumDuration {
 		return nil, invalid
 	}
@@ -137,6 +149,8 @@ func NewSecurityKeyCompletionService(pool *database.Pool, n SecurityKeyCompletio
 		return nil, invalid
 	}
 	state := &passwordSecurityKeyCompletionState{pool: pool, config: n, native: p, lanes: lanes, factors: factors, store: store, protocol: protocol, crypto: crypto, custody: custody, evaluation: evaluator, allowedRPID: protocol.RelyingParty.ID, bearer: bearer}
+	// This HMAC label derives the completion identity that keys retained
+	// preparations; changing it would orphan preparations already stored.
 	mac := hmac.New(sha256.New, []byte("reference-security-key-completion-v1"))
 	_, _ = mac.Write([]byte(n.ConfigurationID + "\x00" + n.PolicyID + "\x00" + protocol.RelyingParty.ID))
 	copy(state.identity[:], mac.Sum(nil))
