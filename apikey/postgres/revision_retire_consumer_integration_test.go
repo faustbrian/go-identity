@@ -43,6 +43,7 @@ func TestRetireConfigurationRevisionClearsTheRetainedRevision(t *testing.T) {
 	live := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond)
 	a, aRequest := issueRevisionKeyAs(t, f, old, f.caller, "retire-a", live)
 	b, _ := issueRevisionKeyAs(t, f, old, f.caller, "retire-b", live)
+	rotated, _ := issueRevisionKeyAs(t, f, old, f.caller, "retire-rotated", live)
 	until := time.Now().UTC().Add(4 * time.Second).Truncate(time.Microsecond)
 	selected, current := adoptRevisionUntil(t, f, c, apikey.ConfigurationVerifyOnly, until)
 	retainedRevision, currentRevision := current.RetainedRevision.Configuration.Spec().Revision, current.Configuration.Spec().Revision
@@ -89,6 +90,14 @@ func TestRetireConfigurationRevisionClearsTheRetainedRevision(t *testing.T) {
 	if err != nil || updated.Record == nil {
 		t.Fatal("R1-era update", err)
 	}
+	rotateKey, err := identity.NewIdempotencyKey([]byte("retire-r1-rotate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotation := apikey.Rotation{Authentication: f.caller, IdempotencyKey: rotateKey, KeyID: rotated.ID, ExpectedVersion: rotated.Version, Network: "192.0.2.31"}
+	if _, err := selected.Rotate(f.ctx, rotation); err != nil {
+		t.Fatal("R1-era rotation", err)
+	}
 	waitPast(t, until)
 	if _, err := retire(epoch()); !errors.As(err, &conflict) {
 		t.Fatalf("retire ran with live retained keys: error_type=%T", err)
@@ -118,7 +127,7 @@ func TestRetireConfigurationRevisionClearsTheRetainedRevision(t *testing.T) {
 		t.Fatal("a retained secret verified at the current revision")
 	}
 	var r1Effects int
-	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity_api_keys.command_effects WHERE tenant_id=$1 AND key_id IN ($2,$3)`, baselineTenant, string(a.ID), string(b.ID)).Scan(&r1Effects); err != nil || r1Effects != 0 {
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity_api_keys.command_effects WHERE tenant_id=$1 AND key_id IN ($2,$3,$4)`, baselineTenant, string(a.ID), string(b.ID), string(rotated.ID)).Scan(&r1Effects); err != nil || r1Effects != 0 {
 		t.Fatal("an attempt after the cutoff wrote a retained key's effect", r1Effects, err)
 	}
 	before := epoch()
@@ -131,10 +140,10 @@ func TestRetireConfigurationRevisionClearsTheRetainedRevision(t *testing.T) {
 			t.Fatalf("retire page %d: error_type=%T", pages, err)
 		}
 	}
-	if pages != 3 {
-		t.Fatalf("retire took %d calls, want two pages and the final step", pages)
+	if pages != 4 {
+		t.Fatalf("retire took %d calls, want three pages and the final step", pages)
 	}
-	for _, key := range []apikey.KeyID{a.ID, b.ID} {
+	for _, key := range []apikey.KeyID{a.ID, b.ID, rotated.ID} {
 		if revisionOf(key) != currentRevision {
 			t.Fatal("a retained tombstone was not re-encoded at the current revision")
 		}
@@ -167,6 +176,13 @@ func TestRetireConfigurationRevisionClearsTheRetainedRevision(t *testing.T) {
 	}
 	if out, err := post.Update(f.ctx, update); !definiteRefusal(err) || out.Record != nil {
 		t.Fatalf("the retry of an R1-era update after retire was not definite: error_type=%T", err)
+	}
+	if out, err := post.Rotate(f.ctx, rotation); err != nil && !definiteRefusal(err) {
+		t.Fatalf("the retry of an R1-era rotation after retire was not definite: error_type=%T", err)
+	} else if err == nil {
+		if receipt, receiptErr := out.Receipt(); receiptErr != nil || receipt.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("the retry of an R1-era rotation after retire returned no original receipt", receiptErr)
+		}
 	}
 	// An instance still configured with the retained revision serves keys
 	// of the current revision.
