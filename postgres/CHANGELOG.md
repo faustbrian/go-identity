@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeCapabilityApplication`, the kernel's application of the
+  capability/postgres anonymization acknowledgement, read through a trusted
+  `UserAnonymizeCapabilityCompletionSource` such as go-capability
+  postgres/identity `UserAnonymizeContributor`. It accepts a counted
+  checkpoint: applied only after at least one revoked grant, and
+  not-applicable only at the first checkpoint. It needs
+  `UserAnonymizeConsumerOwnerMigrationSource` and no migration of its own.
+
 - `UserAnonymizeSettlementService` decides each settle, recover and
   admission observation for the scope's own tenant and `identity.user`: the
   configured `Caller` fixes only the service-account subject, the action and

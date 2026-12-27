@@ -20,6 +20,7 @@ func TestUserAnonymizeApplicationReadRefusesUnknownConsumer(t *testing.T) {
 		userAnonymizeAppliedPasswordConsumer:     readUserAnonymizePasswordApplicationSQL,
 		userAnonymizeAppliedOAuthConsumer:        readUserAnonymizeOAuthApplicationSQL,
 		userAnonymizeAppliedOAuthProxyConsumer:   readUserAnonymizeOAuthProxyApplicationSQL,
+		userAnonymizeAppliedCapabilityConsumer:   readUserAnonymizeCapabilityApplicationSQL,
 		userAnonymizeAppliedSSOConsumer:          readUserAnonymizeSSOApplicationSQL,
 		userAnonymizeAuthorizationConsumer:       readUserAnonymizeAuthorizationApplicationSQL,
 		userAnonymizeAuthorizationCacheConsumer:  readUserAnonymizeAuthorizationCacheApplicationSQL,
