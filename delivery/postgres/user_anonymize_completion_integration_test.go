@@ -94,9 +94,10 @@ func TestUserAnonymizeDeliveryCompletionWaitsForEveryAttributablePayload(t *test
 		t.Fatal("the fixture has no submitted or unknown payload to wait for", err)
 	}
 	pending("submitted payloads not yet due", false)
-	// The provider settles the not-yet-due messages, which clears their
-	// ciphertext as erasure does; a due message is left for the expired eraser.
-	if _, err := pool.Exec(ctx, `UPDATE identity.delivery_intents SET ciphertext=NULL,envelope_key_id=NULL,payload_erased_at=clock_timestamp()
+	// The provider confirms the not-yet-due messages, a terminal state that
+	// keeps no ciphertext (no erasure may clear a live one before expiry); a
+	// due message is left for the expired eraser.
+	if _, err := pool.Exec(ctx, `UPDATE identity.delivery_intents SET state='confirmed',ciphertext=NULL,envelope_key_id=NULL,payload_erased_at=clock_timestamp()
  WHERE command_id=$1 AND state IN ('submitted','outcome-unknown') AND ciphertext IS NOT NULL`, anonymizePayloadCommandKey(t, binding.CommandID)); err != nil {
 		t.Fatal("settle the target's unresolved payloads", err)
 	}
