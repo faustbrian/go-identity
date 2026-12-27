@@ -62,7 +62,7 @@ func TestCanonicalAdminMFARecoveryIssueRequiresExactStoredSynchronizer(t *testin
 		t.Fatal("recovery issuance selected through another owner", err)
 	}
 	send := config
-	send.OperationID = "identity.mfa.otp-send"
+	send.OperationID = "identity.mfa.recovery-use"
 	if _, err := identityhttp.NewCanonicalOperation(send); !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("administrative compatibility silently expanded to an origin-only operation", err)
 	}

@@ -62,7 +62,7 @@ func TestCanonicalAdminMFAResetRequiresExactStoredSynchronizer(t *testing.T) {
 		t.Fatal("reset selected through an unrelated owner", err)
 	}
 	send := config
-	send.OperationID = "identity.mfa.otp-send"
+	send.OperationID = "identity.mfa.recovery-use"
 	if _, err := identityhttp.NewCanonicalOperation(send); !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("reset compatibility silently expanded to an origin-only operation", err)
 	}

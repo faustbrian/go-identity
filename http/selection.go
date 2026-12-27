@@ -776,7 +776,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.phone.verify" || r.OperationID == "identity.phone.send-verification" || r.OperationID == "identity.phone.verify.recover") && r.CSRFOrigin == (CSRFPolicy{Mode: CSRFVariantOriginSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
-		if r.OperationID == "identity.mfa.totp-verify" && (r.CSRFOrigin.Mode == CSRFSessionState || r.CSRFOrigin.Mode == CSRFVariantOriginSessionState) && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
+		// The authenticated OTP step-up arms of Send and Verify, alone or beside
+		// the login arm, take the original session's stored synchronizer as
+		// the TOTP step-up arm does.
+		if (r.OperationID == "identity.mfa.totp-verify" || r.OperationID == "identity.mfa.otp-send" || r.OperationID == "identity.mfa.otp-verify") && (r.CSRFOrigin.Mode == CSRFSessionState || r.CSRFOrigin.Mode == CSRFVariantOriginSessionState) && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
 		if r.Exposure != want.Exposure || !slices.Equal(r.Owners, want.Owners) || r.Access != want.Access || r.Authorization != want.Authorization || !csrfMatches || r.RiskClass != want.RiskClass || r.RatePolicy != want.RatePolicy || !idempotencyMatches || r.EventSemantics != want.EventSemantics || r.HandlerOwner != want.HandlerOwner && r.HandlerOwner != alternateHandlerOwner(r.OperationID) || r.Method != want.Method || r.Path != want.Path || r.OpenAPIOperationID != want.OpenAPIOperationID || r.RequestSchema.ID != row.RequestSchema || r.ResultSchema.ID != row.ResultSchema || r.ErrorSchema.ID != row.ErrorSchema {

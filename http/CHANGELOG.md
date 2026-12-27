@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The MFA OTP Send and Verify operations also admit the stored-session
+  CSRF profiles (`X-CSRF-Token`, alone or beside the origin-only login
+  arm), for their authenticated `X-MFA-Variant: step-up` arms, as TOTP
+  Verify already does.
+
 - AuthRateLimiter.AdmitSecurityKeyAssertOptionsIP admits security-key
   assertion options on rate.auth's original IP bucket.
 

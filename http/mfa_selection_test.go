@@ -14,9 +14,17 @@ func TestMFAVerifyConditionalStoredSessionPolicyIsNarrow(t *testing.T) {
 		if _, err := identityhttp.NewCanonicalOperation(c); err != nil {
 			t.Fatal("owned confirmation profile denied", err)
 		}
+		// The OTP step-up arms of Send and Verify take the same profile.
+		for _, id := range []string{"identity.mfa.otp-send", "identity.mfa.otp-verify"} {
+			otp := c
+			otp.OperationID = id
+			if _, err := identityhttp.NewCanonicalOperation(otp); err != nil {
+				t.Fatal("OTP step-up profile denied", id, err)
+			}
+		}
 		for _, change := range []func(*identityhttp.CanonicalOperationConfig){func(c *identityhttp.CanonicalOperationConfig) { c.CSRF.TokenMaximumAge = time.Minute }, func(c *identityhttp.CanonicalOperationConfig) { c.CSRF.TokenHeader = "Other-Token" }, func(c *identityhttp.CanonicalOperationConfig) {
 			c.CSRF.RefererFallback = identityhttp.RefererFallbackSameOriginHTTPS
-		}, func(c *identityhttp.CanonicalOperationConfig) { c.OperationID = "identity.mfa.otp-send" }} {
+		}, func(c *identityhttp.CanonicalOperationConfig) { c.OperationID = "identity.mfa.recovery-use" }} {
 			bad := c
 			change(&bad)
 			if _, err := identityhttp.NewCanonicalOperation(bad); err == nil {
@@ -62,7 +70,7 @@ func TestMFAEnrollmentStoredCSRFProfileIsNarrow(t *testing.T) {
 	if _, err := identityhttp.NewCanonicalOperation(disable); err != nil {
 		t.Fatal("explicit disable stored-session CSRF denied", err)
 	}
-	for _, id := range []string{"identity.mfa.otp-send"} {
+	for _, id := range []string{"identity.mfa.recovery-use"} {
 		bad := c
 		bad.OperationID = id
 		if _, err := identityhttp.NewCanonicalOperation(bad); err == nil {
