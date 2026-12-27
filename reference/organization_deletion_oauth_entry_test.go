@@ -31,6 +31,8 @@ func workflowProfileWith(t *testing.T, field reflect.StructField) referenceWorkf
 		v.SetUint(1)
 	case reflect.Slice:
 		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+	case reflect.Invalid, reflect.Uintptr, reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Array, reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Struct, reflect.UnsafePointer:
+		t.Fatal("unhandled workflow profile field kind", field.Name, v.Kind())
 	default:
 		t.Fatal("unhandled workflow profile field kind", field.Name, v.Kind())
 	}
@@ -150,7 +152,7 @@ func TestComposeStoresWithEntryPointsDocumentTheirDeletionOAuth(t *testing.T) {
 			}
 		}
 	}
-	names := map[OrganizationDeletionOAuth]string{OrganizationDeletionOAuthServer: "OrganizationDeletionOAuthServer", OrganizationDeletionOAuthServerOIDC: "OrganizationDeletionOAuthServerOIDC"}
+	names := map[OrganizationDeletionOAuth]string{OrganizationDeletionWithoutOAuthServer: "OrganizationDeletionWithoutOAuthServer", OrganizationDeletionOAuthServer: "OrganizationDeletionOAuthServer", OrganizationDeletionOAuthServerOIDC: "OrganizationDeletionOAuthServerOIDC"}
 	for name, f := range functions {
 		if !ast.IsExported(name) || !strings.HasPrefix(name, "ComposeStoresWith") {
 			continue
