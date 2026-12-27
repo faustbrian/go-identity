@@ -145,9 +145,9 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 		}
 		selected := *p.ActiveStepUp
 		selected.Primary = primary
-		// No Reference consumer spends an organization delete proof yet, so
-		// the step-up must not issue one.
-		if slices.Contains(selected.OrganizationActions, auth.Purpose("identity.organization.delete")) {
+		// Only organization deletion spends a delete proof, so the step-up
+		// issues one only beside it.
+		if slices.Contains(selected.OrganizationActions, auth.Purpose("identity.organization.delete")) && (c.Organization == nil || c.Organization.Deletion == nil) {
 			return nil, identity.InvalidInputError{Field: "reference_mfa_organization_delete"}
 		}
 		state.stepup, err = mfapg.NewTOTPActiveStepUpService(enable, selected)

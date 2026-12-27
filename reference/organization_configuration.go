@@ -251,7 +251,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	// live in the password sign-in session schema.
 	selection, err := sessionAdmissionSelection(c)
 	mfa := c.PasswordSignin.MFA != nil
-	if err != nil || selection.Verified == nil || mfa && n.Deletion != nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection) && c.PasswordSignin.Native.Session.Schema != c.Session.Native.Execution.Repository.Schema {
+	if err != nil || selection.Verified == nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection) && c.PasswordSignin.Native.Session.Schema != c.Session.Native.Execution.Repository.Schema {
 		return nil, identity.InvalidInputError{Field: "reference_organization_profile"}
 	}
 	totpPrimary := func(primary passwordpg.ActionPrimaryConfig) (*passwordpg.ActionPrimarySource, error) {
@@ -435,7 +435,13 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		state.transferAudience, state.transferProofs = n.Core.OwnerTransferAudience, proofs.proofs
 	}
 	if n.Deletion != nil {
-		if state.deletion, err = composeOrganizationDeletion(c, profiles, d.PostgreSQL, d.EnvelopeKeys, sessions, n, proofs, operations); err != nil {
+		// In a password/TOTP graph a TOTP-enrolled owner deletes with the
+		// delete-bound TOTP step-up, as for archive and restore.
+		deletionTOTP, err := totpPrimary(n.Deletion.Primary)
+		if err != nil {
+			return nil, err
+		}
+		if state.deletion, err = composeOrganizationDeletion(c, profiles, d.PostgreSQL, d.EnvelopeKeys, sessions, n, proofs, operations, deletionTOTP); err != nil {
 			return nil, err
 		}
 	}

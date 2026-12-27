@@ -2351,6 +2351,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceOrganizationDeletion(t, &c)
 		}
 	}
+	if extensions.organizationDeletion && extensions.organizationMFAOwner {
+		// The TOTP owner profiles select the lifecycle and its proofs.
+		configureReferenceOrganizationDeletion(t, &c)
+	}
 	if extensions.anonymizeOAuthProxy {
 		// Select OAuth provider discovery and the Lax browser session cookies
 		// the proxied sign-in needs before any factor binds its counters and
@@ -6882,7 +6886,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOrganizationMyTeamDirectory(t, ctx, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationTeams {
 				proveReferenceOrganizationTeams(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
-			} else if extensions.organizationDeletion {
+			} else if extensions.organizationDeletion && !extensions.organizationMFAOwner {
 				proveReferenceOrganizationDeletion(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf)
 			} else if fixture := extensions.organizationArchiveKeys; fixture != nil {
 				fixture.prove(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf)

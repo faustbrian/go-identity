@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	organizationpg "github.com/faustbrian/go-organization/postgres"
 	"io"
 	"net/http"
 	"reflect"
@@ -56,6 +57,28 @@ func configureReferenceOrganizationMFAOwner(c *reference.StoreConfiguration) {
 		targets = append(targets, passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: string(action), Audience: audience})
 	}
 	c.PasswordVerification.Native.Targets = targets
+	if d := c.Organization.Deletion; d != nil {
+		// Deletion joins the owner actions: a TOTP-enrolled owner deletes
+		// with a delete-bound step-up under the same audience.
+		deletion := *d
+		deletion.Primary.Audience, deletion.Profile.ProofAudience = audience, audience
+		c.Organization.Deletion = &deletion
+		c.MFAEnrollment.ActiveStepUp.OrganizationActions = append(c.MFAEnrollment.ActiveStepUp.OrganizationActions, proofauth.Purpose(organization.Delete))
+		c.PasswordVerification.Native.Targets = append(slices.DeleteFunc(c.PasswordVerification.Native.Targets, func(target passwordpg.ReauthenticationTarget) bool {
+			return target.Action == string(organization.Delete)
+		}), passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: string(organization.Delete), Audience: audience})
+	}
+}
+
+// TestReferencePostgresOrganizationMFADeletionHTTPS proves organization
+// deletion in a password/TOTP graph: a TOTP-enrolled owner retains the plan
+// and admits the deletion with delete-bound step-ups, a password proof is
+// refused for that owner, and the deletion closes.
+func TestReferencePostgresOrganizationMFADeletionHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, mfaEnrollment: true, passwordMFA: true, organizationMFA: true,
+		activeStepUp: true, regeneration: true, passwordRecovery: true, organizationMFAOwner: true, organizationDeletion: true,
+	}, true)
 }
 
 func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, deps reference.ReferenceDependencies, client *http.Client, base, origin string, messages <-chan string) {
@@ -82,6 +105,10 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 			enrollment.ActiveStepUp, s.MFAEnrollment = &stepUp, &enrollment
 		},
 	} {
+		if name == "step-up selects delete" && c.Organization.Deletion != nil {
+			// Beside deletion the step-up issues delete proofs.
+			continue
+		}
 		candidate := c
 		alter(&candidate)
 		graph, err := reference.ComposeStores(candidate, deps)
@@ -98,6 +125,13 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 		if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != want {
 			t.Fatal("an unusable TOTP owner profile was refused for another reason", name, err)
 		}
+	}
+	if c.Organization.Deletion != nil {
+		// The deletion graph proves deletion alone: TOTP verification is a
+		// credential mutation the fixture's velocity policy allows five times
+		// per network in fifteen minutes, which the owner journey spends.
+		proveReferenceOrganizationMFADeletion(t, ctx, f, features, workers, client, base, origin, messages, c)
+		return
 	}
 	sessions, err := features.Sessions()
 	if err != nil {
@@ -327,5 +361,274 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 	}
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(own.OrganizationID), string(plain.user), string(owner.user)).Scan(&ownerRole, &memberRole); err != nil || ownerRole != "member" || memberRole != "owner" {
 		t.Fatal("ownership did not move to the enrolled member", ownerRole, memberRole, err)
+	}
+}
+
+// proveReferenceOrganizationMFADeletion deletes an organization of a
+// TOTP-enrolled owner: the plan and the admission each spend a delete-bound
+// step-up, a password proof is refused for that owner, and the reconciler
+// closes the deletion.
+func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, c reference.StoreConfiguration) {
+	t.Helper()
+	// A TOTP-enrolled owner within the velocity budget: enrollment, sign-in
+	// and three step-ups.
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var signedIn organizationTestHuman
+	var factor mfa.FactorID
+	ownerCookies, ownerCSRF := referenceAdminThroughMFAObserved(t, ctx, client, base, origin, features, workers, messages, "org-mfa-deletion-owner", "synthetic-registration-password", nil, nil, true, false, nil,
+		func(human organizationTestHuman, id mfa.FactorID, _ string) { signedIn, factor = human, id })
+	owner := organizationHumanFromSession(t, ctx, sessions, ownerCookies, ownerCSRF)
+	next := signedIn.totpNextAt
+	stepUp := func(purpose organization.Operation) proofauth.ReauthenticationProof {
+		t.Helper()
+		select {
+		case <-time.After(time.Until(next)):
+		case <-ctx.Done():
+			t.Fatal("deadline waiting for the next TOTP step")
+		}
+		next = next.Add(30 * time.Second)
+		_, proof := prepareReferenceNativeTOTPProofOriginForPurpose(t, ctx, f, features, signedIn, factor, passwordMFAFixtureCode(signedIn.totpSecret, next), origin, proofauth.Purpose(purpose))
+		return proof
+	}
+	transport := *client
+	transport.Jar = nil
+	client = &transport
+	mutate := func(path string, body map[string]any, key string) (int, organizationhttp.MutationResponse) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+owner.auth.Bearer.Token())
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", key)
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		if readErr != nil || response.Body.Close() != nil || len(out) > 16384 {
+			t.Fatal("organization mutation response custody")
+		}
+		var projection organizationhttp.MutationResponse
+		if json.Unmarshal(out, &projection) != nil {
+			t.Fatal("organization mutation schema", response.StatusCode, string(out))
+		}
+		return response.StatusCode, projection
+	}
+	postAs := func(h organizationTestHuman, path string, body map[string]any, requestKey string) (int, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+h.auth.Bearer.Token())
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", requestKey)
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		if readErr != nil || response.Body.Close() != nil || len(out) > 16384 {
+			t.Fatal("deletion HTTP cleanup")
+		}
+		return response.StatusCode, out
+	}
+	post := func(path string, body map[string]any, requestKey string) (int, []byte) {
+		t.Helper()
+		return postAs(owner, path, body, requestKey)
+	}
+	// passwordProof asks the real password verification for the owner's
+	// session, with the browser device a pre-auth issue sets.
+	passwordProof := func(h organizationTestHuman, action organization.Operation) (int, string) {
+		t.Helper()
+		issue, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/session/preauth-issue", bytes.NewReader([]byte(`{"method":"password"}`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		issue.Header.Set("Content-Type", "application/json")
+		issue.Header.Set("Origin", origin)
+		issued, err := client.Do(issue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = issued.Body.Close()
+		wire, err := json.Marshal(map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": string(action), "audience": c.Organization.Deletion.Primary.Audience})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/password/verify", bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-CSRF-Token", h.csrf)
+		for _, cookie := range append(slices.Clone(h.cookies), issued.Cookies()...) {
+			r.AddCookie(cookie)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := io.ReadAll(io.LimitReader(response.Body, 16385))
+		_ = response.Body.Close()
+		var verified passwordhttp.VerificationResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(out, &verified) != nil || !verified.Verified || verified.Proof == nil {
+			return response.StatusCode, ""
+		}
+		return response.StatusCode, verified.Proof.ProofID
+	}
+	referenceDeletionNextUser.Lock()
+	referenceDeletionNextUser.armed = true
+	referenceDeletionNextUser.Unlock()
+	admin := registerReferenceOrganizationHuman(t, ctx, client, base, origin, features, workers, messages, "privacy-admin")
+	if admin.user != referenceDeletionPrivacyAdmin {
+		t.Fatal("the privacy administrator was not allocated", admin.user)
+	}
+	code, created := mutate("/v1/organization/create", map[string]any{"name": "MFA Deletion Organization", "slug": "reference-deletion"}, "org-mfa-deletion-create")
+	if code != http.StatusOK || !created.Committed {
+		t.Fatal("a TOTP-enrolled owner could not create the organization", code, created.Error)
+	}
+	org := organization.ID(created.OrganizationID)
+	// When the delivery consumer is composed, the owner invites the privacy
+	// administrator and resends it before deletion, so the closure retires
+	// both queued deliveries.
+	var invitations []identity.CommandID
+	composed, err := features.OrganizationDeletionComposedConsumers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(composed, "identity/delivery") {
+		code, wire := post("/v1/organization/invitation-send", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "recipientUserID": admin.user, "recipientIdentifierID": admin.identifier}, "org-mfa-deletion-invitation-send")
+		var sent organizationhttp.InvitationSendResponse
+		if code != http.StatusOK || json.Unmarshal(wire, &sent) != nil || !sent.Committed || sent.InvitationID == "" || sent.DeliveryState != "queued" {
+			t.Fatal("invitation before deletion", code, string(wire))
+		}
+		code, wire = post("/v1/organization/invitation/resend", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "invitationID": sent.InvitationID, "invitationVersion": uint64(1)}, "org-mfa-deletion-invitation-resend")
+		var resent organizationhttp.InvitationResendResponse
+		if code != http.StatusOK || json.Unmarshal(wire, &resent) != nil || !resent.Committed || resent.DeliveryState != "queued" {
+			t.Fatal("invitation resend before deletion", code, string(wire))
+		}
+		invitations = append(invitations, sent.CommandID, resent.CommandID)
+	}
+	// The journey's lifecycle helper targets its own organization; this one
+	// archives through mutate with the delete organization's ID.
+	code, archived := mutate("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "reason": "operator-request", "proofID": string(stepUp(organization.Archive).Proof.ID)}, "org-mfa-deletion-archive")
+	if code != http.StatusOK || !archived.Committed {
+		t.Fatal("archive before deletion", code, archived.Error)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE organization.organizations SET lifecycle_changed_at=clock_timestamp()-interval '31 days' WHERE tenant_id=$1 AND organization_id=$2`, otpTenant, string(org)); err != nil {
+		t.Fatal("move the archive past the restoration window", err)
+	}
+	holds, err := features.OrganizationLegalHolds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := holds.Get(ctx, organization.OrganizationHoldReadRequest{Authentication: admin.auth, OrganizationID: org, CorrelationID: "mfa-deletion-hold-read"})
+	if err != nil {
+		t.Fatal("legal hold read", err)
+	}
+	key, err := identity.NewIdempotencyKey([]byte("mfa-deletion-hold-initialize"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holds.Change(ctx, organizationpg.OrganizationHoldOperationRequest{Authentication: admin.auth, IdempotencyKey: key, Expected: current.Record, Change: organization.OrganizationHoldInitializeUnheld, Reason: "legal-retention", CorrelationID: "mfa-deletion-hold"}, "127.0.0.1"); err != nil {
+		t.Fatal("initialize the legal hold", err)
+	}
+	var version uint64
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT version FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2`, otpTenant, string(org)).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	// A password/TOTP owner never holds a password proof for delete: native
+	// password verification denies factor sessions by design (see
+	// sessionpg.OriginalSessionAdmission), so it refuses issuance with 403.
+	// The plan's refusal of a password proof from such a session is proven
+	// by go-organization's deletion preparation tests.
+	if status, proof := passwordProof(owner, organization.Delete); status != http.StatusForbidden || proof != "" {
+		t.Fatal("password verification did not deny the TOTP-enrolled owner's session", status, proof != "")
+	}
+	code, wire := post("/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": version, "proofID": string(stepUp(organization.Delete).Proof.ID)}, "org-mfa-deletion-plan")
+	var plan organizationhttp.DeletionPlanResponse
+	if code != http.StatusOK || json.Unmarshal(wire, &plan) != nil || plan.OrganizationID != org {
+		t.Fatal("a TOTP-enrolled owner could not retain the deletion plan with a delete step-up", code, string(wire))
+	}
+	code, wire = post("/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": string(stepUp(organization.Delete).Proof.ID)}, "org-mfa-deletion-delete")
+	var admitted organizationhttp.MutationResponse
+	if code != http.StatusOK || json.Unmarshal(wire, &admitted) != nil || !admitted.Committed || admitted.Cascade == nil || admitted.Cascade.Status != "deletion-pending" {
+		t.Fatal("a TOTP-enrolled owner could not admit the deletion with a delete step-up", code, string(wire))
+	}
+	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, plan, invitations, admin)
+	proveReferenceOrganizationMFAGraphPasswordDeletion(t, ctx, f, client, base, origin, features, workers, messages, admin, passwordProof, postAs)
+}
+
+// proveReferenceOrganizationMFAGraphPasswordDeletion admits, in the same
+// password/TOTP graph, the deletion of an organization whose owner has no
+// TOTP enrolled: the plan and the admission take ordinary password proofs.
+func proveReferenceOrganizationMFAGraphPasswordDeletion(t *testing.T, ctx context.Context, f liveStores, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, admin organizationTestHuman, passwordProof func(organizationTestHuman, organization.Operation) (int, string), postAs func(organizationTestHuman, string, map[string]any, string) (int, []byte)) {
+	t.Helper()
+	plain := registerReferenceOrganizationHuman(t, ctx, client, base, origin, features, workers, messages, "org-mfa-deletion-plain-owner")
+	mutation := func(path string, body map[string]any, key string) organizationhttp.MutationResponse {
+		t.Helper()
+		code, wire := postAs(plain, path, body, key)
+		var out organizationhttp.MutationResponse
+		if code != http.StatusOK || json.Unmarshal(wire, &out) != nil || !out.Committed {
+			t.Fatal("a non-enrolled owner's organization mutation", path, code, string(wire))
+		}
+		return out
+	}
+	proof := func(action organization.Operation) string {
+		t.Helper()
+		status, id := passwordProof(plain, action)
+		if id == "" {
+			t.Fatal("no password proof for a non-enrolled owner", action, status)
+		}
+		return id
+	}
+	created := mutation("/v1/organization/create", map[string]any{"name": "Plain Deletion Organization", "slug": "plain-deletion-organization"}, "org-mfa-plain-deletion-create")
+	org := organization.ID(created.OrganizationID)
+	mutation("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "reason": "operator-request", "proofID": proof(organization.Archive)}, "org-mfa-plain-deletion-archive")
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE organization.organizations SET lifecycle_changed_at=clock_timestamp()-interval '31 days' WHERE tenant_id=$1 AND organization_id=$2`, otpTenant, string(org)); err != nil {
+		t.Fatal("move the archive past the restoration window", err)
+	}
+	holds, err := features.OrganizationLegalHolds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := holds.Get(ctx, organization.OrganizationHoldReadRequest{Authentication: admin.auth, OrganizationID: org, CorrelationID: "mfa-plain-deletion-hold-read"})
+	if err != nil {
+		t.Fatal("legal hold read", err)
+	}
+	key, err := identity.NewIdempotencyKey([]byte("mfa-plain-deletion-hold-initialize"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holds.Change(ctx, organizationpg.OrganizationHoldOperationRequest{Authentication: admin.auth, IdempotencyKey: key, Expected: current.Record, Change: organization.OrganizationHoldInitializeUnheld, Reason: "legal-retention", CorrelationID: "mfa-plain-deletion-hold"}, "127.0.0.1"); err != nil {
+		t.Fatal("initialize the legal hold", err)
+	}
+	var version uint64
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT version FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2`, otpTenant, string(org)).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	code, wire := postAs(plain, "/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": version, "proofID": proof(organization.Delete)}, "org-mfa-plain-deletion-plan")
+	var plan organizationhttp.DeletionPlanResponse
+	if code != http.StatusOK || json.Unmarshal(wire, &plan) != nil || plan.OrganizationID != org {
+		t.Fatal("a non-enrolled owner in a password/TOTP graph could not retain the deletion plan with a password proof", code, string(wire))
+	}
+	admitted := mutation("/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": proof(organization.Delete)}, "org-mfa-plain-deletion-delete")
+	if admitted.Cascade == nil || admitted.Cascade.Status != "deletion-pending" {
+		t.Fatal("a non-enrolled owner's password-proof deletion was not admitted as pending", admitted.Cascade)
 	}
 }
