@@ -178,6 +178,10 @@ type UserAnonymizationConfiguration struct {
 	// QueuedDelivery selects bounded native erasure for trusted dispatch.
 	// It adds no routes, background work or delivery acknowledgement.
 	QueuedDelivery *UserAnonymizationQueuedDeliveryConfig
+	// DeliveryCompletion selects the identity/delivery acknowledgement and its
+	// owner application on the queued delivery worker. It requires
+	// QueuedDelivery with every eraser the composed flows need.
+	DeliveryCompletion *UserAnonymizationDeliveryCompletionConfig
 	// EnablePasswordChangeOutputSweep selects trusted Go dispatch for committed
 	// keyed password-change output. It enables no routes or background work.
 	EnablePasswordChangeOutputSweep bool
@@ -543,6 +547,7 @@ type userAnonymizationState struct {
 	mfaMaterialCleanupHistory             bool
 	mfaMaterialCleanup                    *mfaMaterialCleanupState
 	mfaCompletion                         *mfaCompletionState
+	deliveryCompletion                    *deliveryCompletionState
 	passwordCompletion                    *passwordCompletionState
 	mfaReplacementOutputCleanup           *MFAReplacementOutputCleanupConfiguration
 	totpProvisioningOutputCleanup         *TOTPProvisioningOutputCleanupConfiguration
@@ -592,6 +597,13 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	// passkey worker is required, and refused without the store.
 	if (c.Passkey != nil) != (c.UserAnonymization.Passkey != nil) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_passkey"}
+	}
+	// The delivery completion acknowledges erasure of delivery payloads, so
+	// it is refused without delivery; its compose then requires an eraser for
+	// every attributable payload kind. Until it is selected, a cascade over
+	// composed delivery stays pending.
+	if c.UserAnonymization.DeliveryCompletion != nil && c.Delivery == nil {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_delivery_completion"}
 	}
 	if err := validateUserAnonymizationOneTap(c); err != nil {
 		return err
@@ -944,6 +956,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	deliveryCompletion, err := composeUserAnonymizationDeliveryCompletion(c, d.PostgreSQL, crypto, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	expiredDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableExpiredUncertain
 	signupDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableSignup
 	resetDelivery := n.QueuedDelivery != nil && n.QueuedDelivery.EnableEmailReset
@@ -1156,6 +1172,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		mfaMaterialCleanupHistory:     n.EnableMFAMaterialCleanup || n.RetainMFAMaterialCleanupHistory,
 		mfaMaterialCleanup:            mfaMaterial,
 		mfaCompletion:                 mfaCompletion,
+		deliveryCompletion:            deliveryCompletion,
 		authorization:                 authorizationOwner, authorizationApplication: authorizationApplication, authorizationCacheApplication: authorizationCacheApplication,
 		audit: auditOwner, auditApplication: auditApplication,
 		passwordCompletion:            passwordCompletion,

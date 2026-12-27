@@ -50,7 +50,11 @@ type liveStores struct {
 	// expiredDeliveryProof selects the expired-delivery anonymization proof.
 	// It is a test choice, not derived from the composed QueuedDelivery
 	// flags, which other graphs also enable by default.
-	expiredDeliveryProof                  bool
+	expiredDeliveryProof bool
+	// deliveryCompletionProof drives the identity/delivery completion after
+	// the erasers: in the expired-delivery proof, or before the settlement
+	// sweep.
+	deliveryCompletionProof               bool
 	signinOracle                          *signinOracleToggle
 	anonymizeGenuineMFAEstate             *referenceGenuineMFAEstateFixture
 	recomposeLegacySignupOutputMigration  func() reference.StoreSet

@@ -37,7 +37,7 @@ func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
 		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.auditApplication != nil || n.oauthApplication != nil || n.oneTapApplication != nil || n.webauthnApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.capability != nil || n.emailApplication ||
-		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil || n.passkeyApplication != nil || n.settlementComposed
+		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil || n.passkeyApplication != nil || n.deliveryCompletion != nil || n.settlementComposed
 }
 
 // requireLaneOwnerApplications refuses a composition whose shared owner chain
@@ -513,6 +513,13 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 			return nil, err
 		}
 		appendOwned(UserAnonymizationMFACompletionMigrationNamespace, "identity/mfa/postgres", steps, mfaCompletionStorageGuard())
+	}
+	if n.deliveryCompletion != nil {
+		steps, err := deliveryCompletionMigration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned(UserAnonymizationDeliveryCompletionMigrationNamespace, "identity/delivery/postgres", steps, deliveryCompletionStorageGuard())
 	}
 	if completion := n.passwordCompletion; completion != nil {
 		steps, err := completion.migration(ctx)

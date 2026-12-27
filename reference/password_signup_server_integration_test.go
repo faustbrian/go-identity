@@ -467,7 +467,10 @@ type signupGraphExtensions struct {
 	anonymizeQueuedResetDelivery            bool
 	anonymizeQueuedMagicLinkDelivery        bool
 	anonymizeExpiredDelivery                bool
-	anonymizeAbsentLocalePreference         bool
+	// anonymizeDeliveryCompletion selects the identity/delivery completion
+	// beside the expired cleaner and every flow's eraser.
+	anonymizeDeliveryCompletion     bool
+	anonymizeAbsentLocalePreference bool
 
 	anonymizeNativeTOTPFactorErasure                bool
 	anonymizeNativeTOTPProofOrigin                  bool
@@ -1199,6 +1202,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.anonymizeGenuineMFAEstate = extensions.anonymizeGenuineMFAEstate
 	f.expiredDeliveryProof = extensions.anonymizeExpiredDelivery
+	f.deliveryCompletionProof = extensions.anonymizeDeliveryCompletion
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.organizationMFARead = extensions.organizationMFARead
 	f.organizationMFAReadHTTP = extensions.organizationMFAReadHTTP
@@ -2921,8 +2925,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				configureReferenceOAuthProxyAnonymization(t, &c)
 			}
 		}
-		if extensions.anonymizeExpiredDelivery {
+		if extensions.anonymizeExpiredDelivery || extensions.anonymizeDeliveryCompletion {
 			configureReferenceExpiredDeliveryAnonymization(&c)
+			if extensions.anonymizeDeliveryCompletion {
+				configureReferenceDeliveryCompletion(t, &c)
+			}
 		} else if extensions.anonymizeQueuedSignupDelivery {
 			configureReferenceSignupDeliveryAnonymization(&c)
 		} else if extensions.anonymizeQueuedResetDelivery {
@@ -4623,10 +4630,10 @@ END $$`); err != nil {
 		installReferenceLocaleAnonymizationIndex(t, ctx, f, stores, features)
 		proveReferenceLocaleApplicationNeedsPhysicalConstraint(t, ctx, f, features)
 	}
-	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeQueuedSignupDelivery || extensions.anonymizeQueuedResetDelivery || extensions.anonymizeQueuedMagicLinkDelivery {
+	if extensions.anonymizeQueuedDelivery || extensions.anonymizeExpiredDelivery || extensions.anonymizeDeliveryCompletion || extensions.anonymizeQueuedSignupDelivery || extensions.anonymizeQueuedResetDelivery || extensions.anonymizeQueuedMagicLinkDelivery {
 		installReferenceQueuedDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
-	if extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetRequestOutputs {
+	if extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetRequestOutputs || extensions.anonymizeDeliveryCompletion && c.UserAnonymization.QueuedDelivery.EnableEmailReset {
 		installReferenceResetDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizePasswordResetRequestOutputs {
@@ -4635,10 +4642,10 @@ END $$`); err != nil {
 	if fixture := extensions.phoneResetRequestOutputs; fixture != nil {
 		fixture.install(t, ctx, f, stores, features)
 	}
-	if extensions.anonymizeQueuedMagicLinkDelivery {
+	if extensions.anonymizeQueuedMagicLinkDelivery || extensions.anonymizeDeliveryCompletion && c.UserAnonymization.QueuedDelivery.EnableMagicLink {
 		installReferenceMagicLinkDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
-	if extensions.anonymizeExpiredDelivery {
+	if extensions.anonymizeExpiredDelivery || extensions.anonymizeDeliveryCompletion {
 		installReferenceExpiredDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
 	if extensions.anonymizeSessionCompletion {

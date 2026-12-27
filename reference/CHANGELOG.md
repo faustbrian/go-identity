@@ -10,6 +10,18 @@
   challenge quota (`VerificationNamespace`, `VerificationKey`); sends use
   the shared HTTP rate.
 
+- Add `UserAnonymizationConfiguration.DeliveryCompletion`, the
+  identity/delivery anonymization consumer and its owner application on the
+  queued delivery worker (`Complete`, `CompletionStatus`, `ApplyToOwner`,
+  `ApplicationStatus`). It records its acknowledgement only once the user's
+  attributable delivery payloads are erased, so it requires `QueuedDelivery`
+  with expired erasure and the signup, reset and magic-link erasers exactly
+  when those flows are composed, and is refused without `Delivery`. Its
+  checkpoint history installs in
+  `UserAnonymizationDeliveryCompletionMigrationNamespace`. It is opt-in for
+  now: a cascade over composed delivery stays pending until it is selected.
+  delivery/postgres is raised to 1ff60848.
+
 - Breaking: user anonymization now always composes settlement.
   `UserAnonymizationConfiguration.SettlementSubject` (the service-account
   subject the sweep acts as) is required, and the admission policy must
