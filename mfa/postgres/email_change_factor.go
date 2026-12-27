@@ -25,10 +25,19 @@ import (
 // The same source type also serves an organization owner action selected by
 // NewOrganizationActionFactorSource; each source consumes only its one action.
 type EmailChangeFactorSource struct {
-	stepup    *activeStepUpState
+	trust     actionFactorTrust
 	source    *FactorVerificationSource
 	validator *auth.AuthorityAuthenticator
 	action    string
+	// otp selects an OTP step-up's proofs, storage and factor fences
+	// instead of a TOTP step-up's.
+	otp bool
+}
+
+// actionFactorTrust is the issuing step-up's frozen evidence trust.
+type actionFactorTrust struct {
+	issuer, environment, audience string
+	keys                          map[string]ed25519.PublicKey
 }
 
 const emailChangeAction = "identity.email.change-request"
@@ -45,9 +54,10 @@ type emailChangeFactorCustody struct {
 	record        factorVerificationRecord
 	use           auth.ReauthenticationUse
 	sessionFactor session.MFAAuthentication
+	otp           bool
 }
 
-func emailChangeSessionFactor(original session.Session, use auth.ReauthenticationUse) (session.MFAAuthentication, error) {
+func emailChangeSessionFactor(original session.Session, use auth.ReauthenticationUse, organizationAction bool) (session.MFAAuthentication, error) {
 	b, err := original.Bindings()
 	if err != nil || string(b.TenantID) != use.ProofUse.Tenant || string(b.UserID) != use.ProofUse.Subject || b.SessionID != use.SessionID || b.Version != use.SessionVersion || b.Authentication.Kind != session.AuthenticationVerified {
 		return session.MFAAuthentication{}, identity.ForbiddenError{}
@@ -55,11 +65,23 @@ func emailChangeSessionFactor(original session.Session, use auth.Reauthenticatio
 	factor := original.MFAAuthentication()
 	if factor != (session.MFAAuthentication{}) {
 		m, err := factor.Bindings()
-		if err != nil || m.Method != "totp" && m.Method != "recovery-code" {
+		if err != nil || !actionSessionMethodAdmitted(m.Method, organizationAction) {
 			return session.MFAAuthentication{}, identity.ForbiddenError{}
 		}
 	}
 	return factor, nil
+}
+
+// actionSessionMethodAdmitted reports whether a session completed by method
+// may carry the action. Email change keeps its TOTP and recovery-code
+// sessions. An organization owner action admits any completed TOTP, OTP or
+// security-key session, whatever factor its fresh proof uses, and refuses
+// recovery-code sessions.
+func actionSessionMethodAdmitted(method string, organizationAction bool) bool {
+	if organizationAction {
+		return method == "totp" || method == "otp" || method == "security-key"
+	}
+	return method == "totp" || method == "recovery-code"
 }
 
 // NewEmailChangeFactorSource selects only identity.email.change-request from
@@ -84,6 +106,49 @@ func NewOrganizationActionFactorSource(stepup *TOTPActiveStepUpService, action a
 	return newActionFactorSource(stepup, string(action))
 }
 
+// NewOrganizationActionOTPFactorSource is NewOrganizationActionFactorSource
+// for an OTP-enrolled owner: the one-use proof comes from an OTP step-up
+// whose OrganizationActions include action, and it is read, fenced and
+// consumed in the OTP proof storage. It accepts no TOTP proof, and the TOTP
+// source accepts no OTP proof. Construction is IO-free; install
+// OTPOrganizationActionFactorMigrationSource before use.
+func NewOrganizationActionOTPFactorSource(stepup *OTPActiveStepUpService, action auth.Purpose) (*EmailChangeFactorSource, error) {
+	if !organizationStepUpAction(action) || stepup == nil || stepup.state == nil {
+		return nil, invalidAuthority()
+	}
+	state := stepup.state
+	if !slices.Contains(state.config.OrganizationActions, action) || state.shared == nil || len(state.config.VerificationKeys) > 32 {
+		return nil, invalidAuthority()
+	}
+	source, err := NewOTPFactorVerificationSource(state.shared.pool, min(state.shared.config.MaximumDuration, 5*time.Second))
+	if err != nil {
+		return nil, err
+	}
+	trust := actionFactorTrust{issuer: state.config.Issuer, environment: state.config.Environment, audience: state.config.Audience, keys: state.config.VerificationKeys}
+	validator, err := newActionFactorValidator(trust, source, state.shared)
+	if err != nil {
+		return nil, err
+	}
+	return &EmailChangeFactorSource{trust: trust, source: source, validator: validator, action: string(action), otp: true}, nil
+}
+
+func newActionFactorValidator(trust actionFactorTrust, source *FactorVerificationSource, shared *totpEnrollmentState) (*auth.AuthorityAuthenticator, error) {
+	keys := make([]auth.AuthorityKey, 0, len(trust.keys))
+	for id, key := range trust.keys {
+		keys = append(keys, auth.AuthorityKey{ID: id, PublicKey: key})
+	}
+	validator, err := auth.NewAuthorityAuthenticator(auth.AuthorityConfig{
+		Issuer: trust.issuer, Environment: trust.environment, Audience: trust.audience,
+		Algorithm: "EdDSA", Profile: "shared-issuer-v1", AccessKeys: keys, EvidenceKeys: keys,
+		Source: factorReauthenticationOnlySource{source}, Clock: shared.config.Coordinator.QueryPolicy.Clock,
+		ReadTimeout: min(shared.config.MaximumDuration, 5*time.Second), ClockUncertainty: time.Millisecond, MaximumDelegationDepth: 1,
+	})
+	if err != nil {
+		return nil, invalidAuthority()
+	}
+	return validator, nil
+}
+
 func newActionFactorSource(stepup *TOTPActiveStepUpService, action string) (*EmailChangeFactorSource, error) {
 	if stepup == nil || stepup.state == nil {
 		return nil, invalidAuthority()
@@ -96,20 +161,12 @@ func newActionFactorSource(stepup *TOTPActiveStepUpService, action string) (*Ema
 	if err != nil {
 		return nil, err
 	}
-	keys := make([]auth.AuthorityKey, 0, len(state.config.VerificationKeys))
-	for id, key := range state.config.VerificationKeys {
-		keys = append(keys, auth.AuthorityKey{ID: id, PublicKey: key})
-	}
-	validator, err := auth.NewAuthorityAuthenticator(auth.AuthorityConfig{
-		Issuer: state.config.Issuer, Environment: state.config.Environment, Audience: state.config.Audience,
-		Algorithm: "EdDSA", Profile: "shared-issuer-v1", AccessKeys: keys, EvidenceKeys: keys,
-		Source: factorReauthenticationOnlySource{source}, Clock: state.shared.config.Coordinator.QueryPolicy.Clock,
-		ReadTimeout: min(state.shared.config.MaximumDuration, 5*time.Second), ClockUncertainty: time.Millisecond, MaximumDelegationDepth: 1,
-	})
+	trust := actionFactorTrust{issuer: state.config.Issuer, environment: state.config.Environment, audience: state.config.Audience, keys: state.config.VerificationKeys}
+	validator, err := newActionFactorValidator(trust, source, state.shared)
 	if err != nil {
-		return nil, invalidAuthority()
+		return nil, err
 	}
-	return &EmailChangeFactorSource{stepup: state, source: source, validator: validator, action: action}, nil
+	return &EmailChangeFactorSource{trust: trust, source: source, validator: validator, action: action}, nil
 }
 
 // Prepare authenticates a committed original TOTP proof for the exact email
@@ -120,13 +177,13 @@ func newActionFactorSource(stepup *TOTPActiveStepUpService, action string) (*Ema
 // observes the issuer's bounded read budget and earlier cancellation. Invalid
 // or unavailable evidence denies.
 func (s *EmailChangeFactorSource) Prepare(ctx context.Context, proof auth.ReauthenticationProof, use auth.ReauthenticationUse, original session.Session) (EmailChangeFactorAdmission, error) {
-	if ctx == nil || s == nil || s.stepup == nil || s.source == nil || s.validator == nil {
+	if ctx == nil || s == nil || s.trust.keys == nil || s.source == nil || s.validator == nil {
 		return EmailChangeFactorAdmission{}, invalidAuthority()
 	}
-	if string(use.ProofUse.Purpose) != s.action || use.Action != string(use.ProofUse.Purpose) || use.ProofUse.Audience != s.stepup.config.Audience || use.MaximumAge <= 0 || use.MaximumAge > s.maximumAge() || proof.Proof.Method != "totp" || proof.Proof.Assurance != auth.AssuranceMultiFactor {
+	if string(use.ProofUse.Purpose) != s.action || use.Action != string(use.ProofUse.Purpose) || use.ProofUse.Audience != s.trust.audience || use.MaximumAge <= 0 || use.MaximumAge > s.maximumAge() || proof.Proof.Method != s.proofMethod() || proof.Proof.Assurance != auth.AssuranceMultiFactor {
 		return EmailChangeFactorAdmission{}, identity.ForbiddenError{}
 	}
-	sessionFactor, err := emailChangeSessionFactor(original, use)
+	sessionFactor, err := emailChangeSessionFactor(original, use, s.action != emailChangeAction)
 	if err != nil {
 		return EmailChangeFactorAdmission{}, err
 	}
@@ -142,10 +199,10 @@ func (s *EmailChangeFactorSource) Prepare(ctx context.Context, proof auth.Reauth
 	if err != nil {
 		return EmailChangeFactorAdmission{}, err
 	}
-	if r.Original.Proof != proof || r.Original.Issuer != s.stepup.config.Issuer || r.Original.Environment != s.stepup.config.Environment {
+	if r.Original.Proof != proof || r.Original.Issuer != s.trust.issuer || r.Original.Environment != s.trust.environment {
 		return EmailChangeFactorAdmission{}, identity.ForbiddenError{}
 	}
-	state := emailChangeFactorCustody{action: s.action, record: r, use: use, sessionFactor: sessionFactor}
+	state := emailChangeFactorCustody{action: s.action, record: r, use: use, sessionFactor: sessionFactor, otp: s.otp}
 	return EmailChangeFactorAdmission{custody: func() emailChangeFactorCustody { return state }}, nil
 }
 
@@ -156,10 +213,10 @@ func (s *EmailChangeFactorSource) Prepare(ctx context.Context, proof auth.Reauth
 // never request fields. The original session's factor is retained separately
 // from the action proof's factor; neither is replaced by current metadata.
 func (s *EmailChangeFactorSource) Restore(ctx context.Context, id auth.ProofID, digest [32]byte, use auth.ReauthenticationUse, original session.Session) (EmailChangeFactorAdmission, error) {
-	if ctx == nil || s == nil || s.source == nil || s.stepup == nil {
+	if ctx == nil || s == nil || s.source == nil || s.trust.keys == nil {
 		return EmailChangeFactorAdmission{}, invalidAuthority()
 	}
-	sessionFactor, err := emailChangeSessionFactor(original, use)
+	sessionFactor, err := emailChangeSessionFactor(original, use, s.action != emailChangeAction)
 	if err != nil {
 		return EmailChangeFactorAdmission{}, err
 	}
@@ -174,11 +231,11 @@ func (s *EmailChangeFactorSource) Restore(ctx context.Context, id auth.ProofID, 
 	defer clear(frame)
 	originalUse := use
 	originalUse.ProofUse.Now = r.Original.Proof.Proof.IssuedAt
-	key := s.stepup.config.VerificationKeys[r.Original.KeyID]
-	if err != nil || string(use.ProofUse.Purpose) != s.action || use.Action != string(use.ProofUse.Purpose) || use.ProofUse.Audience != s.stepup.config.Audience || use.MaximumAge <= 0 || use.MaximumAge > s.maximumAge() || r.Original.Issuer != s.stepup.config.Issuer || r.Original.Environment != s.stepup.config.Environment || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, frame, r.Original.Signature) || r.Original.Proof.Validate(originalUse) != nil {
+	key := s.trust.keys[r.Original.KeyID]
+	if err != nil || string(use.ProofUse.Purpose) != s.action || use.Action != string(use.ProofUse.Purpose) || use.ProofUse.Audience != s.trust.audience || use.MaximumAge <= 0 || use.MaximumAge > s.maximumAge() || r.Original.Issuer != s.trust.issuer || r.Original.Environment != s.trust.environment || r.Original.Proof.Proof.Method != s.proofMethod() || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, frame, r.Original.Signature) || r.Original.Proof.Validate(originalUse) != nil {
 		return EmailChangeFactorAdmission{}, identity.ForbiddenError{}
 	}
-	state := emailChangeFactorCustody{action: s.action, record: r, use: use, sessionFactor: sessionFactor}
+	state := emailChangeFactorCustody{action: s.action, record: r, use: use, sessionFactor: sessionFactor, otp: s.otp}
 	a := EmailChangeFactorAdmission{custody: func() emailChangeFactorCustody { return state }}
 	got, err := a.Digest()
 	if err != nil || got != digest {
@@ -203,7 +260,11 @@ func (a EmailChangeFactorAdmission) Digest() ([32]byte, error) {
 	if a.custody == nil {
 		return [32]byte{}, invalidAuthority()
 	}
-	wire, err := encodeFactorVerificationRecord(a.custody().record)
+	encode := encodeFactorVerificationRecord
+	if a.custody().otp {
+		encode = encodeOTPFactorVerificationRecord
+	}
+	wire, err := encode(a.custody().record)
 	defer clear(wire)
 	if err != nil {
 		return [32]byte{}, err
@@ -261,7 +322,14 @@ func (a EmailChangeFactorAdmission) CheckAuthority(ctx context.Context, w kernel
 		return err
 	}
 	r := state.record
-	if err := requireTOTPSessionFactor(ctx, w, b, b.UserID, r.Original.CredentialID, TOTPSessionFactorState{EnrollmentVersion: r.Original.CredentialVersion, AuthorityVersion: r.FactorAuthorityVersion}); err != nil {
+	// The proof's own factor: the acting subject's confirmed factor of the
+	// proof's kind, still at the proof's enrollment and account generation.
+	if state.otp {
+		err = requireOTPSessionFactor(ctx, w, b, b.UserID, r.Original.CredentialID, OTPSessionFactorState{EnrollmentVersion: r.Original.CredentialVersion, AuthorityVersion: r.FactorAuthorityVersion})
+	} else {
+		err = requireTOTPSessionFactor(ctx, w, b, b.UserID, r.Original.CredentialID, TOTPSessionFactorState{EnrollmentVersion: r.Original.CredentialVersion, AuthorityVersion: r.FactorAuthorityVersion})
+	}
+	if err != nil {
 		return err
 	}
 	if state.sessionFactor != (session.MFAAuthentication{}) {
@@ -269,7 +337,7 @@ func (a EmailChangeFactorAdmission) CheckAuthority(ctx context.Context, w kernel
 		if err != nil {
 			return identity.ForbiddenError{}
 		}
-		if err := requireTOTPSessionFactor(ctx, w, b, b.UserID, m.FactorID, TOTPSessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion}); err != nil {
+		if err := requireActionSessionFactor(ctx, w, b, state.action != emailChangeAction, m); err != nil {
 			return err
 		}
 	}
@@ -296,7 +364,7 @@ func (a EmailChangeFactorAdmission) Admit(ctx context.Context, w kernel.Work, ow
 	if err != nil || b.OperationID != state.action {
 		return identity.ForbiddenError{}
 	}
-	return lockFactorVerificationUse(ctx, w, state.record, b, false)
+	return lockNativeFactorVerificationUse(ctx, w, state.record, b, false, state.otp)
 }
 
 // Consume marks the original evidence once, atomically with the email owner's
@@ -321,7 +389,11 @@ func (a EmailChangeFactorAdmission) Consume(ctx context.Context, w kernel.Work, 
 	if err != nil {
 		return err
 	}
-	n, err := w.Exec(ctx, `UPDATE identity_mfa.factor_verifications SET used_command_id=$4,used_purpose=$5,used_at=$6 WHERE tenant_id=$1 AND user_id=$2 AND proof_id=$3 AND used_command_id IS NULL AND used_purpose IS NULL AND used_at IS NULL`, string(b.TenantID), string(b.UserID), string(state.record.Original.Proof.Proof.ID), id, b.OperationID, now)
+	table := "identity_mfa.factor_verifications"
+	if state.otp {
+		table = "identity_mfa.otp_factor_verifications"
+	}
+	n, err := w.Exec(ctx, `UPDATE `+table+` SET used_command_id=$4,used_purpose=$5,used_at=$6 WHERE tenant_id=$1 AND user_id=$2 AND proof_id=$3 AND used_command_id IS NULL AND used_purpose IS NULL AND used_at IS NULL`, string(b.TenantID), string(b.UserID), string(state.record.Original.Proof.Proof.ID), id, b.OperationID, now)
 	if err != nil {
 		return err
 	}
@@ -347,7 +419,7 @@ func (a EmailChangeFactorAdmission) CheckConsumed(ctx context.Context, w kernel.
 		return identity.ForbiddenError{}
 	}
 	b.CommandID, b.OperationID = origin, state.action
-	return lockFactorVerificationUse(ctx, w, state.record, b, true)
+	return lockNativeFactorVerificationUse(ctx, w, state.record, b, true, state.otp)
 }
 
 // CheckCurrent performs scanner-safe original-consumption/current-factor
@@ -376,21 +448,7 @@ func (s *EmailChangeFactorSource) CheckCurrent(ctx context.Context, a EmailChang
 	}
 	var valid bool
 	var now time.Time
-	err := s.source.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp(),EXISTS(
- SELECT 1 FROM identity_mfa.factor_verifications v
- JOIN identity_mfa.factor_authorities a USING(tenant_id,user_id)
- JOIN identity_mfa.totp_factors f ON f.tenant_id=v.tenant_id AND f.user_id=v.user_id AND f.factor_id=v.factor_id
- JOIN identity.commands j ON j.tenant_id=v.tenant_id AND j.purpose=v.used_purpose AND j.command_id=v.used_command_id
- JOIN identity.identity_command_id_claims c ON c.tenant_id=j.tenant_id AND c.purpose=j.purpose AND c.command_id=j.command_id
- WHERE v.proof_id=$1 AND v.tenant_id=$2 AND v.user_id=$3 AND v.factor_id=$4
- AND v.enrollment_version=$5::numeric AND f.enrollment_version=v.enrollment_version
- AND v.factor_authority_version=$6::numeric AND a.version=v.factor_authority_version AND a.active_factors BETWEEN 1 AND 64
- AND f.state=2 AND f.confirmed_at IS NOT NULL AND f.encrypted_secret IS NOT NULL
- AND v.used_command_id=$7 AND v.used_purpose=$11 AND j.state='committed' AND NOT c.retired
- AND ($8='' OR EXISTS(SELECT 1 FROM identity_mfa.totp_factors sf
-   WHERE sf.tenant_id=v.tenant_id AND sf.user_id=v.user_id AND sf.factor_id=$8
-   AND sf.enrollment_version=$9::numeric AND a.version=$10::numeric
-   AND sf.state=2 AND sf.confirmed_at IS NOT NULL AND sf.encrypted_secret IS NOT NULL)))`,
+	err := s.source.pool.Raw().QueryRow(ctx, actionFactorCurrentSQL(s.otp, sourceFactor.Method),
 		string(r.Original.Proof.Proof.ID), r.Original.Proof.Proof.Tenant, r.Original.Proof.Proof.Subject, r.Original.CredentialID,
 		strconv.FormatUint(r.Original.CredentialVersion, 10), strconv.FormatUint(r.FactorAuthorityVersion, 10), id,
 		sourceFactor.FactorID, strconv.FormatUint(sourceFactor.EnrollmentVersion, 10), strconv.FormatUint(sourceFactor.FactorAuthorityVersion, 10), state.action).Scan(&now, &valid)
@@ -406,6 +464,44 @@ func (s *EmailChangeFactorSource) CheckCurrent(ctx context.Context, a EmailChang
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// actionFactorCurrentSQL is CheckCurrent's discovery query: the proof's
+// factor in its kind's storage, and the session's completing factor in its
+// own kind's storage, so a deployment without a kind's tables never names
+// them. Email change sessions keep the TOTP factor check.
+func actionFactorCurrentSQL(otp bool, sessionMethod string) string {
+	proofs, factors, confirmed := "identity_mfa.factor_verifications", "identity_mfa.totp_factors", "f.encrypted_secret IS NOT NULL"
+	if otp {
+		proofs, factors, confirmed = "identity_mfa.otp_factor_verifications", "identity_mfa.otp_factors", "f.identifier_id IS NOT NULL"
+	}
+	session := `EXISTS(SELECT 1 FROM identity_mfa.totp_factors sf
+   WHERE sf.tenant_id=v.tenant_id AND sf.user_id=v.user_id AND sf.factor_id=$8
+   AND sf.enrollment_version=$9::numeric AND a.version=$10::numeric
+   AND sf.state=2 AND sf.confirmed_at IS NOT NULL AND sf.encrypted_secret IS NOT NULL)`
+	switch sessionMethod {
+	case "otp":
+		session = `EXISTS(SELECT 1 FROM identity_mfa.otp_factors sf
+   WHERE sf.tenant_id=v.tenant_id AND sf.user_id=v.user_id AND sf.factor_id=$8
+   AND sf.enrollment_version=$9::numeric AND a.version=$10::numeric
+   AND sf.state=2 AND sf.confirmed_at IS NOT NULL AND sf.identifier_id IS NOT NULL)`
+	case "security-key":
+		session = `EXISTS(SELECT 1 FROM identity_mfa.security_key_factors sf
+   WHERE sf.tenant_id=v.tenant_id AND sf.user_id=v.user_id AND sf.factor_id=$8
+   AND sf.row_version=$9::numeric AND a.version=$10::numeric)`
+	}
+	return `SELECT clock_timestamp(),EXISTS(
+ SELECT 1 FROM ` + proofs + ` v
+ JOIN identity_mfa.factor_authorities a USING(tenant_id,user_id)
+ JOIN ` + factors + ` f ON f.tenant_id=v.tenant_id AND f.user_id=v.user_id AND f.factor_id=v.factor_id
+ JOIN identity.commands j ON j.tenant_id=v.tenant_id AND j.purpose=v.used_purpose AND j.command_id=v.used_command_id
+ JOIN identity.identity_command_id_claims c ON c.tenant_id=j.tenant_id AND c.purpose=j.purpose AND c.command_id=j.command_id
+ WHERE v.proof_id=$1 AND v.tenant_id=$2 AND v.user_id=$3 AND v.factor_id=$4
+ AND v.enrollment_version=$5::numeric AND f.enrollment_version=v.enrollment_version
+ AND v.factor_authority_version=$6::numeric AND a.version=v.factor_authority_version AND a.active_factors BETWEEN 1 AND 64
+ AND f.state=2 AND f.confirmed_at IS NOT NULL AND ` + confirmed + `
+ AND v.used_command_id=$7 AND v.used_purpose=$11 AND j.state='committed' AND NOT c.retired
+ AND ($8='' OR ` + session + `))`
 }
 
 // RecoverEmailChangeUse reads only durable consumption metadata for the exact
@@ -460,6 +556,35 @@ func (EmailChangeFactorAdmission) MarshalJSON() ([]byte, error) { return nil, in
 // MarshalText rejects implicit original-evidence export.
 func (EmailChangeFactorAdmission) MarshalText() ([]byte, error) { return nil, invalidAuthority() }
 
+// proofMethod is the authentication method of the source's step-up proofs.
+func (s *EmailChangeFactorSource) proofMethod() string {
+	if s.otp {
+		return "otp"
+	}
+	return "totp"
+}
+
+// requireActionSessionFactor fences the original session's completing
+// factor. Email change keeps its TOTP fence (a recovery-code session's
+// retained factor is its TOTP factor). An organization owner action fences
+// the factor kind that completed the session, independently of the proof's
+// kind; recovery-code sessions never reach here.
+func requireActionSessionFactor(ctx context.Context, w kernel.Work, b identity.CommandBinding, organizationAction bool, m session.MFAAuthenticationSpec) error {
+	if !organizationAction {
+		return requireTOTPSessionFactor(ctx, w, b, b.UserID, m.FactorID, TOTPSessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	}
+	switch m.Method {
+	case "totp":
+		return requireTOTPSessionFactor(ctx, w, b, b.UserID, m.FactorID, TOTPSessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	case "otp":
+		return requireOTPSessionFactor(ctx, w, b, b.UserID, m.FactorID, OTPSessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	case "security-key":
+		return requireSecurityKeySessionFactor(ctx, w, b, b.UserID, m.FactorID, SecurityKeySessionFactorState{EnrollmentVersion: m.EnrollmentVersion, AuthorityVersion: m.FactorAuthorityVersion})
+	default:
+		return identity.ForbiddenError{}
+	}
+}
+
 // maximumAge bounds a proof's age: five minutes for email change and the
 // fifteen-minute MFA freshness window for an organization owner action.
 func (s *EmailChangeFactorSource) maximumAge() time.Duration {
@@ -507,19 +632,39 @@ func RecoverOrganizationActionFactorUse(ctx context.Context, w kernel.RecoveryWo
 	if err != nil || len(id) != 16 {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
-	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND used_command_id=$3 AND used_purpose=$4)`, string(b.TenantID), string(b.ActorID), id, op.OperationID)
+	// A TOTP or an OTP step-up may have supplied the proof; the OTP proof
+	// storage exists only where OTP is installed.
+	otp, err := scanRecoveryBool(ctx, w, `SELECT pg_catalog.to_regclass('identity_mfa.otp_factor_verifications') IS NOT NULL`)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	defer rows.Close()
-	var used bool
-	if !rows.Next() || rows.Scan(&used) != nil || rows.Next() || rows.Err() != nil {
-		return kernel.RecoveryUnknown, identity.UnavailableError{}
+	query := `SELECT EXISTS(SELECT 1 FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND used_command_id=$3 AND used_purpose=$4)`
+	if otp {
+		query = `SELECT EXISTS(SELECT 1 FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND used_command_id=$3 AND used_purpose=$4)
+ OR EXISTS(SELECT 1 FROM identity_mfa.otp_factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND used_command_id=$3 AND used_purpose=$4)`
+	}
+	used, err := scanRecoveryBool(ctx, w, query, string(b.TenantID), string(b.ActorID), id, op.OperationID)
+	if err != nil {
+		return kernel.RecoveryUnknown, err
 	}
 	if used {
 		return kernel.RecoveryUnknown, nil
 	}
 	return kernel.RecoveryNotCommitted, nil
+}
+
+// scanRecoveryBool reads exactly one boolean row in recovery Work.
+func scanRecoveryBool(ctx context.Context, w kernel.RecoveryWork, query string, args ...any) (bool, error) {
+	rows, err := w.Query(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var value bool
+	if !rows.Next() || rows.Scan(&value) != nil || rows.Next() || rows.Err() != nil {
+		return false, identity.UnavailableError{}
+	}
+	return value, nil
 }
 
 // Action is the one proof purpose and action this source consumes.

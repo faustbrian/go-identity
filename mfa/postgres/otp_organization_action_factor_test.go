@@ -1,0 +1,116 @@
+package mfapostgres
+
+import (
+	"strings"
+	"testing"
+
+	auth "github.com/faustbrian/go-authentication/v3"
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
+	migrations "github.com/faustbrian/go-migrations/v3"
+)
+
+func otpOrganizationActionFactorPredecessor() OTPRecoveryRegenerationMigrationSource {
+	proof := OTPFactorVerificationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}
+	disable := OTPDisableMigrationSource{Base: proof, Version: 3}
+	return OTPRecoveryRegenerationMigrationSource{Base: disable, Version: 4, ValidationVersion: 5}
+}
+
+func TestOTPOrganizationActionFactorMigrationFollowsRecoveryRegeneration(t *testing.T) {
+	base := otpOrganizationActionFactorPredecessor()
+	prior, err := base.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := (OTPOrganizationActionFactorMigrationSource{Base: base, Version: 6, ValidationVersion: 7, CutoverVersion: 8}).Load(t.Context())
+	if err != nil || len(history) != len(prior)+3 {
+		t.Fatal("missing separate expansion, validation or cutover", err)
+	}
+	for i, old := range prior {
+		if old != history[i] {
+			t.Fatal("installed OTP proof history changed")
+		}
+	}
+	for i, version := range []migrations.Version{6, 7, 8} {
+		step := history[len(prior)+i]
+		if step.Version() != version || step.DownSQL() != "" || step.TransactionMode() != migrations.TransactionModeDefault || !strings.Contains(step.UpSQL(), "SET LOCAL lock_timeout='5s'") {
+			t.Fatal("invalid forward-only bounded OTP proof migration", version)
+		}
+	}
+	expand, validate, cutover := history[len(prior)], history[len(prior)+1], history[len(prior)+2]
+	if !strings.Contains(expand.UpSQL(), "NOT VALID") || strings.Contains(expand.UpSQL(), "DROP CONSTRAINT") || !strings.Contains(validate.UpSQL(), "VALIDATE CONSTRAINT") || !strings.Contains(cutover.UpSQL(), "RENAME CONSTRAINT") {
+		t.Fatal("OTP organization proof purposes lost the keep-old expand, validate and cutover order")
+	}
+	for _, purpose := range []string{"identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate", "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"} {
+		if !strings.Contains(expand.UpSQL(), "'"+purpose+"'") {
+			t.Fatal("OTP proof purpose dropped or missing", purpose)
+		}
+	}
+	for name, s := range map[string]OTPOrganizationActionFactorMigrationSource{
+		"missing base":          {Version: 6, ValidationVersion: 7, CutoverVersion: 8},
+		"no regeneration":       {Base: OTPDisableMigrationSource{Base: OTPFactorVerificationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 6, ValidationVersion: 7, CutoverVersion: 8},
+		"installed version":     {Base: base, Version: 5, ValidationVersion: 7, CutoverVersion: 8},
+		"validation overlaps":   {Base: base, Version: 6, ValidationVersion: 6, CutoverVersion: 8},
+		"cutover overlaps":      {Base: base, Version: 6, ValidationVersion: 7, CutoverVersion: 7},
+		"TOTP-only predecessor": {Base: MigrationSource{Version: 1}, Version: 6, ValidationVersion: 7, CutoverVersion: 8},
+	} {
+		if history, err := s.Load(t.Context()); err == nil || history != nil {
+			t.Fatal("invalid OTP organization factor history accepted", name)
+		}
+	}
+}
+
+func TestOTPOrganizationActionFactorSourceRequiresItsSelectedAction(t *testing.T) {
+	selected := &otpActiveState{config: OTPActiveStepUpConfig{OrganizationActions: []auth.Purpose{"identity.organization.archive"}}}
+	if !selected.allows("identity.organization.archive") || selected.allows("identity.organization.restore") {
+		t.Fatal("OTP step-up issued an unselected organization action")
+	}
+	if (&otpActiveState{}).allows("identity.organization.archive") {
+		t.Fatal("organization action admitted by default")
+	}
+	stepup := &OTPActiveStepUpService{state: selected}
+	for _, action := range []auth.Purpose{"identity.organization.restore", "identity.organization.update", "identity.email.change-request", ""} {
+		if source, err := NewOrganizationActionOTPFactorSource(stepup, action); err == nil || source != nil {
+			t.Fatal("unselected or foreign organization action OTP source", action)
+		}
+	}
+	if source, err := NewOrganizationActionOTPFactorSource(nil, "identity.organization.archive"); err == nil || source != nil {
+		t.Fatal("missing OTP step-up accepted")
+	}
+	if (&EmailChangeFactorSource{otp: true}).proofMethod() != "otp" || (&EmailChangeFactorSource{}).proofMethod() != "totp" {
+		t.Fatal("source accepts the other kind's proofs")
+	}
+}
+
+func TestActionFactorSessionFactorsByAction(t *testing.T) {
+	for _, c := range []struct {
+		method       string
+		organization bool
+		admitted     bool
+	}{
+		{"totp", false, true}, {"recovery-code", false, true}, {"otp", false, false}, {"security-key", false, false},
+		{"totp", true, true}, {"otp", true, true}, {"security-key", true, true}, {"recovery-code", true, false},
+	} {
+		if got := actionSessionMethodAdmitted(c.method, c.organization); got != c.admitted {
+			t.Fatal("session factor admission", c.method, c.organization, got)
+		}
+	}
+	if err := requireActionSessionFactor(t.Context(), kernel.Work{}, identity.CommandBinding{}, true, session.MFAAuthenticationSpec{Method: "recovery-code"}); err == nil {
+		t.Fatal("organization action fenced a recovery-code session factor")
+	}
+}
+
+func TestActionFactorCurrentSQLNamesOnlyItsKinds(t *testing.T) {
+	totp := actionFactorCurrentSQL(false, "totp")
+	if strings.Contains(totp, "identity_mfa.otp_factor") || strings.Contains(totp, "security_key") {
+		t.Fatal("TOTP discovery names OTP or security-key storage")
+	}
+	otp := actionFactorCurrentSQL(true, "otp")
+	if !strings.Contains(otp, "identity_mfa.otp_factor_verifications v") || strings.Contains(otp, "identity_mfa.factor_verifications v") || strings.Contains(otp, "totp_factors") {
+		t.Fatal("OTP discovery reads TOTP storage")
+	}
+	if key := actionFactorCurrentSQL(true, "security-key"); !strings.Contains(key, "identity_mfa.security_key_factors sf") {
+		t.Fatal("security-key session factor not discovered in its storage")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // RequireActionPrimaryFactors fences original known-empty MFA generations for
@@ -134,6 +135,28 @@ func actionPrimaryFactorSubjects(s identity.FeatureCommandSpec, f kernel.Feature
 // must run, in canonical order, before the action proof's own factor fence;
 // propagate every error to abort. It creates no proof and consumes nothing.
 func RequireActionPrimaryTOTPFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, factorID string, actor TOTPSessionFactorState, targetVersion uint64) error {
+	return requireActionPrimaryMFAFactors(ctx, w, owner, command, session.MFAAuthenticationSpec{Method: "totp", FactorID: factorID, EnrollmentVersion: actor.EnrollmentVersion, FactorAuthorityVersion: actor.AuthorityVersion}, targetVersion)
+}
+
+// RequireActionPrimarySessionFactors is RequireActionPrimaryTOTPFactors for
+// an acting owner whose completed password/MFA session was completed by any
+// TOTP, OTP or security-key factor, whatever factor kind its fresh action
+// proof uses: it fences that session factor at its exact enrollment (or
+// security-key row version) and generation, and the transfer target's
+// generation, in the same canonical order. Recovery-code and other factors
+// deny. It creates no proof and consumes nothing.
+func RequireActionPrimarySessionFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, factor session.MFAAuthenticationSpec, targetVersion uint64) error {
+	switch factor.Method {
+	case "totp", "otp", "security-key":
+		return requireActionPrimaryMFAFactors(ctx, w, owner, command, factor, targetVersion)
+	default:
+		return identity.ForbiddenError{}
+	}
+}
+
+func requireActionPrimaryMFAFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, factor session.MFAAuthenticationSpec, targetVersion uint64) error {
+	factorID := factor.FactorID
+	actor := TOTPSessionFactorState{EnrollmentVersion: factor.EnrollmentVersion, AuthorityVersion: factor.FactorAuthorityVersion}
 	if ctx == nil || owner == nil || actor.EnrollmentVersion == 0 || actor.AuthorityVersion == 0 {
 		return invalidAuthority()
 	}
@@ -157,7 +180,16 @@ func RequireActionPrimaryTOTPFactors(ctx context.Context, w kernel.Work, owner k
 	}
 	for _, subject := range subjects {
 		if string(subject.user) == string(b.ActorID) {
-			err = requireTOTPSessionFactor(ctx, w, b, subject.user, factorID, actor)
+			switch factor.Method {
+			case "totp":
+				err = requireTOTPSessionFactor(ctx, w, b, subject.user, factorID, actor)
+			case "otp":
+				err = requireOTPSessionFactor(ctx, w, b, subject.user, factorID, OTPSessionFactorState(actor))
+			case "security-key":
+				err = requireSecurityKeySessionFactor(ctx, w, b, subject.user, factorID, SecurityKeySessionFactorState(actor))
+			default:
+				err = identity.ForbiddenError{}
+			}
 		} else {
 			_, err = readFactorAuthority(ctx, w, b, subject.user, subject.version)
 		}

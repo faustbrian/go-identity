@@ -33,7 +33,14 @@ type OTPActiveStepUpConfig struct {
 	// AllowedPurposes is a closed explicit selection of factor-update, disable
 	// and/or recovery-regenerate. Empty preserves the original factor-update-only profile and its
 	// configuration identity. Selection grants no proof or recovery authority.
-	AllowedPurposes               []auth.Purpose
+	AllowedPurposes []auth.Purpose
+	// OrganizationActions explicitly permits proof issuance for these
+	// organization owner actions (identity.organization.archive, restore,
+	// delete or owner-transfer), each consumed only by
+	// NewOrganizationActionOTPFactorSource for that action. Empty preserves
+	// the configuration identity. Install
+	// OTPOrganizationActionFactorMigrationSource first.
+	OrganizationActions           []auth.Purpose
 	Primary                       OTPActivePrimarySource
 	Issuance                      OTPActiveIssuanceOwner
 	AllowedOrigins                []string
@@ -99,6 +106,11 @@ func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 	if len(c.AllowedPurposes) > 3 {
 		return nil, invalidAuthority()
 	}
+	actions, ok := organizationStepUpActions(c.OrganizationActions)
+	if !ok {
+		return nil, invalidAuthority()
+	}
+	c.OrganizationActions = actions
 	c.AllowedPurposes = slices.Clone(c.AllowedPurposes)
 	slices.Sort(c.AllowedPurposes)
 	for i, purpose := range c.AllowedPurposes {
@@ -157,7 +169,8 @@ func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 		Version                            uint32
 		TTL                                time.Duration
 		Purposes                           []auth.Purpose `json:",omitempty"`
-	}{"mfa-otp-active-v1", s.shared.identity, configuration, c.AllowedOrigins, id, c.Issuer, c.Environment, c.Audience, public, c.AttemptKeyVersion, c.TTL, c.AllowedPurposes})
+		OrganizationActions                []auth.Purpose `json:",omitempty"`
+	}{"mfa-otp-active-v1", s.shared.identity, configuration, c.AllowedOrigins, id, c.Issuer, c.Environment, c.Audience, public, c.AttemptKeyVersion, c.TTL, c.AllowedPurposes, c.OrganizationActions})
 	if err != nil {
 		return nil, invalidAuthority()
 	}
@@ -167,6 +180,9 @@ func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 }
 
 func (s *otpActiveState) allows(p auth.Purpose) bool {
+	if slices.Contains(s.config.OrganizationActions, p) {
+		return true
+	}
 	if len(s.config.AllowedPurposes) == 0 {
 		return p == "identity.mfa.factor-update"
 	}

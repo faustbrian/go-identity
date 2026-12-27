@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- OTP step-up can supply the fresh proof for organization owner actions.
+  `OTPActiveStepUpConfig.OrganizationActions` selects archive, restore,
+  delete or owner transfer; `NewOrganizationActionOTPFactorSource` consumes
+  that OTP proof for its one action in the OTP proof storage, after
+  `OTPOrganizationActionFactorMigrationSource` (expand, validate, cutover)
+  widens its purposes. A TOTP source accepts no OTP proof and an OTP source
+  no TOTP proof. Organization action sources now admit sessions completed by
+  TOTP, OTP or a security key, whatever kind the proof is, and still refuse
+  recovery-code sessions; `RequireActionPrimarySessionFactors` fences such a
+  session factor. `RecoverOrganizationActionFactorUse` also reads OTP proof
+  use where OTP is installed. Email change is unchanged.
+
 - `OTPEnrollmentConfirmationService` and `OTPActiveStepUpService` are OTP
   anonymization consumer recoverers, through the request-free coordinators
   their existing recovery uses.
