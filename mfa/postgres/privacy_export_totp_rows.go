@@ -92,6 +92,16 @@ func encodePrivacyTOTPExport(rows []privacyTOTPExportRow) ([]byte, error) {
 	projected := make([]portableTOTP, 0, len(rows))
 	previousID := ""
 	for _, row := range rows {
+		// An OTP or security-key factor has a reference and no TOTP row: it is
+		// another method's metadata, not missing TOTP data, so the TOTP export
+		// skips it. A non-TOTP reference joined to a TOTP row still fails.
+		if (row.method == "otp" || row.method == "security-key") && row.factorID == "" && !row.createdAt.Valid {
+			if _, err := identity.ParseCommandID(row.referenceID); err != nil || row.referenceID <= previousID {
+				return nil, identity.UnavailableError{}
+			}
+			previousID = row.referenceID
+			continue
+		}
 		if _, err := identity.ParseCommandID(row.referenceID); err != nil || row.method != "totp" || row.factorID != row.referenceID || row.factorID <= previousID {
 			return nil, identity.UnavailableError{}
 		}
@@ -101,6 +111,10 @@ func encodePrivacyTOTPExport(rows []privacyTOTPExportRow) ([]byte, error) {
 		}
 		projected = append(projected, portableTOTP{ID: row.factorID, Kind: "totp", CreatedAt: at.Format(time.RFC3339Nano)})
 		previousID = row.factorID
+	}
+	if len(projected) == 0 {
+		// Only other methods' references: the user has no TOTP data.
+		return nil, nil
 	}
 	content, err := json.Marshal(projected)
 	if err != nil {

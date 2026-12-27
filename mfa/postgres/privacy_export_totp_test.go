@@ -160,3 +160,33 @@ func TestPrivacyTOTPExportRequiresLiveOriginalWork(t *testing.T) {
 func privacyTOTPExportTestRow(id string, at time.Time) privacyTOTPExportRow {
 	return privacyTOTPExportRow{referenceID: id, method: "totp", factorID: id, createdAt: pgtype.Timestamptz{Time: at, Valid: true}}
 }
+
+// TestPrivacyTOTPExportSkipsOtherMethodsReferences proves a user with OTP or
+// security-key factors beside or instead of TOTP still exports: their
+// references, which have no TOTP row, are skipped, while the TOTP rows keep
+// their order and identity checks.
+func TestPrivacyTOTPExportSkipsOtherMethodsReferences(t *testing.T) {
+	created := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
+	other := func(id, method string) privacyTOTPExportRow {
+		return privacyTOTPExportRow{referenceID: id, method: method}
+	}
+	totp := privacyTOTPExportTestRow("AAAAAAAAAAAAAAAAAAAAAg", created)
+	content, err := encodePrivacyTOTPExport([]privacyTOTPExportRow{other("AAAAAAAAAAAAAAAAAAAAAQ", "otp"), totp, other("AAAAAAAAAAAAAAAAAAAAAw", "security-key")})
+	var projected []map[string]string
+	if err != nil || json.Unmarshal(content, &projected) != nil || len(projected) != 1 || projected[0]["id"] != totp.factorID || projected[0]["kind"] != "totp" {
+		t.Fatal("other methods' references blocked or entered the TOTP export", err, string(content))
+	}
+	if content, err := encodePrivacyTOTPExport([]privacyTOTPExportRow{other("AAAAAAAAAAAAAAAAAAAAAQ", "otp"), other("AAAAAAAAAAAAAAAAAAAAAw", "security-key")}); err != nil || len(content) != 0 {
+		t.Fatal("a user with only other methods did not export nothing", err, string(content))
+	}
+	for name, rows := range map[string][]privacyTOTPExportRow{
+		"duplicate other reference":    {other("AAAAAAAAAAAAAAAAAAAAAQ", "otp"), other("AAAAAAAAAAAAAAAAAAAAAQ", "otp")},
+		"other reference out of order": {other("AAAAAAAAAAAAAAAAAAAAAw", "otp"), totp},
+		"malformed other reference":    {other("not-an-opaque-factor-id", "otp")},
+		"unknown method without a row": {other("AAAAAAAAAAAAAAAAAAAAAQ", "unknown")},
+	} {
+		if content, err := encodePrivacyTOTPExport(rows); content != nil || !errors.As(err, new(identity.UnavailableError)) {
+			t.Fatal("an inconsistent other-method selection was exported for", name, err)
+		}
+	}
+}

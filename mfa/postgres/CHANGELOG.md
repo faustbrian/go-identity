@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The TOTP privacy export no longer fails for a user with OTP or
+  security-key factors: their factor references, which have no TOTP row,
+  are skipped, and a user with only such factors exports no TOTP data. A
+  non-TOTP reference joined to a TOTP row, or an unknown method, still
+  fails closed.
+
 - Add `RequireOAuthIssuerSessionFactors` and `ReadOAuthIssuerSessionFactors`
   for the OAuth issuer. In authorize, consent-continuation, code-exchange
   and refresh-rotation Work, and when introspecting a grant's tokens, they
