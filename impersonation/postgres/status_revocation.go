@@ -68,25 +68,22 @@ func (p *StatusRevocationContributor) valid() bool {
 		p.service.pool == nil || p.service.pool.Raw() == nil || p.service.directory == nil {
 		return false
 	}
-	_, ok := p.profileFamily()
-	return ok
+	return p.validProfile()
 }
 
-// profileFamily validates the service's own profile and returns its
-// family for the lineage check: 0 for direct start, 1 for approval-based
-// (fixed-one or a 2..32 quorum). Approval-based grants of any N are revoked
-// together, so a quorum change never delays a status change.
-func (p *StatusRevocationContributor) profileFamily() (int16, bool) {
+// validProfile accepts the service's own selected profile: fixed-one, a
+// 2..32 quorum or direct start. The lineage check itself follows each grant.
+func (p *StatusRevocationContributor) validProfile() bool {
 	required := p.service.config.Policy.RequiredApprovals()
 	switch p.service.quorumMode {
 	case singleApprovalStorage:
-		return 1, required == 1
+		return required == 1
 	case configurableApprovalStorage:
-		return 1, required >= 2 && required <= 32
+		return required >= 2 && required <= 32
 	case directStartStorage:
-		return 0, p.service.config.Policy.AllowsDirectActivation()
+		return p.service.config.Policy.AllowsDirectActivation()
 	}
-	return 0, false
+	return false
 }
 
 // Descriptor is the closed public Kernel semantic-consumer registration.
@@ -134,8 +131,7 @@ func (p *StatusRevocationContributor) ApplyStatusImpersonation(ctx context.Conte
 		return storageReadError(ctx)
 	}
 	rows.Close()
-	family, _ := p.profileFamily()
-	rows, err = w.Query(ctx, statusRevocationScopeSQL, append(args, family)...)
+	rows, err = w.Query(ctx, statusRevocationScopeSQL, args...)
 	if err != nil {
 		return err
 	}
@@ -224,15 +220,15 @@ const statusRevocationLockSQL = `SELECT count(*) FROM (
  SELECT g.grant_id FROM identity_impersonation.grants g` + statusRevocationEligibleSQL + `
  ORDER BY g.grant_id FOR UPDATE OF g) locked`
 
-// statusRevocationScopeSQL proves each reached grant's whole lineage within
-// the service's profile family ($4: 0 direct start, 1 approval-based). An
-// approval-based grant is checked against its own required approvals N, so a
-// grant created before a quorum change is still revoked: pending at version v
-// it carries exactly the approvals 1..v-1, approved it carries 1..N, and its
-// activation names approval N at version N+2 (fixed-one is N=1). A direct
-// start has no approvals and its activation carries no reviewer. A grant of
-// the other family makes the whole source invalid.
-const statusRevocationScopeSQL = `SELECT count(*),count(a.grant_id),coalesce(bool_and(CASE WHEN $4=0 THEN
+// statusRevocationScopeSQL proves each reached grant's whole lineage by that
+// grant's own required approvals N, whatever the service's current profile,
+// so a status change is never delayed by live grants from before a quorum or
+// profile change. N=0 is a direct start: no approvals, and an activation
+// without a reviewer. N>=1 is approval-based: pending at version v it carries
+// exactly the approvals 1..v-1, approved it carries 1..N, and its activation
+// names approval N at version N+2 (fixed-one is N=1). A malformed lineage
+// makes the whole source invalid.
+const statusRevocationScopeSQL = `SELECT count(*),count(a.grant_id),coalesce(bool_and(CASE WHEN g.required_approvals=0 THEN
   g.required_approvals=0 AND g.state='requested' AND g.version=1 AND q.approvals=0
   AND (a.grant_id IS NULL OR (a.state='active' AND a.version=1 AND a.approval_command_id IS NULL AND a.approver_id IS NULL
    AND a.actor_id=g.requester_id AND a.target_id=g.target_id AND a.request_digest=g.request_digest

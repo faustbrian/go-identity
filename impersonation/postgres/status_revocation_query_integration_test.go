@@ -5,7 +5,6 @@ package impersonationpostgres
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -142,7 +141,7 @@ func statusRevocationQueryPipeline(t *testing.T, ctx context.Context, tx pgx.Tx,
 		name, sql string
 		args      []any
 	}{
-		{"lock", statusRevocationLockSQL, key}, {"lineage", statusRevocationScopeSQL, append(slices.Clone(key), int16(1))},
+		{"lock", statusRevocationLockSQL, key}, {"lineage", statusRevocationScopeSQL, key},
 		{"marker", statusRevocationInsertSQL, statusRevocationQueryIntent(scope)},
 		{"active-terminal", statusRevocationActiveSQL, []any{string(scope.TenantID), string(scope.CommandID), string(scope.UserID), scope.OccurredAt}},
 		{"remaining", statusRevocationRemainingSQL, key},

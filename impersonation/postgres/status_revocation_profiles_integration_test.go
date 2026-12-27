@@ -171,13 +171,30 @@ func TestStatusRevocationQuorumAndDirectProfilesPostgres(t *testing.T) {
 			t.Fatal("direct activation was not revoked at version two", state, version, err)
 		}
 	})
-	t.Run("cross-profile-aborts", func(t *testing.T) {
+	t.Run("family-switch-revokes-both", func(t *testing.T) {
 		f := newStatusRevocationFixture(t, "active")
 		config := f.native.config
 		config.Policy = m24Must(impersonation.NewPolicyWithoutApproval(config.Policy.ID(), config.Policy.Version()))
 		f.profileSource(t, m24Must(NewDirectStartServiceWithStatusRevocation(f.pool, config, ActivationConfig{LookupKey: f.native.activation.key})))
-		f.seedStatusProfiles(t, statusProfileGrant{id: statusProfileID("q", "other", 1), required: 3, state: "pending_approval", version: 1})
-		f.assertProfileAborted(t)
+		// The tenant switched from a two-reviewer quorum to direct start while
+		// a grant from each family is live; one ban revokes both.
+		older, direct := statusProfileID("q2", "switch", 1), statusProfileID("d", "switch", 1)
+		f.seedStatusProfiles(t,
+			statusProfileGrant{id: older, required: 2, state: "approved", version: 3, approvals: 2, active: 4},
+			statusProfileGrant{id: direct, required: 0, state: "requested", version: 1, active: 1})
+		input := statusRevocationRequest(t, "request-admin", "identity.admin.user-ban", 1, 1)
+		if result := m24Must(executeStatusRevocationSource(f.ctx, f.status, input)); result.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("a live grant from the old family delayed the ban")
+		}
+		f.assertProfileMarker(t, older, 4)
+		f.assertProfileMarker(t, direct, 1)
+		for grant, want := range map[string]int16{older: 5, direct: 2} {
+			var state string
+			var version int16
+			if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state,version FROM identity_impersonation.active_grants WHERE tenant_id='m24-tenant' AND grant_id=$1`, grant).Scan(&state, &version); err != nil || state != "revoked" || version != want {
+				t.Fatal("activation was not revoked at its own next version", grant, state, version, err)
+			}
+		}
 	})
 }
 

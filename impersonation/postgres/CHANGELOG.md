@@ -6,9 +6,9 @@
   grants. Add `NewConfigurableQuorumServiceWithStatusRevocation` and
   `NewDirectStartServiceWithStatusRevocation`. The status contributor proves
   each reached grant's whole lineage against that grant's own required
-  approvals, so fixed-one and quorum grants of any approval count are revoked
-  together and a quorum change never delays a ban; a direct-start grant under
-  an approval-based service, or the reverse, aborts the status change. `StatusRevocationMigrationSource`
+  approvals, so grants from before a quorum change or a switch between
+  direct start and approval-based profiles are revoked in the same pass and
+  never delay a ban. `StatusRevocationMigrationSource`
   gains versions 20-22, which widen `status_revocations.before_version` to
   1..34 in three steps (NOT VALID, VALIDATE, drop the fixed-one check) so no
   step scans under an exclusive lock.
