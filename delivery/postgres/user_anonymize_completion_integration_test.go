@@ -95,10 +95,14 @@ func TestUserAnonymizeDeliveryCompletionWaitsForEveryAttributablePayload(t *test
 		t.Fatal("the fixture has no submitted or unknown payload to wait for", err)
 	}
 	pending("submitted payloads not yet due", false)
-	if _, err := pool.Exec(ctx, `UPDATE identity.delivery_intents SET expires_at=clock_timestamp()-interval '1 second' WHERE command_id=$1 AND state IN ('submitted','outcome-unknown')`,
-		anonymizePayloadCommandKey(t, binding.CommandID)); err != nil {
-		t.Fatal("make the target's unresolved payloads due", err)
+	// The provider settles the not-yet-due messages, which clears their
+	// ciphertext as erasure does; a due message is left for the expired eraser.
+	if _, err := pool.Exec(ctx, `UPDATE identity.delivery_intents SET ciphertext=NULL,envelope_key_id=NULL,payload_erased_at=clock_timestamp()
+ WHERE command_id=$1 AND state IN ('submitted','outcome-unknown') AND ciphertext IS NOT NULL`, anonymizePayloadCommandKey(t, binding.CommandID)); err != nil {
+		t.Fatal("settle the target's unresolved payloads", err)
 	}
+	seedExpiredPrivacyPayload(t, ctx, pool, custody.store, binding, 6, "submitted")
+	pending("a due payload remains", false)
 	for range 8 {
 		result, err := cleaner.EraseExpiredUncertain(ctx, scope, 16)
 		if err != nil {
@@ -156,10 +160,10 @@ func TestUserAnonymizeDeliveryResidualJoinsCapabilityOrigins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, migration := range queued {
-		if _, err := pool.Exec(ctx, migration.UpSQL()); err != nil {
-			t.Fatal("install the account payload projection", err)
-		}
+	// Only the projection function: the account index would evaluate it on
+	// these synthetic bindings.
+	if _, err := pool.Exec(ctx, queued[0].UpSQL()); err != nil {
+		t.Fatal("install the account payload projection", err)
 	}
 	// Planner-only Capability columns, as the reset and magic-link plan tests
 	// copy them from go-capability/postgres/identity.
