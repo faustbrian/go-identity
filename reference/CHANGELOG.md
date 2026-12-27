@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Organization deletion now composes with password/TOTP sign-in; an MFA
+  graph with `Organization.Deletion` is no longer refused with
+  `reference_organization_profile`. A TOTP-enrolled owner proves the
+  deletion plan and the admission with delete-bound TOTP step-ups, so list
+  `identity.organization.delete` in
+  `MFAEnrollment.ActiveStepUp.OrganizationActions`. A deletion without a
+  usable delete TOTP primary (an active step-up whose audience is the
+  deletion primary's) is refused with
+  `reference_organization_totp_primary`. Without `Deletion` that action
+  is still refused with `reference_mfa_organization_delete`. Owners
+  without TOTP keep password proofs.
+
 - A BearerSignin password/OTP graph now completes OTP natively with
   bearer-only sessions (`PasswordOTPLoginCompletionConfig.BearerSessions`),
   as password/TOTP does, so a password/OTP session can select an active
