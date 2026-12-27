@@ -134,8 +134,9 @@ func (d FeatureOperation) Validate() error {
 		d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema ||
 		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema ||
 		d.OperationID == OrganizationDeletionCloseOperation().OperationID || d.SchemaID == OrganizationDeletionCloseOperation().SchemaID ||
-		d.OperationID == UserAnonymizeSettleOperation().OperationID || d.SchemaID == UserAnonymizeSettleOperation().SchemaID
-	nativeRecordOperation := d == TenantDisableOperation() || d == TenantRestoreOperation() || d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation() || d == OrganizationDeletionCloseOperation() || d == UserAnonymizeSettleOperation() || scimNative
+		d.OperationID == UserAnonymizeSettleOperation().OperationID || d.SchemaID == UserAnonymizeSettleOperation().SchemaID ||
+		d.OperationID == SSOSCIMDeletionOrganizationDeletionOperation().OperationID || d.SchemaID == SSOSCIMDeletionOrganizationDeletionOperation().SchemaID
+	nativeRecordOperation := d == TenantDisableOperation() || d == TenantRestoreOperation() || d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation() || d == OrganizationDeletionCloseOperation() || d == UserAnonymizeSettleOperation() || d == SSOSCIMDeletionOrganizationDeletionOperation() || scimNative
 	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}

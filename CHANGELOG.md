@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `SSOSCIMDeletionOrganizationDeletionOperation`, the exact record
+  operation a deployment's organization deletion service actor runs for
+  SSO's acknowledgement of a deleted organization's SCIM connection
+  deletion: it targets the connection with no user at its unchanged
+  version. Only this descriptor is native; a variant is refused.
+
 - Add `LifecycleAcknowledgementEvidenceKey.SameMaterial`, a constant-time
   comparison of two keys' material that ignores their versions, so a
   composition can refuse the same secret registered for two owners under
