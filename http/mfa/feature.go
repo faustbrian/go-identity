@@ -433,7 +433,7 @@ func totpWire(c TOTPVerifyConfig) *identityhttp.WireOperation {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
-	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "replay"}}
+	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "unknown", "replay"}}
 	success := object([]string{"signedIn", "commitOutcome", "commandID", "sessionID"}, map[string]any{"signedIn": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "sessionID": text(128)})
 	failure := object([]string{"signedIn", "commitOutcome", "error"}, map[string]any{"signedIn": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "error": codes})
 	response := func(schema any) any {
@@ -441,13 +441,15 @@ func totpWire(c TOTPVerifyConfig) *identityhttp.WireOperation {
 	}
 	responses := map[string]any{"200": response(success)}
 	responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Fresh original committed session only; never on retry or ambiguity.", "schema": text(4096)}, "X-CSRF-Token": map[string]any{"description": "Original session/version synchronizer, only with the fresh bearer.", "schema": text(256)}}
-	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+	for _, status := range []string{"202", "400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": codes}), failure}})
 	}
+	responses["202"].(map[string]any)["description"] = "The outcome is not known yet (unknown) or the command is still running (in_progress): repeat the same commandID. No credential or subject in JSON."
+	responses["503"].(map[string]any)["description"] = "An outage before an outcome; no credential or subject in JSON."
 	plain := map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = plain
 	responses["408"] = map[string]any{"description": "Canceled during shared origin admission, before native completion.", "content": map[string]any{"text/plain": plain}}
-	for _, status := range []string{"409", "429"} {
+	for _, status := range []string{"202", "409", "429"} {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}
 	proof := map[string]any{"type": "string", "minLength": 32, "maxLength": 4096, "writeOnly": true}

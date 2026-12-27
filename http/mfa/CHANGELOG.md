@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Client-visible contract change:** the password-MFA login completions
+  (`/v1/mfa/totp-verify` login variant, `/v1/mfa/otp-verify`,
+  `/v1/mfa/recovery-use`, `/v1/mfa/security-key-assert-verify`) answer an
+  unknown or still-running completion with 202 and `commitOutcome`
+  `unknown` or `in_progress` plus the `commandID`, instead of 503 (unknown)
+  or 409 (in progress), including when the owner reports that outcome
+  beside a non-definite error. Repeat the same command; for these routes
+  503 now means only an outage before an outcome. No credential is
+  delivered on 202. The enrollment-confirmation variant of
+  `/v1/mfa/totp-verify` (`X-MFA-Variant: enrollment`) is unchanged and
+  still answers unknown with 503 and in-progress with 409.
+
 - Add FeatureConfig.PhonePasswordTOTPVerify: verified-phone/password plus
   TOTP completion on POST /v1/mfa/totp-verify, selected only by singleton
   X-MFA-Variant: phone-password. It is never a default or a fallback.

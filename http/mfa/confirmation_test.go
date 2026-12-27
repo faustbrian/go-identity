@@ -2,14 +2,16 @@ package mfahttp
 
 import (
 	"context"
-	"github.com/faustbrian/go-authorization/v3"
-	identity "github.com/faustbrian/go-identity"
-	identityhttp "github.com/faustbrian/go-identity/http"
-	"github.com/faustbrian/go-identity/mfa"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/mfa"
 )
 
 func TestConfirmationHTTPRequiresNativeCookieComposition(t *testing.T) {
@@ -129,5 +131,29 @@ func TestConfirmationHTTPUsesClosedEnrollmentVariantAndNoSessionDelivery(t *test
 				t.Fatal("alternate variant acquired custody")
 			}
 		})
+	}
+}
+
+// The combined verify route publishes 202 for the login variant only and
+// keeps the enrollment variant's 503 and 409 meanings for an unknown or
+// running confirmation.
+func TestCombinedVerifyWireDescribesVariantOutcomes(t *testing.T) {
+	wire := combinedVerifyWire(FeatureConfig{TOTPVerify: &TOTPVerifyConfig{Origin: "https://tenant.example", CallbackURL: "https://tenant.example/login"}, EnrollmentConfirmation: &EnrollmentConfirmationConfig{TrustedOrigins: []identityhttp.Origin{"https://tenant.example"}}})
+	var definition struct {
+		Responses map[string]struct {
+			Description string `json:"description"`
+		} `json:"responses"`
+	}
+	if err := json.Unmarshal(wire.Definition, &definition); err != nil {
+		t.Fatal(err)
+	}
+	for status, want := range map[string]string{"202": "Login variant only", "409": "enrollment variant", "503": "Enrollment variant"} {
+		if !strings.Contains(definition.Responses[status].Description, want) {
+			t.Fatal("combined verify wire misdescribes", status, definition.Responses[status].Description)
+		}
+	}
+	login := totpWire(TOTPVerifyConfig{Origin: "https://tenant.example", CallbackURL: "https://tenant.example/login"})
+	if strings.Contains(string(login.Definition), "Enrollment variant") {
+		t.Fatal("the login-only wire mentions the enrollment variant")
 	}
 }

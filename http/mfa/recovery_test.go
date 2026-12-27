@@ -177,7 +177,11 @@ func TestRecoveryHTTPDistinctClosedInputAndReplay(t *testing.T) {
 				if w.Code != 200 || w.Header().Get("Set-Cookie") == "" || w.Header().Get("X-CSRF-Token") == "" || !strings.Contains(w.Body.String(), `"recoveryRequired":true`) {
 					t.Fatal("fresh recovery delivery lost", w.Code, w.Body.String())
 				}
-			} else if mode == "totp-result" || mode == "unknown" || mode == "expired" || mode == "wrong-child" {
+			} else if mode == "unknown" {
+				if w.Code != http.StatusAccepted || owner.calls != 1 || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || !strings.Contains(w.Body.String(), `"commitOutcome":"unknown"`) || !strings.Contains(w.Body.String(), `"commandID"`) {
+					t.Fatal("unknown recovery was not a credential-free 202", w.Code, w.Body.String())
+				}
+			} else if mode == "totp-result" || mode == "expired" || mode == "wrong-child" {
 				if w.Code != 503 || owner.calls != 1 {
 					t.Fatal("invalid native custody delivered", mode, w.Code, owner.calls)
 				}

@@ -135,7 +135,11 @@ func TestOTPHTTPClosedLoginAndNoCredentialReplay(t *testing.T) {
 			if mode == "replay" || mode == "conflict" || mode == "unknown" {
 				want := 409
 				if mode == "unknown" {
-					want = 503
+					// Unknown is not an outage: repeat the same command.
+					want = http.StatusAccepted
+					if w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || !strings.Contains(w.Body.String(), `"commitOutcome":"unknown"`) || !strings.Contains(w.Body.String(), `"commandID"`) {
+						t.Fatal("unknown OTP completion delivered credentials or hid its outcome", w.Body.String())
+					}
 				}
 				if w.Code != want || owner.reads != 1 || owner.calls != 1 || owner.rate.calls != 2 {
 					t.Fatal("OTP lost original-source admission", mode, w.Code)

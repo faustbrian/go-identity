@@ -218,9 +218,19 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 		var denied identity.ForbiddenError
 		var conflict identity.ConflictError
 		var invalid identity.InvalidInputError
+		var unknown identity.UnknownCommitError
+		var busy identity.InProgressError
 		switch {
 		case errors.As(err, &specific):
 			f = specific
+		case errors.As(err, &unknown):
+			// The outcome is not known yet: repeat the same command; never
+			// an outage, which 503 means.
+			a.out.CommitOutcome = "unknown"
+			f = rejection{status: 202, code: "unknown"}
+		case errors.As(err, &busy):
+			a.out.CommitOutcome = "in_progress"
+			f = rejection{status: 202, code: "in_progress", retry: busy.RetryAfter}
 		case errors.Is(err, identityhttp.ErrInvalidInput) || errors.As(err, &invalid):
 			f = rejection{status: 400, code: "invalid_request"}
 		case errors.As(err, &denied):
@@ -456,6 +466,17 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				a.out.CommitOutcome = outcome(result.Outcome)
 			}
 			if err != nil {
+				// An owner that reports an unknown or still-running outcome
+				// beside a non-definite error has not refused: the outcome is
+				// still to be learned by repeating the same command.
+				if result.Session.CommandID == commandID && result.Outcome == result.Session.CommitOutcome && !definiteCompletionRefusal(err) && !errors.As(err, new(identity.UnknownCommitError)) && !errors.As(err, new(identity.InProgressError)) {
+					switch result.Outcome {
+					case identity.CommitOutcomeUnknown:
+						err = identity.UnknownCommitError{CommandID: commandID}
+					case identity.CommitOutcomeInProgress:
+						err = identity.InProgressError{CommandID: commandID, RetryAfter: result.Session.RetryAfter}
+					}
+				}
 				reject(w, r, err)
 				return
 			}
@@ -469,9 +490,14 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				case identity.CommitOutcomeConflict:
 					status, code = 409, "conflict"
 				case identity.CommitOutcomeInProgress:
-					status, code = 409, "in_progress"
+					status, code = 202, "in_progress"
+				case identity.CommitOutcomeUnknown:
+					status, code = 202, "unknown"
 				case identity.CommitOutcomeNotCommitted:
 					status, code = 403, "denied"
+				case identity.CommitOutcomeInvalid, identity.CommitOutcomeCommitted:
+					// An invalid outcome stays an outage; committed never
+					// reaches this branch.
 				}
 				reject(w, r, rejection{status: status, code: code, retry: result.Session.RetryAfter})
 				return
@@ -516,6 +542,16 @@ func rateError(result identityhttp.AuthRateResult, err error) error {
 	}
 	return nil
 }
+
+// definiteCompletionRefusal reports whether a completion error is a
+// definite answer (a specific rejection, invalid input, a denial or a
+// conflict) rather than a failure to learn the outcome.
+func definiteCompletionRefusal(err error) bool {
+	var specific rejection
+	return errors.As(err, &specific) || errors.Is(err, identityhttp.ErrInvalidInput) || errors.As(err, new(identity.InvalidInputError)) ||
+		errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.ConflictError))
+}
+
 func outcome(o identity.CommitOutcome) string {
 	switch o {
 	case identity.CommitOutcomeCommitted:

@@ -195,6 +195,16 @@ func combinedVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 			responses[status] = value
 		}
 	}
+	// Only the login variant answers an unknown or running completion with
+	// 202; the enrollment variant still uses 503 and 409 for them.
+	describe := func(status, text string) {
+		if value, ok := responses[status].(map[string]any); ok {
+			value["description"] = text
+		}
+	}
+	describe("202", "Login variant only: the outcome is not known yet (unknown) or the command is still running (in_progress); repeat the same commandID. No credential or subject in JSON.")
+	describe("409", "Conflict or replay. For the enrollment variant (X-MFA-Variant: enrollment) also in_progress: repeat the same commandID.")
+	describe("503", "Login: an outage before an outcome. Enrollment variant (X-MFA-Variant: enrollment): also an unknown outcome, reported in commitOutcome; repeat the same commandID.")
 	a["parameters"].([]any)[0].(map[string]any)["schema"] = map[string]any{"type": "string", "enum": append([]identityhttp.Origin{c.TOTPVerify.Origin}, c.EnrollmentConfirmation.TrustedOrigins...)}
 	login.Definition, _ = json.Marshal(a)
 	login.SecuritySchemes = append(login.SecuritySchemes, confirmed.SecuritySchemes...)

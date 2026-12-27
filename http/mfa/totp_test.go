@@ -156,3 +156,62 @@ func TestTOTPHTTPClosedInputAndReplayHaveNoCredentialDelivery(t *testing.T) {
 		})
 	}
 }
+
+// An unknown or still-running completion is 202 with the outcome and the
+// command, never 503, and delivers no credential; an outage stays 503 and a
+// definite refusal stays 403.
+func TestTOTPHTTPUnknownAndInProgressAreAccepted(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		outcome identity.CommitOutcome
+		err     func(identity.CommandID) error
+		status  int
+		code    string
+		state   string
+	}{
+		{"unknown error", identity.CommitOutcomeUnknown, func(id identity.CommandID) error { return identity.UnknownCommitError{CommandID: id} }, 202, "unknown", "unknown"},
+		{"unknown outcome", identity.CommitOutcomeUnknown, nil, 202, "unknown", "unknown"},
+		{"in progress error", identity.CommitOutcomeInProgress, func(id identity.CommandID) error {
+			return identity.InProgressError{CommandID: id, RetryAfter: 2 * time.Second}
+		}, 202, "in_progress", "in_progress"},
+		{"in progress outcome", identity.CommitOutcomeInProgress, nil, 202, "in_progress", "in_progress"},
+		{"unknown beside an outage", identity.CommitOutcomeUnknown, func(identity.CommandID) error { return identity.UnavailableError{} }, 202, "unknown", "unknown"},
+		{"in progress beside an outage", identity.CommitOutcomeInProgress, func(identity.CommandID) error { return identity.UnavailableError{} }, 202, "in_progress", "in_progress"},
+		{"unknown beside a denial", identity.CommitOutcomeUnknown, func(identity.CommandID) error { return identity.ForbiddenError{} }, 403, "denied", "unknown"},
+		{"not committed", identity.CommitOutcomeNotCommitted, nil, 403, "denied", "not_committed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, owner, body, device := handlerFixture(t)
+			owner.result = func(r mfa.TotpVerifyRequest) (mfa.TotpVerifyResult, error) {
+				var err error
+				if tc.err != nil {
+					err = tc.err(r.CommandID)
+				}
+				return mfa.TotpVerifyResult{Outcome: tc.outcome, Session: session.IssueResult{CommandID: r.CommandID, CommitOutcome: tc.outcome}}, err
+			}
+			h, err := NewTOTPVerifyHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
+			r.RequestURI = r.URL.RequestURI()
+			r.RemoteAddr = "127.0.0.1:4242"
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", string(c.Origin))
+			r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+			r.AddCookie(device)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			var out map[string]any
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != tc.status || out["error"] != tc.code || out["commitOutcome"] != tc.state || out["commandID"] != "AQEBAQEBAQEBAQEBAQEBAQ" || out["signedIn"] != false {
+				t.Fatal("completion outcome mapping", w.Code, w.Body.String())
+			}
+			if w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
+				t.Fatal("a non-committed completion delivered a credential")
+			}
+			if tc.name == "in progress error" && w.Header().Get("Retry-After") != "2" {
+				t.Fatal("in-progress completion lost its retry hint", w.Header().Get("Retry-After"))
+			}
+		})
+	}
+}
