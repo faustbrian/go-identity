@@ -157,6 +157,26 @@ func (p *freeTextCompromiseAudit) PersistAudits(ctx context.Context, w Work) err
 
 func (*freeTextCompromiseAudit) PersistsAuditFreeText() {}
 
+// plainCompromiseAudit is an audit contributor that stores no free text; it
+// records the admin.reason attribute of what the kernel staged.
+type plainCompromiseAudit struct {
+	recoveryAuditPhase
+	reference string
+	staged    int
+}
+
+func (p *plainCompromiseAudit) PersistAudits(ctx context.Context, w Work) error {
+	staged, err := w.StagedAudits()
+	if err != nil {
+		return err
+	}
+	for _, s := range staged {
+		p.staged++
+		p.reference = s.Record.Attributes()["admin.reason"]
+	}
+	return p.recoveryAuditPhase.PersistAudits(ctx, w)
+}
+
 func (p *compromiseOutboxPhase) PersistCredentialCompromise(ctx context.Context, w Work) error {
 	r, err := w.StagedCredentialCompromise()
 	if err != nil {
@@ -222,6 +242,17 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 		t.Fatal(err)
 	}
 	freeCoordinator, err := NewCoordinator(pool, freeRegistry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+	})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainAudit := &plainCompromiseAudit{}
+	plainRegistry, err := NewContributorRegistry([]Contributor{repo, plainAudit, outbox, native, sessions, factors})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainCoordinator, err := NewCoordinator(pool, plainRegistry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	})}})
 	if err != nil {
@@ -312,6 +343,10 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 				c, registry = freeCoordinator, freeRegistry
 				freeAudit.free, freeAudit.reference = nil, ""
 			}
+			if scenario == "reason-without-free-text" {
+				c, registry = plainCoordinator, plainRegistry
+				plainAudit.reference, plainAudit.staged = "", 0
+			}
 			command := featureCodecCommand(t, identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 			_, _, plan := featurePlanFixture(t)
 			plan.Contributors, plan.SubjectType, plan.Feature = registry.Descriptors(), "credential", &FeatureRegistration{Contributor: native.Descriptor(), Operation: op}
@@ -389,6 +424,11 @@ func testCredentialCompromise(t *testing.T, ctx context.Context, pool *database.
 			}
 			if scenario == "free-text-reason" && (freeAudit.reference != AuditFreeTextReference || len(freeAudit.free) != 1 || freeAudit.free[0] != (AuditFreeText{Key: "admin.reason", SubjectID: b.UserID, Text: "operator reason naming the user"})) {
 				t.Fatal("the real compromise plan did not stage its reason as free text beside the reference", freeAudit.reference, freeAudit.free)
+			}
+			// Without a free-text contributor the reason is not recorded at
+			// all: the committed record carries no admin.reason attribute.
+			if scenario == "reason-without-free-text" && (plainAudit.staged != 1 || plainAudit.reference != "") {
+				t.Fatal("a composition without audit free text recorded the compromise reason", plainAudit.staged, plainAudit.reference)
 			}
 			if scenario == "native-failure" && sessions.calls+factors.calls != 0 {
 				t.Fatal("a failed owner apply must run no consumer")
