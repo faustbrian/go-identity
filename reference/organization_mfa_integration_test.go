@@ -6,14 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"testing"
-	"time"
 
 	proofauth "github.com/faustbrian/go-authentication/v3"
-	identity "github.com/faustbrian/go-identity"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/reference"
@@ -35,29 +32,11 @@ func TestReferencePostgresOrganizationMFAHTTPS(t *testing.T) {
 // shows the TOTP session denied once its factor authority moved.
 func proveReferenceOrganizationMFAHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, deps reference.ReferenceDependencies, client *http.Client, base, origin string, messages <-chan string) {
 	t.Helper()
-	// The single-factor deletion profile stays refused in an MFA graph: it has
-	// no TOTP owner profile yet. Owner transfer and lifecycle do
-	// (TestReferencePostgresOrganizationMFAOwnerHTTPS), and active team
-	// selection admits TOTP sessions (TestReferencePostgresOrganizationMFATeamSelectionHTTPS).
-	for name, alter := range map[string]func(*reference.OrganizationConfiguration){
-		"deletion": func(o *reference.OrganizationConfiguration) {
-			o.Deletion = &reference.OrganizationDeletionConfiguration{}
-		},
-	} {
-		candidate, selected := c, *c.Organization
-		alter(&selected)
-		candidate.Organization = &selected
-		graph, err := reference.ComposeStores(candidate, deps)
-		if err == nil {
-			bounded, cancel := context.WithTimeout(context.Background(), time.Second)
-			_ = graph.Close(bounded)
-			cancel()
-			t.Fatal("an MFA graph selected a single-factor organization profile", name)
-		}
-		if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_organization_profile" {
-			t.Fatal("an MFA graph refused a single-factor organization profile for another reason", name, err)
-		}
-	}
+	// Deletion, owner transfer and lifecycle have TOTP owner profiles in an
+	// MFA graph (TestReferencePostgresOrganizationMFADeletionHTTPS and
+	// TestReferencePostgresOrganizationMFAOwnerHTTPS), and active team
+	// selection admits TOTP sessions
+	// (TestReferencePostgresOrganizationMFATeamSelectionHTTPS).
 	sessions, err := features.Sessions()
 	if err != nil {
 		t.Fatal(err)
