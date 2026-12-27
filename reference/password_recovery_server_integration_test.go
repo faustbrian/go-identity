@@ -176,7 +176,7 @@ func proveReferencePasswordRecoveryHTTP(t *testing.T, ctx context.Context, f liv
 		CommitOutcome, SessionID, Error string
 	}
 	if f.completionFault != nil {
-		if response.StatusCode != 503 || json.Unmarshal(data, &result) != nil || result.SignedIn || result.CommitOutcome != "unknown" || !f.completionFault.hit.Load() || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
+		if response.StatusCode != http.StatusAccepted || json.Unmarshal(data, &result) != nil || result.SignedIn || result.CommitOutcome != "unknown" || !f.completionFault.hit.Load() || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("recovery lost commit acknowledgement disclosed credentials", response.StatusCode, result.CommitOutcome)
 		}
 		owner, err := features.PasswordRecovery()
@@ -377,7 +377,7 @@ func proveCompetingPublicRecovery(t *testing.T, ctx context.Context, f liveStore
 			if !out.signed || len(out.cookies) != 1 || out.csrf == "" {
 				t.Fatal("winner lost delivery")
 			}
-		} else if out.status == 503 && out.outcome == "unknown" && out.code == "unavailable" {
+		} else if out.status == http.StatusAccepted && (out.outcome == "unknown" && out.code == "unknown" || out.outcome == "in_progress" && out.code == "in_progress") {
 			if out.signed || len(out.cookies) != 0 || out.csrf != "" {
 				t.Fatal("uncertain loser delivered credentials")
 			}

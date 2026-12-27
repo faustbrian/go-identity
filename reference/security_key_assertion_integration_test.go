@@ -288,7 +288,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		// landed, so a retry of the same command is a credential-free replay.
 		f.completionFault.armed.Store(true)
 		response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 2))
-		if response.StatusCode != http.StatusServiceUnavailable || string(out["commitOutcome"]) != `"unknown"` || string(out["signedIn"]) == "true" || len(out["sessionID"]) != 0 || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || !f.completionFault.hit.Load() {
+		if response.StatusCode != http.StatusAccepted || string(out["commitOutcome"]) != `"unknown"` || string(out["commandID"]) != `"`+string(command)+`"` || string(out["signedIn"]) == "true" || len(out["sessionID"]) != 0 || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || !f.completionFault.hit.Load() {
 			t.Fatal("an ambiguous security-key commit exposed credentials or hid its unknown outcome", response.StatusCode, string(out["commitOutcome"]), string(out["error"]))
 		}
 		var state int
