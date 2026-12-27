@@ -10,7 +10,7 @@ import (
 )
 
 func TestStatusRevocationRequiresSelectedOriginalWork(t *testing.T) {
-	for _, service := range []*Service{nil, {}, {activation: &activationService{}}, {revocation: true, activation: &activationService{}, quorumMode: directStartStorage}} {
+	for _, service := range []*Service{nil, {}, {activation: &activationService{}}, {revocation: true, activation: &activationService{}, quorumMode: directStartStorage}, {revocation: true, statusRevocation: true, activation: &activationService{}, quorumMode: approvalStorageProfile(9)}} {
 		if _, err := NewStatusRevocationContributor(service); err == nil {
 			t.Fatal("incomplete or different native profile selected status revocation")
 		}
@@ -32,7 +32,7 @@ func TestStatusRevocationMigrationPreservesNativeHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, err := (StatusRevocationMigrationSource{}).Load(ctx)
-	if err != nil || len(before) != 13 || len(after) != 19 {
+	if err != nil || len(before) != 13 || len(after) != 22 {
 		t.Fatal("selected status history did not append the bounded suffix", err)
 	}
 	for i, old := range before {

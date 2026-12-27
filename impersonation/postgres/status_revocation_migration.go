@@ -32,6 +32,9 @@ func (StatusRevocationMigrationSource) Load(ctx context.Context) ([]migrations.M
 		{17, "impersonation_status_admin_revocation_fence", statusRevocationAdminFenceSQL},
 		{18, "impersonation_status_denial_fence", statusRevocationDenialFenceSQL},
 		{19, "impersonation_status_stop_fence", statusRevocationStopFenceSQL},
+		{20, "impersonation_status_profile_versions", statusRevocationProfileVersionsSQL},
+		{21, "impersonation_status_profile_versions_validate", statusRevocationProfileVersionsValidateSQL},
+		{22, "impersonation_status_fixed_one_versions_drop", statusRevocationFixedOneVersionsDropSQL},
 	} {
 		step, err := migrations.NewMigration(next.version, next.name, migrations.TransactionModeDefault, next.sql, "")
 		if err != nil {
@@ -92,3 +95,16 @@ CREATE TRIGGER reject_status_revoked_denial BEFORE INSERT ON identity_impersonat
 const statusRevocationStopFenceSQL = `SET LOCAL lock_timeout='5s';
 CREATE TRIGGER reject_status_revoked_stop BEFORE INSERT ON identity_impersonation.stops
  FOR EACH ROW EXECUTE FUNCTION identity_impersonation.reject_status_revoked_grant();`
+
+// Quorum and direct-start grants reach versions past fixed-one's 1..3: a
+// pending quorum grant up to 32, an approved one up to 33 and its activation
+// up to 34. Each step is its own transaction so no step holds ACCESS
+// EXCLUSIVE while it scans: the widened check is added NOT VALID, validated
+// under SHARE UPDATE EXCLUSIVE, and only then the fixed-one check dropped.
+const statusRevocationProfileVersionsSQL = `SET LOCAL lock_timeout='5s';
+ALTER TABLE identity_impersonation.status_revocations
+ ADD CONSTRAINT status_revocations_profile_before_version_check CHECK(before_version BETWEEN 1 AND 34) NOT VALID;`
+const statusRevocationProfileVersionsValidateSQL = `SET LOCAL lock_timeout='5s';
+ALTER TABLE identity_impersonation.status_revocations VALIDATE CONSTRAINT status_revocations_profile_before_version_check;`
+const statusRevocationFixedOneVersionsDropSQL = `SET LOCAL lock_timeout='5s';
+ALTER TABLE identity_impersonation.status_revocations DROP CONSTRAINT status_revocations_before_version_check;`

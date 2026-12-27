@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Status-origin revocation now covers configurable quorum and direct-start
+  grants. Add `NewConfigurableQuorumServiceWithStatusRevocation` and
+  `NewDirectStartServiceWithStatusRevocation`; the status contributor proves
+  each reached grant's whole lineage for its service's own profile and aborts
+  the status change on any other profile. `StatusRevocationMigrationSource`
+  gains versions 20-22, which widen `status_revocations.before_version` to
+  1..34 in three steps (NOT VALID, VALIDATE, drop the fixed-one check) so no
+  step scans under an exclusive lock.
 - Add `UserAnonymizeReasonContributor`, the identity/impersonation user
   anonymization consumer. It erases the encrypted reasons of every terminal
   grant that names the user, and never denies or revokes a grant. A live grant
