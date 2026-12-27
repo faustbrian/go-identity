@@ -560,8 +560,10 @@ var referenceDeletionEvidenceKey = func() identity.LifecycleAcknowledgementEvide
 }()
 
 // referenceDeletionAuditKey is audit's retained signing key in the journey.
+// It has its own material: the OAuth server key is referenceDeletionKey(50),
+// and the same material at another version is refused as shared.
 var referenceDeletionAuditKey = func() identity.LifecycleAcknowledgementEvidenceKey {
-	k, err := identity.NewLifecycleAcknowledgementEvidenceKey(7, [32]byte{50})
+	k, err := identity.NewLifecycleAcknowledgementEvidenceKey(7, [32]byte{57})
 	if err != nil {
 		panic(err)
 	}

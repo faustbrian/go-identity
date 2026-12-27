@@ -8,6 +8,16 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
+// materialAt is the fixture's key material seed under version.
+func materialAt(t *testing.T, version uint32, seed byte) identity.LifecycleAcknowledgementEvidenceKey {
+	t.Helper()
+	k, err := identity.NewLifecycleAcknowledgementEvidenceKey(version, [32]byte{seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
 func consumerKeysFixture(t *testing.T) (composed, reconciled []string, closure OrganizationDeletionClosureConfiguration) {
 	t.Helper()
 	key := func(version uint32, seed byte) identity.LifecycleAcknowledgementEvidenceKey {
@@ -84,6 +94,12 @@ func TestOrganizationDeletionConsumerKeysRefuseMissingForeignAndSharedKeys(t *te
 			c.ExternalConsumerKeys["sso"] = []identity.LifecycleAcknowledgementEvidenceKey{{}}
 		},
 		"audit without keys": func(_, _ *[]string, c *OrganizationDeletionClosureConfiguration) { c.AuditEvidenceKeys = nil },
+		"another consumer's material at another version": func(_, _ *[]string, c *OrganizationDeletionClosureConfiguration) {
+			c.ExternalConsumerKeys["sso"] = []identity.LifecycleAcknowledgementEvidenceKey{materialAt(t, 2, 1)}
+		},
+		"its own material at two versions": func(_, _ *[]string, c *OrganizationDeletionClosureConfiguration) {
+			c.ExternalConsumerKeys["sso"] = append(c.ExternalConsumerKeys["sso"], materialAt(t, 9, 6))
+		},
 	} {
 		composed, reconciled, closure := consumerKeysFixture(t)
 		change(&composed, &reconciled, &closure)

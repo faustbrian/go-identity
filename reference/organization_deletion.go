@@ -130,8 +130,8 @@ type OrganizationDeletionClosureConfiguration struct {
 	// of each composed consumer the reconciler does not run; such a consumer
 	// acknowledges through OrganizationDeletionClosure. Every one needs its
 	// own entry, and no other consumer may have one. The closure records an
-	// acknowledgement only under its own consumer's keys, so no key may
-	// belong to two consumers.
+	// acknowledgement only under its own consumer's keys, so every key needs
+	// its own material, at any version.
 	ExternalConsumerKeys map[string][]identity.LifecycleAcknowledgementEvidenceKey
 }
 
@@ -139,7 +139,7 @@ type OrganizationDeletionClosureConfiguration struct {
 // evidence keys: the reconciled consumers' configured keys, audit's retained
 // snapshot and the external consumers' entries. A composed consumer without
 // keys, an external entry for a consumer that is reconciled or not
-// composed, or a key two consumers share is refused.
+// composed, or the same key material twice at any version is refused.
 func organizationDeletionConsumerKeys(composed, reconciled []string, k OrganizationDeletionClosureConfiguration) (map[string][]identity.LifecycleAcknowledgementEvidenceKey, error) {
 	refused := identity.InvalidInputError{Field: "reference_organization_deletion_consumer_keys"}
 	own := map[string]identity.LifecycleAcknowledgementEvidenceKey{
@@ -170,16 +170,23 @@ func organizationDeletionConsumerKeys(composed, reconciled []string, k Organizat
 		}
 		keys[consumer] = slices.Clone(list)
 	}
-	seen := map[identity.LifecycleAcknowledgementEvidenceKey]bool{}
+	// Every key needs its own material: a holder of material can seal under
+	// any version, so the same material twice, at any version, is refused.
+	var all []identity.LifecycleAcknowledgementEvidenceKey
 	for _, consumer := range composed {
 		if len(keys[consumer]) == 0 {
 			return nil, refused
 		}
 		for _, key := range keys[consumer] {
-			if key == (identity.LifecycleAcknowledgementEvidenceKey{}) || seen[key] {
+			if key == (identity.LifecycleAcknowledgementEvidenceKey{}) {
 				return nil, refused
 			}
-			seen[key] = true
+			for _, earlier := range all {
+				if key.SameMaterial(earlier) {
+					return nil, refused
+				}
+			}
+			all = append(all, key)
 		}
 	}
 	return keys, nil
