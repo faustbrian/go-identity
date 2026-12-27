@@ -54,7 +54,9 @@ func encodeNativeFactorVerificationRecord(r factorVerificationRecord, schema uin
 	profile := schema == 1 && method == "totp" || (schema == 2 || schema == 3) && method == "otp"
 	purpose := nativeFactorEvidencePurpose(p.Proof.Purpose)
 	if method == "otp" {
-		purpose = p.Proof.Purpose == "identity.mfa.factor-update" || p.Proof.Purpose == "identity.mfa.disable"
+		// Schema 2 keeps factor-update and disable and adds the organization
+		// owner actions; schema 3 is recovery regeneration alone.
+		purpose = p.Proof.Purpose == "identity.mfa.factor-update" || p.Proof.Purpose == "identity.mfa.disable" || organizationStepUpAction(p.Proof.Purpose)
 		if schema == 3 {
 			purpose = p.Proof.Purpose == "identity.mfa.recovery-regenerate"
 		}
