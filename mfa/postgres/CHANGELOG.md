@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `OTPEnrollmentConfirmationService` and `OTPActiveStepUpService` are OTP
+  anonymization consumer recoverers, through the request-free coordinators
+  their existing recovery uses.
+- Add `OTPConfirmationConsumerRecoverer`, the recoverer for the confirmation
+  operation that enrollment and factor replacement share. It routes each
+  pending confirmation by its factor's replacement binding and refuses a
+  binding naming no factor with `OTPConfirmationDispatchError`.
+- Add `OTPReplacementBindingGuardMigrationSource`: one trigger step after
+  the OTP replacement expansion that makes an OTP factor's
+  `replaces_factor_id` and `replaces_version` immutable. It rewrites no row.
+
 - Add `RequireOrganizationActorSessionFactor`, which fences the acting
   user's TOTP, OTP or security-key session factor in go-organization's
   membership and invitation Work under the same scope as
