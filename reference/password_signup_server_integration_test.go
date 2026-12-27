@@ -970,6 +970,7 @@ type signupGraphExtensions struct {
 	organizationMFAOwner               bool
 	organizationMFATeam                bool
 	organizationMFAReadHTTP            organizationMFAReadHTTPWitness
+	organizationMFAOTPBearer           *referenceOTPBearerSelectionWitness
 	organizationMFASelfListHTTP        bool
 	organizationMFATeamListHTTP        bool
 	organizationPasskeyRead            func(context.Context, liveStores, reference.StoreConfiguration, session.Credential, identity.UserID) func()
@@ -1556,7 +1557,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	// The user-anonymization policy already delegates organization actions to
 	// referenceOrganizationPolicy, so it stays selected with organizations.
-	if (extensions.organization || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil) && userAnonymizationPolicy == nil {
+	if (extensions.organization || extensions.organizationMFAOTPBearer != nil || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil) && userAnonymizationPolicy == nil {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
 	if extensions.organizationFields != nil {
@@ -1855,7 +1856,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	var enforcementOrganization *reference.OrganizationConfiguration
-	if extensions.organization {
+	// The OTP bearer journey composes organizations without the cookie
+	// organization journey, which would replace the password/OTP sign-in.
+	if extensions.organization || extensions.organizationMFAOTPBearer != nil {
 		configureReferenceOrganization(t, &c, origin)
 		if extensions.organizationRecipientDetailHTTP {
 			c.HTTPOrganization.RecipientInvitationDetails = true
@@ -1948,7 +1951,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Organization.ActiveTeamSelection = true
 		c.HTTPOrganization.ActiveTeamSet = true
 	}
-	if extensions.organizationMFATeam {
+	if extensions.organizationMFATeam || extensions.organizationMFAOTPBearer != nil {
 		// The cookie MFA graph also composes active organization selection and
 		// installs its record suffix; its cookie sessions still cannot select.
 		c.Organization.ActiveSelection = true
@@ -4196,7 +4199,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			return features
 		}
 	}
-	if extensions.organization {
+	if extensions.organization || extensions.organizationMFAOTPBearer != nil {
 		if c.Organization != nil {
 			if _, err := reference.ComposeWorkers(stores, providers, worker); err == nil {
 				t.Fatal("organization graph accepted missing selected invitation worker")
@@ -5639,7 +5642,7 @@ END $$`); err != nil {
 		})
 	}
 	var organizationHandler atomic.Pointer[http.Handler]
-	if extensions.organization || extensions.organizationMFAInvitationMine != nil {
+	if extensions.organization || extensions.organizationMFAOTPBearer != nil || extensions.organizationMFAInvitationMine != nil {
 		initial := server.Handler()
 		organizationHandler.Store(&initial)
 		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -8647,6 +8650,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.signinOracleEmail != nil {
 		changeJourney = extensions.signinOracleEmail
+	}
+	if witness := extensions.organizationMFAOTPBearer; witness != nil {
+		f.organizationOTPBearerSelection = func(t *testing.T, ctx context.Context, user identity.UserID, factor mfa.FactorID, address string) {
+			witness.ran = true
+			proveReferenceOrganizationMFAOTPBearerSelection(t, ctx, f, c, deps, workerConfigs, config, workers, origin, messages, user, factor, address)
+		}
 	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, changeJourney, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {

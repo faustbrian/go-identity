@@ -488,6 +488,10 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 		witness.prove(t, ctx, f, features, client, base, origin, command, flow.FlowID, primary.ChallengeID, current, issued, csrf)
 		return
 	}
+	if selection := f.organizationOTPBearerSelection; selection != nil {
+		selection(t, ctx, binding.UserID, factor, address)
+		return
+	}
 	if f.organizationMFARead != nil {
 		f.organizationMFARead(t, ctx, f, credential, binding.UserID)
 	}

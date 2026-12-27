@@ -12,7 +12,6 @@ import (
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
-	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -55,10 +54,9 @@ func composePasswordOTP(c StoreConfiguration, d ReferenceDependencies, primary *
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_password_otp"}
-	// OTP completion issues cookie sessions with CSRF only; a bearer sign-in
-	// graph refuses it rather than issuing another transport.
-	if c.PasswordSignin.Native.Transport != password.CookieSignin {
-		return nil, identity.InvalidInputError{Field: "reference_password_otp_transport"}
+	bearer, err := passwordOTPCompletionBearer(c)
+	if err != nil {
+		return nil, err
 	}
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	if !ok || keys == nil || d.PostgreSQL == nil || primary == nil || c.PasswordSignin.MFA == nil || c.PasswordSignin.PreAuth == nil || c.OTP == nil || c.Delivery == nil {
@@ -109,7 +107,22 @@ func composePasswordOTP(c StoreConfiguration, d ReferenceDependencies, primary *
 	if err != nil {
 		return nil, invalid
 	}
-	return NewPasswordOTPLoginCompletionService(PasswordOTPLoginCompletionConfig{Sender: sender, ConfigurationID: n.CompletionConfigurationID, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, AttemptKeyVersion: n.AttemptKeyVersion})
+	return NewPasswordOTPLoginCompletionService(PasswordOTPLoginCompletionConfig{Sender: sender, ConfigurationID: n.CompletionConfigurationID, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, AttemptKeyVersion: n.AttemptKeyVersion, BearerSessions: bearer})
+}
+
+// passwordOTPCompletionBearer selects the OTP completion's session issuance
+// from the sign-in transport, as password/TOTP does: cookie sessions with
+// CSRF, or bearer sessions without it. Bearer completion has no HTTP form,
+// so a bearer graph also refuses the HTTP OTP send and verify.
+func passwordOTPCompletionBearer(c StoreConfiguration) (bool, error) {
+	bearer, err := passwordTOTPCompletionBearer(c)
+	if err != nil {
+		return false, identity.InvalidInputError{Field: "reference_password_otp_transport"}
+	}
+	if bearer && c.HTTPMFA != nil && (c.HTTPMFA.PasswordOTPVerify || c.HTTPMFA.PasswordOTPSend) {
+		return false, identity.InvalidInputError{Field: "reference_password_otp_transport"}
+	}
+	return bearer, nil
 }
 
 // Compare through the owned digest API rather than exporting password key

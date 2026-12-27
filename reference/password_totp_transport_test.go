@@ -63,11 +63,6 @@ func TestPasswordTOTPCompletionTransportIsExplicit(t *testing.T) {
 			t.Fatal("bearer TOTP completion refusal for another reason", name, err)
 		}
 	}
-	otp := bearerPasswordTOTPStore()
-	otp.PasswordSignin.OTP = &PasswordOTPConfiguration{}
-	if _, err := composePasswordOTP(otp, ReferenceDependencies{}, nil, risk.Evaluator{}); refusedField(t, err) != "reference_password_otp_transport" {
-		t.Fatal("bearer graph composed the cookie-only OTP completion", err)
-	}
 	recovery := bearerPasswordTOTPStore()
 	recovery.PasswordSignin.Recovery = &PasswordRecoveryConfiguration{}
 	if _, err := composePasswordRecovery(recovery, ReferenceDependencies{}, nil, risk.Evaluator{}); refusedField(t, err) != "reference_password_recovery_transport" {
@@ -85,5 +80,57 @@ func TestBearerTOTPSessionsRequireThePasswordPrimary(t *testing.T) {
 	}
 	if _, err := newNativeMFAServiceOrigin(nil, nil, &passwordpg.SigninService{}, nil, nil, nil, config, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, map[uint32][32]byte{1: {}}, false); refusedField(t, err) != "reference_mfa_totp_bearer_primary" {
 		t.Fatal("bearer sessions selected for recovery-code completion", err)
+	}
+}
+
+func TestPasswordOTPCompletionTransportIsExplicit(t *testing.T) {
+	bearerOTP := func() StoreConfiguration {
+		c := bearerPasswordTOTPStore()
+		c.PasswordSignin.OTP = &PasswordOTPConfiguration{}
+		return c
+	}
+	if bearer, err := passwordOTPCompletionBearer(bearerOTP()); err != nil || !bearer {
+		t.Fatal("bearer sign-in did not select bearer OTP completion", err)
+	}
+	// Past the transport gate a bearer OTP graph reaches its other owners.
+	if _, err := composePasswordOTP(bearerOTP(), ReferenceDependencies{}, nil, risk.Evaluator{}); refusedField(t, err) != "reference_password_otp" {
+		t.Fatal("bearer OTP completion stopped at the transport gate", err)
+	}
+	cookie := bearerOTP()
+	cookie.PasswordSignin.Native.Transport = password.CookieSignin
+	cookie.HTTPMFA = &HTTPMFAConfiguration{PasswordOTPVerify: true, PasswordOTPSend: true}
+	if bearer, err := passwordOTPCompletionBearer(cookie); err != nil || bearer {
+		t.Fatal("cookie sign-in did not select cookie OTP completion", err)
+	}
+	csrf, err := session.NewCSRFKey(1, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*StoreConfiguration){
+		"unknown transport": func(c *StoreConfiguration) { c.PasswordSignin.Native.Transport = password.SigninTransport(99) },
+		"CSRF key":          func(c *StoreConfiguration) { c.PasswordSignin.Native.CSRFKey = csrf },
+		"trusted device": func(c *StoreConfiguration) {
+			c.PasswordSignin.TrustedDevice = &PasswordTOTPTrustedDeviceConfiguration{}
+		},
+		"phone primary":        func(c *StoreConfiguration) { c.PasswordSignin.Native.Phone = &phone.NumberPolicy{} },
+		"HTTP password signin": func(c *StoreConfiguration) { c.HTTPPasswordSignin = &HTTPPasswordSigninConfiguration{} },
+		"HTTP OTP verify":      func(c *StoreConfiguration) { c.HTTPMFA = &HTTPMFAConfiguration{PasswordOTPVerify: true} },
+		"HTTP OTP send":        func(c *StoreConfiguration) { c.HTTPMFA = &HTTPMFAConfiguration{PasswordOTPSend: true} },
+	} {
+		c := bearerOTP()
+		mutate(&c)
+		if _, err := composePasswordOTP(c, ReferenceDependencies{}, nil, risk.Evaluator{}); refusedField(t, err) != "reference_password_otp_transport" {
+			t.Fatal("bearer OTP completion refusal for another reason", name, err)
+		}
+	}
+}
+
+func TestPasswordOTPCompletionIssuerFollowsTransport(t *testing.T) {
+	csrf, err := session.NewCSRFKey(1, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newPasswordOTPCompletionIssuer(&passwordOTPCompletionDelivery{}, PasswordOTPLoginCompletionConfig{BearerSessions: true, CSRF: csrf}); err == nil {
+		t.Fatal("bearer OTP completion accepted a CSRF key")
 	}
 }

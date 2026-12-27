@@ -26,6 +26,9 @@ type PasswordOTPLoginCompletionConfig struct {
 	SessionIssuer     session.IssuerConfig
 	CSRF              session.CSRFKey
 	AttemptKeyVersion uint32
+	// BearerSessions selects bearer-only session issuance for a bearer
+	// password sign-in: no CSRF key is configured and none is delivered.
+	BearerSessions bool
 }
 
 // PasswordOTPLoginCompletionService supplies complete native secondary OTP
@@ -63,7 +66,7 @@ func NewPasswordOTPLoginCompletionService(c PasswordOTPLoginCompletionConfig) (*
 	if s == nil || s.config.Issuance.CompletionContributor() == nil || c.SessionIssuer.MaximumDuration <= 0 || c.SessionIssuer.MaximumDuration > s.config.MaximumDuration {
 		return nil, invalidPasswordOTPCompletion()
 	}
-	if _, err := session.NewMFAPasswordSessionIssuerWithCSRF(&passwordOTPCompletionDelivery{}, c.SessionIssuer, c.CSRF); err != nil {
+	if _, err := newPasswordOTPCompletionIssuer(&passwordOTPCompletionDelivery{}, c); err != nil {
 		return nil, invalidPasswordOTPCompletion()
 	}
 	effect, err := sessionpg.NewMFAPasswordOTPCompletionEffect(s.config.Session, s.config.Profile)
@@ -177,10 +180,23 @@ func (s *PasswordOTPLoginCompletionService) OtpVerify(ctx context.Context, r mfa
 	}
 	out.Session, err = p.issuer.Issue(ctx, bound)
 	out.Outcome = out.Session.CommitOutcome
-	if err == nil && out.Session.Token != (session.Token{}) {
+	// Bearer sessions carry no CSRF state to deliver.
+	if err == nil && out.Session.Token != (session.Token{}) && !state.config.BearerSessions {
 		out.CSRFToken, err = bound.CSRFToken()
 	}
 	return out, err
+}
+
+// newPasswordOTPCompletionIssuer builds the selected issuance: bearer-only
+// with no CSRF key, or cookie sessions with CSRF.
+func newPasswordOTPCompletionIssuer(delivery session.IssueExecutor, c PasswordOTPLoginCompletionConfig) (*session.SessionIssuer, error) {
+	if c.BearerSessions {
+		if c.CSRF != (session.CSRFKey{}) {
+			return nil, invalidPasswordOTPCompletion()
+		}
+		return session.NewMFAPasswordBearerSessionIssuer(delivery, c.SessionIssuer)
+	}
+	return session.NewMFAPasswordSessionIssuerWithCSRF(delivery, c.SessionIssuer, c.CSRF)
 }
 
 func passwordOTPReceipt(id identity.CommandID, r identity.CommandResult) mfa.OtpVerifyResult {

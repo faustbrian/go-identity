@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A BearerSignin password/OTP graph now completes OTP natively with
+  bearer-only sessions (`PasswordOTPLoginCompletionConfig.BearerSessions`),
+  as password/TOTP does, so a password/OTP session can select an active
+  organization. The completion's transport follows the sign-in transport; a
+  bearer graph refuses a CSRF key, trusted devices, the phone primary, HTTP
+  password sign-in and the HTTP OTP send and verify. Bearer completion has
+  no HTTP form.
+
 - Breaking: user anonymization erases passkey mapping state. A composition
   that selects `UserAnonymization` beside `Passkey` must set
   `UserAnonymizationConfiguration.Passkey` (current key version and

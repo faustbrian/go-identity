@@ -189,44 +189,7 @@ func proveReferenceOrganizationMFATeamSelectionHTTPS(t *testing.T, ctx context.C
 func proveReferenceOrganizationMFABearerSelection(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, origin string, owner organizationTestHuman, factor mfa.FactorID, org organization.ID) {
 	t.Helper()
 	cookieHTTPSignin := c.HTTPPasswordSignin
-	signin := *c.PasswordSignin
-	signin.Native.Transport, signin.Native.CSRFKey, signin.Native.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
-	c.PasswordSignin, c.HTTPPasswordSignin = &signin, nil
-	// The bearer graph serves only the bearer organization selection over
-	// HTTP: every browser HTTP surface of the cookie graph is unselected.
-	lifetime := c.HTTPPreAuth.Lifetime
-	keep := map[string]bool{"HTTPSession": true, "HTTPOrganization": true, "HTTPRate": true}
-	selected := reflect.ValueOf(&c).Elem()
-	for i := range selected.NumField() {
-		field := selected.Type().Field(i)
-		if strings.HasPrefix(field.Name, "HTTP") && !keep[field.Name] && field.Type.Kind() == reflect.Pointer {
-			selected.Field(i).SetZero()
-		}
-	}
-	httpSession := *c.HTTPSession
-	c.HTTPOrganization = &reference.HTTPOrganizationConfiguration{
-		ActiveSet: true, ActiveGet: true, SafeNamespace: "reference-organization-mfa-selection",
-		EmergencyMaximumKeys: httpSession.EmergencyMaximumKeys, Degraded: httpSession.Degraded,
-	}
-	httpSession.Transport, httpSession.TrustedOrigins = session.CredentialBearer, nil
-	c.HTTPSession = &httpSession
-	// A bearer graph cannot also serve the cookie HTTP completion, browser
-	// password verification or record the browser's last sign-in method.
-	c.HTTPMFA, c.HTTPPasswordVerification = nil, nil
-	// Active team selection is a cookie operation.
-	selection := *c.Organization
-	selection.ActiveTeamSelection = false
-	c.Organization = &selection
-	if c.PasswordVerification != nil {
-		verification := *c.PasswordVerification
-		verification.CSRFKeys = nil
-		c.PasswordVerification = &verification
-	}
-	if c.Session.LastLoginMethod != nil {
-		sessions := *c.Session
-		sessions.LastLoginMethod = nil
-		c.Session = &sessions
-	}
+	c, lifetime := referenceBearerOrganizationGraph(c)
 	// The completion's transport is explicit: a bearer graph refuses the cookie
 	// HTTP sign-in rather than serving it a bearer completion.
 	if cookieHTTPSignin != nil {
@@ -394,4 +357,49 @@ func proveReferenceOrganizationMFABearerSelection(t *testing.T, ctx context.Cont
 	if code := call(http.MethodGet, "/v1/organization/active-get", "", "", nil); code != http.StatusForbidden {
 		t.Fatal("the selected password/TOTP session was not forbidden after a factor generation change", code)
 	}
+}
+
+// referenceBearerOrganizationGraph recomposes a cookie password/MFA graph as a
+// bearer sign-in graph that serves only the bearer organization selection
+// over HTTP, and returns it with the pre-auth flow lifetime.
+func referenceBearerOrganizationGraph(c reference.StoreConfiguration) (reference.StoreConfiguration, session.LifetimeConfig) {
+	signin := *c.PasswordSignin
+	signin.Native.Transport, signin.Native.CSRFKey, signin.Native.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
+	c.PasswordSignin, c.HTTPPasswordSignin = &signin, nil
+	// The bearer graph serves only the bearer organization selection over
+	// HTTP: every browser HTTP surface of the cookie graph is unselected.
+	lifetime := c.HTTPPreAuth.Lifetime
+	keep := map[string]bool{"HTTPSession": true, "HTTPOrganization": true, "HTTPRate": true}
+	selected := reflect.ValueOf(&c).Elem()
+	for i := range selected.NumField() {
+		field := selected.Type().Field(i)
+		if strings.HasPrefix(field.Name, "HTTP") && !keep[field.Name] && field.Type.Kind() == reflect.Pointer {
+			selected.Field(i).SetZero()
+		}
+	}
+	httpSession := *c.HTTPSession
+	c.HTTPOrganization = &reference.HTTPOrganizationConfiguration{
+		ActiveSet: true, ActiveGet: true, SafeNamespace: "reference-organization-mfa-selection",
+		EmergencyMaximumKeys: httpSession.EmergencyMaximumKeys, Degraded: httpSession.Degraded,
+	}
+	httpSession.Transport, httpSession.TrustedOrigins = session.CredentialBearer, nil
+	c.HTTPSession = &httpSession
+	// A bearer graph cannot also serve the cookie HTTP completion, browser
+	// password verification or record the browser's last sign-in method.
+	c.HTTPMFA, c.HTTPPasswordVerification = nil, nil
+	// Active team selection is a cookie operation.
+	selection := *c.Organization
+	selection.ActiveTeamSelection = false
+	c.Organization = &selection
+	if c.PasswordVerification != nil {
+		verification := *c.PasswordVerification
+		verification.CSRFKeys = nil
+		c.PasswordVerification = &verification
+	}
+	if c.Session.LastLoginMethod != nil {
+		sessions := *c.Session
+		sessions.LastLoginMethod = nil
+		c.Session = &sessions
+	}
+	return c, lifetime
 }

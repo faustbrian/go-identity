@@ -70,7 +70,7 @@ func (p *passwordOTPCompletionPhase) compose() error {
 		return err
 	}
 	p.delivery = &passwordOTPCompletionDelivery{}
-	p.issuer, err = session.NewMFAPasswordSessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
+	p.issuer, err = newPasswordOTPCompletionIssuer(p.delivery, p.state.config)
 	return err
 }
 

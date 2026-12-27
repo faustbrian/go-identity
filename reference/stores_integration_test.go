@@ -96,6 +96,9 @@ type liveStores struct {
 	mfaOTPEnrollmentLocale         *referenceMFAOTPEnrollmentLocaleFixture
 	organizationMFARead            func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	organizationMFAReadHTTP        organizationMFAReadHTTPWitness
+	// organizationOTPBearerSelection recomposes the completed password/OTP
+	// graph as a bearer graph and selects an organization with the OTP factor.
+	organizationOTPBearerSelection func(t *testing.T, ctx context.Context, user identity.UserID, factor mfa.FactorID, address string)
 	phoneTOTP                      bool
 	phoneTOTPOnly                  bool
 	phoneTOTPHTTP                  bool
