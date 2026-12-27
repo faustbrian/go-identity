@@ -80,7 +80,7 @@ func testIssuanceExecution(t *testing.T, ctx context.Context, pool *database.Poo
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"success", "selected-limits", "wrong-fingerprint", "missing", "error", "panic", "later-failure", "expiry-after-persistence", "wrong-subject", "wrong-tenant", "wrong-id", "wrong-purpose", "wrong-max-uses", "wrong-expiry", "zero-grant", "foreign-owner", "duplicate-stage", "suspended-subject", "anonymization-pending-subject", "deletion-pending-subject", "absent-subject"} {
+	for _, mode := range []string{"success", "selected-limits", "wrong-fingerprint", "missing", "error", "panic", "later-failure", "expiry-after-persistence", "wrong-subject", "wrong-tenant", "wrong-id", "wrong-purpose", "wrong-max-uses", "wrong-expiry", "zero-grant", "foreign-owner", "duplicate-stage", "suspended-subject"} {
 		t.Run(mode, func(t *testing.T) {
 			owner := &issuanceSQLPhase{mode: mode}
 			auditing := &deliveryAuditPhase{}
@@ -89,7 +89,7 @@ func testIssuanceExecution(t *testing.T, ctx context.Context, pool *database.Poo
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(pool, r, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err := NewCoordinator(pool, r, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,11 +216,10 @@ func testIssuanceExecution(t *testing.T, ctx context.Context, pool *database.Poo
 			}
 			owner.observe = func() { count(0) }
 			// The issuable-user check reads the subject's live row in this Work.
+			// This fixture has no privacy schema; TestIssuableUserSubjectPostgres
+			// covers pending privacy operations and absent users.
 			subjectState := map[string]string{
-				"suspended-subject":             `UPDATE identity.users SET status='suspended' WHERE tenant_id=$1 AND user_id=$2`,
-				"anonymization-pending-subject": `UPDATE identity.users SET privacy_disposition='anonymization-pending' WHERE tenant_id=$1 AND user_id=$2`,
-				"deletion-pending-subject":      `UPDATE identity.users SET privacy_disposition='deletion-pending' WHERE tenant_id=$1 AND user_id=$2`,
-				"absent-subject":                `DELETE FROM identity.users WHERE tenant_id=$1 AND user_id=$2`,
+				"suspended-subject": `UPDATE identity.users SET status='suspended' WHERE tenant_id=$1 AND user_id=$2`,
 			}
 			if sql, ok := subjectState[mode]; ok {
 				if _, err := w.Exec(ctx, sql, string(b.TenantID), string(b.UserID)); err != nil {

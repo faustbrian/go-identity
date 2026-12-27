@@ -9,7 +9,11 @@
   One Tap and OAuth proxy starts, a magic link's prospective recipient
   (gated by its own creation intent) and the SAML logout relay, which must
   still reach a departing user's sessions. Every other subject path counts
-  as a user, so a new one fails closed.
+  as a user, so a new one fails closed. The check reads the privacy
+  disposition column, so a deployment must install the privacy schema or
+  compose `CoordinatorConfig.IssuanceWithoutPrivacy`; call
+  `Coordinator.RequireIssuableUserSubjectStorage` at startup to check the
+  selected mode.
 
 - Breaking: `UserAnonymizeSignupOutputMigrationSource`,
   `UserAnonymizePasswordChangeOutputMigrationSource`,

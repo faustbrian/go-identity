@@ -124,7 +124,7 @@ func proveSCIMStandalonePreparationProvenance(t *testing.T, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 	coordinator := func(prepare func(context.Context, RequestKeyPreparationBinding, identity.RequestIntent) ([]byte, error)) (*Coordinator, *scimProvenanceFixtureOwner) {
 		t.Helper()
 		owner := &scimProvenanceFixtureOwner{requestPreparationParticipant: requestPreparationParticipant{

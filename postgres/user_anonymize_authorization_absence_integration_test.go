@@ -94,7 +94,7 @@ func proveAuthorizationCacheAndNeverComposed(t *testing.T, ctx context.Context, 
 		Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AQEBAQEBAQEBAQEBAQEBAQ"},
 		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID), Resource: authorization.Resource{Type: "identity.user"}}}
 	service, err := NewUserAnonymizeSettlementService(UserAnonymizeSettlementServiceConfig{Pool: pool, Audit: settlementAuditFixture{}, Lifecycle: settlementLifecycleFixture{},
-		Coordinator: CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
+		Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
 			RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy},
 		Caller: caller, PolicyID: "identity-settlement", PolicyVersion: 5, RetentionPolicyVersion: 11, Absence: testComposedConsumers{}})
 	if err != nil {

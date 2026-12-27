@@ -57,7 +57,7 @@ func TestFeatureAuditAttributesThroughTheCoordinator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	configuration := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+	configuration := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 	schemaAttribute := FeatureAuditAttribute{Key: "scim.update_schema", Field: "scim.update.schema", Kind: FeatureAuditSafeID, Required: true}
 	missing := FeatureAuditAttribute{Key: "scim.absent_field", Field: "scim.update.absent", Kind: FeatureAuditSafeID, Required: true}
 	for _, mode := range []string{"commit", "final-check-failure", "missing-required"} {

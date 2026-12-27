@@ -96,7 +96,7 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}

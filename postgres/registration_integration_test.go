@@ -410,7 +410,7 @@ func TestPasswordRegistrationIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(selectedPool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: 500 * time.Millisecond, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err := NewCoordinator(selectedPool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: 500 * time.Millisecond, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -483,7 +483,7 @@ func TestPasswordRegistrationIntegration(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
-				otherCoordinator, e := NewCoordinator(pool, otherRegistry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+				otherCoordinator, e := NewCoordinator(pool, otherRegistry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -672,7 +672,7 @@ func TestPasswordRegistrationIntegration(t *testing.T) {
 					if e != nil {
 						t.Fatal(e)
 					}
-					changedCoordinator, e := NewCoordinator(selectedPool, changedRegistry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: 500 * time.Millisecond, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+					changedCoordinator, e := NewCoordinator(selectedPool, changedRegistry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: 500 * time.Millisecond, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 					if e != nil {
 						t.Fatal(e)
 					}

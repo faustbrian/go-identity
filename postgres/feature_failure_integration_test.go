@@ -185,7 +185,7 @@ func testFeatureFailurePostgres(t *testing.T, groupOperation string) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				configuration := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+				configuration := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 				seedCoordinator, err := NewCoordinator(executionPool, seedRegistry, configuration)
 				if err != nil {
 					t.Fatal(err)
@@ -237,7 +237,7 @@ func testFeatureFailurePostgres(t *testing.T, groupOperation string) {
 			policy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision}, nil
 			})}
-			configuration := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy}
+			configuration := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy}
 			coordinator, err := NewCoordinator(executionPool, registry, configuration)
 			if err != nil {
 				t.Fatal(err)

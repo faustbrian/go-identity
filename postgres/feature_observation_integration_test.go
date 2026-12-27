@@ -26,7 +26,7 @@ func testFeatureObservation(t *testing.T, ctx context.Context, pool *database.Po
 		decisions++
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	})}
-	reader, err := NewCoordinator(pool, c.registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy})
+	reader, err := NewCoordinator(pool, c.registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy})
 	if err != nil {
 		t.Fatal(err)
 	}

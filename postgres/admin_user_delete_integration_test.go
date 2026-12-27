@@ -155,7 +155,7 @@ func newAdminDeleteFixture(t *testing.T) *adminDeleteFixture {
 	policy := &adminDeletePolicy{admins: map[authorization.SubjectID]bool{"operator": true, "operator-2": true, "admin-a": true, "admin-b": true}}
 	lifecycle := &adminDeleteLifecycle{}
 	service, err := NewAdminUserDeleteService(pool, repository, adminDeleteTenant, AdminUserDeleteServiceConfig{
-		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
+		Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
 		Audit:       &anonymousCreationAuditPhase{}, Lifecycle: lifecycle,
 		Policy:    policy,
 		Catalog:   catalog,

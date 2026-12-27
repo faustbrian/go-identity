@@ -71,7 +71,7 @@ INSERT INTO identity.users
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second,
+	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second,
 		CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: &policy, QueryPolicy: &policy}
 	newService := func(config CoordinatorConfig) *UserAnonymizeService[struct{}] {
 		t.Helper()

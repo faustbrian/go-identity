@@ -100,7 +100,7 @@ func testOTPReservation(t *testing.T, ctx context.Context, pool *database.Pool, 
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err = NewCoordinator(pool, r, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err = NewCoordinator(pool, r, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}

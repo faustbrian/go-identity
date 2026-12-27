@@ -104,7 +104,7 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 			}
 			plan.Contributors = owners.Descriptors()
 			phase.plan = plan
-			c, err := NewCoordinator(pool, owners, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err := NewCoordinator(pool, owners, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}

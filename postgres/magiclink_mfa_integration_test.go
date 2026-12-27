@@ -95,6 +95,11 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 			p.Capability.CapabilityID = "magic-mfa-parent-" + mode
 			p.Capability.ExpiresAt = now.Add(10 * time.Minute)
 			p.MFAContinuation.IssuedAt, p.MFAContinuation.ExpiresAt = now, now.Add(5*time.Minute)
+			// The continuation's subject is the active user whose primary
+			// magic link the challenge follows; issuance requires that user.
+			if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1) ON CONFLICT DO NOTHING`, string(b.TenantID), string(p.MFAContinuation.UserID)); err != nil {
+				t.Fatal("seed the continuation's active user", err)
+			}
 			payload := capability.Payload{Version: 1, Issuer: "https://issuer.example", Audiences: []string{"identity"}, Subject: string(p.MFAContinuation.UserID), Resource: "mfa/continuations/" + string(p.MFAContinuation.ID), Operation: "identity.mfa.complete", IssuedAt: now, NotBefore: now, ExpiresAt: p.MFAContinuation.ExpiresAt, ID: string(p.MFAContinuation.ID), Tenant: string(b.TenantID), MaxUses: 1, Caveats: map[string]string{"mfa.profile": "identity-mfa-continuation-v1", "mfa.scope": hex.EncodeToString(p.MFAContinuation.ScopeDigest[:])}}
 			switch mode {
 			case "signed-scope-substitution":
@@ -144,7 +149,7 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}

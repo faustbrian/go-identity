@@ -436,14 +436,21 @@ func (c *Coordinator) persistCapabilityIssuance(w Work) (err error) {
 }
 
 // requireIssuableUserSubject share-locks the grant's user subject and refuses
-// issuance unless that user exists, is active and has no privacy operation
-// pending. A suspended, anonymization-pending, deletion-pending, deleted or
-// absent user is never issued a capability.
+// issuance unless that user exists, is active and, unless the coordinator was
+// composed without privacy, has no privacy operation pending. A suspended,
+// anonymization-pending, deletion-pending, deleted or absent user is never
+// issued a capability. A missing privacy column in the default mode is an
+// error, not an idle disposition.
 func requireIssuableUserSubject(ctx context.Context, w Work, tenant identity.TenantID, subject string) error {
 	if w.state.issuableUser != nil {
 		return w.state.issuableUser(ctx, tenant, subject)
 	}
-	rows, err := w.Query(ctx, `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`, string(tenant), subject)
+	withoutPrivacy := w.state.execution != nil && w.state.execution.coordinator != nil && w.state.execution.coordinator.issuanceWithoutPrivacy
+	query := `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`
+	if withoutPrivacy {
+		query = `SELECT status,'idle' FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`
+	}
+	rows, err := w.Query(ctx, query, string(tenant), subject)
 	if err != nil {
 		return err
 	}
@@ -455,6 +462,28 @@ func requireIssuableUserSubject(ctx context.Context, w Work, tenant identity.Ten
 	}
 	if !found || status != string(identity.StatusActive) || disposition != "idle" {
 		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// RequireIssuableUserSubjectStorage checks once, at startup, that the primary
+// holds what the coordinator's issuable-user check reads: the privacy
+// disposition column, unless the coordinator was composed with
+// IssuanceWithoutPrivacy. A missing column is UnavailableError.
+func (c *Coordinator) RequireIssuableUserSubjectStorage(ctx context.Context) error {
+	if c == nil || c.pool == nil || c.pool.Raw() == nil || ctx == nil {
+		return identity.InvalidInputError{Field: "issuable_user_subject_storage"}
+	}
+	if c.issuanceWithoutPrivacy {
+		return nil
+	}
+	var present bool
+	if err := c.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
+ WHERE attrelid=pg_catalog.to_regclass('identity.users') AND attname='privacy_disposition' AND NOT attisdropped)`).Scan(&present); err != nil {
+		return readFailure(ctx, err)
+	}
+	if !present {
+		return identity.UnavailableError{}
 	}
 	return nil
 }

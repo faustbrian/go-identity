@@ -135,7 +135,7 @@ func testCapabilityReservation(t *testing.T, ctx context.Context, pool *database
 		t.Helper()
 		c, command, plan := liveCapabilityReservation(t, p)
 		var err error
-		c, err = NewCoordinator(pool, c.registry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+		c, err = NewCoordinator(pool, c.registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 		if err != nil {
 			t.Fatal(err)
 		}

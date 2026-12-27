@@ -21,7 +21,7 @@ import (
 
 func testCoordinatorReservation(t *testing.T, ctx context.Context, pool *database.Pool) {
 	fixture, _, raw := coordinatorFixture(t)
-	config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 	c, err := NewCoordinator(pool, fixture.registry, config)
 	if err != nil {
 		t.Fatal(err)
@@ -420,7 +420,7 @@ func testCoordinatorPlanUpgrade(t *testing.T, ctx context.Context, parent *datab
 	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.user_attributes`).Scan(&fabricated); err != nil || fabricated != 0 {
 		t.Fatal("attribute upgrade fabricated old values")
 	}
-	c, err := NewCoordinator(pool, fixture.registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+	c, err := NewCoordinator(pool, fixture.registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 	if err != nil {
 		t.Fatal(err)
 	}

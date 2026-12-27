@@ -84,6 +84,14 @@ type CoordinatorConfig struct {
 	// validate direct-origin attribution first; select every active-TOTP writer.
 	// It neither enables OTP tracking nor enrolls older unattributed preparation.
 	TrackMFAActiveTOTPPreparationSubjects bool
+	// IssuanceWithoutPrivacy declares a deployment that composes no privacy
+	// schema (no privacy export, anonymization or deletion). Capability
+	// issuance then refuses only an absent or inactive user subject. By
+	// default issuance also refuses a pending privacy operation and needs the
+	// privacy disposition column; RequireIssuableUserSubjectStorage checks the
+	// selected mode once at startup, and a missing column is an error, never
+	// read as idle.
+	IssuanceWithoutPrivacy bool
 	// Hooks runs application before/after hooks for the operations listed in
 	// HookOperations, on the prepared-request path (request-key resolution then
 	// ExecutePreparedFeature). Both or neither must be set; other operations and
@@ -132,6 +140,7 @@ type Coordinator struct {
 	canonicalRequestMethod            string
 	canonicalSCIMBulk                 bool
 	trackLifecyclePositions           bool
+	issuanceWithoutPrivacy            bool
 	trackEmailVerificationHistory     bool
 	trackPhoneVerificationHistory     bool
 	trackMFAOTPLoginSubjects          bool
@@ -168,7 +177,7 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 	for version, key := range config.RetainedFingerprintKeys {
 		keys.retained[version] = key
 	}
-	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions}
+	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions, issuanceWithoutPrivacy: config.IssuanceWithoutPrivacy}
 	hooks, err := newOperationHooks(config.Hooks, config.HookOperations)
 	if err != nil {
 		return nil, err

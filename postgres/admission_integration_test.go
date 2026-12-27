@@ -28,7 +28,7 @@ func testCommandAdmissionPrimary(t *testing.T, ctx context.Context, pool *databa
 		}
 		return authorization.Decision{Outcome: outcome, Revision: 9}, nil
 	})}
-	c, err := NewCoordinator(pool, fixture.registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy})
+	c, err := NewCoordinator(pool, fixture.registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func testCommandAdmissionPrimary(t *testing.T, ctx context.Context, pool *databa
 	}
 	for _, admissionOnly := range []bool{false, true} {
 		p := *c.admissionPolicy
-		config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+		config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 		if admissionOnly {
 			config.AdmissionPolicy = &p
 		} else {

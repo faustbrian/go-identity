@@ -108,7 +108,7 @@ func TestRequestKeyIntegration(t *testing.T) {
 		}
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	})}
-	conf := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+	conf := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 	lookupKey := [32]byte{2}
 	requestKeys, err := NewRequestKeyConfig("test", lookupKey, policy)
 	if err != nil {

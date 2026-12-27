@@ -138,6 +138,11 @@ CREATE TABLE public.identity_test_break_glass_audit(
 			binding.CommandID, binding.AnonymousFlowID = commandID, ""
 			binding.OperationID, binding.SchemaID, binding.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
 			binding.RecordID, binding.UserID = "break-glass-organization", "named-recovery-recipient"
+			// The named recipient is the active user the break-glass grant is
+			// issued to; issuance requires that user.
+			if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1) ON CONFLICT DO NOTHING`, string(binding.TenantID), string(binding.UserID)); err != nil {
+				t.Fatal("seed the named recipient's active user", err)
+			}
 			binding.ActorID, binding.ActorKind = "authenticated-owner", authorization.SubjectUser
 			binding.PolicyID, binding.PolicyVersion, binding.CorrelationID = "break-glass-administration", 9, string(commandID)
 			var primary time.Time
@@ -161,7 +166,7 @@ CREATE TABLE public.identity_test_break_glass_audit(
 			if err != nil {
 				t.Fatal("register audit-only exact issuance participants", err)
 			}
-			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second,
+			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second,
 				LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)

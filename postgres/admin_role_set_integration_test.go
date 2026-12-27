@@ -195,7 +195,7 @@ func newAdminRoleFixture(t *testing.T) *adminRoleFixture {
 	log := &bytes.Buffer{}
 	catalog := &adminRoleCatalog{current: 9, roles: []authorization.RoleID{"auditor", "owner-role", "reader"}, statements: []authorization.StatementID{stmtRead, stmtWrite}}
 	service, err := NewAdminRoleService(pool, repository, adminRoleTenant, AdminRoleServiceConfig{
-		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
+		Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
 		Audit:       auditing, Lifecycle: outbox, Policy: policy,
 		Catalog:  catalog,
 		PolicyID: "identity-admin", AuditRetentionVersion: 1, KeyAuthority: [32]byte{7}, Clock: clock.System{}, SecurityLog: slog.New(slog.NewJSONHandler(log, nil)),
