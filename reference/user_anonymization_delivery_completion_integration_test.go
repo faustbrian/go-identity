@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
@@ -60,6 +61,16 @@ func proveReferenceDeliveryCompletion(t *testing.T, ctx context.Context, f liveS
 		t.Fatal("an owner application was recorded before the acknowledgement", err)
 	}
 	q := c.UserAnonymization.QueuedDelivery
+	// Submitted and outcome-unknown payloads are erasable only once due, so
+	// wait for the latest attributable deadline instead of racing it.
+	var latest *time.Time
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT max(expires_at) FROM identity.delivery_intents WHERE tenant_id=$1 AND identity.delivery_binding_user(binding_aad) COLLATE "C"=$2::identity.directory_id AND ciphertext IS NOT NULL AND state IN ('submitted','outcome-unknown')`,
+		string(scope.TenantID), string(scope.UserID)).Scan(&latest); err != nil {
+		t.Fatal("read the latest attributable delivery deadline", err)
+	}
+	if latest != nil {
+		time.Sleep(time.Until(*latest) + 50*time.Millisecond)
+	}
 	var completed deliverypg.UserAnonymizeDeliveryCompletionResult
 	for range 8 {
 		if _, err := worker.EraseQueued(ctx, scope, 16); err != nil {
