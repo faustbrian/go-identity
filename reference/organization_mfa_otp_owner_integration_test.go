@@ -90,7 +90,7 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 			t.Fatal("an OTP step-up that issues organization delete proofs was composed")
 		}
 		if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_mfa_otp_organization_delete" {
-			t.Fatal("an OTP delete selection was refused for another reason", err)
+			t.Fatal("an OTP delete selection was refused for another reason", err, invalid.Field)
 		}
 	} else {
 		t.Fatal("the OTP owner journey has no dependencies to compose the deletion refusal")

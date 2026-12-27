@@ -3,8 +3,10 @@ package reference
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -70,6 +72,11 @@ type mfaOTPEnrollmentState struct {
 func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState, evaluation risk.Evaluator, reset *passwordpg.ResetService, locales *localePreferenceState) (*mfaOTPEnrollmentState, error) {
 	if c.MFAOTPEnrollment == nil {
 		return nil, nil
+	}
+	// Organization deletion stays TOTP-only until its OTP profile exists; an
+	// OTP step-up that selects it is refused before any other check.
+	if active := c.MFAOTPEnrollment.ActiveStepUp; active != nil && slices.Contains(active.Native.OrganizationActions, auth.Purpose("identity.organization.delete")) {
+		return nil, identity.InvalidInputError{Field: "reference_mfa_otp_organization_delete"}
 	}
 	// The graph supplies the one shared FactorProfiles selection.
 	if c.MFAOTPEnrollment.Native.Profiles != (mfapg.FactorProfiles{}) {
