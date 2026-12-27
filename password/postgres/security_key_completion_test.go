@@ -52,3 +52,23 @@ func TestSecurityKeyCompletionBearerIssuerRefusesCSRFKey(t *testing.T) {
 		t.Fatal("bearer security-key completion accepted a CSRF key")
 	}
 }
+
+// securityKeyHolder is a comparable type whose field can hold an
+// uncomparable value.
+type securityKeyHolder struct{ value any }
+
+// A dependency comparison never panics: a comparable type holding an
+// uncomparable value is not the same dependency, even as itself.
+func TestSameSecurityKeyDependencyNeverPanics(t *testing.T) {
+	uncomparable := securityKeyHolder{value: map[string]int{"a": 1}}
+	if sameSecurityKeyDependency(uncomparable, uncomparable) {
+		t.Fatal("an uncomparable dependency value was the same")
+	}
+	same := securityKeyHolder{value: "policy"}
+	if !sameSecurityKeyDependency(same, same) || sameSecurityKeyDependency(same, securityKeyHolder{value: "other"}) {
+		t.Fatal("comparable dependency identity changed")
+	}
+	if !sameSecurityKeyDependency(nil, nil) || sameSecurityKeyDependency(same, nil) || sameSecurityKeyDependency(nil, same) {
+		t.Fatal("absent dependency identity changed")
+	}
+}

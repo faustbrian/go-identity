@@ -418,6 +418,8 @@ func sameSecurityKeyDependency(x, y any) bool {
 	if x == nil || y == nil {
 		return x == nil && y == nil
 	}
-	t := reflect.TypeOf(x)
-	return t == reflect.TypeOf(y) && t.Comparable() && x == y
+	// Value comparability also covers a comparable type whose interface
+	// field holds an uncomparable value, where == would panic.
+	vx, vy := reflect.ValueOf(x), reflect.ValueOf(y)
+	return vx.Type() == vy.Type() && vx.Comparable() && vy.Comparable() && x == y
 }
