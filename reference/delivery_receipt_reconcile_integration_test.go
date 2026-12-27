@@ -142,6 +142,50 @@ func referenceSignReceipt(t *testing.T, q deliverypg.SignedReceiptCallback) deli
 	return q
 }
 
+// settle records one authentic delivered receipt for the exact flow-bound
+// submitted intent, as its provider would, so the delivery confirms and
+// erases the payload through the native owner.
+func (p *referenceDeliveryReceiptProof) settle(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, intent string) {
+	t.Helper()
+	var subject, statusVersion, provider, providerVersion string
+	var generation int64
+	if err := stores.pool.Raw().QueryRow(ctx, `SELECT d.subject_id,d.status_version::text,h.generation,d.provider,d.provider_version::text
+ FROM identity.delivery_intents d JOIN identity.delivery_attempt_history h USING(deployment,tenant_id,effect_id)
+ WHERE d.tenant_id=$1 AND d.effect_id=$2 AND d.state='submitted' ORDER BY h.started_at DESC LIMIT 1`, otpTenant, intent).Scan(&subject, &statusVersion, &generation, &provider, &providerVersion); err != nil {
+		t.Fatal("the in-flight intent has no submitted attempt", err)
+	}
+	expected, err := strconv.ParseUint(statusVersion, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := strconv.ParseUint(providerVersion, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := deliverypg.ReceiptFlowOperation()
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := identity.CommandBinding{CommandID: command, TenantID: otpTenant, AnonymousFlowID: subject, RecordID: intent, ActorID: referenceReceiptActor,
+		ActorKind: authorization.SubjectServiceAccount, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion,
+		PolicyID: "otp-policy", PolicyVersion: 9, CorrelationID: string(command)}
+	scope := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: b.CorrelationID, Request: authorization.Request{Tenant: otpTenant,
+		Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: referenceReceiptActor}, Action: authorization.Action(op.OperationID),
+		Resource: authorization.Resource{Type: p.resource(), ID: authorization.ResourceID(subject)}}}
+	body, err := json.Marshal(map[string]any{"tenant_id": otpTenant, "provider": provider, "event_id": "reference-settle-" + intent, "intent_id": intent,
+		"generation": generation, "status": uint8(delivery.StateDelivered), "observed_at": time.Now().UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := referenceSignReceipt(t, deliverypg.SignedReceiptCallback{TenantID: otpTenant, Provider: provider, ProviderConfigVersion: version,
+		KeyID: referenceReceiptKeyID, SignedAt: time.Now().UTC(), Body: body})
+	request := deliverypg.ReceiptCommandRequest{Binding: b, ActorScope: scope, ExpectedStatusVersion: expected, Callback: callback}
+	if got, err := features.RecordDeliveryReceipt(ctx, request); err != nil || got != (delivery.ReceiptRecordResult{Advanced: true, State: delivery.StateDelivered}) {
+		t.Fatal("the in-flight intent's delivered receipt was not recorded", err, got)
+	}
+}
+
 func (p *referenceDeliveryReceiptProof) prove(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet) {
 	t.Helper()
 	var intent, subject, statusVersion, provider, providerVersion string

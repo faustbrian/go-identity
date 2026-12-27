@@ -1203,6 +1203,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.anonymizeGenuineMFAEstate = extensions.anonymizeGenuineMFAEstate
 	f.expiredDeliveryProof = extensions.anonymizeExpiredDelivery
 	f.deliveryCompletionProof = extensions.anonymizeDeliveryCompletion
+	if extensions.anonymizeDeliveryCompletion {
+		f.deliveryCompletionReceipt = &referenceDeliveryReceiptProof{permit: new(bool)}
+	}
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.organizationMFARead = extensions.organizationMFARead
 	f.organizationMFAReadHTTP = extensions.organizationMFAReadHTTP
@@ -1802,6 +1805,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = fixture.receipt.authorize(selectedAuthorization)
 	}
 	if receipt := extensions.deliveryReceipt; receipt != nil {
+		selectedAuthorization = receipt.authorize(selectedAuthorization)
+	}
+	if receipt := f.deliveryCompletionReceipt; receipt != nil {
 		selectedAuthorization = receipt.authorize(selectedAuthorization)
 	}
 	if fixture := extensions.emailOTPSendDelivery; fixture != nil && fixture.reconcile != nil {
@@ -3472,6 +3478,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	// After every provider profile is configured (phone adds its own).
 	if receipt := extensions.deliveryReceipt; receipt != nil {
+		receipt.configure(&c)
+	}
+	if receipt := f.deliveryCompletionReceipt; receipt != nil {
 		receipt.configure(&c)
 	}
 	if extensions.verificationHooks != "" {

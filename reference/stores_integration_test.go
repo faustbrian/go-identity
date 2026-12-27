@@ -54,7 +54,10 @@ type liveStores struct {
 	// deliveryCompletionProof drives the identity/delivery completion after
 	// the erasers: in the expired-delivery proof, or before the settlement
 	// sweep.
-	deliveryCompletionProof               bool
+	deliveryCompletionProof bool
+	// deliveryCompletionReceipt records the provider receipt that settles the
+	// target's in-flight signup message before the completion.
+	deliveryCompletionReceipt             *referenceDeliveryReceiptProof
 	signinOracle                          *signinOracleToggle
 	anonymizeGenuineMFAEstate             *referenceGenuineMFAEstateFixture
 	recomposeLegacySignupOutputMigration  func() reference.StoreSet

@@ -12,6 +12,7 @@ import (
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
+	"github.com/jackc/pgx/v5"
 )
 
 const referenceDeliveryCompletionKeyVersion = 43
@@ -61,6 +62,25 @@ func proveReferenceDeliveryCompletion(t *testing.T, ctx context.Context, f liveS
 		t.Fatal("an owner application was recorded before the acknowledgement", err)
 	}
 	q := c.UserAnonymization.QueuedDelivery
+	// The target's own signup message is still with its provider: settle it
+	// with an authentic delivered receipt, as the provider would, so the
+	// delivery confirms and erases it. Without a receipt it would hold the
+	// completion until its link expires.
+	if receipt := f.deliveryCompletionReceipt; receipt != nil {
+		rows, err := f.pool.Raw().Query(ctx, `SELECT d.effect_id FROM identity.registration_bindings r
+ JOIN identity.delivery_intents d ON d.tenant_id=r.tenant_id AND d.command_purpose=r.purpose AND d.command_id=r.command_id
+ WHERE r.tenant_id=$1 AND r.user_id=$2 AND r.purpose='identity.password.signup' AND d.effect_index=0 AND d.state='submitted' AND d.ciphertext IS NOT NULL`, string(scope.TenantID), string(scope.UserID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		intents, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, intent := range intents {
+			receipt.settle(t, ctx, f, features, intent)
+		}
+	}
 	// Submitted and outcome-unknown payloads are erasable only once due, so
 	// wait for the latest attributable deadline instead of racing it.
 	var latest *time.Time
@@ -137,6 +157,26 @@ func proveReferenceDeliveryCompletion(t *testing.T, ctx context.Context, f liveS
 	record := completed.Acknowledgement.Record()
 	if completed.State != deliverypg.UserAnonymizeDeliveryCompletionApplied || record.ConsumerID != "identity/delivery" || record.CascadeID != scope.CascadeID ||
 		record.Status != identity.LifecycleAcknowledgementApplied || record.EvidenceKeyVersion != referenceDeliveryCompletionKeyVersion {
+		// Name every payload still holding ciphertext, so a pending result
+		// points at the eraser or deadline it waits for.
+		rows, err := f.pool.Raw().Query(ctx, `SELECT deployment::text,state,command_purpose,effect_index::text,expires_at>clock_timestamp(),COALESCE(identity.delivery_binding_user(binding_aad)::text,'-') FROM identity.delivery_intents WHERE tenant_id=$1 AND ciphertext IS NOT NULL ORDER BY created_at`, string(scope.TenantID))
+		if err != nil {
+			t.Log("remaining payload query", err)
+		} else {
+			for rows.Next() {
+				var deployment, state, purpose, index, user string
+				var future bool
+				if err := rows.Scan(&deployment, &state, &purpose, &index, &future, &user); err != nil {
+					t.Log("remaining payload scan", err)
+					continue
+				}
+				t.Logf("remaining payload: deployment=%s state=%s purpose=%s effect=%s not_yet_due=%t target=%t", deployment, state, purpose, index, future, user == string(scope.UserID))
+			}
+			if err := rows.Err(); err != nil {
+				t.Log("remaining payload rows", err)
+			}
+			rows.Close()
+		}
 		t.Fatal("the released target's delivery consumer did not complete", completed.State, completed.Held)
 	}
 	var remaining int
