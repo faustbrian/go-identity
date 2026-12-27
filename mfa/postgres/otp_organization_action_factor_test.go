@@ -119,19 +119,34 @@ func TestActionFactorCurrentSQLNamesOnlyItsKinds(t *testing.T) {
 }
 
 // A TOTP organization source refuses an OTP proof, and an OTP source a TOTP
-// proof, before any IO: a delete proof of the wrong kind never reaches a
-// profile that would accept it.
+// proof, before any IO, so a delete proof of the wrong kind never reaches a
+// profile that would accept it. The original session passes the session
+// check, so the method check is what refuses: the matching-kind control gets
+// past both checks and stops only at the source's zero read budget.
 func TestOrganizationActionSourceRefusesTheOtherProofKind(t *testing.T) {
+	original := passwordMFALocaleFactorSession(t, "totp", "BgYGBgYGBgYGBgYGBgYGBg", 1, 1)
+	b, err := original.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, otp := range []bool{false, true} {
-		s := &EmailChangeFactorSource{trust: actionFactorTrust{audience: "reference-mfa", keys: map[string]ed25519.PublicKey{}}, source: &FactorVerificationSource{}, validator: &auth.AuthorityAuthenticator{}, action: "identity.organization.delete", otp: otp}
-		method := "otp"
-		if otp {
-			method = "totp"
+		s := &EmailChangeFactorSource{trust: actionFactorTrust{audience: "reference-mfa", keys: map[string]ed25519.PublicKey{}}, source: &FactorVerificationSource{}, validator: &auth.AuthorityAuthenticator{}, action: "identity.organization.archive", otp: otp}
+		use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(b.TenantID), Subject: string(b.UserID), Purpose: "identity.organization.archive", Audience: "reference-mfa"}, SessionID: b.SessionID, SessionVersion: b.Version, Action: "identity.organization.archive", MaximumAge: time.Minute}
+		if _, err := emailChangeSessionFactor(original, use, true); err != nil {
+			t.Fatal("the control session does not pass the session check", err)
 		}
-		proof := auth.ReauthenticationProof{Proof: auth.Proof{Method: method, Assurance: auth.AssuranceMultiFactor, Purpose: "identity.organization.delete", Audience: "reference-mfa"}, Action: "identity.organization.delete"}
-		use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Purpose: "identity.organization.delete", Audience: "reference-mfa"}, Action: "identity.organization.delete", MaximumAge: time.Minute}
-		if _, err := s.Prepare(t.Context(), proof, use, session.Session{}); !errors.As(err, new(identity.ForbiddenError)) {
+		proof := func(method string) auth.ReauthenticationProof {
+			return auth.ReauthenticationProof{Proof: auth.Proof{Method: method, Assurance: auth.AssuranceMultiFactor, Purpose: "identity.organization.archive", Audience: "reference-mfa"}, Action: "identity.organization.archive"}
+		}
+		own, other := "totp", "otp"
+		if otp {
+			own, other = "otp", "totp"
+		}
+		if _, err := s.Prepare(t.Context(), proof(other), use, original); !errors.As(err, new(identity.ForbiddenError)) {
 			t.Fatal("an organization source accepted the other proof kind", otp, err)
+		}
+		if _, err := s.Prepare(t.Context(), proof(own), use, original); err == nil || errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("the matching-kind control did not get past the method and session checks", otp, err)
 		}
 	}
 }
