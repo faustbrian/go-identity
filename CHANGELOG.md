@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `LifecycleAcknowledgementEvidenceKey.SameMaterial`, a constant-time
+  comparison of two keys' material that ignores their versions, so a
+  composition can refuse the same secret registered for two owners under
+  different versions. A zero key never matches.
+
 - Add `SCIMConnectionOrganizationDeletionOperations`, the exact record
   operations a service actor runs to delete a deleted organization's SCIM
   connection through the connection deletion cascade: admission, each

@@ -3,6 +3,7 @@ package identity
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -157,6 +158,17 @@ func NewLifecycleAcknowledgementEvidenceKey(version uint32, material [32]byte) (
 		return LifecycleAcknowledgementEvidenceKey{}, ErrInvalidLifecycleAcknowledgement
 	}
 	return LifecycleAcknowledgementEvidenceKey{version: version, key: material}, nil
+}
+
+// SameMaterial reports, in constant time, whether k and other hold the same
+// key material, whatever their versions: a holder of either can seal under
+// the other's version, so two owners that must not seal for each other need
+// distinct material. A zero key on either side reports false.
+func (k LifecycleAcknowledgementEvidenceKey) SameMaterial(other LifecycleAcknowledgementEvidenceKey) bool {
+	if !k.valid() || !other.valid() {
+		return false
+	}
+	return subtle.ConstantTimeCompare(k.key[:], other.key[:]) == 1
 }
 
 func (k LifecycleAcknowledgementEvidenceKey) valid() bool {

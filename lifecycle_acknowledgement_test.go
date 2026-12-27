@@ -324,3 +324,25 @@ func TestLifecycleAcknowledgementEvidenceKeyRedactionAndSerializationDenial(t *t
 		}
 	}
 }
+
+func TestLifecycleAcknowledgementEvidenceKeySameMaterialIgnoresVersion(t *testing.T) {
+	_, key, material := lifecycleAcknowledgementFixture(t)
+	otherVersion, err := NewLifecycleAcknowledgementEvidenceKey(8, material)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherMaterial, err := NewLifecycleAcknowledgementEvidenceKey(7, [32]byte{99})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !key.SameMaterial(key) || !key.SameMaterial(otherVersion) || !otherVersion.SameMaterial(key) {
+		t.Fatal("the same material under another version was not reported")
+	}
+	if key.SameMaterial(otherMaterial) || otherMaterial.SameMaterial(key) {
+		t.Fatal("different material was reported as the same")
+	}
+	var zero LifecycleAcknowledgementEvidenceKey
+	if key.SameMaterial(zero) || zero.SameMaterial(key) || zero.SameMaterial(zero) {
+		t.Fatal("a zero key reported shared material")
+	}
+}
