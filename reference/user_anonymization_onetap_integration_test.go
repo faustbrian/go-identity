@@ -61,7 +61,7 @@ func proveReferenceOneTapAnonymization(t *testing.T, ctx context.Context, f live
 		{`INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES(decode(md5('reference-onetap-anonymize'),'hex'),$1,'identity.oauth.onetap-start')`, []any{tenant}},
 		{`INSERT INTO ` + schema + `.onetap_callback_grants(tenant_id,flow_id,origin_command_id,origin_operation,issued_at,expires_at,proof_ciphertext,origin_user_id)
  VALUES($1,decode(md5('reference-onetap-anonymize-flow'),'hex'),decode(md5('reference-onetap-anonymize'),'hex'),'identity.oauth.onetap-start',
- clock_timestamp(),clock_timestamp()+interval '5 minutes',convert_to('sealed-proof','UTF8'),$2)`, []any{tenant, user}},
+ now(),now()+interval '5 minutes',convert_to('sealed-proof','UTF8'),$2)`, []any{tenant, user}},
 	} {
 		if _, err := f.pool.Raw().Exec(ctx, seed.sql, seed.args...); err != nil {
 			t.Fatal("seed the target's One Tap link custody", err)

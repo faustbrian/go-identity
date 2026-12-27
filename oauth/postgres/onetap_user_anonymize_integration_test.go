@@ -57,7 +57,7 @@ func newOneTapAnonymizationFixture(t *testing.T) oauthAnonymizationFixture {
  FROM unnest(ARRAY['a-open','a-erased','b-open','anonymous']) f`,
 		`INSERT INTO identity.commands(command_id,tenant_id,purpose) SELECT command_id,tenant_id,purpose FROM identity.identity_command_id_claims`,
 		`INSERT INTO onetap_rp.onetap_callback_grants(tenant_id,flow_id,origin_command_id,origin_operation,issued_at,expires_at,proof_ciphertext,origin_user_id)
- SELECT 'tenant',decode(md5('flow-'||f),'hex'),decode(md5('onetap-'||f),'hex'),'identity.oauth.onetap-start',clock_timestamp(),clock_timestamp()+interval '5 minutes',
+ SELECT 'tenant',decode(md5('flow-'||f),'hex'),decode(md5('onetap-'||f),'hex'),'identity.oauth.onetap-start',now(),now()+interval '5 minutes',
  convert_to('proof-'||f,'UTF8'),u FROM (VALUES('a-open','user-a'),('a-erased','user-a'),('b-open','user-b'),('anonymous',NULL)) v(f,u)`,
 		`UPDATE onetap_rp.onetap_callback_grants SET proof_ciphertext=NULL,erased_at=issued_at WHERE flow_id=decode(md5('flow-a-erased'),'hex')`,
 		`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
@@ -68,7 +68,7 @@ func newOneTapAnonymizationFixture(t *testing.T) oauthAnonymizationFixture {
  issued_at,expires_at,version)
  VALUES('tenant','txn-user-a',decode(md5('link-start-user-a'),'hex'),'identity.account.link-start','user-a','session-user-a',1,'issuer',3,
  'https://issuer.example','registered-client','https://rp.example/callback','query',1,sha256(convert_to('state','UTF8')),1,sha256(convert_to('pkce','UTF8')),
- decode('01','hex'),decode('02','hex'),decode('03','hex'),clock_timestamp(),clock_timestamp()+interval '5 minutes',1)`,
+ decode('01','hex'),decode('02','hex'),decode('03','hex'),now(),now()+interval '5 minutes',1)`,
 	} {
 		if _, err := db.Exec(ctx, statement); err != nil {
 			t.Fatal("seed One Tap custody", err)
