@@ -160,6 +160,11 @@ type workState struct {
 	privacyArchiveHoldSubjectsLocked bool
 	privacyArchiveHoldApplied        bool
 	issuedSessionPositionSubject     identity.UserID
+
+	// auditReasonCommand is the native password compromise command whose
+	// operator reason the success audit stages as free text; cleared with
+	// the other per-command state.
+	auditReasonCommand *identity.Command
 }
 
 // newWork is private: only the sole coordinator may call it after verifying
@@ -371,6 +376,7 @@ func invalidateWork(w Work) {
 		w.state.delivery.bytes = 0
 	}
 	w.state.counterCommand = nil
+	w.state.auditReasonCommand = nil
 	w.state.featureCommitCommand = nil
 	w.state.scimReconcileApplyPreparation = nil
 	w.state.featureApplyCommand = nil

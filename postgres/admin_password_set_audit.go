@@ -136,7 +136,10 @@ func passwordCompromiseCommandReason(w Work) (string, bool) {
 	if w.state.feature.Operation.OperationID != identity.PasswordCompromiseOperationID || w.state.feature.Contributor != native {
 		return "", false
 	}
-	spec, ok := w.state.counterCommand.Feature()
+	if w.state.auditReasonCommand == nil {
+		return "", false
+	}
+	spec, ok := w.state.auditReasonCommand.Feature()
 	if !ok || spec.Binding != w.state.binding || spec.Operation != w.state.feature.Operation {
 		return "", false
 	}
@@ -169,11 +172,14 @@ func validAdminPasswordSetStagedReason(w Work, reference string) bool {
 // reason: the administrator password set's, or the native password
 // compromise's.
 func stagedAdminPasswordSetReason(w Work) (string, bool) {
-	if w.state == nil || w.state.feature == nil || w.state.counterCommand == nil {
+	if w.state == nil || w.state.feature == nil {
 		return "", false
 	}
 	if w.state.feature.Operation != identity.AdminPasswordSetOperation() {
 		return passwordCompromiseCommandReason(w)
+	}
+	if w.state.counterCommand == nil {
+		return "", false
 	}
 	command := *w.state.counterCommand
 	spec, ok := command.AdminPasswordSetFeature()

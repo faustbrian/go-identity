@@ -34,7 +34,7 @@ func passwordCompromiseReasonWork(t *testing.T, contributor ContributorDescripto
 	if free {
 		registry.entries = []registeredContributor{{descriptor: freeTextAuditStub{}.Descriptor(), contributor: freeTextAuditStub{}}}
 	}
-	return Work{state: &workState{binding: spec.Binding, feature: &FeatureRegistration{Contributor: contributor, Operation: spec.Operation}, counterCommand: &command, registry: registry}}
+	return Work{state: &workState{binding: spec.Binding, feature: &FeatureRegistration{Contributor: contributor, Operation: spec.Operation}, auditReasonCommand: &command, registry: registry}}
 }
 
 func passwordCompromiseAuditRecord(t *testing.T, subject, reason string) audit.Record {
