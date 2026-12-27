@@ -46,7 +46,8 @@ are separate; this operation does not resurrect health after loss or restart.
 credentials are redacted, immutable after copying and non-serializable. No
 network IO or native health is established by construction. Alternatively select
 `Topology: "replicated-primary"` for the fixed primary plus one online replica,
-or `Topology: "cluster-single-shard"` for the fixed all-slot cluster profile below.
+or `Topology: "cluster-single-shard"` for the fixed all-slot cluster profile below,
+or `Topology: "cluster"` for the multi-shard profile below.
 Sentinel, automatic failover and other cluster profiles are rejected, not
 approximated; an empty topology remains invalid.
 Call `CheckTopology(ctx)` at startup and from readiness. It runs the same
@@ -493,3 +494,29 @@ history, and the PostgreSQL owner emits the lifecycle events
 old digest key remains unproven, and cancellation/ambiguity, a supported Valkey
 version matrix (only 9.1 is tested), exact coverage and mutation,
 clean-consumer/source-pin and release checks remain pending.
+
+### Multi-shard cluster profile
+
+`TopologyCluster` selects a cluster of primaries without replicas. The
+configured endpoint is only the seed: `CheckTopology` reads every primary's
+node ID, announced DNS hostname, client port, config epoch and exact slot
+ranges, one page per node from a single `CLUSTER NODES` snapshot, and
+freezes a map in which every slot has exactly one connected primary. It
+refuses replicas, failing, handshaking or address-less nodes, migrating or
+importing slots, IP-only or non-canonical hostnames, more than 64 shards,
+slot ranges whose text exceeds 128 bytes, and pages from different
+snapshots. Each shard gets its own owner connection pool, with the
+announced hostname as its TLS server name, and its own profile, which pins
+the shard's exact slot ownership and the shard count besides the node and
+epoch continuity of the single-shard profile.
+
+A decision is atomic within one hash slot. Every key of a decision shares
+one hash tag, so it runs as one EVAL on the owning primary; a plan whose
+keys span slots fails before IO. Operations before the first map are
+unavailable. MOVED, ASK, TRYAGAIN and CLUSTERDOWN deny as unknown and are
+never followed; with any failed profile or lost continuity they retire only
+that shard and mark the map stale, while other shards keep serving. Only the
+next `CheckTopology`, at startup or readiness, may rebuild the map: it
+re-reads complete coverage and verified hostnames and accepts the new map
+only if the cluster epoch and every retained node's config epoch moved
+forward and every new shard passes its profile.

@@ -36,7 +36,7 @@ func TestReplicatedPrimaryPublicSelection(t *testing.T) {
 	if _, _, err := owner.PrimaryAuthorities(); err != nil {
 		t.Fatal("selected owner lacks original paired authority graph", err)
 	}
-	for _, topology := range []string{"", "replicated", "cluster", "sentinel"} {
+	for _, topology := range []string{"", "replicated", "cluster-auto", "sentinel"} {
 		config.Topology = topology
 		if _, err := NewVelocityRecovery(config); !errors.Is(err, risk.ErrInvalidPolicy) {
 			t.Fatal("unimplemented topology silently approximated", topology, err)

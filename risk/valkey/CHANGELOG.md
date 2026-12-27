@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `TopologyCluster`: a multi-shard cluster of primaries without replicas.
+  `CheckTopology` reads a frozen slot map from the configured seed: every
+  slot owned by exactly one connected primary, each announcing a DNS
+  hostname verified against the configured trust, with no replicas,
+  failing nodes or migrating slots. Each decision runs as one EVAL on the
+  primary owning its one hash slot; a plan whose keys span slots fails
+  before IO. A redirect, a failed profile or lost continuity retires only
+  that shard and marks the map stale. Only the next `CheckTopology` may
+  rebuild the map, after full re-verification and only when the cluster
+  and node epochs moved forward. Operations before the first map are
+  unavailable.
 - Add `ReplayHorizon`, the one-hour life of the velocity probe and replay
   keys the mutation and recovery replay scripts write.
 

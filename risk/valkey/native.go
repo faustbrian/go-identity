@@ -41,6 +41,10 @@ type nativeTransportConfig struct {
 	timeout    time.Duration
 	poolSize   int
 	topology   string
+	// shardSlots and shardCount select one frozen primary of a TopologyCluster
+	// map; empty shardSlots selects the routing seed.
+	shardSlots string
+	shardCount int
 }
 
 func (nativeTransportConfig) Format(s fmt.State, _ rune) {
@@ -78,6 +82,7 @@ type nativeTransport struct {
 	closed, cleanupComplete bool
 	drained                 chan struct{}
 	topologyProbe           topologyProbe
+	router                  *clusterRouter
 }
 type nativeConnection struct {
 	raw     net.Conn
@@ -92,7 +97,10 @@ func (*nativeTransport) MarshalJSON() ([]byte, error) { return nil, risk.ErrSens
 func (*nativeTransport) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
 
 func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
-	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary || c.topology == TopologyClusterSingleShard
+	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary || c.topology == TopologyClusterSingleShard || c.topology == TopologyCluster
+	if c.topology == TopologyCluster && c.shardSlots != "" && (c.shardCount < 1 || c.shardCount > clusterMaximumShards || len(c.shardSlots) > 128) || c.topology != TopologyCluster && (c.shardSlots != "" || c.shardCount != 0) {
+		return nil, risk.ErrInvalidPolicy
+	}
 	if len(c.endpoint) < 1 || len(c.endpoint) > 512 || c.timeout < 100*time.Millisecond || c.timeout > 10*time.Second || c.poolSize < 1 || c.poolSize > 200 || !supportedTopology || !boundedScope(c.credential.username) || len(c.credential.password) < 1 || len(c.credential.password) > 4096 || c.tls == nil {
 		return nil, risk.ErrInvalidPolicy
 	}
@@ -118,6 +126,9 @@ func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
 	owner := &nativeTransport{config: c, address: u.Host, slots: make(chan *nativeConnection, c.poolSize), lifetime: lifetime, cancel: cancel, drained: make(chan struct{})}
 	for range c.poolSize {
 		owner.slots <- nil
+	}
+	if c.topology == TopologyCluster && c.shardSlots == "" {
+		owner.router = &clusterRouter{seed: owner}
 	}
 	owner.dial = func(ctx context.Context, address string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: c.timeout, KeepAlive: -1}).DialContext(ctx, "tcp", address)
@@ -192,6 +203,9 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 	}
 	if ctx == nil {
 		return nil, risk.ErrInvalidContext
+	}
+	if t.router != nil {
+		return t.router.run(ctx, script, keys, args, readOnly)
 	}
 	bounded, cancel := context.WithTimeout(ctx, t.config.timeout)
 	defer cancel()
@@ -283,7 +297,7 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 		// and caller cancellation stay per-operation unknown outcomes, as in
 		// standalone; the frozen epochs catch real moves at the next profile.
 		if errors.Is(evalErr, errNativeClusterRouting) {
-			if t.config.topology == TopologyClusterSingleShard {
+			if t.config.topology == TopologyClusterSingleShard || t.config.topology == TopologyCluster {
 				_ = t.loseContinuity()
 			}
 			return nil, ErrOutcomeUnknown
@@ -427,7 +441,7 @@ func (t *nativeTransport) open(ctx context.Context) (*nativeConnection, error) {
 	}
 	hello, helloErr := readNativeFrame(cell.reader)
 	mode := "standalone"
-	if t.config.topology == TopologyClusterSingleShard {
+	if t.config.topology == TopologyClusterSingleShard || t.config.topology == TopologyCluster {
 		mode = "cluster"
 	}
 	validHello := helloErr == nil && nativeHello(hello, mode)
@@ -451,6 +465,11 @@ func (t *nativeTransport) close(ctx context.Context) error {
 	}
 	if ctx == nil {
 		return risk.ErrInvalidContext
+	}
+	if t.router != nil {
+		if err := t.router.close(ctx); err != nil {
+			return err
+		}
 	}
 	bounded, cancel := context.WithTimeout(ctx, t.config.timeout)
 	defer cancel()

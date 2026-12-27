@@ -61,7 +61,12 @@ func (t *nativeTransport) checkTopology(ctx context.Context, now func() time.Tim
 	if !p.at.IsZero() && now().Sub(p.at) < topologyProbeInterval {
 		return p.result
 	}
-	result := t.probeTopology(ctx)
+	var result error
+	if t.router != nil {
+		result = t.router.check(ctx)
+	} else {
+		result = t.probeTopology(ctx)
+	}
 	if ctx.Err() != nil {
 		// The caller's own cancellation says nothing about the endpoint.
 		return ctx.Err()
@@ -102,7 +107,7 @@ func (t *nativeTransport) probeTopology(ctx context.Context) error {
 	done := make(chan struct{})
 	stop := context.AfterFunc(bounded, func() { _ = cell.raw.Close(); close(done) })
 	defer stopCallback(stop, done)
-	values, err := cell.eval(nativeProfileScript, nil, profileArgs(t.config.topology))
+	values, err := cell.eval(nativeProfileScript, nil, profileArgs(t.config))
 	if err != nil || bounded.Err() != nil {
 		return ErrUnavailable
 	}

@@ -26,7 +26,7 @@ func (t *nativeTransport) checkProfile(cell *nativeConnection) error {
 	if lost {
 		return errNativeContinuity
 	}
-	values, err := cell.eval(nativeProfileScript, nil, profileArgs(t.config.topology))
+	values, err := cell.eval(nativeProfileScript, nil, profileArgs(t.config))
 	if err != nil {
 		return t.loseContinuity()
 	}
@@ -56,9 +56,12 @@ type profileFacts struct {
 	evictions                                                     uint64
 }
 
-// profileArgs selects the profile script mode for a topology.
-func profileArgs(topology string) []string {
-	switch topology {
+// profileArgs selects the profile script mode for a transport: a cluster
+// shard also passes its frozen slot ownership and the frozen shard count.
+func profileArgs(c nativeTransportConfig) []string {
+	switch c.topology {
+	case TopologyCluster:
+		return []string{TopologyCluster, c.shardSlots, strconv.Itoa(c.shardCount)}
 	case TopologyReplicatedPrimary:
 		return []string{TopologyReplicatedPrimary}
 	case TopologyClusterSingleShard:
@@ -75,7 +78,7 @@ func parseProfile(topology string, values []string) (profileFacts, bool) {
 	switch topology {
 	case TopologyReplicatedPrimary:
 		fields = 3
-	case TopologyClusterSingleShard:
+	case TopologyClusterSingleShard, TopologyCluster:
 		fields = 5
 	}
 	zero := strings.Repeat("0", 40)
