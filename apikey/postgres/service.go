@@ -314,6 +314,15 @@ func (s *Service) manage(ctx context.Context, r apikey.CreateRequest, mutation *
 		if s.update != nil && (s.update.OrganizationID != organizationID || organizationID == "" && record.Owner.Spec().UserID != b.UserID) {
 			return out, apikey.ErrDenied
 		}
+		if s.update != nil && s.isRetainedRevision(profile) {
+			// Updating a retained key needs its live verification lease: the
+			// selected profile carries the migration cutoff. After it the stored
+			// profile still recovers an original committed update, while a new
+			// one is refused in prepare. It never renews the cutoff.
+			if selected, e := s.selectedConfiguration(profile.Spec().ID, profile.Spec().Revision); e == nil {
+				profile = selected
+			}
+		}
 		if revoke || s.update != nil {
 			s = s.withConfiguration(profile)
 		}

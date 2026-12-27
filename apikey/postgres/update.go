@@ -64,8 +64,10 @@ func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.Up
 	}
 	configuration := s.config().Configuration
 	if result.Record != nil {
+		// The stored revision decodes the original result; a retained key's
+		// committed update stays readable after the cutoff without granting use.
 		var err error
-		configuration, err = s.selectedConfiguration(result.Record.ConfigurationID, result.Record.ConfigurationRevision)
+		configuration, err = s.historicalConfiguration(result.Record.ConfigurationID, result.Record.ConfigurationRevision)
 		if err != nil {
 			return apikey.UpdateResult{}, identity.UnavailableError{}
 		}
@@ -77,6 +79,16 @@ func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.Up
 }
 
 func (p *creationPhase) updating() bool { return p.service.update != nil }
+
+// grantWithin reports whether every permission in grant is also in ceiling.
+func grantWithin(grant, ceiling []string) bool {
+	for _, permission := range grant {
+		if !slices.Contains(ceiling, permission) {
+			return false
+		}
+	}
+	return true
+}
 
 func (p *creationPhase) advancesAuthority() bool {
 	return p.mutation != nil && (!p.updating() || p.input.QuotaReduction != nil || p.input.PreviousRecord != nil && !slices.Equal(p.input.PreviousRecord.Grant, p.input.Record.Grant))

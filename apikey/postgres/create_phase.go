@@ -242,6 +242,12 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 			if err != nil {
 				return err
 			}
+			// A retained key updates only within its live verification lease
+			// and can only keep or narrow its grant: widening it would be new
+			// issuance, which only the current revision performs.
+			if s.isRetainedRevision(c.Configuration) && (!c.Configuration.AllowsVerificationAt(verified) || !grantWithin(record.Grant, prior.Grant)) {
+				return apikey.ErrDenied
+			}
 			if record.AuthorityVersion != prior.AuthorityVersion && authority.Version == ^uint64(0) {
 				return apikey.ErrDenied
 			}
@@ -511,8 +517,10 @@ func (p *creationPhase) requireConfigurationFence(ctx context.Context, w kernel.
 	}
 	rows.Close()
 	configuration := fence.configuration
-	retainedRevocation := p.revocation && p.service.isRetainedRevision(configuration)
-	if retainedRevocation {
+	retained := p.service.isRetainedRevision(configuration)
+	retainedRevocation := p.revocation && retained
+	retainedUpdate := p.updating() && retained
+	if retainedRevocation || retainedUpdate {
 		configuration = p.service.authorityConfiguration(configuration)
 	}
 	want, _ := configurationDigest(configuration)
@@ -525,6 +533,11 @@ func (p *creationPhase) requireConfigurationFence(ctx context.Context, w kernel.
 	}
 	if retainedRevocation {
 		return p.service.requireRetainedTerminalAuthority(ctx, w, p.input.Binding.TenantID, expected)
+	}
+	if retainedUpdate {
+		// A live retained key keeps its exact enabled child and its cutoff
+		// at database time; the update writes neither.
+		return p.service.requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, expected)
 	}
 	return nil
 }

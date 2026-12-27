@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `Update` now updates a retained-revision key in place at its own stored
+  revision, within its live verification lease: the selected retained
+  profile, the enabled retained row and its cutoff at database time. A
+  retained key can keep or narrow its grant but not widen it. After the
+  cutoff, or with the retained row disabled, a new update is a definite
+  `ErrDenied`, while the retry of an update committed before the cutoff
+  returns its original receipt. The retained row and its cutoff are never
+  rewritten, and the key keeps its revision and expiry.
+
 - `ReconcilePermissionReduction` again reports a reduction that has not
   committed as unknown: a missing effect row means purged evidence, and
   `ErrRetryHorizonExpired`, only when the coordinator's retained claim

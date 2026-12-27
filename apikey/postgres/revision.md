@@ -87,8 +87,11 @@ stays unreadable rather than being decoded historically.
 A finite attempt committed before the cutoff and retried after it returns its
 original receipt and debit with no principal and no second debit. A fresh
 attempt after the cutoff returns `ErrDebitOutcomeUnknown`, as a disabled
-configuration does. Rotate and Update of retained keys and permission reduction
-on them are not part of this profile and fail closed.
+configuration does. `Update` changes a retained key in place at its own revision while its
+verification lease holds (enabled retained row, before the cutoff); it keeps
+or narrows the grant, never widens it, and rewrites neither the retained row
+nor the cutoff. Rotate of retained keys and permission reduction on them are
+not yet part of this profile and fail closed.
 
 The existing USER and organization source observations/fences also preserve the
 cutoff. They cannot reset it by copying a selected configuration or taking a
