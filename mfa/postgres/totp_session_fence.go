@@ -40,7 +40,7 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 }
 
 func nativeTOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	if nativeTOTPPreferenceFactorConsumer(b, f, life) || organizationSelectionTOTPFactorConsumer(b, f, life) || oauthLogoutStartFactorConsumer(b, f, life) || oidcEndSessionFactorConsumer(b, f, life) {
+	if sessionOwnedFactorConsumer(b, f, life) {
 		return true
 	}
 	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) {
@@ -133,19 +133,4 @@ func readSessionFactorRow(rows *kernel.WorkRows, value *string) error {
 		return identity.UnavailableError{}
 	}
 	return nil
-}
-
-// organizationSelectionTOTPFactorConsumer admits only the organization
-// membership owner's self-session active-organization selection: the session
-// user acts for itself on its own session record, advancing that record by one
-// version. The session owner binds RecordID to the selected session itself.
-func organizationSelectionTOTPFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	operation := identity.FeatureOperation{Owner: "organization", OperationID: "identity.organization.active-set", SchemaID: "organization-active-selection", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
-	if f.Contributor != (kernel.ContributorDescriptor{Owner: "organization/postgres", ContractID: "organization.membership", Version: 1}) || f.Operation != operation || b.ValidateFor(operation) != nil {
-		return false
-	}
-	if b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) || b.RecordID == "" || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) {
-		return false
-	}
-	return life == (kernel.LifecyclePlan{EventType: "session.organization_changed.v1", BeforeVersion: life.BeforeVersion, AfterVersion: life.BeforeVersion + 1})
 }

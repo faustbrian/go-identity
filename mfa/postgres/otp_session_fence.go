@@ -95,6 +95,5 @@ func nativeOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureR
 // the selected OTP MFA actions, OAuth logout start, the last-login
 // preference, organization selection and OIDC end-session.
 func otpSessionOwnedFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	return nativeOTPSessionFactorConsumer(b, f) || oauthLogoutStartFactorConsumer(b, f, life) || nativeTOTPPreferenceFactorConsumer(b, f, life) ||
-		organizationSelectionTOTPFactorConsumer(b, f, life) || oidcEndSessionFactorConsumer(b, f, life)
+	return nativeOTPSessionFactorConsumer(b, f) || sessionOwnedFactorConsumer(b, f, life)
 }

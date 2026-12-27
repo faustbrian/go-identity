@@ -61,7 +61,7 @@ func TestSecurityKeyFenceAdmitsSessionOwnedConsumersOnly(t *testing.T) {
 	if !otpSessionOwnedFactorConsumer(binding(disable, ""), management, kernel.LifecyclePlan{}) {
 		t.Fatal("the OTP fence lost its selected disable action")
 	}
-	if securityKeySessionFactorAllowed(binding(disable, ""), management, kernel.LifecyclePlan{}) || sessionOwnedSecurityKeyFactorConsumer(binding(disable, ""), management, kernel.LifecyclePlan{}) {
+	if securityKeySessionFactorAllowed(binding(disable, ""), management, kernel.LifecyclePlan{}) || sessionOwnedFactorConsumer(binding(disable, ""), management, kernel.LifecyclePlan{}) {
 		t.Fatal("an MFA management action reached the security-key fence")
 	}
 }
