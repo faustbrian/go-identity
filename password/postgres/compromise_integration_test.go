@@ -211,6 +211,15 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		if c, k, e, au := effects(); c != 1 || k != 1 || e != 1 || au != 1 {
 			t.Fatal("the compromise did not commit one evidence row, cascade with nine pending consumers, event and audit record", c, k, e, au)
 		}
+		// The operator's reason is erasable free text: the digest-bound record
+		// carries only the reference, and the text sits beside it for the user.
+		var reference, text, subject string
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT convert_from(r.canonical_record,'UTF8')::jsonb->'attributes'->>'admin.reason',t.free_text,t.subject_id
+ FROM audit.records r JOIN audit.record_free_text t ON t.record_id=r.record_id AND t.attribute_key='admin.reason'
+ WHERE r.action='identity.password.mark_compromised'`).Scan(&reference, &text, &subject); err != nil ||
+			reference != kernel.AuditFreeTextReference || text != r.Reason || subject != string(f.user) {
+			t.Fatal("the compromise reason was not kept as erasable free text beside its record", reference, subject, err)
+		}
 		if denied, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password ")); err == nil && denied.State == auth.SignInStateAuthenticated {
 			t.Fatal("a compromised password still signed in")
 		}
