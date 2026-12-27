@@ -71,7 +71,7 @@ func TestClusterRoutingLiveValkey(t *testing.T) {
 	open := func(address string) *nativeConnection {
 		t.Helper()
 		config := transport.config
-		config.endpoint, config.topology = "rediss://localhost:"+address, TopologyClusterSingleShard
+		config.endpoint, config.topology, config.clusterHosts = "rediss://localhost:"+address, TopologyClusterSingleShard, nil
 		management, err := newNativeTransport(config)
 		if err != nil {
 			t.Fatal("invalid private cluster fixture transport", err)
