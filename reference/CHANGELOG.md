@@ -78,7 +78,7 @@
   go-audit keeps about the user and applies the audit acknowledgement to the
   identity owner. Admin password set records written before go-audit
   migration 000016 hold their reason inside the record; the worker counts
-  them across every password credential the user held and they leave only
+  them across every password reference, enabled or not, and they leave only
   through retention deletion. Grant the identity primary go-audit's
   `FreeTextPrivilegeSQL` eraser and `UserAnonymizeAuditPrivilegeSQL`;
   startup refuses user anonymization without them. Run `Contribute` on a

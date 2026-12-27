@@ -100,9 +100,10 @@ func (w *UserAnonymizationAuditWorker) enter(ctx context.Context, tenant identit
 	return call, done, state, nil
 }
 
-// userAnonymizationAuditCredentials reads every password credential the
-// user ever held. Credential references are disabled, never deleted, so a
-// replaced credential's admin password set records are still counted.
+// userAnonymizationAuditCredentials reads every password credential
+// reference of the user, enabled or not. References are disabled, never
+// deleted, so a disabled credential's admin password set records are still
+// counted.
 type userAnonymizationAuditCredentials struct{}
 
 func (userAnonymizationAuditCredentials) UserAnonymizeAuditCredentialIDs(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) ([]string, error) {
@@ -145,8 +146,21 @@ func composeUserAnonymizationAudit(d ReferenceDependencies, n *UserAnonymization
 // primary lacks the audit erasure grants, so a missing grant fails readiness
 // instead of every cascade at run time.
 func (s StoreSet) requireUserAnonymizationAuditPrivileges(ctx context.Context) error {
+	return requireAuditErasurePrivileges(ctx, s.state.pool.Raw())
+}
+
+type auditPrivilegeReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// requireAuditErasurePrivileges needs schema USAGE as well: function and
+// table privileges are granted independently of it, and without it every
+// call into the audit schema fails. The qualified lookups below would also
+// raise without it; the explicit term states the requirement.
+func requireAuditErasurePrivileges(ctx context.Context, q auditPrivilegeReader) error {
 	var ok bool
-	err := s.state.pool.Raw().QueryRow(ctx, `SELECT
+	err := q.QueryRow(ctx, `SELECT
+ has_schema_privilege('audit','USAGE') AND
  has_function_privilege('audit.erase_record_free_text(text,text,integer)','EXECUTE') AND
  has_function_privilege('audit.count_retained_admin_reasons(text,text[])','EXECUTE') AND
  has_table_privilege('audit.user_anonymize_audit','SELECT,INSERT,UPDATE')`).Scan(&ok)

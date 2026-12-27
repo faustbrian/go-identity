@@ -29,7 +29,7 @@ func referenceAuditAnonymizationKeys() *reference.UserAnonymizationAuditConfig {
 
 // proveReferenceAuditAnonymization seeds an admin password set record written
 // before go-audit migration 000016, with the reason inside the digest-bound
-// record, about a password credential the target no longer holds. The
+// record, about a disabled password credential reference of the target. The
 // composed credential source still finds it, so the consumer counts it as
 // retained, acknowledges Applied and the identity owner applies the receipt.
 func proveReferenceAuditAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult) {
@@ -40,10 +40,10 @@ func proveReferenceAuditAnonymization(t *testing.T, ctx context.Context, f liveS
 	}
 	r := admitted.UserAnonymize
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
-	const replaced = "reference-audit-replaced-credential"
+	const disabled = "reference-audit-disabled-credential"
 	if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled)
- VALUES($1,$2,$3,1,'identity/password',2,false)`, string(scope.TenantID), string(scope.UserID), replaced); err != nil {
-		t.Fatal("seed the target's replaced password credential", err)
+ VALUES($1,$2,$3,1,'identity/password',2,false)`, string(scope.TenantID), string(scope.UserID), disabled); err != nil {
+		t.Fatal("seed the target's disabled password credential", err)
 	}
 	sink, err := auditpg.New(f.pool.Raw(), auditpg.Config{})
 	if err != nil {
@@ -54,7 +54,7 @@ func proveReferenceAuditAnonymization(t *testing.T, ctx context.Context, f liveS
 		t.Fatal(err)
 	}
 	record, err := builder.Build(audit.RecordInput{OccurredAt: time.Now().UTC().Add(-time.Hour), Action: auditpg.AdminPasswordSetAction, Outcome: audit.OutcomeSucceeded,
-		Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: "reference-audit-admin"}, Subject: audit.SubjectInput{Type: "credential", ID: replaced},
+		Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: "reference-audit-admin"}, Subject: audit.SubjectInput{Type: "credential", ID: disabled},
 		Context: audit.ContextInput{TenantID: string(scope.TenantID)}, Changes: audit.ChangeSetInput{Redacted: true},
 		Attributes: map[string]string{"admin.reason": "reference-audit-legacy-reason", "retention.class": "protected"}})
 	if err != nil {
