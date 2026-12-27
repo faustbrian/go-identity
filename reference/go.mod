@@ -28,14 +28,14 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261226041129-3e79ed088089
 	github.com/faustbrian/go-identity/email v0.0.0-20261226050740-f7fc6a392ddb
-	github.com/faustbrian/go-identity/http v0.0.0-20261224141529-7d1e472c7325
+	github.com/faustbrian/go-identity/http v0.0.0-20261227235227-2a7f9273d006
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7
 	github.com/faustbrian/go-identity/http/authorization v0.0.0-20261223181503-aa88209e7dec
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261222155206-7bda0e5a7f1b
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd61764745
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261224162608-ab743e35a1ed
-	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261227141251-37182aef59b5
+	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261227235227-2a7f9273d006
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261226065547-f56c1238fc4d
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261223231548-2b94f4053ec8
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261224100044-494ba2f72835
@@ -53,8 +53,8 @@ require (
 	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261224151401-e513a0198aaa
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261227124420-7bf7b02431c5
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261227141251-37182aef59b5
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261227220918-4ee356f393b1
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261227220918-4ee356f393b1
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261227084142-921bab237265
