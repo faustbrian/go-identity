@@ -82,6 +82,15 @@ func installPasswordCompromiseStorage(t *testing.T, ctx context.Context, pool *d
 			}
 		}
 	}
+	// The coordinator records each compromise consumer's acknowledgement in
+	// the same commit, after the cascade storage.
+	acknowledgements, err := (kernel.StatusConsumerAcknowledgementMigrationSource{Version: 22}).Load(ctx)
+	if err != nil || len(acknowledgements) != 1 {
+		t.Fatal("status consumer acknowledgement history", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, acknowledgements[0].UpSQL()); err != nil {
+		t.Fatal("install the status consumer acknowledgements", err)
+	}
 }
 
 // testPasswordCompromiseCascade is the cascade policy the tests' compromise

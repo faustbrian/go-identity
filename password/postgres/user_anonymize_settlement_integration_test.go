@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/faustbrian/go-authorization/v3"
 	auditpg "github.com/faustbrian/go-audit/postgres"
+	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
@@ -99,9 +99,11 @@ func testUserAnonymizePasswordSettlement(t *testing.T, ctx context.Context, pool
 		t.Fatal(err)
 	}
 	policy := &kernel.CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 5, Authorization: passwordSettlementPolicy{}}
-	caller := authorization.DecisionContext{PolicyRevision: 5, Request: authorization.Request{Tenant: authorization.TenantID(scope.TenantID),
+	// The settlement service decides each scope for its own tenant and user;
+	// the caller fixes only the service-account subject, action and revision.
+	caller := authorization.DecisionContext{PolicyRevision: 5, Request: authorization.Request{
 		Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AQEBAQEBAQEBAQEBAQEBAQ"},
-		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(scope.UserID)}}}
+		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID)}}
 	settlement, err := kernel.NewUserAnonymizeSettlementService(kernel.UserAnonymizeSettlementServiceConfig{Pool: pool, Audit: audits, Lifecycle: lifecycle,
 		Coordinator: kernel.CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
 			RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy},
