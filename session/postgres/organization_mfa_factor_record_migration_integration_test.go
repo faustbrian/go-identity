@@ -171,7 +171,7 @@ func TestOrganizationMFAPasswordFactorRecordMigrationPostgres(t *testing.T) {
 				controlled("cookie-"+method, record)
 			}
 			if tc.trustedDevice {
-				controlled("trusted-device", trustedDeviceRecordFixture(t, false))
+				controlled("trusted-device", organizationMFAFactorTrustedDevice(t))
 			}
 			if organizationMFAFactorRow(t, ctx, pool) != retained {
 				t.Fatal("migration rewrote a stored record")
@@ -409,4 +409,43 @@ func organizationMFAFactorAuthority(t *testing.T, record session.Session) json.R
 		t.Fatal(err)
 	}
 	return stored["Authority"]
+}
+
+// organizationMFAFactorTrustedDevice is the trusted-device record fixture at
+// the stored row's session and family versions, so only its record kind and
+// the selection differ from the seeded password/MFA row.
+func organizationMFAFactorTrustedDevice(t *testing.T) session.Session {
+	t.Helper()
+	device := trustedDeviceRecordFixture(t, false)
+	spec, err := device.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeded, err := organizationMFAFactorRecordFixture(t, "totp", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := seeded.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.TenantID != row.TenantID || spec.UserID != row.UserID || spec.FamilyID != row.FamilyID || spec.SessionID != row.SessionID {
+		t.Fatal("trusted-device fixture does not share the seeded session identity")
+	}
+	// The authority snapshot binds the session and family versions too, as
+	// in password_mfa_migration_integration_test.
+	spec.Version, spec.FamilyVersion = row.Version, row.FamilyVersion
+	vector, err := spec.Authority.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vector.Session.Version, vector.SessionFamily.Version = row.Version, row.FamilyVersion
+	if spec.Authority, err = session.NewAuthoritySnapshot(vector); err != nil {
+		t.Fatal(err)
+	}
+	record, err := session.NewSessionWithTrustedDevice(spec, device.TrustedDeviceAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
 }
