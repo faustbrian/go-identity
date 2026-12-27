@@ -126,6 +126,63 @@ type OrganizationDeletionClosureConfiguration struct {
 	// ImpersonationEvidenceKey seals the identity/impersonation consumer,
 	// required when Impersonation is composed.
 	ImpersonationEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	// ExternalConsumerKeys holds the evidence keys, current and retained,
+	// of each composed consumer the reconciler does not run; such a consumer
+	// acknowledges through OrganizationDeletionClosure. Every one needs its
+	// own entry, and no other consumer may have one. The closure records an
+	// acknowledgement only under its own consumer's keys, so no key may
+	// belong to two consumers.
+	ExternalConsumerKeys map[string][]identity.LifecycleAcknowledgementEvidenceKey
+}
+
+// organizationDeletionConsumerKeys returns each composed consumer's own
+// evidence keys: the reconciled consumers' configured keys, audit's retained
+// snapshot and the external consumers' entries. A composed consumer without
+// keys, an external entry for a consumer that is reconciled or not
+// composed, or a key two consumers share is refused.
+func organizationDeletionConsumerKeys(composed, reconciled []string, k OrganizationDeletionClosureConfiguration) (map[string][]identity.LifecycleAcknowledgementEvidenceKey, error) {
+	refused := identity.InvalidInputError{Field: "reference_organization_deletion_consumer_keys"}
+	own := map[string]identity.LifecycleAcknowledgementEvidenceKey{
+		"organization": k.EvidenceKey, "identity/session": k.SessionEvidenceKey, "identity/session/valkey": k.SessionCacheEvidenceKey,
+		"identity/apikey": k.APIKeyEvidenceKey, "identity/apikey/valkey": k.APIKeyCacheEvidenceKey,
+		"authorization": k.AuthorizationEvidenceKey, "authorization/valkey": k.AuthorizationCacheEvidenceKey,
+		"oauth-server": k.OAuthServerEvidenceKey, "oauth-server/oidc": k.OIDCEvidenceKey, "identity/delivery": k.DeliveryEvidenceKey,
+		"scim": k.SCIMEvidenceKey, "scim/organization": k.SCIMOrganizationEvidenceKey, "identity/impersonation": k.ImpersonationEvidenceKey,
+	}
+	keys := make(map[string][]identity.LifecycleAcknowledgementEvidenceKey, len(composed))
+	for _, consumer := range reconciled {
+		if consumer == "audit" {
+			versions := slices.Sorted(maps.Keys(k.AuditEvidenceKeys))
+			for _, version := range versions {
+				keys["audit"] = append(keys["audit"], k.AuditEvidenceKeys[version])
+			}
+			continue
+		}
+		key, ok := own[consumer]
+		if !ok || key == (identity.LifecycleAcknowledgementEvidenceKey{}) {
+			return nil, refused
+		}
+		keys[consumer] = []identity.LifecycleAcknowledgementEvidenceKey{key}
+	}
+	for consumer, list := range k.ExternalConsumerKeys {
+		if !slices.Contains(composed, consumer) || slices.Contains(reconciled, consumer) || len(list) == 0 {
+			return nil, refused
+		}
+		keys[consumer] = slices.Clone(list)
+	}
+	seen := map[identity.LifecycleAcknowledgementEvidenceKey]bool{}
+	for _, consumer := range composed {
+		if len(keys[consumer]) == 0 {
+			return nil, refused
+		}
+		for _, key := range keys[consumer] {
+			if key == (identity.LifecycleAcknowledgementEvidenceKey{}) || seen[key] {
+				return nil, refused
+			}
+			seen[key] = true
+		}
+	}
+	return keys, nil
 }
 
 // Format redacts retained primary configuration and keys.
@@ -254,7 +311,12 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_waiver"}
 	}
-	closure, err := organizationpg.NewDeletionClosureService(operations, organizationpg.DeletionClosureConfig{ActorID: d.Closure.ActorID, Authorization: d.Closure.Authorization,
+	reconciled := organizationDeletionReconciledConsumers(composed, c)
+	consumerKeys, err := organizationDeletionConsumerKeys(composed, reconciled, d.Closure)
+	if err != nil {
+		return nil, err
+	}
+	closure, err := organizationpg.NewDeletionClosureService(operations, organizationpg.DeletionClosureConfig{ActorID: d.Closure.ActorID, Authorization: d.Closure.Authorization, ConsumerKeys: consumerKeys,
 		// The closure applies the audit consumer in its own Work.
 		Audit: func(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, in organizationpg.DeletionAuditInput) (identity.LifecycleAcknowledgementV1, error) {
 			return audits.ApplyOrganizationDeletionAcknowledgement(ctx, w, owner, command, auditpg.OrganizationDeletionAcknowledgementScope{OrganizationID: string(in.OrganizationID), CascadeID: identity.CascadeID(in.CascadeID),
@@ -263,7 +325,7 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: organizationDeletionReconciledConsumers(composed, c), key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, oauth: oauth, delivery: deliveries, waivers: waivers, cascadeKey: d.CascadeKey}, nil
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: reconciled, key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, oauth: oauth, delivery: deliveries, waivers: waivers, cascadeKey: d.CascadeKey}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -378,6 +440,15 @@ func OrganizationDeletionManifest(c StoreConfiguration) []organization.DeletionC
 		out = append(out, organization.NewDeletionConsumerContract(consumer, 1))
 	}
 	return out
+}
+
+// OrganizationDeletionExternalConsumers returns, in manifest order, the
+// composed consumers the reconciler does not run: exactly those that need an
+// OrganizationDeletionClosureConfiguration.ExternalConsumerKeys entry.
+func OrganizationDeletionExternalConsumers(c StoreConfiguration) []string {
+	composed := organizationDeletionComposedConsumers(c, referenceWorkflowProfiles{})
+	reconciled := organizationDeletionReconciledConsumers(composed, c)
+	return slices.DeleteFunc(composed, func(consumer string) bool { return slices.Contains(reconciled, consumer) })
 }
 
 // oauthServerProfileSelected reports whether a workflow profile composes the

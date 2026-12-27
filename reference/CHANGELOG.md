@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Breaking: the deletion closure records an acknowledgement only under its
+  own consumer's evidence keys. Each composed consumer the reconciler does
+  not run needs its own keys in
+  `OrganizationDeletionClosureConfiguration.ExternalConsumerKeys`
+  (`OrganizationDeletionExternalConsumers` names them) and must seal with
+  them; one sealed with the organization's or another consumer's key is
+  forbidden. A composed consumer without keys, an entry for a reconciled or
+  uncomposed consumer, or a key two consumers share is refused with
+  `reference_organization_deletion_consumer_keys`.
+
 - Organization deletion now composes with password/TOTP sign-in; an MFA
   graph with `Organization.Deletion` is no longer refused with
   `reference_organization_profile`. A TOTP-enrolled owner proves the

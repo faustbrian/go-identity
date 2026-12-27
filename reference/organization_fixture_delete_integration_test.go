@@ -176,7 +176,7 @@ func (d referenceOrganizationFixtureDeleter) close(ctx context.Context, org orga
 		}
 		ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(cascade), Generation: generation, ConsumerID: consumer, ContractVersion: 1,
 			EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: 3, MutationVersion: 3,
-			Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UnixMicro()}, referenceDeletionEvidenceKey)
+			Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UnixMicro()}, referenceExternalConsumerKey(consumer))
 		if err != nil {
 			return identitytest.OrganizationDeleteResult{}, err
 		}

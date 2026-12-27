@@ -5,12 +5,10 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/faustbrian/go-identity/apikey"
-	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
-	"github.com/faustbrian/go-identity/password"
 	"io"
 	"net/http"
 	"slices"
@@ -18,6 +16,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/faustbrian/go-identity/apikey"
+	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	"github.com/faustbrian/go-identity/password"
 
 	"github.com/faustbrian/go-authorization/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
@@ -129,6 +131,26 @@ func referenceDeletionKey(seed byte) identity.LifecycleAcknowledgementEvidenceKe
 	return k
 }
 
+// referenceExternalConsumerKey is the stand-in external consumer's own
+// evidence key, which no other consumer holds.
+func referenceExternalConsumerKey(consumer string) identity.LifecycleAcknowledgementEvidenceKey {
+	k, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, sha256.Sum256([]byte("reference-external-consumer\x00"+consumer)))
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+// referenceExternalConsumerKeys gives each composed consumer the reconciler
+// does not run its own key.
+func referenceExternalConsumerKeys(c reference.StoreConfiguration) map[string][]identity.LifecycleAcknowledgementEvidenceKey {
+	keys := map[string][]identity.LifecycleAcknowledgementEvidenceKey{}
+	for _, consumer := range reference.OrganizationDeletionExternalConsumers(c) {
+		keys[consumer] = []identity.LifecycleAcknowledgementEvidenceKey{referenceExternalConsumerKey(consumer)}
+	}
+	return keys
+}
+
 func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConfiguration) {
 	t.Helper()
 	c.PasswordVerification.Native.Targets = append(c.PasswordVerification.Native.Targets, passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: string(organization.Delete), Audience: "reference-organization-lifecycle"})
@@ -144,7 +166,8 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 			DeliveryEvidenceKey: referenceDeletionKey(52), DeliveryBatchLimit: 16, DeliveryAuditActorID: referenceDeletionReconciler, DeliveryAuditCorrelationID: "reference-organization-deletion",
 			DeliveryAuditPolicyID: "reference-organization-deletion", DeliveryAuditPolicyVersion: 1,
 			SCIMEvidenceKey: referenceDeletionKey(55), SCIMOrganizationEvidenceKey: referenceDeletionKey(56), SCIMBatchLimit: 50,
-			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7, ImpersonationEvidenceKey: referenceDeletionKey(53)},
+			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7, ImpersonationEvidenceKey: referenceDeletionKey(53),
+			ExternalConsumerKeys: referenceExternalConsumerKeys(*c)},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser
 	c.PasswordSignup.Native.SelectUser = func(ctx context.Context) (identity.UserID, error) {
@@ -706,7 +729,7 @@ func proveReferenceOrganizationDeletionPending(t *testing.T, ctx context.Context
 		}
 		ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(plan.CascadeID), Generation: plan.Generation, ConsumerID: consumer, ContractVersion: 1,
 			EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: 3, MutationVersion: 3,
-			Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UnixMicro()}, referenceDeletionEvidenceKey)
+			Status: identity.LifecycleAcknowledgementApplied, OccurredAtMicroseconds: time.Now().UnixMicro()}, referenceExternalConsumerKey(consumer))
 		if err != nil {
 			t.Fatal(err)
 		}
