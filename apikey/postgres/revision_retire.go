@@ -70,7 +70,7 @@ func (s *Service) retirePage(ctx context.Context, tenant identity.TenantID, curr
 	if err != nil {
 		return 0, false, nativeError(ctx, err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollbackRetire(ctx, tx)
 	id := s.issuanceConfiguration.Spec().ID
 	parent, digest, enabled, err := retireParent(ctx, tx, tenant, id, "")
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *Service) retireFinal(ctx context.Context, tenant identity.TenantID, exp
 	if err != nil {
 		return false, nativeError(ctx, err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollbackRetire(ctx, tx)
 	id := s.issuanceConfiguration.Spec().ID
 	parent, digest, enabled, err := retireParent(ctx, tx, tenant, id, " FOR UPDATE")
 	if err != nil {
@@ -206,6 +206,15 @@ func (s *Service) retireFinal(ctx context.Context, tenant identity.TenantID, exp
 		return false, nativeError(ctx, err)
 	}
 	return true, nil
+}
+
+// rollbackRetire releases an unfinished retire transaction even after caller
+// cancellation, within its own bound. A committed transaction ignores it.
+func rollbackRetire(ctx context.Context, tx pgx.Tx) {
+	//glippy:ignore context/no-background -- Roll back the bounded transaction even after caller cancellation, within its own 3s bound.
+	release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer stop()
+	_ = tx.Rollback(release)
 }
 
 func retireParent(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, id, lock string) (uint64, []byte, bool, error) {
