@@ -5,6 +5,7 @@ package reference_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -21,6 +22,16 @@ const referencePasskeyAnonymizationKeyVersion = 41
 func TestReferencePostgresUserAnonymizationPasskey(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, anonymizeWebAuthn: true, anonymizePasskey: true,
+	}, true)
+}
+
+// With passkey signup selected, the consumer's history adds the signup
+// subject index (v8) and erases the signup contexts whose admission names
+// the target, keeping every other context.
+func TestReferencePostgresUserAnonymizationPasskeySignup(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, passkeySignup: true,
+		userAnonymization: true, anonymizeWebAuthn: true, anonymizePasskey: true,
 	}, true)
 }
 
@@ -74,6 +85,30 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 	if err != nil {
 		t.Fatal("initialized Reference passkey anonymization worker", err)
 	}
+	signup := f.config.Passkey != nil && f.config.Passkey.Signup != nil
+	signupContexts := func(user string) int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_passkey.signup_contexts WHERE tenant_id=$1 AND convert_from(admission,'UTF8')::jsonb->>'User'=$2`, string(scope.TenantID), user).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if signup {
+		var indexed bool
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='identity_passkey' AND c.relname='identity_passkey_signup_contexts_subject_idx' AND i.indisvalid)`).Scan(&indexed); err != nil || !indexed {
+			t.Fatal("the passkey signup graph did not install the signup subject index", err)
+		}
+		// A passkey-first signup context whose admission names the target, and
+		// one naming another account.
+		for n, user := range []string{string(scope.UserID), "passkey-signup-neighbor"} {
+			if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity_passkey.signup_contexts(rp_namespace,ceremony_id,tenant_id,admission) VALUES($1,$2,$3,convert_to(jsonb_build_object('User',$4::text)::text,'UTF8'))`,
+				f.config.Passkey.RPNamespace, fmt.Sprintf("UGFzc2tleVNpZ251cEN0e%d", n), string(scope.TenantID), user); err != nil {
+				t.Fatal("seed passkey signup contexts", err)
+			}
+		}
+	}
 	before := readReferencePasskeyRows(t, ctx, f, scope.UserID)
 	if before.mappings == 0 {
 		t.Fatal("the target has no genuine passkey mapping to erase", before)
@@ -116,6 +151,9 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 	after := readReferencePasskeyRows(t, ctx, f, scope.UserID)
 	if after.mappings != before.mappings || after.labelled != 0 || after.used != 0 || after.enrollments != 0 || after.signins != 0 {
 		t.Fatal("erasure did not tombstone mappings and delete contexts", after)
+	}
+	if signup && (signupContexts(string(scope.UserID)) != 0 || signupContexts("passkey-signup-neighbor") != 1) {
+		t.Fatal("erasure did not delete exactly the target's signup contexts")
 	}
 	if again, err := worker.Contribute(ctx, scope, 1); err != nil || again.Acknowledgement.Record() != record {
 		t.Fatal("a repeated contribution did not return the original acknowledgement", err)
