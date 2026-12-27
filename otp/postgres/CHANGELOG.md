@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `NewMFAActiveIssuerForPurposes` also selects the organization owner
+  actions (archive, restore, delete, owner transfer), so an OTP step-up can
+  send their challenges. Existing selections keep their identity.
+
 - `UserAnonymizeOTPConsumerRoute` gains `SchemaVersion`, so two versions of
   one schema are distinct routes. `ReadUserAnonymizePendingConsumers`
   reports a pending consumer whose journal claim is missing, retired,

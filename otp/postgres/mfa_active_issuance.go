@@ -44,8 +44,8 @@ func NewMFAActiveIssuer(c MFAActiveIssuerConfig) (*MFAActiveIssuer, error) {
 	return &MFAActiveIssuer{native: native}, nil
 }
 
-// NewMFAActiveIssuerForPurposes explicitly selects a closed set of factor-update
-// disable and/or recovery-regenerate actions. Empty preserves NewMFAActiveIssuer's original profile
+// NewMFAActiveIssuerForPurposes explicitly selects a closed set of factor-update,
+// disable, recovery-regenerate and organization owner actions. Empty preserves NewMFAActiveIssuer's original profile
 // and identity. This owns only challenge custody; MFA must authenticate the
 // selected action and enforce recovery and session effects in its protected Work.
 // Invalid/duplicate selections fail without IO. Input slices are copied.
@@ -53,13 +53,13 @@ func NewMFAActiveIssuerForPurposes(c MFAActiveIssuerConfig, purposes []auth.Purp
 	if len(purposes) == 0 {
 		return NewMFAActiveIssuer(c)
 	}
-	if len(purposes) > 3 {
+	if len(purposes) > 7 {
 		return nil, ErrInvalidConfiguration
 	}
 	purposes = slices.Clone(purposes)
 	slices.Sort(purposes)
 	for i, p := range purposes {
-		if p != "identity.mfa.factor-update" && p != "identity.mfa.disable" && p != "identity.mfa.recovery-regenerate" || i > 0 && p == purposes[i-1] {
+		if !mfaActivePurpose(p) || i > 0 && p == purposes[i-1] {
 			return nil, ErrInvalidConfiguration
 		}
 	}
@@ -78,6 +78,19 @@ func NewMFAActiveIssuerForPurposes(c MFAActiveIssuerConfig, purposes []auth.Purp
 	clear(frame)
 	s.native.activePurposes = purposes
 	return s, nil
+}
+
+// mfaActivePurpose is the closed set of active step-up actions: the MFA
+// factor-update, disable and recovery-regenerate actions and the
+// organization owner archive, restore, delete and owner-transfer actions.
+func mfaActivePurpose(p auth.Purpose) bool {
+	switch p {
+	case "identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate",
+		"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		return true
+	default:
+		return false
+	}
 }
 
 // NewMFAActiveIssuerForPurposesWithPreferredLocale explicitly selects saved
