@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add the capability/postgres anonymization consumer:
+  `UserAnonymizationConfiguration.Capability`,
+  `FeatureSet.UserAnonymizationCapability` (Contribute,
+  AcknowledgementStatus, ApplyToOwner, ApplicationStatus), its checkpoint
+  history and the native-only usable-subject index
+  (`StoreSet.UserAnonymizationCapabilityIndexMigrationSource`). It is
+  required whenever user anonymization and a capability-issuing feature are
+  both composed, and refused without one.
+
 - `APIKey.RetainedRevision` composes with `QuotaReduction` and with
   `PermissionNarrowing`. Retained keys are reduced and narrowed under their
   own revision within the retained lease; Valkey projections stay refused.

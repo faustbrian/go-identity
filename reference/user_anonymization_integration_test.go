@@ -155,6 +155,9 @@ func configureReferenceUserAnonymization(c *reference.StoreConfiguration) {
 	// The risk store is always composed, so its consumer always is.
 	c.UserAnonymization.Risk = &reference.UserAnonymizationRiskConfig{CurrentKeyVersion: 13,
 		RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{13: riskKey}, BatchSize: 16}
+	// Every anonymization graph here composes a capability-issuing feature,
+	// so its capability consumer is required.
+	configureReferenceCapabilityAnonymization(c)
 	c.PasswordVerification.Native.Targets = append(c.PasswordVerification.Native.Targets, passwordpg.ReauthenticationTarget{
 		Purpose: "identity.password.verify", Action: identity.UserAnonymizeOperation, Audience: c.UserAnonymization.Audience,
 	})
@@ -650,6 +653,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if riskJourney {
 		proveReferenceRiskAnonymization(t, ctx, f, features, result, referenceRiskSchema(c))
 	}
+	proveReferenceCapabilityAnonymization(t, ctx, f, features, result)
 	if c.UserAnonymization.OAuthServer != nil {
 		proveReferenceOAuthServerAnonymization(t, ctx, f, features, result)
 	} else if worker, err := features.UserAnonymizationOAuthServer(); err == nil || worker != nil {

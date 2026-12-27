@@ -36,7 +36,7 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.auditApplication != nil || n.oauthApplication != nil || n.oneTapApplication != nil || n.webauthnApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.emailApplication ||
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.auditApplication != nil || n.oauthApplication != nil || n.oneTapApplication != nil || n.webauthnApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.capability != nil || n.emailApplication ||
 		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil || n.passkeyApplication != nil
 }
 
@@ -139,7 +139,7 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 	if n.queuedDelivery != nil {
 		modules = append(modules, "identity/delivery/postgres")
 	}
-	if n.resetOriginHistorySelected() || n.magicLinkDeliveryEnabled {
+	if n.resetOriginHistorySelected() || n.magicLinkDeliveryEnabled || n.capability != nil {
 		modules = append(modules, "capability/postgres/identity")
 	}
 	if n.mfaContinuationScopeHistory || n.mfaMaterialCleanupHistory || n.trustedDeviceOutputCleanup != nil || n.totpStepUpOutputCleanup != nil {
@@ -617,6 +617,10 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		return nil, err
 	}
 	catalog, err = s.riskUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.capabilityUserAnonymizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

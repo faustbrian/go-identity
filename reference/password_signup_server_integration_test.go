@@ -4522,6 +4522,7 @@ END $$`); err != nil {
 		if c.UserAnonymization.WebAuthn != nil {
 			installReferenceUserAnonymizationWebAuthnHistory(t, ctx, stores, f.pool)
 		}
+		installReferenceCapabilityAnonymizationIndex(t, ctx, stores, f.pool)
 		// Operator-installed email and phone owner storage, before any
 		// composition that selects their owner applications starts.
 		installReferenceLaneOwnerStorage(t, ctx, f)

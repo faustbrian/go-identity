@@ -2295,6 +2295,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := attachUserAnonymizationRisk(c, d, s.config.Schema, s.policy, s.journal, s.durableStore, !s.durable, userAnonymization); err != nil {
 		return err
 	}
+	if err := attachUserAnonymizationCapability(c, d, userAnonymization); err != nil {
+		return err
+	}
 	if userAnonymization != nil && userAnonymization.http != nil {
 		adminCandidates = append(adminCandidates, userAnonymization.http.admin)
 	}

@@ -135,6 +135,12 @@ type UserAnonymizationConfiguration struct {
 	// is composed and refused otherwise; it adds no routes or automatic
 	// dispatch.
 	Passkey *UserAnonymizationPasskeyConfig
+	// Capability selects the capability/postgres consumer, its owner
+	// application and its checkpoint and index histories. It is required
+	// whenever a capability-issuing feature (the identity_capability history)
+	// is composed, refused otherwise, and adds no routes or automatic
+	// dispatch.
+	Capability *UserAnonymizationCapabilityConfig
 	// OAuthProxy selects the trusted identity/oauth/proxy worker, its owner
 	// application and its history. It is required whenever OAuthProxyPreview
 	// is composed: applied when the preview retains account associations,
@@ -465,6 +471,7 @@ type userAnonymizationState struct {
 	auditApplication                      *kernel.UserAnonymizeAuditApplication
 	oauthServer                           *userAnonymizationOAuthServerState
 	risk                                  *userAnonymizationRiskState
+	capability                            *userAnonymizationCapabilityState
 	emailApplication                      bool
 	phoneApplication                      bool
 	queuedDeliveryHistory                 bool
