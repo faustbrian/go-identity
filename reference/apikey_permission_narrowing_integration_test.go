@@ -39,9 +39,26 @@ func TestReferencePostgresAPIKeyPermissionNarrowingWorker(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{apiKey: true, apiKeyNarrowing: fixture, postgresBaseline: true})
 }
 
+// TestReferencePostgresAPIKeyPermissionNarrowingWorkerRetainedRevision runs
+// the same journey with a retained revision adopted after issuance: the
+// scheduled worker narrows the retained key under its own revision, which
+// keeps verifying there with what remains.
+func TestReferencePostgresAPIKeyPermissionNarrowingWorkerRetainedRevision(t *testing.T) {
+	fixture := &referenceAPIKeyNarrowingFixture{policy: &referenceAPIKeyNarrowingPolicy{}, retained: true}
+	t.Cleanup(func() {
+		if !fixture.proved {
+			t.Error("retained API-key permission narrowing proof was not completed")
+		}
+	})
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{apiKey: true, apiKeyNarrowing: fixture, postgresBaseline: true})
+}
+
 type referenceAPIKeyNarrowingFixture struct {
 	policy *referenceAPIKeyNarrowingPolicy
-	proved bool
+	// retained adopts a retained revision after issuance, so the swept key
+	// sits at the retained revision under a current revision.
+	retained bool
+	proved   bool
 }
 
 // referenceAPIKeyNarrowingPolicy grants invoice.write on the API-key
@@ -72,39 +89,6 @@ func (p *referenceAPIKeyNarrowingPolicy) Decide(ctx context.Context, c authoriza
 		return authorization.Decision{Outcome: authorization.Deny, Revision: c.PolicyRevision}, nil
 	}
 	return (referenceAPIKeyPolicy{}).Decide(ctx, c)
-}
-
-// proveReferenceAPIKeyNarrowingSelection refuses narrowing with a retained
-// revision, whose older keys the sweep cannot decode.
-func proveReferenceAPIKeyNarrowingSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
-	t.Helper()
-	candidate, keys := c, *c.APIKey
-	candidate.APIKey = &keys
-	current := keys.Configuration.Spec()
-	current.Revision++
-	next, err := apikey.NewConfiguration(current)
-	if err != nil {
-		t.Fatal(err)
-	}
-	older := keys.Configuration.Spec()
-	older.State = apikey.ConfigurationVerifyOnly
-	retained, err := apikey.NewConfiguration(older)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys.Configuration = next
-	keys.RetainedRevision = &apikeypg.RetainedRevisionConfig{Configuration: retained, VerifyUntil: time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)}
-	graph, err := reference.ComposeStores(candidate, deps)
-	if err == nil {
-		bounded, stop := context.WithTimeout(context.Background(), time.Second)
-		_ = graph.Close(bounded)
-		stop()
-		t.Fatal("narrowing composed with a retained revision")
-	}
-	var invalid identity.InvalidInputError
-	if !errors.As(err, &invalid) || invalid.Field != "reference_api_key_permission_narrowing" {
-		t.Fatalf("retained narrowing refusal: %v", err)
-	}
 }
 
 func configureReferenceAPIKeyNarrowing(c *reference.StoreConfiguration) {
@@ -143,7 +127,6 @@ func narrowingGraph(t *testing.T, c reference.StoreConfiguration, deps reference
 
 func (fixture *referenceAPIKeyNarrowingFixture) prove(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, origin string, user identity.UserID) {
 	t.Helper()
-	proveReferenceAPIKeyNarrowingSelection(t, c, deps)
 	signin := *c.PasswordSignin
 	signin.Native.Transport, signin.Native.CSRFKey, signin.Native.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
 	c.PasswordSignin, c.HTTPPasswordSignin, c.HTTPAPIKey = &signin, nil, nil
@@ -180,6 +163,18 @@ func (fixture *referenceAPIKeyNarrowingFixture) prove(t *testing.T, ctx context.
 	if err != nil {
 		t.Fatal(err)
 	}
+	if fixture.retained {
+		c = referenceRetainedSelection(t, c, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
+		var retainedStores reference.StoreSet
+		retainedStores, features, workers = narrowingGraph(t, c, deps, workerConfigs)
+		adoptReferenceRetained(t, ctx, f, retainedStores, features, c, "narrowing")
+		if owner, err = features.APIKeys(); err != nil {
+			t.Fatal(err)
+		}
+		if record.ConfigurationRevision != c.APIKey.RetainedRevision.Configuration.Spec().Revision {
+			t.Fatal("the narrowing key is not at the retained revision")
+		}
+	}
 	stored := func() (apikey.KeyStatus, uint64, []string) {
 		t.Helper()
 		var raw []byte
@@ -208,8 +203,7 @@ func (fixture *referenceAPIKeyNarrowingFixture) prove(t *testing.T, ctx context.
 	if status, version, grant := stored(); status != apikey.KeyActive || version != record.Version+1 || !slices.Equal(grant, []string{"invoice.read"}) {
 		t.Fatalf("stored grant not narrowed: status=%d version=%d grant=%v", status, version, grant)
 	}
-	spec := c.APIKey.Configuration.Spec()
-	verified, err := owner.VerifyAndConsume(ctx, apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandIDForReference(t)), TenantID: otpTenant, ConfigurationID: spec.ID, ConfigurationRevision: spec.Revision, Candidate: record.ID, Secret: secret, RequiredPermissions: []string{"invoice.read"}})
+	verified, err := owner.VerifyAndConsume(ctx, apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandIDForReference(t)), TenantID: otpTenant, ConfigurationID: record.ConfigurationID, ConfigurationRevision: record.ConfigurationRevision, Candidate: record.ID, Secret: secret, RequiredPermissions: []string{"invoice.read"}})
 	if err != nil || verified.Result == nil || !slices.Equal(verified.Result.Grant, []string{"invoice.read"}) {
 		t.Fatal("narrowed key no longer verifies for its remaining permission", err)
 	}

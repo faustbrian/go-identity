@@ -236,10 +236,9 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	var narrowing *apikeypg.PermissionNarrowingSweeper
 	if n.PermissionNarrowing != nil {
-		// Legacy keys are never swept, and a retained revision's older keys
-		// do not decode under the current profile: refuse both rather than
-		// leave them unconverged.
-		if n.LegacyConfiguration != (apikey.Configuration{}) || n.RetainedRevision != nil {
+		// Legacy keys are never swept: refuse rather than leave them
+		// unconverged. Retained keys are swept under their own revision.
+		if n.LegacyConfiguration != (apikey.Configuration{}) {
 			return nil, identity.InvalidInputError{Field: "reference_api_key_permission_narrowing"}
 		}
 		tenants := c.Velocity.Tenants
