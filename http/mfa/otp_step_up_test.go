@@ -252,3 +252,35 @@ func TestOTPActiveStepUpHTTPSendKeepsOneChallengePerKey(t *testing.T) {
 		})
 	}
 }
+
+// The step-up arms join the OTP routes as their own operations or beside
+// the login arm, with a valid wire and router either way.
+func TestOTPActiveStepUpHTTPFeatureRoutes(t *testing.T) {
+	c, _, _, clock, _ := uriFixture(t)
+	owner := &otpStepUpOwner{until: clock.now.Add(10 * time.Second)}
+	config := otpStepUpHTTPConfig(t, owner, c, clock)
+	send, _, _, _ := otpSendFixture(t)
+	for name, features := range map[string]FeatureConfig{
+		"step-up only":         {OTPActiveStepUp: &config},
+		"beside the login arm": {OTPActiveStepUp: &config, OTPSend: &send},
+	} {
+		feature, err := NewFeature(features)
+		if err != nil {
+			t.Fatal("OTP step-up feature refused", name, err)
+		}
+		ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+		if err != nil {
+			t.Fatal("OTP step-up operations invalid", name, err)
+		}
+		ids := map[string]bool{}
+		for _, op := range ops {
+			ids[op.Record.OperationID] = true
+		}
+		if !ids["identity.mfa.otp-send"] || !ids["identity.mfa.otp-verify"] && name == "step-up only" {
+			t.Fatal("OTP step-up routes missing", name, ids)
+		}
+		if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: c.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "OTP step-up", Version: "1"}}, ops, nil); err != nil {
+			t.Fatal("OTP step-up wire or router invalid", name, err)
+		}
+	}
+}

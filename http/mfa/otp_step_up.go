@@ -467,3 +467,23 @@ func deliveryStateName(state delivery.DeliveryState) string {
 	}
 	return "unknown"
 }
+
+// stepUpDispatch routes an OTP route's request by its X-MFA-Variant header:
+// a request naming any variant goes to the step-up arm, which accepts only
+// the singleton "step-up"; one without the header goes to the login arm. A
+// missing arm leaves its requests to the other, which refuses them.
+type stepUpDispatch struct{ login, stepup http.Handler }
+
+func (h *stepUpDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	variant := false
+	for name := range r.Header {
+		if strings.EqualFold(name, "X-MFA-Variant") {
+			variant = true
+		}
+	}
+	if variant && h.stepup != nil || h.login == nil {
+		h.stepup.ServeHTTP(w, r)
+		return
+	}
+	h.login.ServeHTTP(w, r)
+}

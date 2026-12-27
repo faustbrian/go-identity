@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `FeatureConfig.OTPActiveStepUp` selects the authenticated
+  `X-MFA-Variant: step-up` arms of `POST /v1/mfa/otp-send` and
+  `POST /v1/mfa/otp-verify` (`NewOTPActiveStepUpSendHandler`,
+  `NewOTPActiveStepUpVerifyHandler`), alone or beside the login arms. Send
+  queues one purpose-bound challenge per Idempotency-Key; verify returns
+  the action proof only on a fresh known commit. Unknown and running
+  outcomes answer 202 with the command, definite refusals 403 and send
+  limits 429 with Retry-After.
+
 - Add `LogoutCSRFCookie` to `TOTPVerifyConfig`, `OTPVerifyConfig` and
   `SecurityKeyAssertVerifyConfig`. When set, a fresh committed completion also
   delivers the new session's CSRF synchronizer in that readable cookie, as
