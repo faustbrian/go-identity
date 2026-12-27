@@ -74,7 +74,7 @@ func otpStepUpHTTPConfig(t *testing.T, owner *otpStepUpOwner, c URIConfig, clock
 }
 
 func TestOTPActiveStepUpHTTPVerifyConservesProof(t *testing.T) {
-	for _, mode := range []string{"fresh", "replay", "unknown", "in-progress", "denied", "outage", "unselected-purpose", "delete-purpose", "missing-variant", "enrollment-variant", "duplicate-variant", "foreign-fields", "idempotency-key"} {
+	for _, mode := range []string{"fresh", "database-clock-lead", "database-clock-beyond-lead", "replay", "unknown", "in-progress", "denied", "outage", "unselected-purpose", "delete-purpose", "missing-variant", "enrollment-variant", "duplicate-variant", "foreign-fields", "idempotency-key"} {
 		t.Run(mode, func(t *testing.T) {
 			c, _, reader, clock, r := uriFixture(t)
 			factor, _ := identity.NewCommandID()
@@ -84,6 +84,12 @@ func TestOTPActiveStepUpHTTPVerifyConservesProof(t *testing.T) {
 			owner := &otpStepUpOwner{until: clock.now.Add(10 * time.Second), verify: mfa.OtpVerifyResult{Outcome: identity.CommitOutcomeCommitted}}
 			proof := auth.ReauthenticationProof{Proof: auth.Proof{ID: auth.ProofID(command), Tenant: string(b.TenantID), Subject: string(b.UserID), Method: "otp", Assurance: auth.AssuranceMultiFactor, Purpose: "identity.organization.archive", Audience: "organization", IssuedAt: clock.now, ExpiresAt: clock.now.Add(time.Minute)}, SessionID: b.SessionID, SessionVersion: b.Version, Action: "identity.organization.archive"}
 			switch mode {
+			case "database-clock-lead":
+				// The database stamps IssuedAt inside the bounded lead ahead of
+				// the app clock; the committed proof is still delivered.
+				proof.Proof.IssuedAt = clock.now.Add(identity.MaximumStampLead - time.Second)
+			case "database-clock-beyond-lead":
+				proof.Proof.IssuedAt = clock.now.Add(identity.MaximumStampLead + time.Second)
 			case "replay":
 				proof = auth.ReauthenticationProof{}
 			case "unknown":
@@ -139,7 +145,7 @@ func TestOTPActiveStepUpHTTPVerifyConservesProof(t *testing.T) {
 			var out map[string]any
 			_ = json.Unmarshal(w.Body.Bytes(), &out)
 			switch mode {
-			case "fresh":
+			case "fresh", "database-clock-lead":
 				if w.Code != 200 || out["proofID"] != string(command) || owner.verifies != 1 || owner.lastVerify.StepUp == nil || owner.lastVerify.StepUp.SendCommandID != send || owner.lastVerify.StepUp.Purpose != "identity.organization.archive" {
 					t.Fatal("fresh OTP step-up proof unavailable", w.Code, w.Body.String())
 				}
@@ -155,7 +161,7 @@ func TestOTPActiveStepUpHTTPVerifyConservesProof(t *testing.T) {
 				if w.Code != 403 || out["proofID"] != nil {
 					t.Fatal("a definite refusal was not 403", w.Code, w.Body.String())
 				}
-			case "outage":
+			case "outage", "database-clock-beyond-lead":
 				if w.Code != 503 || out["proofID"] != nil {
 					t.Fatal("an outage was not 503", w.Code, w.Body.String())
 				}

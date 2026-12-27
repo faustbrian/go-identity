@@ -437,7 +437,7 @@ func newOTPActiveStepUpHandler(c OTPActiveStepUpConfig, verify bool, m []identit
 				return
 			}
 			b, bindingErr := s.read.Session.Bindings()
-			if result.Outcome != identity.CommitOutcomeCommitted || bindingErr != nil || proof.Proof.ID != auth.ProofID(s.command) || proof.Proof.Tenant != string(s.facts.TenantID()) || proof.Proof.Subject != string(s.user) || proof.Proof.Method != "otp" || proof.Proof.Assurance != auth.AssuranceMultiFactor || proof.Proof.Purpose != s.purpose || proof.Action != string(s.purpose) || proof.SessionID != b.SessionID || proof.SessionVersion != b.Version || s.read.ValidateAt(c.Now()) != nil || !c.Now().Before(s.until) || c.Now().Before(proof.Proof.IssuedAt) || !c.Now().Before(proof.Proof.ExpiresAt) {
+			if result.Outcome != identity.CommitOutcomeCommitted || bindingErr != nil || proof.Proof.ID != auth.ProofID(s.command) || proof.Proof.Tenant != string(s.facts.TenantID()) || proof.Proof.Subject != string(s.user) || proof.Proof.Method != "otp" || proof.Proof.Assurance != auth.AssuranceMultiFactor || proof.Proof.Purpose != s.purpose || proof.Action != string(s.purpose) || proof.SessionID != b.SessionID || proof.SessionVersion != b.Version || s.read.ValidateAt(c.Now()) != nil || !c.Now().Before(s.until) || c.Now().Add(identity.MaximumStampLead).Before(proof.Proof.IssuedAt) || !c.Now().Before(proof.Proof.ExpiresAt) {
 				writeFailure(w, enableFailure{status: 503, code: "unavailable"}, observation)
 				return
 			}
