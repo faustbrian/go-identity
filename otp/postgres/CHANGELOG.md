@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `MFAActiveIssuer.AdmitStepUpSend` and `ErrMFAStepUpActionRefused`. An
+  active step-up send whose factor action the issuer does not select or allow
+  is now refused before generation with an `identity.ForbiddenError` wrapping
+  `ErrMFAStepUpActionRefused` (still an `ErrInvalidCommand`), from both
+  `AdmitStepUpSend` and `PrepareStepUpGeneration`. Generation keeps its plain
+  custody refusal as a backstop.
+
 - `NewMFAActiveIssuerForPurposes` also selects the organization owner
   actions (archive, restore, delete, owner transfer), so an OTP step-up can
   send their challenges. Existing selections keep their identity.

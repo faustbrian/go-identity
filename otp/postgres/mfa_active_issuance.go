@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -186,19 +187,41 @@ func (s *MFAActiveIssuer) GenerateStepUpSend(ctx context.Context, root identity.
 // dependencies remain immutable. Nil context or invalid original denies; failure
 // returns no closure. Ordinary issuers retain configured default order.
 func (s *MFAActiveIssuer) PrepareStepUpGeneration(ctx context.Context, root identity.Command, inputWire []byte) (func(context.Context, uint64) ([]byte, error), error) {
-	n, err := s.owner()
-	if err != nil {
-		return nil, err
-	}
-	input, err := n.restoreEnrollmentInput(root, inputWire)
-	if err != nil {
-		return nil, err
-	}
-	record, _, err := n.original(ctx, root, input, 1)
+	n, input, record, err := s.admitStepUpSend(ctx, root, inputWire)
 	if err != nil {
 		return nil, err
 	}
 	return n.prepareMFAGeneration(ctx, root, input, record)
+}
+
+// AdmitStepUpSend runs the original action, binding, recipient, authority and
+// bearer checks that generation repeats, without generation, entropy or IO
+// beyond those checks. Native MFA must call it before the coordinator's
+// generation start. An action this issuer does not select or allow returns an
+// identity.ForbiddenError wrapping ErrMFAStepUpActionRefused; other failures
+// keep their custody errors.
+func (s *MFAActiveIssuer) AdmitStepUpSend(ctx context.Context, root identity.Command, inputWire []byte) error {
+	_, _, _, err := s.admitStepUpSend(ctx, root, inputWire)
+	return err
+}
+
+func (s *MFAActiveIssuer) admitStepUpSend(ctx context.Context, root identity.Command, inputWire []byte) (*MFAEnrollmentIssuer, MFAEnrollmentSendInput, sendRequestRecord, error) {
+	n, err := s.owner()
+	if err != nil {
+		return nil, MFAEnrollmentSendInput{}, sendRequestRecord{}, err
+	}
+	input, err := n.restoreEnrollmentInput(root, inputWire)
+	if err != nil {
+		return nil, MFAEnrollmentSendInput{}, sendRequestRecord{}, err
+	}
+	record, _, err := n.original(ctx, root, input, 1)
+	if errors.Is(err, ErrMFAStepUpActionRefused) {
+		return nil, MFAEnrollmentSendInput{}, sendRequestRecord{}, fmt.Errorf("%w: %w", identity.ForbiddenError{}, err)
+	}
+	if err != nil {
+		return nil, MFAEnrollmentSendInput{}, sendRequestRecord{}, err
+	}
+	return n, input, record, nil
 }
 
 // RestoreStepUpSend conserves the exact original input/output/generation and

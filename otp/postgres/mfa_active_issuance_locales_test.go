@@ -334,3 +334,47 @@ func TestMFAActivePreferredLocaleRequiresEligibleEmailTemplates(t *testing.T) {
 		t.Fatal("active locale constructor accepted noncanonical configured locale")
 	}
 }
+
+// An action the issuer does not select or allow is a definite refusal before
+// generation: typed Forbidden, still an ErrInvalidCommand. Generation keeps
+// the plain custody error as its backstop, since it runs after the checkpoint.
+func TestMFAActiveStepUpAdmissionRefusesUnselectedActions(t *testing.T) {
+	for _, action := range []auth.Purpose{"identity.mfa.disable", "identity.mfa.unsupported", ""} {
+		t.Run(string(action), func(t *testing.T) {
+			config, root, _, wire := mfaActiveLocaleFixture(t, action)
+			defer clear(wire)
+			issuer, err := NewMFAActiveIssuerForPurposes(config, []auth.Purpose{"identity.mfa.factor-update"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused := func(err error) bool {
+				var forbidden identity.ForbiddenError
+				return errors.As(err, &forbidden) && errors.Is(err, ErrMFAStepUpActionRefused) && errors.Is(err, ErrInvalidCommand)
+			}
+			if err := issuer.AdmitStepUpSend(t.Context(), root, wire); !refused(err) {
+				t.Fatal("unselected active action was not a typed admission refusal", err)
+			}
+			if generate, err := issuer.PrepareStepUpGeneration(t.Context(), root, wire); !refused(err) || generate != nil {
+				t.Fatal("unselected active action was not a typed preparation refusal", err)
+			}
+			output, err := issuer.GenerateStepUpSend(t.Context(), root, wire, 1)
+			var forbidden identity.ForbiddenError
+			if output != nil || !errors.Is(err, ErrInvalidCommand) || errors.As(err, &forbidden) {
+				t.Fatal("post-checkpoint generation changed its backstop refusal", err)
+			}
+		})
+	}
+	config, root, _, wire := mfaActiveLocaleFixture(t, "identity.mfa.factor-update")
+	defer clear(wire)
+	issuer, err := NewMFAActiveIssuerForPurposes(config, []auth.Purpose{"identity.mfa.factor-update"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := issuer.AdmitStepUpSend(t.Context(), root, wire); err != nil {
+		t.Fatal("selected active action was refused at admission", err)
+	}
+	var zero *MFAActiveIssuer
+	if err := zero.AdmitStepUpSend(t.Context(), root, wire); !errors.Is(err, ErrInvalidCommand) {
+		t.Fatal("zero active issuer admitted a send", err)
+	}
+}

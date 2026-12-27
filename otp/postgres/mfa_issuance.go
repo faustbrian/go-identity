@@ -336,7 +336,7 @@ func (s *MFAEnrollmentIssuer) original(ctx context.Context, root identity.Comman
 			}
 		}
 		if !matched {
-			return sendRequestRecord{}, envelope.Context{}, ErrInvalidCommand
+			return sendRequestRecord{}, envelope.Context{}, ErrMFAStepUpActionRefused
 		}
 	}
 	return originalMFASend(ctx, s.store, root, input, generation, s.sendOperation(), profile, s.store.send.configuration)
@@ -376,8 +376,11 @@ func originalMFASend(ctx context.Context, store *Contributor, root identity.Comm
 		}
 	}
 	if operation == mfaActiveSendOperation() {
-		if parent != "" || !mfaActivePurpose(auth.Purpose(action)) {
+		if parent != "" {
 			return bad(ErrInvalidCommand)
+		}
+		if !mfaActivePurpose(auth.Purpose(action)) {
+			return bad(ErrMFAStepUpActionRefused)
 		}
 	} else {
 		if _, err := identity.ParseCommandID(parent); err != nil || parent == string(spec.Binding.CommandID) || parent == spec.Binding.RecordID || action != "" {

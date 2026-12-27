@@ -30,6 +30,11 @@ var (
 	// original flow it must possess. Every other ErrInvalidCommand (corrupt or
 	// drifted stored custody, configuration and wiring faults) stays a fault.
 	errFlowPossession = fmt.Errorf("%w: flow possession", ErrInvalidCommand)
+	// ErrMFAStepUpActionRefused is the definite refusal of an active MFA
+	// step-up send whose factor action this issuer does not select or allow.
+	// It is an ErrInvalidCommand; before generation it is also returned as an
+	// identity.ForbiddenError.
+	ErrMFAStepUpActionRefused = fmt.Errorf("%w: mfa step-up action", ErrInvalidCommand)
 	// ErrUnavailable means local custody encryption could not finish. No provider
 	// diagnostics or partial command output are retained.
 	ErrUnavailable = errors.New("otp postgres: unavailable")
