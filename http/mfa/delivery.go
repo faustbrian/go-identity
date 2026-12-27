@@ -98,6 +98,7 @@ func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (st
 	attributes.Value = token
 	var synchronizer string
 	if c.LogoutCSRFCookie != nil {
+		// #nosec G124 -- the logout CSRF cookie is Secure with the configured SameSite and readable by design so the RP logout confirmation can copy the session-bound synchronizer token.
 		readable, err := c.LogoutCSRFCookie.Attributes(spec.Remember, now, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))
 		if err != nil {
 			return deny()
