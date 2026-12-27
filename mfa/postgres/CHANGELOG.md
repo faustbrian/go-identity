@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `RequireOAuthIssuerSessionFactors` and `ReadOAuthIssuerSessionFactors`
+  for the OAuth issuer. In authorize, consent-continuation, code-exchange
+  and refresh-rotation Work, and when introspecting a grant's tokens, they
+  check that the TOTP, OTP or security key a password/MFA session completed
+  with is still the same confirmed enrollment at the same factor generation.
+  Recovery-code, passkey, organization and continued sessions deny, as do
+  revocation and every other issuer operation.
+
 - **Breaking:** `OTPActiveIssuanceOwner` requires `AdmitStepUpSend` and
   `StepUpPurposes`. The OTP active step-up service calls `AdmitStepUpSend`
   before the generation checkpoint, so an unselected action is a typed
@@ -41,6 +49,7 @@
 - Add `OTPReplacementBindingGuardMigrationSource`: one trigger step after
   the OTP replacement expansion that makes an OTP factor's
   `replaces_factor_id` and `replaces_version` immutable. It rewrites no row.
+||||||| parent of 90d5da2f (feat(mfa/postgres): fence OAuth issuer MFA sessions)
 
 - Add `RequireOrganizationActorSessionFactor`, which fences the acting
   user's TOTP, OTP or security-key session factor in go-organization's
