@@ -67,6 +67,8 @@ github.com/faustbrian/go-cache/v4 v4.3.2-0.20261217040109-1511de1fda0a h1:7YC3BR
 github.com/faustbrian/go-cache/v4 v4.3.2-0.20261217040109-1511de1fda0a/go.mod h1:BShZm13tDWlv+xNjP9wu0KtZDs5mylWnOBF/TL8kndA=
 github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261224102629-efcd66b6a601 h1:V8TsOeUq/vLYm9Kj+yXEeaSkSI1jqMGylgT2mTH9yeE=
 github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261224102629-efcd66b6a601/go.mod h1:Qvt0JT4yknhQuJfiYxUMRXb5stD58PQS/AEnlRLbOxQ=
+github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261227022229-f71eee89bfec h1:XSI1dfQUZcmgMqz0HAMtVPYnxBeLdKc6ISw3NQ7PAZY=
+github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261227022229-f71eee89bfec/go.mod h1:/dyEFiSL93EFgMZtFj6A1uv6UmVvCUR6dxo3EH8teZg=
 github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220090830-f3d12263605d h1:zwIXadJN99mPqhab7TqSuRnpiG++y/Dog/OrYDe4CFw=
 github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220090830-f3d12263605d/go.mod h1:ECVweLor2wbgqb6FREcnEjoHPR6mD1gO2GIFnB8kK/w=
 github.com/faustbrian/go-circuit-breaker v1.1.0 h1:naP2wxsYDSs0YFPsKckrL7xq/dHSlyMel2f6uzGnjsM=
