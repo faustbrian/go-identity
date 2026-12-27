@@ -1,8 +1,8 @@
-# W1+: 67/67 · W2 by v1 operation coverage: ~14 W2 items in flight · W3: harnesses landing (coverage, fuzz, goleak) · slots busy: 12 (2026-12-26 20:25 EET)
+# W1+: 67/67 · W2 by v1 operation coverage: ~13 W2 items in flight · W3: harnesses landing (coverage floors recorded, goleak trial, fuzz) · slots busy: 12 (2026-12-27 04:20 EET)
 
-Overall launch-scope estimate: ~95% (judgment). Rulings since 11:50: OTP replaces_factor_id immutability enforced by a DB trigger; settlement caller per scope, refused retries stay Forbidden; design C keeps the composition ledger in every graph (fixture failures were load timeouts) and email absence probes the verification tables; webauthn settlement proof moves to the Reference settlement sweep; One Tap unlink is native-proven; coverage profiles only on schedule/dispatch with check shards rebalanced to 7 (37% headroom). Queues: ~/.cache/golib-identity-claude/deferred-findings.md, decisions.log.
+Overall launch-scope estimate: ~95% (judgment). Rulings since 20:25: settlement composes the full privacy export history (option A; a missing export-object table never reads as zero); C2' lands after Reference requires the acknowledgement ledger; capability anonymization revokes usable grants and ignores holds (nothing erased); Reference OIDC issuer with password MFA is a W2 gap for the oauth lane (MFA part 3 end-session row follows it); capability issuance after revocation is a suspicion pending an issuance-owner sweep; migrationGuard triggers dimension queued. Queues: ~/.cache/golib-identity-claude/deferred-findings.md, decisions.log.
 
-Landed since 11:50 (go-identity unless noted): One Tap global cascade and shape chain (1d9f7698, cbf1c9e9, 91a436e7); per-scope settlement caller (a8dd7eb8) and absence-row fix (dd417dd3); audit owner application (cf85a43f); coverage harness, floors gate and schedule-only profiling (c85a514f, 2dd1c13d, 4bce6830); check rebalance (c57b12d1); CI tool tests (8f6d7883); design C Reference (be341978); go-scim P2b-0 d237810. Main CI: green on 91a436e7; a8dd7eb8 red (3 design C rows), fixed by dd417dd3; later heads running. In review/running: webauthn #8 (approved, rerun), OTP recoverers + immutability guard, go-sso org deletion a1, go-audit consumer 28 fixes, One Tap step 2 follow-up and #11, C2' compromise recovery, bearer OTP/security-key sessions, SCIM P2b-1, MFA-graph deletion step-up, Reference settlement sweep, goleak trial, coverage floors.
+Landed since 20:25 (go-identity unless noted): Q1 denied-retry row 61e5df3a; coverage floors 5c71479c (report-only); One Tap step 2 follow-up through 076c3d32; Reference ack-ledger requirement 8b64cb0d; C2' kernel-invoked compromise consumers bf224811/93e82875; S2 factor-neutral session predicates 8dce2a10; go-sso org deletion a1 80f4a50. Main CI green through 8dce2a10. In review/running: go-audit consumer 28 (PR #55), go-capability #27 (PR #76) then kernel application and Reference, webauthn #8 regression, OTP recoverers + immutability guard Reference rows, One Tap #11 (index fix, re-review), bearer OTP/security-key org selection (approved, full PG set), settlement export history, SCIM P2b-1, MFA-graph deletion fixture, password item 2, goleak trial 2, ack-ledger trigger-function guard fb3946f4.
 
 ## Unit table
 
@@ -13,14 +13,14 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | primitive/authentication-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/authorization-identity-contracts | W2 | — | Full typed root catalog, versioned statement98825b1 on main with Required green; W3 pending |
 | primitive/capability-identity-contracts | W2 | — | Proof.Destroy storage-local custody prerequisite f3d1226 Required green; W3 after Phase 2 |
-| primitive/capability-postgres-identity-contracts | W1 | — | Selected OTP recipient f1e41b1 and consumption e6ab055 public; exact Required carrier checks green; native composed use pending |
+| primitive/capability-postgres-identity-contracts | W1 | onetap_link_c | Anonymization consumer go-capability PR #76 approved; kernel application and Reference wiring next; issuance-owner sweep after |
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/password-secret-contracts | W2 | — | W3 after Phase 2 API review |
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
 | identity/postgres | W1 | current-address; impersonation status | Tenant and risk Kernel prerequisites 33f25e48/2152e7c5 public; same-Work confirmation and impersonation status hooks underway |
 | identity/session | W1 | phone_otp_mfa | Phone OTP primary + TOTP record/issuer b359fbd2/60e2d9a2 public; session/postgres read/revoke/rotate in progress |
 | identity/session/postgres | W1 | phone_otp_mfa | Phone OTP+TOTP sessions approved, pushing after migration rerun; MFAPhoneOTP admission then Reference phone signin |
-| identity/session/valkey | W1 | session_valkey_family | Family replay revocation Reference 486c42b7 public; outbox-to-cache Apply worker underway |
+| identity/session/valkey | W1 | session_valkey_family | Bearer OTP/security-key completion with org selection approved, full PG set on exact head; OIDC end-session from MFA waits on oauth gap |
 | identity/delivery | W2 | — | Public c8022fb7/61d73e2f/18cd4c98 selected processing and independent standalone functional catalog recheck complete |
 | identity/delivery/postgres | W2 | — | Independent native functional closure: bounded credential-expiry erasure, original retry/reconciliation/audit retained, selected processing Reference18cd4c98. W3 pending; no invented replay-record retirement policy |
 | identity/risk | W1 | policy lifecycle | Immutable executable policy binding and authentication-limit tightening fda30ee1 public |
@@ -51,7 +51,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth | W1 | — | Generic OAuth2/OIDC Reference delivered; selected snapshot wire e96faccc public |
 | identity/oauth/postgres | W1 | — | Generic OIDC first-account and terminal refusal composed on main |
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
-| identity/oauth/onetap | W1 | onetap_retirement | Retirement ffcb5cb7 public; provider-disable drain in PG proof; callback link outcome and compromise/unlink consumption next |
+| identity/oauth/onetap | W1 | onetap_retirement | Step 2 follow-up through 076c3d32 public; #11 anonymization consumer index rework in re-review, then Reference row |
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
 | identity/apikey | W1 | apikey_revision | Retained revision approved; S1 fix then push; Reference retained option + deletion journey next |
 | identity/apikey/postgres | W1 | — | Native usage079fa72b public after actual PG and 200-record page RED/GREEN; modern and finite/no-expiry legacy PG also passed |
@@ -65,7 +65,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | sso/oidc | W2 | — | Independent functional catalog closure; dynamic Reference9622877d public with selected real PG/TLS rotation/denial; hosted CI and W3 interoperability remain |
 | sso/oauth2 | W2 | — | Native3241543 and Reference role72c88b25 public; linked/JIT, refresh/revocation, default lifecycle and selected role snapshots independently confirmed. W3 pending |
 | sso/saml | W2 | — | Independent six-operation functional closure; actual ordinary and selected HTTPS passed, including signed denials, usable session, exact graph/audit/replay and retained-mode restart. W3 interoperability pending |
-| sso/postgres | W2 | — | W2 gap list closed: OAuth2/SAML enabled cutover 7b9e811/9ac9a64/3c38722 + Reference da8824fb; DEVELOP-8925 deferred; W3 pending |
+| sso/postgres | W2 | sso_registry | Org deletion a1 80f4a50 public; a2 login/logout-subject retirement, a3 revoke then erase, Reference slice b next; W3 pending |
 | scim | W2 | — | Independent root functional catalog closure on0c3f080, native925bcf0 and Reference28227c34; all-eight real PG pass; W3 conformance pending |
 | scim/postgres | W1 | sso_registry | Next Group page approved; SSO regression rerun then push |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
@@ -82,22 +82,22 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in ~/.cache/golib-identity-claude/decisions.log.
 
-- ci_lint_sweep → org.delete slice A Reference half, slice 6 closure (service account, acknowledgements/closures tables, deleted guard), slice 7 consumer acks
-- linear_deferrals → risk/postgres A2 part 2 push, then native phone reset slice (number-free input)
-- otp_send_captcha → owner TOTP Reference 887ba67b, transfer-to-enrolled-target (in review), slice B active org/team, passkey-only owners
-- oauth_signin_token → go-organization deletion-admission consumer of audit attributes
-- password_change → go-oauth-server access-subject A1–A5, then 1d-b2/1d-b3/1d-c
-- passkey_rs256 → go-passkey step 3 (compromise on kernel path), then cascade cleanup and passkey.revoked.v1
-- impersonation_status → external repins (go-organization, go-sso, go-passkey, go-webauthn, go-scim)
-- mfa_security_key → security-key register-options/verify rework (in review), B-3c-1 Reference
-- email_current_address → CAPTCHA for phone signin, MFA, phone send, user-schema
-- onetap_link_c → password compromise slices 1–4
-- onetap_retirement → preauth microsecond fix (in review), reference pin bump
-- risk_valkey_topology, sso_registry, session_valkey_family, apikey_revision, phone_signin_ref → next queue items after landing
+- email_current_address → Reference settlement sweep with full export history (option A), then review and push
+- mfa_security_key → webauthn #8 regression on re-resolved head, then S2 OTP step-up for org admin actions
+- phone_signin_ref → OTP recoverers + immutability guard (ledger v42): Reference rows, review, push
+- onetap_retirement → #11 One Tap anonymization (concurrent index, readiness) re-review, Reference row
+- onetap_link_c → go-capability #27 PR #76 merge, kernel application, Reference wiring, issuance-owner sweep
+- impersonation_status → go-audit PR #55 merge, Reference audit wiring with pin test
+- sso_registry → go-sso org deletion a2, a3, Reference slice b
+- session_valkey_family → bearer OTP/security-key org selection push, then 2b S1 cookie/TrustedDevice probes
+- oauth_signin_token → go-scim P2b-1 abandoned-lease row, then P2b-2 service admission
+- password_change → item 2 security-key assertion refusal diagnosis, then push with b83c4c4a
+- ci_lint_sweep → MFA-graph deletion fixture (own TOTP owner), go-organization + main
+- linear_deferrals → goleak trial 2, review, cherry-pick; fuzz promotion after two clean main runs
 
 ## Ready
 
-Authoritative queue: ~/.cache/golib-identity-claude/W2_QUEUE.md. Unassigned: platform role/permission-statement HTTP (6), identity hooks before/after, identity/oauth (6), identity/delivery (2), identity/i18n resolve, identity/risk/hibp proof, identity/http (1), apikey session-authenticate.
+Authoritative queue: ~/.cache/golib-identity-claude/W2_QUEUE.md. Unassigned: platform role/permission-statement HTTP (6), identity hooks before/after, identity/oauth (6), identity/delivery (2), identity/i18n resolve, identity/risk/hibp proof, identity/http (1), apikey session-authenticate, Reference OIDC issuer with password MFA (oauth lane), migrationGuard triggers dimension.
 
 ## Open deferred Linear issues per unit
 
