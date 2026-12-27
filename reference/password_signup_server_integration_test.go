@@ -849,6 +849,7 @@ type signupGraphExtensions struct {
 	apiKeyLegacyAdministrator            *referenceLegacyAdministratorFixture
 	apiKeyNarrowing                      *referenceAPIKeyNarrowingFixture
 	apiKeyQuotaReduction                 bool
+	apiKeyRetainedManagement             bool
 	apiKeyQuotaCacheReduction            bool
 	apiKeyUpdate                         bool
 	oauthUserAPIKeyExchange              bool
@@ -1860,7 +1861,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.apiKeyNarrowing != nil {
 			configureReferenceAPIKeyNarrowing(&c)
 		}
-		if extensions.apiKeyQuotaReduction || extensions.apiKeyQuotaCacheReduction {
+		if extensions.apiKeyQuotaReduction || extensions.apiKeyQuotaCacheReduction || extensions.apiKeyRetainedManagement {
 			configureReferenceAPIKeyQuotaReduction(t, &c)
 		}
 		if extensions.apiKeyValkeyProjection {
@@ -6989,6 +6990,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.apiKeyQuotaReduction {
 				proveReferenceAPIKeyQuotaReduction(t, ctx, f, c, deps, workerConfigs, config, origin, user)
+				return
+			}
+			if extensions.apiKeyRetainedManagement {
+				proveReferenceAPIKeyRetainedManagement(t, ctx, f, c, deps, workerConfigs, config, origin, user)
 				return
 			}
 			if extensions.apiKeyAdministrativeRevocation {

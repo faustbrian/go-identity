@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `APIKey.RetainedRevision` composes with `QuotaReduction` and with
+  `PermissionNarrowing`. Retained keys are reduced and narrowed under their
+  own revision within the retained lease; Valkey projections stay refused.
+
 - OTP-enrolled organization owners archive, restore and transfer ownership
   with an action-bound OTP step-up proof. Listing the actions in
   `MFAOTPEnrollmentConfiguration.ActiveStepUp.Native.OrganizationActions`

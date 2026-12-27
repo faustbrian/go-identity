@@ -61,3 +61,11 @@ remain unsupported. Ordinary cached behavior is unchanged.
 bearer signin, explicit HTTPS selection, exact CAS/retry and native enforcement
 after the HTTP update, plus tenant/stale/owner-state, malformed cache and
 unsupported organization-cache denial.
+
+With `APIKey.RetainedRevision` selected, a key still at the retained revision
+has its capacity reduced under that revision within the retained lease, and
+the native debit at that revision uses the new ceiling. A retained revision
+still cannot be combined with Valkey projections.
+`TestReferencePostgresAPIKeyRetainedRevisionManagement` adopts a retained
+revision over keys issued before it, reduces one key's quota over HTTPS and
+rotates the other into a current-revision key through the same graph.

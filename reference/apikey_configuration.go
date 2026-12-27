@@ -81,7 +81,7 @@ type APIKeyConfiguration struct {
 	// current configuration row. Nil preserves single-revision storage. It adds
 	// its own migration history; adopt each tenant still at the retained revision
 	// with FeatureSet.AdoptAPIKeyConfigurationRevision before Initialize. It
-	// cannot be combined with Valkey projections or QuotaReduction.
+	// cannot be combined with Valkey projections.
 	RetainedRevision *apikeypg.RetainedRevisionConfig
 	// LegacyConfiguration independently selects one verify-only SHA-256 profile.
 	// Zero preserves modern-only storage, startup and operation selection.
@@ -156,7 +156,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	if n.QuotaReduction && (n.Configuration.Spec().Quota != apikey.QuotaTokenBucket || n.OrganizationValkey != nil || n.OrganizationOwned || n.LegacyConfiguration != (apikey.Configuration{})) {
 		return nil, invalid
 	}
-	if n.RetainedRevision != nil && (n.Valkey != nil || n.OrganizationValkey != nil || n.QuotaReduction) {
+	if n.RetainedRevision != nil && (n.Valkey != nil || n.OrganizationValkey != nil) {
 		return nil, invalid
 	}
 	if n.OrganizationArchive != nil && (!n.OrganizationOwned || organizations == nil || organizations.retirement == nil) {
