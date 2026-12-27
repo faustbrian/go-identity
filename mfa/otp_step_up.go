@@ -13,7 +13,9 @@ import (
 
 // OTPAuthenticatedStepUp borrows a genuine current session and synchronizer
 // for the explicit active-OTP factor-management profile. Purpose must be
-// identity.mfa.factor-update, identity.mfa.disable or identity.mfa.recovery-regenerate; the native owner must
+// identity.mfa.factor-update, identity.mfa.disable, identity.mfa.recovery-regenerate
+// or an organization owner action (identity.organization.archive, restore,
+// delete or owner-transfer); the native owner must
 // explicitly select the requested purpose. SendCommandID is absent on a keyed send and names
 // its original committed issuance on verification; it cannot equal the verify
 // command or factor ID. No field grants authentication or permission.
@@ -33,7 +35,7 @@ type OTPAuthenticatedStepUp struct {
 func validOTPStepUpInput(tenant identity.TenantID, command identity.CommandID,
 	factor FactorID, caller authorization.DecisionContext, origin, network string,
 	custody OTPAuthenticatedStepUp, action authorization.Action, keyed bool) bool {
-	if custody.Purpose != "identity.mfa.factor-update" && custody.Purpose != "identity.mfa.disable" && custody.Purpose != "identity.mfa.recovery-regenerate" {
+	if !otpStepUpPurpose(custody.Purpose) {
 		return false
 	}
 	if keyed {
@@ -63,4 +65,17 @@ func (OTPAuthenticatedStepUp) MarshalText() ([]byte, error) { return nil, identi
 // LogValue exposes only a fixed redaction marker.
 func (OTPAuthenticatedStepUp) LogValue() slog.Value {
 	return slog.StringValue("mfa.OTPAuthenticatedStepUp(redacted)")
+}
+
+// otpStepUpPurpose is the closed set of active-OTP step-up purposes: the MFA
+// factor-management actions and an organization owner's fresh
+// credential-specific reauthentication.
+func otpStepUpPurpose(p auth.Purpose) bool {
+	switch p {
+	case "identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate",
+		"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		return true
+	default:
+		return false
+	}
 }

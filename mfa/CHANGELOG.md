@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `OTPAuthenticatedStepUp` accepts the organization owner action purposes
+  (archive, restore, delete, owner transfer) beside the MFA purposes, so an
+  OTP step-up can issue their proofs where its owner selects them.
+
 - Add SecurityKeyAssertVerifyResult and SecurityKeyCompletionService, the
   port that completes a password-MFA continuation with a verified
   security-key assertion and issues the session. Recovery takes only the
