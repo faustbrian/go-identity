@@ -68,6 +68,15 @@ type TOTPVerifyConfig struct {
 	Audience        string
 	Now             func() time.Time
 	MaximumDuration time.Duration
+
+	// LogoutCSRFCookie, when set, also delivers the new session's CSRF
+	// synchronizer as this readable cookie with a fresh committed completion,
+	// as password sign-in does when the OIDC issuer's RP-initiated logout is
+	// selected: its confirmation page reads the synchronizer from this cookie.
+	// Its name must differ from every other cookie the completion sets. Nil
+	// delivers none; retries, ambiguity and failures never deliver it.
+	LogoutCSRFCookie *session.CSRFCookiePolicy
+
 	// securityKey is set only by NewSecurityKeyAssertVerifyHandler; it is
 	// never selected through exported configuration.
 	securityKey SecurityKeyVerifyService
@@ -99,6 +108,7 @@ type attempt struct {
 	proof                       capability.Proof
 	ctx                         context.Context
 	cookie, csrf, trustedCookie string
+	csrfCookie                  string
 	trustedDelivery             func() (string, error)
 	fresh                       func() bool
 }
@@ -184,6 +194,12 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 	if err != nil || cookie.Name == "__Host-identity_flow" || cookie.Name == "__Host-identity_device" || cookie.Name == "__Host-identity_trusted_device" {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	if c.LogoutCSRFCookie != nil {
+		synchronizer, err := c.LogoutCSRFCookie.DeletionAttributes()
+		if err != nil || synchronizer.Name == cookie.Name || synchronizer.Name == "__Host-identity_flow" || synchronizer.Name == "__Host-identity_device" || synchronizer.Name == "__Host-identity_trusted_device" {
+			return nil, identityhttp.ErrInvalidInput
+		}
+	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
 	if err != nil {
 		return nil, err
@@ -208,7 +224,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := current(r)
-		a.cookie, a.csrf, a.trustedCookie = "", "", ""
+		a.cookie, a.csrf, a.trustedCookie, a.csrfCookie = "", "", "", ""
 		a.trustedDelivery = nil
 		a.out.SignedIn = false
 		a.out.RecoveryRequired = nil
@@ -506,7 +522,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				reject(w, r, rejection{status: 409, code: "replay"})
 				return
 			}
-			cookie, csrf, id, fresh, err := deliverCompletion(c, s, result)
+			cookie, csrfCookie, csrf, id, fresh, err := deliverCompletion(c, s, result)
 			if err != nil {
 				reject(w, r, err)
 				return
@@ -516,7 +532,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				reject(w, r, err)
 				return
 			}
-			a.cookie, a.csrf, a.fresh = cookie, csrf, fresh
+			a.cookie, a.csrfCookie, a.csrf, a.fresh = cookie, csrfCookie, csrf, fresh
 			a.trustedDelivery = trustedDelivery
 			a.out.SignedIn = true
 			if recovery {

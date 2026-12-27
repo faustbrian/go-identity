@@ -11,7 +11,7 @@ const securityKeyAssertVerifyOperation = "identity.mfa.security-key-assert-verif
 // securityKeyAssertVerifyWire is the closed contract of the security-key
 // login completion route; it shares the password MFA completion responses.
 func securityKeyAssertVerifyWire(c SecurityKeyAssertVerifyConfig) (*identityhttp.WireOperation, error) {
-	wire := totpWire(TOTPVerifyConfig{CallbackURL: c.CallbackURL, Origin: c.Origin})
+	wire := totpWire(TOTPVerifyConfig{CallbackURL: c.CallbackURL, Origin: c.Origin, LogoutCSRFCookie: c.LogoutCSRFCookie})
 	var definition map[string]any
 	if err := json.Unmarshal(wire.Definition, &definition); err != nil || definition == nil {
 		return nil, identityhttp.ErrInvalidInput

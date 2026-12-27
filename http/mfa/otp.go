@@ -42,6 +42,9 @@ type OTPVerifyConfig struct {
 	Audience        string
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// LogoutCSRFCookie selects the readable logout synchronizer cookie on a
+	// fresh committed completion; see TOTPVerifyConfig.LogoutCSRFCookie.
+	LogoutCSRFCookie *session.CSRFCookiePolicy
 }
 
 // OTPVerifyResponse contains no-store outcome metadata, never code/proof/bearer
@@ -61,7 +64,7 @@ func NewOTPVerifyHandler(c OTPVerifyConfig) (http.Handler, error) {
 // source admission, child admission and native verification phases. Hooks do
 // not own input or credentials; final wire commitment checks freshness again.
 func NewOTPVerifyHandlerWithMiddleware(c OTPVerifyConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	return newNativeCompletionHandler(TOTPVerifyConfig{PasswordPrimary: true, Network: c.Network, Rate: c.Rate, Origin: c.Origin, CallbackURL: c.CallbackURL, SessionCookie: c.SessionCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Audience: c.Audience, Now: c.Now, MaximumDuration: c.MaximumDuration}, nil, c.Service, m)
+	return newNativeCompletionHandler(TOTPVerifyConfig{PasswordPrimary: true, Network: c.Network, Rate: c.Rate, Origin: c.Origin, CallbackURL: c.CallbackURL, SessionCookie: c.SessionCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Audience: c.Audience, Now: c.Now, MaximumDuration: c.MaximumDuration, LogoutCSRFCookie: c.LogoutCSRFCookie}, nil, c.Service, m)
 }
 
 // Format redacts borrowed owners, credentials and configuration.

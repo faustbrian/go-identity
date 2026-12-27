@@ -441,6 +441,11 @@ func totpWire(c TOTPVerifyConfig) *identityhttp.WireOperation {
 	}
 	responses := map[string]any{"200": response(success)}
 	responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Fresh original committed session only; never on retry or ambiguity.", "schema": text(4096)}, "X-CSRF-Token": map[string]any{"description": "Original session/version synchronizer, only with the fresh bearer.", "schema": text(256)}}
+	if c.LogoutCSRFCookie != nil {
+		attributes, _ := c.LogoutCSRFCookie.DeletionAttributes()
+		cookies := responses["200"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"].(map[string]any)
+		cookies["description"] = cookies["description"].(string) + " A separate " + attributes.Name + " Secure, host-only, Path=/, browser-readable cookie carries exactly the original X-CSRF-Token value with the original Remember lifetime and explicit SameSite, for RP-initiated logout confirmation. It is not the session bearer. Never delivered on retry, ambiguity, error or cancellation. Keep each Set-Cookie field separate."
+	}
 	for _, status := range []string{"202", "400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": codes}), failure}})
 	}

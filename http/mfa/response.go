@@ -28,7 +28,7 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(context.WithValue(r.Context(), attemptKey{}, a))
 	defer func() {
 		_ = a.proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
-		a.cookie, a.csrf, a.trustedCookie = "", "", ""
+		a.cookie, a.csrf, a.trustedCookie, a.csrfCookie = "", "", "", ""
 		a.trustedDelivery = nil
 	}()
 	var committed, committing bool
@@ -46,6 +46,9 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c, s := cookies, csrf
 		if !committed && committing && a.out.SignedIn && a.ctx != nil && a.ctx.Err() == nil {
 			c, s = []string{a.cookie}, a.csrf
+			if a.csrfCookie != "" {
+				c = append(c, a.csrfCookie)
+			}
 			if a.trustedCookie != "" {
 				c = append(c, a.trustedCookie)
 			}
@@ -67,7 +70,7 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			a.trustedDelivery = nil
 			if !valid {
-				a.cookie, a.csrf, a.trustedCookie = "", "", ""
+				a.cookie, a.csrf, a.trustedCookie, a.csrfCookie = "", "", "", ""
 				a.out.SignedIn = false
 				a.out.RecoveryRequired = nil
 				a.out.SessionID = ""

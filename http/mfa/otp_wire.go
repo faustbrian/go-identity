@@ -8,7 +8,7 @@ import (
 // OTP shares the guarded session response and original browser credentials,
 // but selects a distinct native method and original-send factor provenance.
 func otpWire(c OTPVerifyConfig) *identityhttp.WireOperation {
-	wire := totpWire(TOTPVerifyConfig{CallbackURL: c.CallbackURL, Origin: c.Origin})
+	wire := totpWire(TOTPVerifyConfig{CallbackURL: c.CallbackURL, Origin: c.Origin, LogoutCSRFCookie: c.LogoutCSRFCookie})
 	var definition map[string]any
 	_ = json.Unmarshal(wire.Definition, &definition)
 	definition["operationId"] = "identity.mfa.otp-verify"

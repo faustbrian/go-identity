@@ -8,13 +8,15 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-func deliver(c TOTPVerifyConfig, s input, result mfa.TotpVerifyResult) (string, string, string, func() bool, error) {
+func deliver(c TOTPVerifyConfig, s input, result mfa.TotpVerifyResult) (string, string, string, string, func() bool, error) {
 	return deliverCompletion(c, s, completionResult{Outcome: result.Outcome, Session: result.Session, CSRFToken: result.CSRFToken})
 }
 
-func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (string, string, string, func() bool, error) {
-	deny := func() (string, string, string, func() bool, error) {
-		return "", "", "", nil, identityhttp.ErrUnavailable
+// deliverCompletion returns the session cookie, the optional logout CSRF
+// synchronizer cookie, the CSRF token, the session ID and the freshness check.
+func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (string, string, string, string, func() bool, error) {
+	deny := func() (string, string, string, string, func() bool, error) {
+		return "", "", "", "", nil, identityhttp.ErrUnavailable
 	}
 	spec, err := result.Session.Session.Bindings()
 	factor, fe := result.Session.Session.MFAAuthentication().Bindings()
@@ -94,5 +96,14 @@ func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (st
 		return deny()
 	}
 	attributes.Value = token
-	return attributes.String(), csrf, spec.SessionID, fresh, nil
+	var synchronizer string
+	if c.LogoutCSRFCookie != nil {
+		readable, err := c.LogoutCSRFCookie.Attributes(spec.Remember, now, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))
+		if err != nil {
+			return deny()
+		}
+		readable.Value = csrf
+		synchronizer = readable.String()
+	}
+	return attributes.String(), synchronizer, csrf, spec.SessionID, fresh, nil
 }

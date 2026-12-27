@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Add `LogoutCSRFCookie` to `TOTPVerifyConfig`, `OTPVerifyConfig` and
+  `SecurityKeyAssertVerifyConfig`. When set, a fresh committed completion also
+  delivers the new session's CSRF synchronizer in that readable cookie, as
+  password sign-in does when the OIDC issuer's RP-initiated logout is selected,
+  so an MFA-signed-in browser can confirm logout. Retries, ambiguity, failures
+  and cancellation deliver neither cookie, and a name shared with another
+  completion cookie is refused.
+
+- **Client-visible contract change:** the password-MFA login completions
+  (`/v1/mfa/totp-verify` login variant, `/v1/mfa/otp-verify`,
+  `/v1/mfa/recovery-use`, `/v1/mfa/security-key-assert-verify`) answer an
+  unknown or still-running completion with 202 and `commitOutcome`
+  `unknown` or `in_progress` plus the `commandID`, instead of 503 (unknown)
+  or 409 (in progress), including when the owner reports that outcome
+  beside a non-definite error. Repeat the same command; for these routes
+  503 now means only an outage before an outcome. No credential is
+  delivered on 202. The enrollment-confirmation variant of
+  `/v1/mfa/totp-verify` (`X-MFA-Variant: enrollment`) is unchanged and
+  still answers unknown with 503 and in-progress with 409.
+
 - **Client-visible contract change:** the password-MFA completions
   (`/v1/mfa/totp-verify`, both its login and its enrollment-confirmation
   variant, `/v1/mfa/otp-verify`, `/v1/mfa/recovery-use` and
