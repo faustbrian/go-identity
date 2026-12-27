@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -433,5 +434,35 @@ func TestMFAActiveStepUpAdmissionKeepsMalformedActionsAsCustody(t *testing.T) {
 				t.Fatal("malformed active action prepared or was reported as Forbidden", err)
 			}
 		})
+	}
+}
+
+// The issuer reports exactly the actions it sends challenges for, sorted,
+// and factor-update alone when none were selected.
+func TestMFAActiveIssuerStepUpPurposes(t *testing.T) {
+	config, _, _, wire := mfaActiveLocaleFixture(t, "identity.mfa.factor-update")
+	defer clear(wire)
+	for _, tc := range []struct {
+		selected, want []auth.Purpose
+	}{
+		{nil, []auth.Purpose{"identity.mfa.factor-update"}},
+		{[]auth.Purpose{"identity.organization.archive", "identity.mfa.disable"}, []auth.Purpose{"identity.mfa.disable", "identity.organization.archive"}},
+	} {
+		issuer, err := NewMFAActiveIssuerForPurposes(config, tc.selected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := issuer.StepUpPurposes()
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Fatal("issuer reported other step-up purposes", got, err)
+		}
+		got[0] = "identity.mfa.changed"
+		if again, _ := issuer.StepUpPurposes(); !slices.Equal(again, tc.want) {
+			t.Fatal("caller mutation reached the issuer's purposes")
+		}
+	}
+	var zero *MFAActiveIssuer
+	if got, err := zero.StepUpPurposes(); got != nil || !errors.Is(err, ErrInvalidCommand) {
+		t.Fatal("zero issuer reported purposes", err)
 	}
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `MFAActiveIssuer.StepUpPurposes`: the sorted actions the issuer sends
+  challenges for (factor-update alone when none were selected), so native
+  MFA can refuse a composition whose allowed actions differ.
+
 - Add `MFAActiveIssuer.AdmitStepUpSend` and `ErrMFAStepUpActionRefused`. An
   active step-up send whose factor action the issuer does not select or allow
   is now refused before generation with an `identity.ForbiddenError` wrapping

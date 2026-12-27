@@ -291,6 +291,20 @@ func (s *MFAActiveIssuer) DeliveryContributor() *deliverypg.Contributor {
 	return n.DeliveryContributor()
 }
 
+// StepUpPurposes returns the sorted active actions this issuer sends
+// challenges for: the selected purposes, or factor-update alone when none
+// were selected. Native MFA compares it with its own allowed actions.
+func (s *MFAActiveIssuer) StepUpPurposes() ([]auth.Purpose, error) {
+	n, err := s.owner()
+	if err != nil {
+		return nil, err
+	}
+	if len(n.activePurposes) == 0 {
+		return []auth.Purpose{"identity.mfa.factor-update"}, nil
+	}
+	return slices.Clone(n.activePurposes), nil
+}
+
 // Configuration is a non-secret immutable composition identity, not permission.
 func (s *MFAActiveIssuer) Configuration() ([32]byte, error) {
 	n, err := s.owner()
