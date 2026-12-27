@@ -15,7 +15,7 @@ import (
 // for the explicit active-OTP factor-management profile. Purpose must be
 // identity.mfa.factor-update, identity.mfa.disable, identity.mfa.recovery-regenerate
 // or an organization owner action (identity.organization.archive, restore,
-// delete or owner-transfer); the native owner must
+// or owner-transfer; deletion stays TOTP-only); the native owner must
 // explicitly select the requested purpose. SendCommandID is absent on a keyed send and names
 // its original committed issuance on verification; it cannot equal the verify
 // command or factor ID. No field grants authentication or permission.
@@ -73,7 +73,7 @@ func (OTPAuthenticatedStepUp) LogValue() slog.Value {
 func otpStepUpPurpose(p auth.Purpose) bool {
 	switch p {
 	case "identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate",
-		"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+		"identity.organization.archive", "identity.organization.restore", "identity.organization.owner-transfer":
 		return true
 	default:
 		return false
