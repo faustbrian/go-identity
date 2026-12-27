@@ -99,8 +99,9 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_mfa"}
 	// Bearer completion has no HTTP form: a bearer sign-in graph refuses every
-	// password MFA route rather than delivering its session as a cookie.
-	if c.PasswordSignin != nil && c.PasswordSignin.Native.Transport != password.CookieSignin && (c.HTTPMFA.PasswordTOTPVerify || c.HTTPMFA.PasswordRecoveryUse || c.HTTPMFA.PasswordOTPVerify || c.HTTPMFA.PasswordOTPSend || c.HTTPMFA.PasswordSecurityKeyOptions || c.HTTPMFA.PasswordSecurityKeyVerify) {
+	// password MFA route, the username and verified-phone password primaries'
+	// TOTP included, rather than delivering its session as a cookie.
+	if c.PasswordSignin != nil && c.PasswordSignin.Native.Transport != password.CookieSignin && (c.HTTPMFA.PasswordTOTPVerify || c.HTTPMFA.UsernameTOTPVerify || c.HTTPMFA.PhonePasswordTOTPVerify || c.HTTPMFA.PasswordRecoveryUse || c.HTTPMFA.PasswordOTPVerify || c.HTTPMFA.PasswordOTPSend || c.HTTPMFA.PasswordSecurityKeyOptions || c.HTTPMFA.PasswordSecurityKeyVerify) {
 		return nil, identity.InvalidInputError{Field: "reference_http_mfa_transport"}
 	}
 	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.PhonePasswordTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend && !c.HTTPMFA.PasswordSecurityKeyOptions && !c.HTTPMFA.PasswordSecurityKeyVerify) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {

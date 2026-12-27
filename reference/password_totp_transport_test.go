@@ -173,6 +173,8 @@ func TestPasswordSecurityKeyCompletionTransportIsExplicit(t *testing.T) {
 func TestBearerPasswordMFARoutesHaveNoHTTPForm(t *testing.T) {
 	for name, route := range map[string]func(*HTTPMFAConfiguration){
 		"TOTP verify":          func(h *HTTPMFAConfiguration) { h.PasswordTOTPVerify = true },
+		"username TOTP verify": func(h *HTTPMFAConfiguration) { h.UsernameTOTPVerify = true },
+		"phone TOTP verify":    func(h *HTTPMFAConfiguration) { h.PhonePasswordTOTPVerify = true },
 		"recovery use":         func(h *HTTPMFAConfiguration) { h.PasswordRecoveryUse = true },
 		"OTP verify":           func(h *HTTPMFAConfiguration) { h.PasswordOTPVerify = true },
 		"OTP send":             func(h *HTTPMFAConfiguration) { h.PasswordOTPSend = true },
