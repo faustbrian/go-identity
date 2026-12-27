@@ -48,16 +48,37 @@ func TestReferencePostgresManagedConfidentialOIDCLogoutHTTPS(t *testing.T) {
 	})
 }
 
-// TestReferencePostgresManagedConfidentialOIDCPasswordTOTPHTTPS proves that a
-// genuine password/TOTP session authorizes a managed confidential client,
-// exchanges and refreshes its code and ends through RP-initiated logout while
-// a second password/TOTP session stays signed in, and that disabling the TOTP
-// from that second session ends its live grant. The extension selects the
-// email recovery path the genuine disable owner requires.
-func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPHTTPS(t *testing.T) {
+// The password/TOTP issuer proofs share one graph composition and run as
+// three separate tests, so one gap cannot hide the next.
+
+// TestReferencePostgresManagedConfidentialOIDCPasswordTOTPLogoutHTTPS proves a
+// genuine password/TOTP session authorizes, exchanges and refreshes with amr
+// mfa otp pwd and ends through RP-initiated logout while a second
+// password/TOTP session stays signed in, and that neither a recovery-code nor
+// a pending-MFA browser can end that second session with its hint.
+func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPLogoutHTTPS(t *testing.T) {
+	proveReferenceOIDCPasswordTOTP(t, "logout")
+}
+
+// TestReferencePostgresManagedConfidentialOIDCPasswordTOTPRefusalsHTTPS proves
+// a browser awaiting its second factor gets login_required at authorize and a
+// recovery-code-completed session gets exactly 400 invalid_grant.
+func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPRefusalsHTTPS(t *testing.T) {
+	proveReferenceOIDCPasswordTOTP(t, "refusals")
+}
+
+// TestReferencePostgresManagedConfidentialOIDCPasswordTOTPDisableHTTPS proves
+// a genuine TOTP disable from the session ends that session's live grant at
+// refresh and UserInfo.
+func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPDisableHTTPS(t *testing.T) {
+	proveReferenceOIDCPasswordTOTP(t, "disable")
+}
+
+func proveReferenceOIDCPasswordTOTP(t *testing.T, mode string) {
+	t.Helper()
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true,
-		oauthConfidentialOIDCLogout: true, oauthConfidentialOIDCTOTP: true,
+		oauthConfidentialOIDCLogout: true, oauthConfidentialOIDCTOTP: true, oauthConfidentialOIDCTOTPMode: mode,
 	}, true)
 }
 
@@ -298,7 +319,7 @@ func referenceOIDCLogoutConfirmation(t *testing.T, wire []byte, origin string) u
 // session completed with, through the genuine step-up and disable owners
 // on that same session, and proves its still-live grant then neither
 // refreshes nor reads UserInfo. Both work just before the disable.
-func proveReferenceOIDCTOTPDisableEndsGrant(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string,
+func proveReferenceOIDCTOTPDisableEndsGrant(t *testing.T, ctx context.Context, c reference.StoreConfiguration, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string,
 	factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrfWire string, grant referenceConsentDeleteGrant) {
 	t.Helper()
 	browser := *client
@@ -354,7 +375,7 @@ func proveReferenceOIDCTOTPDisableEndsGrant(t *testing.T, ctx context.Context, f
 	if status, code := refresh(); status != http.StatusOK || userInfo() != http.StatusOK {
 		t.Fatal("live password/TOTP grant did not refresh and read UserInfo before the disable", status, code)
 	}
-	attrs, err := f.config.Session.Native.Cookie.DeletionAttributes()
+	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
 	if err != nil {
 		t.Fatal(err)
 	}

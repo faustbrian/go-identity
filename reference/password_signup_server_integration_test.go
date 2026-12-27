@@ -743,7 +743,10 @@ type signupGraphExtensions struct {
 	// oauthConfidentialOIDCTOTP runs the managed confidential OIDC flow and
 	// its RP-initiated logout from a genuine password/TOTP session; a separate
 	// single-factor user registers the client.
-	oauthConfidentialOIDCTOTP           bool
+	oauthConfidentialOIDCTOTP bool
+	// oauthConfidentialOIDCTOTPMode selects one password/TOTP issuer proof:
+	// "logout", "refusals" or "disable".
+	oauthConfidentialOIDCTOTPMode       string
 	oauthSessionAccess                  bool
 	oauthSessionAccessToolkit           bool
 	enterpriseOIDC                      bool
@@ -8082,55 +8085,74 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			manager := authorization.SubjectID(human.user)
 			oidcManager.manager.Store(&manager)
 			totp := []string{"mfa", "otp", "pwd"}
-			// A second genuine password/TOTP sign-in keeps a live grant and is
-			// later disabled. It signs in last, so the disable owner's 5-minute
-			// primary-age bound (its maximum) covers only the two flows, the
-			// pending-MFA and recovery-code refusal rows and one TOTP-step wait
-			// below, not the original journey.
-			_ = referenceTrustedDeviceRevokeNextCode(t, ctx, f, factor, secret)
-			var sibling []*http.Cookie
-			_, _, siblingCSRF := proveReplacementPasswordLogin(t, ctx, f, features, client, network.URL, origin, factor, secret, func(issued []*http.Cookie) { sibling = issued })
-			if !readTOTPSession(sibling) {
-				t.Fatal("second password/TOTP sign-in is not a current MFA session")
+			// liveGrant runs the managed flow from one password/TOTP session and
+			// keeps its tokens live; the first trial in a test installs signing.
+			liveGrant := func(browser []*http.Cookie, browserCSRF, label string, initialize bool) referenceConsentDeleteGrant {
+				var live referenceConsentDeleteGrant
+				proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, browser, browserCSRF, referenceConfidentialOIDCTrial{
+					Label: label, Redirect: referenceOIDCRedirect, InitializeSigning: initialize, Creator: creator, AMR: totp,
+					KeepLiveGrant: func(grant referenceConsentDeleteGrant) { live = grant },
+				})
+				return live
 			}
-			var live referenceConsentDeleteGrant
-			proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, sibling, siblingCSRF, referenceConfidentialOIDCTrial{
-				Label: "totp-live", Redirect: referenceOIDCRedirect, InitializeSigning: true, Creator: creator, AMR: totp,
-				KeepLiveGrant: func(grant referenceConsentDeleteGrant) { live = grant },
-			})
-			// The original session runs the full flow and logs out; the second
-			// session must survive that logout.
-			proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
-				Label: "totp", Redirect: referenceOIDCRedirect, Creator: creator, AMR: totp,
-			}, func(clientID, idToken string) {
-				// The session revoke fences the session's TOTP factor inside the
-				// end-session Work; that fence leaves nothing observable over
-				// HTTPS when it passes. Its native proof is mfa/postgres
-				// TestSessionOwnedConsumersFenceOTPAndSecurityKeyPostgres (the
-				// "OIDC end-session" consumer admits the recorded factor and
-				// denies a stale generation); here S1 is revoked and S2 survives.
-				proveReferenceConfidentialOIDCLogoutHTTPS(t, ctx, c, oidcLogout, client, origin, cookies, csrf, clientID, idToken,
-					func(...string) ([]*http.Cookie, string) { return sibling, siblingCSRF }, readTOTPSession)
-			})
-			// A browser that passed the password but not its second factor
-			// holds no session and must not reach consent.
-			proveReferenceOIDCPendingMFARefused(t, ctx, c, client, network.URL, origin, live.ClientID)
-			// A session completed with a recovery code is a genuine password/MFA
-			// session the reader authenticates; the issuer must still refuse it.
-			if len(recoveryCodes) == 0 {
-				t.Fatal("enrollment recovery codes were not captured")
+			recoveryLogin := func() (string, string) {
+				if len(recoveryCodes) == 0 {
+					t.Fatal("enrollment recovery codes were not captured")
+				}
+				_, bearer, recoveryCSRF := proveReplacementRecoveryLogin(t, ctx, features, client, network.URL, origin, recoveryCodes[0], true)
+				return bearer, recoveryCSRF
 			}
-			_, recoveryBearer, recoveryCSRF := proveReplacementRecoveryLogin(t, ctx, features, client, network.URL, origin, recoveryCodes[0], true)
-			proveReferenceOIDCRecoverySessionRefused(t, ctx, c, client, origin, recoveryBearer, live.ClientID)
-			// Neither a recovery-code browser nor one awaiting its second
-			// factor can end the live TOTP session with that session's hint.
-			sessionCookie, err := c.Session.Native.Cookie.DeletionAttributes()
-			if err != nil {
-				t.Fatal(err)
+			switch extensions.oauthConfidentialOIDCTOTPMode {
+			case "logout":
+				// A second genuine password/TOTP sign-in keeps a live grant whose
+				// hint foreign browsers present; the original session runs the
+				// full flow and logs out while the second survives.
+				_ = referenceTrustedDeviceRevokeNextCode(t, ctx, f, factor, secret)
+				var sibling []*http.Cookie
+				_, _, siblingCSRF := proveReplacementPasswordLogin(t, ctx, f, features, client, network.URL, origin, factor, secret, func(issued []*http.Cookie) { sibling = issued })
+				if !readTOTPSession(sibling) {
+					t.Fatal("second password/TOTP sign-in is not a current MFA session")
+				}
+				live := liveGrant(sibling, siblingCSRF, "totp-live", true)
+				proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
+					Label: "totp", Redirect: referenceOIDCRedirect, Creator: creator, AMR: totp,
+				}, func(clientID, idToken string) {
+					// The session revoke fences the session's TOTP factor inside the
+					// end-session Work; that fence leaves nothing observable over
+					// HTTPS when it passes. Its native proof is mfa/postgres
+					// TestSessionOwnedConsumersFenceOTPAndSecurityKeyPostgres (the
+					// "OIDC end-session" consumer admits the recorded factor and
+					// denies a stale generation); here S1 is revoked and S2 survives.
+					proveReferenceConfidentialOIDCLogoutHTTPS(t, ctx, c, oidcLogout, client, origin, cookies, csrf, clientID, idToken,
+						func(...string) ([]*http.Cookie, string) { return sibling, siblingCSRF }, readTOTPSession)
+				})
+				// Neither a recovery-code browser nor one awaiting its second
+				// factor can end the live TOTP session with that session's hint.
+				recoveryBearer, recoveryCSRF := recoveryLogin()
+				sessionCookie, err := c.Session.Native.Cookie.DeletionAttributes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				proveReferenceOIDCForeignHintRefused(t, ctx, client, origin, []*http.Cookie{{Name: sessionCookie.Name, Value: recoveryBearer}}, recoveryCSRF, live.ClientID, live.IDToken, sibling, readTOTPSession)
+				proveReferenceOIDCForeignHintRefused(t, ctx, client, origin, nil, strings.Repeat("A", 43), live.ClientID, live.IDToken, sibling, readTOTPSession)
+			case "refusals":
+				live := liveGrant(cookies, csrf, "totp-live", true)
+				// A browser that passed the password but not its second factor
+				// holds no session and must not reach consent.
+				proveReferenceOIDCPendingMFARefused(t, ctx, c, client, network.URL, origin, live.ClientID)
+				// A session completed with a recovery code is a genuine
+				// password/MFA session the reader authenticates; the issuer must
+				// still refuse it.
+				recoveryBearer, _ := recoveryLogin()
+				proveReferenceOIDCRecoverySessionRefused(t, ctx, c, client, origin, recoveryBearer, live.ClientID)
+			case "disable":
+				// The disable owner's 5-minute primary-age bound (its maximum)
+				// covers only this session's live flow and one TOTP-step wait.
+				live := liveGrant(cookies, csrf, "totp-live", true)
+				proveReferenceOIDCTOTPDisableEndsGrant(t, ctx, c, f, features, client, network.URL, origin, factor, secret, cookies, csrf, live)
+			default:
+				t.Fatal("unknown password/TOTP issuer mode", extensions.oauthConfidentialOIDCTOTPMode)
 			}
-			proveReferenceOIDCForeignHintRefused(t, ctx, client, origin, []*http.Cookie{{Name: sessionCookie.Name, Value: recoveryBearer}}, recoveryCSRF, live.ClientID, live.IDToken, sibling, readTOTPSession)
-			proveReferenceOIDCForeignHintRefused(t, ctx, client, origin, nil, strings.Repeat("A", 43), live.ClientID, live.IDToken, sibling, readTOTPSession)
-			proveReferenceOIDCTOTPDisableEndsGrant(t, ctx, f, features, client, network.URL, origin, factor, secret, sibling, siblingCSRF, live)
 		}
 	}
 	if issuerOIDCSelected && !extensions.organizationDeletion && !extensions.oauthConfidentialOIDCTOTP {
