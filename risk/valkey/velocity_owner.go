@@ -47,7 +47,10 @@ func NewCredential(username string, password []byte) (Credential, error) {
 // Other profiles fail rather than silently degrade. The single-shard cluster
 // selection is one all-slot owner. TopologyCluster treats Endpoint as the seed
 // a frozen slot map of primaries is read from at CheckTopology; it routes each
-// decision to its slot's primary and never follows a redirect.
+// decision to its slot's primary and never follows a redirect. ClusterHosts
+// is required for TopologyCluster and empty otherwise: 1–64 canonical DNS
+// hostnames, and a shard is admitted only if it announces one of them, so the
+// credential is never sent to a host a cluster member merely announces.
 // Neither selection grants health or transparent failover. Zero is invalid. Treat all inputs as
 // sensitive; formatting is redacted and serialization is denied.
 type VelocityRecoveryConfig struct {
@@ -62,6 +65,7 @@ type VelocityRecoveryConfig struct {
 	Timeout      time.Duration
 	PoolSize     int
 	Topology     string
+	ClusterHosts []string
 }
 
 // VelocityRecovery owns one native transport lifetime and its existing core
@@ -86,7 +90,7 @@ func NewVelocityRecovery(c VelocityRecoveryConfig) (VelocityRecovery, error) {
 	if err != nil {
 		return VelocityRecovery{}, err
 	}
-	transport, err := newNativeTransport(nativeTransportConfig{endpoint: c.Endpoint, tls: client, credential: c.Credential.value, timeout: c.Timeout, poolSize: c.PoolSize, topology: c.Topology})
+	transport, err := newNativeTransport(nativeTransportConfig{endpoint: c.Endpoint, tls: client, credential: c.Credential.value, timeout: c.Timeout, poolSize: c.PoolSize, topology: c.Topology, clusterHosts: slices.Clone(c.ClusterHosts)})
 	if err != nil {
 		return VelocityRecovery{}, err
 	}

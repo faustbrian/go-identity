@@ -1,8 +1,12 @@
 package valkey
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/faustbrian/go-identity/risk"
 )
 
 func clusterThreeShardNodes() string {
@@ -123,5 +127,29 @@ func TestClusterShardProfileRequiresFrozenOwnership(t *testing.T) {
 		if reply := run(tc.info, tc.nodes, tc.args); reply[0] != "unavailable" {
 			t.Fatal("an unsafe shard profile was admitted", name)
 		}
+	}
+}
+
+func TestClusterSeedRequiresHostAllowlist(t *testing.T) {
+	client, _ := nativeTLSFixture(t)
+	base := nativeTransportConfig{endpoint: "rediss://valkey.test:6379", tls: client, credential: nativeCredential{username: "default", password: "secret"}, timeout: time.Second, poolSize: 1, topology: TopologyCluster}
+	if _, err := newNativeTransport(base); !errors.Is(err, risk.ErrInvalidPolicy) {
+		t.Fatal("a cluster seed without ClusterHosts was admitted", err)
+	}
+	for name, hosts := range map[string][]string{"ip": {"127.0.0.1"}, "empty": {""}, "too many": make([]string, 65)} {
+		c := base
+		c.clusterHosts = hosts
+		if _, err := newNativeTransport(c); !errors.Is(err, risk.ErrInvalidPolicy) {
+			t.Fatal("an invalid ClusterHosts was admitted", name, err)
+		}
+	}
+	c := base
+	c.clusterHosts = []string{"valkey-a.test", "valkey-b.test"}
+	if _, err := newNativeTransport(c); err != nil {
+		t.Fatal("a valid cluster seed was refused", err)
+	}
+	c.topology = TopologyStandalone
+	if _, err := newNativeTransport(c); !errors.Is(err, risk.ErrInvalidPolicy) {
+		t.Fatal("a non-cluster topology accepted ClusterHosts", err)
 	}
 }

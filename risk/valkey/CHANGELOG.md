@@ -11,8 +11,12 @@
   before IO. A redirect, a failed profile or lost continuity retires only
   that shard and marks the map stale. Only the next `CheckTopology` may
   rebuild the map, after full re-verification and only when the cluster
-  and node epochs moved forward. Operations before the first map are
-  unavailable.
+  and node epochs moved forward; a shard profile refusal at that check
+  stales the map even without decision traffic. Operations before the
+  first map are unavailable. `VelocityRecoveryConfig.ClusterHosts` is
+  required for this topology: shards are admitted only when they announce
+  one of those hostnames, so the credential never reaches a host a member
+  merely announces.
 - Add `ReplayHorizon`, the one-hour life of the velocity probe and replay
   keys the mutation and recovery replay scripts write.
 

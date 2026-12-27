@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,7 +60,11 @@ func (r *clusterRouter) run(ctx context.Context, script string, keys, args []str
 	reply, err := shard.runScript(ctx, script, keys, args, readOnly)
 	if shard.lostContinuity() {
 		r.mu.Lock()
-		r.stale = true
+		// Only a shard of the current map can stale it; a shard a concurrent
+		// rebuild already replaced says nothing about the new map.
+		if slices.Contains(r.shards, shard) {
+			r.stale = true
+		}
 		r.mu.Unlock()
 	}
 	return reply, err
@@ -73,20 +78,34 @@ func (t *nativeTransport) lostContinuity() bool {
 }
 
 // check is the cluster form of CheckTopology. A healthy frozen map is only
-// re-profiled shard by shard. A missing or stale map is rebuilt from the
-// seed and replaces the old one only when every new shard passes its
-// profile and the epochs moved forward.
+// re-profiled shard by shard. A missing or stale map, or one whose shard no
+// longer matches its profile, is rebuilt from the seed and replaces the old
+// one only when every new shard passes its profile and the epochs moved
+// forward. A shard profile refusal therefore stales the map even when no
+// decision traffic has observed the change.
 func (r *clusterRouter) check(ctx context.Context) error {
 	r.mu.Lock()
 	frozen, shards, stale := r.frozen, r.shards, r.stale
 	r.mu.Unlock()
 	if frozen != nil && !stale {
+		healthy := true
 		for _, shard := range shards {
 			if err := shard.probeTopology(ctx); err != nil {
-				return err
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return ctxErr
+				}
+				healthy = false
+				break
 			}
 		}
-		return nil
+		if healthy {
+			return nil
+		}
+		r.mu.Lock()
+		if r.frozen == frozen {
+			r.stale = true
+		}
+		r.mu.Unlock()
 	}
 	next, err := r.read(ctx)
 	if err != nil {
@@ -185,6 +204,13 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 		return clusterMap{}, ErrUnavailable
 	}
 	m, ok := parseClusterMap(strings.Join(lines, "\n")+"\n", epoch)
+	for _, shard := range m.shards {
+		// The credential reaches only configured hosts, never a hostname a
+		// cluster member merely announces.
+		if !slices.Contains(t.config.clusterHosts, shard.host) {
+			ok = false
+		}
+	}
 	if !ok {
 		return clusterMap{}, fmt.Errorf("risk/valkey: cluster does not match the %s profile: %w", TopologyCluster, ErrUnavailable)
 	}

@@ -505,7 +505,9 @@ freezes a map in which every slot has exactly one connected primary. It
 refuses replicas, failing, handshaking or address-less nodes, migrating or
 importing slots, IP-only or non-canonical hostnames, more than 64 shards,
 slot ranges whose text exceeds 128 bytes, and pages from different
-snapshots. Each shard gets its own owner connection pool, with the
+snapshots, and any shard announcing a hostname outside the required
+`ClusterHosts` allowlist, so the credential reaches only configured hosts.
+Each shard gets its own owner connection pool, with the
 announced hostname as its TLS server name, and its own profile, which pins
 the shard's exact slot ownership and the shard count besides the node and
 epoch continuity of the single-shard profile.
@@ -516,7 +518,9 @@ keys span slots fails before IO. Operations before the first map are
 unavailable. MOVED, ASK, TRYAGAIN and CLUSTERDOWN deny as unknown and are
 never followed; with any failed profile or lost continuity they retire only
 that shard and mark the map stale, while other shards keep serving. Only the
-next `CheckTopology`, at startup or readiness, may rebuild the map: it
+next `CheckTopology`, at startup or readiness, may rebuild the map; a shard
+whose profile it refuses stales the map there too, without decision
+traffic. The rebuild
 re-reads complete coverage and verified hostnames and accepts the new map
 only if the cluster epoch and every retained node's config epoch moved
 forward and every new shard passes its profile.

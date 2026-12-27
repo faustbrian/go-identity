@@ -24,11 +24,17 @@ func TestClusterRoutingLiveValkey(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	owner, _ := topologyOwner(t, endpoint, "VALKEY_TLS_CLUSTER3_CA_FILE", "VALKEY_TLS_CLUSTER3_PASSWORD_FILE", TopologyCluster)
+	owner, _ := topologyOwner(t, endpoint, "VALKEY_TLS_CLUSTER3_CA_FILE", "VALKEY_TLS_CLUSTER3_PASSWORD_FILE", TopologyCluster, "localhost")
 	transport := owner.state.transport
 	whoami := "return {redis.call('CLUSTER','MYID'), redis.call('SET',KEYS[1],'routed','PX',10000).ok}"
 	if _, err := transport.executeScript(ctx, whoami, []string{"irv2:{a}:probe"}, nil); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("a decision routed before the slot map was established", err)
+	}
+	// A shard announcing a host outside ClusterHosts never receives the
+	// credential: the map is refused before any shard connection.
+	foreign, _ := topologyOwner(t, endpoint, "VALKEY_TLS_CLUSTER3_CA_FILE", "VALKEY_TLS_CLUSTER3_PASSWORD_FILE", TopologyCluster, "other.test")
+	if err := foreign.CheckTopology(ctx); !errors.Is(err, ErrUnavailable) || foreign.state.transport.router.frozen != nil {
+		t.Fatal("a cluster announcing unlisted hosts was admitted", err)
 	}
 	if err := owner.CheckTopology(ctx); err != nil {
 		t.Fatal("a healthy three-primary cluster was refused", err)
@@ -126,5 +132,35 @@ func TestClusterRoutingLiveValkey(t *testing.T) {
 		if reply, err := transport.executeScript(ctx, whoami, []string{probes[shard]}, nil); err != nil || reply[0] != frozen.shards[shard].nodeID {
 			t.Fatal("the rebuilt map did not serve every shard", shard, reply, err)
 		}
+	}
+
+	// A migration no decision observes is caught by readiness alone: the full
+	// check refuses while the slot moves, stales the map, and rebuilds once
+	// the cluster is stable again.
+	reset := func() {
+		transport.topologyProbe.mu.Lock()
+		transport.topologyProbe.at = time.Time{}
+		transport.topologyProbe.mu.Unlock()
+	}
+	command(target, "CLUSTER", "SETSLOT", slot, "IMPORTING", frozen.shards[0].nodeID)
+	command(source, "CLUSTER", "SETSLOT", slot, "MIGRATING", frozen.shards[1].nodeID)
+	reset()
+	if err := owner.CheckTopology(ctx); err == nil {
+		t.Fatal("readiness admitted a migrating slot")
+	}
+	router.mu.Lock()
+	stale = router.stale
+	router.mu.Unlock()
+	if !stale {
+		t.Fatal("a readiness profile refusal did not stale the map")
+	}
+	command(source, "CLUSTER", "SETSLOT", slot, "STABLE")
+	command(target, "CLUSTER", "SETSLOT", slot, "STABLE")
+	reset()
+	if err := owner.CheckTopology(ctx); err != nil {
+		t.Fatal("readiness did not rebuild the map after the migration settled", err)
+	}
+	if reply, err := transport.executeScript(ctx, whoami, []string{probes[0]}, nil); err != nil || reply[0] != frozen.shards[0].nodeID {
+		t.Fatal("the readiness-rebuilt map did not serve", reply, err)
 	}
 }

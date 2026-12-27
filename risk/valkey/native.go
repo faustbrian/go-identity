@@ -45,6 +45,8 @@ type nativeTransportConfig struct {
 	// map; empty shardSlots selects the routing seed.
 	shardSlots string
 	shardCount int
+	// clusterHosts are the only hostnames a routing seed admits as shards.
+	clusterHosts []string
 }
 
 func (nativeTransportConfig) Format(s fmt.State, _ rune) {
@@ -101,6 +103,16 @@ func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
 	if c.topology == TopologyCluster && c.shardSlots != "" && (c.shardCount < 1 || c.shardCount > clusterMaximumShards || len(c.shardSlots) > 128) || c.topology != TopologyCluster && (c.shardSlots != "" || c.shardCount != 0) {
 		return nil, risk.ErrInvalidPolicy
 	}
+	seed := c.topology == TopologyCluster && c.shardSlots == ""
+	if seed != (len(c.clusterHosts) > 0) || len(c.clusterHosts) > clusterMaximumShards {
+		return nil, risk.ErrInvalidPolicy
+	}
+	for _, host := range c.clusterHosts {
+		if !nativeHostname(host) {
+			return nil, risk.ErrInvalidPolicy
+		}
+	}
+	c.clusterHosts = slices.Clone(c.clusterHosts)
 	if len(c.endpoint) < 1 || len(c.endpoint) > 512 || c.timeout < 100*time.Millisecond || c.timeout > 10*time.Second || c.poolSize < 1 || c.poolSize > 200 || !supportedTopology || !boundedScope(c.credential.username) || len(c.credential.password) < 1 || len(c.credential.password) > 4096 || c.tls == nil {
 		return nil, risk.ErrInvalidPolicy
 	}

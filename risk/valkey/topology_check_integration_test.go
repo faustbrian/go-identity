@@ -19,7 +19,7 @@ import (
 
 // topologyOwner builds an owner for one task-owned TLS endpoint and counts its
 // dials, so the probe's connection use is observable.
-func topologyOwner(t *testing.T, endpoint, caEnv, passwordEnv, topology string) (VelocityRecovery, *atomic.Int32) {
+func topologyOwner(t *testing.T, endpoint, caEnv, passwordEnv, topology string, clusterHosts ...string) (VelocityRecovery, *atomic.Int32) {
 	t.Helper()
 	if !strings.HasPrefix(endpoint, "rediss://localhost:") {
 		t.Fatal("loopback TLS endpoint required", topology)
@@ -40,7 +40,11 @@ func topologyOwner(t *testing.T, endpoint, caEnv, passwordEnv, topology string) 
 		t.Fatal(err)
 	}
 	policy, keys, _ := commandFixture(t, 9, 8)
-	owner, err := NewVelocityRecovery(VelocityRecoveryConfig{Namespace: "topology-" + hex.EncodeToString(unique[:]), ReplaySecret: bytes.Repeat([]byte{7}, 32), Policy: policy, Keys: keys, Endpoint: endpoint, TLS: &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, TrustPEM: read(caEnv), Credential: credential, Timeout: 2 * time.Second, PoolSize: 2, Topology: topology})
+	var hosts []string
+	if topology == TopologyCluster {
+		hosts = clusterHosts
+	}
+	owner, err := NewVelocityRecovery(VelocityRecoveryConfig{Namespace: "topology-" + hex.EncodeToString(unique[:]), ReplaySecret: bytes.Repeat([]byte{7}, 32), Policy: policy, Keys: keys, Endpoint: endpoint, TLS: &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, TrustPEM: read(caEnv), Credential: credential, Timeout: 2 * time.Second, PoolSize: 2, Topology: topology, ClusterHosts: hosts})
 	if err != nil {
 		t.Fatal(err)
 	}
