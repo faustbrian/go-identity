@@ -38,6 +38,9 @@ func (OAuthDynamicRegistrationConfiguration) MarshalText() ([]byte, error) {
 // selected histories and provision matching unexpired custody through the
 // PostgreSQL owner before initialization. With HTTP disabled this constructs
 // no registration route. Neither mode selects RFC 7592 management.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServer).
 func ComposeStoresWithOAuthDynamicRegistration(c StoreConfiguration, d ReferenceDependencies, selection OAuthDynamicRegistrationConfiguration) (StoreSet, error) {
 	invalid := identity.InvalidInputError{Field: "reference_oauth_dynamic_registration"}
 	if !selection.Enabled {

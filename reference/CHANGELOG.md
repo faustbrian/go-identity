@@ -18,6 +18,15 @@
   send and its verify), so the velocity policy's limit must allow at least
   twice the owner actions expected per session and window.
 
+- Add `OrganizationDeletionManifestFor` and
+  `OrganizationDeletionExternalConsumersFor`, which take the new
+  `OrganizationDeletionOAuth` value: the deletion manifest and external
+  consumers of a graph built by a `ComposeStoresWith...` entry point that
+  adds the OAuth server (and its OpenID Connect provider), which
+  `OrganizationDeletionManifest` leaves out and composition then refuses.
+  Each such entry point documents its value; an unknown value is refused
+  with `reference_organization_deletion_oauth`.
+
 - Breaking: the deletion closure records an acknowledgement only under its
   own consumer's evidence keys. Each composed consumer the reconciler does
   not run needs its own keys in

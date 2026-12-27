@@ -150,6 +150,9 @@ type oauthConfidentialOIDCLogoutState struct {
 // RP logout on the selected HTTPS issuer and ordinary password sign-in graph.
 // Apply the selected native migrations before enabling traffic. The selected
 // continuation key must be retained for at least the two-minute handoff window.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCLogout(c StoreConfiguration, d ReferenceDependencies, selection OAuthConfidentialOIDCLogoutConfiguration) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.HTTPPasswordSignin == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout"}
@@ -165,6 +168,9 @@ func ComposeStoresWithOAuthConfidentialOIDCLogout(c StoreConfiguration, d Refere
 // session migrations before traffic. Retain the selected continuation key for at
 // least the two-minute handoff window. HTTP is independently selected; default
 // public composition is unchanged.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCLogout(c StoreConfiguration, d ReferenceDependencies, selection OAuthPublicOIDCLogoutConfiguration) (StoreSet, error) {
 	if c.OAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil || (c.HTTPOAuthPublicOIDC != nil && c.HTTPPasswordSignin == nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_logout"}
@@ -184,6 +190,9 @@ func ComposeStoresWithOAuthPublicOIDCLogout(c StoreConfiguration, d ReferenceDep
 // enabling exchange traffic. Construction performs no bootstrap or IO. HTTP
 // remains independently selected by HTTPOAuthConfidentialOIDC; defaults do not
 // select exchange, introspection or the optional migration.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCHumanExchange(c StoreConfiguration, d ReferenceDependencies, clientPolicyNamespace string) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil || c.HTTPOAuthPublicOIDC != nil || clientPolicyNamespace == "" ||
 		c.OAuthConfidentialOIDC.Protocol.HumanCodeExchange == nil || !c.OAuthConfidentialOIDC.Protocol.OwningClientIntrospection ||
@@ -198,6 +207,9 @@ func ComposeStoresWithOAuthConfidentialOIDCHumanExchange(c StoreConfiguration, d
 // scope ceiling. Email comes only from the current native identifier owner
 // on a consented UserInfo read. Apply the existing issuer history before use;
 // HTTP remains opt-in and this does not select pairwise subjects or logout.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCEmail(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_email"}
@@ -210,6 +222,9 @@ func ComposeStoresWithOAuthConfidentialOIDCEmail(c StoreConfiguration, d Referen
 // identify the exact installed native identity schema used to read the current
 // display name. Only a consented UserInfo read can return the optional name.
 // Apply the existing issuer history; HTTP remains opt-in.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCProfile(c StoreConfiguration, d ReferenceDependencies, selection oauthpg.ProfileUserInfoConfig) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_profile"}
@@ -221,6 +236,9 @@ func ComposeStoresWithOAuthConfidentialOIDCProfile(c StoreConfiguration, d Refer
 // detail and list routes to the selected confidential HTTPS issuer. Reads use
 // its configured owner, current primary password session and shared admission
 // policy. This selects no management mutations, public metadata, or new history.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCClientReads(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_client_reads"}
@@ -233,6 +251,9 @@ func ComposeStoresWithOAuthConfidentialOIDCClientReads(c StoreConfiguration, d R
 // HTTPS issuer. Reads borrow its current primary password-session authority and
 // shared admission policy, without requiring management permission. The default
 // composition, private client metadata, mutations and migration plan are unchanged.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	confidential := c.OAuthConfidentialOIDC != nil && c.HTTPOAuthConfidentialOIDC != nil && c.OAuthPublicOIDC == nil
 	public := c.OAuthPublicOIDC != nil && c.HTTPOAuthPublicOIDC != nil && c.OAuthConfidentialOIDC == nil
@@ -247,6 +268,9 @@ func ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead(c StoreConfiguratio
 // Basic or public HTTPS issuer. It serves the native discovery projection,
 // which must describe exactly the issuer's mounted protocol routes, under the
 // shared safe-read admission. Other routes and the migration plan are unchanged.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServer).
 func ComposeStoresWithOAuthServerDiscovery(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	confidential := c.OAuthConfidentialOIDC != nil && c.HTTPOAuthConfidentialOIDC != nil && c.OAuthPublicOIDC == nil
 	public := c.OAuthPublicOIDC != nil && c.HTTPOAuthPublicOIDC != nil && c.OAuthConfidentialOIDC == nil
@@ -277,6 +301,9 @@ type OAuthResourceVerificationConfiguration struct {
 // that same verifier at /.well-known/oauth-protected-resource when the issuer's
 // HTTP is selected, and exposes FeatureSet.VerifyOAuthResourceAccess for
 // in-process resource reads. Other routes and the migration plan are unchanged.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthResourceVerification(c StoreConfiguration, d ReferenceDependencies, clientPolicyNamespace string, selection OAuthResourceVerificationConfiguration) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil || c.HTTPOAuthPublicOIDC != nil || clientPolicyNamespace == "" ||
 		c.OAuthConfidentialOIDC.Protocol.HumanCodeExchange == nil || !c.OAuthConfidentialOIDC.Protocol.OwningClientIntrospection ||
@@ -307,6 +334,9 @@ func (f FeatureSet) VerifyOAuthResourceAccess(ctx context.Context, req oauth.Res
 // point reads to the selected default-subject openid managed Basic HTTPS
 // issuer. The exact cookie and primary session owner are shared with the
 // existing issuer. No mutation, discovery, or migration history is added.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCConsentReads(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_reads"}
@@ -318,6 +348,9 @@ func ComposeStoresWithOAuthConfidentialOIDCConsentReads(c StoreConfiguration, d 
 // point read and withdrawal for the default-subject openid managed Basic HTTPS
 // issuer. Withdrawal uses the original authenticated session and synchronizer.
 // Apply the existing issuer history and the selected shared atomic rate history.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCConsentDelete(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.HTTPRate == nil || c.HTTPPasswordSignin == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_delete"}
@@ -333,6 +366,9 @@ func ComposeStoresWithOAuthConfidentialOIDCConsentDelete(c StoreConfiguration, d
 // Basic HTTPS issuer. Apply the existing issuer and shared atomic rate history.
 // Consent withdrawal, claim/audience edits, and other issuer profiles are not
 // selected. The native consent owner validates the exact client and resource.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCConsentUpdate(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.HTTPRate == nil || c.HTTPPasswordSignin == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_update"}

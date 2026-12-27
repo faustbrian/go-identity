@@ -84,6 +84,9 @@ type oauthSessionAccessState struct {
 // device, standard token endpoint or discovery. Apply the selected native
 // history, then install, publish and activate a signing key before issuance.
 // Construction performs no network or database work.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServer).
 func ComposeStoresWithOAuthSessionAccess(c StoreConfiguration, d ReferenceDependencies, selection OAuthSessionAccessConfiguration) (StoreSet, error) {
 	if c.OTP == nil || c.Delivery == nil || c.Session == nil || c.PasswordSignin == nil || c.DurableAdmission == nil ||
 		c.OAuthDevice != nil || c.OAuthWorkload != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || c.OAuthUserAPIKeyExchange != nil ||

@@ -42,6 +42,9 @@ type HTTPOAuthPublicOIDCConfiguration HTTPOAuthConfidentialOIDCConfiguration
 // the subject. Apply the existing public issuer history before use. HTTP
 // remains opt-in; silent/fresh-authentication modes, logout, consent-management
 // routes and additional claims remain unselected.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCEmail(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	if c.OAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_email"}
@@ -56,6 +59,9 @@ func ComposeStoresWithOAuthPublicOIDCEmail(c StoreConfiguration, d ReferenceDepe
 // openid grants disclose only the subject. Apply the existing public issuer
 // history before use. HTTP remains opt-in; additional claims, silent/fresh
 // authentication, logout and consent-management routes remain unselected.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCProfile(c StoreConfiguration, d ReferenceDependencies, selection oauthpg.ProfileUserInfoConfig) (StoreSet, error) {
 	if c.OAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_profile"}
@@ -80,6 +86,9 @@ type OAuthPublicOIDCBrowserConfiguration struct {
 // ComposeStoresWithOAuthPublicOIDCBrowser selects the requested prompt options
 // for the managed public openid issuer. A fresh password session is created
 // only by the existing sign-in flow, never by the OAuth continuation.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCBrowser(c StoreConfiguration, d ReferenceDependencies, selection OAuthPublicOIDCBrowserConfiguration) (StoreSet, error) {
 	ttl := selection.ConsentReuseTTL
 	if c.OAuthPublicOIDC == nil || !selection.FreshAuthentication && ttl == 0 ||
@@ -95,6 +104,9 @@ func ComposeStoresWithOAuthPublicOIDCBrowser(c StoreConfiguration, d ReferenceDe
 // managed public openid issuer. Install the selected forward consent-expiry
 // history before enabling any accepting writer. Existing approvals without an
 // original expiry are not reusable. HTTPS selection remains independent.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCSilent(c StoreConfiguration, d ReferenceDependencies, selection OAuthPublicOIDCSilentConfiguration) (StoreSet, error) {
 	ttl := selection.ConsentReuseTTL
 	if c.OAuthPublicOIDC == nil || !validPublicOIDCConsentReuseTTL(ttl) {

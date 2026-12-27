@@ -38,6 +38,9 @@ func (OAuthOIDCClientCreateConfiguration) MarshalText() ([]byte, error) {
 // issuer's native management authority, and the shared admin quota. Apply
 // the issuer and shared atomic rate histories before accepting traffic.
 // Default compositions and other management operations remain unchanged.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthOIDCClientCreate(c StoreConfiguration, d ReferenceDependencies, selection OAuthOIDCClientCreateConfiguration) (StoreSet, error) {
 	confidential := c.OAuthConfidentialOIDC != nil && c.HTTPOAuthConfidentialOIDC != nil && c.OAuthPublicOIDC == nil
 	public := c.OAuthPublicOIDC != nil && c.HTTPOAuthPublicOIDC != nil && c.OAuthConfidentialOIDC == nil

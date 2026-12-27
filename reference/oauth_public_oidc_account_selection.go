@@ -11,6 +11,9 @@ import (
 // synchronizers remain authoritative. Install its existing history first.
 // Browser selects the already supported optional silent/fresh profiles; no
 // pairwise selection, max_age combination, UI or provider driver is enabled.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCAccountSelection(c StoreConfiguration, d ReferenceDependencies, browser OAuthPublicOIDCBrowserConfiguration) (StoreSet, error) {
 	return composePublicOIDCAccountSelection(c, d, browser, selectedAccountNoAge)
 }

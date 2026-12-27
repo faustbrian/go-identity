@@ -42,6 +42,9 @@ func (OAuthOIDCClientMutationsConfiguration) MarshalText() ([]byte, error) {
 // update profile; creation and deletion do not enable that profile. Apply the
 // issuer and shared atomic rate histories before accepting traffic. Default
 // compositions and ComposeStoresWithOAuthOIDCClientCreate remain unchanged.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthOIDCClientMutations(c StoreConfiguration, d ReferenceDependencies, selection OAuthOIDCClientMutationsConfiguration) (StoreSet, error) {
 	confidential := c.OAuthConfidentialOIDC != nil && c.HTTPOAuthConfidentialOIDC != nil &&
 		c.OAuthPublicOIDC == nil && c.HTTPOAuthPublicOIDC == nil

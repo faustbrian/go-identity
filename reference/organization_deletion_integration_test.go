@@ -186,6 +186,57 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 	}
 }
 
+// proveReferenceOrganizationDeletionEntryPointManifest composes the deletion
+// graph through an entry point that adds the OAuth server, OAuth session
+// access: the ComposeStores manifest leaves oauth-server out and is refused,
+// and the manifest OrganizationDeletionManifestFor names for the entry
+// point's documented value composes.
+func proveReferenceOrganizationDeletionEntryPointManifest(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies, origin string) {
+	t.Helper()
+	if slices.Contains(reference.OrganizationDeletionManifest(c), organization.NewDeletionConsumerContract("oauth-server", 1)) {
+		// The graph already selects the OAuth server itself.
+		return
+	}
+	access := configureReferenceOAuthSessionAccess(t, c, origin)
+	compose := func(manifest []organization.DeletionConsumerContract, external []string) error {
+		candidate, org := c, *c.Organization
+		deletion := *org.Deletion
+		deletion.Profile.Consumers = manifest
+		keys := map[string][]identity.LifecycleAcknowledgementEvidenceKey{}
+		for _, consumer := range external {
+			keys[consumer] = []identity.LifecycleAcknowledgementEvidenceKey{referenceExternalConsumerKey(consumer)}
+		}
+		deletion.Closure.ExternalConsumerKeys = keys
+		org.Deletion = &deletion
+		candidate.Organization = &org
+		graph, err := reference.ComposeStoresWithOAuthSessionAccess(candidate, deps, access)
+		if err == nil {
+			bounded, stop := context.WithTimeout(context.Background(), time.Second)
+			_ = graph.Close(bounded)
+			stop()
+		}
+		return err
+	}
+	err := compose(reference.OrganizationDeletionManifest(c), reference.OrganizationDeletionExternalConsumers(c))
+	if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_organization_deletion_consumers" {
+		t.Fatal("the ComposeStores manifest was not refused for an entry point that adds the OAuth server", err)
+	}
+	manifest, err := reference.OrganizationDeletionManifestFor(c, reference.OrganizationDeletionOAuthServer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	external, err := reference.OrganizationDeletionExternalConsumersFor(c, reference.OrganizationDeletionOAuthServer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(manifest, organization.NewDeletionConsumerContract("oauth-server", 1)) {
+		t.Fatal("the entry point's manifest does not add oauth-server")
+	}
+	if err := compose(manifest, external); err != nil {
+		t.Fatal("the manifest named for the entry point did not compose", err)
+	}
+}
+
 func proveReferenceOrganizationDeletionSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
 	t.Helper()
 	for _, mode := range []string{"no-lifecycle", "action", "audience", "cookie", "no-native", "cascade-key", "profile-audience", "profile-consumers", "profile-version", "closure-actor", "closure-authorization", "closure-key", "session-key", "session-limit", "delivery-key", "delivery-limit", "delivery-audit", "delivery-audit-token", "delivery-untracked", "scim-key", "scim-organization-key", "scim-limit", "consumers-omitted", "consumers-uncomposed", "api-key-revoker-unused"} {

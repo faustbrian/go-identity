@@ -15,6 +15,9 @@ import (
 // authorization before password sign-in on the minimal public openid issuer.
 // The original issuer, session transaction and bearer UserInfo owners remain
 // authoritative. HTTP is separately opt-in through HTTPOAuthPublicOIDC.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCPrelogin(c StoreConfiguration, d ReferenceDependencies, selection oauthpg.AuthorizationPreloginConfig) (StoreSet, error) {
 	if c.OAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_authorization_prelogin"}

@@ -13,6 +13,9 @@ import (
 // must match every registration. Apply the public issuer and pairwise histories,
 // then install and activate subject custody before use. HTTP remains optional;
 // client metadata updates, claims and confidential pairwise stay unselected.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPublicOIDCPairwise(c StoreConfiguration, d ReferenceDependencies, policy oidc.SubjectPolicyConfig) (StoreSet, error) {
 	if c.OAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_pairwise"}
@@ -27,6 +30,9 @@ func ComposeStoresWithOAuthPublicOIDCPairwise(c StoreConfiguration, d ReferenceD
 // custody and the exact registered subject policy; no create/delete routes or
 // extra claims are enabled. Apply existing issuer, pairwise, client-update and
 // shared atomic rate histories before accepting traffic.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthServerPublicPairwiseClientUpdates(c StoreConfiguration, d ReferenceDependencies, policy oidc.SubjectPolicyConfig, selection OAuthOIDCClientCreateConfiguration) (StoreSet, error) {
 	if c.OAuthPublicOIDC == nil || c.HTTPOAuthPublicOIDC == nil || c.OAuthConfidentialOIDC != nil || c.HTTPOAuthConfidentialOIDC != nil || c.HTTPRate == nil || c.HTTPPasswordSignin == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_pairwise_client_updates"}

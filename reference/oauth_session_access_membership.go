@@ -41,6 +41,9 @@ func (OAuthMembershipSessionAccessConfiguration) MarshalText() ([]byte, error) {
 // human JWT issuance without changing the ordinary session profile or mounting
 // HTTP routes. Apply the complete selected native history before initialization.
 // Construction performs no database or network work.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServer).
 func ComposeStoresWithOAuthMembershipSessionAccess(c StoreConfiguration, d ReferenceDependencies, selection OAuthMembershipSessionAccessConfiguration) (StoreSet, error) {
 	if selection.SessionAccess.EnableHTTP || c.OTP == nil || c.Delivery == nil || c.Session == nil || c.PasswordSignin == nil || c.DurableAdmission == nil ||
 		c.OAuthDevice != nil || c.OAuthWorkload != nil || c.OAuthConfidentialOIDC != nil || c.OAuthPublicOIDC != nil || c.OAuthUserAPIKeyExchange != nil ||

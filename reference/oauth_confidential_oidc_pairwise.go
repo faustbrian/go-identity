@@ -23,6 +23,9 @@ type oauthConfidentialOIDCPairwiseState struct {
 // Reference keyring. It is authenticated and copied during construction.
 // Apply the selected history and install and activate the configured
 // subject key before issuing pairwise identities. HTTP remains opt-in.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCPairwise(c StoreConfiguration, d ReferenceDependencies, policy oidc.SubjectPolicyConfig) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_pairwise"}

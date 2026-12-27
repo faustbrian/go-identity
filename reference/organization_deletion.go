@@ -434,28 +434,83 @@ func organizationDeletionComposedConsumers(c StoreConfiguration, profiles refere
 	return out
 }
 
+// OrganizationDeletionOAuth names whether a composition entry point adds the
+// OAuth server, and with it the "oauth-server" and "oauth-server/oidc"
+// deletion consumers, beyond what StoreConfiguration selects. Each
+// ComposeStoresWith... entry point that adds it documents its value.
+type OrganizationDeletionOAuth uint8
+
+const (
+	// OrganizationDeletionWithoutOAuthServer is ComposeStores and every entry
+	// point that adds no OAuth server.
+	OrganizationDeletionWithoutOAuthServer OrganizationDeletionOAuth = iota + 1
+	// OrganizationDeletionOAuthServer is an entry point that adds the OAuth
+	// server without OpenID Connect, such as OAuth session access.
+	OrganizationDeletionOAuthServer
+	// OrganizationDeletionOAuthServerOIDC is an entry point that adds the OAuth
+	// server's OpenID Connect provider.
+	OrganizationDeletionOAuthServerOIDC
+)
+
+// profiles returns a workflow profile that composes exactly what o names.
+func (o OrganizationDeletionOAuth) profiles() (referenceWorkflowProfiles, bool) {
+	switch o {
+	case OrganizationDeletionWithoutOAuthServer:
+		return referenceWorkflowProfiles{}, true
+	case OrganizationDeletionOAuthServer:
+		return referenceWorkflowProfiles{oauthServerDiscovery: true}, true
+	case OrganizationDeletionOAuthServerOIDC:
+		return referenceWorkflowProfiles{oidcEmail: true}, true
+	}
+	return referenceWorkflowProfiles{}, false
+}
+
 // OrganizationDeletionManifest returns the deletion consumer manifest a graph
 // built from c by ComposeStores composes, at contract version 1: the value
-// OrganizationDeletionConfiguration.Profile.Consumers must hold. A graph from
-// a ComposeStoresWith... composition that adds the OAuth server, such as
-// OAuth session access, also installs "oauth-server" (and "oauth-server/oidc"
-// for OpenID Connect profiles); composition refuses a profile without them.
-// It performs no IO.
+// OrganizationDeletionConfiguration.Profile.Consumers must hold. For a
+// ComposeStoresWith... entry point use OrganizationDeletionManifestFor with
+// the OrganizationDeletionOAuth value it documents. It performs no IO.
 func OrganizationDeletionManifest(c StoreConfiguration) []organization.DeletionConsumerContract {
-	var out []organization.DeletionConsumerContract
-	for _, consumer := range organizationDeletionComposedConsumers(c, referenceWorkflowProfiles{}) {
-		out = append(out, organization.NewDeletionConsumerContract(consumer, 1))
-	}
+	out, _ := OrganizationDeletionManifestFor(c, OrganizationDeletionWithoutOAuthServer)
 	return out
 }
 
+// OrganizationDeletionManifestFor returns the deletion consumer manifest a
+// graph built from c by an entry point with the given OrganizationDeletionOAuth
+// value composes; composition refuses any other manifest. An unknown value is
+// invalid input. It performs no IO.
+func OrganizationDeletionManifestFor(c StoreConfiguration, oauth OrganizationDeletionOAuth) ([]organization.DeletionConsumerContract, error) {
+	profiles, ok := oauth.profiles()
+	if !ok {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_oauth"}
+	}
+	var out []organization.DeletionConsumerContract
+	for _, consumer := range organizationDeletionComposedConsumers(c, profiles) {
+		out = append(out, organization.NewDeletionConsumerContract(consumer, 1))
+	}
+	return out, nil
+}
+
 // OrganizationDeletionExternalConsumers returns, in manifest order, the
-// composed consumers the reconciler does not run: exactly those that need an
+// composed consumers of a ComposeStores graph the reconciler does not run:
+// exactly those that need an
 // OrganizationDeletionClosureConfiguration.ExternalConsumerKeys entry.
 func OrganizationDeletionExternalConsumers(c StoreConfiguration) []string {
-	composed := organizationDeletionComposedConsumers(c, referenceWorkflowProfiles{})
+	out, _ := OrganizationDeletionExternalConsumersFor(c, OrganizationDeletionWithoutOAuthServer)
+	return out
+}
+
+// OrganizationDeletionExternalConsumersFor is OrganizationDeletionExternalConsumers
+// for an entry point with the given OrganizationDeletionOAuth value. An
+// unknown value is invalid input.
+func OrganizationDeletionExternalConsumersFor(c StoreConfiguration, oauth OrganizationDeletionOAuth) ([]string, error) {
+	profiles, ok := oauth.profiles()
+	if !ok {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_oauth"}
+	}
+	composed := organizationDeletionComposedConsumers(c, profiles)
 	reconciled := organizationDeletionReconciledConsumers(composed, c)
-	return slices.DeleteFunc(composed, func(consumer string) bool { return slices.Contains(reconciled, consumer) })
+	return slices.DeleteFunc(composed, func(consumer string) bool { return slices.Contains(reconciled, consumer) }), nil
 }
 
 // oauthServerProfileSelected reports whether a workflow profile composes the

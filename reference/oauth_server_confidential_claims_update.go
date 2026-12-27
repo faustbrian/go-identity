@@ -9,6 +9,9 @@ import identity "github.com/faustbrian/go-identity"
 // Basic custody and fresh password-session/CSRF checks remain mandatory. Apply
 // the existing client-update and shared atomic rate histories before use.
 // No creation/deletion route is selected; ordinary email composition is unchanged.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthServerConfidentialEmailClientUpdates(c StoreConfiguration, d ReferenceDependencies, selection OAuthOIDCClientCreateConfiguration) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil || c.HTTPOAuthPublicOIDC != nil || c.HTTPRate == nil || c.HTTPPasswordSignin == nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_server_confidential_claims_update"}

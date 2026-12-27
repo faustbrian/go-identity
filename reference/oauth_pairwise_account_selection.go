@@ -12,6 +12,9 @@ import (
 // before use. Native membership, independent cookies/CSRF and original OAuth
 // Work remain authoritative. Defaults, public profiles, max_age and other
 // prompt combinations are unchanged. HTTP remains independently selected.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthPairwiseAccountSelection(c StoreConfiguration, d ReferenceDependencies, policy oidc.SubjectPolicyConfig) (StoreSet, error) {
 	return composePairwiseAccountSelection(c, d, policy, selectedAccountNoAge)
 }

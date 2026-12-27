@@ -19,6 +19,9 @@ type OAuthOIDCClientRotationConfiguration struct {
 // authority and the canonical shared KeyedSecret limiter with atomic admission.
 // Apply the existing issuer and shared atomic rate histories before accepting
 // traffic. This adds no schema, public-client profile or other management route.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthOIDCClientRotation(c StoreConfiguration, d ReferenceDependencies, selection OAuthOIDCClientRotationConfiguration) (StoreSet, error) {
 	if !selection.Enable || c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil ||
 		c.OAuthPublicOIDC != nil || c.HTTPOAuthPublicOIDC != nil || c.HTTPRate == nil || c.HTTPPasswordSignin == nil {

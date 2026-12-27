@@ -8,6 +8,9 @@ import identity "github.com/faustbrian/go-identity"
 // Install the ordinary issuer and bearer UserInfo histories first. HTTP remains
 // independently opt-in; this does not select public clients, metadata updates,
 // pairwise subjects, logout or any other identity claim.
+//
+// Its organization deletion manifest is OrganizationDeletionManifestFor(c,
+// OrganizationDeletionOAuthServerOIDC).
 func ComposeStoresWithOAuthConfidentialOIDCPhone(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_phone"}

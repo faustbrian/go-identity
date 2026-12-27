@@ -3578,6 +3578,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationDeletion {
 		proveReferenceOrganizationDeletionSelection(t, c, deps)
+		if !extensions.organizationMFAOwner {
+			proveReferenceOrganizationDeletionEntryPointManifest(t, c, deps, origin)
+		}
 	}
 	if extensions.organizationArchiveKeys != nil {
 		proveReferenceOrganizationArchiveKeysSelection(t, c, deps)
