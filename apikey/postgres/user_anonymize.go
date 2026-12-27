@@ -584,9 +584,14 @@ func (s *UserAnonymization) CompleteCache(ctx context.Context, scope kernel.User
 // data remains: an unrevoked key, a Name or Metadata, or command evidence
 // other than blanked import provenance.
 func (s *UserAnonymization) residue(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (bool, bool, error) {
-	installed, err := s.lockConfigurations(ctx, tx, scope.TenantID)
-	if err != nil {
-		return false, false, err
+	// Only a retained revision needs the parent and retained rows held, so
+	// its older keys decode under their stored revision.
+	installed := false
+	if s.primary.config().RetainedRevision != nil {
+		var err error
+		if installed, err = s.lockConfigurations(ctx, tx, scope.TenantID); err != nil {
+			return false, false, err
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT configuration_id,key_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND user_id=$2 ORDER BY configuration_id,key_id`, string(scope.TenantID), string(scope.UserID))
 	if err != nil {
@@ -625,10 +630,16 @@ func (s *UserAnonymization) residue(ctx context.Context, tx pgx.Tx, scope kernel
 		return false, false, err
 	}
 	for _, k := range keys {
-		query := `SELECT e.record,false FROM identity_api_keys.command_effects e WHERE e.tenant_id=$1 AND e.key_id=$2`
-		if provenance {
-			query = `SELECT e.record,EXISTS(SELECT 1 FROM identity_api_keys.legacy_imports l WHERE l.command_id=e.command_id) FROM identity_api_keys.command_effects e WHERE e.tenant_id=$1 AND e.key_id=$2`
+		if !provenance {
+			// Without import provenance any evidence row remains.
+			var present bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_api_keys.command_effects WHERE tenant_id=$1 AND key_id=$2)`, string(scope.TenantID), k.key).Scan(&present); err != nil {
+				return false, false, nativeError(ctx, err)
+			}
+			remaining = remaining || present
+			continue
 		}
+		query := `SELECT e.record,EXISTS(SELECT 1 FROM identity_api_keys.legacy_imports l WHERE l.command_id=e.command_id) FROM identity_api_keys.command_effects e WHERE e.tenant_id=$1 AND e.key_id=$2`
 		effects, err := tx.Query(ctx, query, string(scope.TenantID), k.key)
 		if err != nil {
 			return false, false, nativeError(ctx, err)
