@@ -329,13 +329,22 @@ func (s *MFAEnrollmentIssuer) original(ctx context.Context, root identity.Comman
 		if len(selected) == 0 {
 			selected = []auth.Purpose{"identity.mfa.factor-update"}
 		}
-		matched := false
+		// Exactly one text action is well formed; a missing, repeated or
+		// non-text one is malformed custody, not an unselected action.
+		action, actions := "", 0
 		for _, field := range spec.Fields {
-			if field.Name == "factor.action" && field.Value.Kind == identity.FeatureText {
-				matched = slices.Contains(selected, auth.Purpose(field.Value.Text))
+			if field.Name != "factor.action" {
+				continue
 			}
+			if actions++; field.Value.Kind != identity.FeatureText {
+				return sendRequestRecord{}, envelope.Context{}, ErrInvalidCommand
+			}
+			action = field.Value.Text
 		}
-		if !matched {
+		if actions != 1 {
+			return sendRequestRecord{}, envelope.Context{}, ErrInvalidCommand
+		}
+		if !slices.Contains(selected, auth.Purpose(action)) {
 			return sendRequestRecord{}, envelope.Context{}, ErrMFAStepUpActionRefused
 		}
 	}

@@ -378,3 +378,52 @@ func TestMFAActiveStepUpAdmissionRefusesUnselectedActions(t *testing.T) {
 		t.Fatal("zero active issuer admitted a send", err)
 	}
 }
+
+// A missing, repeated or non-text factor action is malformed custody, not an
+// unselected action: admission keeps the plain custody error, never Forbidden.
+func TestMFAActiveStepUpAdmissionKeepsMalformedActionsAsCustody(t *testing.T) {
+	text := func(v string) identity.FeatureField {
+		return identity.FeatureField{Name: "factor.action", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: v}}
+	}
+	for _, tc := range []struct {
+		name string
+		// repeated fields never reach the issuer: the command constructor
+		// refuses duplicate names, so the row asserts that refusal instead.
+		constructorRefuses bool
+		fields             []identity.FeatureField
+	}{
+		{"missing", false, nil},
+		{"repeated", true, []identity.FeatureField{text("identity.mfa.factor-update"), text("identity.mfa.factor-update")}},
+		{"repeated unselected last", true, []identity.FeatureField{text("identity.mfa.factor-update"), text("identity.mfa.disable")}},
+		{"non-text", false, []identity.FeatureField{{Name: "factor.action", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: 1}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config, root, _, wire := mfaActiveLocaleFixture(t, "identity.mfa.factor-update")
+			defer clear(wire)
+			spec, _ := root.Feature()
+			bearer, _ := root.SessionToken()
+			spec.Fields = tc.fields
+			malformed, err := identity.NewFeatureSessionCommand(spec, bearer)
+			if tc.constructorRefuses {
+				if err == nil {
+					t.Fatal("a repeated factor action built a command")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			issuer, err := NewMFAActiveIssuerForPurposes(config, []auth.Purpose{"identity.mfa.factor-update"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var forbidden identity.ForbiddenError
+			if err := issuer.AdmitStepUpSend(t.Context(), malformed, wire); !errors.Is(err, ErrInvalidCommand) || errors.As(err, &forbidden) || errors.Is(err, ErrMFAStepUpActionRefused) {
+				t.Fatal("malformed active action was reported as an unselected action", err)
+			}
+			if generate, err := issuer.PrepareStepUpGeneration(t.Context(), malformed, wire); generate != nil || !errors.Is(err, ErrInvalidCommand) || errors.As(err, &forbidden) {
+				t.Fatal("malformed active action prepared or was reported as Forbidden", err)
+			}
+		})
+	}
+}
