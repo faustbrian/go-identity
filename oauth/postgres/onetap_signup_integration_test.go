@@ -81,6 +81,9 @@ func TestOneTapAssertionSignupAtomicFirstAccountAndDenials(t *testing.T) {
 	if start.profile == previous.profile {
 		t.Fatal("signup borrowed existing-linked profile authority")
 	}
+	if derived, err := start.profileAt(config.Issuance.PolicyVersion); err != nil || derived != start.profile {
+		t.Fatal("the derived current-version signup profile is not the service profile", err)
+	}
 	if linked, err := NewAssertionOneTapCompletionService(start, completionConfig); err == nil || linked != nil {
 		t.Fatal("signup Start enabled existing-linked fallback")
 	}

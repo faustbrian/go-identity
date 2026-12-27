@@ -184,6 +184,12 @@ func newSelectedOneTapStartService(pool *database.Pool, c OneTapStartConfig, mod
 	if err != nil {
 		return nil, invalid
 	}
+	// The owned cryptographic services already copied their keys. The request
+	// owner does not need those maps to enforce its selected execution profile.
+	c.EnvelopeKeys, c.Capability.RetainedReplayKeys = nil, nil
+	c.CapabilityPreparation = capabilitypg.IssuancePreparationConfig{}
+	// The profile closure copies the configuration only after its key maps are
+	// dropped, so it retains no key material.
 	profiled := c
 	profileAt := func(policyVersion uint64) ([32]byte, error) {
 		return oneTapStartProfile(profiled, profile, credentialProfile, mode, policyVersion)
@@ -192,10 +198,6 @@ func newSelectedOneTapStartService(pool *database.Pool, c OneTapStartConfig, mod
 	if err != nil {
 		return nil, invalid
 	}
-	// The owned cryptographic services already copied their keys. The request
-	// owner does not need those maps to enforce its selected execution profile.
-	c.EnvelopeKeys, c.Capability.RetainedReplayKeys = nil, nil
-	c.CapabilityPreparation = capabilitypg.IssuancePreparationConfig{}
 	s := &OneTapStartService{pool: pool, directory: directory, config: func() OneTapStartConfig { return c }, selected: selected,
 		profile: profileDigest, profileAt: profileAt, issuer: issuer, checkpoint: checkpoint, custody: custody, envelopes: envelopes, requestKey: requestKey, redirectValidator: redirectValidator, credentialProfile: credentialProfile}
 	if err := s.bindProviderAuthority(); err != nil {
