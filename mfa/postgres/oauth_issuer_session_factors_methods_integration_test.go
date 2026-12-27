@@ -42,7 +42,7 @@ func oauthIssuerMethodRecord(t *testing.T, user identity.UserID, method, factorI
 
 // proveOAuthIssuerMethod runs the issuer's authorize Work and its
 // introspection read against the native factor tables: the recorded factor
-// admits both, and a later factor generation or enrollment denies both.
+// admits both, and another factor generation or enrollment denies both.
 func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Pool, user identity.UserID, method, factorID string, enrollment, authority uint64) {
 	t.Helper()
 	authorize := sessionOwnedConsumer{"issuer authorize",
@@ -57,7 +57,7 @@ func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Po
 		admit                  bool
 	}{
 		{"recorded factor", enrollment, authority, true},
-		{"later factor generation", enrollment, authority - 1, false},
+		{"other factor generation", enrollment, authority + 1, false},
 		{"other enrollment", enrollment + 1, authority, false},
 	} {
 		record := oauthIssuerMethodRecord(t, user, method, factorID, c.enrollment, c.generation)
