@@ -392,6 +392,7 @@ func TestMFAActiveStepUpAdmissionKeepsMalformedActionsAsCustody(t *testing.T) {
 		constructorRefuses bool
 		fields             []identity.FeatureField
 	}{
+		{"well-formed unselected control", false, []identity.FeatureField{text("identity.mfa.disable")}},
 		{"missing", false, nil},
 		{"repeated", true, []identity.FeatureField{text("identity.mfa.factor-update"), text("identity.mfa.factor-update")}},
 		{"repeated unselected last", true, []identity.FeatureField{text("identity.mfa.factor-update"), text("identity.mfa.disable")}},
@@ -418,6 +419,13 @@ func TestMFAActiveStepUpAdmissionKeepsMalformedActionsAsCustody(t *testing.T) {
 				t.Fatal(err)
 			}
 			var forbidden identity.ForbiddenError
+			if tc.name == "well-formed unselected control" {
+				// The rebuilt root reaches original(): only the action differs.
+				if err := issuer.AdmitStepUpSend(t.Context(), malformed, wire); !errors.As(err, &forbidden) || !errors.Is(err, ErrMFAStepUpActionRefused) {
+					t.Fatal("a rebuilt well-formed root did not reach the action selection", err)
+				}
+				return
+			}
 			if err := issuer.AdmitStepUpSend(t.Context(), malformed, wire); !errors.Is(err, ErrInvalidCommand) || errors.As(err, &forbidden) || errors.Is(err, ErrMFAStepUpActionRefused) {
 				t.Fatal("malformed active action was reported as an unselected action", err)
 			}
