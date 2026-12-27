@@ -141,9 +141,12 @@ func TestPasswordCompromiseCascadeCatalogKeepsTheSharedPrefix(t *testing.T) {
 		!reflect.DeepEqual(versions(statusConsumerAcknowledgementHistory), []migrations.Version{5502}) {
 		t.Fatal("cascade storage versions changed")
 	}
-	// The acknowledgement ledger follows the cascade it acknowledges.
-	if n := len(alone); n < 2 || alone[n-2].namespace != passwordCompromiseCascadeHistory || alone[n-1].namespace != statusConsumerAcknowledgementHistory {
-		t.Fatal("the acknowledgement ledger does not follow the compromise cascade")
+	// The acknowledgement ledger follows the cascade it acknowledges, and
+	// readiness requires its table and its immutability trigger function.
+	if n := len(alone); n < 2 || alone[n-2].namespace != passwordCompromiseCascadeHistory || alone[n-1].namespace != statusConsumerAcknowledgementHistory ||
+		len(alone[n-1].guards) != 1 || !slices.Equal(alone[n-1].guards[0].tables, []string{"status_consumer_acknowledgements"}) ||
+		!slices.Equal(alone[n-1].guards[0].functions, []string{"keep_status_consumer_acknowledgement"}) {
+		t.Fatal("the acknowledgement ledger does not follow the compromise cascade with its guard")
 	}
 	for _, h := range alone {
 		for _, step := range h.history {

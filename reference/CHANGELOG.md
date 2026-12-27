@@ -5,8 +5,9 @@
 - Password compromise now also selects the kernel's status consumer
   acknowledgement ledger (`identity_status_consumer_acknowledgement`,
   version 5502, after the 5500/5501 cascade), and readiness requires it
-  beside the compromise evidence and cascade ledgers. Every committed
-  compromise acknowledges its synchronous consumers there.
+  beside the compromise evidence and cascade ledgers, including its
+  immutability trigger function. Every committed compromise acknowledges its
+  synchronous consumers there.
 
 - `StoreSet.UserAnonymizationCompositionMigrationSource` and
   `UserAnonymizationCompositionMigrationNamespace` install the composition
