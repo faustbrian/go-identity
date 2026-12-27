@@ -224,7 +224,7 @@ func TestRetainedRevisionStoredRecordDecodesEachRevisionForTerminalWork(t *testi
 		if err != nil || decoded.ConfigurationRevision != profile.Spec().Revision || selected.Spec().Revision != profile.Spec().Revision {
 			t.Fatal("stored row did not decode under its own revision", profile.Spec().Revision, err)
 		}
-		tombstone, changed, err := expiredTombstone(decoded, selected, decoded.Owner.Spec().TenantID, decoded.ExpiresAt)
+		tombstone, changed, err := expiredTombstone(decoded, selected, decoded.Owner.Spec().TenantID, decoded.ExpiresAt, time.Time{})
 		if err != nil || !changed {
 			t.Fatal("terminal tombstone refused a stored revision", profile.Spec().Revision, err)
 		}
@@ -248,5 +248,35 @@ func TestRetainedRevisionStoredRecordDecodesEachRevisionForTerminalWork(t *testi
 	}
 	if _, _, err := s.storedRecord(old.Spec().ID, wire, false); err == nil {
 		t.Fatal("retained row decoded without an installed retained revision")
+	}
+}
+
+// A canonical record of the requested configuration stored at another
+// revision is no candidate of the requested revision; anything else is not
+// classified as such.
+func TestStoredAtOtherRevisionIsNoCandidate(t *testing.T) {
+	c, record := recordFixture(t)
+	wire, err := encodeRecord(record, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := c.Spec()
+	request := apikey.AtomicVerificationRequest{TenantID: record.Owner.Spec().TenantID, ConfigurationID: spec.ID, ConfigurationRevision: spec.Revision + 1}
+	if !storedAtOtherRevision(wire, request) {
+		t.Fatal("a row at another revision was not recognized")
+	}
+	for name, change := range map[string]func(*apikey.AtomicVerificationRequest){
+		"same-revision":       func(r *apikey.AtomicVerificationRequest) { r.ConfigurationRevision = spec.Revision },
+		"other-configuration": func(r *apikey.AtomicVerificationRequest) { r.ConfigurationID = "other-keys" },
+		"other-tenant":        func(r *apikey.AtomicVerificationRequest) { r.TenantID = "other-tenant" },
+	} {
+		r := request
+		change(&r)
+		if storedAtOtherRevision(wire, r) {
+			t.Fatal("a row was misclassified as another revision", name)
+		}
+	}
+	if storedAtOtherRevision([]byte(`{"not":"a record"}`), request) {
+		t.Fatal("a malformed row was classified as another revision")
 	}
 }

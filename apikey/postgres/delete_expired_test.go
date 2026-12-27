@@ -17,7 +17,7 @@ import (
 func TestDeleteExpiredTombstonePreservesOwnerDigestIndependentLineage(t *testing.T) {
 	c, original := recordFixture(t)
 	cutoff := original.ExpiresAt
-	got, changed, err := expiredTombstone(original, c, "tenant-a", cutoff)
+	got, changed, err := expiredTombstone(original, c, "tenant-a", cutoff, time.Time{})
 	if err != nil || !changed {
 		t.Fatal("expiry boundary was not tombstoned", err)
 	}
@@ -29,15 +29,15 @@ func TestDeleteExpiredTombstonePreservesOwnerDigestIndependentLineage(t *testing
 	if !reflect.DeepEqual(got, want) || original.Status != apikey.KeyActive || len(original.Grant) != 1 {
 		t.Fatal("expiry cleanup changed ownership, lineage, expiry or caller data")
 	}
-	if _, changed, err := expiredTombstone(got, c, "tenant-a", cutoff); err != nil || changed {
+	if _, changed, err := expiredTombstone(got, c, "tenant-a", cutoff, time.Time{}); err != nil || changed {
 		t.Fatal("existing terminal tombstone mutated twice", err)
 	}
 	for _, offset := range []time.Duration{-time.Microsecond, -time.Hour} {
-		if _, changed, err := expiredTombstone(original, c, "tenant-a", cutoff.Add(offset)); err != nil || changed {
+		if _, changed, err := expiredTombstone(original, c, "tenant-a", cutoff.Add(offset), time.Time{}); err != nil || changed {
 			t.Fatal("future key was changed", err)
 		}
 	}
-	if _, changed, err := expiredTombstone(original, c, "other-tenant", cutoff); err == nil || changed {
+	if _, changed, err := expiredTombstone(original, c, "other-tenant", cutoff, time.Time{}); err == nil || changed {
 		t.Fatal("cross-tenant cleanup admitted")
 	}
 	for _, field := range []string{"key", "authority", "root"} {
@@ -50,7 +50,7 @@ func TestDeleteExpiredTombstonePreservesOwnerDigestIndependentLineage(t *testing
 		case "root":
 			bad.RootVersion = ^uint64(0)
 		}
-		if _, changed, err := expiredTombstone(bad, c, "tenant-a", cutoff); err == nil || changed {
+		if _, changed, err := expiredTombstone(bad, c, "tenant-a", cutoff, time.Time{}); err == nil || changed {
 			t.Fatal("overflowing expiry transition admitted", field)
 		}
 	}
@@ -131,12 +131,12 @@ func TestDeleteExpiredNeverMutatesNoExpiryOrForeignOrganizationLineage(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, changed, err := expiredTombstone(record, c, "tenant-a", record.CreatedAt.Add(365*24*time.Hour))
+	got, changed, err := expiredTombstone(record, c, "tenant-a", record.CreatedAt.Add(365*24*time.Hour), time.Time{})
 	if err != nil || changed || !reflect.DeepEqual(got, record) {
 		t.Fatal("no-expiry organization key changed", err)
 	}
 	record.ExpiresAt = record.CreatedAt.Add(time.Hour)
-	got, changed, err = expiredTombstone(record, c, "tenant-a", record.ExpiresAt)
+	got, changed, err = expiredTombstone(record, c, "tenant-a", record.ExpiresAt, time.Time{})
 	if err != nil || !changed || got.Owner != record.Owner || got.PreviousID != record.PreviousID || got.RootID != record.RootID {
 		t.Fatal("organization expiry fabricated a human owner or changed lineage", err)
 	}
@@ -190,5 +190,28 @@ func TestDeleteExpiredRetainedResultIsCanonicalAndBoundToTheOriginalBatch(t *tes
 		if _, err := decodeExpiryEffect(foreign, bound, wire); err == nil {
 			t.Fatal("foreign result scope accepted")
 		}
+	}
+}
+
+// A key at the retained revision expires at the retained cutoff when its own
+// deadline is later, and keeps its own deadline when that comes first.
+func TestDeleteExpiredUsesTheRetainedCutoffAsExpiry(t *testing.T) {
+	c, record := recordFixture(t)
+	until := record.CreatedAt.Add(time.Minute)
+	if record.ExpiresAt.IsZero() || !until.Before(record.ExpiresAt) {
+		t.Fatal("fixture deadline is not after the retained cutoff")
+	}
+	if _, changed, err := expiredTombstone(record, c, "tenant-a", until, time.Time{}); err != nil || changed {
+		t.Fatal("a key expired before its own deadline without a retained cutoff", err)
+	}
+	if _, changed, err := expiredTombstone(record, c, "tenant-a", until.Add(-time.Microsecond), until); err != nil || changed {
+		t.Fatal("a retained key expired before the retained cutoff", err)
+	}
+	got, changed, err := expiredTombstone(record, c, "tenant-a", until, until)
+	if err != nil || !changed || got.Status != apikey.KeyRevoked || len(got.Grant) != 0 || got.Version != record.Version+1 {
+		t.Fatal("a retained key past the retained cutoff was not tombstoned", err)
+	}
+	if _, changed, err := expiredTombstone(record, c, "tenant-a", record.ExpiresAt.Add(-time.Microsecond), record.ExpiresAt.Add(time.Hour)); err != nil || changed {
+		t.Fatal("a later retained cutoff shortened nothing but expired the key early", err)
 	}
 }

@@ -310,6 +310,16 @@ func recoveryBinding(q identity.RecoveryQuery) identity.CommandBinding {
 	return identity.CommandBinding{CommandID: q.CommandID, TenantID: q.TenantID, UserID: q.UserID, AnonymousFlowID: q.AnonymousFlowID, ActorID: q.ActorID, ActorKind: q.ActorKind, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion}
 }
 
+// storedAtOtherRevision reports a canonical record of the requested
+// configuration whose stored revision differs from the requested one.
+func storedAtOtherRevision(wire []byte, r apikey.AtomicVerificationRequest) bool {
+	var stored keyRecord
+	if len(wire) == 0 || len(wire) > maximumRecordBytes || decodeCanonical(wire, &stored) != nil {
+		return false
+	}
+	return stored.ConfigurationID == r.ConfigurationID && stored.ConfigurationRevision != 0 && stored.ConfigurationRevision != r.ConfigurationRevision && stored.Owner.TenantID == r.TenantID
+}
+
 func (s *Service) verificationCandidate(ctx context.Context, r apikey.AtomicVerificationRequest, digest apikey.Digest) (*apikey.Record, error) {
 	query := `SELECT record FROM identity_api_keys.keys WHERE tenant_id=$1 AND configuration_id=$2 AND pepper_version=$3 AND lookup_digest=$4`
 	args := []any{string(r.TenantID), r.ConfigurationID, int64(digest.PepperVersion), digest.Sum[:]}
@@ -326,6 +336,13 @@ func (s *Service) verificationCandidate(ctx context.Context, r apikey.AtomicVeri
 		return nil, nativeError(ctx, err)
 	}
 	record, err := decodeRecord(wire, s.config().Configuration)
+	if err != nil && storedAtOtherRevision(wire, r) {
+		// A well-formed row of this configuration stored at another revision,
+		// such as a retained key named at the current revision or a retired
+		// tombstone re-encoded at the current one, is no credential of the
+		// requested revision: a definite denial, not an outage.
+		return nil, nil
+	}
 	if err != nil || record.Owner.Spec().TenantID != r.TenantID || r.Candidate != "" && record.ID != r.Candidate {
 		return nil, identity.UnavailableError{}
 	}

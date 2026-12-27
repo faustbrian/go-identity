@@ -269,7 +269,11 @@ func (p *expiryPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identit
 			if err != nil || record.ID != row.id {
 				return identity.FeatureReceipt{}, identity.UnavailableError{}
 			}
-			tombstone, changed, err := expiredTombstone(record, rowProfile, p.binding.TenantID, p.position.Cutoff)
+			var retainedUntil time.Time
+			if p.service.isRetainedRevision(rowProfile) {
+				retainedUntil = p.service.config().RetainedRevision.VerifyUntil
+			}
+			tombstone, changed, err := expiredTombstone(record, rowProfile, p.binding.TenantID, p.position.Cutoff, retainedUntil)
 			if err != nil {
 				return identity.FeatureReceipt{}, err
 			}
