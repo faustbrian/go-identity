@@ -73,6 +73,18 @@ func (c *Cache) VerifyAndConsume(ctx context.Context, request apikey.AtomicVerif
 		sourceReturned = true
 		return out, err
 	}
+	// A retained revision is an explicit server-selected native pass-through:
+	// its keys are never cached, and the native verifier alone decides the
+	// retained lease and cutoff. Only the exact configured revision is routed.
+	retained := c.state.config.RetainedConfiguration
+	if retained != (apikey.Configuration{}) && request.ConfigurationID == retained.Spec().ID && request.ConfigurationRevision == retained.Spec().Revision {
+		if request.TenantID != c.state.projection.TenantID || request.Validate(retained) != nil {
+			return out, apikey.ErrInvalid
+		}
+		out, err = c.state.projection.Verifier.VerifyAndConsume(bounded, request)
+		sourceReturned = true
+		return out, err
+	}
 	admission, current, err := c.state.codec.Begin(bounded, request)
 	out = current
 	sourceReturned = true

@@ -73,7 +73,14 @@ type Config struct {
 	// LegacyConfiguration optionally selects one native verify-only legacy
 	// profile for pass-through, never cache storage or fallback from modern.
 	// Zero disables legacy dispatch. ID and revision must match exactly.
-	LegacyConfiguration                    apikey.Configuration
+	LegacyConfiguration apikey.Configuration
+	// RetainedConfiguration optionally selects the one retained modern
+	// revision of the projected configuration for native pass-through, never
+	// cache storage. Requests at its exact ID and revision go straight to the
+	// native verifier, which owns the retained lease and cutoff; only the
+	// projected revision is cached. Zero disables retained dispatch. It must
+	// pass the native revision compatibility rule against the projection.
+	RetainedConfiguration                  apikey.Configuration
 	Profile, Topology, Endpoint, Username  string
 	Password, NamespaceKey                 Secret
 	TrustPEM                               []byte
@@ -204,6 +211,9 @@ func newCache(ctx context.Context, c Config, projection apikey.PositiveProjectio
 	if err := c.validateLegacyConfiguration(projection.Configuration); err != nil {
 		return nil, err
 	}
+	if err := c.validateRetainedConfiguration(projection.Configuration); err != nil {
+		return nil, err
+	}
 	address, name, roots, err := c.validate()
 	if err != nil {
 		return nil, err
@@ -236,6 +246,21 @@ func (c Config) validateLegacyConfiguration(modern apikey.Configuration) error {
 	}
 	legacy, projected := c.LegacyConfiguration.Spec(), modern.Spec()
 	if c.LegacyConfiguration.Validate() != nil || legacy.Algorithm != apikey.AlgorithmLegacySHA256V1 || legacy.State != apikey.ConfigurationVerifyOnly || legacy.ID == projected.ID || legacy.Issuer != projected.Issuer || legacy.Environment != projected.Environment || legacy.Audience != projected.Audience {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+// validateRetainedConfiguration applies the native retained-revision rule:
+// an older verify-only or deprecated modern revision of the same ID whose
+// policy matches the projection apart from revision and state. The fixed
+// deadline only satisfies the rule's shape; the native service holds the
+// real cutoff and the cache never reads it.
+func (c Config) validateRetainedConfiguration(modern apikey.Configuration) error {
+	if c.RetainedConfiguration == (apikey.Configuration{}) {
+		return nil
+	}
+	if _, err := apikey.NewConfigurationRevisionPolicy(modern, c.RetainedConfiguration, time.Unix(1, 0).UTC()); err != nil {
 		return ErrInvalidInput
 	}
 	return nil
