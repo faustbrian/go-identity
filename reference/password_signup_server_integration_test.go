@@ -840,6 +840,7 @@ type signupGraphExtensions struct {
 	apiKeyRequestAuthentication          bool
 	apiKeyVerifyHTTPS                    bool
 	apiKeyValkeyProjection               bool
+	apiKeyValkeyRetained                 bool
 	apiKeyLegacy                         bool
 	apiKeyLegacyNoExpiry                 bool
 	apiKeyMetadata                       bool
@@ -7012,6 +7013,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.apiKeyValkeyProjection {
 				proveReferenceAPIKeyValkeyConsumer(t, ctx, f, c, deps, workerConfigs, origin, user, selectReferenceAPIKeyValkeyProjection)
+				return
+			}
+			if extensions.apiKeyValkeyRetained {
+				proveReferenceAPIKeyValkeyRetained(t, ctx, f, c, deps, workerConfigs, origin, user)
 				return
 			}
 			if extensions.apiKeyRequestAuthentication {

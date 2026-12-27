@@ -19,7 +19,12 @@
 
 - `APIKey.RetainedRevision` composes with `QuotaReduction` and with
   `PermissionNarrowing`. Retained keys are reduced and narrowed under their
-  own revision within the retained lease; Valkey projections stay refused.
+  own revision within the retained lease.
+- `APIKey.RetainedRevision` composes with the USER `APIKey.Valkey`
+  projection. The cache is given the same retained configuration and passes
+  retained keys straight to the primary, never caching them; current keys
+  are cached as before. Organization Valkey with a retained revision stays
+  refused.
 
 - OTP-enrolled organization owners archive, restore and transfer ownership
   with an action-bound OTP step-up proof. Listing the actions in
