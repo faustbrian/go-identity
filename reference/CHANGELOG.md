@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The managed OIDC issuer composes with password MFA. Its browser reader
+  admits completed password/MFA sessions beside single-factor ones; the
+  go-oauth-server store fences the session's TOTP, OTP or security-key factor
+  on every grant-issuing step and on introspection; ID tokens carry `amr`.
+  Recovery-code sessions are refused at authorize (400 `invalid_grant`). The
+  password-primary TOTP, OTP and security-key completions deliver the
+  RP-logout CSRF cookie, so an MFA-signed-in browser can confirm logout.
+
 - Add `FeatureSet.RetireAPIKeyConfigurationRevision`, the trusted step that
   retires the selected `APIKey.RetainedRevision` after its cutoff so a later
   revision can be adopted. It needs the command-effects key index from the
