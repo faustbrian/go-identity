@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/jackc/pgx/v5"
 	"net/http"
 	"reflect"
@@ -1002,6 +1003,27 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 		}
 		return cascade, user
 	}
+	// capability/postgres has its Reference worker: revoke and apply it
+	// before the sweep, so the closure counts its real owner application.
+	capability, err := features.UserAnonymizationCapability()
+	if err != nil {
+		t.Fatal("capability worker is not composed with user anonymization", err)
+	}
+	for calls := 1; ; calls++ {
+		if calls > 64 {
+			t.Fatal("capability revocation did not converge")
+		}
+		done, err := capability.Contribute(ctx, scope)
+		if err != nil {
+			t.Fatal("capability revocation batch", err)
+		}
+		if done.State == capabilitypg.UserAnonymizeApplied || done.State == capabilitypg.UserAnonymizeNotApplicable {
+			break
+		}
+	}
+	if _, err := capability.ApplyToOwner(ctx, scope); err != nil {
+		t.Fatal("capability owner application", err)
+	}
 	first := sweep()
 	var blocked []string
 	pending := false
@@ -1031,12 +1053,12 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 	}
 	// missingOwners is an explicit, sorted allowlist of composed consumers
 	// still open in this graph: no Reference owner wired here yet
-	// (capability, delivery, otp), or an owner whose proof does not yet compose
+	// (delivery, otp), or an owner whose proof does not yet compose
 	// with this graph's (email, mfa, password, risk, session). It must equal the composed
 	// but unapplied set exactly, so it can only shrink: a pinned consumer
 	// that its real worker now applies, or that this graph stops composing,
 	// fails here until its commit removes it. An empty list asserts settled.
-	missingOwners := []string{"capability/postgres", "identity/delivery", "identity/email", "identity/mfa", "identity/otp", "identity/password", "identity/risk", "identity/session"}
+	missingOwners := []string{"identity/delivery", "identity/email", "identity/mfa", "identity/otp", "identity/password", "identity/risk", "identity/session"}
 	if !pending || len(first.Settled) != 0 || len(first.Failed) != 0 {
 		t.Fatal("an open closure did not stay pending in the sweep", composed, blocked, first.Failed)
 	}
