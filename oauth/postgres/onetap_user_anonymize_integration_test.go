@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,6 +131,18 @@ func TestOneTapUserAnonymizationErasesLinkCustodyAndAcknowledgesOnce(t *testing.
 	}
 	if _, err := f.db.Exec(f.ctx, steps[0].UpSQL()); err != nil {
 		t.Fatal("install the One Tap anonymization history", err)
+	}
+	index, err := (OneTapUserAnonymizeUserIndexMigrationSource{Schema: "onetap_rp", Version: 1}).Load(f.ctx)
+	if err != nil || len(index) != 1 || index[0].TransactionMode() != migrations.TransactionModeNone ||
+		!strings.Contains(index[0].UpSQL(), "CREATE INDEX CONCURRENTLY") {
+		t.Fatal("the user index must build concurrently outside a transaction", err)
+	}
+	if _, err := f.db.Exec(f.ctx, index[0].UpSQL()); err != nil {
+		t.Fatal("install the concurrent One Tap user index", err)
+	}
+	var valid bool
+	if err := f.db.QueryRow(f.ctx, `SELECT indisvalid FROM pg_catalog.pg_index WHERE indexrelid='onetap_rp.onetap_callback_grants_origin_user'::regclass`).Scan(&valid); err != nil || !valid {
+		t.Fatal("the concurrent One Tap user index is not valid", err)
 	}
 	worker, err := NewOneTapUserAnonymization(f.pool, config)
 	if err != nil {
