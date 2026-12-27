@@ -158,7 +158,10 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			policy = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
 			if login {
 				policy.Mode = identityhttp.CSRFVariantOriginSessionState
-				wire = mergeStepUpWire(wire, active, c.OTPActiveStepUp.TrustedOrigins)
+				wire, err = mergeStepUpWire(wire, active, c.OTPActiveStepUp.TrustedOrigins)
+				if err != nil {
+					return identityhttp.Feature{}, err
+				}
 			} else {
 				wire = active
 			}

@@ -65,10 +65,11 @@ func otpStepUpWire(c OTPActiveStepUpConfig, verify bool) *identityhttp.WireOpera
 
 // mergeStepUpWire adds the step-up arm to a route's login arm: the header
 // selects authority, so both bodies and every response stay admitted.
-func mergeStepUpWire(base, active *identityhttp.WireOperation, origins []identityhttp.Origin) *identityhttp.WireOperation {
+func mergeStepUpWire(base, active *identityhttp.WireOperation, origins []identityhttp.Origin) (*identityhttp.WireOperation, error) {
 	var a, b map[string]any
-	_ = json.Unmarshal(base.Definition, &a)
-	_ = json.Unmarshal(active.Definition, &b)
+	if json.Unmarshal(base.Definition, &a) != nil || a == nil || json.Unmarshal(active.Definition, &b) != nil || b == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	a["description"] = a["description"].(string) + " " + b["description"].(string)
 	security, _ := a["security"].([]any)
 	a["security"] = append(security, b["security"].([]any)...)
@@ -117,11 +118,15 @@ func mergeStepUpWire(base, active *identityhttp.WireOperation, origins []identit
 	}
 	a["parameters"] = parameters
 	merged := *base
-	merged.Definition, _ = json.Marshal(a)
+	definition, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	merged.Definition = definition
 	for _, scheme := range active.SecuritySchemes {
 		if !slices.ContainsFunc(merged.SecuritySchemes, func(x identityhttp.WireComponent) bool { return x.Name == scheme.Name }) {
 			merged.SecuritySchemes = append(merged.SecuritySchemes, scheme)
 		}
 	}
-	return &merged
+	return &merged, nil
 }

@@ -58,7 +58,7 @@ type OTPActiveStepUpConfig struct {
 
 // Format redacts borrowed runtime custody and deployment policy.
 func (OTPActiveStepUpConfig) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "mfahttp.OTPActiveStepUpConfig(redacted)")
+	_, _ = io.WriteString(s, "mfahttp.OTPActiveStepUpConfig(redacted)")
 }
 
 // MarshalJSON rejects implicit configuration export.

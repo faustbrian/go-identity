@@ -3,6 +3,7 @@ package mfahttp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -150,19 +151,19 @@ func TestOTPActiveStepUpHTTPVerifyConservesProof(t *testing.T) {
 					t.Fatal("fresh OTP step-up proof unavailable", w.Code, w.Body.String())
 				}
 			case "replay":
-				if w.Code != 409 || out["error"] != "replay" || out["proofID"] != nil {
+				if w.Code != http.StatusConflict || out["error"] != "replay" || out["proofID"] != nil {
 					t.Fatal("a replayed verification redelivered its proof", w.Code, w.Body.String())
 				}
 			case "unknown", "in-progress":
-				if w.Code != 202 || out["commandID"] != string(command) || out["proofID"] != nil {
+				if w.Code != http.StatusAccepted || out["commandID"] != string(command) || out["proofID"] != nil {
 					t.Fatal("an unknown or running verification was not 202 with its command", w.Code, w.Body.String())
 				}
 			case "denied":
-				if w.Code != 403 || out["proofID"] != nil {
+				if w.Code != http.StatusForbidden || out["proofID"] != nil {
 					t.Fatal("a definite refusal was not 403", w.Code, w.Body.String())
 				}
 			case "outage", "database-clock-beyond-lead":
-				if w.Code != 503 || out["proofID"] != nil {
+				if w.Code != http.StatusServiceUnavailable || out["proofID"] != nil {
 					t.Fatal("an outage was not 503", w.Code, w.Body.String())
 				}
 			default:
