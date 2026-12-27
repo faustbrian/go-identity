@@ -3,6 +3,8 @@ package valkey
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"reflect"
 	"strconv"
@@ -160,6 +162,11 @@ func (d *scriptDB) executeScript(script string, suppliedKeys, suppliedArgs []str
 	l.SetGlobal("ARGV", argv)
 	redis := l.NewTable()
 	redis.RawSetString("call", l.NewFunction(d.call))
+	redis.RawSetString("sha1hex", l.NewFunction(func(l *lua.LState) int {
+		sum := sha1.Sum([]byte(l.CheckString(1)))
+		l.Push(lua.LString(hex.EncodeToString(sum[:])))
+		return 1
+	}))
 	l.SetGlobal("redis", redis)
 	if err := l.DoString("return (function()\n" + script + "\nend)()"); err != nil {
 		return nil, err

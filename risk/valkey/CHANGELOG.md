@@ -16,7 +16,8 @@
   first map are unavailable. `VelocityRecoveryConfig.ClusterHosts` is
   required for this topology: shards are admitted only when they announce
   one of those hostnames, so the credential never reaches a host a member
-  merely announces.
+  merely announces. Resharding windows are outages for the shards they
+  touch; reshard during maintenance.
 - Add `ReplayHorizon`, the one-hour life of the velocity probe and replay
   keys the mutation and recovery replay scripts write.
 

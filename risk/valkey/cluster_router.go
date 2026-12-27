@@ -28,6 +28,9 @@ type clusterRouter struct {
 	frozen *clusterMap
 	shards []*nativeTransport
 	stale  bool
+	// closed is set once by close; a rebuild finishing afterwards discards
+	// its replacement shards instead of installing them.
+	closed bool
 }
 
 // errClusterMapUnavailable denies routing before the first full topology
@@ -134,12 +137,21 @@ func (r *clusterRouter) check(ctx context.Context) error {
 			return err
 		}
 	}
-	r.mu.Lock()
-	if r.frozen != frozen {
-		// A concurrent check already replaced the map this one started from.
-		r.mu.Unlock()
+	if !r.install(ctx, frozen, next, replacement) {
 		discard()
 		return ErrUnavailable
+	}
+	return nil
+}
+
+// install swaps in a rebuilt map and its shards unless the router closed or a
+// concurrent check already replaced the map this rebuild started from. The
+// replaced shards are closed; on refusal the caller discards replacement.
+func (r *clusterRouter) install(ctx context.Context, frozen *clusterMap, next clusterMap, replacement []*nativeTransport) bool {
+	r.mu.Lock()
+	if r.closed || r.frozen != frozen {
+		r.mu.Unlock()
+		return false
 	}
 	old := r.shards
 	r.frozen, r.shards, r.stale = &next, replacement, false
@@ -147,7 +159,7 @@ func (r *clusterRouter) check(ctx context.Context) error {
 	for _, shard := range old {
 		_ = shard.close(ctx)
 	}
-	return nil
+	return true
 }
 
 // read pages the seed's primaries out of one CLUSTER NODES snapshot and
@@ -184,20 +196,41 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 	var digest, current string
 	var lines []string
 	for index, count := 1, 1; index <= count; index++ {
-		values, err := cell.eval(clusterMapScript, nil, []string{strconv.Itoa(index)})
-		if err != nil || bounded.Err() != nil || len(values) != 10 {
-			return clusterMap{}, ErrUnavailable
+		var node []string
+		var slots strings.Builder
+		for page, parts, read := 0, 1, 0; read < parts; page++ {
+			values, err := cell.eval(clusterMapScript, nil, []string{strconv.Itoa(index), strconv.Itoa(page)})
+			if err != nil || bounded.Err() != nil || len(values) < 11 {
+				return clusterMap{}, ErrUnavailable
+			}
+			n, err := strconv.Atoi(values[2])
+			if err != nil || n < 1 || n > clusterMaximumShards || strconv.Itoa(n) != values[2] {
+				return clusterMap{}, ErrUnavailable
+			}
+			total, err := strconv.Atoi(values[9])
+			if err != nil || total < 1 || total > 32 || strconv.Itoa(total) != values[9] {
+				return clusterMap{}, ErrUnavailable
+			}
+			switch {
+			case index == 1 && page == 0:
+				digest, current, count = values[0], values[1], n
+			case values[0] != digest || values[1] != current || n != count:
+				return clusterMap{}, ErrUnavailable
+			}
+			if page == 0 {
+				node, parts = values[3:9], total
+			} else if !slices.Equal(node, values[3:9]) || total != parts {
+				return clusterMap{}, ErrUnavailable
+			}
+			for _, part := range values[10:] {
+				slots.WriteString(part)
+				read++
+			}
+			if read > parts {
+				return clusterMap{}, ErrUnavailable
+			}
 		}
-		n, err := strconv.Atoi(values[2])
-		if err != nil || n < 1 || n > clusterMaximumShards || strconv.Itoa(n) != values[2] {
-			return clusterMap{}, ErrUnavailable
-		}
-		if index == 1 {
-			digest, current, count = values[0], values[1], n
-		} else if values[0] != digest || values[1] != current || n != count {
-			return clusterMap{}, ErrUnavailable
-		}
-		lines = append(lines, strings.Join([]string{values[3], values[4], values[5], values[6], "0", "0", values[7], values[8], values[9]}, " "))
+		lines = append(lines, strings.Join([]string{node[0], node[1], node[2], node[3], "0", "0", node[4], node[5], slots.String()}, " "))
 	}
 	epoch, err := strconv.ParseUint(current, 10, 64)
 	if err != nil || strconv.FormatUint(epoch, 10) != current {
@@ -230,7 +263,7 @@ func newClusterShardTransport(seed nativeTransportConfig, s clusterShard, count 
 func (r *clusterRouter) close(ctx context.Context) error {
 	r.mu.Lock()
 	shards := r.shards
-	r.shards, r.frozen = nil, nil
+	r.shards, r.frozen, r.closed = nil, nil, true
 	r.mu.Unlock()
 	var first error
 	for _, shard := range shards {

@@ -1,7 +1,9 @@
 package valkey
 
 import (
+	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -151,5 +153,161 @@ func TestClusterSeedRequiresHostAllowlist(t *testing.T) {
 	c.topology = TopologyStandalone
 	if _, err := newNativeTransport(c); !errors.Is(err, risk.ErrInvalidPolicy) {
 		t.Fatal("a non-cluster topology accepted ClusterHosts", err)
+	}
+}
+
+// pageClusterMap reads every page the way clusterRouter.read does, against
+// the fake engine, and returns the assembled CLUSTER NODES text.
+func pageClusterMap(t *testing.T, db *scriptDB, between func(index, page int)) (string, bool) {
+	t.Helper()
+	var digest string
+	var lines []string
+	for index, count := 1, 1; index <= count; index++ {
+		var node []string
+		var slots strings.Builder
+		for page, parts, read := 0, 1, 0; read < parts; page++ {
+			if between != nil {
+				between(index, page)
+			}
+			values := runRecoveryScript(t, db, clusterMapScript, nil, []string{strconv.Itoa(index), strconv.Itoa(page)})
+			if len(values) < 11 {
+				return "", false
+			}
+			if index == 1 && page == 0 {
+				digest = values[0]
+				count, _ = strconv.Atoi(values[2])
+			} else if values[0] != digest {
+				return "", false
+			}
+			if page == 0 {
+				node = values[3:9]
+				parts, _ = strconv.Atoi(values[9])
+			}
+			for _, part := range values[10:] {
+				slots.WriteString(part)
+				read++
+			}
+		}
+		lines = append(lines, strings.Join([]string{node[0], node[1], node[2], node[3], "0", "0", node[4], node[5], slots.String()}, " "))
+	}
+	return strings.Join(lines, "\n") + "\n", true
+}
+
+func TestClusterMapPagesIgnoreGossipAndCarryFragmentedOwnership(t *testing.T) {
+	db := newScriptDB()
+	db.clusterInfo = clusterThreeShardInfo()
+	db.clusterNodes = clusterThreeShardNodes()
+	// Gossip rewrites ping-sent and pong-recv between pages; the digest
+	// covers only the map's own fields, so the read still succeeds.
+	text, ok := pageClusterMap(t, db, func(index, page int) {
+		db.clusterNodes = strings.ReplaceAll(clusterThreeShardNodes(), " - 0 0 ", " - "+strconv.Itoa(index)+" "+strconv.Itoa(index*7)+" ")
+	})
+	if m, parsed := parseClusterMap(text, 3); !ok || !parsed || len(m.shards) != 3 {
+		t.Fatal("routine gossip between pages refused the map", ok, parsed)
+	}
+	// A real ownership change between pages still refuses.
+	if _, ok := pageClusterMap(t, db, func(index, page int) {
+		if index == 2 {
+			db.clusterNodes = strings.Replace(clusterThreeShardNodes(), "0 0 2 connected", "0 0 3 connected", 1)
+		}
+	}); ok {
+		t.Fatal("pages from different ownership snapshots were assembled")
+	}
+	// A rebalanced primary owning many ranges spans several pages.
+	span := func(first, last int) string {
+		if first == last {
+			return strconv.Itoa(first)
+		}
+		return strconv.Itoa(first) + "-" + strconv.Itoa(last)
+	}
+	var ranges []string
+	for slot := 0; slot < 5461; slot += 20 {
+		ranges = append(ranges, span(slot, min(slot+9, 5460)))
+	}
+	var gaps []string
+	for slot := 10; slot < 5461; slot += 20 {
+		gaps = append(gaps, span(slot, min(slot+9, 5460)))
+	}
+	fragmented := strings.Replace(clusterThreeShardNodes(), "connected 0-5460\n", "connected "+strings.Join(ranges, " ")+"\n", 1)
+	fragmented = strings.Replace(fragmented, "connected 5461-10922\n", "connected "+strings.Join(gaps, " ")+" 5461-10922\n", 1)
+	if len(strings.Join(ranges, " ")) <= 1024 || len(strings.Join(ranges, " ")) > 4096 {
+		t.Fatal("the fragmented fixture does not span several pages within the bound")
+	}
+	db.clusterNodes = fragmented
+	text, ok = pageClusterMap(t, db, nil)
+	m, parsed := parseClusterMap(text, 3)
+	if !ok || !parsed || m.shards[0].slotsText() != strings.Join(ranges, " ") {
+		t.Fatal("a fragmented owner was refused or reassembled wrongly", ok, parsed)
+	}
+}
+
+func TestClusterAnnouncedEndpointIgnoresAuxiliaryFields(t *testing.T) {
+	if host, port, ok := clusterAnnouncedEndpoint("10.0.0.1:7001@17001,valkey-a.test,shard-id=" + strings.Repeat("f", 40)); !ok || host != "valkey-a.test" || port != "7001" {
+		t.Fatal("auxiliary fields after the hostname refused the endpoint", host, port, ok)
+	}
+	if _, _, ok := clusterAnnouncedEndpoint("10.0.0.1:7001@17001,shard-id=x"); ok {
+		t.Fatal("an auxiliary field was taken as the hostname")
+	}
+}
+
+func clusterSeedFixture(t *testing.T) (*nativeTransport, func(clusterShard) *nativeTransport) {
+	t.Helper()
+	client, _ := nativeTLSFixture(t)
+	config := nativeTransportConfig{endpoint: "rediss://valkey.test:6379", tls: client, credential: nativeCredential{username: "default", password: "secret"}, timeout: time.Second, poolSize: 1, topology: TopologyCluster, clusterHosts: []string{"valkey.test"}}
+	seed, err := newNativeTransport(config)
+	if err != nil || seed.router == nil {
+		t.Fatal("cluster seed refused", err)
+	}
+	shard := func(s clusterShard) *nativeTransport {
+		t.Helper()
+		transport, err := newClusterShardTransport(seed.config, s, 3)
+		if err != nil {
+			t.Fatal("cluster shard refused", err)
+		}
+		return transport
+	}
+	return seed, shard
+}
+
+func TestClusterRebuildAfterCloseInstallsNothing(t *testing.T) {
+	seed, shard := clusterSeedFixture(t)
+	m, ok := parseClusterMap(strings.ReplaceAll(clusterThreeShardNodes(), ",valkey-a.test", ",valkey.test"), 3)
+	if !ok {
+		t.Fatal("fixture map refused")
+	}
+	replacement := []*nativeTransport{shard(m.shards[0]), shard(m.shards[1]), shard(m.shards[2])}
+	if err := seed.close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// A check that finished read before Close must not install afterwards.
+	if seed.router.install(t.Context(), nil, m, replacement) {
+		t.Fatal("a rebuild installed shard transports into a closed router")
+	}
+	seed.router.mu.Lock()
+	defer seed.router.mu.Unlock()
+	if seed.router.frozen != nil || seed.router.shards != nil || !seed.router.closed {
+		t.Fatal("the closed router holds a map or shards")
+	}
+}
+
+func TestClusterSeedClosesEvenWhenAShardCloseFails(t *testing.T) {
+	seed, shard := clusterSeedFixture(t)
+	m, ok := parseClusterMap(strings.ReplaceAll(clusterThreeShardNodes(), ",valkey-a.test", ",valkey.test"), 3)
+	if !ok || !seed.router.install(t.Context(), nil, m, []*nativeTransport{shard(m.shards[0]), shard(m.shards[1]), shard(m.shards[2])}) {
+		t.Fatal("fixture map was not installed")
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := seed.close(canceled); err == nil {
+		t.Fatal("a canceled close reported a completed drain")
+	}
+	seed.mu.Lock()
+	closed := seed.closed
+	seed.mu.Unlock()
+	if !closed {
+		t.Fatal("a failed shard close left the seed open")
+	}
+	if err := seed.checkTopology(t.Context(), time.Now); !errors.Is(err, risk.ErrInvalidVelocityRecovery) {
+		t.Fatal("a closed owner could still rebuild", err)
 	}
 }

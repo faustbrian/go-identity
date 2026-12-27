@@ -113,8 +113,11 @@ func parseClusterMap(nodes string, currentEpoch uint64) (clusterMap, bool) {
 // announced canonical DNS hostname and client port. A node without a
 // hostname cannot be verified against the configured TLS trust.
 func clusterAnnouncedEndpoint(address string) (string, string, bool) {
-	endpoint, hostname, ok := strings.Cut(address, ",")
-	if !ok || !nativeHostname(hostname) || strings.Contains(hostname, ",") {
+	endpoint, auxiliary, ok := strings.Cut(address, ",")
+	// The hostname is the first auxiliary field; later key=value fields,
+	// such as shard-id, are not part of it.
+	hostname, _, _ := strings.Cut(auxiliary, ",")
+	if !ok || !nativeHostname(hostname) {
 		return "", "", false
 	}
 	client, _, ok := strings.Cut(endpoint, "@")

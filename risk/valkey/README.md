@@ -524,3 +524,13 @@ traffic. The rebuild
 re-reads complete coverage and verified hostnames and accepts the new map
 only if the cluster epoch and every retained node's config epoch moved
 forward and every new shard passes its profile.
+
+Resharding is an outage for the shards it touches. A primary with no slots,
+a migrating or importing slot, and an ASK reply during a migration all fail
+the map or retire the source shard, and the next `CheckTopology` refuses to
+rebuild until the slot moves are complete and every primary owns slots
+again. Risk decisions on those slots fail closed for that window; reshard
+during a maintenance window. A node's slot list may be up to 4096 bytes of
+`CLUSTER NODES` text, read in pages; the map digest covers only node IDs,
+addresses, flags, masters, config epochs, link states and slots, so
+routine gossip between pages does not refuse a rebuild.

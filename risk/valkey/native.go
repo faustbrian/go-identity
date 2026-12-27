@@ -100,7 +100,7 @@ func (*nativeTransport) MarshalText() ([]byte, error) { return nil, risk.ErrSens
 
 func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
 	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary || c.topology == TopologyClusterSingleShard || c.topology == TopologyCluster
-	if c.topology == TopologyCluster && c.shardSlots != "" && (c.shardCount < 1 || c.shardCount > clusterMaximumShards || len(c.shardSlots) > 128) || c.topology != TopologyCluster && (c.shardSlots != "" || c.shardCount != 0) {
+	if c.topology == TopologyCluster && c.shardSlots != "" && (c.shardCount < 1 || c.shardCount > clusterMaximumShards || len(c.shardSlots) > 4096) || c.topology != TopologyCluster && (c.shardSlots != "" || c.shardCount != 0) {
 		return nil, risk.ErrInvalidPolicy
 	}
 	seed := c.topology == TopologyCluster && c.shardSlots == ""
@@ -478,10 +478,11 @@ func (t *nativeTransport) close(ctx context.Context) error {
 	if ctx == nil {
 		return risk.ErrInvalidContext
 	}
+	// A routing seed closes its shards first, but the seed itself always
+	// closes too, whatever a shard reports, so a closed owner cannot rebuild.
+	var routerErr error
 	if t.router != nil {
-		if err := t.router.close(ctx); err != nil {
-			return err
-		}
+		routerErr = t.router.close(ctx)
 	}
 	bounded, cancel := context.WithTimeout(ctx, t.config.timeout)
 	defer cancel()
@@ -522,7 +523,7 @@ func (t *nativeTransport) close(ctx context.Context) error {
 	}
 	select {
 	case <-t.drained:
-		return nil
+		return routerErr
 	case <-bounded.Done():
 		return bounded.Err()
 	}
