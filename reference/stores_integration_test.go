@@ -179,7 +179,10 @@ type liveStores struct {
 	// afterPasswordTOTPEnds ends the password TOTP and enrollment journeys
 	// after the hook, for hooks that revoke the user's other sessions,
 	// including the enrollment session those journeys later sign out.
-	afterPasswordTOTPEnds              bool
+	afterPasswordTOTPEnds bool
+	// afterRecoveryCodes receives a copy of the enrollment's one-time
+	// recovery codes before the journey clears them.
+	afterRecoveryCodes                 func([]string)
 	beforeMFAEnrollment                func()
 	identitytestTOTPEnrollment         bool
 	afterEmailFactorHTTP               func(auth.ProofID)

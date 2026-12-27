@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -214,6 +215,16 @@ type referenceConfidentialOIDCTrial struct {
 	MaxAge               *uint32
 	FreshSession         func() ([]*http.Cookie, string)
 	AccountSelection     *referenceOIDCAccountSelectionTrial
+	// Creator, when set, is a separate single-factor password session that
+	// registers the managed client; the trial session then only authorizes.
+	Creator *referenceOIDCClientCreator
+	// AMR is the expected signed amr; nil expects a password-only pwd.
+	AMR []string
+}
+
+type referenceOIDCClientCreator struct {
+	Cookies []*http.Cookie
+	CSRF    string
 }
 
 type referenceOIDCTrialAdministration interface {
@@ -284,7 +295,11 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 			t.Fatal("activate the published signing key", err)
 		}
 	}
-	csrf, err := session.ParseCSRFToken(wireCSRF)
+	creatorCookies, creatorCSRF := cookies, wireCSRF
+	if trial.Creator != nil {
+		creatorCookies, creatorCSRF = trial.Creator.Cookies, trial.Creator.CSRF
+	}
+	csrf, err := session.ParseCSRFToken(creatorCSRF)
 	if err != nil {
 		t.Fatal("password signin did not supply the original synchronizer")
 	}
@@ -293,7 +308,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		t.Fatal(err)
 	}
 	var sessionWire string
-	for _, cookie := range cookies {
+	for _, cookie := range creatorCookies {
 		if cookie.Name == attrs.Name {
 			sessionWire = cookie.Value
 		}
@@ -559,6 +574,14 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 			t.Fatal("signed auth_time did not match the newly authenticated password session")
 		}
 	}
+	wantAMR := []string{"pwd"}
+	if trial.AMR != nil {
+		wantAMR = trial.AMR
+	}
+	var amr []string
+	if json.Unmarshal(idClaims["amr"], &amr) != nil || !slices.Equal(amr, wantAMR) {
+		t.Fatal("signed amr did not name the original session's methods", amr)
+	}
 	for _, name := range []string{"email", "email_verified", "name", "phone_number", "phone_number_verified"} {
 		if _, present := idClaims[name]; present {
 			t.Fatal("independently verified ID token disclosed an optional UserInfo claim", name)
@@ -641,7 +664,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		if issued.ExpiresIn <= 0 || issued.ExpiresIn > int64(protocol.AccessTTL/time.Second) {
 			t.Fatal("original grant did not return a bounded live access lifetime")
 		}
-		trial.KeepLiveGrant(referenceConsentDeleteGrant{ClientID: clientID, ClientVersion: clientVersion, ClientSecret: secret, AccessToken: issued.Access,
+		trial.KeepLiveGrant(referenceConsentDeleteGrant{ClientID: clientID, ClientVersion: clientVersion, ClientSecret: secret, AccessToken: issued.Access, IDToken: issued.ID,
 			RefreshToken: issued.Refresh, ValidUntil: issueStarted.Add(time.Duration(issued.ExpiresIn) * time.Second)})
 		if !trial.ContinueAfterCapture {
 			return idToken.Subject

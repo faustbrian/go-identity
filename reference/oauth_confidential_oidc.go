@@ -414,7 +414,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, nil
 	}
 	keys, keyringOK := d.EnvelopeKeys.(*keyring.Provider)
-	if !keyringOK || keys == nil || sessions == nil || c.PasswordSignin.MFA != nil || len(c.Session.CSRFKeys) == 0 || p.SigningAuthority == nil {
+	if !keyringOK || keys == nil || sessions == nil || len(c.Session.CSRFKeys) == 0 || p.SigningAuthority == nil {
 		return nil, invalid
 	}
 	if d.PostgreSQL.Raw().Config().ConnConfig.RuntimeParams["search_path"] != "public" ||
@@ -566,7 +566,19 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		}
 		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_store"}
 	}
-	primary, err := sessionpg.NewSessionService(d.PostgreSQL, profile)
+	var primary *session.SessionService
+	if c.PasswordSignin.MFA != nil {
+		// A password/MFA graph's browsers hold completed TOTP, OTP or
+		// security-key sessions; the issuer admits those beside single-factor
+		// ones and its store fences their factor.
+		admitted := profile.Profile
+		primary, err = sessionpg.NewSelectedSessionService(d.PostgreSQL, sessionpg.SelectedSessionServiceConfig{
+			Repository: profile.Repository, Validation: profile.Validation,
+			Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: sessionpg.SingleFactorSessionAdmissionConfig{Verified: &admitted}, MFAPassword: &admitted},
+		})
+	} else {
+		primary, err = sessionpg.NewSessionService(d.PostgreSQL, profile)
+	}
 	if err != nil {
 		return nil, invalid
 	}

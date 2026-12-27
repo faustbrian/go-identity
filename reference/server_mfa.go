@@ -285,6 +285,14 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 	if h == nil && enrollment == nil && stepup == nil && regeneration == nil && revoke == nil && listing == nil && management == nil && disable == nil && adminRecoveryIssue == nil && adminReset == nil && securityKeyOptions == nil && securityKeyVerify == nil {
 		return nil, nil
 	}
+	// RP-initiated logout reads the session's synchronizer from its readable
+	// cookie, so the password-primary MFA completions deliver it beside the
+	// session exactly as password sign-in does when logout is selected.
+	var logoutCSRF *session.CSRFCookiePolicy
+	if issuer := s.state.features.oauthConfidentialOIDC; issuer != nil && issuer.transport != nil && issuer.logout != nil {
+		policy := issuer.logout.config.CSRFCookie
+		logoutCSRF = &policy
+	}
 	config := mfahttp.FeatureConfig{List: listing, Enable: enrollment, SecurityKeyOptions: securityKeyOptions, SecurityKeyVerify: securityKeyVerify, ActiveStepUp: stepup, RecoveryRegenerate: regeneration, TrustedDeviceRevoke: revoke, FactorUpdate: management, Disable: disable, AdminMFARecoveryIssue: adminRecoveryIssue, AdminMFAReset: adminReset}
 	if h != nil && h.passkey != nil {
 		owner, err := f.PasskeyTOTP()
@@ -328,7 +336,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 			return nil, identity.InvalidInputError{Field: "reference_http_phone_totp"}
 		}
 		p := h.phone
-		config.PhonePasswordTOTPVerify = &mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, TrustedDevice: p.trustedDevice}
+		config.PhonePasswordTOTPVerify = &mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, TrustedDevice: p.trustedDevice, LogoutCSRFCookie: logoutCSRF}
 	}
 	if h != nil && h.username != nil {
 		owner, err := f.UsernameTOTP()
@@ -340,7 +348,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 			return nil, identity.InvalidInputError{Field: "reference_http_username_totp"}
 		}
 		p := h.username
-		config.UsernameTOTPVerify = &mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
+		config.UsernameTOTPVerify = &mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, LogoutCSRFCookie: logoutCSRF}
 	}
 	if h != nil && h.config.TOTPVerify {
 		owner, err := f.MagicLinkTOTP()
@@ -364,7 +372,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 			return nil, identity.InvalidInputError{Field: "reference_http_mfa"}
 		}
 		p := h.password
-		selection := mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, TrustedDevice: p.trustedDevice}
+		selection := mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, TrustedDevice: p.trustedDevice, LogoutCSRFCookie: logoutCSRF}
 		config.PasswordTOTPVerify = &selection
 	}
 	if h != nil && h.verification != nil {
@@ -402,7 +410,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 			return nil, identity.InvalidInputError{Field: "reference_http_mfa_otp"}
 		}
 		p := h.otp
-		selection := mfahttp.OTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
+		selection := mfahttp.OTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, LogoutCSRFCookie: logoutCSRF}
 		config.OTPVerify = &selection
 	}
 	if h != nil && h.send != nil {
@@ -436,7 +444,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 			return nil, identity.InvalidInputError{Field: "reference_http_mfa_security_key_verify"}
 		}
 		p := h.keyVerify
-		config.SecurityKeyAssertVerify = &mfahttp.SecurityKeyAssertVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
+		config.SecurityKeyAssertVerify = &mfahttp.SecurityKeyAssertVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout, LogoutCSRFCookie: logoutCSRF}
 	}
 	feature, err := mfahttp.NewFeature(config)
 	if err != nil {

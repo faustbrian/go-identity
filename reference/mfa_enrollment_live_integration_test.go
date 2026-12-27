@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,6 +244,9 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	defer clear(out.RecoveryCodes)
 	if status != http.StatusOK || !out.Enabled || out.Active || out.CommitOutcome != "committed" || len(out.RecoveryCodes) != 10 {
 		t.Fatal("live HTTP pending enrollment failed", status)
+	}
+	if f.afterRecoveryCodes != nil {
+		f.afterRecoveryCodes(slices.Clone(out.RecoveryCodes))
 	}
 	pending := mfa.EnableResult{CommandID: out.CommandID, Outcome: identity.CommitOutcomeCommitted, Enrollment: mfa.Enrollment{ID: out.EnrollmentID, FactorMethod: out.FactorMethod, ExpiresAt: out.ExpiresAt, Version: out.Version}}
 	status, replayed := requestEnable(csrfWire)

@@ -12,17 +12,53 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	oauth "github.com/faustbrian/go-oauth-server"
 )
 
 const referenceOIDCPostLogoutRedirect = "https://rp.example/logout/callback"
+
+// referenceOIDCLogoutCSRFCookie is the readable synchronizer cookie RP logout
+// selects; sign-in and MFA completion deliver it beside the session cookie.
+const referenceOIDCLogoutCSRFCookie = "__Host-reference_oidc_csrf"
+
+// referenceSessionCookies drops the RP-logout synchronizer cookie, so journeys
+// that count or index the issued session cookies see only those.
+func referenceSessionCookies(cookies []*http.Cookie) []*http.Cookie {
+	var kept []*http.Cookie
+	for _, cookie := range cookies {
+		if cookie.Name != referenceOIDCLogoutCSRFCookie {
+			kept = append(kept, cookie)
+		}
+	}
+	return kept
+}
 
 func TestReferencePostgresManagedConfidentialOIDCLogoutHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, oauthConfidentialOIDCLogout: true,
 	})
+}
+
+// TestReferencePostgresManagedConfidentialOIDCPasswordTOTPHTTPS proves that a
+// genuine password/TOTP session authorizes a managed confidential client,
+// exchanges and refreshes its code and ends through RP-initiated logout while
+// a second password/TOTP session stays signed in, and that disabling the TOTP
+// from that second session ends its live grant. The extension selects the
+// email recovery path the genuine disable owner requires.
+func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true,
+		oauthConfidentialOIDCLogout: true, oauthConfidentialOIDCTOTP: true,
+	}, true)
 }
 
 func configureReferenceConfidentialOIDCLogout(t *testing.T, c *reference.StoreConfiguration) reference.OAuthConfidentialOIDCLogoutConfiguration {
@@ -36,7 +72,7 @@ func configureReferenceConfidentialOIDCLogout(t *testing.T, c *reference.StoreCo
 		t.Fatal(err)
 	}
 	c.Session.Native.Cookie, c.OTP.Signin.Issuer.Cookie, c.PasswordSignin.Native.Issuance.Cookie = cookie, cookie, cookie
-	csrf, err := session.NewCSRFCookiePolicy(session.CookieConfig{Name: "__Host-reference_oidc_csrf", SameSite: http.SameSiteLaxMode})
+	csrf, err := session.NewCSRFCookiePolicy(session.CookieConfig{Name: referenceOIDCLogoutCSRFCookie, SameSite: http.SameSiteLaxMode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,15 +144,24 @@ func proveReferenceConfidentialOIDCLogoutHTTPS(t *testing.T, ctx context.Context
 		credential.SameSite != http.SameSiteLaxMode || synchronizer.SameSite != http.SameSiteLaxMode {
 		t.Fatal("normal password signin did not deliver distinct host-only Lax credential and original readable synchronizer cookies")
 	}
-	sibling, _ := fresh()
-	var siblingCredential string
-	for _, cookie := range sibling {
-		if cookie.Name == credential.Name {
-			siblingCredential = cookie.Value
+	// A nil fresh proves logout without an independent sibling session; a
+	// password/TOTP journey has no second ordinary signin to compare.
+	siblingActive := func() bool { return true }
+	if fresh != nil {
+		sibling, _ := fresh()
+		var siblingCredential string
+		for _, cookie := range sibling {
+			if cookie.Name == credential.Name {
+				siblingCredential = cookie.Value
+			}
 		}
+		if siblingCredential == "" || siblingCredential == credential.Value || !readSession(sibling) {
+			t.Fatal("logout proof requires two independently signed-in usable password sessions")
+		}
+		siblingActive = func() bool { return readSession(sibling) }
 	}
-	if siblingCredential == "" || siblingCredential == credential.Value || !readSession(cookies) || !readSession(sibling) {
-		t.Fatal("logout proof requires two independently signed-in usable password sessions")
+	if !readSession(cookies) {
+		t.Fatal("logout proof requires a usable signed-in session")
 	}
 
 	const state = "reference-rp-logout-state"
@@ -138,7 +183,7 @@ func proveReferenceConfidentialOIDCLogoutHTTPS(t *testing.T, ctx context.Context
 			strings.Contains(location.String(), idToken) || len(response.Cookies()) != 0 {
 			t.Fatal("ordinary RP logout arrival did not select only an opaque local confirmation landing")
 		}
-		if !readSession(cookies) || !readSession(sibling) {
+		if !readSession(cookies) || !siblingActive() {
 			t.Fatal("RP logout arrival mutated a password session before user confirmation")
 		}
 		landing = location.String()
@@ -154,7 +199,7 @@ func proveReferenceConfidentialOIDCLogoutHTTPS(t *testing.T, ctx context.Context
 	if err != nil || form.Get("continuation") != landingURL.Query().Get("continue") || form.Get("csrf") != csrf {
 		t.Fatal("confirmation form did not preserve the selected continuation and original synchronizer")
 	}
-	if !readSession(cookies) || !readSession(sibling) {
+	if !readSession(cookies) || !siblingActive() {
 		t.Fatal("displaying logout confirmation changed an active password session")
 	}
 	response, _ = call(http.MethodPost, "/oauth2/end-session/continue", "application/x-www-form-urlencoded", form.Encode(), origin, cookies, http.StatusSeeOther)
@@ -181,7 +226,7 @@ func proveReferenceConfidentialOIDCLogoutHTTPS(t *testing.T, ctx context.Context
 	if readSession(cookies) {
 		t.Fatal("confirmed logout left the original saved password credential usable")
 	}
-	if !readSession(sibling) {
+	if !siblingActive() {
 		t.Fatal("confirmed logout revoked an independently signed-in sibling session")
 	}
 }
@@ -247,4 +292,324 @@ func referenceOIDCLogoutConfirmation(t *testing.T, wire []byte, origin string) u
 		t.Fatal("logout confirmation did not provide exactly one form, two hidden values and a user confirmation submit")
 	}
 	return form
+}
+
+// proveReferenceOIDCTOTPDisableEndsGrant disables the TOTP a password/TOTP
+// session completed with, through the genuine step-up and disable owners
+// on that same session, and proves its still-live grant then neither
+// refreshes nor reads UserInfo. Both work just before the disable.
+func proveReferenceOIDCTOTPDisableEndsGrant(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string,
+	factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrfWire string, grant referenceConsentDeleteGrant) {
+	t.Helper()
+	browser := *client
+	browser.Jar = nil
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	do := func(req *http.Request) (int, []byte) {
+		t.Helper()
+		response, err := browser.Do(req)
+		if err != nil {
+			t.Fatal("Reference issuer HTTPS request failed", req.URL.Path)
+		}
+		defer response.Body.Close()
+		wire, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.StatusCode, wire
+	}
+	refreshToken := grant.RefreshToken
+	refresh := func() (int, string) {
+		t.Helper()
+		form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/oauth2/token", strings.NewReader(form.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetBasicAuth(grant.ClientID, grant.ClientSecret)
+		status, wire := do(req)
+		var body struct {
+			Error   string `json:"error"`
+			Access  string `json:"access_token"`
+			Refresh string `json:"refresh_token"`
+		}
+		if json.Unmarshal(wire, &body) != nil {
+			t.Fatal("token endpoint returned no JSON body")
+		}
+		if status == http.StatusOK {
+			refreshToken, grant.AccessToken = body.Refresh, body.Access
+		}
+		return status, body.Error
+	}
+	userInfo := func() int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/oauth2/userinfo", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+grant.AccessToken)
+		status, _ := do(req)
+		return status
+	}
+	if status, code := refresh(); status != http.StatusOK || userInfo() != http.StatusOK {
+		t.Fatal("live password/TOTP grant did not refresh and read UserInfo before the disable", status, code)
+	}
+	attrs, err := f.config.Session.Native.Cookie.DeletionAttributes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bearer string
+	for _, cookie := range cookies {
+		if cookie.Name == attrs.Name {
+			bearer = cookie.Value
+		}
+	}
+	stepUp, err := features.MFAActiveStepUp()
+	if err != nil {
+		t.Fatal("selected native step-up unavailable", err)
+	}
+	disable, err := features.MFADisable()
+	if err != nil {
+		t.Fatal("selected native disable unavailable", err)
+	}
+	var user identity.UserID
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(factor)).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	csrf, err := session.ParseCSRFToken(csrfWire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The shared next-code helper waits only until the factor's replay state
+	// admits a later step; native skew, replay and clocks stay unchanged.
+	code, err := proofauth.NewOneTimeCode(referenceTrustedDeviceRevokeNextCode(t, ctx, f, factor, secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision := func(action string) authorization.DecisionContext {
+		return authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: authorization.Action(action), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}, Environment: authorization.Environment{Time: time.Now().UTC()}}}
+	}
+	proved, err := stepUp.TotpVerify(ctx, mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: command, FactorID: factor, Code: code, Caller: decision("identity.mfa.totp-verify"), Origin: origin, Network: "127.0.0.1",
+		StepUp: &mfa.TOTPAuthenticatedStepUp{Session: auth.NewBearerCredential(bearer), CSRFToken: csrf, Purpose: "identity.mfa.disable"}})
+	if err != nil || proved.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("genuine TOTP step-up for disable did not commit", err)
+	}
+	key, err := identity.NewIdempotencyKey([]byte("reference-oidc-totp-disable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := disable.Disable(ctx, mfa.DisableRequest{TenantID: otpTenant, Target: mfa.OneFactor, FactorID: factor, FactorProof: proved.StepUpProof.Bindings().Proof,
+		Session: auth.NewBearerCredential(bearer), CSRFToken: csrf, Caller: decision("identity.mfa.disable"), Origin: origin, Network: "127.0.0.1", IdempotencyKey: key})
+	if err != nil || disabled.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("genuine TOTP disable did not commit", err)
+	}
+	if status, code := refresh(); status != http.StatusBadRequest || code != "invalid_grant" {
+		t.Fatal("refresh survived a genuine TOTP disable", status, code)
+	}
+	if userInfo() != http.StatusUnauthorized {
+		t.Fatal("UserInfo introspection survived a genuine TOTP disable")
+	}
+}
+
+// proveReferenceOIDCPendingMFARefused signs in with the password of a
+// TOTP-enrolled user, which yields only an MFA challenge and no session, then
+// presents that browser at authorize: the issuer must answer login_required
+// and issue no consent interaction, continuation or code.
+func proveReferenceOIDCPendingMFARefused(t *testing.T, ctx context.Context, c reference.StoreConfiguration, client *http.Client, base, origin, clientID string) {
+	t.Helper()
+	browser := *client
+	browser.Jar = nil
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	post := func(path string, body any, cookies []*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, strings.NewReader(string(wire)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		response, err := browser.Do(req)
+		if err != nil {
+			t.Fatal("pending-MFA sign-in transport unavailable")
+		}
+		defer response.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response, data
+	}
+	response, data := post("/v1/session/preauth-issue", map[string]string{"method": "password"}, nil)
+	var flow struct {
+		Issued bool   `json:"issued"`
+		FlowID string `json:"flowID"`
+	}
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &flow) != nil || !flow.Issued {
+		t.Fatal("pending-MFA preauthentication unavailable", response.StatusCode)
+	}
+	cookies := response.Cookies()
+	response, data = post("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, cookies)
+	var challenge struct {
+		ChallengeRequired bool `json:"challengeRequired"`
+		SignedIn          bool `json:"signedIn"`
+	}
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &challenge) != nil || !challenge.ChallengeRequired || challenge.SignedIn || len(response.Cookies()) != 0 || response.Header.Get("X-MFA-Token") == "" {
+		t.Fatal("password sign-in of a TOTP user did not stop at the MFA challenge", response.StatusCode)
+	}
+	verifier := strings.Repeat("b", 43)
+	codeChallenge, err := oauth.S256Challenge(verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{"response_type": {"code"}, "scope": {"openid"}, "client_id": {clientID}, "redirect_uri": {referenceOIDCRedirect},
+		"resource": {c.OAuthConfidentialOIDC.Protocol.Resource}, "state": {"pending-mfa"}, "nonce": {"pending-mfa"},
+		"code_challenge": {codeChallenge}, "code_challenge_method": {"S256"}, "prompt": {"consent"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/oauth2/authorize?"+query.Encode(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	authorize, err := browser.Do(req)
+	if err != nil {
+		t.Fatal("authorize transport unavailable")
+	}
+	defer authorize.Body.Close()
+	wire, err := io.ReadAll(io.LimitReader(authorize.Body, 16<<10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var interaction struct {
+		Outcome      string `json:"outcome"`
+		Continuation string `json:"continuation"`
+		Error        string `json:"error"`
+	}
+	_ = json.Unmarshal(wire, &interaction)
+	if interaction.Outcome == "" && interaction.Error == "login_required" {
+		interaction.Outcome = interaction.Error
+	}
+	if authorize.StatusCode == http.StatusOK && interaction.Outcome == "consent_required" || interaction.Continuation != "" || authorize.Header.Get("Location") != "" && strings.Contains(authorize.Header.Get("Location"), "code=") {
+		t.Fatal("a password-only browser awaiting its second factor reached consent or a code")
+	}
+	if interaction.Outcome != "login_required" {
+		t.Fatal("a browser awaiting its second factor did not receive login_required", authorize.StatusCode, interaction.Outcome)
+	}
+}
+
+// proveReferenceOIDCRecoverySessionRefused presents a genuine password session
+// completed with a recovery code at authorize. The issuer's reader
+// authenticates it as password/MFA, but the issuer refuses it as access
+// denied, which the authorize transport writes as exactly 400 invalid_grant:
+// no consent interaction, continuation, code, redirect or cookie.
+func proveReferenceOIDCRecoverySessionRefused(t *testing.T, ctx context.Context, c reference.StoreConfiguration, client *http.Client, origin, bearer, clientID string) {
+	t.Helper()
+	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
+	if err != nil || bearer == "" {
+		t.Fatal("recovery-code session cookie unavailable", err)
+	}
+	browser := *client
+	browser.Jar = nil
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	verifier := strings.Repeat("c", 43)
+	codeChallenge, err := oauth.S256Challenge(verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{"response_type": {"code"}, "scope": {"openid"}, "client_id": {clientID}, "redirect_uri": {referenceOIDCRedirect},
+		"resource": {c.OAuthConfidentialOIDC.Protocol.Resource}, "state": {"recovery-session"}, "nonce": {"recovery-session"},
+		"code_challenge": {codeChallenge}, "code_challenge_method": {"S256"}, "prompt": {"consent"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/oauth2/authorize?"+query.Encode(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: attrs.Name, Value: bearer})
+	response, err := browser.Do(req)
+	if err != nil {
+		t.Fatal("authorize transport unavailable")
+	}
+	defer response.Body.Close()
+	wire, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refusal struct {
+		Outcome      string `json:"outcome"`
+		Continuation string `json:"continuation"`
+		Error        string `json:"error"`
+	}
+	if json.Unmarshal(wire, &refusal) != nil || response.StatusCode != http.StatusBadRequest || refusal.Error != "invalid_grant" ||
+		refusal.Outcome != "" || refusal.Continuation != "" || response.Header.Get("Location") != "" || len(response.Cookies()) != 0 {
+		t.Fatal("a recovery-code-completed session did not get exactly 400 invalid_grant", response.StatusCode, refusal.Error, refusal.Outcome)
+	}
+}
+
+// proveReferenceOIDCForeignHintRefused presents another session's ID-token
+// hint at RP-initiated end-session from a browser that is not that session: a
+// password-only browser awaiting its second factor (no session cookie), or a
+// genuine recovery-code session. The arrival only opens the confirmation; the
+// continuation must be refused with no RP redirect and no cookie expiry, and
+// the hinted session must stay signed in.
+//
+// A recovery-code session cannot be ended through RP logout directly: the
+// issuer refuses it at authorize, so it never holds a grant or ID token that
+// a hint could name, and end-session requires the hint's grant source to be
+// the browser's own session.
+func proveReferenceOIDCForeignHintRefused(t *testing.T, ctx context.Context, client *http.Client, origin string, browser []*http.Cookie, csrf, clientID, hint string, hinted []*http.Cookie, readSession func([]*http.Cookie) bool) {
+	t.Helper()
+	transport := *client
+	transport.Jar = nil
+	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	send := func(path string, form url.Values, cookies []*http.Cookie) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+path, strings.NewReader(form.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", origin)
+		if path == "/oauth2/end-session" {
+			req.Header.Set("Origin", "https://rp.example")
+		}
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		response, err := transport.Do(req)
+		if err != nil {
+			t.Fatal("end-session transport unavailable")
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 16<<10))
+		_ = response.Body.Close()
+		return response
+	}
+	if !readSession(hinted) {
+		t.Fatal("the hinted session must be signed in before the foreign attempt")
+	}
+	arrival := send("/oauth2/end-session", url.Values{"id_token_hint": {hint}, "client_id": {clientID}, "post_logout_redirect_uri": {referenceOIDCPostLogoutRedirect}, "state": {"foreign-hint"}}, nil)
+	landing, err := url.Parse(arrival.Header.Get("Location"))
+	if err != nil || arrival.StatusCode != http.StatusSeeOther || landing.Query().Get("continue") == "" {
+		t.Fatal("RP logout arrival did not open a confirmation for the genuine hint", arrival.StatusCode)
+	}
+	// The browser's own synchronizer is presented as the readable cookie, so the
+	// continuation reaches the issuer's session check instead of stopping at
+	// a missing cookie.
+	cookies := append(append([]*http.Cookie{}, browser...), &http.Cookie{Name: referenceOIDCLogoutCSRFCookie, Value: csrf})
+	continued := send("/oauth2/end-session/continue", url.Values{"continuation": {landing.Query().Get("continue")}, "csrf": {csrf}}, cookies)
+	if continued.StatusCode < 400 || continued.StatusCode >= 500 || continued.Header.Get("Location") != "" || len(continued.Cookies()) != 0 {
+		t.Fatal("a browser that is not the hinted session was not refused at end-session", continued.StatusCode)
+	}
+	if !readSession(hinted) {
+		t.Fatal("a foreign end-session attempt revoked the hinted session")
+	}
 }

@@ -740,34 +740,38 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCEmail            bool
 	oauthConfidentialOIDCPhone            bool
 	oauthConfidentialOIDCLogout           bool
-	oauthSessionAccess                    bool
-	oauthSessionAccessToolkit             bool
-	enterpriseOIDC                        bool
-	enterpriseOIDCRoles                   bool
-	enterpriseOIDCJIT                     bool
-	enterpriseOIDCLink                    bool
-	enterpriseOIDCLogout                  bool
-	enterpriseOIDCUserInfo                *referenceEnterpriseOIDCUserInfoProof
-	enterpriseOIDCDynamicKeys             *referenceEnterpriseOIDCDynamicKeysProof
-	enterpriseOAuth2                      bool
-	enterpriseOAuth2JIT                   bool
-	enterpriseOAuth2RoleSnapshot          bool
-	enterpriseOAuth2RefreshComposition    bool
-	enterpriseOAuth2RevokeComposition     bool
-	enterpriseOAuth2Basic                 *referenceEnterpriseOAuth2BasicProof
-	enterpriseOAuth2Upgrade               bool
-	enterpriseSAML                        bool
-	enterpriseSAMLNoRelay                 *referenceSAMLNoRelayFixture
-	enterpriseSAMLIDPPins                 bool
-	enterpriseSAMLRoles                   bool
-	enterpriseSAMLIDP                     bool
-	enterpriseSAMLIDPLogout               bool
-	enterpriseSAMLSPLogout                string
-	enterpriseSAMLRemember                *referenceSAMLRememberFixture
-	enterpriseSAMLNameID                  *referenceSAMLNameIDFixture
-	enterpriseSAMLAuthenticationContext   *referenceSAMLAuthenticationContextFixture
-	enterpriseSAMLMetadataRefresh         *referenceSAMLMetadataRefreshFixture
-	enterpriseSAMLJIT                     *referenceSAMLJITFixture
+	// oauthConfidentialOIDCTOTP runs the managed confidential OIDC flow and
+	// its RP-initiated logout from a genuine password/TOTP session; a separate
+	// single-factor user registers the client.
+	oauthConfidentialOIDCTOTP           bool
+	oauthSessionAccess                  bool
+	oauthSessionAccessToolkit           bool
+	enterpriseOIDC                      bool
+	enterpriseOIDCRoles                 bool
+	enterpriseOIDCJIT                   bool
+	enterpriseOIDCLink                  bool
+	enterpriseOIDCLogout                bool
+	enterpriseOIDCUserInfo              *referenceEnterpriseOIDCUserInfoProof
+	enterpriseOIDCDynamicKeys           *referenceEnterpriseOIDCDynamicKeysProof
+	enterpriseOAuth2                    bool
+	enterpriseOAuth2JIT                 bool
+	enterpriseOAuth2RoleSnapshot        bool
+	enterpriseOAuth2RefreshComposition  bool
+	enterpriseOAuth2RevokeComposition   bool
+	enterpriseOAuth2Basic               *referenceEnterpriseOAuth2BasicProof
+	enterpriseOAuth2Upgrade             bool
+	enterpriseSAML                      bool
+	enterpriseSAMLNoRelay               *referenceSAMLNoRelayFixture
+	enterpriseSAMLIDPPins               bool
+	enterpriseSAMLRoles                 bool
+	enterpriseSAMLIDP                   bool
+	enterpriseSAMLIDPLogout             bool
+	enterpriseSAMLSPLogout              string
+	enterpriseSAMLRemember              *referenceSAMLRememberFixture
+	enterpriseSAMLNameID                *referenceSAMLNameIDFixture
+	enterpriseSAMLAuthenticationContext *referenceSAMLAuthenticationContextFixture
+	enterpriseSAMLMetadataRefresh       *referenceSAMLMetadataRefreshFixture
+	enterpriseSAMLJIT                   *referenceSAMLJITFixture
 
 	enterpriseSAMLIDPOrigin   string
 	enterpriseSAMLIDPConsumer referenceSAMLIDPBrowserConsumer
@@ -1406,7 +1410,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	// Removal journeys expect exactly one HIBP-screened password reset after
 	// the removal. The phone-removal stale-proof mode ends after its fresh
 	// removal, before any reset, so it expects none.
-	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" && extensions.phoneRemoval != "stale-proof")
+	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !extensions.oauthConfidentialOIDCTOTP && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || extensions.oauthConfidentialOIDCTOTP || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" && extensions.phoneRemoval != "stale-proof")
 	if extensions.userAnonymization {
 		c.OTP.Store.UserPolicyNamespace = "identity-self"
 		c.OTP.Signin.Profile.PolicyNamespace = "identity-self"
@@ -2002,7 +2006,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Email.Addresses.AdministrativeAudit = &reference.EmailAddressAuditConfiguration{MaximumDuration: time.Second}
 		c.HTTPEmailAddresses = &reference.HTTPEmailAddressesConfiguration{Get: true, List: true, AdministrativeTargets: true}
 	}
-	if extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs {
+	if extensions.factorRemoval || extensions.oauthConfidentialOIDCTOTP || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs {
 		c.PasswordReset = selectedReset
 		c.PasswordReset.Native.Coordinator.QueryPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
@@ -2683,6 +2687,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.disable {
 		c.MFAEnrollment.Disable = &mfapg.DisableConfig{RecoveryPath: auth.RecoveryPathEmail, MaximumAge: time.Minute, PrimaryMaximumAge: 2 * time.Minute}
 	}
+	if extensions.oauthConfidentialOIDCTOTP {
+		// The issuer proof disables the session's TOTP through the genuine
+		// step-up and disable owners, without entering their own journeys.
+		// PrimaryMaximumAge is the owner's maximum, 5 minutes; the native
+		// owners judge it on the database clock, so no test clock can drive it.
+		configureReferenceActiveStepUp(t, &c, origin)
+		c.MFAEnrollment.Disable = &mfapg.DisableConfig{RecoveryPath: auth.RecoveryPathEmail, MaximumAge: time.Minute, PrimaryMaximumAge: 5 * time.Minute}
+	}
 	if extensions.disableHTTP {
 		c.HTTPMFADisable = &reference.HTTPMFADisableConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, RateNamespace: c.HTTPMFAEnrollment.RateNamespace, RateKey: c.HTTPMFAEnrollment.RateKey}
 		if extensions.activeStepUpHTTP {
@@ -3020,6 +3032,18 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.impersonationTyped {
 		configureReferenceImpersonationTyped(t, &c, origin, impersonationTypedDisclosure)
+	}
+	if extensions.oauthConfidentialOIDCTOTP {
+		// Recovery-code sign-in is composed beside TOTP, after password MFA
+		// created it, so the issuer's refusal of a recovery-code-completed
+		// session is proven in HTTPS.
+		totp := c.PasswordSignin.TOTP
+		if totp == nil {
+			t.Fatal("password TOTP must be composed before recovery-code sign-in")
+		}
+		c.PasswordSignin.Recovery = &reference.PasswordRecoveryConfiguration{MaximumDuration: totp.MaximumDuration, ConfigurationID: "reference-password-recovery-v1", PolicyID: "password-recovery", Counters: totp.Counters, RiskKeys: totp.RiskKeys, VerificationKeys: map[uint32][32]byte{1: {182}}, ActiveEnvelopeKeyID: totp.ActiveEnvelopeKeyID}
+		c.PasswordSignin.MFA.AllowedMethods = []string{"totp", "recovery-code"}
+		c.HTTPMFA.PasswordRecoveryUse = true
 	}
 	if extensions.passwordRecovery {
 		totp := c.PasswordSignin.TOTP
@@ -8016,7 +8040,94 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	// An organization deletion graph composes the OIDC issuer only so its
 	// deletion consumers run; the deletion journey is its proof.
-	if issuerOIDCSelected && !extensions.organizationDeletion {
+	if extensions.oauthConfidentialOIDCTOTP {
+		var recoveryCodes []string
+		f.afterRecoveryCodes = func(codes []string) { recoveryCodes = codes }
+		f.afterPasswordTOTPEnds = true
+		f.afterPasswordTOTP = func(factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrf string) {
+			sessions, err := features.Sessions()
+			if err != nil {
+				t.Fatal(err)
+			}
+			readTOTPSession := func(browser []*http.Cookie) bool {
+				attrs, err := c.Session.Native.Cookie.DeletionAttributes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, cookie := range browser {
+					if cookie.Name != attrs.Name {
+						continue
+					}
+					token, err := session.ParseToken(cookie.Value)
+					if err != nil {
+						return false
+					}
+					credential, err := session.NewCredential(session.CredentialCookie, token)
+					if err != nil {
+						return false
+					}
+					observed, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
+					return err == nil && observed.Authenticated && observed.Session.MFAAuthentication() != session.MFAAuthentication{}
+				}
+				return false
+			}
+			if !readTOTPSession(cookies) {
+				t.Fatal("issuer proof requires a genuine current password/TOTP session")
+			}
+			creator := &referenceOIDCClientCreator{}
+			human := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "oidc-client-creator")
+			creator.Cookies, creator.CSRF = human.cookies, human.csrf
+			// Client management is allowed only for the graph's selected
+			// manager; here that is the single-factor creator.
+			manager := authorization.SubjectID(human.user)
+			oidcManager.manager.Store(&manager)
+			totp := []string{"mfa", "otp", "pwd"}
+			// A second genuine password/TOTP sign-in keeps a live grant and is
+			// later disabled. It signs in last, so the disable owner's 5-minute
+			// primary-age bound (its maximum) covers only the two flows, the
+			// pending-MFA and recovery-code refusal rows and one TOTP-step wait
+			// below, not the original journey.
+			_ = referenceTrustedDeviceRevokeNextCode(t, ctx, f, factor, secret)
+			var sibling []*http.Cookie
+			_, _, siblingCSRF := proveReplacementPasswordLogin(t, ctx, f, features, client, network.URL, origin, factor, secret, func(issued []*http.Cookie) { sibling = issued })
+			if !readTOTPSession(sibling) {
+				t.Fatal("second password/TOTP sign-in is not a current MFA session")
+			}
+			var live referenceConsentDeleteGrant
+			proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, sibling, siblingCSRF, referenceConfidentialOIDCTrial{
+				Label: "totp-live", Redirect: referenceOIDCRedirect, InitializeSigning: true, Creator: creator, AMR: totp,
+				KeepLiveGrant: func(grant referenceConsentDeleteGrant) { live = grant },
+			})
+			// The original session runs the full flow and logs out; the second
+			// session must survive that logout.
+			proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
+				Label: "totp", Redirect: referenceOIDCRedirect, Creator: creator, AMR: totp,
+			}, func(clientID, idToken string) {
+				proveReferenceConfidentialOIDCLogoutHTTPS(t, ctx, c, oidcLogout, client, origin, cookies, csrf, clientID, idToken,
+					func(...string) ([]*http.Cookie, string) { return sibling, siblingCSRF }, readTOTPSession)
+			})
+			// A browser that passed the password but not its second factor
+			// holds no session and must not reach consent.
+			proveReferenceOIDCPendingMFARefused(t, ctx, c, client, network.URL, origin, live.ClientID)
+			// A session completed with a recovery code is a genuine password/MFA
+			// session the reader authenticates; the issuer must still refuse it.
+			if len(recoveryCodes) == 0 {
+				t.Fatal("enrollment recovery codes were not captured")
+			}
+			_, recoveryBearer, recoveryCSRF := proveReplacementRecoveryLogin(t, ctx, features, client, network.URL, origin, recoveryCodes[0], true)
+			proveReferenceOIDCRecoverySessionRefused(t, ctx, c, client, origin, recoveryBearer, live.ClientID)
+			// Neither a recovery-code browser nor one awaiting its second
+			// factor can end the live TOTP session with that session's hint.
+			sessionCookie, err := c.Session.Native.Cookie.DeletionAttributes()
+			if err != nil {
+				t.Fatal(err)
+			}
+			proveReferenceOIDCForeignHintRefused(t, ctx, client, origin, []*http.Cookie{{Name: sessionCookie.Name, Value: recoveryBearer}}, recoveryCSRF, live.ClientID, live.IDToken, sibling, readTOTPSession)
+			proveReferenceOIDCForeignHintRefused(t, ctx, client, origin, nil, strings.Repeat("A", 43), live.ClientID, live.IDToken, sibling, readTOTPSession)
+			proveReferenceOIDCTOTPDisableEndsGrant(t, ctx, f, features, client, network.URL, origin, factor, secret, sibling, siblingCSRF, live)
+		}
+	}
+	if issuerOIDCSelected && !extensions.organizationDeletion && !extensions.oauthConfidentialOIDCTOTP {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if witness := extensions.oauthDynamicRegistration; witness != nil {
 				witness.prove(t, ctx, c, deps, client, origin)
@@ -9126,7 +9237,7 @@ func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores,
 				proveReferenceEmailResetAfterRemoval(t, ctx, f, features, workers, client, base, origin, loginCookies, messages, user)
 			}
 		}
-		proveReferenceMFAEnrollment(t, ctx, f, features, client, base, origin, r.Cookies(), r.Header.Get("X-CSRF-Token"), signed.SessionID, passwordMFA, recoveryLogin...)
+		proveReferenceMFAEnrollment(t, ctx, f, features, client, base, origin, referenceSessionCookies(r.Cookies()), r.Header.Get("X-CSRF-Token"), signed.SessionID, passwordMFA, recoveryLogin...)
 		return
 	}
 	if changeScreens != nil {

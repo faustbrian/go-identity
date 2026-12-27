@@ -419,7 +419,7 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		trustedDevice.assertIssued(t, ctx, f, command, factor, challenge.ChallengeID, "", nil)
 		return
 	}
-	if response.StatusCode != 200 || decodeErr != nil || !result.SignedIn || result.CommitOutcome != "committed" || result.SessionID == "" || len(response.Cookies()) != trustedDevice.expectedCookieCount() || response.Header.Get("X-CSRF-Token") == "" {
+	if response.StatusCode != 200 || decodeErr != nil || !result.SignedIn || result.CommitOutcome != "committed" || result.SessionID == "" || len(referenceSessionCookies(response.Cookies())) != trustedDevice.expectedCookieCount() || response.Header.Get("X-CSRF-Token") == "" {
 		t.Fatal("password TOTP did not create usable session", response.StatusCode, result.Error, "outcome", result.CommitOutcome, "command present", result.CommandID != "")
 	}
 	if fixture := f.identifierLastLogin; fixture != nil && (method == "phone-password" || method == "username") {

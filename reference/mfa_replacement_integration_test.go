@@ -1011,7 +1011,7 @@ func proveReplacementPasswordLogin(t *testing.T, ctx context.Context, f liveStor
 		Error         string
 	}
 	decodeErr := json.Unmarshal(data, &result)
-	if response.StatusCode != http.StatusOK || decodeErr != nil || !result.SignedIn || result.CommitOutcome != "committed" || len(response.Cookies()) != 1 || response.Header.Get("X-CSRF-Token") == "" {
+	if response.StatusCode != http.StatusOK || decodeErr != nil || !result.SignedIn || result.CommitOutcome != "committed" || len(referenceSessionCookies(response.Cookies())) != 1 || response.Header.Get("X-CSRF-Token") == "" {
 		var remaining, maximum int32
 		var counter string
 		attemptErr := f.pool.Raw().QueryRow(ctx, `SELECT attempts_remaining,max_attempts FROM identity_mfa.continuations WHERE tenant_id=$1 AND continuation_id=$2`, otpTenant, string(challenge.ChallengeID)).Scan(&remaining, &maximum)

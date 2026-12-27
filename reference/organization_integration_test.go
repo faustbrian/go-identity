@@ -932,7 +932,7 @@ func registerReferenceOrganizationHuman(t *testing.T, ctx context.Context, clien
 	if err != nil {
 		t.Fatal(err)
 	}
-	human := organizationHumanFromSession(t, ctx, sessions, response.Cookies(), response.Header.Get("X-CSRF-Token"))
+	human := organizationHumanFromSession(t, ctx, sessions, referenceSessionCookies(response.Cookies()), response.Header.Get("X-CSRF-Token"))
 	human.identifier = confirmed.Address.IdentifierID
 	if human.user != confirmed.Address.UserID {
 		t.Fatal("recipient identity binding changed")

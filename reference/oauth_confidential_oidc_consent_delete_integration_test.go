@@ -28,6 +28,8 @@ type referenceConsentDeleteGrant struct {
 	ClientID, ClientSecret, AccessToken, RefreshToken string
 	ClientVersion                                     uint64
 	ValidUntil                                        time.Time
+	// IDToken is the grant's signed ID token, kept for RP-logout hints.
+	IDToken string
 }
 
 func proveReferenceOIDCConsentDelete(t *testing.T, ctx context.Context, client *http.Client, origin string, cookies []*http.Cookie, csrf string, target, sibling referenceConsentDeleteGrant) {
