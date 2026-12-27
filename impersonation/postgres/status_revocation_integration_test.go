@@ -27,6 +27,7 @@ type statusRevocationFixture struct {
 	native      *Service
 	status      *identity.UserStatusService
 	participant *StatusRevocationContributor
+	profile     *Service
 	policy      *statusRevocationFixturePolicy
 	outbox      *statusRevocationFixtureOutbox
 	grant       identity.CommandID

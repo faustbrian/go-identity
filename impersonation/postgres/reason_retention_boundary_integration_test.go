@@ -133,11 +133,11 @@ func TestImpersonationReasonRetentionConservativeDeadlineAndDirectLineagePostgre
 	// Give this retained child a different digest from the later-child fixture.
 	active.derivedDigest.Sum[0]++
 	m24Exec(t, ctx, pool, directActivationInsertSQL, directActivationInsertArgs(active)...)
-	before := m24Must(loadDirectQuorumSnapshot(ctx, pool, g.tenant, g.id, now))
+	before := m24Must(loadDirectQuorumSnapshot(ctx, pool, g.tenant, g.id, now, directQuorumSnapshotSQL))
 	if erased, err := service.eraseExpiredGrantReasons(ctx, g.tenant, g.id); err != nil || !erased {
 		t.Fatal("expired reviewer-free reasons did not erase", erased, err)
 	}
-	after := m24Must(loadDirectQuorumSnapshot(ctx, pool, g.tenant, g.id, now))
+	after := m24Must(loadDirectQuorumSnapshot(ctx, pool, g.tenant, g.id, now, directQuorumSnapshotSQL))
 	if !reflect.DeepEqual(before, after) || after.Status != impersonation.StatusExpired {
 		t.Fatal("erasure changed reviewer-free safe quorum lineage")
 	}

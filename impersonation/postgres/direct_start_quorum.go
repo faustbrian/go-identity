@@ -70,13 +70,13 @@ type directQuorumSnapshot struct {
 	stopped, stopBound         bool
 }
 
-func loadDirectQuorumSnapshot(ctx context.Context, pool *database.Pool, tenant identity.TenantID, grant impersonation.GrantID, now time.Time) (quorumObservation, error) {
+func loadDirectQuorumSnapshot(ctx context.Context, pool *database.Pool, tenant identity.TenantID, grant impersonation.GrantID, now time.Time, query string) (quorumObservation, error) {
 	if ctx == nil || pool == nil || pool.Raw() == nil || !validStoredGrantKey(tenant, grant) || now.IsZero() {
 		return quorumObservation{}, invalidStorageInput()
 	}
 	bounded, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	rows, err := pool.Raw().Query(bounded, directQuorumSnapshotSQL, string(tenant), string(grant))
+	rows, err := pool.Raw().Query(bounded, query, string(tenant), string(grant))
 	if err != nil {
 		return quorumObservation{}, storageReadError(bounded)
 	}

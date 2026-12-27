@@ -98,6 +98,10 @@ func (s *Service) readFilteredGrantInventory(ctx context.Context, tenant identit
 		filter.actorID != "" && !validStorageID(string(filter.actorID)) || filter.targetID != "" && !validStorageID(string(filter.targetID)) {
 		return nil, invalidStorageInput()
 	}
+	status, err := s.statusProjections(ctx, s.pool.Raw())
+	if err != nil {
+		return nil, err
+	}
 	query := fixedGrantInventorySQL
 	if filter.actorID != "" {
 		query = fixedGrantInventoryByActorSQL
@@ -112,8 +116,16 @@ func (s *Service) readFilteredGrantInventory(ctx context.Context, tenant identit
 		} else if filter.targetID != "" {
 			query = mixedGrantInventoryByTargetSQL
 		}
+		if status {
+			query = mixedStatusInventorySQL
+			if filter.actorID != "" {
+				query = mixedStatusInventoryByActorSQL
+			} else if filter.targetID != "" {
+				query = mixedStatusInventoryByTargetSQL
+			}
+		}
 	case singleApprovalStorage:
-		if s.statusRevocation {
+		if status {
 			query = statusRevocationInventorySQL
 			if filter.actorID != "" {
 				query = statusRevocationInventoryByActorSQL

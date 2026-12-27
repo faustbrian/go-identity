@@ -155,13 +155,25 @@ func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(cont
 	}
 	now := readConfig.Validation.Clock.Now().UTC()
 	var result quorumObservation
+	status, err := s.statusProjections(bounded, s.pool.Raw())
+	if err != nil {
+		return zero, err
+	}
 	switch s.quorumMode {
 	case directStartStorage:
-		result, err = loadDirectQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+		query := directQuorumSnapshotSQL
+		if status {
+			query = directStatusSnapshotSQL
+		}
+		result, err = loadDirectQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now, query)
 	case configurableApprovalStorage:
-		result, err = loadConfigurableQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+		query := configurableQuorumSnapshotSQL
+		if status {
+			query = configurableStatusSnapshotSQL
+		}
+		result, err = loadConfigurableQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now, query)
 	default:
-		if s.statusRevocation {
+		if status {
 			result, err = loadQuorumSnapshotQuery(bounded, s.pool, spec.TenantID, input.GrantID, now, statusRevocationSnapshotSQL)
 		} else {
 			result, err = loadQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)

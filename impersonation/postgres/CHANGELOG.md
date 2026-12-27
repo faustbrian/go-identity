@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Configurable quorum and direct-start readers decode status-revoked grants.
+  Every reader, current quorum, inventory and reason retention, uses the
+  status-aware projection whenever the status revocation history is
+  installed, whatever the service selected, so a status-revoked grant
+  never makes a grant or a whole tenant unreadable after the selection
+  changes.
 - Status-origin revocation now covers configurable quorum and direct-start
   grants. Add `NewConfigurableQuorumServiceWithStatusRevocation` and
   `NewDirectStartServiceWithStatusRevocation`. The status contributor proves

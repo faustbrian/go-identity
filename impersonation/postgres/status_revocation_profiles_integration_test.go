@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/impersonation"
@@ -24,8 +25,8 @@ type statusProfileGrant struct {
 }
 
 // seedStatusProfiles copies the fixed-one template lineage into quorum or
-// direct-start shapes with triggers bypassed, then retires the template so
-// only the seeded grants are live for the status change.
+// direct-start shapes with triggers bypassed, then lets the template expire
+// so only the seeded grants are live for the status change.
 func (f *statusRevocationFixture) seedStatusProfiles(t *testing.T, grants ...statusProfileGrant) {
 	t.Helper()
 	tx := m24Must(f.pool.Raw().Begin(f.ctx))
@@ -69,10 +70,12 @@ func (f *statusRevocationFixture) seedStatusProfiles(t *testing.T, grants ...sta
  FROM identity_impersonation.active_grants a JOIN identity_impersonation.grants g ON g.tenant_id=a.tenant_id AND g.grant_id=$2
  WHERE a.tenant_id='m24-tenant' AND a.grant_id=$1`, string(f.grant), g.id, statusProfileID(g.id, "start", 1), approval, approver, digest[:], g.active)
 	}
-	exec(`UPDATE identity_impersonation.active_grants SET state='stopped',version=4 WHERE tenant_id='m24-tenant' AND grant_id=$1`, string(f.grant))
 	if err := tx.Commit(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Retire the template by letting it expire naturally, which keeps its
+	// lineage valid for every reader.
+	f.shiftIntoPast(t, string(f.grant))
 }
 
 func statusProfileApprover(k int16) string { return "quorum-admin-" + string(rune('0'+k)) }
@@ -91,8 +94,30 @@ func statusProfileID(grant, purpose string, n int16) string {
 
 func (f *statusRevocationFixture) profileSource(t *testing.T, service *Service) {
 	t.Helper()
+	f.profile = service
 	f.participant = m24Must(NewStatusRevocationContributor(service))
 	f.status = f.source(t, f.participant)
+}
+
+// assertProfileInventory lists the whole tenant through the selected profile
+// service and requires each status-revoked grant at its terminal version.
+func (f *statusRevocationFixture) assertProfileInventory(t *testing.T, reader *Service, want map[string]uint64) {
+	t.Helper()
+	page := m24Must(reader.readFilteredGrantInventory(f.ctx, "m24-tenant", "", 101, time.Now().UTC(), inventoryFilter{}))
+	seen := 0
+	for _, entry := range page {
+		version, ok := want[string(entry.GrantID)]
+		if !ok {
+			continue
+		}
+		seen++
+		if entry.Status != impersonation.StatusRevoked || entry.Version != version {
+			t.Fatal("status-revoked grant decoded with the wrong state", entry.GrantID, entry.Status, entry.Version)
+		}
+	}
+	if seen != len(want) {
+		t.Fatal("inventory omitted a status-revoked grant", seen, len(want))
+	}
 }
 
 func TestStatusRevocationQuorumAndDirectProfilesPostgres(t *testing.T) {
@@ -113,6 +138,10 @@ func TestStatusRevocationQuorumAndDirectProfilesPostgres(t *testing.T) {
 		for grant, want := range map[string]int16{pending: 2, approved: 4, active: 5} {
 			f.assertProfileMarker(t, grant, want)
 		}
+		revoked := map[string]uint64{pending: 3, approved: 5, active: 6}
+		f.assertProfileInventory(t, f.profile, revoked)
+		// A service composed without status revocation still lists them.
+		f.assertProfileInventory(t, m24Must(NewServiceWithConfigurableQuorum(f.pool, config, ActivationConfig{LookupKey: f.native.activation.key})), revoked)
 		var state string
 		var version int16
 		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state,version FROM identity_impersonation.active_grants WHERE tenant_id='m24-tenant' AND grant_id=$1`, active).Scan(&state, &version); err != nil || state != "revoked" || version != 6 {
@@ -188,6 +217,9 @@ func TestStatusRevocationQuorumAndDirectProfilesPostgres(t *testing.T) {
 		}
 		f.assertProfileMarker(t, older, 4)
 		f.assertProfileMarker(t, direct, 1)
+		revoked := map[string]uint64{older: 5, direct: 2}
+		f.assertProfileInventory(t, f.profile, revoked)
+		f.assertProfileInventory(t, m24Must(NewServiceWithDirectStart(f.pool, config, ActivationConfig{LookupKey: f.native.activation.key})), revoked)
 		for grant, want := range map[string]int16{older: 5, direct: 2} {
 			var state string
 			var version int16

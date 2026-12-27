@@ -7,6 +7,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -65,6 +66,10 @@ type Service struct {
 	denial           bool
 	statusRevocation bool
 	quorumMode       approvalStorageProfile
+	// statusTables records, once observed, that the optional status
+	// revocation history is installed. It is never cleared: the history has
+	// no Down, so its rows outlive any later service selection.
+	statusTables *atomic.Bool
 }
 
 type approvalStorageProfile uint8
@@ -149,7 +154,7 @@ func newService(pool *database.Pool, c Config, profile approvalStorageProfile) (
 	if err != nil {
 		return nil, impersonation.ErrInvalidInput
 	}
-	s := &Service{pool: pool, directory: directory, sessions: sessions, config: c, quorumMode: profile}
+	s := &Service{pool: pool, directory: directory, sessions: sessions, config: c, quorumMode: profile, statusTables: new(atomic.Bool)}
 	if _, _, err := s.coordinator(&approvalPhase{service: s}); err != nil {
 		return nil, impersonation.ErrInvalidInput
 	}

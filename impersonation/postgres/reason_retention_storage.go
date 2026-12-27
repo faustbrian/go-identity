@@ -165,10 +165,19 @@ func (s *Service) eraseExpiredGrantReasons(ctx context.Context, tenant identity.
 	if now.Before(eligibleAt) {
 		return false, nil
 	}
+	status, err := s.statusProjections(ctx, tx)
+	if err != nil {
+		return false, err
+	}
 	query, decode := configurableQuorumSnapshotSQL, decodeConfigurableQuorumSnapshot
 	if current.required == 0 {
 		query, decode = directQuorumSnapshotSQL, decodeDirectQuorumSnapshot
-	} else if current.required == 1 && s.statusRevocation {
+		if status {
+			query = directStatusSnapshotSQL
+		}
+	} else if current.required > 1 && status {
+		query = configurableStatusSnapshotSQL
+	} else if current.required == 1 && status {
 		// Status-origin revocation leaves no ordinary revocation row, so only the
 		// status-aware projection can decode it as terminal.
 		query, decode = statusRevocationSnapshotSQL, decodeFixedQuorumSnapshot

@@ -137,7 +137,7 @@ func TestDirectQuorumBoundsAndClosesFailedReads(t *testing.T) {
 	if got, err := decodeDirectQuorumSnapshot(nil, rows, "AAAAAAAAAAAAAAAAAAAAAQ", now); err == nil || !reflect.DeepEqual(got, quorumObservation{}) || !rows.closed {
 		t.Fatal("nil context accepted or leaked rows", err)
 	}
-	if got, err := loadDirectQuorumSnapshot(t.Context(), nil, "tenant", "AAAAAAAAAAAAAAAAAAAAAQ", now); err == nil || !reflect.DeepEqual(got, quorumObservation{}) {
+	if got, err := loadDirectQuorumSnapshot(t.Context(), nil, "tenant", "AAAAAAAAAAAAAAAAAAAAAQ", now, directQuorumSnapshotSQL); err == nil || !reflect.DeepEqual(got, quorumObservation{}) {
 		t.Fatal("nil pool accepted")
 	}
 }
