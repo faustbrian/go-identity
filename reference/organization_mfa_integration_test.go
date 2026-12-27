@@ -6,11 +6,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	proofauth "github.com/faustbrian/go-authentication/v3"
+	identity "github.com/faustbrian/go-identity"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/reference"
@@ -37,6 +40,19 @@ func proveReferenceOrganizationMFAHTTPS(t *testing.T, ctx context.Context, f liv
 	// TestReferencePostgresOrganizationMFAOwnerHTTPS), and active team
 	// selection admits TOTP sessions
 	// (TestReferencePostgresOrganizationMFATeamSelectionHTTPS).
+	// A deletion without a delete-bound step-up primary is refused by that
+	// primary: an MFA graph deletes only with the TOTP owner profile.
+	candidate, selected := c, *c.Organization
+	selected.Deletion = &reference.OrganizationDeletionConfiguration{}
+	candidate.Organization = &selected
+	if graph, err := reference.ComposeStores(candidate, deps); err == nil {
+		bounded, cancel := context.WithTimeout(context.Background(), time.Second)
+		_ = graph.Close(bounded)
+		cancel()
+		t.Fatal("an MFA graph composed a deletion without its TOTP primary")
+	} else if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_organization_totp_primary" {
+		t.Fatal("an MFA graph refused a deletion without its TOTP primary for another reason", invalid.Field, err)
+	}
 	sessions, err := features.Sessions()
 	if err != nil {
 		t.Fatal(err)
