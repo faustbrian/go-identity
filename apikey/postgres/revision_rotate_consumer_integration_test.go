@@ -88,3 +88,37 @@ func TestRetainedRevisionRotateMovesToCurrentRevision(t *testing.T) {
 	}
 	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, sibling.ID, apikey.KeyActive, sibling.Version, sibling.AuthorityVersion)
 }
+
+// A disabled retained row refuses rotation before the cutoff: the refusal is
+// definite, discloses no successor and leaves the key and its sibling intact.
+func TestRetainedRevisionRotateRefusesDisabledRow(t *testing.T) {
+	f := setupCreationMetadataConsumer(t)
+	old, err := apikeypg.NewService(f.pool, f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.InitializeConfiguration(f.ctx, baselineTenant); err != nil {
+		t.Fatal(err)
+	}
+	target, _ := issueReviewRevisionKey(t, f, old, "retained-rotate-disabled-target")
+	sibling, _ := issueReviewRevisionKey(t, f, old, "retained-rotate-disabled-sibling")
+	selected, _ := adoptRevisionUntil(t, f, f.config, apikey.ConfigurationVerifyOnly, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
+	tag, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_api_keys.retained_revision SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`, baselineTenant, target.ConfigurationID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("retained row was not disabled", err)
+	}
+	k, err := identity.NewIdempotencyKey([]byte("retained-rotate-disabled"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := selected.Rotate(f.ctx, apikey.Rotation{Authentication: f.caller, IdempotencyKey: k, KeyID: target.ID, ExpectedVersion: target.Version, Network: "192.0.2.31"})
+	var unknown identity.UnknownCommitError
+	if !errors.Is(err, apikey.ErrDenied) || errors.As(err, &unknown) {
+		t.Fatalf("rotation under a disabled retained row was not a definite refusal: error_type=%T", err)
+	}
+	if _, ok := out.Record(); ok {
+		t.Fatal("a refused rotation disclosed a successor")
+	}
+	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, target.ID, apikey.KeyActive, target.Version, target.AuthorityVersion)
+	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, sibling.ID, apikey.KeyActive, sibling.Version, sibling.AuthorityVersion)
+}
