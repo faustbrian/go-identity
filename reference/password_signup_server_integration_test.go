@@ -2653,6 +2653,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceOrganizationMFAOTPOwner(&c)
 		f.organizationOTPOwner = proveReferenceOrganizationMFAOTPOwnerHTTPS
 		f.organizationOTPOwnerCalled = extensions.organizationOTPOwnerCalled
+		f.organizationOTPOwnerDeps = &deps
 	}
 	if extensions.activeStepUpHTTP {
 		c.HTTPMFAActiveStepUp = &reference.HTTPMFAActiveStepUpConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, VerificationNamespace: "reference-mfa-step-up-http", VerificationKey: [32]byte{195}}

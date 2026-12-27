@@ -109,6 +109,9 @@ type liveStores struct {
 	// the OTP enrollment journey's active step-up and logout steps.
 	organizationOTPOwner       func(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, factor mfa.FactorID, user identity.UserID, messages <-chan string)
 	organizationOTPOwnerCalled *bool
+	// organizationOTPOwnerDeps lets the OTP owner journey compose refused
+	// candidate graphs.
+	organizationOTPOwnerDeps *reference.ReferenceDependencies
 	// mfaEnableKey replaces the enrollment idempotency key for a journey
 	// that enrolls a second time in one graph.
 	mfaEnableKey string

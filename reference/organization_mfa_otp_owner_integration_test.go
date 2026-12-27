@@ -73,6 +73,23 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 	if f.organizationOTPOwnerCalled != nil {
 		*f.organizationOTPOwnerCalled = true
 	}
+	// Deletion stays TOTP-only: an OTP step-up that would issue delete proofs
+	// is refused at composition, so no OTP delete proof can exist.
+	if f.organizationOTPOwnerDeps != nil {
+		candidate := f.config
+		stepUp := *candidate.MFAOTPEnrollment.ActiveStepUp
+		stepUp.Native.OrganizationActions = append(slices.Clone(stepUp.Native.OrganizationActions), proofauth.Purpose(organization.Delete))
+		enrollment := *candidate.MFAOTPEnrollment
+		enrollment.ActiveStepUp, candidate.MFAOTPEnrollment = &stepUp, &enrollment
+		if graph, err := reference.ComposeStores(candidate, *f.organizationOTPOwnerDeps); err == nil {
+			bounded, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = graph.Close(bounded)
+			cancel()
+			t.Fatal("an OTP step-up that issues organization delete proofs was composed")
+		}
+	} else {
+		t.Fatal("the OTP owner journey has no dependencies to compose the deletion refusal")
+	}
 	sessions, err := features.Sessions()
 	if err != nil {
 		t.Fatal(err)
