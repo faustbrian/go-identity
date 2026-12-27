@@ -14,6 +14,9 @@
   OTP predecessor histories. An OTP-only graph composes these profiles
   without a TOTP step-up. The OTP step-up has no HTTP route yet; its proofs
   come from `FeatureSet.MFAOTPActiveStepUp`.
+  Operators: each OTP step-up costs two CredentialMutation risk charges (its
+  send and its verify), so the velocity policy's limit must allow at least
+  twice the owner actions expected per session and window.
 
 - Breaking: the deletion closure records an acknowledgement only under its
   own consumer's evidence keys. Each composed consumer the reconciler does
