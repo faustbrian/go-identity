@@ -2500,8 +2500,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		if err != nil {
 			return err
 		}
-		s.features.registerOTPConsumer("mfaOTPEnrollment.confirmation", true, confirmation)
-		s.features.registerOTPConsumer("mfaOTPEnrollment.stepUp", mfaOTPEnrollmentOwner.active != nil, mfaOTPEnrollmentOwner.active)
+		s.features.registerOTPConsumer("mfaOTPEnrollment", true, confirmation)
+		s.features.registerOTPConsumer("mfaOTPEnrollment.activeIssuer", mfaOTPEnrollmentOwner.active != nil, mfaOTPEnrollmentOwner.active)
 	}
 	s.features.passkey = passkeyOwner
 	s.features.mfaListing = mfaListingOwner
