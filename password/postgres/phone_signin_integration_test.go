@@ -231,9 +231,20 @@ func testNativeVerifiedPhonePasswordSignin(t *testing.T, ctx context.Context, po
 				}
 				// Two bounded calls own their sends; this buffered collector joins
 				// both before continuing, including after a loser is observed.
+				// Secret copies share custody and reject concurrent Use, so each
+				// simulated request owns an independent secret, as real ones do.
+				other := request
+				if err := request.Password.Use(func(raw []byte) error {
+					var e error
+					other.Password, e = primitive.NewSecret(raw)
+					return e
+				}); err != nil {
+					t.Fatal("independent contention password fixture", err)
+				}
+				t.Cleanup(other.Password.Destroy)
 				outcomes := make(chan completion, 2)
-				for range 2 {
-					go func() { value, e := service.Signin(ctx, request); outcomes <- completion{value, e} }()
+				for _, contender := range []password.SigninRequest{request, other} {
+					go func() { value, e := service.Signin(ctx, contender); outcomes <- completion{value, e} }()
 				}
 				winners := 0
 				for range 2 {
