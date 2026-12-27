@@ -2,7 +2,10 @@ package postgres
 
 import (
 	"context"
+	"encoding/base64"
 	"strings"
+
+	identity "github.com/faustbrian/go-identity"
 
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/jackc/pgx/v5"
@@ -42,12 +45,17 @@ const userAnonymizeDeliveryResidualResetSQL = `EXISTS (SELECT 1 FROM public.capa
  WHERE o.tenant_id=$2 AND o.subject_id=$3 AND o.purpose='identity.password.reset-complete' AND o.origin_command_id IS NOT NULL
  AND d.command_purpose='identity.password.reset-request' AND d.effect_index=0 AND d.ciphertext IS NOT NULL)`
 
-// The capability magic-link origin attribution of EraseQueuedMagicLink and
-// EraseExpiredUncertainMagicLink.
-const userAnonymizeDeliveryResidualMagicLinkSQL = `EXISTS (SELECT 1 FROM public.capability_identity_one_use o
- JOIN identity.delivery_intents d ON d.deployment=$1 AND d.tenant_id=o.tenant_id AND d.command_id=o.origin_command_id
- WHERE o.tenant_id=$2 AND o.subject_id=$3 AND o.purpose='identity.magic-link.consume' AND o.origin_command_id IS NOT NULL
- AND d.command_purpose='identity.magic-link.request' AND d.effect_index=0 AND d.ciphertext IS NOT NULL)`
+// Magic-link payloads are classified like EraseQueuedMagicLink and
+// EraseExpiredUncertainMagicLink classify them (magicLinkRemains): only a
+// message issued to the existing account remains; prospective and
+// unclassified historical recipients are retained by those erasers and do
+// not hold the consumer.
+const userAnonymizeDeliveryMagicLinkOriginsPresentSQL = `SELECT EXISTS (SELECT 1 FROM public.capability_identity_one_use
+ WHERE tenant_id=$1 AND subject_id=$2 AND purpose='identity.magic-link.consume' AND origin_command_id IS NOT NULL)`
+
+const userAnonymizeDeliveryMagicLinkCiphertextSQL = `SELECT EXISTS (SELECT 1 FROM identity.delivery_intents
+ WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND command_id=$4
+ AND command_purpose='identity.magic-link.request' AND effect_index=0 AND ciphertext IS NOT NULL)`
 
 // residualSQL builds one statement reporting whether any installed
 // attribution still has an intent with ciphertext.
@@ -57,7 +65,7 @@ func (s userAnonymizeDeliveryStorage) residualSQL() string {
 		checks = append(checks, userAnonymizeDeliveryResidualSignupSQL)
 	}
 	if s.capabilities {
-		checks = append(checks, userAnonymizeDeliveryResidualResetSQL, userAnonymizeDeliveryResidualMagicLinkSQL)
+		checks = append(checks, userAnonymizeDeliveryResidualResetSQL)
 	}
 	return "SELECT " + strings.Join(checks, " OR ")
 }
@@ -73,5 +81,61 @@ func (s *UserAnonymizeDeliveryCompletion) remains(ctx context.Context, tx pgx.Tx
 	if err := tx.QueryRow(ctx, storage.residualSQL(), s.deployment, string(scope.TenantID), string(scope.UserID)).Scan(&remaining); err != nil {
 		return false, userAnonymizeDeliveryCompletionFailure(ctx)
 	}
-	return remaining, nil
+	if remaining || !storage.capabilities {
+		return remaining, nil
+	}
+	return s.magicLinkRemains(ctx, tx, scope)
+}
+
+// magicLinkRemains pages the user's magic-link origins and reports whether a
+// message issued to the existing account still holds ciphertext. Without the
+// origin index the erasers cannot select any magic-link message, so a user
+// with origins stays pending.
+func (s *UserAnonymizeDeliveryCompletion) magicLinkRemains(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (bool, error) {
+	var ready, present bool
+	if err := tx.QueryRow(ctx, queuedMagicLinkOriginIndexReadySQL).Scan(&ready); err != nil {
+		return false, userAnonymizeDeliveryCompletionFailure(ctx)
+	}
+	if !ready {
+		if err := tx.QueryRow(ctx, userAnonymizeDeliveryMagicLinkOriginsPresentSQL, string(scope.TenantID), string(scope.UserID)).Scan(&present); err != nil {
+			return false, userAnonymizeDeliveryCompletionFailure(ctx)
+		}
+		return present, nil
+	}
+	const window = 16
+	var after identity.CommandID
+	for {
+		origins, err := queuedMagicLinkOrigins(ctx, tx, scope, after, window+1)
+		if err != nil {
+			return false, userAnonymizeDeliveryCompletionFailure(ctx)
+		}
+		more := len(origins) > window
+		if more {
+			origins = origins[:window]
+		}
+		for _, origin := range origins {
+			command, err := base64.RawURLEncoding.Strict().DecodeString(string(origin.CommandID))
+			if err != nil || len(command) != 16 {
+				return false, identity.UnavailableError{}
+			}
+			origin.EffectID = deliveryEffectID(s.deployment, identity.CommandBinding{TenantID: origin.TenantID, CommandID: origin.CommandID}, 0)
+			var held bool
+			if err := tx.QueryRow(ctx, userAnonymizeDeliveryMagicLinkCiphertextSQL, s.deployment, string(origin.TenantID), origin.EffectID, command).Scan(&held); err != nil {
+				return false, userAnonymizeDeliveryCompletionFailure(ctx)
+			}
+			if held {
+				class, err := kernel.ReadMagicLinkDeliveryRecipientClass(ctx, tx, origin)
+				if err != nil {
+					return false, identity.UnavailableError{}
+				}
+				if class == kernel.MagicLinkRecipientClassExisting {
+					return true, nil
+				}
+			}
+			after = origin.CommandID
+		}
+		if !more {
+			return false, nil
+		}
+	}
 }

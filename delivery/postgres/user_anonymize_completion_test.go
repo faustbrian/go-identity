@@ -54,7 +54,8 @@ func TestUserAnonymizeDeliveryCompletionRefusesIncompleteConfiguration(t *testin
 }
 
 // The residual check always covers the account binding and adds the signup
-// and capability attributions exactly when their owner tables exist.
+// and reset attributions exactly when their owner tables exist; magic-link
+// messages are classified separately, never counted wholesale.
 func TestUserAnonymizeDeliveryResidualFollowsInstalledAttribution(t *testing.T) {
 	for _, test := range []struct {
 		storage userAnonymizeDeliveryStorage
@@ -63,7 +64,7 @@ func TestUserAnonymizeDeliveryResidualFollowsInstalledAttribution(t *testing.T) 
 	}{
 		{userAnonymizeDeliveryStorage{}, []string{userAnonymizeDeliveryResidualAccountSQL}, []string{"registration_bindings", "capability_identity_one_use"}},
 		{userAnonymizeDeliveryStorage{registrations: true}, []string{userAnonymizeDeliveryResidualSignupSQL}, []string{"capability_identity_one_use"}},
-		{userAnonymizeDeliveryStorage{capabilities: true}, []string{userAnonymizeDeliveryResidualResetSQL, userAnonymizeDeliveryResidualMagicLinkSQL}, []string{"registration_bindings"}},
+		{userAnonymizeDeliveryStorage{capabilities: true}, []string{userAnonymizeDeliveryResidualResetSQL}, []string{"registration_bindings", "magic-link"}},
 	} {
 		got := test.storage.residualSQL()
 		for _, want := range test.want {
