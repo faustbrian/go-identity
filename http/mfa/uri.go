@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	auth "github.com/faustbrian/go-authentication/v3"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	auth "github.com/faustbrian/go-authentication/v3"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -387,6 +388,10 @@ func newPendingFactorHandler(c URIConfig, confirm *EnrollmentConfirmationConfig,
 			if confirm != nil {
 				result, err := confirm.Service.TotpVerify(r.Context(), s.confirmation)
 				observation := enableObservation(mfa.EnableResult{CommandID: s.command, Outcome: result.Outcome})
+				if pending, state, ok := confirmationPending(result.Outcome, err, result.Session.RetryAfter); ok {
+					writeFailure(w, pending, enableObservation(mfa.EnableResult{CommandID: s.command, Outcome: state}))
+					return
+				}
 				if err != nil || r.Context().Err() != nil {
 					writeFailure(w, classify(err), observation)
 					return
@@ -440,4 +445,32 @@ func newPendingFactorHandler(c URIConfig, confirm *EnrollmentConfirmationConfig,
 		return nil, err
 	}
 	return &enablePipeline{pipeline: pipeline}, nil
+}
+
+// confirmationPending maps an enrollment confirmation whose outcome is not
+// known yet, or whose command is still running, to 202 with that outcome:
+// the client repeats the same command. An unknown or running outcome wins
+// over an accompanying non-definite error such as an outage; a definite
+// refusal keeps its own status.
+func confirmationPending(o identity.CommitOutcome, err error, retry time.Duration) (enableFailure, identity.CommitOutcome, bool) {
+	var unknown identity.UnknownCommitError
+	var busy identity.InProgressError
+	var specific enableFailure
+	switch {
+	case errors.As(err, &unknown):
+		return enableFailure{status: http.StatusAccepted, code: "unknown"}, identity.CommitOutcomeUnknown, true
+	case errors.As(err, &busy):
+		return enableFailure{status: http.StatusAccepted, code: "in_progress", retry: busy.RetryAfter}, identity.CommitOutcomeInProgress, true
+	case errors.As(err, &specific) || errors.Is(err, identityhttp.ErrInvalidInput) || errors.As(err, new(identity.InvalidInputError)) ||
+		errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.ConflictError)):
+		return enableFailure{}, 0, false
+	}
+	switch o {
+	case identity.CommitOutcomeUnknown:
+		return enableFailure{status: http.StatusAccepted, code: "unknown"}, o, true
+	case identity.CommitOutcomeInProgress:
+		return enableFailure{status: http.StatusAccepted, code: "in_progress", retry: retry}, o, true
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeCommitted, identity.CommitOutcomeNotCommitted, identity.CommitOutcomeConflict:
+	}
+	return enableFailure{}, 0, false
 }

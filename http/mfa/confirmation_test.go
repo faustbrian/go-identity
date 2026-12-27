@@ -3,6 +3,7 @@ package mfahttp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -127,6 +128,9 @@ func TestConfirmationHTTPUsesClosedEnrollmentVariantAndNoSessionDelivery(t *test
 			} else if w.Code == 200 || strings.Contains(w.Body.String(), `"activated":true`) {
 				t.Fatal("invalid result delivered activation", mode, w.Code)
 			}
+			if mode == "unknown" && (w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"commitOutcome":"unknown"`) || !strings.Contains(w.Body.String(), `"commandID":"`+string(command)+`"`) || w.Header().Get("Set-Cookie") != "") {
+				t.Fatal("an unknown confirmation was not a credential-free 202", w.Code, w.Body.String())
+			}
 			if (mode == "missing-variant" || mode == "duplicate-variant" || mode == "login-fields") && (owner.calls != 0 || owner.reads != 0) {
 				t.Fatal("alternate variant acquired custody")
 			}
@@ -134,26 +138,26 @@ func TestConfirmationHTTPUsesClosedEnrollmentVariantAndNoSessionDelivery(t *test
 	}
 }
 
-// The combined verify route publishes 202 for the login variant only and
-// keeps the enrollment variant's 503 and 409 meanings for an unknown or
-// running confirmation.
-func TestCombinedVerifyWireDescribesVariantOutcomes(t *testing.T) {
-	wire := combinedVerifyWire(FeatureConfig{TOTPVerify: &TOTPVerifyConfig{Origin: "https://tenant.example", CallbackURL: "https://tenant.example/login"}, EnrollmentConfirmation: &EnrollmentConfirmationConfig{TrustedOrigins: []identityhttp.Origin{"https://tenant.example"}}})
-	var definition struct {
-		Responses map[string]struct {
-			Description string `json:"description"`
-		} `json:"responses"`
-	}
-	if err := json.Unmarshal(wire.Definition, &definition); err != nil {
-		t.Fatal(err)
-	}
-	for status, want := range map[string]string{"202": "Login variant only", "409": "enrollment variant", "503": "Enrollment variant"} {
-		if !strings.Contains(definition.Responses[status].Description, want) {
-			t.Fatal("combined verify wire misdescribes", status, definition.Responses[status].Description)
+// Both variants of the verify route publish 202 for an unknown or running
+// completion, alone and combined.
+func TestVerifyWiresDeclareAccepted(t *testing.T) {
+	login := &TOTPVerifyConfig{Origin: "https://tenant.example", CallbackURL: "https://tenant.example/login"}
+	confirm := &EnrollmentConfirmationConfig{TrustedOrigins: []identityhttp.Origin{"https://tenant.example"}}
+	for name, wire := range map[string]*identityhttp.WireOperation{
+		"login":        totpWire(*login),
+		"confirmation": confirmationWire(*confirm),
+		"combined":     combinedVerifyWire(FeatureConfig{TOTPVerify: login, EnrollmentConfirmation: confirm}),
+	} {
+		var definition struct {
+			Responses map[string]struct {
+				Description string `json:"description"`
+			} `json:"responses"`
 		}
-	}
-	login := totpWire(TOTPVerifyConfig{Origin: "https://tenant.example", CallbackURL: "https://tenant.example/login"})
-	if strings.Contains(string(login.Definition), "Enrollment variant") {
-		t.Fatal("the login-only wire mentions the enrollment variant")
+		if err := json.Unmarshal(wire.Definition, &definition); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(definition.Responses["202"].Description, "repeat the same commandID") {
+			t.Fatal("verify wire lacks the 202 outcome", name, definition.Responses["202"].Description)
+		}
 	}
 }

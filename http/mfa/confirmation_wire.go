@@ -13,15 +13,16 @@ func confirmationWire(c EnrollmentConfirmationConfig) *identityhttp.WireOperatio
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
 	success := object([]string{"activated", "commitOutcome", "commandID", "factorID", "version"}, map[string]any{"activated": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "factorID": id, "version": map[string]any{"type": "integer", "minimum": 1}})
-	failure := object([]string{"activated", "commitOutcome", "error"}, map[string]any{"activated": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "error": map[string]any{"type": "string", "enum": []string{"invalid_request", "denied", "unavailable", "origin_or_csrf_denied", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "conflict", "in_progress"}}})
+	failure := object([]string{"activated", "commitOutcome", "error"}, map[string]any{"activated": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "error": map[string]any{"type": "string", "enum": []string{"invalid_request", "denied", "unavailable", "origin_or_csrf_denied", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "conflict", "in_progress", "unknown"}}})
 	response := func(s any) any {
 		return map[string]any{"description": "No-store original activation metadata. Never a session, provisioning URI or step-up grant.", "content": map[string]any{"application/json": map[string]any{"schema": s}}}
 	}
 	responses := map[string]any{"200": response(success)}
-	for _, status := range []string{"400", "401", "403", "404", "405", "409", "421", "429", "503"} {
+	for _, status := range []string{"202", "400", "401", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(failure)
 	}
-	for _, status := range []string{"409", "429"} {
+	responses["202"].(map[string]any)["description"] = "The confirmation's outcome is not known yet (unknown) or its command is still running (in_progress): repeat the same commandID. No credential in JSON."
+	for _, status := range []string{"202", "409", "429"} {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}
 	variantError := object([]string{"error"}, map[string]any{"error": map[string]any{"const": "invalid_request"}})
@@ -195,16 +196,6 @@ func combinedVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 			responses[status] = value
 		}
 	}
-	// Only the login variant answers an unknown or running completion with
-	// 202; the enrollment variant still uses 503 and 409 for them.
-	describe := func(status, text string) {
-		if value, ok := responses[status].(map[string]any); ok {
-			value["description"] = text
-		}
-	}
-	describe("202", "Login variant only: the outcome is not known yet (unknown) or the command is still running (in_progress); repeat the same commandID. No credential or subject in JSON.")
-	describe("409", "Conflict or replay. For the enrollment variant (X-MFA-Variant: enrollment) also in_progress: repeat the same commandID.")
-	describe("503", "Login: an outage before an outcome. Enrollment variant (X-MFA-Variant: enrollment): also an unknown outcome, reported in commitOutcome; repeat the same commandID.")
 	a["parameters"].([]any)[0].(map[string]any)["schema"] = map[string]any{"type": "string", "enum": append([]identityhttp.Origin{c.TOTPVerify.Origin}, c.EnrollmentConfirmation.TrustedOrigins...)}
 	login.Definition, _ = json.Marshal(a)
 	login.SecuritySchemes = append(login.SecuritySchemes, confirmed.SecuritySchemes...)
