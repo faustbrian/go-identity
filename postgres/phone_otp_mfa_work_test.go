@@ -32,7 +32,7 @@ func phoneOTPMFAWorkFixture(t *testing.T) (Work, *phoneOTPMFAValidationParticipa
 	for _, d := range p.Contributors {
 		frozen.contributors = append(frozen.contributors, registeredContributor{descriptor: d})
 	}
-	w := Work{state: &workState{ctx: t.Context(), binding: b, generation: 1, feature: p.Feature, lifecycle: &workLifecycle{plan: *p.Lifecycle}, featureInvocation: owner, featureApplying: true, otpCommand: &command, issuance: &workIssuance{plan: cloneCapabilityIssuancePlan(p.CapabilityIssuance)}, execution: &domainExecution{reservation: &reservationState{plan: frozen, journal: journalReservation{generation: 1}}}}}
+	w := Work{state: &workState{issuableUser: func(context.Context, identity.TenantID, string) error { return nil }, ctx: t.Context(), binding: b, generation: 1, feature: p.Feature, lifecycle: &workLifecycle{plan: *p.Lifecycle}, featureInvocation: owner, featureApplying: true, otpCommand: &command, issuance: &workIssuance{plan: cloneCapabilityIssuancePlan(p.CapabilityIssuance)}, execution: &domainExecution{reservation: &reservationState{plan: frozen, journal: journalReservation{generation: 1}}}}}
 	m := p.MFAContinuation
 	payload := capability.Payload{ID: string(m.ID), Subject: string(m.UserID), Tenant: string(b.TenantID), Operation: "identity.mfa.complete", Resource: "mfa/continuations/" + string(m.ID), IssuedAt: m.IssuedAt, NotBefore: m.IssuedAt, ExpiresAt: m.ExpiresAt, Caveats: map[string]string{"mfa.profile": "identity-mfa-continuation-v1", "mfa.scope": hex.EncodeToString(m.ScopeDigest[:])}}
 	return w, owner, payload

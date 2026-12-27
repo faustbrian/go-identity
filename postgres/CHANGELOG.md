@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Capability issuance now refuses, with `identity.ForbiddenError`, any grant
+  whose user subject is absent, not active, or has a privacy operation
+  pending (anonymization or deletion), read under a share lock in the
+  issuing Work. Subjects that are not users are exempt: anonymous OAuth,
+  One Tap and OAuth proxy starts, a magic link's prospective recipient
+  (gated by its own creation intent) and the SAML logout relay, which must
+  still reach a departing user's sessions. Every other subject path counts
+  as a user, so a new one fails closed.
+
 - Breaking: `UserAnonymizeSignupOutputMigrationSource`,
   `UserAnonymizePasswordChangeOutputMigrationSource`,
   `UserAnonymizePasswordResetCompletionOutputMigrationSource` and
@@ -51,6 +60,7 @@
   against the connection at its unchanged version, and its recovery and
   read-admission queries require a service actor with no user, authorized
   on the SCIM connection resource.
+||||||| parent of 0ad25eb61 (feat(postgres): refuse issuance to inactive users)
 
 - The protected security audit admits `admin.reason` for the native password
   compromise (`identity.password.mark_compromised`), as it does for the

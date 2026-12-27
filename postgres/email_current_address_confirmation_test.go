@@ -124,7 +124,7 @@ func TestCurrentAddressChangeConfirmationCannotStageChildBeforeOldProof(t *testi
 	grant := recordGrantAt(t, payload, "current-confirm-child", capability.DefaultLimits(), now)
 	plan.CapabilityIssuance.Grants[0].ProofFingerprint = grant.EnvelopeDigest()
 	owner := &issuancePlanProbe{}
-	w := Work{state: &workState{ctx: context.Background(), binding: b, feature: plan.Feature, issuance: &workIssuance{plan: plan.CapabilityIssuance, staged: make([]bool, 1), grants: make([]capability.Grant, 1)}}}
+	w := Work{state: &workState{issuableUser: func(context.Context, identity.TenantID, string) error { return nil }, ctx: context.Background(), binding: b, feature: plan.Feature, issuance: &workIssuance{plan: plan.CapabilityIssuance, staged: make([]bool, 1), grants: make([]capability.Grant, 1)}}}
 	w.state.execution = &domainExecution{reservation: &reservationState{plan: &admittedKernelPlan{contributors: []registeredContributor{{descriptor: owner.Descriptor(), contributor: owner}}}}}
 	if err := w.StageCapabilityIssuanceFor(owner, 0, grant); err == nil || w.state.issuance.staged[0] || w.state.failed == nil {
 		t.Fatal("new-address verification staged without same-Work old-proof consumption")

@@ -169,6 +169,9 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 	}
 	v, payload := d.plan.Grants[index], grant.Payload()
 	subject := string(w.state.binding.UserID)
+	// userSubject stays true unless the subject is a known non-user locator,
+	// so a new subject path fails closed under the issuable-user check.
+	userSubject := true
 	if w.state.feature != nil && w.state.feature.Operation == CurrentAddressChangeConfirmationOperation() {
 		selected, err := currentAddressChangeConfirmationIssuanceSubject(w.state, payload)
 		if err != nil {
@@ -204,6 +207,9 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 		if !ok || !validSSOSAMLLogoutRelayIssueGrant(w.state.binding, intent, payload) {
 			return w.fail(w.state.ctx, invalidWork())
 		}
+		// Logout must still reach a suspended or departing user's sessions;
+		// the relay grants nothing but that logout.
+		userSubject = false
 	}
 	if _, localRP := oauthRPOriginalOperation(w.state.binding.OperationID); localRP || enterpriseSigninStartOperationID(w.state.binding.OperationID) {
 		var err error
@@ -211,6 +217,7 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 		if err != nil {
 			return w.fail(w.state.ctx, err)
 		}
+		userSubject = false
 	}
 	if w.state.binding.OperationID == oneTapStartPurpose {
 		var err error
@@ -218,6 +225,7 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 		if err != nil {
 			return w.fail(w.state.ctx, err)
 		}
+		userSubject = false
 	}
 	if w.state.binding.OperationID == oauthProxyStartPurpose {
 		if w.state.featureApplyCommand == nil {
@@ -228,6 +236,7 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 		if err != nil {
 			return w.fail(w.state.ctx, err)
 		}
+		userSubject = false
 	}
 	if w.state.binding.OperationID == organizationInvitationSendOperation().OperationID || w.state.binding.OperationID == organizationInvitationResendOperation().OperationID {
 		var err error
@@ -262,6 +271,9 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 			return w.fail(w.state.ctx, err)
 		}
 		subject = string(selected)
+		// A prospective recipient is a user that signup creates later; its
+		// own admitted creation intent is its gate.
+		userSubject = w.state.magicLinkRecipient == nil || w.state.magicLinkRecipient.prospective == nil
 	}
 	if d.plan.MFAContinuationUserID != "" {
 		var err error
@@ -289,6 +301,11 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 	// the enlisted issuer independently rechecks its selected policy at persist.
 	if grant.EnvelopeDigest() == ([32]byte{}) || grant.EnvelopeDigest() != v.ProofFingerprint {
 		return w.fail(w.state.ctx, invalidWork())
+	}
+	if userSubject {
+		if err := requireIssuableUserSubject(w.state.ctx, w, w.state.binding.TenantID, subject); err != nil {
+			return w.fail(w.state.ctx, err)
+		}
 	}
 	d.grants[index], d.staged[index] = grant, true
 	return nil
@@ -416,4 +433,28 @@ func (c *Coordinator) persistCapabilityIssuance(w Work) (err error) {
 		return nil
 	}
 	return invalidWork()
+}
+
+// requireIssuableUserSubject share-locks the grant's user subject and refuses
+// issuance unless that user exists, is active and has no privacy operation
+// pending. A suspended, anonymization-pending, deletion-pending, deleted or
+// absent user is never issued a capability.
+func requireIssuableUserSubject(ctx context.Context, w Work, tenant identity.TenantID, subject string) error {
+	if w.state.issuableUser != nil {
+		return w.state.issuableUser(ctx, tenant, subject)
+	}
+	rows, err := w.Query(ctx, `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`, string(tenant), subject)
+	if err != nil {
+		return err
+	}
+	var status, disposition string
+	found := rows.Next() && rows.Scan(&status, &disposition) == nil
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !found || status != string(identity.StatusActive) || disposition != "idle" {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
