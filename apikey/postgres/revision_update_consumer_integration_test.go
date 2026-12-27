@@ -57,7 +57,8 @@ func TestRetainedRevisionUpdateKeepsRevisionAndCutoff(t *testing.T) {
 	if until, enabled, _ := retainedChild(t, f, target.ConfigurationID); !until.Equal(cutoff) || !enabled {
 		t.Fatal("updating a retained key rewrote its retained row")
 	}
-	request.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	// The fixture profile is unlimited, which takes no debit.
+	request.AttemptID, request.DebitAmount = apikey.VerificationAttemptID(commandID(t)), 0
 	if verified, err := selected.VerifyAndConsume(f.ctx, request); err != nil || verified.Result == nil {
 		t.Fatal("the renamed retained key no longer verifies at its revision", err)
 	}
@@ -161,7 +162,7 @@ func TestRetainedRevisionUpdateNarrowsGrant(t *testing.T) {
 	cutoff, _, _ := retainedChild(t, f, target.ConfigurationID)
 	verify := func(permission string) error {
 		t.Helper()
-		_, err := selected.VerifyAndConsume(f.ctx, apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: target.ConfigurationID, ConfigurationRevision: target.ConfigurationRevision, Candidate: target.ID, Secret: secret, RequiredPermissions: []string{permission}, DebitAmount: 1})
+		_, err := selected.VerifyAndConsume(f.ctx, apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: target.ConfigurationID, ConfigurationRevision: target.ConfigurationRevision, Candidate: target.ID, Secret: secret, RequiredPermissions: []string{permission}})
 		return err
 	}
 	if err := verify("invoice.write"); err != nil {
@@ -178,7 +179,7 @@ func TestRetainedRevisionUpdateNarrowsGrant(t *testing.T) {
 	if err := verify("invoice.write"); err == nil {
 		t.Fatal("the dropped permission still verifies")
 	}
-	siblingRequest.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	siblingRequest.AttemptID, siblingRequest.DebitAmount = apikey.VerificationAttemptID(commandID(t)), 0
 	if out, err := selected.VerifyAndConsume(f.ctx, siblingRequest); err != nil || out.Result == nil {
 		t.Fatal("an untouched retained sibling no longer verifies after the narrowing", err)
 	}
