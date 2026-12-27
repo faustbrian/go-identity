@@ -199,7 +199,4 @@ func (q referenceExpiredDeliveryAnonymization) prove(t *testing.T, ctx context.C
 	if retainedEvidence() != originalEvidence || *admitted.UserAnonymize != originalAdmission {
 		t.Fatal("expiry cleanup rewrote original receipts, uncertainty, generation or historical held admission")
 	}
-	if f.deliveryCompletionProof {
-		proveReferenceDeliveryCompletion(t, ctx, f, features, f.config, admitted)
-	}
 }

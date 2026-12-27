@@ -514,7 +514,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		estate.freeze(t, ctx, f, target, recoveryOrigin, proofOrigin, regenerationOrigin, targetMFAOrigin)
 	}
 	var expiredDelivery referenceExpiredDeliveryAnonymization
-	expirySelected := f.expiredDeliveryProof
+	// The delivery completion composes the expired cleaner, so its graphs
+	// seed the expired path, never the queued-only one.
+	expirySelected := f.expiredDeliveryProof || f.deliveryCompletionProof
 	if expirySelected {
 		expiredDelivery = prepareReferenceExpiredDeliveryAnonymization(t, ctx, f, features, c, target)
 	} else if c.UserAnonymization.QueuedDelivery != nil {
@@ -795,6 +797,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		}
 		if expirySelected {
 			expiredDelivery.prove(t, ctx, f, features, result)
+			if f.deliveryCompletionProof {
+				// The completion follows the erasers; the settlement journey
+				// runs it before its sweep instead.
+				proveReferenceDeliveryCompletion(t, ctx, f, features, c, result)
+			}
 		} else if c.UserAnonymization.QueuedDelivery != nil {
 			queuedDelivery.prove(t, ctx, f, features, result)
 		} else if worker, err := features.UserAnonymizationQueuedDelivery(); err == nil || worker != nil {
