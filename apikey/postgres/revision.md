@@ -32,6 +32,34 @@ history, changed-policy migration, legacy SHA import or a second authority.
    before deciding what happened; do not retry with a new cutoff or epoch.
    This observation remains available after cutoff but grants no authentication.
 
+## Retire and adopt again
+
+Each configuration holds one retained revision. To adopt the next revision,
+retire the installed one after its cutoff:
+
+1. Apply `UserAnonymizationMigrationSource`, whose concurrently built
+   `(tenant_id,key_id)` command-effects index retire needs. Until it is valid,
+   `RetireConfigurationRevision` returns `ErrSchemaNotReady`.
+2. After the cutoff, run `DeleteExpired`. A key stored at the retained revision
+   expires at the retained cutoff when its own deadline is later, so every
+   retained key becomes a tombstone through the journaled, audited batch.
+3. Run `PurgeCommandEvidence` until no command effect of a retained key
+   remains. Effects of those keys hold records only the retained profile
+   decodes; retire refuses while any remains.
+4. With every instance still configured with `RetainedRevision`, call
+   `RetireConfigurationRevision(ctx, tenant, expectedVersion, limit)` until it
+   reports done. Each call converts up to `limit` retained tombstones to the
+   current revision, changing only their stored revision, which the revision
+   rule makes lossless. A live retained key, a retained key's effect, the
+   cutoff not yet passed or a changed deployment refuses with `ConflictError`.
+   The final call removes the retained row and advances the configuration
+   epoch once from `expectedVersion`; reruns report done.
+5. Drop `RetainedRevision` from every instance, then adopt the next revision
+   with `MigrateConfigurationRevision`.
+
+A key of the retired revision then verifies as a definite refusal: a row stored
+at another revision of the configuration is no credential of the requested one.
+
 `InitializeConfiguration` remains absent-only, including after adoption. A
 configuration epoch can advance through existing key operations without changing
 the retained cutoff. The stored child binds exact revisions, canonical digests,

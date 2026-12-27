@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add `RetireConfigurationRevision`, which retires the installed retained
+  revision after its cutoff so a later revision can be adopted: it pages the
+  retained tombstones to the current revision, then removes the retained row
+  and advances the configuration epoch. It refuses while a live retained key
+  or a retained key's command effect remains, and returns the new
+  `ErrSchemaNotReady` until the command-effects key index is valid. See
+  revision.md.
+- `DeleteExpired` expires a key stored at the retained revision at the
+  retained cutoff when its own deadline is later.
+- Verification treats a key row stored at another revision of the requested
+  configuration as no candidate, a definite denial instead of
+  `UnavailableError`.
+
 - `NewPermissionNarrowingSweeper` accepts a primary with a retained revision.
   A stale key at the retained revision is decided and narrowed under its own
   stored revision while the retained lease is open (enabled row and cutoff
