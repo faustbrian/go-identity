@@ -76,8 +76,9 @@ func readReferencePasskeyRows(t *testing.T, ctx context.Context, f liveStores, u
 // once released, batches end in the applied acknowledgement, mappings keep
 // their IDs without label or last use and every context is deleted; the
 // owner application then records it, and every read replays without
-// erasing again.
-func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult) {
+// erasing again. The held phase runs first, while the journey still holds the
+// target; the released phase runs once the journey has released it.
+func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult, released bool) {
 	t.Helper()
 	r := admitted.UserAnonymize
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
@@ -97,7 +98,7 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 		}
 		return n
 	}
-	if signup {
+	if signup && !released {
 		var indexed bool
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
  WHERE n.nspname='identity_passkey' AND c.relname='identity_passkey_signup_contexts_subject_idx' AND i.indisvalid)`).Scan(&indexed); err != nil || !indexed {
@@ -120,6 +121,16 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&held); err != nil {
 		t.Fatal(err)
 	}
+	if released {
+		if held {
+			t.Fatal("the released passkey phase found the target still held")
+		}
+		if signup && (signupContexts(string(scope.UserID)) != 1 || signupContexts("passkey-signup-neighbor") != 1) {
+			t.Fatal("the target's or neighbour's signup context changed before erasure")
+		}
+		provePasskeyErasure(t, ctx, f, worker, scope, before, signup, signupContexts)
+		return
+	}
 	if !held {
 		t.Fatal("the passkey journey target is not held, so the hold refusal went unproved")
 	}
@@ -135,12 +146,15 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 	if got, err := worker.ApplicationStatus(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizePasskeyApplicationAbsent) || got != (kernel.AppliedUserAnonymizePasskey{}) {
 		t.Fatal("an owner application was recorded before the acknowledgement", err)
 	}
-	tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID))
-	if err != nil || tag.RowsAffected() != 1 {
-		t.Fatal("release only the disposable target's fixture hold", err)
-	}
+}
+
+// provePasskeyErasure runs the released target's erasure to its applied
+// acknowledgement and owner application, then proves every replay.
+func provePasskeyErasure(t *testing.T, ctx context.Context, f liveStores, worker *reference.UserAnonymizationPasskeyWorker, scope kernel.UserAnonymizeCascadeScope, before referencePasskeyRows, signup bool, signupContexts func(string) int) {
+	t.Helper()
 	// One row per batch: every non-final batch stays pending.
 	var completed passkeypg.UserAnonymizeResult
+	var err error
 	for range 64 {
 		completed, err = worker.Contribute(ctx, scope, 1)
 		if err != nil {
