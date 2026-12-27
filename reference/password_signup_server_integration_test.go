@@ -8147,7 +8147,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOIDCRecoverySessionRefused(t, ctx, c, client, origin, recoveryBearer, live.ClientID)
 			case "disable":
 				// The disable owner's 5-minute primary-age bound (its maximum)
-				// covers only this session's live flow and one TOTP-step wait.
+				// covers the client-creator registration, this session's live
+				// flow and one TOTP-step wait.
 				live := liveGrant(cookies, csrf, "totp-live", true)
 				proveReferenceOIDCTOTPDisableEndsGrant(t, ctx, c, f, features, client, network.URL, origin, factor, secret, cookies, csrf, live)
 			default:
