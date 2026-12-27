@@ -415,7 +415,7 @@ func (s *UserAnonymization) blankProvenance(ctx context.Context, tx pgx.Tx, scop
 	}
 	type kept struct {
 		command, configuration, source, version string
-		wire, lookup                           []byte
+		wire, lookup                            []byte
 	}
 	var imports []kept
 	for rows.Next() {
@@ -639,7 +639,14 @@ func (s *UserAnonymization) residue(ctx context.Context, tx pgx.Tx, scope kernel
 			remaining = remaining || present
 			continue
 		}
-		query := `SELECT e.record,EXISTS(SELECT 1 FROM identity_api_keys.legacy_imports l WHERE l.command_id=e.command_id) FROM identity_api_keys.command_effects e WHERE e.tenant_id=$1 AND e.key_id=$2`
+		// Evidence that is not import provenance always remains; only the
+		// provenance rows need reading for their blanked fields.
+		var other bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_api_keys.command_effects e WHERE e.tenant_id=$1 AND e.key_id=$2 AND NOT EXISTS(SELECT 1 FROM identity_api_keys.legacy_imports l WHERE l.command_id=e.command_id))`, string(scope.TenantID), k.key).Scan(&other); err != nil {
+			return false, false, nativeError(ctx, err)
+		}
+		remaining = remaining || other
+		query := `SELECT e.record,true FROM identity_api_keys.command_effects e WHERE e.tenant_id=$1 AND e.key_id=$2 AND EXISTS(SELECT 1 FROM identity_api_keys.legacy_imports l WHERE l.command_id=e.command_id)`
 		effects, err := tx.Query(ctx, query, string(scope.TenantID), k.key)
 		if err != nil {
 			return false, false, nativeError(ctx, err)
