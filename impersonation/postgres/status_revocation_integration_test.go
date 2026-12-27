@@ -363,30 +363,31 @@ func TestStatusRevocationOriginalWorkPostgres(t *testing.T) {
 			t.Fatal("live session survived status change", err)
 		}
 	})
-	t.Run("nonterminal-other-profile-is-not-omitted", func(t *testing.T) {
+	t.Run("other-approval-count-is-revoked", func(t *testing.T) {
 		f := newStatusRevocationFixture(t, "active")
 		config := f.native.config
 		config.Policy = m24Must(impersonation.NewPolicyWithQuorum("m24-two-reviewers", 1, 2))
 		other := m24Must(NewServiceWithConfigurableQuorum(f.pool, config, ActivationConfig{LookupKey: f.native.activation.key}))
+		otherID := m24Must(identity.NewCommandID())
 		request := m24Must(other.PrepareRequest(f.ctx, RequestInput{
-			Authentication: f.requester, CommandID: m24Must(identity.NewCommandID()), Target: "target-user",
+			Authentication: f.requester, CommandID: otherID, Target: "target-user",
 			Scope:  m24Must(impersonation.NewScope([]string{"profile.read", "address.read"})),
 			Reason: m24Must(impersonation.NewReason("synthetic other existing profile")), Duration: 10 * time.Minute, Network: "192.0.2.11",
 		}))
 		if result := m24Must(other.Execute(f.ctx, request)); result.Outcome != identity.CommitOutcomeCommitted {
 			t.Fatal("existing other profile request did not commit")
 		}
+		// A fixed-one service still revokes a live quorum grant: both are
+		// approval-based, and a ban must not wait for an older policy's grant.
 		input := statusRevocationRequest(t, "target-user", "identity.user.suspend", 1, 1)
-		result, err := executeStatusRevocationSource(f.ctx, f.status, input)
-		if _, closed := errors.AsType[identity.NotCommittedError](err); !closed || result.CommitOutcome != identity.CommitOutcomeNotCommitted {
-			t.Fatal("fixed-one source silently omitted an affected nonterminal other profile", err)
+		if result := m24Must(executeStatusRevocationSource(f.ctx, f.status, input)); result.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("status change did not commit over another approval count")
 		}
-		var effects int
-		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity_impersonation.status_revocations)+(SELECT count(*) FROM identity.status_impersonation_checkpoints)`).Scan(&effects); err != nil || effects != 0 {
-			t.Fatal("unsupported source profile left terminal effects or acknowledgement", err)
+		if markers := f.statusMarkers(t); markers != 2 {
+			t.Fatal("the other approval count's grant was not status-revoked", markers)
 		}
-		if _, err := f.native.ValidateUse(f.ctx, f.use); err != nil {
-			t.Fatal("aborted unsupported profile changed original native authority", err)
+		if _, err := f.native.ValidateUse(f.ctx, f.use); !errors.Is(err, identity.ForbiddenError{}) {
+			t.Fatal("live session survived status change", err)
 		}
 	})
 }

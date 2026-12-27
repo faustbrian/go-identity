@@ -124,6 +124,27 @@ func TestStatusRevocationQuorumAndDirectProfilesPostgres(t *testing.T) {
 			t.Fatal("a status-revoked quorum grant accepted another approval step", err)
 		}
 	})
+	t.Run("quorum-change-revokes-older-count", func(t *testing.T) {
+		f := newStatusRevocationFixture(t, "active")
+		config := f.native.config
+		config.Policy = m24Must(impersonation.NewPolicyWithQuorum("m24-three-reviewers", 1, 3))
+		f.profileSource(t, m24Must(NewConfigurableQuorumServiceWithStatusRevocation(f.pool, config, ActivationConfig{LookupKey: f.native.activation.key})))
+		older, current := statusProfileID("q2", "active", 1), statusProfileID("q3", "pending", 1)
+		f.seedStatusProfiles(t,
+			statusProfileGrant{id: older, required: 2, state: "approved", version: 3, approvals: 2, active: 4},
+			statusProfileGrant{id: current, required: 3, state: "pending_approval", version: 1})
+		input := statusRevocationRequest(t, "target-user", "identity.user.suspend", 1, 1)
+		if result := m24Must(executeStatusRevocationSource(f.ctx, f.status, input)); result.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("a live grant from before the quorum change blocked the suspension")
+		}
+		f.assertProfileMarker(t, older, 4)
+		f.assertProfileMarker(t, current, 1)
+		var state string
+		var version int16
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state,version FROM identity_impersonation.active_grants WHERE tenant_id='m24-tenant' AND grant_id=$1`, older).Scan(&state, &version); err != nil || state != "revoked" || version != 5 {
+			t.Fatal("the N=2 activation was not revoked at version five", state, version, err)
+		}
+	})
 	t.Run("quorum-missing-approval-aborts", func(t *testing.T) {
 		f := newStatusRevocationFixture(t, "active")
 		config := f.native.config

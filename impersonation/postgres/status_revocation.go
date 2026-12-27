@@ -68,20 +68,21 @@ func (p *StatusRevocationContributor) valid() bool {
 		p.service.pool == nil || p.service.pool.Raw() == nil || p.service.directory == nil {
 		return false
 	}
-	_, ok := p.requiredApprovals()
+	_, ok := p.profileFamily()
 	return ok
 }
 
-// requiredApprovals is the service's own profile: 0 for direct start, 1 for
-// fixed-one and 2..32 for a configurable quorum. Every grant the status
-// change reaches must carry exactly this profile.
-func (p *StatusRevocationContributor) requiredApprovals() (int16, bool) {
+// profileFamily validates the service's own profile and returns its
+// family for the lineage check: 0 for direct start, 1 for approval-based
+// (fixed-one or a 2..32 quorum). Approval-based grants of any N are revoked
+// together, so a quorum change never delays a status change.
+func (p *StatusRevocationContributor) profileFamily() (int16, bool) {
 	required := p.service.config.Policy.RequiredApprovals()
 	switch p.service.quorumMode {
 	case singleApprovalStorage:
 		return 1, required == 1
 	case configurableApprovalStorage:
-		return int16(required), required >= 2 && required <= 32
+		return 1, required >= 2 && required <= 32
 	case directStartStorage:
 		return 0, p.service.config.Policy.AllowsDirectActivation()
 	}
@@ -133,8 +134,8 @@ func (p *StatusRevocationContributor) ApplyStatusImpersonation(ctx context.Conte
 		return storageReadError(ctx)
 	}
 	rows.Close()
-	required, _ := p.requiredApprovals()
-	rows, err = w.Query(ctx, statusRevocationScopeSQL, append(args, required)...)
+	family, _ := p.profileFamily()
+	rows, err = w.Query(ctx, statusRevocationScopeSQL, append(args, family)...)
 	if err != nil {
 		return err
 	}
@@ -223,23 +224,24 @@ const statusRevocationLockSQL = `SELECT count(*) FROM (
  SELECT g.grant_id FROM identity_impersonation.grants g` + statusRevocationEligibleSQL + `
  ORDER BY g.grant_id FOR UPDATE OF g) locked`
 
-// statusRevocationScopeSQL proves each reached grant's whole lineage for the
-// service's own profile ($4 approvals). A quorum grant pending at version v
-// carries exactly the approvals 1..v-1; an approved one carries 1..$4; its
-// activation names approval $4 and is version $4+2. A direct-start grant has
-// no approvals and its activation carries no reviewer. Fixed-one is $4=1. A
-// grant of any other profile makes the whole source invalid.
-const statusRevocationScopeSQL = `SELECT count(*),count(a.grant_id),coalesce(bool_and(
- g.required_approvals=$4 AND CASE WHEN $4=0 THEN
-  g.state='requested' AND g.version=1 AND q.approvals=0
+// statusRevocationScopeSQL proves each reached grant's whole lineage within
+// the service's profile family ($4: 0 direct start, 1 approval-based). An
+// approval-based grant is checked against its own required approvals N, so a
+// grant created before a quorum change is still revoked: pending at version v
+// it carries exactly the approvals 1..v-1, approved it carries 1..N, and its
+// activation names approval N at version N+2 (fixed-one is N=1). A direct
+// start has no approvals and its activation carries no reviewer. A grant of
+// the other family makes the whole source invalid.
+const statusRevocationScopeSQL = `SELECT count(*),count(a.grant_id),coalesce(bool_and(CASE WHEN $4=0 THEN
+  g.required_approvals=0 AND g.state='requested' AND g.version=1 AND q.approvals=0
   AND (a.grant_id IS NULL OR (a.state='active' AND a.version=1 AND a.approval_command_id IS NULL AND a.approver_id IS NULL
    AND a.actor_id=g.requester_id AND a.target_id=g.target_id AND a.request_digest=g.request_digest
    AND a.started_at=g.requested_at AND a.expires_at=g.expires_at))
  ELSE
-  q.consistent AND (
-   (g.state='pending_approval' AND g.version BETWEEN 1 AND $4 AND q.approvals=g.version-1 AND q.highest=g.version-1 AND a.grant_id IS NULL)
-   OR (g.state='approved' AND g.version=$4+1 AND q.approvals=$4 AND q.highest=$4 AND l.grant_id IS NOT NULL
-    AND (a.grant_id IS NULL OR (a.state='active' AND a.version=$4+2 AND a.actor_id=g.requester_id AND a.target_id=g.target_id
+  g.required_approvals BETWEEN 1 AND 32 AND q.consistent AND (
+   (g.state='pending_approval' AND g.version BETWEEN 1 AND g.required_approvals AND q.approvals=g.version-1 AND q.highest=g.version-1 AND a.grant_id IS NULL)
+   OR (g.state='approved' AND g.version=g.required_approvals+1 AND q.approvals=g.required_approvals AND q.highest=g.required_approvals AND l.grant_id IS NOT NULL
+    AND (a.grant_id IS NULL OR (a.state='active' AND a.version=g.required_approvals+2 AND a.actor_id=g.requester_id AND a.target_id=g.target_id
      AND a.request_digest=g.request_digest AND a.approval_command_id=l.command_id AND a.approver_id=l.approver_id
      AND a.started_at>=l.decided_at AND a.started_at<g.expires_at))))
  END),true)
@@ -248,7 +250,7 @@ const statusRevocationScopeSQL = `SELECT count(*),count(a.grant_id),coalesce(boo
   p.requester_id=g.requester_id AND p.target_id=g.target_id AND p.request_digest=g.request_digest
   AND p.request_version>=1 AND p.decided_at>=g.requested_at AND p.decided_at<g.expires_at),true) AS consistent
   FROM identity_impersonation.approvals p WHERE p.tenant_id=g.tenant_id AND p.grant_id=g.grant_id) q
- LEFT JOIN identity_impersonation.approvals l ON l.tenant_id=g.tenant_id AND l.grant_id=g.grant_id AND l.request_version=$4::smallint
+ LEFT JOIN identity_impersonation.approvals l ON l.tenant_id=g.tenant_id AND l.grant_id=g.grant_id AND l.request_version=g.required_approvals
  LEFT JOIN identity_impersonation.active_grants a ON a.tenant_id=g.tenant_id AND a.grant_id=g.grant_id` + statusRevocationEligibleSQL
 
 const statusRevocationInsertSQL = `INSERT INTO identity_impersonation.status_revocations
