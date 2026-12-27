@@ -53,17 +53,17 @@ require (
 	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261224151401-e513a0198aaa
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261227084653-a49b50cdb35d
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261227114940-b609dd96e41e
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261227114940-b609dd96e41e
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261227084142-921bab237265
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/otp v0.0.0-20261225151629-7218e46f6afb
-	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261226091301-cc9fb9dd5ee7
+	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261227114940-b609dd96e41e
 	github.com/faustbrian/go-identity/password v0.0.0-20261224102217-b9a88a175a41
-	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261226092826-0a5a4bcda635
+	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261227114940-b609dd96e41e
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261227084142-921bab237265
 	github.com/faustbrian/go-identity/risk v0.0.0-20261226075003-e8684595f237
@@ -85,8 +85,8 @@ require (
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261226031048-3e4c622324b4
 	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261226034821-41fb5ae59fa2
 	github.com/faustbrian/go-openapi/v2 v2.1.0
-	github.com/faustbrian/go-organization v0.0.0-20261227110534-d5c0dde38776
-	github.com/faustbrian/go-organization/postgres v0.0.0-20261227110534-d5c0dde38776
+	github.com/faustbrian/go-organization v0.0.0-20261227115132-32af7f0a714e
+	github.com/faustbrian/go-organization/postgres v0.0.0-20261227115132-32af7f0a714e
 	github.com/faustbrian/go-passkey v0.0.0-20261222174954-a922af290bf5
 	github.com/faustbrian/go-passkey/postgres v0.0.0-20261225122247-9b5a5940adb3
 	github.com/faustbrian/go-password/v2 v2.1.0
