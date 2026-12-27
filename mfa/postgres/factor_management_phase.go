@@ -150,8 +150,11 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 	if r.CommandID != "" && r.CommandID != k.Admission.CommandID {
 		return nil, identity.ConflictError{}
 	}
+	// The caller's own proof naming this command, an expired session or
+	// proof and another session's proof are definite refusals of this
+	// caller's request (403), not outages.
 	if string(r.FactorProof.ID) == string(k.Admission.CommandID) {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	var primary TOTPActivePrimary
 	var observed session.GetResult
@@ -169,7 +172,7 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 	}
 	s, err := original.Bindings()
 	if err != nil || observed.ValidateAt(time.Now()) != nil || s.TenantID != r.TenantID || s.UserID != identity.UserID(k.Scope.ActorID) {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	record, err := p.state.source.readRecord(ctx, r.FactorProof.ID)
 	if err != nil {
@@ -223,7 +226,7 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 	}
 	until := observed.ValidUntil()
 	if !now.Before(until) {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	for _, candidate := range []time.Time{record.Original.Proof.Proof.ExpiresAt, record.Original.Proof.Proof.IssuedAt.Add(p.state.config.MaximumAge), s.Authentication.Proof.IssuedAt.Add(p.state.config.PrimaryMaximumAge)} {
 		if candidate.Before(until) {

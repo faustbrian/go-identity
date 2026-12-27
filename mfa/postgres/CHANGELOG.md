@@ -11,6 +11,14 @@
   `OrganizationActions`). Upgrade `go-identity/otp/postgres` with this
   module: its `MFAActiveIssuer` gains `StepUpPurposes` in the same release.
 
+- Keyed MFA preparations answer a proof denial (403) instead of a redacted
+  503 for the caller's own definite refusals: TOTP enrollment while a
+  factor is already active; an OTP enrollment selecting an identifier that
+  is not the caller's, does not exist or is unverified (all three alike);
+  and a factor update whose proof names its own command or whose original
+  session is another user's or expired. Composition and stored-record
+  defects stay redacted.
+
 - OTP step-up can supply the fresh proof for organization owner actions.
   `OTPActiveStepUpConfig.OrganizationActions` selects archive, restore,
   delete or owner transfer; `NewOrganizationActionOTPFactorSource` consumes

@@ -195,8 +195,13 @@ func (p *totpEnrollmentPhase) PrepareRequestKey(ctx context.Context, k kernel.Re
 		return nil, enrollmentReadError(ctx)
 	}
 	authority, err := strconv.ParseUint(version, 10, 64)
-	if err != nil || authority == 0 || authority == ^uint64(0) || active != 0 {
+	if err != nil || authority == 0 || authority == ^uint64(0) {
 		return nil, identity.ForbiddenError{}
+	}
+	// A user who already has an active factor enrolls no second one through
+	// this route: a definite refusal of the caller's request (403).
+	if active != 0 {
+		return nil, identity.ProofDeniedError{}
 	}
 	fields, ok := intent.Fields()
 	if !ok {
@@ -277,13 +282,15 @@ func (s *totpEnrollmentState) originalOTPRecipient(ctx context.Context, common P
 	var at *time.Time
 	err := s.pool.Raw().QueryRow(ctx, `SELECT kind,verified,verification_state,version::text,verification_version::text,verified_at FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3`, string(common.TenantID), string(common.UserID), string(selection.IdentifierID)).Scan(&kind, &verified, &state, &version, &verification, &at)
 	if err != nil {
+		// The caller's own selection names no identifier of theirs, or an
+		// unverified one: a definite refusal (403).
 		if errors.Is(err, pgx.ErrNoRows) {
-			return PendingOTPMetadata{}, identity.ForbiddenError{}
+			return PendingOTPMetadata{}, identity.ProofDeniedError{}
 		}
 		return PendingOTPMetadata{}, enrollmentReadError(ctx)
 	}
 	if !verified || state != int16(identity.VerificationVerified) || at == nil || at.After(common.CreatedAt) || selection.Channel == delivery.ChannelEmail && kind != "email" || selection.Channel == delivery.ChannelSMS && kind != "phone" {
-		return PendingOTPMetadata{}, identity.ForbiddenError{}
+		return PendingOTPMetadata{}, identity.ProofDeniedError{}
 	}
 	iv, e1 := strconv.ParseUint(version, 10, 64)
 	vv, e2 := strconv.ParseUint(verification, 10, 64)
