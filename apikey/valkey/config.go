@@ -74,12 +74,13 @@ type Config struct {
 	// profile for pass-through, never cache storage or fallback from modern.
 	// Zero disables legacy dispatch. ID and revision must match exactly.
 	LegacyConfiguration apikey.Configuration
-	// RetainedConfiguration optionally selects the one retained modern
+	// RetainedConfiguration optionally selects the one retained modern USER
 	// revision of the projected configuration for native pass-through, never
 	// cache storage. Requests at its exact ID and revision go straight to the
 	// native verifier, which owns the retained lease and cutoff; only the
 	// projected revision is cached. Zero disables retained dispatch. It must
 	// pass the native revision compatibility rule against the projection.
+	// NewOrganization refuses it.
 	RetainedConfiguration                  apikey.Configuration
 	Profile, Topology, Endpoint, Username  string
 	Password, NamespaceKey                 Secret
@@ -208,10 +209,7 @@ func NewOrganization(ctx context.Context, c Config, projection apikey.PositivePr
 }
 
 func newCache(ctx context.Context, c Config, projection apikey.PositiveProjectionConfig, codec *apikey.PositiveProjectionCodec, organization bool) (*Cache, error) {
-	if err := c.validateLegacyConfiguration(projection.Configuration); err != nil {
-		return nil, err
-	}
-	if err := c.validateRetainedConfiguration(projection.Configuration); err != nil {
+	if err := c.validateDispatch(projection.Configuration, organization); err != nil {
 		return nil, err
 	}
 	address, name, roots, err := c.validate()
@@ -246,6 +244,22 @@ func (c Config) validateLegacyConfiguration(modern apikey.Configuration) error {
 	}
 	legacy, projected := c.LegacyConfiguration.Spec(), modern.Spec()
 	if c.LegacyConfiguration.Validate() != nil || legacy.Algorithm != apikey.AlgorithmLegacySHA256V1 || legacy.State != apikey.ConfigurationVerifyOnly || legacy.ID == projected.ID || legacy.Issuer != projected.Issuer || legacy.Environment != projected.Environment || legacy.Audience != projected.Audience {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+// validateDispatch checks the pass-through profiles against the projection.
+// Organization retained verification is unproven, so an organization cache
+// refuses a retained revision rather than forward its keys.
+func (c Config) validateDispatch(projected apikey.Configuration, organization bool) error {
+	if err := c.validateLegacyConfiguration(projected); err != nil {
+		return err
+	}
+	if err := c.validateRetainedConfiguration(projected); err != nil {
+		return err
+	}
+	if organization && c.RetainedConfiguration != (apikey.Configuration{}) {
 		return ErrInvalidInput
 	}
 	return nil

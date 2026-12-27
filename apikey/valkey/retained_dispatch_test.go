@@ -117,11 +117,12 @@ func TestRetainedDispatchRejectsUnselectedAndMismatchedRequests(t *testing.T) {
 }
 
 // The retained revision follows the native compatibility rule against the
-// projected configuration.
+// projected configuration: every incompatible case constructs and is refused
+// by the rule itself.
 func TestRetainedConfigurationFollowsTheNativeRevisionRule(t *testing.T) {
 	cache, _, _ := retainedDispatchFixture(t)
 	current := cache.state.projection.Configuration
-	for name, change := range map[string]func(*apikey.ConfigurationSpec){
+	cases := map[string]func(*apikey.ConfigurationSpec){
 		"active":       func(s *apikey.ConfigurationSpec) { s.State = apikey.ConfigurationActive },
 		"disabled":     func(s *apikey.ConfigurationSpec) { s.State = apikey.ConfigurationDisabled },
 		"same":         func(s *apikey.ConfigurationSpec) { s.Revision = current.Spec().Revision },
@@ -131,16 +132,55 @@ func TestRetainedConfigurationFollowsTheNativeRevisionRule(t *testing.T) {
 		"legacy": func(s *apikey.ConfigurationSpec) {
 			s.Algorithm = apikey.AlgorithmLegacySHA256V1
 		},
-	} {
+	}
+	refused := 0
+	for name, change := range cases {
 		config := cache.state.config
 		spec := config.RetainedConfiguration.Spec()
 		change(&spec)
 		var err error
 		if config.RetainedConfiguration, err = apikey.NewConfiguration(spec); err != nil {
-			continue
+			t.Fatal("an incompatible retained case did not construct", name, err)
 		}
 		if config.validateRetainedConfiguration(current) == nil {
 			t.Fatal("an incompatible retained revision was admitted", name)
 		}
+		refused++
+	}
+	if refused != len(cases) {
+		t.Fatal("not every incompatible case reached the revision rule", refused, len(cases))
+	}
+}
+
+// With a retained revision selected, a current-revision request still takes
+// the projection codec: the source answers with a retained-revision
+// principal, which pass-through would return unchanged and the codec refuses.
+func TestRetainedDispatchLeavesCurrentRevisionOnTheCodec(t *testing.T) {
+	cache, source, request := retainedDispatchFixture(t)
+	request.ConfigurationRevision = cache.state.projection.Configuration.Spec().Revision
+	out, err := cache.VerifyAndConsume(t.Context(), request)
+	if len(source.requests) != 1 || source.requests[0].ConfigurationRevision != request.ConfigurationRevision {
+		t.Fatal("the current-revision request did not reach its source exactly once")
+	}
+	if err == nil || out.Result != nil || reflect.DeepEqual(out, source.result) {
+		t.Fatal("a current-revision request bypassed the projection codec through retained dispatch")
+	}
+}
+
+// An organization cache refuses a retained revision that a USER cache
+// accepts, before any network IO.
+func TestOrganizationCacheRefusesRetainedConfiguration(t *testing.T) {
+	cache, _, _ := retainedDispatchFixture(t)
+	projected := cache.state.projection.Configuration
+	if err := cache.state.config.validateDispatch(projected, false); err != nil {
+		t.Fatal("a USER cache refused a compatible retained revision", err)
+	}
+	if err := cache.state.config.validateDispatch(projected, true); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("an organization cache accepted a retained revision", err)
+	}
+	unselected := cache.state.config
+	unselected.RetainedConfiguration = apikey.Configuration{}
+	if err := unselected.validateDispatch(projected, true); err != nil {
+		t.Fatal("an organization cache without a retained revision was refused", err)
 	}
 }
