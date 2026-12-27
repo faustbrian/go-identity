@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -346,7 +347,7 @@ func NewSecurityKeyContinuations(pool *database.Pool, c SecurityKeyContinuations
 // the shared flow custody: the same session storage, identifier profile and
 // admission policy, and flow keys that are exactly the configured cookie keys.
 func borrowsSecurityKeyFlowCustody(owner SigninConfig, c SecurityKeyContinuationsConfig) bool {
-	if owner.Session != c.Session || owner.Profile != c.Profile || owner.Coordinator.AdmissionPolicy == nil || owner.Coordinator.AdmissionPolicy != c.Admission || len(owner.FlowKeys) != len(c.CookieKeys) {
+	if owner.Session != c.Session || owner.Profile != c.Profile || !sameSecurityKeyAdmission(owner.Coordinator.AdmissionPolicy, c.Admission) || len(owner.FlowKeys) != len(c.CookieKeys) {
 		return false
 	}
 	probe, err := session.ParseToken(strings.Repeat("A", 43))
@@ -403,4 +404,20 @@ func (l *SecurityKeyContinuations) AuthenticateSecurityKeyAssertion(ctx context.
 		return nil, err
 	}
 	return lane.source.AuthenticateSecurityKeyAssertion(ctx, r)
+}
+
+// sameSecurityKeyAdmission reports whether two admission policies are the
+// same policy. A sign-in owner keeps its own copy of the configured policy,
+// so pointers differ; the version and the identity of each dependency must
+// match. A dependency of an uncomparable type is never the same.
+func sameSecurityKeyAdmission(a, b *kernel.CommandQueryPolicy) bool {
+	return a != nil && b != nil && a.PolicyVersion == b.PolicyVersion && sameSecurityKeyDependency(a.Authorization, b.Authorization) && sameSecurityKeyDependency(a.Clock, b.Clock)
+}
+
+func sameSecurityKeyDependency(x, y any) bool {
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	t := reflect.TypeOf(x)
+	return t == reflect.TypeOf(y) && t.Comparable() && x == y
 }

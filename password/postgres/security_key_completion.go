@@ -116,7 +116,7 @@ func NewSecurityKeyCompletionService(pool *database.Pool, n SecurityKeyCompletio
 	default:
 		return nil, invalid
 	}
-	if lanes.session != p.Session || lanes.profile != p.Profile || lanes.admission == nil || lanes.admission != p.Coordinator.AdmissionPolicy {
+	if lanes.session != p.Session || lanes.profile != p.Profile || !sameSecurityKeyAdmission(lanes.admission, p.Coordinator.AdmissionPolicy) {
 		return nil, invalid
 	}
 	if n.MaximumDuration < time.Millisecond || n.MaximumDuration > 5*time.Second || p.Coordinator.AdmissionPolicy == nil || p.Issuance.MaximumDuration <= 0 || p.Issuance.MaximumDuration > n.MaximumDuration {

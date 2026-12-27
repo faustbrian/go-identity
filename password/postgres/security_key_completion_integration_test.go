@@ -50,6 +50,7 @@ func testSecurityKeyCompletionRefusals(t *testing.T, ctx context.Context, pool *
 	lane := SecurityKeyContinuationLane{Action: "identity.password.signin", Primary: primary, IssuerURL: securityKeyCompletionTestOrigin, Issuer: issuer, Effect: SecurityKeyPasswordEffect}
 	continuationsConfig := SecurityKeyContinuationsConfig{Session: c.Session, Profile: c.Profile, CookieKeys: map[uint32]session.DigestKey{digest.KeyVersion: c.FlowKeys[0]}, Admission: c.Coordinator.AdmissionPolicy, MaximumDuration: 3 * time.Second, Lanes: []SecurityKeyContinuationLane{lane}}
 	otherAdmission := *c.Coordinator.AdmissionPolicy
+	otherAdmission.PolicyVersion++
 	otherKey, _ := session.NewDigestKey(digest.KeyVersion, bytes.Repeat([]byte{0xa8}, 32))
 	otherProfile := c.Profile
 	otherProfile.PolicyNamespace = "other-namespace"
