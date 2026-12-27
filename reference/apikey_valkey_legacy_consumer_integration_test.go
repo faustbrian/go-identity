@@ -10,9 +10,11 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -142,7 +144,8 @@ func TestReferencePostgresAPIKeyValkeyModernAndLegacyCoexist(t *testing.T) {
 	if out, err := native.Import(ctx, apikey.ImportRequest{Authentication: caller, IdempotencyKey: key("reference-cache-legacy-import"), Record: legacyRecord, Digest: digest, SourceID: "reference-import-source", SourceVersion: 7, Network: "127.0.0.1"}); err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.Binding.RecordID != string(canonical) {
 		t.Fatal("coexisting digest-only import", err)
 	}
-	observeModern := selectReferenceAPIKeyValkeyProjection(t, &c, f.live, owner.user)
+	observeModern, _, modernAddress := selectReferenceAPIKeyValkeyProjectionAddress(t, &c, f.live, owner.user)
+	keysBefore := referenceOwnedValkeyKeys(t, ctx)
 	_, selectedFeatures := composeReferenceAPIKeyGraph(t, c, f.deps, []deliverypg.WorkerConfig{f.worker})
 	if err := selectedFeatures.Initialize(ctx); err != nil {
 		t.Fatal("modern projection with explicit native legacy configuration", err)
@@ -161,9 +164,14 @@ func TestReferencePostgresAPIKeyValkeyModernAndLegacyCoexist(t *testing.T) {
 	if err != nil || expiry.IsZero() {
 		t.Fatal("modern projection not physically present", err)
 	}
-	entries := referenceOwnedValkeyEntryCount(t, ctx)
-	if entries != 1 {
-		t.Fatal("coexistence requires an otherwise empty owned Valkey fixture")
+	// The only key this row added to the shared fixture is the modern
+	// projection: legacy pass-through writes nothing anywhere.
+	onlyModern := func() bool {
+		added := referenceValkeyAdded(keysBefore, referenceOwnedValkeyKeys(t, ctx))
+		return len(added) == 1 && added[0] == modernAddress()
+	}
+	if !onlyModern() {
+		t.Fatal("coexistence added a key other than the modern projection")
 	}
 	legacyRequest := apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandIDForReference(t)), TenantID: otpTenant, ConfigurationID: legacySpec.ID, ConfigurationRevision: legacySpec.Revision, Candidate: canonical, LegacySecret: legacySecret, RequiredPermissions: []string{"invoice.read"}}
 	original, err := selected.VerifyAndConsume(ctx, legacyRequest)
@@ -197,7 +205,7 @@ func TestReferencePostgresAPIKeyValkeyModernAndLegacyCoexist(t *testing.T) {
 	if selectedErr == nil || nativeErr == nil || selectedAmbiguous != nativeAmbiguous || errors.Is(selectedErr, apikey.ErrDenied) != errors.Is(nativeErr, apikey.ErrDenied) || denied != nativeDenied || denied.Validate() != nil || denied.Result != nil || denied.Quota != nil {
 		t.Fatal("revoked legacy pass-through changed the native denial or disclosed a principal", selectedErr, nativeErr)
 	}
-	if got, err := observeModern(ctx, *modern.Result); err != nil || got != expiry || referenceOwnedValkeyEntryCount(t, ctx) != entries {
+	if got, err := observeModern(ctx, *modern.Result); err != nil || got != expiry || !onlyModern() {
 		t.Fatal("legacy dispatch published metadata or changed the modern physical deadline", err)
 	}
 	modernRequest.AttemptID = apikey.VerificationAttemptID(commandIDForReference(t))
@@ -207,9 +215,9 @@ func TestReferencePostgresAPIKeyValkeyModernAndLegacyCoexist(t *testing.T) {
 	}
 }
 
-// O(1) cardinality of this test's otherwise-empty, isolated TLS fixture proves
-// pass-through creates no legacy entries. No key enumeration or value read runs.
-func referenceOwnedValkeyEntryCount(t *testing.T, ctx context.Context) int64 {
+// referenceOwnedValkey opens one authenticated connection to the owned
+// loopback TLS fixture that every reference row shares.
+func referenceOwnedValkey(t *testing.T, ctx context.Context) (net.Conn, *bufio.Reader, context.CancelFunc) {
 	t.Helper()
 	endpoint, err := url.Parse(os.Getenv("APIKEY_VALKEY_ENDPOINT"))
 	if err != nil || (endpoint.Hostname() != "localhost" && endpoint.Hostname() != "127.0.0.1") {
@@ -228,34 +236,136 @@ func referenceOwnedValkeyEntryCount(t *testing.T, ctx context.Context) int64 {
 	if !roots.AppendCertsFromPEM(trust) {
 		t.Fatal("owned TLS trust invalid")
 	}
-	bounded, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
+	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
 	connection, err := (&tls.Dialer{NetDialer: &net.Dialer{Timeout: time.Second}, Config: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: endpoint.Hostname()}}).DialContext(bounded, "tcp", endpoint.Host)
 	if err != nil {
-		t.Fatal("owned TLS count connection failed")
+		cancel()
+		t.Fatal("owned TLS connection failed")
 	}
-	defer connection.Close()
 	deadline, _ := bounded.Deadline()
 	if connection.SetDeadline(deadline) != nil {
-		t.Fatal("owned TLS count deadline failed")
+		connection.Close()
+		cancel()
+		t.Fatal("owned TLS deadline failed")
 	}
-	reader := bufio.NewReaderSize(connection, 4096)
+	reader := bufio.NewReaderSize(connection, 65536)
 	if _, err := fmt.Fprintf(connection, "*3\r\n$4\r\nAUTH\r\n$7\r\ndefault\r\n$%d\r\n%s\r\n", len(password), password); err != nil {
+		connection.Close()
+		cancel()
 		t.Fatal("owned TLS authentication write failed")
 	}
 	if reply, err := reader.ReadString('\n'); err != nil || reply != "+OK\r\n" {
+		connection.Close()
+		cancel()
 		t.Fatal("owned TLS authentication failed")
 	}
-	if _, err := fmt.Fprint(connection, "*1\r\n$6\r\nDBSIZE\r\n"); err != nil {
-		t.Fatal("owned TLS count write failed")
+	return connection, reader, func() { connection.Close(); cancel() }
+}
+
+func referenceValkeyCommand(connection net.Conn, arguments ...string) error {
+	if _, err := fmt.Fprintf(connection, "*%d\r\n", len(arguments)); err != nil {
+		return err
 	}
-	reply, err := reader.ReadString('\n')
-	if err != nil || len(reply) < 4 || len(reply) > 32 || reply[0] != ':' {
-		t.Fatal("owned TLS count reply invalid")
+	for _, argument := range arguments {
+		if _, err := fmt.Fprintf(connection, "$%d\r\n%s\r\n", len(argument), argument); err != nil {
+			return err
+		}
 	}
-	count, err := strconv.ParseInt(reply[1:len(reply)-2], 10, 64)
-	if err != nil || count < 0 {
-		t.Fatal("owned TLS count invalid")
+	return nil
+}
+
+func referenceValkeyLine(reader *bufio.Reader, kind byte) (int64, error) {
+	line, err := reader.ReadString('\n')
+	if err != nil || len(line) < 4 || line[0] != kind || line[len(line)-2] != '\r' {
+		return 0, errors.New("invalid owned Valkey reply")
 	}
-	return count
+	return strconv.ParseInt(line[1:len(line)-2], 10, 64)
+}
+
+func referenceValkeyBulk(reader *bufio.Reader) (string, error) {
+	n, err := referenceValkeyLine(reader, '$')
+	if err != nil || n < 0 || n > 4096 {
+		return "", errors.New("invalid owned Valkey bulk reply")
+	}
+	value := make([]byte, n+2)
+	if _, err := io.ReadFull(reader, value); err != nil || string(value[n:]) != "\r\n" {
+		return "", errors.New("invalid owned Valkey bulk reply")
+	}
+	return string(value[:n]), nil
+}
+
+// referenceOwnedValkeyKeys lists every key of the shared owned fixture with
+// SCAN, bounded for test-sized keyspaces. Rows compare snapshots by set
+// difference, so keys left or expiring from earlier rows cannot mask a write.
+func referenceOwnedValkeyKeys(t *testing.T, ctx context.Context) map[string]bool {
+	t.Helper()
+	connection, reader, done := referenceOwnedValkey(t, ctx)
+	defer done()
+	keys := map[string]bool{}
+	cursor := "0"
+	for {
+		if err := referenceValkeyCommand(connection, "SCAN", cursor, "COUNT", "1000"); err != nil {
+			t.Fatal("owned Valkey SCAN write failed")
+		}
+		if n, err := referenceValkeyLine(reader, '*'); err != nil || n != 2 {
+			t.Fatal("owned Valkey SCAN reply invalid")
+		}
+		next, err := referenceValkeyBulk(reader)
+		if err != nil {
+			t.Fatal("owned Valkey SCAN cursor invalid")
+		}
+		n, err := referenceValkeyLine(reader, '*')
+		if err != nil || n < 0 {
+			t.Fatal("owned Valkey SCAN page invalid")
+		}
+		for range n {
+			key, err := referenceValkeyBulk(reader)
+			if err != nil {
+				t.Fatal("owned Valkey SCAN key invalid")
+			}
+			keys[key] = true
+		}
+		if len(keys) > 100000 {
+			t.Fatal("owned Valkey fixture exceeds the test-sized keyspace")
+		}
+		if next == "0" {
+			return keys
+		}
+		cursor = next
+	}
+}
+
+// referenceValkeyAdded returns the keys present now that were absent before.
+func referenceValkeyAdded(before, after map[string]bool) []string {
+	var added []string
+	for key := range after {
+		if !before[key] {
+			added = append(added, key)
+		}
+	}
+	slices.Sort(added)
+	return added
+}
+
+// cleanReferenceOwnedValkey deletes on cleanup every key the row added to
+// the shared fixture after before was taken. A failed delete fails the row.
+func cleanReferenceOwnedValkey(t *testing.T, before map[string]bool) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		added := referenceValkeyAdded(before, referenceOwnedValkeyKeys(t, ctx))
+		if len(added) == 0 {
+			return
+		}
+		connection, reader, done := referenceOwnedValkey(t, ctx)
+		defer done()
+		if err := referenceValkeyCommand(connection, append([]string{"DEL"}, added...)...); err != nil {
+			t.Errorf("owned Valkey cleanup write failed: %v", err)
+			return
+		}
+		if n, err := referenceValkeyLine(reader, ':'); err != nil || n < 0 {
+			t.Errorf("owned Valkey cleanup failed: %v", err)
+		}
+	})
 }

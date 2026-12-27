@@ -359,6 +359,16 @@ func selectReferenceAPIKeyValkeyProjection(t *testing.T, c *reference.StoreConfi
 // plumbing with read-only observers. DEL is confined to that frozen owned key.
 func selectReferenceAPIKeyValkeyProjectionControl(t *testing.T, c *reference.StoreConfiguration, f liveStores, user identity.UserID) (referenceAPIKeyValkeyProjectionObserver, func(context.Context, apikey.VerificationResult) error) {
 	t.Helper()
+	observe, evict, _ := selectReferenceAPIKeyValkeyProjectionAddress(t, c, f, user)
+	return observe, evict
+}
+
+// selectReferenceAPIKeyValkeyProjectionAddress also returns the frozen exact
+// projection address once an observation derived it. The row deletes every
+// key it adds to the shared fixture on cleanup.
+func selectReferenceAPIKeyValkeyProjectionAddress(t *testing.T, c *reference.StoreConfiguration, f liveStores, user identity.UserID) (referenceAPIKeyValkeyProjectionObserver, func(context.Context, apikey.VerificationResult) error, func() string) {
+	t.Helper()
+	cleanReferenceOwnedValkey(t, referenceOwnedValkeyKeys(t, t.Context()))
 	read := func(path string, maximum int64) []byte {
 		t.Helper()
 		file, err := os.Open(path)
@@ -517,5 +527,5 @@ func selectReferenceAPIKeyValkeyProjectionControl(t *testing.T, c *reference.Sto
 		_, err := operate(ctx, result, "DEL")
 		return err
 	}
-	return observe, evict
+	return observe, evict, func() string { return exactKey }
 }
