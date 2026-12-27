@@ -45,16 +45,20 @@ func NewAssertionOneTapSignupServices(pool *database.Pool, c OneTapSignupConfig)
 	if err != nil {
 		return nil, nil, err
 	}
-	frame, err := json.Marshal(struct {
-		Start               [32]byte
-		Profile, Comparison string
-		Policy              uint64
-	}{start.profile, "onetap-signed-assertion-first-account-v1", c.Domain.ComparisonProfile, c.PolicyVersion})
-	if err != nil {
+	if err := start.wrapProfile(func(inner [32]byte) ([32]byte, error) {
+		frame, err := json.Marshal(struct {
+			Start               [32]byte
+			Profile, Comparison string
+			Policy              uint64
+		}{inner, "onetap-signed-assertion-first-account-v1", c.Domain.ComparisonProfile, c.PolicyVersion})
+		if err != nil {
+			return [32]byte{}, err
+		}
+		defer clear(frame)
+		return sha256.Sum256(frame), nil
+	}); err != nil {
 		return nil, nil, invalid
 	}
-	start.profile = sha256.Sum256(frame)
-	clear(frame)
 	if c.Completion.HostedDomain != "" {
 		return nil, nil, invalid
 	}

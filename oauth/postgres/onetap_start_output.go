@@ -53,11 +53,15 @@ func (p *oneTapStartPhase) outputAAD(generation uint64) (envelope.Context, error
 }
 
 func (s *OneTapStartService) callbackAAD(binding identity.CommandBinding, expires time.Time) (envelope.Context, error) {
+	return oneTapCallbackAAD(binding, s.profile, expires)
+}
+
+func oneTapCallbackAAD(binding identity.CommandBinding, profile [32]byte, expires time.Time) (envelope.Context, error) {
 	return oneTapEnvelopeContext("identity-oauth-onetap-callback-proof-v1", struct {
 		Original rpStoredBinding
 		Profile  [32]byte
 		Expires  time.Time
-	}{rpStoredBinding(binding), s.profile, expires})
+	}{rpStoredBinding(binding), profile, expires})
 }
 
 func (p *oneTapStartPhase) generateOutput(ctx context.Context, generation uint64, admission risk.AuthenticationAdmission) ([]byte, error) {

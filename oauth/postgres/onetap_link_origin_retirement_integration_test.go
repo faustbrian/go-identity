@@ -24,53 +24,7 @@ import (
 // and custody erased, an already consumed one settles, and a retirement naming
 // another user is refused.
 func TestOneTapLinkOriginRetirementProviderDisableConsumesLinkFlows(t *testing.T) {
-	var operator *ProviderAuthorityOperator
-	var key ProviderAuthorityKey
-	var register ProviderAuthorityChange
-	f := oneTapLinkSignedInFixtureWith(t, func(ctx context.Context, pool *database.Pool, c *OneTapStartConfig) {
-		for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: c.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: c.Schema, Version: 91}} {
-			history, err := source.Load(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, m := range history {
-				if _, err := pool.Raw().Exec(ctx, m.UpSQL()); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		authority, err := NewProviderAuthority(pool, c.Schema, time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
-		operator, err = NewProviderAuthorityOperator(authority, c.Issuance.ActorID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		key = ProviderAuthorityKey{TenantID: c.TenantID, ProviderID: c.Provider.ID()}
-		register = ProviderAuthorityChange{Key: key, Next: ProviderAuthorityState{Version: 11, ProfileVersion: c.Provider.Profile().Version, Enabled: true}, CommandID: providerAuthorityCommand(t)}
-		if _, err := operator.Apply(ctx, register); err != nil {
-			t.Fatal(err)
-		}
-		if c.ProviderAuthority, err = NewOneTapProviderAuthority(authority, key, 11); err != nil {
-			t.Fatal(err)
-		}
-		snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: oneTapStartPolicy, Revision: 9, Evaluator: oneTapRetirementApplicationPolicy{}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		engine, err := authorization.NewEngine(snapshot)
-		if err != nil {
-			t.Fatal(err)
-		}
-		service, err := authorization.NewDecisionService(engine)
-		if err != nil {
-			t.Fatal(err)
-		}
-		query, admission := *c.Coordinator.QueryPolicy, *c.Coordinator.AdmissionPolicy
-		query.Authorization, admission.Authorization = service, service
-		c.Coordinator.QueryPolicy, c.Coordinator.AdmissionPolicy = &query, &admission
-	})
+	f, operator, key, register := oneTapLinkRetirementFixture(t)
 	ctx, pool := f.ctx, f.pool
 	type original struct {
 		flow   identity.PreAuthTransactionID
@@ -269,4 +223,58 @@ func oneTapLinkRetirementState(t *testing.T, f oneTapLinkSignedIn, flow identity
 		t.Fatal(err)
 	}
 	return state, erased
+}
+
+// oneTapLinkRetirementFixture is the signed-in link fixture with a registered
+// provider authority and an operator that may retire the link owner's flows.
+func oneTapLinkRetirementFixture(t *testing.T) (oneTapLinkSignedIn, *ProviderAuthorityOperator, ProviderAuthorityKey, ProviderAuthorityChange) {
+	t.Helper()
+	var operator *ProviderAuthorityOperator
+	var key ProviderAuthorityKey
+	var register ProviderAuthorityChange
+	f := oneTapLinkSignedInFixtureWith(t, func(ctx context.Context, pool *database.Pool, c *OneTapStartConfig) {
+		for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: c.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: c.Schema, Version: 91}} {
+			history, err := source.Load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range history {
+				if _, err := pool.Raw().Exec(ctx, m.UpSQL()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		authority, err := NewProviderAuthority(pool, c.Schema, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		operator, err = NewProviderAuthorityOperator(authority, c.Issuance.ActorID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key = ProviderAuthorityKey{TenantID: c.TenantID, ProviderID: c.Provider.ID()}
+		register = ProviderAuthorityChange{Key: key, Next: ProviderAuthorityState{Version: 11, ProfileVersion: c.Provider.Profile().Version, Enabled: true}, CommandID: providerAuthorityCommand(t)}
+		if _, err := operator.Apply(ctx, register); err != nil {
+			t.Fatal(err)
+		}
+		if c.ProviderAuthority, err = NewOneTapProviderAuthority(authority, key, 11); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: oneTapStartPolicy, Revision: 9, Evaluator: oneTapRetirementApplicationPolicy{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		engine, err := authorization.NewEngine(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := authorization.NewDecisionService(engine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		query, admission := *c.Coordinator.QueryPolicy, *c.Coordinator.AdmissionPolicy
+		query.Authorization, admission.Authorization = service, service
+		c.Coordinator.QueryPolicy, c.Coordinator.AdmissionPolicy = &query, &admission
+	})
+	return f, operator, key, register
 }

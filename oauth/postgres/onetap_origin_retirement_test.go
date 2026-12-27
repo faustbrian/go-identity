@@ -7,6 +7,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
@@ -21,7 +22,8 @@ func TestOneTapOriginRetirementReadsSealedMetadataWithoutCallbackAuthority(t *te
 		t.Fatal(err)
 	}
 	c := OneTapStartConfig{CurrentEnvelopeKey: "retirement-test"}
-	s := &OneTapStartService{config: func() OneTapStartConfig { return c }, envelopes: crypto, profile: [32]byte{51}}
+	s := &OneTapStartService{config: func() OneTapStartConfig { return c }, envelopes: crypto, profile: [32]byte{51},
+		profileAt: func(version uint64) ([32]byte, error) { return [32]byte{50 + byte(version)}, nil }}
 	op := kernel.OneTapStartOperation()
 	b := identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", CorrelationID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: "tenant-a",
 		ActorID: "native-onetap", ActorKind: authorization.SubjectServiceAccount, AnonymousFlowID: "AgICAgICAgICAgICAgICAg", RecordID: "AgICAgICAgICAgICAgICAg",
@@ -41,7 +43,13 @@ func TestOneTapOriginRetirementReadsSealedMetadataWithoutCallbackAuthority(t *te
 	if err != nil || got != grant {
 		t.Fatal("expired original sealed metadata did not remain available for retirement", err)
 	}
+	// Custody sealed under an earlier policy version opens with that version's
+	// profile, not the service's current one.
 	s.profile[0]++
+	if got, err := s.openOneTapRetirementGrant(t.Context(), b, expired, wire); err != nil || got != grant {
+		t.Fatal("retirement opened custody with the current profile instead of the original's version", err)
+	}
+	s.profileAt = func(uint64) ([32]byte, error) { return [32]byte{99}, nil }
 	if got, err := s.openOneTapRetirementGrant(t.Context(), b, expired, wire); err == nil || got != (kernel.CapabilityPlan{}) {
 		t.Fatal("another deployment profile or connection epoch opened original custody")
 	}
@@ -77,6 +85,49 @@ func TestOneTapOriginRetirementSettledAcceptsOnlyTheJournaledCode(t *testing.T) 
 	} {
 		if OneTapOriginRetirementSettled(test.result, test.err) {
 			t.Fatal("non-settled outcome counted as done:", name)
+		}
+	}
+}
+
+// Retirement admits this service's own flows issued under the current or an
+// earlier version of its policy, classifies a later version as a newer
+// rollout's, and refuses any other policy or binding.
+func TestOneTapRetirementPolicyAdmitsEarlierVersionsOnly(t *testing.T) {
+	c := OneTapStartConfig{Issuance: session.PreAuthIssuerConfig{Origin: "https://app.example", PolicyID: "onetap", PolicyVersion: 5}}
+	selected := session.PreAuthProviderBinding{ProviderID: "google", ProviderVersion: 2, ClientID: "client"}
+	s := &OneTapStartService{config: func() OneTapStartConfig { return c }, selected: selected}
+	issued := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	bound := func(policy string, version uint64) session.ProviderPreAuthTransactionSpec {
+		return session.ProviderPreAuthTransactionSpec{Provider: selected, Transaction: session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{
+			IssuedAt: issued, ExpiresAt: issued.Add(5 * time.Minute),
+			Intent: session.PreAuthIntent{Action: oneTapStartOperationID, Origin: c.Issuance.Origin, PolicyID: policy, PolicyVersion: version}}}}
+	}
+	for _, tc := range []struct {
+		name    string
+		spec    session.ProviderPreAuthTransactionSpec
+		fit     oneTapRetirementPolicyFit
+		retires bool
+	}{
+		{"current version", bound("onetap", 5), oneTapRetirementPolicyAdmitted, true},
+		{"earlier version", bound("onetap", 4), oneTapRetirementPolicyAdmitted, true},
+		{"first version", bound("onetap", 1), oneTapRetirementPolicyAdmitted, true},
+		{"later version", bound("onetap", 6), oneTapRetirementPolicyNewer, false},
+		{"zero version", bound("onetap", 0), oneTapRetirementPolicyForeign, false},
+		{"another policy", bound("onetap-other", 5), oneTapRetirementPolicyForeign, false},
+		{"another policy, later version", bound("onetap-other", 6), oneTapRetirementPolicyForeign, false},
+		{"another provider", func() session.ProviderPreAuthTransactionSpec {
+			b := bound("onetap", 4)
+			b.Provider.ProviderID = "other"
+			return b
+		}(), oneTapRetirementPolicyForeign, false},
+		{"another origin", func() session.ProviderPreAuthTransactionSpec {
+			b := bound("onetap", 4)
+			b.Transaction.Binding.Intent.Origin = "https://sibling.example"
+			return b
+		}(), oneTapRetirementPolicyForeign, false},
+	} {
+		if got := s.oneTapRetirementPolicy(tc.spec); got != tc.fit || s.oneTapRetirementRecordAdmitted(tc.spec) != tc.retires {
+			t.Fatal(tc.name, got)
 		}
 	}
 }

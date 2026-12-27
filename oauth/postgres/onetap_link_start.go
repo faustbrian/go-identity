@@ -73,16 +73,20 @@ func NewAssertionOneTapLinkStartService(pool *database.Pool, c OneTapLinkStartCo
 		return nil, invalid
 	}
 	profile := c.Session.Profile
-	frame, err := json.Marshal(struct {
-		Start                                                      [32]byte
-		Namespace, Audience, Method, Owner, Profile, SessionSchema string
-		Kind                                                       identity.CredentialKind
-	}{start.profile, profile.PolicyNamespace, profile.Audience, profile.AuthenticationMethod, profile.CredentialOwner, "onetap-signed-assertion-link-v1", c.Session.Repository.Schema, profile.CredentialKind})
-	if err != nil {
+	if err := start.wrapProfile(func(inner [32]byte) ([32]byte, error) {
+		frame, err := json.Marshal(struct {
+			Start                                                      [32]byte
+			Namespace, Audience, Method, Owner, Profile, SessionSchema string
+			Kind                                                       identity.CredentialKind
+		}{inner, profile.PolicyNamespace, profile.Audience, profile.AuthenticationMethod, profile.CredentialOwner, "onetap-signed-assertion-link-v1", c.Session.Repository.Schema, profile.CredentialKind})
+		if err != nil {
+			return [32]byte{}, err
+		}
+		defer clear(frame)
+		return sha256.Sum256(frame), nil
+	}); err != nil {
 		return nil, invalid
 	}
-	start.profile = sha256.Sum256(frame)
-	clear(frame)
 	c.Session.Validation.LookupKeys = slices.Clone(c.Session.Validation.LookupKeys)
 	start.link = &oneTapLinkState{sessions: sessions, session: c.Session, csrf: slices.Clone(c.CSRFKeys)}
 	p := &oneTapStartPhase{service: start}

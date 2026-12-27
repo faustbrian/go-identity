@@ -22,7 +22,16 @@ type oneTapRetirementDiscardedProof struct{}
 func (*oneTapRetirementDiscardedProof) UnmarshalJSON([]byte) error { return nil }
 
 func (s *OneTapStartService) openOneTapRetirementGrant(ctx context.Context, original identity.CommandBinding, expires time.Time, ciphertext []byte) (kernel.CapabilityPlan, error) {
-	aad, err := s.callbackAAD(original, expires)
+	// Custody is sealed under the profile of the policy version the original
+	// ran under, which admission allows to be earlier than the current one.
+	if s.profileAt == nil {
+		return kernel.CapabilityPlan{}, identity.ForbiddenError{}
+	}
+	profile, err := s.profileAt(original.PolicyVersion)
+	if err != nil {
+		return kernel.CapabilityPlan{}, identity.ForbiddenError{}
+	}
+	aad, err := oneTapCallbackAAD(original, profile, expires)
 	if err != nil {
 		return kernel.CapabilityPlan{}, err
 	}
@@ -73,9 +82,11 @@ func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.
 		return deny(identity.ForbiddenError{})
 	}
 	op := kernel.OneTapStartOperation()
+	// The original start ran under the policy version its flow recorded, which
+	// admission allows to be earlier than this service's current one.
 	original := identity.CommandBinding{CommandID: scope.OriginCommandID, TenantID: scope.TenantID, ActorID: c.Issuance.ActorID,
 		ActorKind: authorization.SubjectServiceAccount, AnonymousFlowID: string(scope.FlowID), RecordID: string(scope.FlowID), CorrelationID: string(scope.OriginCommandID),
-		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: c.Issuance.PolicyID, PolicyVersion: c.Issuance.PolicyVersion}
+		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: flow.Intent.PolicyID, PolicyVersion: flow.Intent.PolicyVersion}
 	if s.link != nil {
 		// The signed-in link start is its user's own; the sealed custody binds
 		// that exact start, so another user's name cannot open it.
@@ -116,20 +127,44 @@ func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.
 }
 
 // oneTapRetirementRecordAdmitted is the intent admission retirement applies to
-// a restored original: this service's provider binding, origin, policy ID and
-// version, start action, popup callback and five-minute whole-second lifetime.
-// Discovery applies the same check so it never offers a flow retirement refuses.
+// a restored original: this service's provider binding, origin, policy ID,
+// start action, popup callback and five-minute whole-second lifetime, issued
+// under the current policy version or an earlier one. Discovery applies the
+// same check so it never offers a flow retirement refuses.
 func (s *OneTapStartService) oneTapRetirementRecordAdmitted(bound session.ProviderPreAuthTransactionSpec) bool {
+	return s.oneTapRetirementPolicy(bound) == oneTapRetirementPolicyAdmitted
+}
+
+type oneTapRetirementPolicyFit uint8
+
+const (
+	oneTapRetirementPolicyForeign oneTapRetirementPolicyFit = iota
+	oneTapRetirementPolicyAdmitted
+	// oneTapRetirementPolicyNewer is this service's own flow issued under a
+	// later version of its policy, which a newer rollout owns.
+	oneTapRetirementPolicyNewer
+)
+
+// oneTapRetirementPolicy classifies a restored original. Versions only rise
+// within one policy ID, so an earlier version is this deployment's own earlier
+// rollout and retires here; live callbacks still require the current version.
+func (s *OneTapStartService) oneTapRetirementPolicy(bound session.ProviderPreAuthTransactionSpec) oneTapRetirementPolicyFit {
 	c := s.config()
 	flow, intent := bound.Transaction.Binding, bound.Transaction.Binding.Intent
 	// A link owner and an anonymous owner of the same provider share one
 	// selected binding and custody table; each retires only its own flows.
 	if (intent.InitiatingSubject != ([32]byte{})) != (s.link != nil) {
-		return false
+		return oneTapRetirementPolicyForeign
 	}
-	return bound.Provider == s.selected && flow.ExpiresAt.Sub(flow.IssuedAt) == 5*time.Minute && flow.IssuedAt.Nanosecond() == 0 &&
-		intent.Action == oneTapStartOperationID && intent.Origin == c.Issuance.Origin && intent.CallbackURL == "" &&
-		intent.PolicyID == c.Issuance.PolicyID && intent.PolicyVersion == c.Issuance.PolicyVersion
+	if bound.Provider != s.selected || flow.ExpiresAt.Sub(flow.IssuedAt) != 5*time.Minute || flow.IssuedAt.Nanosecond() != 0 ||
+		intent.Action != oneTapStartOperationID || intent.Origin != c.Issuance.Origin || intent.CallbackURL != "" ||
+		intent.PolicyID != c.Issuance.PolicyID || intent.PolicyVersion == 0 {
+		return oneTapRetirementPolicyForeign
+	}
+	if intent.PolicyVersion > c.Issuance.PolicyVersion {
+		return oneTapRetirementPolicyNewer
+	}
+	return oneTapRetirementPolicyAdmitted
 }
 
 func oneTapRetirementCustodySQL(schema string) string {

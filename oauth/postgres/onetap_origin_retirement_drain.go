@@ -44,6 +44,10 @@ type OneTapRetirementDiscoveryPage struct {
 	// Unattributed counts this link owner's unerased link rows without a
 	// recorded user, which retirement cannot name and so skips. They expire.
 	Unattributed uint16
+	// NewerPolicy counts this service's unerased originals issued under a
+	// later version of its policy. A newer rollout owns and retires them;
+	// while none runs, their custody stays and needs operator attention.
+	NewerPolicy uint16
 }
 
 // ListDisabledProviderOrigins discovers unerased originals of this service's
@@ -133,11 +137,20 @@ func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, op
 		if err != nil {
 			return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
 		}
-		// A sibling origin or an older policy shares this provider binding but
-		// retirement through this service refuses it; it is not a target.
+		// A sibling origin or another policy shares this provider binding but
+		// retirement through this service refuses it; it is not a target. An
+		// earlier version of this service's policy is.
 		bound, err := record.ProviderBindings()
-		if err != nil || !s.oneTapRetirementRecordAdmitted(bound) {
+		if err != nil {
 			continue
+		}
+		switch s.oneTapRetirementPolicy(bound) {
+		case oneTapRetirementPolicyNewer:
+			page.NewerPolicy++
+			continue
+		case oneTapRetirementPolicyForeign:
+			continue
+		case oneTapRetirementPolicyAdmitted:
 		}
 		origin := OneTapRetirementOrigin{OriginCommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(found[i].origin)), FlowID: flow}
 		if s.link != nil {
@@ -180,8 +193,10 @@ type OneTapRetirementDrainProgress struct {
 	Retired, Settled uint64
 	// Unattributed counts skipped link rows without a recorded user.
 	Unattributed uint64
-	Refused      []OneTapRetirementOrigin
-	AfterFlowID  identity.PreAuthTransactionID
+	// NewerPolicy counts skipped originals under a later policy version.
+	NewerPolicy uint64
+	Refused     []OneTapRetirementOrigin
+	AfterFlowID identity.PreAuthTransactionID
 }
 
 // DrainDisabledProviderOrigins discovers one page of r and retires each target with
@@ -212,7 +227,7 @@ func (s *OneTapStartService) DrainDisabledProviderOrigins(ctx context.Context, o
 			progress.Refused = append(progress.Refused, target)
 		}
 	}
-	progress.Unattributed = uint64(page.Unattributed)
+	progress.Unattributed, progress.NewerPolicy = uint64(page.Unattributed), uint64(page.NewerPolicy)
 	progress.AfterFlowID, progress.Exhausted = page.NextAfterFlowID, page.NextAfterFlowID == ""
 	return progress, nil
 }

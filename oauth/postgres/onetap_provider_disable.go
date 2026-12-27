@@ -53,16 +53,20 @@ func (s *OneTapStartService) bindProviderAuthority() error {
 		a.authority.pool.Raw() != s.pool.Raw() || a.epoch == 0 || a.key.TenantID != c.TenantID || a.key.ProviderID != s.selected.ProviderID {
 		return identity.InvalidInputError{Field: "oauth_onetap_provider_authority"}
 	}
-	frame, err := json.Marshal(struct {
-		Domain, Table string
-		Profile       [32]byte
-		Key           ProviderAuthorityKey
-		Epoch         uint64
-	}{"identity-onetap-provider-authority-v1", a.authority.table, s.profile, a.key, a.epoch})
-	if err != nil {
+	if err := s.wrapProfile(func(inner [32]byte) ([32]byte, error) {
+		frame, err := json.Marshal(struct {
+			Domain, Table string
+			Profile       [32]byte
+			Key           ProviderAuthorityKey
+			Epoch         uint64
+		}{"identity-onetap-provider-authority-v1", a.authority.table, inner, a.key, a.epoch})
+		if err != nil {
+			return [32]byte{}, err
+		}
+		return sha256.Sum256(frame), nil
+	}); err != nil {
 		return identity.UnavailableError{}
 	}
-	s.profile = sha256.Sum256(frame)
 	// Copy the selection: callers can replace an exported pointed-to value,
 	// but cannot change the service's already-bound deployment epoch.
 	selected := *selection

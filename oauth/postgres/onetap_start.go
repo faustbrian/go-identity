@@ -59,11 +59,15 @@ type OneTapStartConfig struct {
 // Independent calls share their existing durable coordinator only; volatile
 // browser credential custody belongs to one invocation.
 type OneTapStartService struct {
-	pool              *database.Pool
-	directory         *kernel.Repository
-	config            func() OneTapStartConfig
-	selected          session.PreAuthProviderBinding
-	profile           [32]byte
+	pool      *database.Pool
+	directory *kernel.Repository
+	config    func() OneTapStartConfig
+	selected  session.PreAuthProviderBinding
+	profile   [32]byte
+	// profileAt derives the profile this exact configuration had under another
+	// version of its issuance policy, so retirement can open custody an earlier
+	// rollout sealed. Every other profile input must be unchanged.
+	profileAt         func(policyVersion uint64) ([32]byte, error)
 	issuer            *capabilitypg.Issuer
 	checkpoint        *capabilitypg.IssuancePreparationCodec
 	custody           risk.AuthenticationAdmissionCustody
@@ -180,47 +184,20 @@ func newSelectedOneTapStartService(pool *database.Pool, c OneTapStartConfig, mod
 	if err != nil {
 		return nil, invalid
 	}
-	frame, err := json.Marshal(struct {
-		Schema, Configuration, Directory, SessionSchema, RiskConfiguration string
-		Tenant, Origin, Actor, Policy                                      string
-		PolicyVersion                                                      uint64
-		Provider                                                           oauth.ProviderProfile
-	}{c.Schema, c.ConfigurationID, c.GlobalAuthorityID, c.Session.Schema, c.Risk.ConfigurationID,
-		string(c.TenantID), c.Issuance.Origin, string(c.Issuance.ActorID), c.Issuance.PolicyID, c.Issuance.PolicyVersion, profile})
+	profiled := c
+	profileAt := func(policyVersion uint64) ([32]byte, error) {
+		return oneTapStartProfile(profiled, profile, credentialProfile, mode, policyVersion)
+	}
+	profileDigest, err := profileAt(c.Issuance.PolicyVersion)
 	if err != nil {
 		return nil, invalid
-	}
-	defer clear(frame)
-	profileDigest := sha256.Sum256(frame)
-	if credentialProfile == oneTapSignedAssertion {
-		digest := sha256.New()
-		_, _ = digest.Write([]byte("identity-oauth-onetap-signed-assertion-profile-v1\x00"))
-		_, _ = digest.Write(frame)
-		profileDigest = [32]byte(digest.Sum(nil))
-	}
-	if mode == session.PreAuthProviderRedirect {
-		// The deployed popup frame above is unchanged. Redirect intent and sealed
-		// custody use a separate domain and retain the exact mode and login URI.
-		redirectFrame, err := json.Marshal(struct {
-			Profile     [32]byte
-			Mode        session.PreAuthProviderMode
-			CallbackURL string
-		}{profileDigest, mode, c.Issuance.CallbackURL})
-		if err != nil {
-			return nil, invalid
-		}
-		digest := sha256.New()
-		_, _ = digest.Write([]byte("identity-oauth-onetap-redirect-start-profile-v1\x00"))
-		_, _ = digest.Write(redirectFrame)
-		clear(redirectFrame)
-		profileDigest = [32]byte(digest.Sum(nil))
 	}
 	// The owned cryptographic services already copied their keys. The request
 	// owner does not need those maps to enforce its selected execution profile.
 	c.EnvelopeKeys, c.Capability.RetainedReplayKeys = nil, nil
 	c.CapabilityPreparation = capabilitypg.IssuancePreparationConfig{}
 	s := &OneTapStartService{pool: pool, directory: directory, config: func() OneTapStartConfig { return c }, selected: selected,
-		profile: profileDigest, issuer: issuer, checkpoint: checkpoint, custody: custody, envelopes: envelopes, requestKey: requestKey, redirectValidator: redirectValidator, credentialProfile: credentialProfile}
+		profile: profileDigest, profileAt: profileAt, issuer: issuer, checkpoint: checkpoint, custody: custody, envelopes: envelopes, requestKey: requestKey, redirectValidator: redirectValidator, credentialProfile: credentialProfile}
 	if err := s.bindProviderAuthority(); err != nil {
 		return nil, err
 	}
@@ -468,4 +445,63 @@ func (OneTapRedirectBrowserStart) MarshalJSON() ([]byte, error) {
 // MarshalText refuses accidental browser-secret export.
 func (OneTapRedirectBrowserStart) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
+}
+
+// oneTapStartProfile is the start profile digest that binds intent and sealed
+// custody to this exact configuration under one issuance policy version.
+func oneTapStartProfile(c OneTapStartConfig, provider oauth.ProviderProfile, credentialProfile oneTapCredentialProfile, mode session.PreAuthProviderMode, policyVersion uint64) ([32]byte, error) {
+	frame, err := json.Marshal(struct {
+		Schema, Configuration, Directory, SessionSchema, RiskConfiguration string
+		Tenant, Origin, Actor, Policy                                      string
+		PolicyVersion                                                      uint64
+		Provider                                                           oauth.ProviderProfile
+	}{c.Schema, c.ConfigurationID, c.GlobalAuthorityID, c.Session.Schema, c.Risk.ConfigurationID,
+		string(c.TenantID), c.Issuance.Origin, string(c.Issuance.ActorID), c.Issuance.PolicyID, policyVersion, provider})
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer clear(frame)
+	profileDigest := sha256.Sum256(frame)
+	if credentialProfile == oneTapSignedAssertion {
+		digest := sha256.New()
+		_, _ = digest.Write([]byte("identity-oauth-onetap-signed-assertion-profile-v1\x00"))
+		_, _ = digest.Write(frame)
+		profileDigest = [32]byte(digest.Sum(nil))
+	}
+	if mode == session.PreAuthProviderRedirect {
+		// The deployed popup frame above is unchanged. Redirect intent and sealed
+		// custody use a separate domain and retain the exact mode and login URI.
+		redirectFrame, err := json.Marshal(struct {
+			Profile     [32]byte
+			Mode        session.PreAuthProviderMode
+			CallbackURL string
+		}{profileDigest, mode, c.Issuance.CallbackURL})
+		if err != nil {
+			return [32]byte{}, err
+		}
+		digest := sha256.New()
+		_, _ = digest.Write([]byte("identity-oauth-onetap-redirect-start-profile-v1\x00"))
+		_, _ = digest.Write(redirectFrame)
+		clear(redirectFrame)
+		profileDigest = [32]byte(digest.Sum(nil))
+	}
+	return profileDigest, nil
+}
+
+// wrapProfile binds a further composition into the service profile, and into
+// every earlier-version profile retirement derives, so both stay one chain.
+func (s *OneTapStartService) wrapProfile(wrap func([32]byte) ([32]byte, error)) error {
+	current, err := wrap(s.profile)
+	if err != nil {
+		return err
+	}
+	inner := s.profileAt
+	s.profile, s.profileAt = current, func(policyVersion uint64) ([32]byte, error) {
+		base, err := inner(policyVersion)
+		if err != nil {
+			return [32]byte{}, err
+		}
+		return wrap(base)
+	}
+	return nil
 }

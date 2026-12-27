@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- One Tap provider-disable retirement, discovery and drain now admit this
+  service's flows issued under an earlier version of its issuance policy
+  (same policy ID), so their sealed custody is erased instead of retained.
+  A later version stays refused and is counted in the new
+  `OneTapRetirementDiscoveryPage.NewerPolicy` and
+  `OneTapRetirementDrainProgress.NewerPolicy`; another policy ID stays
+  refused. Live callbacks still require the current version. Retirement
+  opens such custody under the profile of the original's own policy version;
+  any other changed profile input still refuses it.
 - Add `OneTapUserAnonymization` and `OneTapUserAnonymizeMigrationSource`: the
   identity/oauth/onetap anonymization consumer erases the proof custody of
   the user's One Tap link flows, removes the user from their grants, erases

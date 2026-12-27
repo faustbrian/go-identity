@@ -18,10 +18,14 @@ import (
 // request cursor unchanged, so the same request is safe to run again. An
 // original listed in Refused was denied twice and is skipped as the cursor
 // advances: it keeps its custody until it expires, so the deployment must
-// alert on or record every Refused original. Until it is drained, a disabled
-// provider's pending originals keep their custody and are refused only by the
-// epoch fence. It owns no background work, mounts no endpoint and keeps no
-// drain state; the caller keeps the cursor.
+// alert on or record every Refused original. Originals issued under an
+// earlier version of the issuance policy retire here; NewerPolicy counts those
+// issued under a later version, which only a rollout running that version
+// retires, so a non-zero count with no such rollout also needs an alert.
+// Until it is drained, a disabled provider's pending originals keep their
+// custody and are refused only by the epoch fence. It owns no background
+// work, mounts no endpoint and keeps no drain state; the caller keeps the
+// cursor.
 func (w WorkerSet) DrainDisabledOneTapProviderOrigins(ctx context.Context, operator *oauthpg.ProviderAuthorityOperator, r oauthpg.OneTapRetirementDiscoveryRequest) (oauthpg.OneTapRetirementDrainProgress, error) {
 	unchanged := oauthpg.OneTapRetirementDrainProgress{AfterFlowID: r.AfterFlowID}
 	s := w.state
