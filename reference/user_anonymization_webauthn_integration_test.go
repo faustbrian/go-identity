@@ -44,6 +44,9 @@ func proveReferenceWebAuthnAnonymization(t *testing.T, ctx context.Context, f li
 	t.Helper()
 	r := admitted.UserAnonymize
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
+	if f.passkeyAnonymization && f.webauthnAbsent {
+		t.Fatal("the passkey proof needs the webauthn journey's release; the absent partition returns before it")
+	}
 	if f.passkeyAnonymization {
 		// The passkey consumer's held phase runs on the same held target; its
 		// erasure follows once this proof releases the hold.
