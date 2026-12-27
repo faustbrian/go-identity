@@ -3,12 +3,14 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 // RetainedRevisionConfig explicitly selects one historical modern revision and
@@ -215,6 +217,26 @@ func (s *Service) requireInstalledRetainedTerminalAuthority(ctx context.Context,
 	}
 	if err := rows.Err(); err != nil {
 		return false, err
+	}
+	return true, r.validateInstalled(s, parent)
+}
+
+// retainedInstalledTx is requireInstalledRetainedTerminalAuthority for work in
+// a plain transaction that already holds the parent configuration row: a
+// tenant provisioned at the current revision reports false, and a present row
+// is held and bound to the exact selected deployment without its cutoff or
+// enabled switch.
+func (s *Service) retainedInstalledTx(ctx context.Context, tx pgx.Tx, tenant identity.TenantID, parent uint64) (bool, error) {
+	if s.config().RetainedRevision == nil {
+		return false, nil
+	}
+	var r retainedRevisionAuthority
+	err := tx.QueryRow(ctx, retainedRevisionQuery+` FOR SHARE`, string(tenant), s.issuanceConfiguration.Spec().ID).Scan(&r.currentRevision, &r.currentDigest, &r.retainedRevision, &r.retainedDigest, &r.epoch, &r.until, &r.enabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, nativeError(ctx, err)
 	}
 	return true, r.validateInstalled(s, parent)
 }

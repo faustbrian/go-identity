@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `NewUserAnonymization` accepts a primary with a retained revision. Scrub
+  and the completion residue lock the parent configuration, then the exact
+  installed retained row (`FOR SHARE`, ignoring its cutoff and enabled
+  switch, as terminal work does), and decode each older key under its stored
+  revision, so a user holding keys of both revisions is anonymized
+  completely, also after the cutoff. Nothing renews the retained cutoff. A
+  key under a configuration the primary does not serve still fails closed.
+
 - `Update` now updates a retained-revision key in place at its own stored
   revision, within its live verification lease: the selected retained
   profile, the enabled retained row and its cutoff at database time. A

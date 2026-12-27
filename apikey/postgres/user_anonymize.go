@@ -72,10 +72,11 @@ type UserAnonymization struct {
 }
 
 // NewUserAnonymization validates composition without I/O. The primary must be
-// a NewService user-key primary without a retained revision (its older keys
-// need the Work-scoped retained fence). Install UserAnonymizationMigrationSource.
+// a NewService user-key primary; with a retained revision, its older keys
+// decode under their stored revision behind the installed retained row.
+// Install UserAnonymizationMigrationSource.
 func NewUserAnonymization(primary *Service, c UserAnonymizationConfig) (*UserAnonymization, error) {
-	if primary == nil || primary.config == nil || primary.pool == nil || primary.pool.Raw() == nil || primary.organization != nil || primary.organizationID != "" || primary.config().RetainedRevision != nil ||
+	if primary == nil || primary.config == nil || primary.pool == nil || primary.pool.Raw() == nil || primary.organization != nil || primary.organizationID != "" ||
 		c.ConsumerContract.Version == 0 || c.ConsumerContract.Fingerprint == ([32]byte{}) || c.CacheConsumerContract.Version == 0 || c.CacheConsumerContract.Fingerprint == ([32]byte{}) ||
 		c.RetentionPolicyVersion == 0 || c.BatchSize < 1 || c.BatchSize > maximumUserAnonymizationBatch || c.EvidenceBatchSize < 1 || c.EvidenceBatchSize > maximumUserAnonymizationEvidence || c.CurrentKeyVersion == 0 || len(c.RetainedKeys) == 0 || len(c.RetainedKeys) > 64 {
 		return nil, apikey.ErrInvalid
@@ -193,7 +194,8 @@ func (s *UserAnonymization) scrubKeys(ctx context.Context, scope kernel.UserAnon
 	if admission.Held {
 		return UserAnonymizationPage{Next: after, Held: true}, nil
 	}
-	if err := s.lockConfigurations(call, tx, scope.TenantID); err != nil {
+	installed, err := s.lockConfigurations(call, tx, scope.TenantID)
+	if err != nil {
 		return UserAnonymizationPage{}, err
 	}
 	rows, err := tx.Query(call, `SELECT configuration_id,key_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND user_id=$2 AND (configuration_id,key_id)>($3,$4) ORDER BY configuration_id,key_id LIMIT $5 FOR UPDATE`, string(scope.TenantID), string(scope.UserID), after.ConfigurationID, string(after.KeyID), int64(s.config.BatchSize))
@@ -222,7 +224,7 @@ func (s *UserAnonymization) scrubKeys(ctx context.Context, scope kernel.UserAnon
 	page := UserAnonymizationPage{Next: after, Done: len(entries) < int(s.config.BatchSize)}
 	changed := map[string]bool{}
 	for _, e := range entries {
-		before, config, err := s.primary.storedRecord(e.configuration, e.wire, false)
+		before, config, err := s.primary.storedRecord(e.configuration, e.wire, installed && s.primary.retainsConfiguration(e.configuration))
 		if err != nil || string(before.ID) != e.key {
 			return UserAnonymizationPage{}, identity.UnavailableError{}
 		}
@@ -297,32 +299,48 @@ func anonymizeUserKey(before apikey.Record, c apikey.Configuration, tenant ident
 }
 
 // lockConfigurations locks this primary's configuration rows in ID order and
-// checks they still hold the selected profiles, before any key row.
-func (s *UserAnonymization) lockConfigurations(ctx context.Context, tx pgx.Tx, tenant identity.TenantID) error {
+// checks they still hold the selected profiles, before any key row. With a
+// retained revision it then holds the exact installed retained row and
+// reports whether one is installed, so older keys decode under their stored
+// revision. Like the terminal fence it ignores the cutoff and the enabled
+// switch: anonymizing a key never renews its verification.
+func (s *UserAnonymization) lockConfigurations(ctx context.Context, tx pgx.Tx, tenant identity.TenantID) (bool, error) {
 	profiles := []string{s.primary.config().Configuration.Spec().ID}
 	if legacy := s.primary.config().LegacyConfiguration; legacy != (apikey.Configuration{}) {
 		profiles = append(profiles, legacy.Spec().ID)
 	}
 	sort.Strings(profiles)
+	var parent string
 	for _, id := range profiles {
 		var digest []byte
-		err := tx.QueryRow(ctx, `SELECT configuration_digest FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2 FOR UPDATE`, string(tenant), id).Scan(&digest)
+		var version string
+		err := tx.QueryRow(ctx, `SELECT configuration_digest,authority_version::text FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2 FOR UPDATE`, string(tenant), id).Scan(&digest, &version)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
-			return nativeError(ctx, err)
+			return false, nativeError(ctx, err)
 		}
 		profile, err := s.primary.selectedConfiguration(id, 0)
 		if err != nil {
-			return err
+			return false, err
 		}
 		want, err := configurationDigest(profile)
 		if err != nil || !bytes.Equal(digest, want[:]) {
-			return apikey.ErrDenied
+			return false, apikey.ErrDenied
+		}
+		if s.primary.retainsConfiguration(id) {
+			parent = version
 		}
 	}
-	return nil
+	if parent == "" {
+		return false, nil
+	}
+	epoch, err := positive(parent)
+	if err != nil {
+		return false, identity.UnavailableError{}
+	}
+	return s.primary.retainedInstalledTx(ctx, tx, tenant, epoch)
 }
 
 func legacyProvenanceInstalled(ctx context.Context, tx pgx.Tx) (bool, error) {
@@ -566,6 +584,10 @@ func (s *UserAnonymization) CompleteCache(ctx context.Context, scope kernel.User
 // data remains: an unrevoked key, a Name or Metadata, or command evidence
 // other than blanked import provenance.
 func (s *UserAnonymization) residue(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope) (bool, bool, error) {
+	installed, err := s.lockConfigurations(ctx, tx, scope.TenantID)
+	if err != nil {
+		return false, false, err
+	}
 	rows, err := tx.Query(ctx, `SELECT configuration_id,key_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND user_id=$2 ORDER BY configuration_id,key_id`, string(scope.TenantID), string(scope.UserID))
 	if err != nil {
 		return false, false, nativeError(ctx, err)
@@ -583,7 +605,7 @@ func (s *UserAnonymization) residue(ctx context.Context, tx pgx.Tx, scope kernel
 			rows.Close()
 			return false, false, nativeError(ctx, err)
 		}
-		record, c, err := s.primary.storedRecord(configuration, wire, false)
+		record, c, err := s.primary.storedRecord(configuration, wire, installed && s.primary.retainsConfiguration(configuration))
 		if err != nil {
 			rows.Close()
 			return false, false, identity.UnavailableError{}
