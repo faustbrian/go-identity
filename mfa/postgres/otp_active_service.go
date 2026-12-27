@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/faustbrian/go-identity/otp"
 	"maps"
 	"net/url"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/mfa"
+	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 )
@@ -115,9 +115,18 @@ func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 	c.AllowedPurposes = slices.Clone(c.AllowedPurposes)
 	slices.Sort(c.AllowedPurposes)
 	for i, purpose := range c.AllowedPurposes {
-		if purpose != "identity.mfa.factor-update" && purpose != "identity.mfa.disable" && purpose != "identity.mfa.recovery-regenerate" || i > 0 && purpose == c.AllowedPurposes[i-1] {
+		// An allowed action must be one an OTP proof record can hold, or
+		// its verification would fail in persistProof after reservation.
+		if organizationStepUpAction(purpose) || !otpProofPurpose(otpProofSchema(purpose), purpose) || i > 0 && purpose == c.AllowedPurposes[i-1] {
 			return nil, invalidAuthority()
 		}
+	}
+	// The issuer must send challenges for exactly the actions this service
+	// allows; a difference would refuse an allowed action only after the
+	// generation checkpoint.
+	issued, err := c.Issuance.StepUpPurposes()
+	if err != nil || !slices.Equal(issued, otpActiveAllowedActions(c)) {
+		return nil, invalidAuthority()
 	}
 	for _, text := range []string{c.Issuer, c.Environment, c.Audience} {
 		if !enrollmentText(text, 128) {
@@ -178,6 +187,19 @@ func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 	s.identity = sha256.Sum256(frame)
 	clear(frame)
 	return &OTPActiveStepUpService{state: s}, nil
+}
+
+// otpActiveAllowedActions is the sorted set of actions a configuration
+// allows: its allowed purposes (factor-update alone when none) and its
+// organization actions.
+func otpActiveAllowedActions(c OTPActiveStepUpConfig) []auth.Purpose {
+	out := slices.Clone(c.AllowedPurposes)
+	if len(out) == 0 {
+		out = []auth.Purpose{"identity.mfa.factor-update"}
+	}
+	out = append(out, c.OrganizationActions...)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (s *otpActiveState) allows(p auth.Purpose) bool {

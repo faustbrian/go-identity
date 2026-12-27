@@ -54,13 +54,7 @@ func encodeNativeFactorVerificationRecord(r factorVerificationRecord, schema uin
 	profile := schema == 1 && method == "totp" || (schema == 2 || schema == 3) && method == "otp"
 	purpose := nativeFactorEvidencePurpose(p.Proof.Purpose)
 	if method == "otp" {
-		// Schema 2 keeps factor-update and disable and adds the organization
-		// owner actions OTP may prove (not delete); schema 3 is recovery
-		// regeneration alone.
-		purpose = p.Proof.Purpose == "identity.mfa.factor-update" || p.Proof.Purpose == "identity.mfa.disable" || otpOrganizationStepUpAction(p.Proof.Purpose)
-		if schema == 3 {
-			purpose = p.Proof.Purpose == "identity.mfa.recovery-regenerate"
-		}
+		purpose = otpProofPurpose(schema, p.Proof.Purpose)
 	}
 	if !profile || r.Schema != schema || r.FactorAuthorityVersion == 0 || p.Proof.Method != method || p.Proof.Assurance != auth.AssuranceMultiFactor || !purpose || p.Action != string(p.Proof.Purpose) || p.Proof.ExpiresAt.Sub(p.Proof.IssuedAt) > 5*time.Minute || r.Original.ProofVersion != 1 || len(r.Original.Signature) != ed25519.SignatureSize {
 		return bad()
@@ -130,4 +124,28 @@ func decodeNativeFactorVerificationRecord(id auth.ProofID, tenant, user string, 
 		return bad()
 	}
 	return r, nil
+}
+
+// otpProofSchema is the OTP proof record schema an action's proof uses:
+// recovery regeneration has its own schema 3, every other action schema 2.
+func otpProofSchema(action auth.Purpose) uint32 {
+	if action == "identity.mfa.recovery-regenerate" {
+		return 3
+	}
+	return 2
+}
+
+// otpProofPurpose reports whether an OTP proof record of schema holds
+// purpose. Schema 2 keeps factor-update and disable and adds the
+// organization owner actions OTP may prove (not delete); schema 3 is
+// recovery regeneration alone.
+func otpProofPurpose(schema uint32, purpose auth.Purpose) bool {
+	switch schema {
+	case 2:
+		return purpose == "identity.mfa.factor-update" || purpose == "identity.mfa.disable" || otpOrganizationStepUpAction(purpose)
+	case 3:
+		return purpose == "identity.mfa.recovery-regenerate"
+	default:
+		return false
+	}
 }

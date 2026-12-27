@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -31,6 +32,14 @@ type OTPActiveIssuanceOwner interface {
 	ValidateConfirmationKey(uint32) error
 	DeliveryContributor() *deliverypg.Contributor
 	Configuration() ([32]byte, error)
+	// AdmitStepUpSend runs the original action and binding checks generation
+	// repeats, without generation, entropy or IO beyond those checks. It is
+	// called before the coordinator's generation start; an unselected action
+	// returns a typed refusal.
+	AdmitStepUpSend(context.Context, identity.Command, []byte) error
+	// StepUpPurposes returns the sorted actions the issuer sends challenges
+	// for. It must equal the step-up service's allowed actions.
+	StepUpPurposes() ([]auth.Purpose, error)
 }
 
 // OTPActiveVerification lends the real OTP attempt participant for the exact

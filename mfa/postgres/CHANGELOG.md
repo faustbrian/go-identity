@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** `OTPActiveIssuanceOwner` requires `AdmitStepUpSend` and
+  `StepUpPurposes`. The OTP active step-up service calls `AdmitStepUpSend`
+  before the generation checkpoint, so an unselected action is a typed
+  refusal instead of an unknown outcome. Construction now refuses an issuer
+  whose `StepUpPurposes` errors or differs from the service's sorted allowed
+  actions (`AllowedPurposes`, or factor-update alone, plus
+  `OrganizationActions`). Upgrade `go-identity/otp/postgres` with this
+  module: its `MFAActiveIssuer` gains `StepUpPurposes` in the same release.
+
 - OTP step-up can supply the fresh proof for organization owner actions.
   `OTPActiveStepUpConfig.OrganizationActions` selects archive, restore,
   delete or owner transfer; `NewOrganizationActionOTPFactorSource` consumes
