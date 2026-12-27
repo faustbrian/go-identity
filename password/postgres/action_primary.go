@@ -99,9 +99,35 @@ func NewActionTOTPPrimarySource(source *ReauthenticationService, factor *mfapg.E
 	return &ActionPrimarySource{primary: p}, nil
 }
 
-// TOTP reports whether the source is a TOTP-enrolled owner's profile.
+// TOTP reports whether the source is an MFA-enrolled owner's
+// factor-backed profile, TOTP or OTP; FactorMethod names which.
 func (s *ActionPrimarySource) TOTP() bool {
 	return s != nil && s.primary != nil && s.primary.factor != nil
+}
+
+// FactorMethod is the proof method of a factor-backed profile ("totp" or
+// "otp"), or "" for a password profile. Startup selection only.
+func (s *ActionPrimarySource) FactorMethod() string {
+	if !s.TOTP() {
+		return ""
+	}
+	return s.primary.factor.ProofMethod()
+}
+
+// ActionPrimaryCommandProofMethod reads the proof method retained by an
+// original action-primary command, so the native owner restores it through
+// the profile of exactly that kind. It authenticates nothing; the selected
+// profile's RestoreCommand still does.
+func ActionPrimaryCommandProofMethod(command identity.Command) (string, error) {
+	spec, ok := command.Feature()
+	if !ok {
+		return "", identity.ForbiddenError{}
+	}
+	record, err := actionPrimaryRecord(spec.Fields)
+	if err != nil {
+		return "", err
+	}
+	return record.Proof.Proof.Method, nil
 }
 
 // proofPurpose is the purpose of the source's one-use proof.

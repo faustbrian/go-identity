@@ -265,7 +265,7 @@ func (s *EmailPrimarySource) prepareProof(ctx context.Context, request EmailPrim
 	binding := identity.CommandBinding{CommandID: request.CommandID, TenantID: request.TenantID, UserID: subject, ActorID: identity.ActorID(bindings.UserID), ActorKind: authorization.SubjectUser, RecordID: string(request.AddressID), OperationID: target.Action}
 	method, profile, count := "password", "single-factor", int64(1)
 	if s.factor != nil {
-		method, profile, count = "totp", "multi-factor", 2
+		method, profile, count = s.factor.ProofMethod(), "multi-factor", 2
 	}
 	if !definite {
 		if err := s.source.authorizeProofMethod(bounded, request.Caller, binding, target, method, profile, count); err != nil {

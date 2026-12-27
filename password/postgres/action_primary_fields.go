@@ -94,7 +94,7 @@ func actionPrimaryRecord(fields []identity.FeatureField) (auth.SignedReauthentic
 // command may use, and the record's signature and current state, are checked
 // by its source when it restores and consumes the record.
 func validActionPrimaryRecord(record auth.SignedReauthenticationRecord) error {
-	if record.Proof.Proof.Method != "totp" {
+	if record.Proof.Proof.Method != "totp" && record.Proof.Proof.Method != "otp" {
 		wire, err := encodeReauthenticationRecord(record)
 		clear(wire)
 		return err

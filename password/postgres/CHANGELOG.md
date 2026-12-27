@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Action primaries accept an OTP-backed organization profile:
+  `NewActionTOTPPrimarySource` takes a factor source from
+  `mfapostgres.NewOrganizationActionOTPFactorSource` as well, and authorizes
+  and retains its "otp" proof. `ActionPrimarySource.FactorMethod` names a
+  profile's proof kind and `ActionPrimaryCommandProofMethod` reads the kind
+  retained by an original command, so the native owner restores it through
+  the profile of exactly that kind.
+
 - Add `KeyedAdminPasswordSetService.ExpireAbandonedAdminPasswordSetKeys`:
   a trusted worker resolves one page of keyed administrative password set
   requests whose command never started; a key past its sealed deadline gets
