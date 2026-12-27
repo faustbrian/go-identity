@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261221040248-6f6d3c406c7f
-	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a
+	github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5
 	github.com/faustbrian/go-identity/identitytest v0.0.0-20261221032609-696edf07a653
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.2
 	github.com/valkey-io/valkey-go v1.0.78
