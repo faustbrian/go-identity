@@ -660,15 +660,6 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceWebAuthnAnonymization(t, ctx, f, features, result)
 		return
 	}
-	if c.UserAnonymization.Passkey == nil {
-		if worker, err := features.UserAnonymizationPasskey(); err == nil || worker != nil {
-			t.Fatal("account anonymization without the passkey consumer enabled its worker")
-		}
-	} else if f.passkeyAnonymization {
-		// Like the webauthn proof, it releases the hold and ends the journey.
-		proveReferencePasskeyAnonymization(t, ctx, f, features, result)
-		return
-	}
 	if c.UserAnonymization.SessionCompletion != nil {
 		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)
 		return

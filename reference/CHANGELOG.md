@@ -9,11 +9,12 @@
   `reference_user_anonymization_passkey` otherwise; the setting is refused
   without a passkey store. `FeatureSet.UserAnonymizationPasskey` returns the
   passkey consumer worker (`Contribute`, `AcknowledgementStatus`,
-  `ApplyToOwner`, `ApplicationStatus`). Apply
-  `StoreSet.UserAnonymizationPasskeyConsumerMigrations` with the native
-  runner in `UserAnonymizationPasskeyConsumerMigrationNamespace` after the
-  Reference plan; its subject indexes build concurrently. go-passkey/postgres
-  is raised to 9b5a594.
+  `ApplyToOwner`, `ApplicationStatus`).
+  `StoreSet.UserAnonymizationPasskeyMigrationSource` now continues the
+  passkey anonymization ledger past the authority index (version 4) with the
+  consumer's checkpoint and concurrent subject indexes (5-7, and 8 with
+  passkey signup); apply it natively after the Reference plan as before.
+  go-passkey/postgres is raised to 9b5a594.
 
 - Breaking: user anonymization erases WebAuthn state. A composition that
   selects `UserAnonymization` beside `Passkey` or `SecurityKeys` must set

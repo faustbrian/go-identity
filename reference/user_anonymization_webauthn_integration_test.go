@@ -44,6 +44,15 @@ func proveReferenceWebAuthnAnonymization(t *testing.T, ctx context.Context, f li
 	t.Helper()
 	r := admitted.UserAnonymize
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
+	if f.passkeyAnonymization {
+		// The passkey consumer runs first, on the same held target, and puts
+		// the fixture hold back for the webauthn proof that follows.
+		proveReferencePasskeyAnonymization(t, ctx, f, features, admitted)
+		tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2 AND NOT legal_hold`, string(scope.TenantID), string(scope.UserID))
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("restore the disposable target's fixture hold", err)
+		}
+	}
 	worker, err := features.UserAnonymizationWebAuthn()
 	if err != nil {
 		t.Fatal("initialized Reference webauthn anonymization worker", err)

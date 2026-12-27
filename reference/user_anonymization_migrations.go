@@ -37,7 +37,7 @@ func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
 		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.impersonationApplication != nil || n.oauthApplication != nil || n.webauthnApplication != nil || n.oauthProxy != nil || n.ssoApplication != nil || n.apiKeyApplication != nil || n.authorizationApplication != nil || n.oauthServer != nil || n.emailApplication ||
-		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil
+		n.phoneApplication || n.mfaCompletion != nil || n.passwordCompletion != nil || n.passkeyApplication != nil
 }
 
 // requireLaneOwnerApplications refuses a composition whose shared owner chain
@@ -84,8 +84,31 @@ func userAnonymizationPasskeyMigrationSource() migrations.Source {
 	return passkeypg.UserAnonymizeAuthorityMigrationSource{Version: userAnonymizationPasskeyMigrationVersion}
 }
 
-// UserAnonymizationPasskeyMigrationSource exposes the native Passkey index
-// after explicit feature selection. Apply Reference's transactional plan first,
+// passkeyAnonymizationMigrationSource is the native passkey anonymization
+// history: the authority index, then, with the passkey consumer selected,
+// its checkpoint and concurrent subject indexes in the same ledger.
+type passkeyAnonymizationMigrationSource struct{ consumer, signup bool }
+
+func (p passkeyAnonymizationMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	steps, err := userAnonymizationPasskeyMigrationSource().Load(ctx)
+	if err != nil || !p.consumer {
+		return steps, err
+	}
+	consumer := passkeypg.UserAnonymizeMigrationSource{CheckpointVersion: userAnonymizationPasskeyMigrationVersion + 1,
+		EnrollmentSubjectVersion: userAnonymizationPasskeyMigrationVersion + 2, SigninSubjectVersion: userAnonymizationPasskeyMigrationVersion + 3}
+	if p.signup {
+		consumer.SignupSubjectVersion = userAnonymizationPasskeyMigrationVersion + 4
+	}
+	more, err := consumer.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(steps, more...), nil
+}
+
+// UserAnonymizationPasskeyMigrationSource exposes the native Passkey index,
+// and with UserAnonymization.Passkey the passkey consumer's checkpoint and
+// subject indexes, after explicit feature selection. Apply Reference's transactional plan first,
 // then use the native PostgreSQL migrations runner in the published namespace.
 // The concurrent index must not be added to a transactional command batch.
 func (s StoreSet) UserAnonymizationPasskeyMigrationSource() (migrations.Source, error) {
@@ -97,7 +120,8 @@ func (s StoreSet) UserAnonymizationPasskeyMigrationSource() (migrations.Source, 
 	if s.state.closed || s.state.features == nil || s.state.features.userAnonymization == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return userAnonymizationPasskeyMigrationSource(), nil
+	n := s.state.features.userAnonymization
+	return passkeyAnonymizationMigrationSource{consumer: n.passkey != nil, signup: n.passkeySignup}, nil
 }
 
 func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error {
@@ -427,9 +451,18 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 	if err != nil {
 		return nil, err
 	}
-	index, err := userAnonymizationPasskeyMigrationSource().Load(ctx)
+	selected := s.state.features.userAnonymization
+	index, err := (passkeyAnonymizationMigrationSource{consumer: selected.passkey != nil, signup: selected.passkeySignup}).Load(ctx)
 	if err != nil {
 		return nil, err
+	}
+	passkeyOwners := make(map[migrations.Version]ModuleID, len(index))
+	for _, step := range index {
+		passkeyOwners[step.Version()] = "passkey/postgres"
+	}
+	passkeyGuards := []migrationGuard{{version: userAnonymizationPasskeyMigrationVersion, schema: "identity_passkey", tables: []string{"user_handles_subject_authority"}}}
+	if selected.passkey != nil {
+		passkeyGuards = append(passkeyGuards, migrationGuard{version: userAnonymizationPasskeyMigrationVersion + 1, schema: "identity_passkey", tables: []string{"user_anonymizations"}})
 	}
 	appendOwned := func(namespace string, owner ModuleID, steps []migrations.Migration, guards ...migrationGuard) {
 		h := migrationHistory{namespace: namespace, history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)), guards: guards}
@@ -445,8 +478,7 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		migrationGuard{version: passwordFirst + 2, schema: "identity_password", constraints: []string{"reauthentication_records.reauthentication_consumption_complete"}, constraintValue: identity.UserAnonymizeOperation})
 	// #nosec G101 -- migration history names a module owner, not a credential.
 	catalog = append(catalog, migrationHistory{namespace: UserAnonymizationPasskeyMigrationNamespace,
-		history: index, owners: map[migrations.Version]ModuleID{userAnonymizationPasskeyMigrationVersion: "passkey/postgres"}, nativeOnly: true, nativeAfterReference: true,
-		guards: []migrationGuard{{version: userAnonymizationPasskeyMigrationVersion, schema: "identity_passkey", tables: []string{"user_handles_subject_authority"}}}})
+		history: index, owners: passkeyOwners, nativeOnly: true, nativeAfterReference: true, guards: passkeyGuards})
 	n := s.state.features.userAnonymization
 	if n.sessionCompletion != nil {
 		steps, err := n.sessionCompletionMigration(ctx)

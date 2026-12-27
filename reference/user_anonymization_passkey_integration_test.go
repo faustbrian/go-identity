@@ -10,20 +10,17 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
-	migrations "github.com/faustbrian/go-migrations/v3"
-	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	passkeypg "github.com/faustbrian/go-passkey/postgres"
-	database "github.com/faustbrian/go-postgres"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 const referencePasskeyAnonymizationKeyVersion = 41
 
 // The passkey consumer erases the target's real passkey mapping state after
-// its hold is released and applies the acknowledgement to the owner.
+// its hold is released and applies the acknowledgement to the owner. It runs
+// inside the webauthn journey, which the same graph selects.
 func TestReferencePostgresUserAnonymizationPasskey(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
-		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, anonymizePasskey: true,
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true, userAnonymization: true, anonymizeWebAuthn: true, anonymizePasskey: true,
 	}, true)
 }
 
@@ -39,31 +36,6 @@ func configureReferencePasskeyAnonymization(t *testing.T, c *reference.StoreConf
 	c.UserAnonymization.Passkey = &reference.UserAnonymizationPasskeyConfig{
 		CurrentKeyVersion: referencePasskeyAnonymizationKeyVersion,
 		RetainedKeys:      map[uint32]identity.LifecycleAcknowledgementEvidenceKey{referencePasskeyAnonymizationKeyVersion: key},
-	}
-}
-
-func installReferenceUserAnonymizationPasskeyHistory(t *testing.T, ctx context.Context, stores reference.StoreSet, pool *database.Pool) {
-	t.Helper()
-	source, err := stores.UserAnonymizationPasskeyConsumerMigrations(ctx)
-	if err != nil {
-		t.Fatal("obtain selected passkey anonymization history", err)
-	}
-	db := stdlib.OpenDBFromPool(pool.Raw())
-	defer db.Close()
-	backend, err := migrationdb.New(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend, err = backend.ForNamespace(reference.UserAnonymizationPasskeyConsumerMigrationNamespace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runner, err := migrations.NewRunner(source, backend)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runner.Up(ctx); err != nil {
-		t.Fatal("apply native passkey anonymization history", err)
 	}
 }
 

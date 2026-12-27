@@ -2,20 +2,12 @@ package reference
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
-	migrations "github.com/faustbrian/go-migrations/v3"
 	passkeypg "github.com/faustbrian/go-passkey/postgres"
 )
-
-// UserAnonymizationPasskeyConsumerMigrationNamespace is the stable native
-// ledger namespace of the passkey consumer's checkpoint and its concurrent
-// subject indexes. UserAnonymizationPasskeyMigrationNamespace stays the
-// passkey authority index's ledger.
-const UserAnonymizationPasskeyConsumerMigrationNamespace = "passkey_user_anonymization"
 
 // UserAnonymizationPasskeyConfig selects the independent signed evidence keys
 // owned by the passkey consumer. The owner application is always composed
@@ -152,67 +144,4 @@ func composeUserAnonymizationPasskey(c StoreConfiguration, d ReferenceDependenci
 		return nil, nil, err
 	}
 	return native, application, nil
-}
-
-// passkeyUserAnonymizationMigrationCatalog appends the passkey consumer's
-// checkpoint and subject indexes after every passkey protocol history.
-func (s StoreSet) passkeyUserAnonymizationMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	n := s.state.features.userAnonymization
-	if n == nil || n.passkey == nil {
-		return catalog, nil
-	}
-	source := passkeypg.UserAnonymizeMigrationSource{CheckpointVersion: 1, EnrollmentSubjectVersion: 2, SigninSubjectVersion: 3}
-	if n.passkeySignup {
-		source.SignupSubjectVersion = 4
-	}
-	steps, err := source.Load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	owners := make(map[migrations.Version]ModuleID, len(steps))
-	for _, step := range steps {
-		owners[step.Version()] = "passkey/postgres"
-	}
-	// The subject indexes build CONCURRENTLY, so the native runner installs
-	// the whole history outside Reference's transactional plan.
-	return append(catalog, migrationHistory{
-		namespace: UserAnonymizationPasskeyConsumerMigrationNamespace, history: steps, owners: owners,
-		nativeOnly: true, nativeAfterReference: true,
-		guards: []migrationGuard{{version: 1, schema: "identity_passkey", tables: []string{"user_anonymizations"}}},
-	}), nil
-}
-
-// UserAnonymizationPasskeyConsumerMigrations returns the selected passkey
-// consumer history. Its indexes build CONCURRENTLY: apply Reference's
-// transactional plan first, then run this source with the native PostgreSQL
-// migrations runner in UserAnonymizationPasskeyConsumerMigrationNamespace
-// before Initialize.
-func (s StoreSet) UserAnonymizationPasskeyConsumerMigrations(ctx context.Context) (migrations.Source, error) {
-	if ctx == nil {
-		return nil, identity.InvalidInputError{Field: "reference_user_anonymization_passkey_migrations"}
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if s.state == nil {
-		return nil, identity.UnavailableError{}
-	}
-	s.state.mu.Lock()
-	f := s.state.features
-	selected := !s.state.closed && f != nil && f.composed && f.userAnonymization != nil && f.userAnonymization.passkey != nil
-	s.state.mu.Unlock()
-	if !selected {
-		return nil, identity.UnavailableError{}
-	}
-	catalog, err := s.migrationCatalog(ctx)
-	if err != nil {
-		return nil, err
-	}
-	i := slices.IndexFunc(catalog, func(h migrationHistory) bool {
-		return h.namespace == UserAnonymizationPasskeyConsumerMigrationNamespace
-	})
-	if i < 0 {
-		return nil, identity.UnavailableError{}
-	}
-	return fixedMigrationSource(slices.Clone(catalog[i].history)), nil
 }
