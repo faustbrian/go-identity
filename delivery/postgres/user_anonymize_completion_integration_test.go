@@ -201,7 +201,10 @@ func TestUserAnonymizeDeliveryResidualJoinsCapabilityOrigins(t *testing.T) {
 		// A genuine anonymous-flow binding, as the reset and magic-link
 		// requests issue before any account owns the message.
 		original := binding
-		original.CommandID, original.OperationID, original.UserID, original.AnonymousFlowID = id, requestPurpose, "", "residual-flow"
+		// seedExpiredPrivacyPayload names its effect subject
+		// "historical-effect-subject", which an anonymous binding requires as
+		// its flow.
+		original.CommandID, original.OperationID, original.UserID, original.AnonymousFlowID = id, requestPurpose, "", "historical-effect-subject"
 		seedExpiredPrivacyPayload(t, ctx, pool, custody.store, original, 0, "submitted")
 		digest := sha256.Sum256(command)
 		if _, err := pool.Exec(ctx, `INSERT INTO public.capability_identity_one_use VALUES($1,$2,1,$3,$4,$3,'2099-01-01T00:00:00Z',1,'finalized',$5,$3,1,$6)`,
