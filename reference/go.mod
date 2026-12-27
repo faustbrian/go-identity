@@ -88,7 +88,7 @@ require (
 	github.com/faustbrian/go-organization v0.0.0-20261226040531-67e3dbab8387
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261226040531-67e3dbab8387
 	github.com/faustbrian/go-passkey v0.0.0-20261222174954-a922af290bf5
-	github.com/faustbrian/go-passkey/postgres v0.0.0-20261224135622-d6e0dd5294b8
+	github.com/faustbrian/go-passkey/postgres v0.0.0-20261225122247-9b5a5940adb3
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-rate-limit/v2 v2.1.0

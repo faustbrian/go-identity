@@ -126,6 +126,11 @@ type UserAnonymizationConfiguration struct {
 	// is composed (Passkey or SecurityKeys) and refused otherwise; it adds no
 	// routes or automatic dispatch.
 	WebAuthn *UserAnonymizationWebAuthnConfig
+	// Passkey selects the trusted passkey consumer worker, its owner
+	// application and its history. It is required whenever a Passkey store
+	// is composed and refused otherwise; it adds no routes or automatic
+	// dispatch.
+	Passkey *UserAnonymizationPasskeyConfig
 	// OAuthProxy selects the trusted identity/oauth/proxy worker, its owner
 	// application and its history. It is required whenever OAuthProxyPreview
 	// is composed: applied when the preview retains account associations,
@@ -432,6 +437,9 @@ type userAnonymizationState struct {
 	oauthApplication                      *kernel.UserAnonymizeOAuthApplication
 	webauthn                              *webauthnpg.UserAnonymizeContributor
 	webauthnApplication                   *kernel.UserAnonymizeWebAuthnApplication
+	passkey                               *passkeypg.UserAnonymizeContributor
+	passkeyApplication                    *kernel.UserAnonymizePasskeyApplication
+	passkeySignup                         bool
 	oauthProxy                            *userAnonymizationOAuthProxyState
 	sso                                   *ssopg.SSOAnonymization
 	ssoApplication                        *kernel.UserAnonymizeSSOApplication
@@ -552,6 +560,11 @@ func validateUserAnonymizationSelection(c StoreConfiguration) error {
 	// effects, so the webauthn worker is required, never silently absent.
 	if (c.Passkey != nil || c.SecurityKeys != nil) != (c.UserAnonymization.WebAuthn != nil) {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_webauthn"}
+	}
+	// A composed passkey store holds the user's mappings and contexts, so the
+	// passkey worker is required, and refused without the store.
+	if (c.Passkey != nil) != (c.UserAnonymization.Passkey != nil) {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_passkey"}
 	}
 	// A composed proxy preview is a lifecycle consumer: its worker is always
 	// composed, never silently absent.
@@ -881,6 +894,10 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 	if err != nil {
 		return nil, err
 	}
+	passkey, passkeyApplication, err := composeUserAnonymizationPasskey(c, d, config.MaximumDuration)
+	if err != nil {
+		return nil, err
+	}
 	oauthProxy, err := composeUserAnonymizationOAuthProxy(c, d, config.MaximumDuration)
 	if err != nil {
 		return nil, err
@@ -1048,6 +1065,7 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		impersonationReasons: impersonationReasons, impersonationApplication: impersonationApplication,
 		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication, oauthProxy: oauthProxy,
 		webauthn: webauthn, webauthnApplication: webauthnApplication,
+		passkey: passkey, passkeyApplication: passkeyApplication, passkeySignup: passkey != nil && c.Passkey.Signup != nil,
 		sso: sso, ssoApplication: ssoApplication, ssoErasesTokens: sso != nil && c.enterpriseSSOSignInComposed(),
 		emailApplication:      n.EnableEmailOwnerApplication,
 		phoneApplication:      n.EnablePhoneOwnerApplication,

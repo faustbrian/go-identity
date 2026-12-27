@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Breaking: user anonymization erases passkey mapping state. A composition
+  that selects `UserAnonymization` beside `Passkey` must set
+  `UserAnonymizationConfiguration.Passkey` (current key version and
+  retained lifecycle acknowledgement keys) and is refused with
+  `reference_user_anonymization_passkey` otherwise; the setting is refused
+  without a passkey store. `FeatureSet.UserAnonymizationPasskey` returns the
+  passkey consumer worker (`Contribute`, `AcknowledgementStatus`,
+  `ApplyToOwner`, `ApplicationStatus`). Apply
+  `StoreSet.UserAnonymizationPasskeyConsumerMigrations` with the native
+  runner in `UserAnonymizationPasskeyConsumerMigrationNamespace` after the
+  Reference plan; its subject indexes build concurrently. go-passkey/postgres
+  is raised to 9b5a594.
+
 - Breaking: user anonymization erases WebAuthn state. A composition that
   selects `UserAnonymization` beside `Passkey` or `SecurityKeys` must set
   `UserAnonymizationConfiguration.WebAuthn` (current key version and

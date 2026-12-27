@@ -76,7 +76,7 @@ func TestRotationSnapshotHistoryKeepsNativeIndexesSeparate(t *testing.T) {
 
 func TestRotationSnapshotWorkerRequiresMatchingRetainedHistory(t *testing.T) {
 	c := StoreConfiguration{
-		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableRotationSnapshotSweep: true, WebAuthn: &UserAnonymizationWebAuthnConfig{}},
+		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableRotationSnapshotSweep: true, WebAuthn: &UserAnonymizationWebAuthnConfig{}, Passkey: &UserAnonymizationPasskeyConfig{}},
 		PasswordVerification: &PasswordVerificationConfiguration{}, Session: &SessionConfiguration{},
 		PasswordSignin: &PasswordSigninConfiguration{TOTP: &PasswordTOTPConfiguration{}}, OTP: &OTPSendConfiguration{},
 		MFAEnrollment: &MFAEnrollmentConfiguration{}, Passkey: &PasskeyConfiguration{},

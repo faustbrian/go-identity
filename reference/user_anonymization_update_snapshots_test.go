@@ -55,7 +55,7 @@ func TestUpdateSnapshotAnonymizationHistoryIsIndependentOfWorker(t *testing.T) {
 
 func TestUpdateSnapshotWorkerRequiresSelectedMatchingHistory(t *testing.T) {
 	c := StoreConfiguration{
-		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableUpdateSnapshotSweep: true, WebAuthn: &UserAnonymizationWebAuthnConfig{}},
+		UserAnonymization:    &UserAnonymizationConfiguration{PolicyID: "test", EnableUpdateSnapshotSweep: true, WebAuthn: &UserAnonymizationWebAuthnConfig{}, Passkey: &UserAnonymizationPasskeyConfig{}},
 		PasswordVerification: &PasswordVerificationConfiguration{},
 		Session:              &SessionConfiguration{},
 		PasswordSignin:       &PasswordSigninConfiguration{TOTP: &PasswordTOTPConfiguration{}},

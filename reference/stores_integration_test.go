@@ -115,7 +115,10 @@ type liveStores struct {
 	webauthnAbsent bool
 	// webauthnAnonymization runs the webauthn consumer proof, ending the
 	// anonymization journey.
-	webauthnAnonymization          bool
+	webauthnAnonymization bool
+	// passkeyAnonymization runs the passkey consumer proof, ending the
+	// journey like the webauthn proof.
+	passkeyAnonymization           bool
 	phoneTOTPRollback              bool
 	phoneTOTPCompleted             *bool
 	phoneTrustedDeviceIssuance     *referencePhoneTrustedDeviceIssuanceFixture

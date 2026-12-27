@@ -464,6 +464,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.passkeyUserAnonymizationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = adminMFARecoveryIssueMigrationCatalog(ctx, catalog, s.state.config.Schema, s.state.features.retainAdminMFARecoveryIssueHistory)
 	if err != nil {
 		return nil, err

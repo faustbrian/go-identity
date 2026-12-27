@@ -227,3 +227,30 @@ func TestUserAnonymizationRequiresWebAuthnWorkerWithItsStore(t *testing.T) {
 		}
 	}
 }
+
+// A composed passkey store requires the passkey worker, and the worker
+// without a passkey store is refused.
+func TestUserAnonymizationRequiresPasskeyWorkerWithItsStore(t *testing.T) {
+	webauthn, keys := &UserAnonymizationWebAuthnConfig{}, &UserAnonymizationPasskeyConfig{}
+	for _, test := range []struct {
+		name    string
+		passkey *PasskeyConfiguration
+		worker  *UserAnonymizationPasskeyConfig
+		valid   bool
+	}{
+		{"neither", nil, nil, true},
+		{"passkey with worker", &PasskeyConfiguration{}, keys, true},
+		{"passkey without worker", &PasskeyConfiguration{}, nil, false},
+		{"worker without a store", nil, keys, false},
+	} {
+		n := &UserAnonymizationConfiguration{Passkey: test.worker}
+		if test.passkey != nil {
+			n.WebAuthn = webauthn
+		}
+		err := validateUserAnonymizationSelection(StoreConfiguration{Passkey: test.passkey, UserAnonymization: n})
+		var invalid identity.InvalidInputError
+		if test.valid && err != nil && errors.As(err, &invalid) && invalid.Field == "reference_user_anonymization_passkey" || !test.valid && (!errors.As(err, &invalid) || invalid.Field != "reference_user_anonymization_passkey") {
+			t.Fatal("passkey worker selection", test.name, err)
+		}
+	}
+}

@@ -995,6 +995,8 @@ type signupGraphExtensions struct {
 	anonymizeWebAuthnAbsent bool
 	// anonymizeWebAuthn runs the webauthn consumer proof.
 	anonymizeWebAuthn bool
+	// anonymizePasskey selects the passkey consumer worker and runs its proof.
+	anonymizePasskey bool
 	// deviceLastLogin selects durable last-login history for the
 	// remembered-device journeys.
 	deviceLastLogin            *referenceDeviceLastLoginFixture
@@ -1198,6 +1200,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.deviceLastLogin = extensions.deviceLastLogin
 	f.webauthnAbsent = extensions.anonymizeWebAuthnAbsent
 	f.webauthnAnonymization = extensions.anonymizeWebAuthn
+	f.passkeyAnonymization = extensions.anonymizePasskey
 	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && (extensions.phoneSigninCaptcha.mfa || extensions.phoneSigninCaptcha.totp)
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
@@ -3802,6 +3805,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// The short-lease composition below needs the required webauthn worker too.
 		configureReferenceWebAuthnAnonymization(t, &c)
 	}
+	if c.UserAnonymization != nil && c.Passkey != nil && c.UserAnonymization.Passkey == nil {
+		// A composed passkey store requires the passkey anonymization worker.
+		configureReferencePasskeyAnonymization(t, &c)
+	}
 	if extensions.privacyArchiveErasure {
 		shortLeaseConfig := c
 		shortOTP := *c.OTP
@@ -3944,6 +3951,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.UserAnonymization != nil && (c.Passkey != nil || c.SecurityKeys != nil) && c.UserAnonymization.WebAuthn == nil {
 		// A composed WebAuthn store requires the webauthn anonymization worker.
 		configureReferenceWebAuthnAnonymization(t, &c)
+	}
+	if c.UserAnonymization != nil && c.Passkey != nil && c.UserAnonymization.Passkey == nil {
+		// A composed passkey store requires the passkey anonymization worker.
+		configureReferencePasskeyAnonymization(t, &c)
 	}
 	var stores reference.StoreSet
 	var err error
@@ -4446,6 +4457,9 @@ END $$`); err != nil {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 		if c.UserAnonymization.WebAuthn != nil {
 			installReferenceUserAnonymizationWebAuthnHistory(t, ctx, stores, f.pool)
+		}
+		if c.UserAnonymization.Passkey != nil {
+			installReferenceUserAnonymizationPasskeyHistory(t, ctx, stores, f.pool)
 		}
 		// Operator-installed email and phone owner storage, before any
 		// composition that selects their owner applications starts.

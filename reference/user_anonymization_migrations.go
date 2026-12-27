@@ -184,6 +184,13 @@ func (s StoreSet) requireUserAnonymizationMigrations(ctx context.Context) error 
 			return err
 		}
 	}
+	if n.passkey != nil {
+		// Refuses a Signup selection that disagrees with the installed
+		// signup context table, so signup residue cannot be skipped.
+		if err := n.passkey.Ready(ctx); err != nil {
+			return err
+		}
+	}
 	if n.sessionCompletion != nil {
 		present, err := sessionCompletionStorageGuard(n.sessionCompletionSchema).exists(ctx, s.state)
 		if err != nil {
