@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -81,11 +82,15 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		stepUp.Native.OrganizationActions = append(slices.Clone(stepUp.Native.OrganizationActions), proofauth.Purpose(organization.Delete))
 		enrollment := *candidate.MFAOTPEnrollment
 		enrollment.ActiveStepUp, candidate.MFAOTPEnrollment = &stepUp, &enrollment
-		if graph, err := reference.ComposeStores(candidate, *f.organizationOTPOwnerDeps); err == nil {
+		graph, err := reference.ComposeStores(candidate, *f.organizationOTPOwnerDeps)
+		if err == nil {
 			bounded, cancel := context.WithTimeout(context.Background(), time.Second)
 			_ = graph.Close(bounded)
 			cancel()
 			t.Fatal("an OTP step-up that issues organization delete proofs was composed")
+		}
+		if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_mfa_otp_organization_delete" {
+			t.Fatal("an OTP delete selection was refused for another reason", err)
 		}
 	} else {
 		t.Fatal("the OTP owner journey has no dependencies to compose the deletion refusal")

@@ -56,6 +56,10 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 		return invalid
 	}
 	native := p.ActiveStepUp.Native
+	// Organization deletion stays TOTP-only until its OTP profile exists.
+	if slices.Contains(native.OrganizationActions, auth.Purpose("identity.organization.delete")) {
+		return identity.InvalidInputError{Field: "reference_mfa_otp_organization_delete"}
+	}
 	if native.Primary != nil || native.Issuance != nil {
 		return invalid
 	}
