@@ -556,6 +556,12 @@ func (EmailChangeFactorAdmission) MarshalJSON() ([]byte, error) { return nil, in
 // MarshalText rejects implicit original-evidence export.
 func (EmailChangeFactorAdmission) MarshalText() ([]byte, error) { return nil, invalidAuthority() }
 
+// ProofMethod is the authentication method of the source's step-up proofs:
+// "totp" or "otp". Startup selection only; it grants nothing.
+func (s *EmailChangeFactorSource) ProofMethod() string {
+	return s.proofMethod()
+}
+
 // proofMethod is the authentication method of the source's step-up proofs.
 func (s *EmailChangeFactorSource) proofMethod() string {
 	if s.otp {
