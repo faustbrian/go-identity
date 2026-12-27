@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
+	identity "github.com/faustbrian/go-identity"
 )
 
 func capabilityPlanFixture(t testing.TB) (CommandPlan, []byte) {
@@ -184,5 +186,40 @@ func TestCapabilityPlanDecoderRejectsCorruption(t *testing.T) {
 		if got, e := decodeKernelPlan(b, [32]byte{1}, changed); e == nil || !reflect.DeepEqual(got, CommandPlan{}) {
 			t.Fatal("corrupt capability field accepted", tc.key)
 		}
+	}
+}
+
+// A SAML logout relay grant authorizes only its own settlement: every other
+// consuming operation refuses a plan that names its purpose, so a relay
+// issued to a suspended user can be redeemed for nothing but that logout.
+func TestSSOSAMLLogoutRelayPurposeConsumedOnlyBySettlement(t *testing.T) {
+	grant := issuanceTestPlan().Grants[0]
+	grant.Purpose = ssoSAMLLogoutRelaySettlePurpose
+	grant.ExpiresAt = grant.ExpiresAt.UTC().Truncate(time.Second)
+	for _, operation := range []string{
+		"identity.identifier.verify", "identity.password.reset-complete", "identity.magic-link.consume",
+		"identity.mfa.complete", "identity.session.issue", "identity.deletion.confirm",
+		"identity.privacy.export-download", "identity.sso.break-glass.consume",
+	} {
+		b := identity.CommandBinding{OperationID: operation}
+		if validateCapabilityPlan(b, &grant) == nil {
+			t.Fatal("a relay grant was admitted by another operation", operation)
+		}
+	}
+	ids := make([]identity.CommandID, 3)
+	for i := range ids {
+		id, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = id
+	}
+	op := SSOSAMLLogoutRelaySettlementOperation()
+	settle := codecBinding()
+	settle.CommandID, settle.RecordID, settle.CorrelationID = ids[0], string(ids[1]), string(ids[2])
+	settle.OperationID, settle.SchemaID, settle.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
+	settle.ActorID, settle.ActorKind, settle.LinkMode = "installed-saml-service", authorization.SubjectServiceAccount, 0
+	if err := validateCapabilityPlan(settle, &grant); err != nil {
+		t.Fatal("the relay settlement refused its own grant", err)
 	}
 }

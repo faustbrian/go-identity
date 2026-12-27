@@ -61,7 +61,7 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 		t.Fatal(err)
 	}
 	for _, neutral := range []bool{false, true} {
-		for _, mode := range []string{"commit", "occupied-email", "occupied-user", "occupied-identifier", "retired-email", "wrong-policy", "foreign-origin", "outbox-failure", "missing-declaration", "missing-fence"} {
+		for _, mode := range []string{"commit", "occupied-email", "suspended-owner-email", "occupied-user", "occupied-identifier", "retired-email", "wrong-policy", "foreign-origin", "outbox-failure", "missing-declaration", "missing-fence"} {
 			name := "strict/" + mode
 			if neutral {
 				name = "neutral/" + mode
@@ -77,7 +77,7 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 				intent.Creation.Binding = b
 				intent.Creation.Binding.OperationID, intent.Creation.Binding.AnonymousFlowID, intent.Creation.Binding.UserID, intent.Creation.Binding.SchemaID = "identity.user.create", "", identity.UserID("prospective-"+mode), "fields"
 				intent.Identifier.UserID, intent.Identifier.ID, intent.Identifier.CanonicalValue = intent.Creation.Binding.UserID, identity.IdentifierID("prospective-email-"+mode), mode+"@example.test"
-				preparedEffects := neutral && (mode == "occupied-email" || mode == "retired-email" || mode == "missing-declaration" || mode == "missing-fence")
+				preparedEffects := neutral && (mode == "occupied-email" || mode == "suspended-owner-email" || mode == "retired-email" || mode == "missing-declaration" || mode == "missing-fence")
 				if preparedEffects {
 					plan = prepared
 					plan.MagicLinkRequestAcceptance = mode != "missing-declaration"
@@ -93,10 +93,17 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 						t.Fatal(err)
 					}
 				}
-				if mode == "occupied-email" || mode == "occupied-identifier" || mode == "retired-email" || mode == "missing-declaration" || mode == "missing-fence" {
+				if mode == "occupied-email" || mode == "suspended-owner-email" || mode == "occupied-identifier" || mode == "retired-email" || mode == "missing-declaration" || mode == "missing-fence" {
 					old := "existing-" + mode
 					if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, string(b.TenantID), old); err != nil {
 						t.Fatal(err)
+					}
+					// An address held by a suspended user pending anonymization is
+					// still occupied: a prospective signup never bypasses its owner.
+					if mode == "suspended-owner-email" {
+						if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET status='suspended',privacy_disposition='anonymization-pending' WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), old); err != nil {
+							t.Fatal(err)
+						}
 					}
 					if mode == "retired-email" {
 						digest := identifierReuseDigest([32]byte{1}, b.TenantID, identity.IdentifierEmail, intent.Identifier.CanonicalValue)
@@ -122,7 +129,7 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 				}
 				native := &magicLinkProspectivePhase{magicLinkIssuancePhase: magicLinkIssuancePhase{resetIssuancePhase{operation: plan.Feature.Operation}}, domain: domain, intent: intent, expected: command}
 				native.neutral = neutral
-				native.available = mode != "occupied-email" && mode != "retired-email" && mode != "missing-declaration" && mode != "missing-fence"
+				native.available = mode != "occupied-email" && mode != "suspended-owner-email" && mode != "retired-email" && mode != "missing-declaration" && mode != "missing-fence"
 				native.skipSelection = neutral && mode == "missing-fence"
 				outbox := &recoveryLifecyclePhase{domainLifecyclePhase: domainLifecyclePhase{fail: mode == "outbox-failure"}}
 				contributors := []Contributor{repo, &recoveryAuditPhase{}, outbox, native}
@@ -163,7 +170,7 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 				if err == nil {
 					result, err = coordinator.Commit(work, result)
 				}
-				if mode == "commit" || (neutral && (mode == "occupied-email" || mode == "retired-email")) {
+				if mode == "commit" || (neutral && (mode == "occupied-email" || mode == "suspended-owner-email" || mode == "retired-email")) {
 					if err != nil || result.Outcome != identity.CommitOutcomeCommitted {
 						t.Fatal("prospective request", err)
 					}

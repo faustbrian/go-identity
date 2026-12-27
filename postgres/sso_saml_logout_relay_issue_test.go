@@ -260,7 +260,10 @@ func TestSSOSAMLLogoutRelayIssueGrantRequiresSameSignedResourceAndWindow(t *test
 			declared.Grants[0].ExpiresAt = payload.ExpiresAt
 			frozen := &admittedKernelPlan{binding: spec.Binding, feature: plan.Feature, lifecycle: plan.Lifecycle,
 				fingerprint: [32]byte{7}, issuance: declared, contributors: []registeredContributor{{descriptor: declared.Contributor, contributor: issuer}}}
-			w := Work{state: &workState{ctx: t.Context(), binding: spec.Binding, generation: 3, feature: plan.Feature,
+			// The relay is exempt from the issuable-user check: logout must
+			// reach a suspended or departing user. A refusing check proves it.
+			refuse := func(context.Context, identity.TenantID, string) error { return identity.ForbiddenError{} }
+			w := Work{state: &workState{issuableUser: refuse, ctx: t.Context(), binding: spec.Binding, generation: 3, feature: plan.Feature,
 				subjectType: plan.SubjectType, lifecycle: &workLifecycle{plan: *plan.Lifecycle}, featureInvocation: owner,
 				featureApplying: true, featureApplyCommand: &command,
 				execution: &domainExecution{reservation: &reservationState{plan: frozen, journal: journalReservation{generation: 3}}},
