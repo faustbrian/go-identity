@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"reflect"
 	"slices"
@@ -548,14 +549,25 @@ func (p *creationPhase) requireConfigurationFence(ctx context.Context, w kernel.
 	if retainedUpdate {
 		// A live retained key keeps its exact enabled child and its cutoff
 		// at database time; the update writes neither.
-		return p.service.requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, expected)
+		return retainedLeaseRefusal(p.service.requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, expected))
 	}
 	if p.input.RetainedPrevious != nil && fence.configuration.Spec().ID == p.input.RetainedPrevious.Spec().ID {
 		// A rotated retained key keeps its exact enabled child and its
 		// cutoff at database time; the rotation writes neither.
-		return p.service.withConfiguration(*p.input.RetainedPrevious).requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, expected)
+		return retainedLeaseRefusal(p.service.withConfiguration(*p.input.RetainedPrevious).requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, expected))
 	}
 	return nil
+}
+
+// retainedLeaseRefusal reports a lapsed or disabled retained lease inside
+// coordinated work as the kernel's definite refusal. A feature-local
+// ErrDenied crossing the coordinator is reported as Unavailable, which a
+// caller must not read as a refusal.
+func retainedLeaseRefusal(err error) error {
+	if errors.Is(err, apikey.ErrDenied) {
+		return identity.ForbiddenError{}
+	}
+	return err
 }
 
 type creationAdmission struct {

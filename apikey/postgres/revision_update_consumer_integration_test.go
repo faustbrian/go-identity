@@ -73,8 +73,8 @@ func TestRetainedRevisionUpdateKeepsRevisionAndCutoff(t *testing.T) {
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("retained row was not disabled", err)
 	}
-	if out, err := selected.Update(f.ctx, apikey.UpdateRequest{Authentication: f.caller, IdempotencyKey: key("disabled"), KeyID: sibling.ID, ExpectedVersion: sibling.Version, Name: "disabled child", Permissions: []string{"invoice.read"}, Network: "192.0.2.31"}); err == nil || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("a disabled retained child admitted an update", err)
+	if out, err := selected.Update(f.ctx, apikey.UpdateRequest{Authentication: f.caller, IdempotencyKey: key("disabled"), KeyID: sibling.ID, ExpectedVersion: sibling.Version, Name: "disabled child", Permissions: []string{"invoice.read"}, Network: "192.0.2.31"}); !errors.Is(err, apikey.ErrDenied) || out.Receipt.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatalf("a disabled retained child did not definitely refuse an update: error_type=%T", err)
 	}
 	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, sibling.ID, apikey.KeyActive, sibling.Version, sibling.AuthorityVersion)
 }
