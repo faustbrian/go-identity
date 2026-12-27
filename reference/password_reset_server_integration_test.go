@@ -568,6 +568,27 @@ func proveReferencePasswordCompromiseRestore(t *testing.T, ctx context.Context, 
 	if err != nil || marked.Outcome != identity.CommitOutcomeCommitted || marked.CredentialVersion != a.Credential.Version+1 || marked.AuthorityVersion != a.AuthorityVersion+1 || marked.CascadeID == "" {
 		t.Fatal("the reference password compromise did not commit", marked.Outcome, err)
 	}
+	// The operator reason is audited only as erasable free text about the
+	// credential owner: the record carries the reference, and the text sits
+	// beside it keyed by the user.
+	var reasonRecords int
+	var exactReason bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*),coalesce(bool_and(convert_from(r.canonical_record,'UTF8')::jsonb #>> '{attributes,admin.reason}'='free-text:v1'
+ AND position($3 in convert_from(r.canonical_record,'UTF8'))=0 AND t.free_text=$3 AND t.subject_id=$4 AND t.tenant_id=r.tenant_id),false)
+ FROM audit.records r JOIN audit.record_free_text t ON t.record_id=r.record_id AND t.attribute_key='admin.reason'
+ WHERE r.tenant_id=$1 AND r.correlation_id=$2 AND r.action='identity.password.mark_compromised'`, otpTenant, string(command), "credential found in a breach corpus", string(user)).Scan(&reasonRecords, &exactReason); err != nil || reasonRecords != 1 || !exactReason {
+		t.Fatal("the compromise reason was not audited as free text beside its reference record", reasonRecords, err)
+	}
+	t.Logf("compromise reason audited as free text: %d record(s)", reasonRecords)
+	// The command itself keeps no readable copy: the kernel stores a command
+	// only as its keyed claim fingerprint and binding-scope safe fields
+	// (identity.identity_command_id_claims), the compromise row holds versions
+	// only, and lifecycle events carry no feature fields. Scan every
+	// identity-owned table, as text and as hex bytes, for the reason; only
+	// the erasable audit free text may hold it.
+	if found := referenceTablesHoldingText(t, ctx, f, "credential found in a breach corpus", true); len(found) != 0 {
+		t.Fatal("the compromise reason is readable outside the erasable audit free text", found)
+	}
 	var pending int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.status_consumers c JOIN identity.status_cascades s USING(tenant_id,cascade_id) WHERE s.cascade_id=$1 AND s.cascade_kind='lifecycle.cascade.password_compromise' AND s.state='pending' AND c.state='pending'`, string(marked.CascadeID)).Scan(&pending); err != nil || pending != len(identity.PasswordCompromiseConsumers()) {
 		t.Fatal("the reference compromise did not start its cascade with every consumer pending", pending, err)
