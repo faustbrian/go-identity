@@ -40,8 +40,8 @@ func proveReferenceOrganizationMFAHTTPS(t *testing.T, ctx context.Context, f liv
 	// TestReferencePostgresOrganizationMFAOwnerHTTPS), and active team
 	// selection admits TOTP sessions
 	// (TestReferencePostgresOrganizationMFATeamSelectionHTTPS).
-	// A deletion without a delete-bound step-up primary is refused by that
-	// primary: an MFA graph deletes only with the TOTP owner profile.
+	// A deletion without a usable delete TOTP primary is refused: an MFA
+	// graph deletes only with the TOTP owner profile.
 	candidate, selected := c, *c.Organization
 	selected.Deletion = &reference.OrganizationDeletionConfiguration{}
 	candidate.Organization = &selected
