@@ -112,3 +112,70 @@ func TestRetainedRevisionUpdateAcrossCutoff(t *testing.T) {
 	}
 	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, sibling.ID, apikey.KeyActive, sibling.Version, sibling.AuthorityVersion)
 }
+
+// Narrowing a retained key is the one grant change it allows and the path
+// that advances the parent authority: the stored grant shrinks, the kept
+// permission verifies, the dropped one is denied, and an untouched retained
+// sibling still verifies afterwards. A metadata-only update keeps the grant.
+func TestRetainedRevisionUpdateNarrowsGrant(t *testing.T) {
+	f := setupCreationMetadataConsumer(t)
+	old, err := apikeypg.NewService(f.pool, f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func(name string) identity.IdempotencyKey {
+		t.Helper()
+		k, err := identity.NewIdempotencyKey([]byte("retained-narrow-" + name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	issued, err := old.Create(f.ctx, apikey.CreateRequest{Authentication: f.caller, IdempotencyKey: key("issue"), Name: "retained-narrow-target", Permissions: []string{"invoice.read", "invoice.write"}, ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "192.0.2.31"})
+	if err != nil {
+		t.Fatal("issue a two-permission key at the retained revision", err)
+	}
+	target, ok := issued.Record()
+	if !ok {
+		t.Fatal("issued key metadata missing")
+	}
+	wire, err := issued.Reveal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := apikey.ParseSecret(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sibling, siblingRequest := issueReviewRevisionKey(t, f, old, "retained-narrow-sibling")
+	selected, _ := adoptReviewRevision(t, f, f.config, apikey.ConfigurationVerifyOnly)
+	cutoff, _, _ := retainedChild(t, f, target.ConfigurationID)
+	narrowed, err := selected.Update(f.ctx, apikey.UpdateRequest{Authentication: f.caller, IdempotencyKey: key("narrow"), KeyID: target.ID, ExpectedVersion: target.Version, Name: target.Name, Permissions: []string{"invoice.read"}, Network: "192.0.2.31"})
+	if err != nil || narrowed.Receipt.Outcome != identity.CommitOutcomeCommitted || narrowed.Record == nil || len(narrowed.Record.Grant) != 1 || narrowed.Record.Grant[0] != "invoice.read" || narrowed.Record.ConfigurationRevision != target.ConfigurationRevision {
+		t.Fatal("a retained key was not narrowed at its own revision", err)
+	}
+	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, target.ID, apikey.KeyActive, narrowed.Record.Version, narrowed.Record.AuthorityVersion)
+	verify := func(permission string) error {
+		t.Helper()
+		_, err := selected.VerifyAndConsume(f.ctx, apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: target.ConfigurationID, ConfigurationRevision: target.ConfigurationRevision, Candidate: target.ID, Secret: secret, RequiredPermissions: []string{permission}, DebitAmount: 1})
+		return err
+	}
+	if err := verify("invoice.read"); err != nil {
+		t.Fatal("the kept permission no longer verifies", err)
+	}
+	if err := verify("invoice.write"); err == nil {
+		t.Fatal("the dropped permission still verifies")
+	}
+	siblingRequest.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	if out, err := selected.VerifyAndConsume(f.ctx, siblingRequest); err != nil || out.Result == nil {
+		t.Fatal("an untouched retained sibling no longer verifies after the narrowing", err)
+	}
+	metadata := apikey.Metadata{}
+	relabelled, err := selected.Update(f.ctx, apikey.UpdateRequest{Authentication: f.caller, IdempotencyKey: key("metadata"), KeyID: sibling.ID, ExpectedVersion: sibling.Version, Name: sibling.Name, Permissions: []string{"invoice.read"}, Metadata: &metadata, Network: "192.0.2.31"})
+	if err != nil || relabelled.Record == nil || len(relabelled.Record.Grant) != 1 || relabelled.Record.ConfigurationRevision != sibling.ConfigurationRevision {
+		t.Fatal("a metadata-only update of a retained key failed or changed its grant", err)
+	}
+	if until, enabled, _ := retainedChild(t, f, target.ConfigurationID); !until.Equal(cutoff) || !enabled {
+		t.Fatal("narrowing or relabelling rewrote the retained row")
+	}
+}
