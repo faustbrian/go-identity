@@ -468,13 +468,6 @@ func (p *creationPhase) admit(ctx context.Context, w kernel.Work, c identity.Com
 	if err := p.requireConfiguration(ctx, w); err != nil {
 		return err
 	}
-	if p.input.RetainedPrevious != nil {
-		// The rotated retained key keeps its exact enabled child and its
-		// cutoff at database time, after the parent and before the key.
-		if err := p.service.withConfiguration(*p.input.RetainedPrevious).requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, p.input.ConfigurationAuthority.Version); err != nil {
-			return err
-		}
-	}
 	if err := p.requirePrevious(ctx, w); err != nil {
 		return err
 	}
@@ -556,6 +549,11 @@ func (p *creationPhase) requireConfigurationFence(ctx context.Context, w kernel.
 		// A live retained key keeps its exact enabled child and its cutoff
 		// at database time; the update writes neither.
 		return p.service.requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, expected)
+	}
+	if p.input.RetainedPrevious != nil && fence.configuration.Spec().ID == p.input.RetainedPrevious.Spec().ID {
+		// A rotated retained key keeps its exact enabled child and its
+		// cutoff at database time; the rotation writes neither.
+		return p.service.withConfiguration(*p.input.RetainedPrevious).requireRetainedAuthority(ctx, w, p.input.Binding.TenantID, expected)
 	}
 	return nil
 }
