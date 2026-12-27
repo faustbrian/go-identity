@@ -42,7 +42,7 @@ func (f FeatureSet) MFAOTPFactorManagement() (mfa.FactorManagementService, error
 type composedMFAOTPManagement struct{ state *storeState }
 
 func (f composedMFAOTPManagement) FactorUpdate(ctx context.Context, r mfa.FactorUpdateRequest) (mfa.FactorUpdateResult, error) {
-	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
+	w, done, err := composedPasswordReset(f).enter(ctx, r.TenantID)
 	if err != nil {
 		return mfa.FactorUpdateResult{}, err
 	}
@@ -59,7 +59,7 @@ func (f composedMFAOTPManagement) RecoverFactorUpdate(ctx context.Context, q ide
 }
 
 func (f composedMFAOTPActive) OtpSend(ctx context.Context, r mfa.OtpSendRequest) (mfa.OtpSendResult, error) {
-	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
+	w, done, err := composedPasswordReset(f).enter(ctx, r.TenantID)
 	if err != nil {
 		return mfa.OtpSendResult{}, err
 	}
@@ -67,7 +67,7 @@ func (f composedMFAOTPActive) OtpSend(ctx context.Context, r mfa.OtpSendRequest)
 	return f.state.features.mfaOTPEnrollment.active.OtpSend(w, r)
 }
 func (f composedMFAOTPActive) OtpVerify(ctx context.Context, r mfa.OtpVerifyRequest) (mfa.OtpVerifyResult, error) {
-	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
+	w, done, err := composedPasswordReset(f).enter(ctx, r.TenantID)
 	if err != nil {
 		return mfa.OtpVerifyResult{}, err
 	}
@@ -78,7 +78,7 @@ func (f composedMFAOTPActive) OtpVerify(ctx context.Context, r mfa.OtpVerifyRequ
 // OTPStepUpRateSource reads the step-up verification's quota policy and
 // original deadline under the graph's startup and tenant guards.
 func (f composedMFAOTPActive) OTPStepUpRateSource(ctx context.Context, r mfa.OtpVerifyRequest) (time.Duration, time.Time, error) {
-	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
+	w, done, err := composedPasswordReset(f).enter(ctx, r.TenantID)
 	if err != nil {
 		return 0, time.Time{}, err
 	}
