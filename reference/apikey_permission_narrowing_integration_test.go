@@ -91,6 +91,33 @@ func (p *referenceAPIKeyNarrowingPolicy) Decide(ctx context.Context, c authoriza
 	return (referenceAPIKeyPolicy{}).Decide(ctx, c)
 }
 
+// proveReferenceAPIKeyNarrowingRefusesLegacy refuses narrowing beside a
+// legacy configuration, whose keys the sweep never converges.
+func proveReferenceAPIKeyNarrowingRefusesLegacy(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
+	t.Helper()
+	candidate, keys := c, *c.APIKey
+	spec := keys.Configuration.Spec()
+	spec.ID, spec.Algorithm, spec.State = "reference-legacy", apikey.AlgorithmLegacySHA256V1, apikey.ConfigurationVerifyOnly
+	legacy, err := apikey.NewConfiguration(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys.LegacyConfiguration = legacy
+	keys.ValidateCanonicalKeyID = func(ctx context.Context, _ apikey.KeyID) error { return ctx.Err() }
+	candidate.APIKey = &keys
+	graph, err := reference.ComposeStores(candidate, deps)
+	if err == nil {
+		bounded, stop := context.WithTimeout(context.Background(), time.Second)
+		_ = graph.Close(bounded)
+		stop()
+		t.Fatal("narrowing composed beside a legacy configuration")
+	}
+	var invalid identity.InvalidInputError
+	if !errors.As(err, &invalid) || invalid.Field != "reference_api_key_permission_narrowing" {
+		t.Fatalf("legacy narrowing refusal: %v", err)
+	}
+}
+
 func configureReferenceAPIKeyNarrowing(c *reference.StoreConfiguration) {
 	c.APIKey.PermissionNarrowing = &reference.APIKeyPermissionNarrowingConfiguration{ActorID: narrowingActor, ActorPolicyNamespace: narrowingNamespace}
 }
@@ -128,6 +155,9 @@ func narrowingGraph(t *testing.T, c reference.StoreConfiguration, deps reference
 
 func (fixture *referenceAPIKeyNarrowingFixture) prove(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workerConfigs []deliverypg.WorkerConfig, origin string, user identity.UserID) {
 	t.Helper()
+	if !fixture.retained {
+		proveReferenceAPIKeyNarrowingRefusesLegacy(t, c, deps)
+	}
 	signin := *c.PasswordSignin
 	signin.Native.Transport, signin.Native.CSRFKey, signin.Native.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
 	c.PasswordSignin, c.HTTPPasswordSignin, c.HTTPAPIKey = &signin, nil, nil
