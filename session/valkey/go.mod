@@ -18,6 +18,7 @@ require (
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/valkey-io/valkey-go v1.0.78
+	go.uber.org/goleak v1.3.0
 )
 
 require (
@@ -40,7 +41,6 @@ require (
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/pressly/goose/v3 v3.30.2 // indirect
-	go.uber.org/goleak v1.3.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.65.0 // indirect

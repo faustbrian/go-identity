@@ -13,6 +13,7 @@ require (
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-oauth-server v0.0.0-20261226031048-3e4c622324b4
 	github.com/faustbrian/go-password/v2 v2.1.0
+	go.uber.org/goleak v1.3.0
 )
 
 require (
@@ -26,7 +27,6 @@ require (
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.2 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
-	go.uber.org/goleak v1.3.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

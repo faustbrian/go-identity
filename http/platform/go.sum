@@ -28,8 +28,6 @@ github.com/faustbrian/go-identity v0.0.0-20261223124605-63c36d4056a2 h1:0Pke3D0l
 github.com/faustbrian/go-identity v0.0.0-20261223124605-63c36d4056a2/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-identity/http v0.0.0-20261223124605-63c36d4056a2 h1:b9dxhBqZmx66GRDNGbpaKZWORLj/I0eK+G6gt895pEw=
 github.com/faustbrian/go-identity/http v0.0.0-20261223124605-63c36d4056a2/go.mod h1:Py6QrWwm+xwuabm7fDJquk0dlbdN/2bNoqsSKLvYHe8=
-github.com/faustbrian/go-identity/session v0.0.0-20261223131910-55a2ef666113 h1:ZVgVMAvZAtUuAlcinRi6i5S/VaY23jcTZOfpS0MKClc=
-github.com/faustbrian/go-identity/session v0.0.0-20261223131910-55a2ef666113/go.mod h1:FpaoKs7b/Ug8XDMcHI/L3aNUI/N8lIBacpuD8Aa8yz8=
 github.com/faustbrian/go-identity/session v0.0.0-20261223152205-e922464b67d3 h1:Aby08KMhS0Qtq424T11Wa+BRpQ1SK80jwNL/PThzEKw=
 github.com/faustbrian/go-identity/session v0.0.0-20261223152205-e922464b67d3/go.mod h1:FpaoKs7b/Ug8XDMcHI/L3aNUI/N8lIBacpuD8Aa8yz8=
 github.com/faustbrian/go-json-schema/v2 v2.0.0 h1:88kzwDCcP8Xo3SaDyUzc6oWtl83id9P6uY/gjgyQ/74=
@@ -62,6 +60,8 @@ github.com/oklog/ulid/v2 v2.1.2 h1:IEclFb9JNvzYA6MW2SCxbLzcHTVsfqm3PrqGQJH5zec=
 github.com/oklog/ulid/v2 v2.1.2/go.mod h1:rcEKHmBBKfef9DhnvX7y1HZBYxjXb0cP5ExxNsTT1QQ=
 github.com/segmentio/ksuid v1.0.4 h1:sBo2BdShXjmcugAMwjugoGUdUV0pcxY5mW4xKRn3v4c=
 github.com/segmentio/ksuid v1.0.4/go.mod h1:/XUiZBD3kVx5SmUOl55voK5yeAbBNNIed+2O73XgrPE=
+github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
+github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.jetify.com/typeid/v2 v2.0.0-alpha.3 h1:T6RPx6bNl10lp0JN2Xz/XcgLZWSlVmL58Xqy9cgTCcc=
 go.jetify.com/typeid/v2 v2.0.0-alpha.3/go.mod h1:zfD1ZDHDJNgXZANsO9jDOD81XRRQ0zAOnDBEHmIV/Gw=
 go.opentelemetry.io/auto/sdk v1.2.2 h1:ErNn7NW2t1F9CFBLb9iyPMyLRbcEd07l5m/StCe9AEE=

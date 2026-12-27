@@ -8,6 +8,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261223124605-63c36d4056a2
 	github.com/faustbrian/go-identity/http v0.0.0-20261223124605-63c36d4056a2
 	github.com/faustbrian/go-identity/session v0.0.0-20261223152205-e922464b67d3
+	go.uber.org/goleak v1.3.0
 )
 
 require (
@@ -25,7 +26,6 @@ require (
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1 // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	go.uber.org/goleak v1.3.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect

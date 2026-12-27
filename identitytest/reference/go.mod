@@ -10,6 +10,7 @@ require (
 	github.com/faustbrian/go-identity/reference v0.0.0-20261221030537-91b850ef3873
 	github.com/faustbrian/go-identity/risk v0.0.0-20261220115733-b33d790b1bc2
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
+	go.uber.org/goleak v1.3.0
 )
 
 require (
@@ -124,7 +125,6 @@ require (
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
-	go.uber.org/goleak v1.3.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
