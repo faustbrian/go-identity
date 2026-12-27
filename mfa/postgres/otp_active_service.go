@@ -35,8 +35,8 @@ type OTPActiveStepUpConfig struct {
 	// configuration identity. Selection grants no proof or recovery authority.
 	AllowedPurposes []auth.Purpose
 	// OrganizationActions explicitly permits proof issuance for these
-	// organization owner actions (identity.organization.archive, restore,
-	// delete or owner-transfer), each consumed only by
+	// organization owner actions (identity.organization.archive, restore or
+	// owner-transfer; deletion stays TOTP-only), each consumed only by
 	// NewOrganizationActionOTPFactorSource for that action. Empty preserves
 	// the configuration identity. Install
 	// OTPOrganizationActionFactorMigrationSource first.
@@ -107,7 +107,8 @@ func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 		return nil, invalidAuthority()
 	}
 	actions, ok := organizationStepUpActions(c.OrganizationActions)
-	if !ok {
+	if !ok || slices.Contains(actions, "identity.organization.delete") {
+		// Deletion stays TOTP-only until its OTP profile exists.
 		return nil, invalidAuthority()
 	}
 	c.OrganizationActions = actions

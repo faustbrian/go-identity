@@ -135,3 +135,15 @@ func TestOrganizationActionSourceRefusesTheOtherProofKind(t *testing.T) {
 		}
 	}
 }
+
+// Deletion stays TOTP-only: an OTP step-up never issues or consumes a delete
+// proof.
+func TestOTPOrganizationActionsExcludeDeletion(t *testing.T) {
+	if otpOrganizationStepUpAction("identity.organization.delete") || !otpOrganizationStepUpAction("identity.organization.archive") {
+		t.Fatal("OTP organization actions include deletion or lost archive")
+	}
+	stepup := &OTPActiveStepUpService{state: &otpActiveState{config: OTPActiveStepUpConfig{OrganizationActions: []auth.Purpose{"identity.organization.delete"}}}}
+	if source, err := NewOrganizationActionOTPFactorSource(stepup, "identity.organization.delete"); err == nil || source != nil {
+		t.Fatal("an OTP delete proof source was built")
+	}
+}

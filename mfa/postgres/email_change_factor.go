@@ -113,7 +113,7 @@ func NewOrganizationActionFactorSource(stepup *TOTPActiveStepUpService, action a
 // source accepts no OTP proof. Construction is IO-free; install
 // OTPOrganizationActionFactorMigrationSource before use.
 func NewOrganizationActionOTPFactorSource(stepup *OTPActiveStepUpService, action auth.Purpose) (*EmailChangeFactorSource, error) {
-	if !organizationStepUpAction(action) || stepup == nil || stepup.state == nil {
+	if !otpOrganizationStepUpAction(action) || stepup == nil || stepup.state == nil {
 		return nil, invalidAuthority()
 	}
 	state := stepup.state
@@ -130,6 +130,12 @@ func NewOrganizationActionOTPFactorSource(stepup *OTPActiveStepUpService, action
 		return nil, err
 	}
 	return &EmailChangeFactorSource{trust: trust, source: source, validator: validator, action: string(action), otp: true}, nil
+}
+
+// otpOrganizationStepUpAction is an organization owner action an OTP step-up
+// may prove: archive, restore or owner transfer. Deletion stays TOTP-only.
+func otpOrganizationStepUpAction(p auth.Purpose) bool {
+	return organizationStepUpAction(p) && p != "identity.organization.delete"
 }
 
 func newActionFactorValidator(trust actionFactorTrust, source *FactorVerificationSource, shared *totpEnrollmentState) (*auth.AuthorityAuthenticator, error) {

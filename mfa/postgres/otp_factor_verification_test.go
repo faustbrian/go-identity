@@ -86,7 +86,7 @@ func TestOTPFactorVerificationRetainsDistinctDisablePurpose(t *testing.T) {
 }
 
 func TestOTPFactorVerificationRetainsOrganizationActionPurposes(t *testing.T) {
-	for _, action := range []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"} {
+	for _, action := range []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.owner-transfer"} {
 		r := otpFactorVerificationFixture(t)
 		r.Original.Proof.Proof.Purpose = action
 		r.Original.Proof.Action = string(action)
@@ -100,9 +100,11 @@ func TestOTPFactorVerificationRetainsOrganizationActionPurposes(t *testing.T) {
 		}
 	}
 	r := otpFactorVerificationFixture(t)
-	r.Original.Proof.Proof.Purpose, r.Original.Proof.Action = "identity.organization.update", "identity.organization.update"
-	if _, err := encodeOTPFactorVerificationRecord(r); err == nil {
-		t.Fatal("a foreign organization purpose was retained as OTP evidence")
+	for _, foreign := range []string{"identity.organization.update", "identity.organization.delete"} {
+		r.Original.Proof.Proof.Purpose, r.Original.Proof.Action = auth.Purpose(foreign), foreign
+		if _, err := encodeOTPFactorVerificationRecord(r); err == nil {
+			t.Fatal("a foreign or TOTP-only organization purpose was retained as OTP evidence", foreign)
+		}
 	}
 }
 
@@ -138,7 +140,7 @@ func FuzzOTPFactorVerificationRecord(f *testing.F) {
 			return
 		}
 		canonical, err := encodeOTPFactorVerificationRecord(got)
-		legacy := got.Schema == 2 && (got.Original.Proof.Action == "identity.mfa.factor-update" || got.Original.Proof.Action == "identity.mfa.disable" || organizationStepUpAction(auth.Purpose(got.Original.Proof.Action)))
+		legacy := got.Schema == 2 && (got.Original.Proof.Action == "identity.mfa.factor-update" || got.Original.Proof.Action == "identity.mfa.disable" || otpOrganizationStepUpAction(auth.Purpose(got.Original.Proof.Action)))
 		recovery := got.Schema == 3 && got.Original.Proof.Action == "identity.mfa.recovery-regenerate"
 		if err != nil || !bytes.Equal(canonical, data) || !legacy && !recovery || got.Original.Proof.Proof.Method != "otp" || len(data) > maximumFactorVerificationRecordBytes {
 			t.Fatal("OTP decoder accepted noncanonical or foreign-profile evidence")
