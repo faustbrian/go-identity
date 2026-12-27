@@ -32,6 +32,9 @@ func TestRetainedRevisionUpdateKeepsRevisionAndCutoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := old.InitializeConfiguration(f.ctx, baselineTenant); err != nil {
+		t.Fatal(err)
+	}
 	target, request := issueReviewRevisionKey(t, f, old, "retained-update-target")
 	sibling, _ := issueReviewRevisionKey(t, f, old, "retained-update-sibling")
 	selected, configuration := adoptReviewRevision(t, f, f.config, apikey.ConfigurationVerifyOnly)
@@ -83,6 +86,9 @@ func TestRetainedRevisionUpdateAcrossCutoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := old.InitializeConfiguration(f.ctx, baselineTenant); err != nil {
+		t.Fatal(err)
+	}
 	target, _ := issueReviewRevisionKey(t, f, old, "cutoff-update-target")
 	sibling, _ := issueReviewRevisionKey(t, f, old, "cutoff-update-sibling")
 	until := time.Now().UTC().Add(3 * time.Second).Truncate(time.Microsecond)
@@ -121,6 +127,9 @@ func TestRetainedRevisionUpdateNarrowsGrant(t *testing.T) {
 	f := setupCreationMetadataConsumer(t)
 	old, err := apikeypg.NewService(f.pool, f.config)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.InitializeConfiguration(f.ctx, baselineTenant); err != nil {
 		t.Fatal(err)
 	}
 	key := func(name string) identity.IdempotencyKey {
