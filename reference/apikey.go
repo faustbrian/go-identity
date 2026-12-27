@@ -53,6 +53,28 @@ func (f FeatureSet) AdoptAPIKeyConfigurationRevision(ctx context.Context, tenant
 	return owner.native.MigrateConfigurationRevision(w, tenant, expectedVersion)
 }
 
+// RetireAPIKeyConfigurationRevision is the trusted deployment step that
+// retires the selected RetainedRevision after its cutoff, so a later
+// revision can be adopted. Call it per tenant until it reports done, with the
+// configuration row's current authority version; it pages the retained
+// tombstones to the current revision, then removes the retained row. It
+// refuses while a live retained key or a retained key's command effect
+// remains: run DeleteExpired and PurgeCommandEvidence first. When it reports
+// done, drop RetainedRevision before adopting again. See apikey/postgres
+// revision.md.
+func (f FeatureSet) RetireAPIKeyConfigurationRevision(ctx context.Context, tenant identity.TenantID, expectedVersion uint64, limit int) (bool, error) {
+	w, done, err := f.state.enterFeature(ctx, false)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	owner := f.state.features.apiKeyStorage()
+	if owner == nil || !owner.retained {
+		return false, identity.InvalidInputError{Field: "reference_api_key_retained_revision"}
+	}
+	return owner.native.RetireConfigurationRevision(w, tenant, expectedVersion, limit)
+}
+
 func (a *APIKeyService) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *apiKeyState, error) {
 	if a == nil || a.state == nil {
 		return nil, nil, nil, identity.UnavailableError{}

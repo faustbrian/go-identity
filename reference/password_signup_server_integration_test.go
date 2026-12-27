@@ -852,6 +852,7 @@ type signupGraphExtensions struct {
 	apiKeyNarrowing                      *referenceAPIKeyNarrowingFixture
 	apiKeyQuotaReduction                 bool
 	apiKeyRetainedManagement             bool
+	apiKeyRetainedRetire                 bool
 	apiKeyQuotaCacheReduction            bool
 	apiKeyUpdate                         bool
 	oauthUserAPIKeyExchange              bool
@@ -6997,6 +6998,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.apiKeyRetainedManagement {
 				proveReferenceAPIKeyRetainedManagement(t, ctx, f, c, deps, workerConfigs, config, origin, user)
+				return
+			}
+			if extensions.apiKeyRetainedRetire {
+				proveReferenceAPIKeyRetainedRetire(t, ctx, f, c, deps, workerConfigs, origin, user)
 				return
 			}
 			if extensions.apiKeyAdministrativeRevocation {

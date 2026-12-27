@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `FeatureSet.RetireAPIKeyConfigurationRevision`, the trusted step that
+  retires the selected `APIKey.RetainedRevision` after its cutoff so a later
+  revision can be adopted. It needs the command-effects key index from the
+  user-anonymization API-key history and refuses while a retained key or its
+  command effect remains; Reference does not yet purge command evidence.
+
 - Breaking: add the capability/postgres anonymization consumer:
   `UserAnonymizationConfiguration.Capability`,
   `FeatureSet.UserAnonymizationCapability` (Contribute,
