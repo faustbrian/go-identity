@@ -85,7 +85,10 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 	if err != nil {
 		t.Fatal("initialized Reference passkey anonymization worker", err)
 	}
-	signup := f.config.Passkey != nil && f.config.Passkey.Signup != nil
+	signup := f.passkeySignupAnonymization
+	if signup && f.passkeySignupRPNamespace == "" {
+		t.Fatal("the passkey signup proof was selected on a graph without composed passkey signup")
+	}
 	signupContexts := func(user string) int {
 		t.Helper()
 		var n int
@@ -104,7 +107,7 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 		// one naming another account.
 		for n, user := range []string{string(scope.UserID), "passkey-signup-neighbor"} {
 			if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity_passkey.signup_contexts(rp_namespace,ceremony_id,tenant_id,admission) VALUES($1,$2,$3,convert_to(jsonb_build_object('User',$4::text)::text,'UTF8'))`,
-				f.config.Passkey.RPNamespace, fmt.Sprintf("UGFzc2tleVNpZ251cEN0e%d", n), string(scope.TenantID), user); err != nil {
+				f.passkeySignupRPNamespace, fmt.Sprintf("UGFzc2tleVNpZ251cEN0e%d", n), string(scope.TenantID), user); err != nil {
 				t.Fatal("seed passkey signup contexts", err)
 			}
 		}
@@ -122,6 +125,9 @@ func proveReferencePasskeyAnonymization(t *testing.T, ctx context.Context, f liv
 	}
 	if got, err := worker.Contribute(ctx, scope, 1); err != nil || got.State != passkeypg.UserAnonymizePending || !got.Held || got.Acknowledgement.Valid() {
 		t.Fatal("a held target must not erase or acknowledge", err, got.State)
+	}
+	if signup && signupContexts(string(scope.UserID)) != 1 {
+		t.Fatal("a hold erased the target's passkey signup context")
 	}
 	if after := readReferencePasskeyRows(t, ctx, f, scope.UserID); after != before {
 		t.Fatal("a hold erased passkey state", after)

@@ -118,7 +118,11 @@ type liveStores struct {
 	webauthnAnonymization bool
 	// passkeyAnonymization runs the passkey consumer proof, ending the
 	// journey like the webauthn proof.
-	passkeyAnonymization           bool
+	passkeyAnonymization bool
+	// passkeySignupAnonymization selects the passkey signup proof, which
+	// needs the graph's composed passkey signup and its RP namespace.
+	passkeySignupAnonymization     bool
+	passkeySignupRPNamespace       string
 	phoneTOTPRollback              bool
 	phoneTOTPCompleted             *bool
 	phoneTrustedDeviceIssuance     *referencePhoneTrustedDeviceIssuanceFixture

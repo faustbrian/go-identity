@@ -1201,6 +1201,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.webauthnAbsent = extensions.anonymizeWebAuthnAbsent
 	f.webauthnAnonymization = extensions.anonymizeWebAuthn
 	f.passkeyAnonymization = extensions.anonymizePasskey
+	f.passkeySignupAnonymization = extensions.anonymizePasskey && extensions.passkeySignup
 	f.phoneSigninCaptchaMFA = extensions.phoneSigninCaptcha != nil && (extensions.phoneSigninCaptcha.mfa || extensions.phoneSigninCaptcha.totp)
 	f.phoneTrustedDeviceIssuance = extensions.phoneTrustedDeviceIssuance
 	f.phonePasswordReset = extensions.phonePasswordReset
@@ -8415,6 +8416,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if extensions.anonymizeCompositionAbsence {
 			proveReferenceUserAnonymizationCompositionAbsence(t, ctx, f, stores)
 			return
+		}
+		if c.Passkey != nil && c.Passkey.Signup != nil {
+			// The passkey proof seeds signup contexts in the graph's namespace.
+			f.passkeySignupRPNamespace = c.Passkey.RPNamespace
 		}
 		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput, extensions.anonymizeRisk)
 		return
