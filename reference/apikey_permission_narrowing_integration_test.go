@@ -101,7 +101,8 @@ func narrowingGraph(t *testing.T, c reference.StoreConfiguration, deps reference
 	t.Helper()
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
-		t.Fatal("narrowing graph composition", err)
+		invalid, _ := errors.AsType[identity.InvalidInputError](err)
+		t.Fatal("narrowing graph composition", err, invalid.Field)
 	}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)

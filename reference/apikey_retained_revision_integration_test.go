@@ -44,9 +44,12 @@ func proveReferenceAPIKeyRetainedManagement(t *testing.T, ctx context.Context, f
 		t.Fatal(err)
 	}
 	caller := referenceAPIKeyBearer(t, ctx, features, c, origin, user)
-	issue := func(name string) (apikey.Record, apikey.Secret) {
+	issue := func(slug, name string) (apikey.Record, apikey.Secret) {
 		t.Helper()
-		key, _ := identity.NewIdempotencyKey([]byte("reference-retained-" + name))
+		key, err := identity.NewIdempotencyKey([]byte("reference-retained-" + slug))
+		if err != nil {
+			t.Fatal(err)
+		}
 		issued, err := owner.Create(ctx, apikey.CreateRequest{Authentication: caller, IdempotencyKey: key, Name: name, Permissions: []string{"invoice.read"}, ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "127.0.0.1"})
 		if err != nil {
 			t.Fatal("Reference key issuance before adoption", err)
@@ -59,8 +62,8 @@ func proveReferenceAPIKeyRetainedManagement(t *testing.T, ctx context.Context, f
 		}
 		return record, secret
 	}
-	quotaKey, quotaSecret := issue("retained quota")
-	rotated, _ := issue("retained rotation")
+	quotaKey, quotaSecret := issue("quota", "retained quota")
+	rotated, _ := issue("rotation", "retained rotation")
 
 	c = referenceRetainedSelection(t, c, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
 	c.HTTPAPIKey = &reference.HTTPAPIKeyConfiguration{Update: true, QuotaReduction: true, SecretNamespace: secretConfig.SecretNamespace, SecretKey: secretConfig.SecretKey}
