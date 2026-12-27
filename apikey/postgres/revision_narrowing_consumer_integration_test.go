@@ -72,3 +72,28 @@ func TestRetainedRevisionSweepSkipsAfterCutoff(t *testing.T) {
 		t.Fatal("a retained key verified after the cutoff", err)
 	}
 }
+
+// A disabled retained row before the cutoff is reported, not skipped: the
+// sweep lists the stale retained key in Failed with a denial, finishes the
+// page and writes nothing. Outside coordinated work a disabled row and a
+// mismatched retained deployment are the same denial, and a silent skip would
+// hide the misconfiguration.
+func TestRetainedRevisionSweepReportsDisabledRow(t *testing.T) {
+	x := setupReductionFixture(t, nil, apikey.PermissionReductionNarrow)
+	cutoff := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+	selected, current := adoptRevisionUntil(t, x.f, x.c, apikey.ConfigurationVerifyOnly, cutoff)
+	retained := current.RetainedRevision.Configuration.Spec()
+	tag, err := x.f.pool.Raw().Exec(x.f.ctx, `UPDATE identity_api_keys.retained_revision SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`, baselineTenant, retained.ID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("retained row was not disabled", err)
+	}
+	events := narrowingEvents(t, x.f)
+	page, err := narrowingSweeper(t, selected, nil).NarrowStalePermissions(x.f.ctx, apikeypg.PermissionNarrowingCursor{}, 16)
+	if !page.Done || page.Narrowed != 0 || len(page.Failed) != 1 || page.Failed[0].KeyID != x.decision.KeyID || !errors.Is(page.Failed[0].Err, apikey.ErrDenied) || !errors.Is(err, page.Failed[0].Err) {
+		t.Fatalf("a disabled retained row was not reported: narrowed=%d failed=%d err=%v", page.Narrowed, len(page.Failed), err)
+	}
+	assertStoredKeyState(t, x.f.ctx, x.f.pool, baselineTenant, x.decision.KeyID, apikey.KeyActive, x.decision.ExpectedKeyVersion, x.decision.ExpectedAuthorityVersion)
+	if narrowingEvents(t, x.f) != events {
+		t.Fatal("a reported key wrote an event")
+	}
+}
