@@ -43,6 +43,28 @@ func (f composedMFAOTPRegeneration) RecoverRecoveryRegenerate(ctx context.Contex
 	return f.state.features.mfaOTPEnrollment.regenerate.RecoverRecoveryRegenerate(w, q, caller)
 }
 
+// MFAOTPOrganizationActionNamespace is the permanent ledger of the OTP
+// proof purposes for organization owner actions.
+const MFAOTPOrganizationActionNamespace = "identity_mfa_otp_organization_actions"
+
+// appendMFAOTPOrganizationActionHistory widens the OTP proof purposes after
+// the recovery-regeneration validation, in its own ledger.
+func appendMFAOTPOrganizationActionHistory(ctx context.Context, catalog []migrationHistory, index int) ([]migrationHistory, error) {
+	regeneration, err := (mfapg.OTPRecoveryRegenerationMigrationSource{Base: fixedMigrationSource(catalog[index].history), Version: 26, ValidationVersion: 27}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := (mfapg.OTPOrganizationActionFactorMigrationSource{Base: fixedMigrationSource(regeneration), Version: 43, ValidationVersion: 44, CutoverVersion: 45}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: MFAOTPOrganizationActionNamespace, history: steps[len(steps)-3:],
+		owners: map[migrations.Version]ModuleID{43: "identity/mfa/postgres", 44: "identity/mfa/postgres", 45: "identity/mfa/postgres"},
+		guards: []migrationGuard{
+			{version: 45, schema: "identity_mfa", constraints: []string{"otp_factor_verifications.otp_factor_verifications_used_purpose_check"}, constraintValue: "identity.organization.owner-transfer"},
+		}}), nil
+}
+
 func appendMFAOTPRegenerationHistory(ctx context.Context, catalog []migrationHistory, index int) ([]migrationHistory, error) {
 	// Retain the complete published disable prefix before this independent
 	// suffix. A later disable selection must not narrow the installed constraint;

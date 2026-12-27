@@ -62,6 +62,9 @@ type mfaOTPEnrollmentState struct {
 	disable      *mfapg.DisableService
 	regenerate   *mfapg.RecoveryRegenerationService
 	replacement  *mfaOTPReplacementState
+	// organizationActions reports that the OTP step-up issues organization
+	// owner action proofs, which select their proof-purpose history.
+	organizationActions bool
 }
 
 func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState, evaluation risk.Evaluator, reset *passwordpg.ResetService, locales *localePreferenceState) (*mfaOTPEnrollmentState, error) {

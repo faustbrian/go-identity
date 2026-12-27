@@ -513,6 +513,10 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 			proveOTPInventoryCorruption(t, ctx, f, features, issued, binding.UserID)
 		}
 	}
+	if f.organizationOTPOwner != nil {
+		f.organizationOTPOwner(t, ctx, f, features, workers, client, base, origin, issued, csrf, factor, binding.UserID, messages)
+		return
+	}
 	if f.config.MFAOTPEnrollment.ActiveStepUp != nil {
 		replaced := false
 		var replace func(mfa.FactorUpdateRequest)

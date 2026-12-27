@@ -28,7 +28,11 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 		owners[17] = "identity/mfa/postgres"
 		catalog[i] = migrationHistory{namespace: h.namespace, history: steps, owners: owners, guards: append(append([]migrationGuard(nil), h.guards...), migrationGuard{version: 17, schema: "identity_mfa", tables: []string{"otp_factor_verifications"}})}
 		otp := s.state.features.mfaOTPEnrollment
-		if otp.manage != nil || otp.disable != nil || otp.regenerate != nil {
+		// Organization owner action proofs extend the recovery-regeneration
+		// CHECK, so they select its schema predecessors without selecting
+		// any of those services.
+		organizationSelected := otp.organizationActions
+		if otp.manage != nil || otp.disable != nil || otp.regenerate != nil || organizationSelected {
 			steps, err = (mfapg.OTPFactorManagementMigrationSource{Base: fixedMigrationSource(steps), Version: 18}).Load(ctx)
 			if err != nil {
 				return nil, err
@@ -37,7 +41,7 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 			catalog[i].history = steps
 			catalog[i].guards = append(catalog[i].guards, migrationGuard{version: 18, schema: "identity_mfa", tables: []string{"otp_factor_update_effects"}, columns: []string{"otp_factors.label"}})
 			replacementSelected := otp.replacement != nil
-			if otp.disable != nil || replacementSelected || otp.regenerate != nil || otp.manage.RemovalConfigured() {
+			if otp.disable != nil || replacementSelected || otp.regenerate != nil || organizationSelected || otp.manage.RemovalConfigured() {
 				steps, err = (mfapg.OTPFactorRemovalMigrationSource{Base: fixedMigrationSource(steps), Version: 19}).Load(ctx)
 				if err != nil {
 					return nil, err
@@ -48,7 +52,7 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 			}
 			// Keep the full existing prefix before replacement so a later
 			// disable selection cannot insert an older step into its ledger.
-			if otp.disable != nil || replacementSelected || otp.regenerate != nil {
+			if otp.disable != nil || replacementSelected || otp.regenerate != nil || organizationSelected {
 				steps, err = (mfapg.OTPDisableMigrationSource{Base: fixedMigrationSource(steps), Version: 20}).Load(ctx)
 				if err != nil {
 					return nil, err
@@ -63,8 +67,14 @@ func (s StoreSet) otpActiveMigrationCatalog(ctx context.Context, catalog []migra
 					return nil, err
 				}
 			}
-			if otp.regenerate != nil {
+			if otp.regenerate != nil || organizationSelected {
 				catalog, err = appendMFAOTPRegenerationHistory(ctx, catalog, i)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if organizationSelected {
+				catalog, err = appendMFAOTPOrganizationActionHistory(ctx, catalog, i)
 				if err != nil {
 					return nil, err
 				}

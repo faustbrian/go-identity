@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- OTP-enrolled organization owners archive, restore and transfer ownership
+  with an action-bound OTP step-up proof. Listing the actions in
+  `MFAOTPEnrollmentConfiguration.ActiveStepUp.Native.OrganizationActions`
+  selects the go-organization OTP owner profiles under the step-up's
+  audience (an audience mismatch is refused with
+  `reference_organization_otp_primary`), lets the OTP issuer send those
+  challenges, resolves their proof IDs in the OTP proof store, and installs
+  the OTP proof-purpose history in its own ledger
+  (`MFAOTPOrganizationActionNamespace`, versions 43-45) together with its
+  OTP predecessor histories. An OTP-only graph composes these profiles
+  without a TOTP step-up. The OTP step-up has no HTTP route yet; its proofs
+  come from `FeatureSet.MFAOTPActiveStepUp`.
+
 - Breaking: the deletion closure records an acknowledgement only under its
   own consumer's evidence keys. Each composed consumer the reconciler does
   not run needs its own keys in

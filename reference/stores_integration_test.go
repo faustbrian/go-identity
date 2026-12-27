@@ -105,6 +105,10 @@ type liveStores struct {
 	phoneSigninCaptchaMFA          bool
 	identifierLastLogin            *referenceIdentifierLastLoginFixture
 	deviceLastLogin                *referenceDeviceLastLoginFixture
+	// organizationOTPOwner receives the OTP-completed session in place of
+	// the OTP enrollment journey's active step-up and logout steps.
+	organizationOTPOwner       func(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, factor mfa.FactorID, user identity.UserID, messages <-chan string)
+	organizationOTPOwnerCalled *bool
 	// mfaEnableKey replaces the enrollment idempotency key for a journey
 	// that enrolls a second time in one graph.
 	mfaEnableKey string

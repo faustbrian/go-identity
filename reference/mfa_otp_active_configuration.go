@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	authentication "github.com/faustbrian/go-authentication/v2"
 	auth "github.com/faustbrian/go-authentication/v3"
@@ -84,7 +85,7 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 		if readErr != nil {
 			return invalid
 		}
-		issuer, err = otppg.NewMFAActiveIssuerForPurposesWithPreferredLocale(issuerConfig, native.AllowedPurposes, func(ctx context.Context, tenant identity.TenantID, user identity.UserID, bearer authentication.BearerCredential) (string, error) {
+		issuer, err = otppg.NewMFAActiveIssuerForPurposesWithPreferredLocale(issuerConfig, otpIssuerPurposes(native), func(ctx context.Context, tenant identity.TenantID, user identity.UserID, bearer authentication.BearerCredential) (string, error) {
 			preference, err := reader.Read(ctx, bearer, i18n.PreferenceKey{TenantID: tenant, SubjectID: user})
 			if errors.As(err, new(i18n.PreferenceNotFoundError)) {
 				return "", nil
@@ -93,13 +94,14 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 		})
 		createActive = mfapg.NewOTPActiveStepUpServiceWithPreparedGeneration
 	} else {
-		issuer, err = otppg.NewMFAActiveIssuerForPurposes(issuerConfig, native.AllowedPurposes)
+		issuer, err = otppg.NewMFAActiveIssuerForPurposes(issuerConfig, otpIssuerPurposes(native))
 	}
 	if err != nil {
 		return err
 	}
 	native.Primary, native.Issuance = primary, issuer
 	state.active, err = createActive(state.enable, native)
+	state.organizationActions = len(native.OrganizationActions) != 0
 	if err != nil {
 		return err
 	}
@@ -187,4 +189,19 @@ func (MFAOTPActiveStepUpConfiguration) MarshalJSON() ([]byte, error) {
 // MarshalText rejects implicit configuration export.
 func (MFAOTPActiveStepUpConfiguration) MarshalText() ([]byte, error) {
 	return nil, identity.ForbiddenError{}
+}
+
+// otpIssuerPurposes is the OTP challenge issuer's closed action selection:
+// the step-up's MFA purposes and its organization owner actions. With no
+// organization action it is exactly the MFA purposes, keeping the issuer's
+// configuration identity.
+func otpIssuerPurposes(native mfapg.OTPActiveStepUpConfig) []auth.Purpose {
+	if len(native.OrganizationActions) == 0 {
+		return native.AllowedPurposes
+	}
+	purposes := slices.Clone(native.AllowedPurposes)
+	if len(purposes) == 0 {
+		purposes = []auth.Purpose{"identity.mfa.factor-update"}
+	}
+	return append(purposes, native.OrganizationActions...)
 }

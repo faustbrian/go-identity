@@ -7,6 +7,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v3"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"io"
+	"slices"
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
@@ -208,7 +209,7 @@ type organizationState struct {
 	teamSelectionSchema   string
 }
 
-func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState, mfaOwner *mfaEnrollmentState, profiles referenceWorkflowProfiles) (*organizationState, error) {
+func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState, mfaOwner *mfaEnrollmentState, otpOwner *mfaOTPEnrollmentState, profiles referenceWorkflowProfiles) (*organizationState, error) {
 	if c.Organization == nil {
 		return nil, nil
 	}
@@ -255,7 +256,9 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		return nil, identity.InvalidInputError{Field: "reference_organization_profile"}
 	}
 	totpPrimary := func(primary passwordpg.ActionPrimaryConfig) (*passwordpg.ActionPrimarySource, error) {
-		if !mfa {
+		// An OTP-only graph has no TOTP step-up: its owners use the OTP
+		// profiles alone.
+		if !mfa || c.MFAEnrollment == nil && otpOwner != nil && otpOwner.active != nil {
 			return nil, nil
 		}
 		// The step-up's proofs carry its one audience, so the action's
@@ -270,6 +273,26 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		source, err := passwordpg.NewActionTOTPPrimarySource(proofs.native, factor, primary)
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
+		}
+		return source, nil
+	}
+	// otpPrimary is the action's OTP-enrolled owner profile, selected only
+	// when the OTP step-up issues proofs for that action.
+	otpPrimary := func(primary passwordpg.ActionPrimaryConfig) (*passwordpg.ActionPrimarySource, error) {
+		if !mfa || otpOwner == nil || otpOwner.active == nil || c.MFAOTPEnrollment == nil || c.MFAOTPEnrollment.ActiveStepUp == nil ||
+			!slices.Contains(c.MFAOTPEnrollment.ActiveStepUp.Native.OrganizationActions, auth.Purpose(primary.Action)) {
+			return nil, nil
+		}
+		if primary.Audience != c.MFAOTPEnrollment.ActiveStepUp.Native.Audience {
+			return nil, identity.InvalidInputError{Field: "reference_organization_otp_primary"}
+		}
+		factor, err := mfapg.NewOrganizationActionOTPFactorSource(otpOwner.active, auth.Purpose(primary.Action))
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_otp_primary"}
+		}
+		source, err := passwordpg.NewActionTOTPPrimarySource(proofs.native, factor, primary)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_otp_primary"}
 		}
 		return source, nil
 	}
@@ -317,6 +340,9 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		if admission.OwnerTransferTOTPPrimary, err = totpPrimary(primary); err != nil {
 			return nil, err
 		}
+		if admission.OwnerTransferOTPPrimary, err = otpPrimary(primary); err != nil {
+			return nil, err
+		}
 		n.Core.OwnerTransferAudience = primary.Audience
 	}
 	if n.Lifecycle != nil {
@@ -336,6 +362,12 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 			return nil, err
 		}
 		if admission.RestoreTOTPPrimary, err = totpPrimary(restore); err != nil {
+			return nil, err
+		}
+		if admission.ArchiveOTPPrimary, err = otpPrimary(archive); err != nil {
+			return nil, err
+		}
+		if admission.RestoreOTPPrimary, err = otpPrimary(restore); err != nil {
 			return nil, err
 		}
 		n.Core.Lifecycle = organization.LifecycleConfig{Version: 1, ProofAudience: archive.Audience}
@@ -421,11 +453,20 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if n.Lifecycle != nil || n.OwnerTransfer != nil {
 		state.actionProofs = proofs.proofs
 		if mfa {
-			factors, err := mfapg.NewFactorVerificationSource(d.PostgreSQL, min(n.Core.MaximumDuration, 5*time.Second))
-			if err != nil {
-				return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
+			resolver := organizationActionProofs{password: proofs.proofs}
+			if admission.ArchiveTOTPPrimary != nil || admission.RestoreTOTPPrimary != nil || admission.OwnerTransferTOTPPrimary != nil {
+				resolver.factors, err = mfapg.NewFactorVerificationSource(d.PostgreSQL, min(n.Core.MaximumDuration, 5*time.Second))
+				if err != nil {
+					return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
+				}
 			}
-			state.actionProofs = organizationActionProofs{password: proofs.proofs, factors: factors}
+			if admission.ArchiveOTPPrimary != nil || admission.RestoreOTPPrimary != nil || admission.OwnerTransferOTPPrimary != nil {
+				resolver.otpFactors, err = mfapg.NewOTPFactorVerificationSource(d.PostgreSQL, min(n.Core.MaximumDuration, 5*time.Second))
+				if err != nil {
+					return nil, identity.InvalidInputError{Field: "reference_organization_otp_primary"}
+				}
+			}
+			state.actionProofs = resolver
 		}
 	}
 	if n.Lifecycle != nil {
@@ -483,12 +524,15 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 }
 
 // organizationActionProofs resolves an owner action's proof ID in the
-// password proof store and, when absent there, in the factor proof store;
-// each store holds distinct random IDs and the action owner authenticates
-// the record it gets. Any other store error is returned as is.
+// password proof store and, when absent there, in the TOTP and then, when
+// OTP profiles are selected, the OTP factor proof store; each store holds
+// distinct random IDs and the action owner authenticates the record it
+// gets, refusing one of another kind. Any other store error is returned as
+// is.
 type organizationActionProofs struct {
-	password *passwordpg.Repository
-	factors  *mfapg.FactorVerificationSource
+	password   *passwordpg.Repository
+	factors    *mfapg.FactorVerificationSource
+	otpFactors *mfapg.FactorVerificationSource
 }
 
 func (p organizationActionProofs) Reauthentication(ctx context.Context, id auth.ProofID) (auth.SignedReauthenticationRecord, error) {
@@ -496,5 +540,14 @@ func (p organizationActionProofs) Reauthentication(ctx context.Context, id auth.
 	if !errors.Is(err, auth.ErrInvalidProof) {
 		return record, err
 	}
-	return p.factors.Reauthentication(ctx, id)
+	for _, store := range []*mfapg.FactorVerificationSource{p.factors, p.otpFactors} {
+		if store == nil {
+			continue
+		}
+		record, err = store.Reauthentication(ctx, id)
+		if !errors.Is(err, auth.ErrInvalidProof) {
+			return record, err
+		}
+	}
+	return record, err
 }

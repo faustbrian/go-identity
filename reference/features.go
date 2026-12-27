@@ -1246,7 +1246,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner, profiles)
+	// Organization owner actions may take OTP step-up proofs, so the OTP
+	// owner is composed first.
+	mfaOTPEnrollmentOwner, err := composeMFAOTPEnrollment(c, d, passwordVerificationOwner, evaluator, resetOwner, localePreferences)
+	if err != nil {
+		return err
+	}
+	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, profiles)
 	if err != nil {
 		return err
 	}
@@ -1933,10 +1939,6 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	if phoneSigninOwner != nil && phoneSigninOwner.totp != nil {
 		migrationConfig.passwordMFA, migrationConfig.passwordTOTP = true, true
-	}
-	mfaOTPEnrollmentOwner, err := composeMFAOTPEnrollment(c, d, passwordVerificationOwner, evaluator, resetOwner, localePreferences)
-	if err != nil {
-		return err
 	}
 	if c.RetainSecurityKeyEnrollmentHistory && c.SecurityKeys == nil {
 		return identity.InvalidInputError{Field: "reference_security_key_enrollment_history"}

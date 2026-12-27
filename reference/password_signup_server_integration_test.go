@@ -976,23 +976,28 @@ type signupGraphExtensions struct {
 	organizationMFAInvitationMine      *referenceOrganizationMFAInvitationMineWitness
 	organizationMFA                    bool
 	organizationMFAOwner               bool
-	organizationMFATeam                bool
-	organizationMFAReadHTTP            organizationMFAReadHTTPWitness
-	organizationMFAOTPBearer           *referenceOTPBearerSelectionWitness
-	organizationMFASelfListHTTP        bool
-	organizationMFATeamListHTTP        bool
-	organizationPasskeyRead            func(context.Context, liveStores, reference.StoreConfiguration, session.Credential, identity.UserID) func()
-	organizationPasskeyReadHTTP        organizationPasskeyReadHTTPWitness
-	organizationOAuthReadHTTP          organizationOAuthReadHTTPWitness
-	organizationOTPRead                *referenceOrganizationOTPReadFixture
-	phoneEnrollment                    bool
-	phonePassword                      bool
-	phonePasswordToolkit               string
-	phoneSigninCaptcha                 *referencePhoneSigninCaptchaJourney
-	usernameSignupCaptcha              usernameSignupCaptchaWitness
-	usernameSigninCaptcha              *referenceUsernameSigninCaptchaJourney
-	phoneTOTP                          bool
-	phoneTOTPOnly                      bool
+	// organizationMFAOTPOwner adds the OTP owner profiles beside the TOTP
+	// ones and hands the OTP-completed session to the OTP owner journey.
+	organizationMFAOTPOwner bool
+	// organizationOTPOwnerCalled records that the OTP owner journey ran.
+	organizationOTPOwnerCalled  *bool
+	organizationMFATeam         bool
+	organizationMFAReadHTTP     organizationMFAReadHTTPWitness
+	organizationMFAOTPBearer    *referenceOTPBearerSelectionWitness
+	organizationMFASelfListHTTP bool
+	organizationMFATeamListHTTP bool
+	organizationPasskeyRead     func(context.Context, liveStores, reference.StoreConfiguration, session.Credential, identity.UserID) func()
+	organizationPasskeyReadHTTP organizationPasskeyReadHTTPWitness
+	organizationOAuthReadHTTP   organizationOAuthReadHTTPWitness
+	organizationOTPRead         *referenceOrganizationOTPReadFixture
+	phoneEnrollment             bool
+	phonePassword               bool
+	phonePasswordToolkit        string
+	phoneSigninCaptcha          *referencePhoneSigninCaptchaJourney
+	usernameSignupCaptcha       usernameSignupCaptchaWitness
+	usernameSigninCaptcha       *referenceUsernameSigninCaptchaJourney
+	phoneTOTP                   bool
+	phoneTOTPOnly               bool
 	// phoneTOTPHTTP completes phone/password TOTP over HTTPS instead of the
 	// native owner.
 	phoneTOTPHTTP bool
@@ -2485,6 +2490,26 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.mfaOTPEnrollment {
 		maximumSends := uint32(3)
+		if extensions.organizationMFAOTPOwner {
+			// The owner journey's three action challenges are six credential
+			// mutations (send and verify) in one session, above the fixture
+			// policy's five per window. Keep the limit, but let earlier
+			// charges expire across the journey's 31-second resend waits.
+			admitted, err := c.Velocity.Native.Policy.Admit("identity.mfa.otp-send")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixturePolicy := registrationRiskPolicyConfig(admitted.PolicyVersion, false)
+			for i := range fixturePolicy.Profiles {
+				if p := &fixturePolicy.Profiles[i]; p.Class == risk.CredentialMutation {
+					p.Window, p.EvidenceTTL = 15*time.Second, 15*time.Second
+				}
+			}
+			c.Velocity.Native.Policy, err = risk.NewPolicy(fixturePolicy)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		if extensions.mfaOTPReplacement != nil {
 			// Setup, original sign-in, replacement, and successor sign-in
 			// deliberately share a single native per-recipient MFA budget.
@@ -2623,6 +2648,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationMFAOwner {
 		configureReferenceOrganizationMFAOwner(&c)
+	}
+	if extensions.organizationMFAOTPOwner {
+		configureReferenceOrganizationMFAOTPOwner(&c)
+		f.organizationOTPOwner = proveReferenceOrganizationMFAOTPOwnerHTTPS
+		f.organizationOTPOwnerCalled = extensions.organizationOTPOwnerCalled
 	}
 	if extensions.activeStepUpHTTP {
 		c.HTTPMFAActiveStepUp = &reference.HTTPMFAActiveStepUpConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, VerificationNamespace: "reference-mfa-step-up-http", VerificationKey: [32]byte{195}}
@@ -6512,7 +6542,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSSOProviderRegistrationHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf, protocol, history)
 		}
 	}
-	if extensions.organization {
+	// The OTP owner journey runs on the OTP-completed session instead of the
+	// organization journeys that follow email sign-in.
+	if extensions.organization && !extensions.organizationMFAOTPOwner {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.organizationFields != nil {
 				extensions.organizationFields.prove(t, ctx, c, deps, workerConfigs, config, features, cookies, csrf)
