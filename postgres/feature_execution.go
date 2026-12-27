@@ -1564,6 +1564,7 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			var selected bool
 			success, selected, e = adminPasswordSetSuccessAudit(ctx, p, command, now)
 			if !selected {
+				declaredAudit = withPasswordCompromiseReasonReference(w, declaredAudit)
 				success, e = featureMutationAuditsWith(ctx, p, now, "committed", declaredAudit)
 				w.state.featureAuditValues = declaredAudit
 			}

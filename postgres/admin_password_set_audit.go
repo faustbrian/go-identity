@@ -95,7 +95,63 @@ func buildAdminPasswordSetSuccessAudit(ctx context.Context, b identity.CommandBi
 }
 
 func validAdminPasswordSetAuditAttribute(r audit.Record, subject, reason string) bool {
+	if r.Action() == passwordCompromiseAuditAction {
+		// The operator's compromise reason travels only as the free-text
+		// reference; its text is stored beside the record and erasable.
+		return r.Outcome() == audit.OutcomeSucceeded && subject == "credential" && r.Subject().Type() == subject && r.Attributes()["retention.class"] == "protected" && reason == AuditFreeTextReference
+	}
 	return r.Action() == identity.AdminPasswordSetOperation().OperationID && r.Outcome() == audit.OutcomeSucceeded && r.ReasonCode() == "completed" && subject == "credential" && r.Subject().Type() == subject && r.Attributes()["retention.class"] == "protected" && len(reason) > 0 && len(reason) <= 1024 && utf8.ValidString(reason)
+}
+
+// passwordCompromiseAuditAction is the native password compromise owner's
+// security-event audit action, which carries the operator's reason as free
+// text.
+const passwordCompromiseAuditAction = "identity.password.mark_compromised"
+
+// withPasswordCompromiseReasonReference adds the admin.reason free-text
+// reference to a native password compromise's success audit attributes when
+// its command carries an operator reason and the composition stores audit
+// free text; the reason itself is staged beside the record, never in it.
+// Otherwise the attributes are unchanged.
+func withPasswordCompromiseReasonReference(w Work, declared map[string]string) map[string]string {
+	if w.state == nil || w.state.feature == nil || w.state.feature.Operation.OperationID != identity.PasswordCompromiseOperationID || !workHasAuditFreeTextContributor(w) {
+		return declared
+	}
+	if _, ok := stagedAdminPasswordSetReason(w); !ok {
+		return declared
+	}
+	out := make(map[string]string, len(declared)+1)
+	for key, value := range declared {
+		out[key] = value
+	}
+	out["admin.reason"] = AuditFreeTextReference
+	return out
+}
+
+// passwordCompromiseCommandReason returns the operator reason bound into a
+// native password compromise command: exactly one admin.reason text field
+// of 1..1024 valid UTF-8 bytes.
+func passwordCompromiseCommandReason(w Work) (string, bool) {
+	native := ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}
+	if w.state.feature.Operation.OperationID != identity.PasswordCompromiseOperationID || w.state.feature.Contributor != native {
+		return "", false
+	}
+	spec, ok := w.state.counterCommand.Feature()
+	if !ok || spec.Binding != w.state.binding || spec.Operation != w.state.feature.Operation {
+		return "", false
+	}
+	var reason string
+	var found bool
+	for _, field := range spec.Fields {
+		if field.Name != "admin.reason" {
+			continue
+		}
+		if found || field.Value.Kind != identity.FeatureText {
+			return "", false
+		}
+		reason, found = field.Value.Text, true
+	}
+	return reason, found && len(reason) > 0 && len(reason) <= 1024 && utf8.ValidString(reason)
 }
 
 // validAdminPasswordSetStagedReason admits only the free-text reference, for
@@ -109,10 +165,15 @@ func validAdminPasswordSetStagedReason(w Work, reference string) bool {
 	return ok
 }
 
-// stagedAdminPasswordSetReason returns the original command's reason.
+// stagedAdminPasswordSetReason returns the original command's operator
+// reason: the administrator password set's, or the native password
+// compromise's.
 func stagedAdminPasswordSetReason(w Work) (string, bool) {
-	if w.state == nil || w.state.feature == nil || w.state.feature.Operation != identity.AdminPasswordSetOperation() || w.state.counterCommand == nil {
+	if w.state == nil || w.state.feature == nil || w.state.counterCommand == nil {
 		return "", false
+	}
+	if w.state.feature.Operation != identity.AdminPasswordSetOperation() {
+		return passwordCompromiseCommandReason(w)
 	}
 	command := *w.state.counterCommand
 	spec, ok := command.AdminPasswordSetFeature()

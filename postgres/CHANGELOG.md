@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The protected security audit admits `admin.reason` for the native password
+  compromise (`identity.password.mark_compromised`), as it does for the
+  administrator password set: the record carries only
+  `AuditFreeTextReference`, and the operator reason, exactly one
+  `admin.reason` text field of 1..1024 valid UTF-8 bytes on the original
+  `identity.password.mark-compromised` command, is staged as erasable audit
+  free text for the credential owner. The kernel adds the reference to the
+  compromise success audit only when the composition registers a free-text
+  audit contributor; without one the audit is unchanged and the reason is
+  not recorded.
+
 - Add `UserAnonymizeOTPApplication`, the kernel's application of the
   `identity/otp` anonymization acknowledgement, read through a trusted
   `UserAnonymizeOTPCompletionSource` such as otp/postgres
