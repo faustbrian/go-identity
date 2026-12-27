@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -21,8 +23,23 @@ var valkeyTLSCluster3Ranges = [3][2]string{{"0", "5460"}, {"5461", "10922"}, {"1
 // verifies it against the lease CA. It exports VALKEY_TLS_CLUSTER3_* and can
 // share a lease with the other Valkey fixtures.
 func startValkeyTLSCluster3(ctx context.Context, manager Manager, lease *Lease, token string) error {
-	if _, taken := lease.environment["VALKEY_TLS_CLUSTER3_ENDPOINT"]; taken {
-		return errors.New("valkey-tls-cluster3 can appear only once in a lease")
+	return startValkeyTLSClusterShards(ctx, manager, lease, token, false)
+}
+
+// startValkeyTLSCluster3Replicas is valkey-tls-cluster3 with one TLS replica
+// per primary, each following its primary over TLS and announcing localhost
+// and its own published port. It exports VALKEY_TLS_CLUSTER3R_*.
+func startValkeyTLSCluster3Replicas(ctx context.Context, manager Manager, lease *Lease, token string) error {
+	return startValkeyTLSClusterShards(ctx, manager, lease, token, true)
+}
+
+func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Lease, token string, replicas bool) error {
+	prefix, name := "VALKEY_TLS_CLUSTER3_", "cluster3"
+	if replicas {
+		prefix, name = "VALKEY_TLS_CLUSTER3R_", "cluster3r"
+	}
+	if _, taken := lease.environment[prefix+"ENDPOINT"]; taken {
+		return errors.New("valkey-tls-" + name + " can appear only once in a lease")
 	}
 	if manager.Workspace == "" || !filepath.IsAbs(manager.Workspace) {
 		return errors.New("TLS Valkey requires an absolute task workspace")
@@ -34,10 +51,10 @@ func startValkeyTLSCluster3(ctx context.Context, manager Manager, lease *Lease, 
 	if len(password) != 48 || !hexSecret(password) {
 		return errors.New("TLS Valkey secret generator returned malformed data")
 	}
-	base := "golib-valkey-tls-cluster3-" + token
+	base := "golib-valkey-tls-" + name + "-" + token
 	topology := valkeyTLSTopology{
 		network: base, primary: base + "-a", replica: base + "-b",
-		directory: filepath.Join(manager.Workspace, "valkey-tls-cluster3-"+token), cluster: true,
+		directory: filepath.Join(manager.Workspace, "valkey-tls-"+name+"-"+token), cluster: true,
 	}
 	if err := writeValkeyTLSFiles(manager, topology, password); err != nil {
 		return err
@@ -47,13 +64,44 @@ func startValkeyTLSCluster3(ctx context.Context, manager Manager, lease *Lease, 
 	}
 	lease.networks = append(lease.networks, topology.network)
 	nodes := []string{base + "-a", base + "-b", base + "-c"}
+	if replicas {
+		nodes = append(nodes, base+"-ra", base+"-rb", base+"-rc")
+	}
+	// Each node listens on its own free host port P inside its container too,
+	// published as 127.0.0.1:P:P. The port it announces is then reachable both
+	// from the host and from the other nodes, so replicas can follow over the
+	// task network and host clients can reach every announced endpoint.
 	ports := make([]string, len(nodes))
 	addresses := make([]string, len(nodes))
+	baseConfig, err := os.ReadFile(filepath.Join(topology.directory, "primary.conf"))
+	if err != nil {
+		return fmt.Errorf("read TLS Valkey cluster configuration: %w", err)
+	}
+	for i := range nodes {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return fmt.Errorf("reserve TLS Valkey cluster port: %w", err)
+		}
+		_, ports[i], _ = net.SplitHostPort(listener.Addr().String())
+		_ = listener.Close()
+	}
+	files := manager.Files
+	if files == nil {
+		files = operatingFiles{}
+	}
 	for i, node := range nodes {
+		config := string(baseConfig) + "tls-port " + ports[i] + "\ncluster-announce-hostname " + valkeyTLSServerName + "\n"
+		if i >= 3 {
+			config += "tls-replication yes\nmasterauth " + password + "\n"
+		}
+		file := fmt.Sprintf("node-%d.conf", i)
+		if err := files.WriteFile(filepath.Join(topology.directory, file), []byte(config), 0o600); err != nil {
+			return fmt.Errorf("write TLS Valkey cluster node configuration: %w", err)
+		}
 		diagnostic := newBoundedDiagnosticWriter(password)
 		if err := manager.Process(ctx, "docker", []string{
 			"create", "--name", node, "--network", topology.network, "--network-alias", node,
-			"-p", "127.0.0.1::6379", "--mount", "type=tmpfs,destination=/data",
+			"-p", "127.0.0.1:" + ports[i] + ":" + ports[i], "--mount", "type=tmpfs,destination=/data",
 			"--mount", "type=bind,source=" + topology.directory + ",target=" + valkeyTLSMountPoint + ",readonly",
 			valkeyImage, valkeyTLSServerBinary, valkeyTLSConfiguration,
 		}, nil, io.Discard, &diagnostic); err != nil {
@@ -61,17 +109,14 @@ func startValkeyTLSCluster3(ctx context.Context, manager Manager, lease *Lease, 
 		}
 		lease.containers = append(lease.containers, node)
 		if err := manager.Process(ctx, "docker", []string{
-			"cp", filepath.Join(topology.directory, "primary.conf"), node + ":" + valkeyTLSConfiguration,
+			"cp", filepath.Join(topology.directory, file), node + ":" + valkeyTLSConfiguration,
 		}, nil, io.Discard, &diagnostic); err != nil {
 			return fmt.Errorf("copy TLS Valkey cluster configuration: %w", serviceProcessError(err, &diagnostic))
 		}
 		if err := manager.Process(ctx, "docker", []string{"start", node}, nil, io.Discard, &diagnostic); err != nil {
 			return fmt.Errorf("start TLS Valkey cluster node: %w", serviceProcessError(err, &diagnostic))
 		}
-		if ports[i], err = manager.containerPort(ctx, node, 6379); err != nil {
-			return fmt.Errorf("read TLS Valkey cluster node port: %w", err)
-		}
-		if err := manager.waitValkeyTLS(ctx, node, password, []string{"PING"}, "PONG"); err != nil {
+		if err := manager.waitValkeyTLSPort(ctx, node, password, ports[i], []string{"PING"}, "PONG"); err != nil {
 			return fmt.Errorf("TLS Valkey cluster node did not become ready: %w", err)
 		}
 		var output boundedWriter
@@ -84,16 +129,15 @@ func startValkeyTLSCluster3(ctx context.Context, manager Manager, lease *Lease, 
 			return errors.New("TLS Valkey cluster node address is malformed")
 		}
 		addresses[i] = address.String()
-		// Each node announces the host-published TLS port under the hostname
-		// the lease certificate names; the cluster bus stays on the network.
-		for _, setting := range [][]string{
-			{"CONFIG", "SET", "cluster-announce-hostname", valkeyTLSServerName},
-			{"CONFIG", "SET", "cluster-announce-tls-port", ports[i]},
-			{"CONFIG", "SET", "cluster-preferred-endpoint-type", "hostname"},
-			{"CLUSTER", "SET-CONFIG-EPOCH", fmt.Sprint(i + 1)},
-			{"CLUSTER", "ADDSLOTSRANGE", valkeyTLSCluster3Ranges[i][0], valkeyTLSCluster3Ranges[i][1]},
-		} {
-			if err := manager.waitValkeyTLS(ctx, node, password, setting, "OK"); err != nil {
+		// Distinct config epochs, set while each node is still alone, keep the
+		// cluster's current epoch deterministic: a replica is an empty primary
+		// until it replicates, and equal epochs would trigger collision handling.
+		settings := [][]string{{"CLUSTER", "SET-CONFIG-EPOCH", fmt.Sprint(i + 1)}}
+		if i < 3 {
+			settings = append(settings, []string{"CLUSTER", "ADDSLOTSRANGE", valkeyTLSCluster3Ranges[i][0], valkeyTLSCluster3Ranges[i][1]})
+		}
+		for _, setting := range settings {
+			if err := manager.waitValkeyTLSPort(ctx, node, password, ports[i], setting, "OK"); err != nil {
 				return fmt.Errorf("configure TLS Valkey cluster node: %w", err)
 			}
 		}
@@ -102,27 +146,62 @@ func startValkeyTLSCluster3(ctx context.Context, manager Manager, lease *Lease, 
 	if err != nil {
 		return fmt.Errorf("read TLS Valkey image identity: %w", err)
 	}
-	for _, address := range addresses[1:] {
-		if err := manager.waitValkeyTLS(ctx, nodes[0], password, []string{"CLUSTER", "MEET", address, "6379", "16379"}, "OK"); err != nil {
+	for i, address := range addresses[1:] {
+		bus, _ := strconv.Atoi(ports[i+1])
+		if err := manager.waitValkeyTLSPort(ctx, nodes[0], password, ports[0], []string{"CLUSTER", "MEET", address, ports[i+1], strconv.Itoa(bus + 10000)}, "OK"); err != nil {
 			return fmt.Errorf("join TLS Valkey cluster node: %w", err)
 		}
 	}
-	for _, node := range nodes {
-		for _, want := range []string{"cluster_state:ok", "cluster_known_nodes:3", "cluster_size:3", "cluster_current_epoch:3"} {
-			if err := manager.waitValkeyTLS(ctx, node, password, []string{"CLUSTER", "INFO"}, want); err != nil {
+	members := fmt.Sprint(len(nodes))
+	for n, node := range nodes {
+		for _, want := range []string{"cluster_known_nodes:" + members, "cluster_current_epoch:" + members} {
+			if err := manager.waitValkeyTLSPort(ctx, node, password, ports[n], []string{"CLUSTER", "INFO"}, want); err != nil {
 				return fmt.Errorf("TLS Valkey cluster did not converge: %w", err)
 			}
 		}
 	}
-	lease.environment["VALKEY_TLS_CLUSTER3_ENDPOINT"] = "rediss://" + net.JoinHostPort(valkeyTLSServerName, ports[0])
-	lease.environment["VALKEY_TLS_CLUSTER3_SERVER_NAME"] = valkeyTLSServerName
-	lease.environment["VALKEY_TLS_CLUSTER3_CA_FILE"] = filepath.Join(topology.directory, "ca.crt")
-	lease.environment["VALKEY_TLS_CLUSTER3_PASSWORD_FILE"] = filepath.Join(topology.directory, "password")
+	if replicas {
+		for i, replica := range nodes[3:] {
+			var output boundedWriter
+			if err := manager.Process(ctx, "docker", []string{
+				"exec", "-e", "REDISCLI_AUTH", nodes[i], "valkey-cli", "--tls", "-p", ports[i],
+				"--cacert", valkeyTLSMountPoint + "/ca.crt", "--sni", valkeyTLSServerName, "CLUSTER", "MYID",
+			}, map[string]string{"REDISCLI_AUTH": password}, &output, io.Discard); err != nil {
+				return fmt.Errorf("read TLS Valkey cluster primary identity: %w", err)
+			}
+			id := strings.TrimSpace(output.String())
+			if len(id) != 40 {
+				return errors.New("TLS Valkey cluster primary identity is malformed")
+			}
+			if err := manager.waitValkeyTLSPort(ctx, replica, password, ports[i+3], []string{"CLUSTER", "REPLICATE", id}, "OK"); err != nil {
+				return fmt.Errorf("attach TLS Valkey cluster replica: %w", err)
+			}
+		}
+		for n, primary := range nodes[:3] {
+			if err := manager.waitValkeyTLSPort(ctx, primary, password, ports[n], []string{"INFO", "replication"}, "connected_slaves:1"); err != nil {
+				return fmt.Errorf("TLS Valkey cluster replica did not follow: %w", err)
+			}
+		}
+	}
+	for n, node := range nodes {
+		for _, want := range []string{"cluster_state:ok", "cluster_size:3"} {
+			if err := manager.waitValkeyTLSPort(ctx, node, password, ports[n], []string{"CLUSTER", "INFO"}, want); err != nil {
+				return fmt.Errorf("TLS Valkey cluster did not converge: %w", err)
+			}
+		}
+	}
+	lease.environment[prefix+"ENDPOINT"] = "rediss://" + net.JoinHostPort(valkeyTLSServerName, ports[0])
+	lease.environment[prefix+"SERVER_NAME"] = valkeyTLSServerName
+	lease.environment[prefix+"CA_FILE"] = filepath.Join(topology.directory, "ca.crt")
+	lease.environment[prefix+"PASSWORD_FILE"] = filepath.Join(topology.directory, "password")
 	for i, node := range nodes {
 		suffix := string(rune('A' + i))
-		lease.environment["VALKEY_TLS_CLUSTER3_"+suffix+"_ADDRESS"] = net.JoinHostPort("127.0.0.1", ports[i])
-		lease.environment["VALKEY_TLS_CLUSTER3_"+suffix+"_CONTAINER"] = node
+		if i >= 3 {
+			suffix = "R" + string(rune('A'+i-3))
+		}
+		lease.environment[prefix+suffix+"_ADDRESS"] = net.JoinHostPort("127.0.0.1", ports[i])
+		lease.environment[prefix+suffix+"_CONTAINER"] = node
 	}
-	lease.identities["valkey-tls-cluster3"] = identity
+	lease.identities["valkey-tls-"+name] = identity
 	return nil
 }

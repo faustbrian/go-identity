@@ -204,6 +204,13 @@ func startValkeyTLSTopology(ctx context.Context, manager Manager, lease *Lease, 
 // its output contains want. The password reaches valkey-cli only through its
 // environment, never through arguments or diagnostics.
 func (manager Manager) waitValkeyTLS(ctx context.Context, container, password string, command []string, want string) error {
+	return manager.waitValkeyTLSPort(ctx, container, password, "6379", command, want)
+}
+
+// waitValkeyTLSPort is waitValkeyTLS against the container's TLS port. A
+// failure names the last response it saw, bounded, so a convergence failure
+// says what the node reported instead of only what it lacked.
+func (manager Manager) waitValkeyTLSPort(ctx context.Context, container, password, port string, command []string, want string) error {
 	attempts := manager.Attempts
 	if attempts == 0 {
 		attempts = defaultAttempts
@@ -216,7 +223,7 @@ func (manager Manager) waitValkeyTLS(ctx context.Context, container, password st
 		wait = waitContext
 	}
 	arguments := append([]string{
-		"exec", "-e", "REDISCLI_AUTH", container, "valkey-cli", "--tls",
+		"exec", "-e", "REDISCLI_AUTH", container, "valkey-cli", "--tls", "-p", port,
 		"--cacert", valkeyTLSMountPoint + "/ca.crt", "--sni", valkeyTLSServerName,
 	}, command...)
 	environment := map[string]string{"REDISCLI_AUTH": password}
@@ -225,7 +232,11 @@ func (manager Manager) waitValkeyTLS(ctx context.Context, container, password st
 		var output boundedWriter
 		last = manager.Process(ctx, "docker", arguments, environment, &output, io.Discard)
 		if last == nil && !strings.Contains(output.String(), want) {
-			last = fmt.Errorf("response lacks %q", want)
+			seen := strings.ReplaceAll(output.String(), password, "[redacted]")
+			if len(seen) > 512 {
+				seen = seen[:512]
+			}
+			last = fmt.Errorf("response lacks %q; last response: %q", want, seen)
 		}
 		if last == nil {
 			return nil
