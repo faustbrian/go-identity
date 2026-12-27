@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeOTPApplication`, the kernel's application of the
+  `identity/otp` anonymization acknowledgement, read through a trusted
+  `UserAnonymizeOTPCompletionSource` such as otp/postgres
+  `AnonymizedOTPCompletion`. It accepts only applied or not-applicable
+  evidence at the native single checkpoint.
+
 - Add `UserAnonymizeDeliveryApplication`, the kernel's application of the
   `identity/delivery` anonymization acknowledgement, read through a trusted
   `UserAnonymizeDeliveryCompletionSource` such as delivery/postgres

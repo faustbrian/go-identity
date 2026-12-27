@@ -17,6 +17,7 @@ func TestUserAnonymizeApplicationReadRefusesUnknownConsumer(t *testing.T) {
 		userAnonymizeAppliedMFAConsumer:          readUserAnonymizeMFAApplicationSQL,
 		userAnonymizeAppliedEmailConsumer:        readUserAnonymizeEmailApplicationSQL,
 		userAnonymizeAppliedPhoneConsumer:        readUserAnonymizePhoneApplicationSQL,
+		userAnonymizeAppliedOTPConsumer:          readUserAnonymizeOTPApplicationSQL,
 		userAnonymizeAppliedPasswordConsumer:     readUserAnonymizePasswordApplicationSQL,
 		userAnonymizeAppliedOAuthConsumer:        readUserAnonymizeOAuthApplicationSQL,
 		userAnonymizeAppliedOneTapConsumer:       readUserAnonymizeOneTapApplicationSQL,
