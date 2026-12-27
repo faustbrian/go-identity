@@ -216,7 +216,8 @@ func TestNativePasswordCompromiseJourney(t *testing.T) {
 		var reference, text, subject string
 		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT convert_from(r.canonical_record,'UTF8')::jsonb->'attributes'->>'admin.reason',t.free_text,t.subject_id
  FROM audit.records r JOIN audit.record_free_text t ON t.record_id=r.record_id AND t.attribute_key='admin.reason'
- WHERE r.action='identity.password.mark_compromised'`).Scan(&reference, &text, &subject); err != nil ||
+ WHERE r.tenant_id=$1 AND r.action='identity.password.mark_compromised'
+ AND convert_from(r.canonical_record,'UTF8')::jsonb->'attributes'->>'command.id'=$2`, signinTestTenant, string(r.CommandID)).Scan(&reference, &text, &subject); err != nil ||
 			reference != kernel.AuditFreeTextReference || text != r.Reason || subject != string(f.user) {
 			t.Fatal("the compromise reason was not kept as erasable free text beside its record", reference, subject, err)
 		}
