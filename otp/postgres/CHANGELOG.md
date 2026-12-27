@@ -10,7 +10,7 @@
   custody refusal as a backstop.
 
 - `NewMFAActiveIssuerForPurposes` also selects the organization owner
-  actions (archive, restore, delete, owner transfer), so an OTP step-up can
+  actions (archive, restore, owner transfer), so an OTP step-up can
   send their challenges. Existing selections keep their identity.
 
 - `UserAnonymizeOTPConsumerRoute` gains `SchemaVersion`, so two versions of
