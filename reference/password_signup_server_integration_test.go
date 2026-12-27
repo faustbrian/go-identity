@@ -8103,6 +8103,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
 				Label: "totp", Redirect: referenceOIDCRedirect, Creator: creator, AMR: totp,
 			}, func(clientID, idToken string) {
+				// The session revoke fences the session's TOTP factor inside the
+				// end-session Work; that fence leaves nothing observable over
+				// HTTPS when it passes. Its native proof is mfa/postgres
+				// TestSessionOwnedConsumersFenceOTPAndSecurityKeyPostgres (the
+				// "OIDC end-session" consumer admits the recorded factor and
+				// denies a stale generation); here S1 is revoked and S2 survives.
 				proveReferenceConfidentialOIDCLogoutHTTPS(t, ctx, c, oidcLogout, client, origin, cookies, csrf, clientID, idToken,
 					func(...string) ([]*http.Cookie, string) { return sibling, siblingCSRF }, readTOTPSession)
 			})
