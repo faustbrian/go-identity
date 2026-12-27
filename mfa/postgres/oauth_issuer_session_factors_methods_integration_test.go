@@ -18,14 +18,14 @@ import (
 	database "github.com/faustbrian/go-postgres"
 )
 
-// oauthIssuerMethodRecord is a completed password/MFA session for user-a whose
+// oauthIssuerMethodRecord is a completed password/MFA session for user whose
 // factor binding names the native factor scope, so only the recorded method,
 // factor and versions vary between rows.
-func oauthIssuerMethodRecord(t *testing.T, method, factorID string, enrollment, authority uint64) session.Session {
+func oauthIssuerMethodRecord(t *testing.T, user identity.UserID, method, factorID string, enrollment, authority uint64) session.Session {
 	t.Helper()
 	record := passwordMFALocaleFactorSession(t, method, factorID, enrollment, authority)
 	s, _ := record.Bindings()
-	s.TenantID, s.UserID, s.Authentication.Proof.Tenant, s.Authentication.Proof.Subject = "tenant-a", "user-a", "tenant-a", "user-a"
+	s.TenantID, s.UserID, s.Authentication.Proof.Tenant, s.Authentication.Proof.Subject = "tenant-a", user, "tenant-a", string(user)
 	vector, _ := s.Authority.Bindings()
 	key, err := FactorAuthorityKey(s.TenantID, s.UserID)
 	if err != nil {
@@ -43,7 +43,7 @@ func oauthIssuerMethodRecord(t *testing.T, method, factorID string, enrollment, 
 // proveOAuthIssuerMethod runs the issuer's authorize Work and its
 // introspection read against the native factor tables: the recorded factor
 // admits both, and a later factor generation or enrollment denies both.
-func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Pool, method, factorID string, enrollment, authority uint64) {
+func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Pool, user identity.UserID, method, factorID string, enrollment, authority uint64) {
 	t.Helper()
 	authorize := sessionOwnedConsumer{"issuer authorize",
 		identity.FeatureOperation{Owner: "oauth-server", OperationID: "identity.oauth-server.authorize", SchemaID: "identity.oauth-server.authorize.public-password-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
@@ -60,17 +60,17 @@ func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Po
 		{"later factor generation", enrollment, authority - 1, false},
 		{"other enrollment", enrollment + 1, authority, false},
 	} {
-		record := oauthIssuerMethodRecord(t, method, factorID, c.enrollment, c.generation)
+		record := oauthIssuerMethodRecord(t, user, method, factorID, c.enrollment, c.generation)
 		fence := func(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, _ identity.UserID) error {
 			return RequireOAuthIssuerSessionFactors(ctx, w, owner, record)
 		}
-		workErr := runSessionOwnedFence(t, ctx, pool, authorize, fence)
+		workErr := runSessionOwnedFenceFor(t, ctx, pool, authorize, user, fence)
 		readErr := ReadOAuthIssuerSessionFactors(ctx, pool, record, time.Second)
 		if c.admit {
 			if workErr != nil || readErr != nil {
 				t.Fatal(method, c.name, "refused the recorded factor", workErr, readErr)
 			}
-			if err := runSessionOwnedFence(t, ctx, pool, revoke, fence); err == nil {
+			if err := runSessionOwnedFenceFor(t, ctx, pool, revoke, user, fence); err == nil {
 				t.Fatal(method, "revocation Work acquired issuer factor authority")
 			}
 			continue
@@ -90,15 +90,16 @@ func TestOAuthIssuerSessionFactorsFenceEveryMethodPostgres(t *testing.T) {
 		}
 		seedContext, stopSeed := context.WithTimeout(context.Background(), 30*time.Second)
 		t.Cleanup(stopSeed)
-		seedForeignPasskeyChallengeFactor(t, seedContext, pool, "tenant-a", "user-a", time.Now().UTC().Truncate(time.Microsecond))
+		// The signin store already owns user-a, so the factor belongs to its own user.
+		seedForeignPasskeyChallengeFactor(t, seedContext, pool, "tenant-a", "issuer-owner", time.Now().UTC().Truncate(time.Microsecond))
 		var factorID, enrollment, generation string
 		if err := pool.Raw().QueryRow(ctx, `SELECT t.factor_id,t.enrollment_version::text,a.version::text FROM identity_mfa.totp_factors t
- JOIN identity_mfa.factor_authorities a USING(tenant_id,user_id) WHERE t.tenant_id='tenant-a' AND t.user_id='user-a'`).Scan(&factorID, &enrollment, &generation); err != nil {
+ JOIN identity_mfa.factor_authorities a USING(tenant_id,user_id) WHERE t.tenant_id='tenant-a' AND t.user_id='issuer-owner'`).Scan(&factorID, &enrollment, &generation); err != nil {
 			t.Fatal(err)
 		}
 		e, _ := strconv.ParseUint(enrollment, 10, 64)
 		g, _ := strconv.ParseUint(generation, 10, 64)
-		proveOAuthIssuerMethod(t, ctx, pool, "totp", factorID, e, g)
+		proveOAuthIssuerMethod(t, ctx, pool, "issuer-owner", "totp", factorID, e, g)
 	})
 	t.Run("otp", func(t *testing.T) {
 		f := newSSOOIDCJITFactorMigrationFixture(t, userAnonymizeOTPFactorUnmanagedHistory())
@@ -119,7 +120,7 @@ INSERT INTO identity_mfa.otp_factors(tenant_id,user_id,factor_id,state,enrollmen
 		if _, err := f.pool.Raw().Exec(f.ctx, seedSQL); err != nil {
 			t.Fatal("seed the original OTP enrollment and recipient", err)
 		}
-		proveOAuthIssuerMethod(t, f.ctx, f.pool, "otp", "BgYGBgYGBgYGBgYGBgYGBg", 7, 9)
+		proveOAuthIssuerMethod(t, f.ctx, f.pool, "user-a", "otp", "BgYGBgYGBgYGBgYGBgYGBg", 7, 9)
 	})
 	t.Run("security-key", func(t *testing.T) {
 		signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -135,6 +136,6 @@ INSERT INTO identity_mfa.otp_factors(tenant_id,user_id,factor_id,state,enrollmen
 		}
 		e, _ := strconv.ParseUint(row, 10, 64)
 		g, _ := strconv.ParseUint(generation, 10, 64)
-		proveOAuthIssuerMethod(t, f.ctx, f.pool, "security-key", factorID, e, g)
+		proveOAuthIssuerMethod(t, f.ctx, f.pool, "user-a", "security-key", factorID, e, g)
 	})
 }

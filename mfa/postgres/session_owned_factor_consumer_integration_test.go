@@ -82,6 +82,13 @@ func sessionOwnedConsumers(t *testing.T) []sessionOwnedConsumer {
 // returns the fence result its probe observed.
 func runSessionOwnedFence(t *testing.T, ctx context.Context, pool *database.Pool, c sessionOwnedConsumer, fence func(context.Context, kernel.Work, kernel.FeatureExecutionContributor, identity.UserID) error) error {
 	t.Helper()
+	return runSessionOwnedFenceFor(t, ctx, pool, c, "user-a", fence)
+}
+
+// runSessionOwnedFenceFor is runSessionOwnedFence for a fixture whose factor
+// owner is not user-a.
+func runSessionOwnedFenceFor(t *testing.T, ctx context.Context, pool *database.Pool, c sessionOwnedConsumer, user identity.UserID, fence func(context.Context, kernel.Work, kernel.FeatureExecutionContributor, identity.UserID) error) error {
+	t.Helper()
 	repository, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +97,7 @@ func runSessionOwnedFence(t *testing.T, ctx context.Context, pool *database.Pool
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := identity.CommandBinding{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", ActorKind: authorization.SubjectUser,
+	binding := identity.CommandBinding{CommandID: id, TenantID: "tenant-a", UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser,
 		OperationID: c.operation.OperationID, SchemaID: c.operation.SchemaID, SchemaVersion: c.operation.SchemaVersion, RecordID: c.record, PolicyID: "session-policy", PolicyVersion: 1, CorrelationID: string(id)}
 	feature := kernel.FeatureRegistration{Contributor: c.descriptor, Operation: c.operation}
 	probe := &sessionOwnedFactorProbe{operation: c.operation, descriptor: c.descriptor, fence: fence}
