@@ -1,8 +1,11 @@
 package mfapostgres
 
 import (
+	"crypto/ed25519"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -112,5 +115,23 @@ func TestActionFactorCurrentSQLNamesOnlyItsKinds(t *testing.T) {
 	}
 	if key := actionFactorCurrentSQL(true, "security-key"); !strings.Contains(key, "identity_mfa.security_key_factors sf") {
 		t.Fatal("security-key session factor not discovered in its storage")
+	}
+}
+
+// A TOTP organization source refuses an OTP proof, and an OTP source a TOTP
+// proof, before any IO: a delete proof of the wrong kind never reaches a
+// profile that would accept it.
+func TestOrganizationActionSourceRefusesTheOtherProofKind(t *testing.T) {
+	for _, otp := range []bool{false, true} {
+		s := &EmailChangeFactorSource{trust: actionFactorTrust{audience: "reference-mfa", keys: map[string]ed25519.PublicKey{}}, source: &FactorVerificationSource{}, validator: &auth.AuthorityAuthenticator{}, action: "identity.organization.delete", otp: otp}
+		method := "otp"
+		if otp {
+			method = "totp"
+		}
+		proof := auth.ReauthenticationProof{Proof: auth.Proof{Method: method, Assurance: auth.AssuranceMultiFactor, Purpose: "identity.organization.delete", Audience: "reference-mfa"}, Action: "identity.organization.delete"}
+		use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Purpose: "identity.organization.delete", Audience: "reference-mfa"}, Action: "identity.organization.delete", MaximumAge: time.Minute}
+		if _, err := s.Prepare(t.Context(), proof, use, session.Session{}); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("an organization source accepted the other proof kind", otp, err)
+		}
 	}
 }
