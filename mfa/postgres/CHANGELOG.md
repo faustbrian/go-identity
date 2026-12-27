@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `OTPActiveStepUpService.OTPStepUpRateSource` authenticates an active OTP
+  step-up verification's session, CSRF and confirmed factor without
+  comparing a code or debiting an attempt, and returns the challenge
+  lifetime and the earliest original deadline, so an HTTP owner can bound
+  its per-challenge quota before `OtpVerify`.
+
 - The TOTP privacy export no longer fails for a user with OTP or
   security-key factors: their factor references, which have no TOTP row,
   are skipped, and a user with only such factors exports no TOTP data. A
