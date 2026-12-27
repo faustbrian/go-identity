@@ -57,6 +57,7 @@ var recordFeatureTable = append([]recordFeature{
 	{UserAnonymizeSettleRegistration(), identity.UserAnonymizedEvent, userAnonymizeSettleSubject},
 	{SSODirectorySyncSourcePassFinishRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassFinishRegistration()), ssoDirectorySyncGenerationSubject},
 	{SSODirectorySyncSourcePassAdvanceRegistration(), ssoDirectorySyncRecordEvent(SSODirectorySyncSourcePassAdvanceRegistration()), ssoDirectorySyncGenerationSubject},
+	{SSOSCIMDeletionOrganizationDeletionRegistration(), ssoSCIMDeletionAcknowledgedEvent, ssoSCIMDeletionSubject},
 }, scimOrganizationDeletionRecordFeatures()...)
 
 func recordFeatureSubject(reg FeatureRegistration) string {

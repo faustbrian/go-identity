@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `SSOSCIMDeletionOrganizationDeletionRegistration`, the SSO owner's
+  service-actor contributor for identity's
+  `SSOSCIMDeletionOrganizationDeletionOperation`. It records the
+  administrator's `sso.directory_sync.scim_deletion_acknowledged.v1` event
+  against the connection at its unchanged version, and its recovery and
+  read-admission queries require a service actor with no user, authorized
+  on the SCIM connection resource.
+
 - The protected security audit admits `admin.reason` for the native password
   compromise (`identity.password.mark_compromised`), as it does for the
   administrator password set: the record carries only
