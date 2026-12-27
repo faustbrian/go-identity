@@ -121,30 +121,41 @@ func queuedMagicLinkOrigins(ctx context.Context, tx pgx.Tx, scope kernel.UserAno
 	defer rows.Close()
 	var origins []kernel.MagicLinkDeliveryOrigin
 	for rows.Next() {
-		origin := kernel.MagicLinkDeliveryOrigin{TenantID: scope.TenantID, UserID: scope.UserID}
-		origin.Grant.Purpose = "identity.magic-link.consume"
-		var command, generation string
-		var fingerprint, replay, proof []byte
-		var replayKey int64
-		var maxUses int32
-		if err := rows.Scan(&command, &fingerprint, &generation, &origin.Grant.CapabilityID, &replay, &replayKey, &proof, &origin.Grant.ExpiresAt, &maxUses); err != nil {
-			return nil, attemptFailure(ctx, err)
+		origin, err := scanMagicLinkOrigin(ctx, rows.Scan, scope)
+		if err != nil {
+			return nil, err
 		}
-		id, idErr := identity.ParseCommandID(command)
-		gen, genErr := strconv.ParseUint(generation, 10, 64)
-		if idErr != nil || genErr != nil || gen == 0 || len(fingerprint) != 32 || len(replay) != 32 || len(proof) != 32 || replayKey < 1 || replayKey > math.MaxUint32 || maxUses != 1 {
-			return nil, delivery.ErrUnavailable
-		}
-		origin.CommandID, origin.CommandGeneration = id, gen
-		origin.CommandFingerprint = [32]byte(fingerprint)
-		origin.Grant.ReplayDigest, origin.Grant.ProofFingerprint = [32]byte(replay), [32]byte(proof)
-		origin.Grant.ReplayKeyVersion, origin.Grant.MaxUses = uint32(replayKey), uint32(maxUses)
 		origins = append(origins, origin)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, attemptFailure(ctx, err)
 	}
 	return origins, nil
+}
+
+// scanMagicLinkOrigin reads one retained Capability magic-link origin, in the
+// column order of queuedMagicLinkOriginsSQL, then any extra destinations.
+func scanMagicLinkOrigin(ctx context.Context, scan func(...any) error, scope kernel.UserAnonymizeCascadeScope, extra ...any) (kernel.MagicLinkDeliveryOrigin, error) {
+	origin := kernel.MagicLinkDeliveryOrigin{TenantID: scope.TenantID, UserID: scope.UserID}
+	origin.Grant.Purpose = "identity.magic-link.consume"
+	var command, generation string
+	var fingerprint, replay, proof []byte
+	var replayKey int64
+	var maxUses int32
+	destinations := append([]any{&command, &fingerprint, &generation, &origin.Grant.CapabilityID, &replay, &replayKey, &proof, &origin.Grant.ExpiresAt, &maxUses}, extra...)
+	if err := scan(destinations...); err != nil {
+		return origin, attemptFailure(ctx, err)
+	}
+	id, idErr := identity.ParseCommandID(command)
+	gen, genErr := strconv.ParseUint(generation, 10, 64)
+	if idErr != nil || genErr != nil || gen == 0 || len(fingerprint) != 32 || len(replay) != 32 || len(proof) != 32 || replayKey < 1 || replayKey > math.MaxUint32 || maxUses != 1 {
+		return origin, delivery.ErrUnavailable
+	}
+	origin.CommandID, origin.CommandGeneration = id, gen
+	origin.CommandFingerprint = [32]byte(fingerprint)
+	origin.Grant.ReplayDigest, origin.Grant.ProofFingerprint = [32]byte(replay), [32]byte(proof)
+	origin.Grant.ReplayKeyVersion, origin.Grant.MaxUses = uint32(replayKey), uint32(maxUses)
+	return origin, nil
 }
 
 const queuedMagicLinkPayloadCandidateSQL = `SELECT binding_aad,envelope_key_id,ciphertext

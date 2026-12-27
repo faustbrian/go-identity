@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/base64"
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
@@ -41,9 +40,13 @@ const userAnonymizeDeliveryResidualSignupSQL = `EXISTS (SELECT 1 FROM identity.r
 // The capability reset-origin attribution of EraseQueuedEmailReset and
 // EraseExpiredUncertainEmailReset.
 const userAnonymizeDeliveryResidualResetSQL = `EXISTS (SELECT 1 FROM public.capability_identity_one_use o
- JOIN identity.delivery_intents d ON d.deployment=$1 AND d.tenant_id=o.tenant_id AND d.command_id=o.origin_command_id
+ JOIN identity.delivery_intents d ON d.deployment=$1 AND d.tenant_id=o.tenant_id AND d.command_id=` + originCommandKeySQL + `
  WHERE o.tenant_id=$2 AND o.subject_id=$3 AND o.purpose='identity.password.reset-complete' AND o.origin_command_id IS NOT NULL
  AND d.command_purpose='identity.password.reset-request' AND d.effect_index=0 AND d.ciphertext IS NOT NULL)`
+
+// originCommandKeySQL turns a retained Capability origin's base64url command
+// ID into the delivery intent's 16-byte command key.
+const originCommandKeySQL = `decode(translate(o.origin_command_id,'-_','+/')||'==','base64')`
 
 // Magic-link payloads are classified like EraseQueuedMagicLink and
 // EraseExpiredUncertainMagicLink classify them (magicLinkRemains): only a
@@ -53,9 +56,17 @@ const userAnonymizeDeliveryResidualResetSQL = `EXISTS (SELECT 1 FROM public.capa
 const userAnonymizeDeliveryMagicLinkOriginsPresentSQL = `SELECT EXISTS (SELECT 1 FROM public.capability_identity_one_use
  WHERE tenant_id=$1 AND subject_id=$2 AND purpose='identity.magic-link.consume' AND origin_command_id IS NOT NULL)`
 
-const userAnonymizeDeliveryMagicLinkCiphertextSQL = `SELECT EXISTS (SELECT 1 FROM identity.delivery_intents
- WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND command_id=$4
- AND command_purpose='identity.magic-link.request' AND effect_index=0 AND ciphertext IS NOT NULL)`
+// The origin columns and order of queuedMagicLinkOriginsSQL, limited to
+// origins whose effect-zero message still holds ciphertext in any state, so
+// only those are classified.
+const userAnonymizeDeliveryMagicLinkCandidatesSQL = `SELECT o.origin_command_id,o.origin_fingerprint,o.origin_generation::text,
+ o.capability_id,o.replay_digest,o.replay_key_version,o.proof_fingerprint,o.expires_at,o.max_uses,d.effect_id
+ FROM public.capability_identity_one_use o
+ JOIN identity.delivery_intents d ON d.deployment=$1 AND d.tenant_id=o.tenant_id AND d.command_id=` + originCommandKeySQL + `
+ AND d.command_purpose='identity.magic-link.request' AND d.effect_index=0 AND d.ciphertext IS NOT NULL
+ WHERE o.tenant_id=$2 AND o.subject_id=$3 AND o.purpose='identity.magic-link.consume'
+ AND o.subject_id IS NOT NULL AND o.origin_command_id IS NOT NULL AND o.origin_command_id>$4
+ ORDER BY o.origin_command_id LIMIT $5`
 
 // residualSQL builds one statement reporting whether any installed
 // attribution still has an intent with ciphertext.
@@ -105,32 +116,25 @@ func (s *UserAnonymizeDeliveryCompletion) magicLinkRemains(ctx context.Context, 
 	const window = 16
 	var after identity.CommandID
 	for {
-		origins, err := queuedMagicLinkOrigins(ctx, tx, scope, after, window+1)
+		candidates, err := s.magicLinkCandidates(ctx, tx, scope, after, window+1)
 		if err != nil {
-			return false, userAnonymizeDeliveryCompletionFailure(ctx)
+			return false, err
 		}
-		more := len(origins) > window
+		more := len(candidates) > window
 		if more {
-			origins = origins[:window]
+			candidates = candidates[:window]
 		}
-		for _, origin := range origins {
-			command, err := base64.RawURLEncoding.Strict().DecodeString(string(origin.CommandID))
-			if err != nil || len(command) != 16 {
+		for _, origin := range candidates {
+			class, err := kernel.ReadMagicLinkDeliveryRecipientClass(ctx, tx, origin)
+			if err != nil {
 				return false, identity.UnavailableError{}
 			}
-			origin.EffectID = deliveryEffectID(s.deployment, identity.CommandBinding{TenantID: origin.TenantID, CommandID: origin.CommandID}, 0)
-			var held bool
-			if err := tx.QueryRow(ctx, userAnonymizeDeliveryMagicLinkCiphertextSQL, s.deployment, string(origin.TenantID), origin.EffectID, command).Scan(&held); err != nil {
-				return false, userAnonymizeDeliveryCompletionFailure(ctx)
-			}
-			if held {
-				class, err := kernel.ReadMagicLinkDeliveryRecipientClass(ctx, tx, origin)
-				if err != nil {
-					return false, identity.UnavailableError{}
-				}
-				if class == kernel.MagicLinkRecipientClassExisting {
-					return true, nil
-				}
+			switch class {
+			case kernel.MagicLinkRecipientClassExisting:
+				return true, nil
+			case kernel.MagicLinkRecipientClassProspective, kernel.MagicLinkRecipientClassUnspecified:
+			default:
+				return false, identity.UnavailableError{}
 			}
 			after = origin.CommandID
 		}
@@ -138,4 +142,31 @@ func (s *UserAnonymizeDeliveryCompletion) magicLinkRemains(ctx context.Context, 
 			return false, nil
 		}
 	}
+}
+
+// magicLinkCandidates reads one window of origins whose message still holds
+// ciphertext, each bound to the effect ID the erasers derive.
+func (s *UserAnonymizeDeliveryCompletion) magicLinkCandidates(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, after identity.CommandID, fetch int32) ([]kernel.MagicLinkDeliveryOrigin, error) {
+	rows, err := tx.Query(ctx, userAnonymizeDeliveryMagicLinkCandidatesSQL, s.deployment, string(scope.TenantID), string(scope.UserID), string(after), fetch)
+	if err != nil {
+		return nil, userAnonymizeDeliveryCompletionFailure(ctx)
+	}
+	defer rows.Close()
+	var candidates []kernel.MagicLinkDeliveryOrigin
+	for rows.Next() {
+		var effect string
+		origin, err := scanMagicLinkOrigin(ctx, rows.Scan, scope, &effect)
+		if err != nil {
+			return nil, userAnonymizeDeliveryCompletionFailure(ctx)
+		}
+		origin.EffectID = deliveryEffectID(s.deployment, identity.CommandBinding{TenantID: origin.TenantID, CommandID: origin.CommandID}, 0)
+		if effect != origin.EffectID {
+			return nil, identity.UnavailableError{}
+		}
+		candidates = append(candidates, origin)
+	}
+	if rows.Err() != nil {
+		return nil, userAnonymizeDeliveryCompletionFailure(ctx)
+	}
+	return candidates, nil
 }
