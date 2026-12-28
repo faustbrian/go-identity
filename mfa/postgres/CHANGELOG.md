@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `RequireSSOSAMLSessionFactors`, `RequireSSOOAuth2SessionFactors` and
+  `RequireSSOOIDCSessionFactors` also admit the native revoke-other and
+  revoke-all set revocations, by exact operation with their
+  `session.set-revoked.v1` lifecycle, on the caller's own original session
+  record and version only; no sibling session supplies that authority.
+
 - The email-OTP password-reset fence counts only live pending enrollments
   at the database clock. An abandoned TOTP, OTP or security-key enrollment
   that expired, and so can never activate, no longer blocks the reset; a

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `Work.RequireLinkedSSOOIDCProviderCredential` also admits the native
+  caller-owned session set revocations, `identity.session.revoke-other` and
+  `identity.session.revoke-all`, by exact operation with their
+  `session.set-revoked.v1` lifecycle, so an enterprise-signed-in caller's
+  revoke-other and revoke-all recheck its original linked credential as
+  revoke-one does. Every other operation is still refused.
+
 - Add `PlatformCatalogService.CancelRoleDelete` and
   `CancelPermissionStatementDelete`, which abandon an unfinished platform
   catalog delete. The item stops retiring at a new version, the replacement

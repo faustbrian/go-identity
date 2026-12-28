@@ -107,7 +107,7 @@ func (p *ssoSAMLSessionFactorInvocation) CheckFeatureCommit(ctx context.Context,
 
 func TestRequireSSOSAMLSessionFactorsPostgres(t *testing.T) {
 	ctx, pool, repository := newOAuthSigninFactorStore(t)
-	for _, mode := range []string{"current-target", "current-caller", "missing", "enrolled", "advanced", "foreign-owner", "foreign-user", "foreign-tenant", "foreign-schema", "foreign-lifecycle", "original-version", "late-enrolled", "oidc-record", "oauth2-record", "social-record"} {
+	for _, mode := range []string{"current-target", "current-caller", "missing", "enrolled", "advanced", "foreign-owner", "foreign-user", "foreign-tenant", "foreign-schema", "foreign-lifecycle", "original-version", "late-enrolled", "oidc-record", "oauth2-record", "social-record", "revoke-other-caller", "revoke-all-caller", "revoke-other-sibling", "revoke-all-stale", "revoke-other-one-event", "revoke-one-set-event", "unrelated-operation"} {
 		t.Run(mode, func(t *testing.T) {
 			resetOAuthSessionFactors(t, ctx, pool, mode)
 			record := ssoSAMLFactorSession(t)
@@ -141,6 +141,27 @@ func TestRequireSSOSAMLSessionFactorsPostgres(t *testing.T) {
 				life.EventType = "session.created.v1"
 			case "original-version":
 				life.BeforeVersion, life.AfterVersion = 2, 3
+			// The caller's own set revocations, by exact operation and set
+			// event, on its own original record and version only.
+			case "revoke-other-caller", "revoke-other-sibling", "revoke-other-one-event":
+				op = session.RevokeOtherOperation()
+				life.EventType = "session.set-revoked.v1"
+			case "revoke-all-caller", "revoke-all-stale":
+				op = session.RevokeAllOperation()
+				life.EventType = "session.set-revoked.v1"
+			case "revoke-one-set-event":
+				life.EventType = "session.set-revoked.v1"
+			case "unrelated-operation":
+				op = identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.refresh", SchemaID: "session-refresh", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+				life.EventType = "session.rotated.v1"
+			}
+			switch mode {
+			case "revoke-other-sibling":
+				binding.RecordID = "sibling-target"
+			case "revoke-all-stale":
+				life.BeforeVersion, life.AfterVersion = 2, 3
+			case "revoke-other-one-event":
+				life.EventType = "session.revoked.v1"
 			}
 			binding.OperationID, binding.SchemaID, binding.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
 			command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: binding, Operation: op, Fields: []identity.FeatureField{{Name: "factor-test", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: mode}}}})
@@ -188,7 +209,7 @@ func TestRequireSSOSAMLSessionFactorsPostgres(t *testing.T) {
 			} else {
 				result, err = coordinator.Commit(work, result)
 			}
-			success := mode == "current-target" || mode == "current-caller"
+			success := mode == "current-target" || mode == "current-caller" || mode == "revoke-other-caller" || mode == "revoke-all-caller"
 			if success && (err != nil || result.Outcome != identity.CommitOutcomeCommitted || !owner.applied || !owner.final || !owner.locked) {
 				t.Fatal("original enterprise factor fence failed", result.Outcome, applyErr, err)
 			}

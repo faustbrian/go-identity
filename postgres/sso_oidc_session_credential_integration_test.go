@@ -101,6 +101,15 @@ func TestSSOOIDCSessionCredentialRequiresActualCurrentAssociation(t *testing.T) 
 						t.Fatal("SSO association authority lock not retained", e)
 					}
 				}
+				// The caller's own revoke-other and revoke-all recheck the same
+				// original reference under the same retained locks.
+				for _, set := range [][2]string{{"identity.session.revoke-other", "session-revoke-other"}, {"identity.session.revoke-all", "session-revoke-all"}} {
+					setWork, setOwner, _ := ssoOIDCSessionSetFixture(set[0], set[1])
+					setWork.state.ctx, setWork.state.tx = ctx, tx
+					if err := setWork.RequireLinkedSSOOIDCProviderCredential(ctx, setOwner, expected); err != nil {
+						t.Fatal("current SSO authority denied the caller's set revocation", set[0], err)
+					}
+				}
 				// A final invocation may recheck the original reference, including a
 				// source credential unrelated to the target session record ID.
 				work.state.featureApplying = false

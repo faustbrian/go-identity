@@ -56,7 +56,8 @@ func (r *Repository) CheckLinkedSSOOIDCProviderCredential(ctx context.Context, e
 
 // RequireLinkedSSOOIDCProviderCredential retains current user, credential and
 // account-association locks only for the native same-user, same-tenant
-// revoke-one or protected Audit Export Apply or final invocation. The original
+// revoke-one, revoke-other or revoke-all, or protected Audit Export Apply or
+// final invocation. The original
 // credential may belong to its target or its caller's source session; this
 // method does not bind or authorize either session. Every live denial poisons
 // Work, including ignored errors. Exclusive expiry is sampled after acquiring
@@ -86,8 +87,16 @@ func (w Work) RequireLinkedSSOOIDCProviderCredential(ctx context.Context, owner 
 	revokeOne := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.revoke-one", SchemaID: "session-revoke-one", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	store := ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}
 	revocation := feature.Operation == revokeOne && feature.Contributor == store && life.EventType == "session.revoked.v1" && life.EventIndex == 0 && life.BeforeVersion != 0 && life.BeforeVersion != ^uint64(0) && life.AfterVersion == life.BeforeVersion+1
+	// The native caller-owned set revocations, by exact operation, recheck
+	// the caller's own original enterprise credential as revoke-one does: a
+	// session whose provider link, credential or account epochs changed can
+	// no longer act. Match session.RevokeOtherOperation and
+	// session.RevokeAllOperation.
+	revokeOther := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.revoke-other", SchemaID: "session-revoke-other", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	revokeAll := identity.FeatureOperation{Owner: "identity/session", OperationID: "identity.session.revoke-all", SchemaID: "session-revoke-all", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	setRevocation := (feature.Operation == revokeOther || feature.Operation == revokeAll) && feature.Contributor == store && life.EventType == "session.set-revoked.v1" && life.EventIndex == 0 && life.BeforeVersion != 0 && life.BeforeVersion != ^uint64(0) && life.AfterVersion == life.BeforeVersion+1
 	export := auditExportSelected(&feature) && validAuditExportBinding(b) && life == (LifecyclePlan{})
-	if w.state.featurePreparationPlan != nil || !revocation && !export {
+	if w.state.featurePreparationPlan != nil || !revocation && !setRevocation && !export {
 		return w.fail(ctx, invalidWork())
 	}
 	return w.lockLinkedSSOProviderCredential(ctx, owner, expected)

@@ -95,3 +95,48 @@ func TestSSOOIDCSessionCredentialRejectsForeignNativeScopeBeforeSQL(t *testing.T
 		})
 	}
 }
+
+// ssoOIDCSessionSetFixture is the revoke-one fixture moved to the native set
+// revocation op with its set lifecycle.
+func ssoOIDCSessionSetFixture(operationID, schemaID string) (Work, *scopeFeatureParticipant, CredentialAdmission) {
+	w, _, expected := ssoOIDCSessionCredentialFixture()
+	op := identity.FeatureOperation{Owner: "identity/session", OperationID: operationID, SchemaID: schemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	owner := &scopeFeatureParticipant{operations: []identity.FeatureOperation{op}}
+	w.state.binding.OperationID, w.state.binding.SchemaID, w.state.binding.RecordID = op.OperationID, op.SchemaID, "caller-session"
+	w.state.feature = &FeatureRegistration{Contributor: owner.Descriptor(), Operation: op}
+	w.state.lifecycle = &workLifecycle{plan: LifecyclePlan{EventType: "session.set-revoked.v1", BeforeVersion: 7, AfterVersion: 8}}
+	w.state.featureInvocation = owner
+	return w, owner, expected
+}
+
+// The set revocations are admitted by exact operation and set lifecycle only;
+// any other operation of the same shape, or a mixed revoke profile, is
+// refused before SQL.
+func TestSSOOIDCSessionCredentialAdmitsOnlyExactSetRevocation(t *testing.T) {
+	for name, c := range map[string]struct {
+		operation, schema string
+		mutate            func(Work)
+	}{
+		"revoke-other with revoke-one event": {"identity.session.revoke-other", "session-revoke-other", func(w Work) { w.state.lifecycle.plan.EventType = "session.revoked.v1" }},
+		"revoke-all with revoke-one event":   {"identity.session.revoke-all", "session-revoke-all", func(w Work) { w.state.lifecycle.plan.EventType = "session.revoked.v1" }},
+		"revoke-other foreign contributor":   {"identity.session.revoke-other", "session-revoke-other", func(w Work) { w.state.feature.Contributor.Owner = "sso/postgres" }},
+		"revoke-all foreign successor":       {"identity.session.revoke-all", "session-revoke-all", func(w Work) { w.state.lifecycle.plan.AfterVersion++ }},
+		"revoke-other foreign schema":        {"identity.session.revoke-other", "session-revoke-all", func(Work) {}},
+		"unrelated session operation":        {"identity.session.refresh", "session-refresh", func(Work) {}},
+		"admin revoke family":                {"identity.session.admin-revoke-other", "session-admin-revoke-other", func(Work) {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, owner, expected := ssoOIDCSessionSetFixture(c.operation, c.schema)
+			c.mutate(w)
+			var invalid identity.InvalidInputError
+			if err := w.RequireLinkedSSOOIDCProviderCredential(t.Context(), owner, expected); !errors.As(err, &invalid) || w.state.failed == nil || w.state.sqlStarted {
+				t.Fatal("non-set operation reached SQL or ignored denial left Work usable", err)
+			}
+		})
+	}
+	w, owner, expected := ssoOIDCSessionCredentialFixture()
+	w.state.lifecycle.plan.EventType = "session.set-revoked.v1"
+	if err := w.RequireLinkedSSOOIDCProviderCredential(t.Context(), owner, expected); err == nil || w.state.sqlStarted {
+		t.Fatal("revoke-one with the set event reached SQL", err)
+	}
+}

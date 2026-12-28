@@ -52,8 +52,9 @@ func ReadSSOOIDCSessionFactors(ctx context.Context, pool *database.Pool, record 
 }
 
 // RequireSSOOIDCSessionFactors locks the original known-empty generation only
-// for the exact registered same-user, same-tenant session revoke-one or
-// audit-only Audit Export invocation. Revoke-one accepts that original target
+// for the exact registered same-user, same-tenant session revoke-one, the
+// caller's own revoke-other or revoke-all, or audit-only Audit Export
+// invocation. Revoke-one accepts that original target
 // or the caller's same-user source session; the session owner must bind both
 // and independently fence session, directory,
 // linked credential, policy and organization authority in the same Work.
@@ -109,11 +110,24 @@ func requireSSOSessionFactors(ctx context.Context, w kernel.Work, owner kernel.F
 	if err != nil || binding.ValidateFor(feature.Operation) != nil || binding.TenantID != spec.TenantID || binding.UserID != spec.UserID || binding.ActorKind != authorization.SubjectUser || string(binding.ActorID) != string(spec.UserID) || binding.AnonymousFlowID != "" {
 		return invalidAuthority()
 	}
-	if !auditExportSessionFactorConsumer(binding, feature, life) {
-		if feature.Operation != session.RevokeOneOperation() || feature.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) || life.EventType != "session.revoked.v1" || life.EventIndex != 0 || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 || binding.RecordID == spec.SessionID && life.BeforeVersion != spec.Version {
-			return invalidAuthority()
-		}
+	if !auditExportSessionFactorConsumer(binding, feature, life) && !ssoSessionRevokeOne(binding, feature, life, spec) && !ssoSessionRevokeSet(binding, feature, life, spec) {
+		return invalidAuthority()
 	}
 	_, err = readKnownEmptyFactors(ctx, w, binding, spec.UserID, version)
 	return err
+}
+
+var nativeSessionStore = kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}
+
+// ssoSessionRevokeOne is native revoke-one of the original target or the
+// caller's same-user source session.
+func ssoSessionRevokeOne(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan, spec session.SessionSpec) bool {
+	return f.Operation == session.RevokeOneOperation() && f.Contributor == nativeSessionStore && life.EventType == "session.revoked.v1" && life.EventIndex == 0 && life.BeforeVersion != 0 && life.BeforeVersion != ^uint64(0) && life.AfterVersion == life.BeforeVersion+1 && (b.RecordID != spec.SessionID || life.BeforeVersion == spec.Version)
+}
+
+// ssoSessionRevokeSet is native revoke-other or revoke-all by exact
+// operation, on the caller's own original record only: the set's source is
+// the caller, so no sibling session supplies this authority.
+func ssoSessionRevokeSet(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan, spec session.SessionSpec) bool {
+	return (f.Operation == session.RevokeOtherOperation() || f.Operation == session.RevokeAllOperation()) && f.Contributor == nativeSessionStore && life.EventType == "session.set-revoked.v1" && life.EventIndex == 0 && life.BeforeVersion != 0 && life.BeforeVersion != ^uint64(0) && life.AfterVersion == life.BeforeVersion+1 && b.RecordID == spec.SessionID && life.BeforeVersion == spec.Version
 }

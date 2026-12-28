@@ -37,7 +37,8 @@ func ReadSSOSAMLSessionFactors(ctx context.Context, pool *database.Pool, record 
 }
 
 // RequireSSOSAMLSessionFactors locks the original known-empty generation only
-// for the exact registered same-user, same-tenant session revoke-one invocation.
+// for the exact registered same-user, same-tenant session revoke-one invocation
+// or the caller's own revoke-other or revoke-all.
 // It accepts that original target or the caller's same-user source session;
 // the session owner must bind both and independently fence session, directory,
 // linked credential, policy and organization authority in the same Work.
