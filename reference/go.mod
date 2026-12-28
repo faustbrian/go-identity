@@ -45,7 +45,7 @@ require (
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261228022851-fa05fadfebd9
 	github.com/faustbrian/go-identity/http/platform v0.0.0-20261226011125-8a7b34ca84a5
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261221111812-68a17b70e416
-	github.com/faustbrian/go-identity/http/session v0.0.0-20261224092253-c7788004b410
+	github.com/faustbrian/go-identity/http/session v0.0.0-20261228055413-5bd082ea7f09
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261224100241-bb99dc65e811
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261224190556-bb0ddb4d431c
 	github.com/faustbrian/go-identity/identitytest v0.0.0-20261224162049-43ee8e851e74
