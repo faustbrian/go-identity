@@ -7,8 +7,9 @@
   straight through to the native verifier, which owns the retained lease and
   cutoff; they are never cached or read from the cache. It must satisfy the
   native revision compatibility rule against the projection.
-  `NewOrganization` refuses it until organization retained verification is
-  proven.
+  `NewOrganization` accepts it too: organization keys at the retained
+  revision pass through the same way, since the native organization service
+  enforces the retained lease, cutoff and archive fences.
 
 - Add `AcknowledgeOrganizationDeletion`, the API-key cache's applied
   acknowledgement of an organization deletion. Every organization key's

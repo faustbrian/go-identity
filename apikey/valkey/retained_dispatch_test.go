@@ -167,20 +167,58 @@ func TestRetainedDispatchLeavesCurrentRevisionOnTheCodec(t *testing.T) {
 	}
 }
 
-// An organization cache refuses a retained revision that a USER cache
-// accepts, before any network IO.
-func TestOrganizationCacheRefusesRetainedConfiguration(t *testing.T) {
+// The retained revision rule is owner-neutral: USER and organization caches
+// accept the same compatible retained revision.
+func TestRetainedConfigurationIsOwnerNeutral(t *testing.T) {
 	cache, _, _ := retainedDispatchFixture(t)
 	projected := cache.state.projection.Configuration
-	if err := cache.state.config.validateDispatch(projected, false); err != nil {
-		t.Fatal("a USER cache refused a compatible retained revision", err)
-	}
-	if err := cache.state.config.validateDispatch(projected, true); !errors.Is(err, ErrInvalidInput) {
-		t.Fatal("an organization cache accepted a retained revision", err)
+	if err := cache.state.config.validateDispatch(projected); err != nil {
+		t.Fatal("a compatible retained revision was refused", err)
 	}
 	unselected := cache.state.config
 	unselected.RetainedConfiguration = apikey.Configuration{}
-	if err := unselected.validateDispatch(projected, true); err != nil {
-		t.Fatal("an organization cache without a retained revision was refused", err)
+	if err := unselected.validateDispatch(projected); err != nil {
+		t.Fatal("a cache without a retained revision was refused", err)
+	}
+}
+
+// An organization cache routes a retained-revision request to the native
+// verifier exactly as a USER cache does: the organization-owned principal,
+// a denial and a possible debit all return unchanged, nothing is cached, and
+// a mismatched tenant never reaches the source.
+func TestOrganizationRetainedDispatchPassesTheNativeOutcomeThrough(t *testing.T) {
+	organizationFixture := func(t *testing.T) (*Cache, *legacyDispatchSource, apikey.AtomicVerificationRequest) {
+		t.Helper()
+		cache, source, request := retainedDispatchFixture(t)
+		cache.state.organization = true
+		owner, err := apikey.NewOwner(apikey.OwnerSpec{TenantID: request.TenantID, Kind: apikey.OwnerOrganization, OrganizationID: "organization-a", Version: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		principal := *source.result.Result
+		principal.Owner, principal.Record.Owner = owner, owner
+		source.result.Result = &principal
+		return cache, source, request
+	}
+	cache, source, request := organizationFixture(t)
+	for range 2 {
+		out, err := cache.VerifyAndConsume(t.Context(), request)
+		if err != nil || !reflect.DeepEqual(out, source.result) || out.Result.Owner.Spec().Kind != apikey.OwnerOrganization {
+			t.Fatal("organization retained result changed or failed before its native source", err)
+		}
+	}
+	if len(source.requests) != 2 || !reflect.DeepEqual(source.requests[0], request) || !reflect.DeepEqual(source.requests[1], request) {
+		t.Fatal("organization retained dispatch changed the request or was answered from the cache")
+	}
+	cache, source, request = organizationFixture(t)
+	source.result = apikey.AtomicVerificationResult{AttemptID: request.AttemptID, State: apikey.VerificationAttemptNotDebited, Outcome: identity.CommitOutcomeNotCommitted}
+	source.failure = apikey.ErrDenied
+	if out, err := cache.VerifyAndConsume(t.Context(), request); !errors.Is(err, apikey.ErrDenied) || out != source.result || len(source.requests) != 1 {
+		t.Fatal("organization retained denial was hidden, retried or replaced", err)
+	}
+	cache, source, request = organizationFixture(t)
+	request.TenantID = "other-tenant"
+	if out, err := cache.VerifyAndConsume(t.Context(), request); err == nil || out.Result != nil || len(source.requests) != 0 {
+		t.Fatal("a foreign-tenant organization retained request reached the source")
 	}
 }

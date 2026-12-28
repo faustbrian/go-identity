@@ -74,13 +74,13 @@ type Config struct {
 	// profile for pass-through, never cache storage or fallback from modern.
 	// Zero disables legacy dispatch. ID and revision must match exactly.
 	LegacyConfiguration apikey.Configuration
-	// RetainedConfiguration optionally selects the one retained modern USER
+	// RetainedConfiguration optionally selects the one retained modern
 	// revision of the projected configuration for native pass-through, never
-	// cache storage. Requests at its exact ID and revision go straight to the
-	// native verifier, which owns the retained lease and cutoff; only the
-	// projected revision is cached. Zero disables retained dispatch. It must
-	// pass the native revision compatibility rule against the projection.
-	// NewOrganization refuses it.
+	// cache storage, for USER and organization caches alike. Requests at its
+	// exact ID and revision go straight to the native verifier, which owns the
+	// retained lease and cutoff; only the projected revision is cached. Zero
+	// disables retained dispatch. It must pass the native revision
+	// compatibility rule against the projection.
 	RetainedConfiguration                  apikey.Configuration
 	Profile, Topology, Endpoint, Username  string
 	Password, NamespaceKey                 Secret
@@ -209,7 +209,7 @@ func NewOrganization(ctx context.Context, c Config, projection apikey.PositivePr
 }
 
 func newCache(ctx context.Context, c Config, projection apikey.PositiveProjectionConfig, codec *apikey.PositiveProjectionCodec, organization bool) (*Cache, error) {
-	if err := c.validateDispatch(projection.Configuration, organization); err != nil {
+	if err := c.validateDispatch(projection.Configuration); err != nil {
 		return nil, err
 	}
 	address, name, roots, err := c.validate()
@@ -250,19 +250,13 @@ func (c Config) validateLegacyConfiguration(modern apikey.Configuration) error {
 }
 
 // validateDispatch checks the pass-through profiles against the projection.
-// Organization retained verification is unproven, so an organization cache
-// refuses a retained revision rather than forward its keys.
-func (c Config) validateDispatch(projected apikey.Configuration, organization bool) error {
+// Dispatch is owner-neutral: the native verifier decides a retained key's
+// lease, cutoff and owner fences for USER and organization keys alike.
+func (c Config) validateDispatch(projected apikey.Configuration) error {
 	if err := c.validateLegacyConfiguration(projected); err != nil {
 		return err
 	}
-	if err := c.validateRetainedConfiguration(projected); err != nil {
-		return err
-	}
-	if organization && c.RetainedConfiguration != (apikey.Configuration{}) {
-		return ErrInvalidInput
-	}
-	return nil
+	return c.validateRetainedConfiguration(projected)
 }
 
 // validateRetainedConfiguration applies the native retained-revision rule:
