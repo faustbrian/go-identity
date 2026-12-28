@@ -73,7 +73,7 @@ type wireVerifier struct {
 // inferred. Borrowed middleware, headers, cookies and redirect behavior are not
 // inherited. It starts no goroutine and makes no provider request.
 func New(config Config, transport *httpclient.Client, wall clock.Clock) (*Client, error) {
-	if config.Profile.Provider != "turnstile" || config.Endpoint != endpoint || !userAgent(config.UserAgent) || len(config.Secret) < 1 || len(config.Secret) > 4096 || !safeASCII(string(config.Secret), 4096, false) || config.ResponseBytes < 1024 || config.ResponseBytes > 64<<10 || transport == nil || transport.HTTPClient() == nil || missing(transport.HTTPClient().Transport) || config.Profile.ExpectedCData.Available && !widgetData(config.Profile.ExpectedCData.Value, 255) {
+	if config.Profile.Provider != "turnstile" || config.Endpoint != endpoint || !userAgent(config.UserAgent) || len(config.Secret) < 1 || len(config.Secret) > 4096 || !printableASCII(string(config.Secret)) || config.ResponseBytes < 1024 || config.ResponseBytes > 64<<10 || transport == nil || transport.HTTPClient() == nil || missing(transport.HTTPClient().Transport) || config.Profile.ExpectedCData.Available && !widgetData(config.Profile.ExpectedCData.Value, 255) {
 		return nil, captcha.ErrInvalidConfiguration
 	}
 	config.Profile.Clock = wall
@@ -254,10 +254,8 @@ func (c *Client) Close(ctx context.Context) error {
 	}
 }
 
-func safeASCII(value string, maximum int, empty bool) bool {
-	if len(value) > maximum || !empty && value == "" {
-		return false
-	}
+// printableASCII reports a value of visible ASCII only; New bounds its length.
+func printableASCII(value string) bool {
 	for _, b := range []byte(value) {
 		if b < 33 || b > 126 {
 			return false
