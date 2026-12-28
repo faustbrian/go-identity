@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Phone signup verification never claims a session it did not deliver.
+  A flush by operation middleware before any status no longer commits a
+  200, so the fresh signup is delivered in full. After a real early
+  write the status is already sent, so a later verified signup is
+  demoted in the body to `unavailable`, with no `verified`, session ID,
+  cookie or synchronizer, and `commitOutcome` kept. The owner has no
+  revoke hook, so that issued session holds a token nobody received; it
+  is unusable and expires on its own.
+
 - **Client-visible contract change:** phone password-reset completion
   answers an outcome that is not known yet with 202 and `commitOutcome`
   and `error` `unknown`, instead of 503, and a command that is still

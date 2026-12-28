@@ -201,6 +201,13 @@ func writeSignupVerifyResponse(w http.ResponseWriter, a *signupVerifyAttempt, st
 		status, data = 503, []byte(`{"error":"unavailable"}`)
 	}
 	w.WriteHeader(status)
+	// The binding decides delivery at the status: a result it demoted there,
+	// after an early commit, is encoded as demoted.
+	if err == nil {
+		if data, err = json.Marshal(a.out); err != nil {
+			data = []byte(`{"error":"unavailable"}`)
+		}
+	}
 	_, _ = w.Write(append(data, '\n'))
 }
 
@@ -228,7 +235,7 @@ func (h *signupVerifyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	var deliveredCookie, deliveredCSRF string
 	protect := func() {
 		for name := range w.Header() {
-			if strings.HasPrefix(strings.ToLower(name), "trailer:") || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") {
+			if strings.HasPrefix(strings.ToLower(name), "trailer:") || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "Location") {
 				delete(w.Header(), name)
 			}
 		}
@@ -245,6 +252,15 @@ func (h *signupVerifyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	commit := func() {
+		// A response committed before the result, by an early middleware
+		// write, delivered no credential: a later verified signup is demoted
+		// like a failed commit, so the body never claims a session the
+		// browser did not receive.
+		if committed && deliveredCookie == "" && a.out.Verified {
+			a.cookie, a.csrf = "", ""
+			a.out.Verified, a.out.SessionID = false, ""
+			a.out.Error = "unavailable"
+		}
 		protect()
 		if !committed {
 			deliveredCookie, deliveredCSRF = w.Header().Get("Set-Cookie"), w.Header().Get("X-CSRF-Token")
@@ -266,8 +282,26 @@ func (h *signupVerifyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 			return func(body []byte) (int, error) { commit(); return next(body) }
 		},
+		// A flush before any status carries no bytes and must not commit a
+		// 200 ahead of the result.
 		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
-			return func() { commit(); next() }
+			return func() {
+				if committed {
+					commit()
+					next()
+				}
+			}
+		},
+		// The error-returning flush follows the same rule, whatever the
+		// writer chain below resolves it to.
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
+				if !committed {
+					return nil
+				}
+				commit()
+				return next()
+			}
 		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(body io.Reader) (int64, error) { commit(); return next(body) }
