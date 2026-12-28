@@ -478,11 +478,17 @@ func proveReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Con
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Test-only stand-ins for the composed consumers no reconciler runs.
 	profile, event, err := closer.AdmissionEvent(ctx, otpTenant, org, plan.CascadeID, plan.Generation)
-	if err != nil {
+	if len(unwired) == 0 {
+		// The first reconcile closed the deletion as deleted (checked
+		// above), so it is no longer pending and has no admission event.
+		if !errors.Is(err, organization.ErrConflict) {
+			t.Fatal("a closed deletion still reported its admission event", err)
+		}
+	} else if err != nil {
 		t.Fatal(err)
 	}
+	// Test-only stand-ins for the composed consumers no reconciler runs.
 	for _, consumer := range unwired {
 		ack, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: identity.CascadeID(plan.CascadeID), Generation: plan.Generation, ConsumerID: consumer, ContractVersion: 1,
 			EventProfile: profile, EventID: event, EventSchemaMajor: 1, CheckpointVersion: 3, MutationVersion: 3,
