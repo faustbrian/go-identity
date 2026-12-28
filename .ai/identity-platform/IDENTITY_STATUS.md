@@ -1,12 +1,10 @@
-# W1+: 67/67 · W2: closing (settlement owners, 202 families, revocation gaps) · W3: coverage gates started · slots busy: 12 (2026-12-28 08:16 EET)
+# W1+: 67/67 · W2: closing (migration order class A, API-key verification outcomes, security-key step-up, issuance privacy) · W3: coverage gates under way · slots busy: 12 (2026-12-28 10:10 EET)
 
-Overall launch-scope estimate: W2 about four-fifths (judgment); W3 started on W2 root units (coverage, race, leak), unit tests only. Rulings since 06:10: test aging in long settlement journeys anchors to clock_timestamp() with offsets from package constants; consumer order must be production-independent; a definite refusal is decided before any transient-prone step (signout missing-CSRF 403 before rate and freshness); identity-unique deterministic command retries advance a journal-derived attempt chain past terminal refusals only; migration composition must be order-independent (W2-MIGGAP: class B composing trigger arms landed, class A shared-history version gap next); popup One Tap providers carry a durable first-profile claim; coverage exclusions live in .coverage-exclusions (covmerge 4d8280435), defensive blocks only; test-only W3 commits may rely on hosted CI for -race; heavy lock stays one at a time, side tasks capped (nice 15, GOMAXPROCS=2, -p 1).
+Overall launch-scope estimate: W2 about 85% (judgment); W3 started per unit (apikey/valkey near 100% with five named exclusions, http/session 84.3%). Rulings since 08:16: a definite refusal is decided in a pre-reservation check with no claim, and the in-Work fence stays only as the fail-closed race backstop (no kernel reclassification, no per-feature flags); refusals the existing contract treats as undisclosed stay undisclosed and must equal the withdrawn-configuration answer on every profile; storage outages are Unavailable, never a denial; issuance privacy resolution refuses an unmigrated primary and upgrades no-privacy to strict one way when the column appears; a held deletion closes archived-held and release never re-admits deletion (organization_hold.md); after a green exact-head run, a clean re-pick may push with post-push verification, a conflict still reruns first; push only on a verdict naming the exact SHA.
 
-Open W2 defects: W2-MIGGAP class A (identity_request_preparation_disposition gap; MFA settlement owner parked behind it); go-sso producer and directory-sync close attempt chain (fix in test); popup One Tap epoch selection (claim migration in test); OrganizationValkey with RetainedRevision (S1 native proof done, S2-S3 next); go-sso domain-verification DNS timeout lost its Timeout class (fix approved, local). W3 logged: intermittent signout 503 (fix landed 5bd082ea7); Reference revocation journey against a fake IdP; DeleteExpired Reference retire journey.
+Open W2 defects: W2-MIGGAP class A (signup input composing step; lost guard arms after an original 5203 must be restored or refused); API-key verification outcomes (archived-org pre-check, undisclosed past-cutoff shape, observation outage as Unavailable) in test; security-key step-up scope binding (stored digest, pre-check, other-user finalization row) in test; issuance privacy fail-open before migration (fix in test, kernel push wave held); slice 5 Reference pins (goleak harness fix approved). W3 logged: kernel definite-refusal path for ungated preparation; 32-attempt exhaustion observability; no popup One Tap profile unclaim path.
 
-Landed since 06:10 (go-identity unless noted): L48 0fa5ff849/49ba80e28; L179 9db0bdc35/0c699314e; L447 e1c9fb177/55f738c98; signout early 403 5bd082ea7..19631761d; API-key purge d55d01ff0, 262742a20; W2-MIGGAP class B kernel 9049b172d and Reference 2f8aa98ef; slice D mfa b7b4ea70d, otp/postgres 89c339a0b, mfa/postgres 18ebfb69a, http/mfa 3802b52de, go-organization 57df98f/cf1d828/8602855; slice 5 http/oauth e3fe7e1d2, http/magiclink 08d99667f; OIDC MFA client management Reference 2cb22f868, go-oauth-server 4da824d/8f7dced/6877a22; Valkey cluster slice 2 78a77a1b3 and required job 8447f4292; go-sso stale-epoch fix 67dcd40; covmerge exclusions 4d8280435; W3 coverage username c9e96936c, delivery db1d23162, magiclink 2f19db9dc, hcaptcha 6bfa8d0fa, captchafox 3b674b9af, turnstile 32acddaaa.
-
-Running: issuance refusal kernel push wave (onetap_link_c); W2-MIGGAP class A (impersonation_status); go-sso producer/close (oauth_signin_token); SSO slice b Reference and domain-verification fix (sso_registry); email settlement owner (email_current_address); slice D Reference (mfa_security_key); slice 5 Reference and L408 (phone_signin_ref); org API keys with Valkey S2-S3 (linear_deferrals); purge Reference push and delivery W3 (password_change); Valkey cluster slice 3 and recaptcha W3 (session_valkey_family); L447 Reference (ci_lint_sweep); popup One Tap claim (onetap_retirement).
+Landed since 08:16 (go-identity unless noted): email settlement owner e625e1069/c9660dc98; seven early-commit false-success fixes 9738c6f00, 838112724, 09d38c1a6, a8dd7b96a, 4c67b7921, 8fba89471, f57a7086b; L447 complete a4d91e6b1; Valkey cluster slice 3 acf2f494b; popup One Tap epoch and claim 98c397719/5ff8df847; Reference glippy fix 464a73095; TOTP main-red fix b53938fde; SSO Reference driver 983108dc8; journey B (org deletion SCIM/SSO cascade end to end) 980e80525; go-sso generation close and producer fix 07f6c0e (CI green); W3 apikey/valkey 623416875; W3 http/session 1e3843c49, b150c88bd, a0f6495b9, 6485cb237.
 
 ## Unit table
 
@@ -86,18 +84,18 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in ~/.cache/golib-identity-claude/decisions.log; deferred findings in deferred-findings.md.
 
-- email_current_address → identity/email settlement owner
-- impersonation_status → identity/mfa settlement owner (co-selects signup input erasure as a labelled workaround), then the migration-gap W2 fix
-- mfa_security_key → slice D mfa/postgres push, http/mfa, Reference (429 fixed), then security-key org step-up
-- phone_signin_ref → slice 5 (provider access token, OIDC logout start, account unlink, magic-link request 409), then L408
-- onetap_link_c → issuance refusal kernel review and push wave
-- sso_registry → go-sso stale-epoch revocation (disabled/updated/rotated), readiness join check, then Reference slice b
-- oauth_signin_token → go-sso producer and generation close attempt chain, then SCIM cascade journey B
-- session_valkey_family → Valkey cluster slice 2 exact-head run, then the hosted risk-valkey job into Required
-- password_change → Reference command-evidence purge
-- ci_lint_sweep → L447, L48, L179 slices 1-2
-- linear_deferrals → OIDC MFA client management Reference 8a79e368 push
-- onetap_retirement → idle after L81/L59
+- onetap_link_c → issuance privacy fail-closed rule, then the kernel, Reference and six-module push wave
+- impersonation_status → W2-MIGGAP class A
+- linear_deferrals → API-key verification outcome slice, then S1-S3
+- mfa_security_key → go-webauthn step-up scope binding, then mfa/postgres, go-organization, http/mfa, Reference
+- phone_signin_ref → Reference goleak fix and slice 5 pins, then L408
+- sso_registry → SSO slice b Reference push, then go-sso W3
+- password_change → API-key purge Reference push
+- session_valkey_family → apikey/valkey W3 to 100%, reference-topology into required
+- ci_lint_sweep → W3 http/session increments
+- onetap_retirement → One Tap Reference repin
+- email_current_address → current-address keyed HTTP port design
+- journey_b → Reference interrupted-pass and archived-held rows
 
 ## Ready
 
