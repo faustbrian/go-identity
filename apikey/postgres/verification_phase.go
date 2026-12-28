@@ -35,6 +35,9 @@ type verificationPhase struct {
 	applied             bool
 	changed             bool
 	resultRecord        *apikey.Record
+	// committedOriginal reports that this attempt's original command already
+	// committed, so its replay must not be replaced by a current refusal.
+	committedOriginal bool
 }
 
 // Scalar projections avoid accidentally invoking an owner's redacted encoder.

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `VerifyAndConsume` refuses an organization-owned key definitely, with
+  nothing claimed, debited or committed, when its organization is no longer
+  active at the key's credential epoch. The in-Work credential fence stays as
+  the backstop for an archive that races the check; a retry gets the definite
+  refusal. A fresh attempt at a retained revision past its cutoff, or on a
+  superseded configuration, now gets the same undisclosed answer as a
+  withdrawn configuration on every profile, so the cutoff is not disclosed; a
+  retired retained revision stays a definite refusal. A storage failure while
+  observing such an attempt is unavailable, no longer a denial.
 - `ErrRetryHorizonExpired` is now the domain `apikey.ErrRetryHorizonExpired`
   itself, so transports importing only the domain recognise a purged
   command's exact retry. Its text is now "apikey: retry horizon expired".

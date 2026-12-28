@@ -141,6 +141,18 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 	if err := p.restoreOriginal(ctx); err != nil {
 		return out, nativeError(ctx, err)
 	}
+	if !p.committedOriginal {
+		// Definite key-state refusals are answered before the attempt is
+		// claimed or executed. The in-Work fences stay as the fail-closed
+		// backstop for a change that races these checks; a retry then
+		// reaches them and gets the definite answer.
+		if err := s.definiteVerificationRefusal(ctx, r.TenantID, record, retainedIneligible); err != nil {
+			if errors.Is(err, apikey.ErrDenied) {
+				out.State, out.Outcome = apikey.VerificationAttemptNotDebited, identity.CommitOutcomeNotCommitted
+			}
+			return out, err
+		}
+	}
 	if configurationErr != nil {
 		// A superseded configuration or a retained revision past its cutoff
 		// permits only observation of an exact already committed original.
@@ -150,8 +162,27 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 			kind, target = "identity.anonymous-flow", p.binding.AnonymousFlowID
 		}
 		observed, fp, err := p.coordinator.ObserveAPIKeyVerificationCommand(ctx, p.original, p.caller(kind, target))
-		if err != nil || observed.Absent || observed.Record.Outcome != identity.CommitOutcomeCommitted {
-			return out, apikey.ErrDenied
+		if err != nil {
+			// A refused observation is a denial; a storage or policy outage
+			// is unavailable, never a definite refusal.
+			return out, nativeError(ctx, err)
+		}
+		if observed.Absent || observed.Record.Outcome != identity.CommitOutcomeCommitted {
+			// A retired retained revision is a definite refusal. Otherwise
+			// an unseen attempt gets exactly the withdrawn-configuration
+			// answer on every profile, so the cutoff or supersession is not
+			// disclosed by a different error class or outcome.
+			if retainedIneligible {
+				retired, err := s.retainedRevisionRetired(ctx, r.TenantID)
+				if err != nil {
+					return out, err
+				}
+				if retired {
+					out.State, out.Outcome = apikey.VerificationAttemptNotDebited, identity.CommitOutcomeNotCommitted
+					return out, apikey.ErrDenied
+				}
+			}
+			return s.unknownVerification(out)
 		}
 		out.Fingerprint, out.Original, out.Outcome, out.State = fp, p.query(), identity.CommitOutcomeCommitted, apikey.VerificationAttemptNotDebited
 		return s.verificationEffect(ctx, out)
@@ -182,6 +213,54 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 		return out, nativeError(ctx, executionErr)
 	}
 	return s.verificationEffect(ctx, out)
+}
+
+// definiteVerificationRefusal answers only the refusals the verification
+// contract already makes definite: an organization owner that is no longer
+// active at the key's credential epoch. Every state the contract treats as
+// undisclosed is left to the existing paths: a disabled, withdrawn or
+// superseded configuration, a disabled retained revision and a retained
+// revision past its cutoff. That undisclosed answer is a deliberate
+// non-disclosure contract, not a misclassified refusal: do not turn it into
+// a definite denial here.
+func (s *Service) definiteVerificationRefusal(ctx context.Context, tenant identity.TenantID, record *apikey.Record, retainedIneligible bool) error {
+	if retainedIneligible || record == nil || record.Owner.Spec().Kind != apikey.OwnerOrganization {
+		return nil
+	}
+	if _, err := s.configurationAuthority(ctx, tenant); err != nil {
+		return nil
+	}
+	return s.currentOrganizationCredential(ctx, tenant, *record)
+}
+
+// retainedRevisionRetired reports that the tenant holds no retained row for
+// the configuration any more: the retained revision was retired.
+func (s *Service) retainedRevisionRetired(ctx context.Context, tenant identity.TenantID) (bool, error) {
+	var exists bool
+	if err := s.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity_api_keys.retained_revision WHERE tenant_id=$1 AND configuration_id=$2)`, string(tenant), s.issuanceConfiguration.Spec().ID).Scan(&exists); err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, identity.UnavailableError{}
+	}
+	return !exists, nil
+}
+
+// currentOrganizationCredential refuses an organization-owned key whose
+// organization is no longer active or whose credential epoch has advanced
+// since the key was bound to it. Read failures stay unavailable.
+func (s *Service) currentOrganizationCredential(ctx context.Context, tenant identity.TenantID, record apikey.Record) error {
+	observed, err := s.organization.repository.ObserveCredentialAuthority(ctx, organization.CredentialAuthorityQuery{TenantID: tenant, OrganizationID: organization.ID(record.Owner.Spec().OrganizationID)})
+	if errors.Is(err, organization.ErrForbidden) || err == nil && observed.CredentialVersion != record.Owner.Spec().Version {
+		return apikey.ErrDenied
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return identity.UnavailableError{}
+	}
+	return nil
 }
 
 func (s *Service) presentedDigest(r apikey.AtomicVerificationRequest) (apikey.Digest, error) {
@@ -414,6 +493,7 @@ func (p *verificationPhase) restoreOriginal(ctx context.Context) error {
 	if observed.Absent {
 		return nil
 	}
+	p.committedOriginal = observed.Record.Outcome == identity.CommitOutcomeCommitted
 	feature := kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: verificationBindingOperation(p.binding)}
 	wire, generation, err := p.coordinator.QueryFeaturePreparation(ctx, q, caller, feature, p)
 	defer clear(wire)

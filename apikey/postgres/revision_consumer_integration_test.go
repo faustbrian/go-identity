@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -186,8 +187,23 @@ func TestGenuineRetainedRevisionMigrationPreservesOriginalAttempt(t *testing.T) 
 	// A finite retained revision past its cutoff is observe-only: an unseen
 	// attempt gets the same undisclosed shape as a withdrawn configuration.
 	var unknown apikey.ErrDebitOutcomeUnknown
-	if out, err := selected.VerifyAndConsume(f.ctx, denied); !errors.As(err, &unknown) || out.State != apikey.VerificationAttemptPossibleDebit || out.Result != nil || out.Quota != nil {
-		t.Fatal("expired retained revision authenticated or disclosed a new attempt", err)
+	expired, expiredErr := selected.VerifyAndConsume(f.ctx, denied)
+	if !errors.As(expiredErr, &unknown) || expired.State != apikey.VerificationAttemptPossibleDebit || expired.Result != nil || expired.Quota != nil {
+		t.Fatal("expired retained revision authenticated or disclosed a new attempt", expiredErr)
+	}
+	// On this finite profile, too, the answer past the cutoff must be
+	// indistinguishable from a withdrawn configuration's.
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_api_keys.configurations SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, request.ConfigurationID); err != nil {
+		t.Fatal(err)
+	}
+	withdrawnUse := apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: currentRecord.ConfigurationID, ConfigurationRevision: currentRecord.ConfigurationRevision, Candidate: currentRecord.ID, Secret: secret, RequiredPermissions: []string{"invoice.read"}, DebitAmount: 1}
+	withdrawn, withdrawnErr := selected.VerifyAndConsume(f.ctx, withdrawnUse)
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_api_keys.configurations SET enabled=true WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, request.ConfigurationID); err != nil {
+		t.Fatal(err)
+	}
+	var withdrawnUnknown apikey.ErrDebitOutcomeUnknown
+	if fmt.Sprintf("%T", withdrawnErr) != fmt.Sprintf("%T", expiredErr) || !errors.As(withdrawnErr, &withdrawnUnknown) || withdrawn.State != expired.State || withdrawn.Outcome != expired.Outcome || withdrawn.Result != nil || withdrawn.Quota != nil {
+		t.Fatalf("expired retained revision (%T state %v outcome %v) is distinguishable from a withdrawn configuration (%T state %v outcome %v)", expiredErr, expired.State, expired.Outcome, withdrawnErr, withdrawn.State, withdrawn.Outcome)
 	}
 	history, err = selected.ReconcileVerifyAndConsume(f.ctx, query)
 	assertOriginal(t, history, err, false)
