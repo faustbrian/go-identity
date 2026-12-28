@@ -160,7 +160,7 @@ func TestProfileUpdateMapsNativeOutcomes(t *testing.T) {
 			return identity.ProfileUpdateResult{}, identity.ConflictError{}
 		}, 409, "conflict"},
 		{"unknown commit", func(session.ProfileUpdateRequest) (identity.ProfileUpdateResult, error) {
-			return identity.ProfileUpdateResult{}, identity.UnknownCommitError{}
+			return identity.ProfileUpdateResult{}, identity.UnknownCommitError{CommandID: adminStatusCommand}
 		}, 503, "outcome_unknown"},
 		{"other command", func(in session.ProfileUpdateRequest) (identity.ProfileUpdateResult, error) {
 			out, err := profileUpdateCommitted(in)

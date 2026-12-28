@@ -159,7 +159,7 @@ func TestTransferGenerateDeliversOnlyAFreshLiveCapability(t *testing.T) {
 		}, 409, "in_progress", "in_progress"},
 		{"unknown", func() {
 			result = sessionhttp.TransferGeneration{Receipt: p.receipt("identity.session.transfer-generate", identity.CommitOutcomeUnknown)}
-			nativeErr = identity.UnknownCommitError{}
+			nativeErr = identity.UnknownCommitError{CommandID: adminStatusCommand}
 		}, 503, "unavailable", "unknown"},
 		{"denied", func() {
 			result = sessionhttp.TransferGeneration{Receipt: p.receipt("identity.session.transfer-generate", identity.CommitOutcomeNotCommitted)}
@@ -170,7 +170,7 @@ func TestTransferGenerateDeliversOnlyAFreshLiveCapability(t *testing.T) {
 			result, nativeErr = fresh(), nil
 			tc.setup()
 			status, out := p.serve(t, true, "")
-			if status != tc.status || out["error"] != tc.code || out["commitOutcome"] != tc.commit || out["proof"] != nil || out["expiresAt"] != nil {
+			if status != tc.status || out["error"] != tc.code || out["commitOutcome"] != tc.commit || out["proof"] != nil || out["expiresAt"] != nil || out["commandID"] == adminStatusCommand {
 				t.Fatal("refused generation returned the wrong category or a capability", status, out)
 			}
 		})

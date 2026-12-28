@@ -195,8 +195,10 @@ func TestBearerAuthorizeHTTPRejectsChangedEnvelopeBeforeOwner(t *testing.T) {
 
 func TestBearerAuthorizeHTTPWithholdsUncommittedReplayedOrMismatchedResults(t *testing.T) {
 	for name, mutate := range map[string]func(*sessionhttp.BearerAuthorization) error{
-		"denied":             func(*sessionhttp.BearerAuthorization) error { return identity.ForbiddenError{} },
-		"unknown error":      func(*sessionhttp.BearerAuthorization) error { return identity.UnknownCommitError{} },
+		"denied": func(*sessionhttp.BearerAuthorization) error { return identity.ForbiddenError{} },
+		"unknown error": func(*sessionhttp.BearerAuthorization) error {
+			return identity.UnknownCommitError{CommandID: adminStatusCommand}
+		},
 		"private diagnostic": func(*sessionhttp.BearerAuthorization) error { return errors.New("private diagnostic") },
 		"panic":              func(*sessionhttp.BearerAuthorization) error { panic("private diagnostic") },
 		"replay":             func(r *sessionhttp.BearerAuthorization) error { r.Replayed = true; return nil },
@@ -232,7 +234,7 @@ func TestBearerAuthorizeHTTPWithholdsUncommittedReplayedOrMismatchedResults(t *t
 			w := httptest.NewRecorder()
 			bearerAuthorizeHandler(t, c).ServeHTTP(w, bearerAuthorizeRequest(bearerAuthorizeBody))
 			assertBearerIssueProtected(t, w)
-			if w.Code < 400 || strings.Contains(w.Body.String(), strings.Repeat("c", 32)) || strings.Contains(w.Body.String(), "private diagnostic") {
+			if w.Code < 400 || strings.Contains(w.Body.String(), strings.Repeat("c", 32)) || strings.Contains(w.Body.String(), "private diagnostic") || strings.Contains(w.Body.String(), adminStatusCommand) {
 				t.Fatal("failed result disclosed custody")
 			}
 			if _, err := custody.Reveal(); err != nil {

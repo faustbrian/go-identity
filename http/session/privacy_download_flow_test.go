@@ -167,7 +167,7 @@ func TestPrivacyDownloadIssueReturnsOnlyTheAcknowledgedCapability(t *testing.T) 
 		{"unauthenticated", func() { ownerErr = session.ErrUnauthenticated }, http.StatusUnauthorized, "download_denied"},
 		{"forbidden", func() { ownerErr = identity.ForbiddenError{} }, http.StatusForbidden, "download_denied"},
 		{"conflict", func() { ownerErr = identity.ConflictError{} }, http.StatusConflict, "download_denied"},
-		{"unknown commit", func() { ownerErr = identity.UnknownCommitError{} }, http.StatusServiceUnavailable, "unknown_commit"},
+		{"unknown commit", func() { ownerErr = identity.UnknownCommitError{CommandID: adminStatusCommand} }, http.StatusServiceUnavailable, "unknown_commit"},
 		{"invalid", func() { ownerErr = session.ErrInvalidInput }, http.StatusBadRequest, "invalid_request"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -223,7 +223,9 @@ func TestBearerIssueHTTPWithholdsEveryFailedOwnerResult(t *testing.T) {
 	}{
 		{"denied", func(*session.BearerIssueResult) error { return identity.ForbiddenError{} }, 403},
 		{"replay", func(*session.BearerIssueResult) error { return identity.ConflictError{} }, 409},
-		{"unknown", func(*session.BearerIssueResult) error { return identity.UnknownCommitError{} }, 503},
+		{"unknown", func(*session.BearerIssueResult) error {
+			return identity.UnknownCommitError{CommandID: adminStatusCommand}
+		}, 503},
 		{"diagnostic", func(*session.BearerIssueResult) error { return errors.New("private native credential diagnostic") }, 503},
 		{"owner panic", func(*session.BearerIssueResult) error { panic("private native credential diagnostic") }, 503},
 		{"no-store absent", func(out *session.BearerIssueResult) error { out.NoStore = false; return nil }, 503},
@@ -254,7 +256,7 @@ func TestBearerIssueHTTPWithholdsEveryFailedOwnerResult(t *testing.T) {
 			w := httptest.NewRecorder()
 			bearerIssueRouter(t, c).ServeHTTP(w, bearerIssueRequest(`{"continuation":"`+strings.Repeat("c", 32)+`"}`))
 			assertBearerIssueProtected(t, w)
-			if w.Code != tc.status || w.Header().Get("X-Identity-Session-Bearer") != "" || strings.Contains(w.Body.String(), "access_token") || strings.Contains(w.Body.String(), "private") {
+			if w.Code != tc.status || w.Header().Get("X-Identity-Session-Bearer") != "" || strings.Contains(w.Body.String(), "access_token") || strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), adminStatusCommand) {
 				t.Fatal("failed result disclosed bearer or diagnostic", w.Code)
 			}
 			if _, err := bearer.Reveal(); err != nil {
@@ -334,7 +336,7 @@ func TestBearerIssueHTTPMiddlewareCannotInjectDeliveryOrReplaceBoundInput(t *tes
 		if facts.TenantID() != "tenant-a" || in.Origin != string(c.Origin) {
 			t.Error("middleware replaced trusted request custody")
 		}
-		return session.BearerIssueResult{}, identity.UnknownCommitError{}
+		return session.BearerIssueResult{}, identity.UnknownCommitError{CommandID: adminStatusCommand}
 	}
 	for _, shortCircuit := range []bool{false, true} {
 		hook := identityhttp.MiddlewareDescriptor{Owner: "identity/session", Middleware: identityhttp.Middleware{Name: "bearer-issue-hook", Order: 1, Phase: identityhttp.MiddlewareBeforeHandler,
@@ -358,6 +360,9 @@ func TestBearerIssueHTTPMiddlewareCannotInjectDeliveryOrReplaceBoundInput(t *tes
 		w := httptest.NewRecorder()
 		bearerIssueRouter(t, c, hook).ServeHTTP(w, bearerIssueRequest(`{"continuation":"`+strings.Repeat("c", 32)+`"}`))
 		assertBearerIssueProtected(t, w)
+		if strings.Contains(w.Body.String(), adminStatusCommand) {
+			t.Fatal("an unknown outcome disclosed the command its error named")
+		}
 		for name := range w.Header() {
 			if strings.EqualFold(name, "X-Identity-Session-Bearer") || strings.EqualFold(name, "X-Identity-Session-Bearer-Expires-At") {
 				t.Fatal("middleware injected secret delivery headers")

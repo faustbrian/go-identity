@@ -229,7 +229,7 @@ func TestAdminSessionRevokeAllNativeErrorsNeverProjectConfirmation(t *testing.T)
 		status int
 	}{
 		{"unauthenticated", session.ErrUnauthenticated, 403}, {"csrf", session.ErrCSRFDenied, 403}, {"forbidden", identity.ForbiddenError{}, 403},
-		{"invalid", identity.InvalidInputError{}, 400}, {"unknown", identity.UnknownCommitError{}, 503}, {"backend", errors.New("private backend diagnostic"), 503}, {"deadline", context.DeadlineExceeded, 503},
+		{"invalid", identity.InvalidInputError{}, 400}, {"unknown", identity.UnknownCommitError{CommandID: adminStatusCommand}, 503}, {"backend", errors.New("private backend diagnostic"), 503}, {"deadline", context.DeadlineExceeded, 503},
 	} {
 		for _, result := range []sessionhttp.AdminSessionRevokeAllOutput{{}, {RevokedCount: 2, SubjectVersion: 3}, {RevokedCount: 0, SubjectVersion: 4}} {
 			t.Run(tc.name+fmt.Sprint(result), func(t *testing.T) {
@@ -237,7 +237,7 @@ func TestAdminSessionRevokeAllNativeErrorsNeverProjectConfirmation(t *testing.T)
 				p.result, p.err = result, tc.err
 				h, _ := adminSessionRevokeAllHandler(t, c)
 				w := adminSessionRevokeAllServe(t, h, adminSessionRevokeAllRequest(`{"userID":"target-user"}`))
-				if w.Code != tc.status || strings.Contains(w.Body.String(), "revokedCount") || strings.Contains(w.Body.String(), "subjectVersion") {
+				if w.Code != tc.status || strings.Contains(w.Body.String(), "revokedCount") || strings.Contains(w.Body.String(), "subjectVersion") || strings.Contains(w.Body.String(), adminStatusCommand) {
 					t.Fatalf("native error became confirmation: %d %s", w.Code, w.Body.String())
 				}
 			})

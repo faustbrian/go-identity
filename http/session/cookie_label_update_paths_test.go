@@ -75,7 +75,7 @@ func TestCookieLabelUpdateRefusesEachStage(t *testing.T) {
 			s.admit, s.err = admitAs("user-a"), identity.ConflictError{}
 		}, nil, 409, `{"error":"conflict"}`, "", 1},
 		{"owner unknown outcome", labelBody, func(s *labelScript, _ *sessionhttp.CookieLabelUpdateConfig) {
-			s.admit, s.err = admitAs("user-a"), identity.UnknownCommitError{}
+			s.admit, s.err = admitAs("user-a"), identity.UnknownCommitError{CommandID: adminStatusCommand}
 		}, nil, 503, `{"commitOutcome":"unknown","error":"unavailable"}`, "", 1},
 		{"owner unavailable", labelBody, func(s *labelScript, _ *sessionhttp.CookieLabelUpdateConfig) {
 			s.admit, s.err = admitAs("user-a"), errors.New("private owner diagnostic")

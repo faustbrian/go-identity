@@ -373,7 +373,7 @@ func TestDurableLastLoginMethodCommandOutcomesRemainMetadataOnly(t *testing.T) {
 		{"conflict", identity.CommitOutcomeConflict, 409, 0, nil},
 		{"in-progress", identity.CommitOutcomeInProgress, 409, 2 * time.Second, nil},
 		{"not-committed", identity.CommitOutcomeNotCommitted, 503, 0, nil},
-		{"unknown", identity.CommitOutcomeUnknown, 503, 0, identity.UnknownCommitError{}},
+		{"unknown", identity.CommitOutcomeUnknown, 503, 0, identity.UnknownCommitError{CommandID: adminStatusCommand}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, o, c, proof := durableMethodConfig(t)

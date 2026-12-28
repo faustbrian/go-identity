@@ -248,7 +248,7 @@ func TestAdminSessionRevokeNativeErrorsNeverProjectPartialSuccess(t *testing.T) 
 		status int
 	}{
 		{"unauthenticated", session.ErrUnauthenticated, 403}, {"csrf", session.ErrCSRFDenied, 403}, {"forbidden", identity.ForbiddenError{}, 403},
-		{"invalid", identity.InvalidInputError{}, 400}, {"unknown", identity.UnknownCommitError{}, 503}, {"backend", errors.New("private backend diagnostic"), 503}, {"deadline", context.DeadlineExceeded, 503},
+		{"invalid", identity.InvalidInputError{}, 400}, {"unknown", identity.UnknownCommitError{CommandID: adminStatusCommand}, 503}, {"backend", errors.New("private backend diagnostic"), 503}, {"deadline", context.DeadlineExceeded, 503},
 	} {
 		for _, result := range []sessionhttp.AdminSessionRevokeOutput{{}, {Revoked: true, Version: 2}, {Revoked: false, Version: 9}, {Revoked: true}} {
 			t.Run(tc.name+fmt.Sprint(result.Revoked, result.Version), func(t *testing.T) {
@@ -256,7 +256,7 @@ func TestAdminSessionRevokeNativeErrorsNeverProjectPartialSuccess(t *testing.T) 
 				p.result, p.err = result, tc.err
 				h, _ := adminSessionRevokeHandler(t, c)
 				w := adminSessionRevokeServe(t, h, adminSessionRevokeRequest(`{"userID":"target-user","sessionID":"target-session"}`))
-				if w.Code != tc.status || strings.Contains(w.Body.String(), "revoked") || strings.Contains(w.Body.String(), "version") {
+				if w.Code != tc.status || strings.Contains(w.Body.String(), "revoked") || strings.Contains(w.Body.String(), "version") || strings.Contains(w.Body.String(), adminStatusCommand) {
 					t.Fatalf("native error became false success: %d %s", w.Code, w.Body.String())
 				}
 			})

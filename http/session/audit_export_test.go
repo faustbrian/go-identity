@@ -381,9 +381,9 @@ func TestAuditExportValidatesResultAndClosesOnNativeFailure(t *testing.T) {
 	}
 	t.Run("native-error", func(t *testing.T) {
 		n, _, c := auditExportFixture(t)
-		n.err = identity.UnknownCommitError{}
+		n.err = identity.UnknownCommitError{CommandID: adminStatusCommand}
 		w := serveAuditExport(t, auditExportHandler(t, c), auditExportRequest(auditExportJSON))
-		if w.Code != 503 || !n.body.closed || n.body.read != 0 {
+		if w.Code != 503 || !n.body.closed || n.body.read != 0 || strings.Contains(w.Body.String(), adminStatusCommand) {
 			t.Fatal("native failure leaked or retained stream")
 		}
 	})
