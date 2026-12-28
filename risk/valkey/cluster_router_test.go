@@ -3,6 +3,8 @@ package valkey
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,9 +182,15 @@ func TestClusterRouterRefusesAnUnreadableOrUnlistedMap(t *testing.T) {
 // seedNode is the fake node the seed endpoint dials.
 func seedNode(t *testing.T, nodes map[byte]*clusterFakeNode) *clusterFakeNode {
 	t.Helper()
-	node, ok := nodes['a']
+	return fakeNode(t, nodes, 'a')
+}
+
+// fakeNode is the fake member whose node ID repeats id.
+func fakeNode(t *testing.T, nodes map[byte]*clusterFakeNode, id byte) *clusterFakeNode {
+	t.Helper()
+	node, ok := nodes[id]
 	if !ok {
-		t.Fatal("no seed node")
+		t.Fatal("no fake node", string(id))
 	}
 	return node
 }
@@ -199,5 +207,202 @@ func TestClusterRouterRefusesWorkAfterClose(t *testing.T) {
 	}
 	if _, err := f.seed.router.run(t.Context(), clusterWhoami, []string{"irv2:{tenant}:probe"}, nil, false); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("a closed router routed a decision", err)
+	}
+}
+
+// mapPages makes the seed's slot-map script answer through mutate, which sees
+// the real page for its node index and page and returns the reply to send.
+func mapPages(node *clusterFakeNode, mutate func(index, page int, values []string) []string) {
+	node.mu.Lock()
+	defer node.mu.Unlock()
+	db := node.db
+	node.hook = func(request []string) string {
+		if request[1] != clusterMapScript {
+			return ""
+		}
+		values, err := db.executeScript(request[1], nil, request[3:])
+		if err != nil {
+			return "-ERR " + err.Error() + "\r\n"
+		}
+		index, _ := strconv.Atoi(request[3])
+		page, _ := strconv.Atoi(request[4])
+		return nativeArray(mutate(index, page, values))
+	}
+}
+
+func TestClusterRouterRefusesAMapAssembledFromInconsistentPages(t *testing.T) {
+	var firstPage []string
+	for name, mutate := range map[string]func(index, page int, values []string) []string{
+		"short page": func(_, _ int, v []string) []string { return v[:10] },
+		"node count": func(_, _ int, v []string) []string { v[2] = "0"; return v },
+		"part count": func(_, _ int, v []string) []string { v[9] = "0"; return v },
+		"digest changes between nodes": func(index, _ int, v []string) []string {
+			if index == 2 {
+				v[0] = strings.Repeat("f", 40)
+			}
+			return v
+		},
+		// Node 1 declares two parts; its second page names a different node.
+		"node changes between pages": func(index, page int, v []string) []string {
+			switch {
+			case index == 1 && page == 0:
+				v[9] = "2"
+			case index == 1 && page == 1:
+				first := slices.Clone(firstPage)
+				first[3] = strings.Repeat("e", 40)
+				return first
+			}
+			if index == 1 && page == 0 {
+				firstPage = slices.Clone(v)
+			}
+			return v
+		},
+		"more parts than declared": func(index, page int, v []string) []string {
+			if index == 1 && page == 0 {
+				return append(v, "1")
+			}
+			return v
+		},
+		"noncanonical current epoch": func(_, _ int, v []string) []string { v[1] = "03"; return v },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, nodes := threeShardFake(t)
+			mapPages(seedNode(t, nodes), mutate)
+			if err := f.seed.checkTopology(t.Context(), steppingClock()); !errors.Is(err, ErrUnavailable) {
+				t.Fatal("a map from inconsistent pages was installed", err)
+			}
+			if frozen, _ := frozenMap(t, f.seed); frozen != nil {
+				t.Fatal("an inconsistent map was frozen")
+			}
+		})
+	}
+}
+
+func TestClusterRouterReadRefusesAClosedOrUnreachableSeed(t *testing.T) {
+	f, _ := threeShardFake(t)
+	delete(f.nodes, "valkey-a.test:7001")
+	if err := f.seed.checkTopology(t.Context(), steppingClock()); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("an unreachable seed produced a map", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := f.seed.close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.seed.router.read(t.Context()); !errors.Is(err, risk.ErrInvalidVelocityRecovery) {
+		t.Fatal("a closed seed read a slot map", err)
+	}
+}
+
+func TestClusterRouterDiscardsARebuildWhoseShardRefusesItsProfile(t *testing.T) {
+	f, nodes := threeShardFake(t)
+	// Node B's own view disagrees with the map node A serves, so the new
+	// shard for B refuses its profile and the whole rebuild is discarded.
+	b := fakeNode(t, nodes, 'b')
+	b.mu.Lock()
+	b.db.clusterNodes = strings.Replace(b.db.clusterNodes, "5461-10922", "5461-10921", 1)
+	b.mu.Unlock()
+	if err := f.seed.checkTopology(t.Context(), steppingClock()); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("a map whose shard refused its profile was installed", err)
+	}
+	if frozen, shards := frozenMap(t, f.seed); frozen != nil || shards != nil {
+		t.Fatal("a discarded rebuild left shards behind")
+	}
+}
+
+func TestClusterRouterReturnsTheCallersCancellationFromAHealthyProbe(t *testing.T) {
+	f, nodes := threeShardFake(t)
+	now := steppingClock()
+	if err := f.seed.checkTopology(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b := fakeNode(t, nodes, 'b')
+	b.mu.Lock()
+	b.hook = func([]string) string { cancel(); return "-ERR synthetic\r\n" }
+	b.mu.Unlock()
+	if err := f.seed.router.check(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal("a canceled readiness check was reported as a topology fault", err)
+	}
+	f.seed.router.mu.Lock()
+	stale := f.seed.router.stale
+	f.seed.router.mu.Unlock()
+	if stale {
+		t.Fatal("the caller's own cancellation staled the map")
+	}
+}
+
+func TestClusterRouterInstallsNothingIntoARouterClosedDuringTheRebuild(t *testing.T) {
+	f, nodes := threeShardFake(t)
+	// Close the router while the rebuild probes its new shards.
+	c := fakeNode(t, nodes, 'c')
+	c.mu.Lock()
+	db := c.db
+	c.hook = func(request []string) string {
+		if request[1] == nativeProfileScript {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = f.seed.router.close(ctx)
+		}
+		_ = db
+		return ""
+	}
+	c.mu.Unlock()
+	if err := f.seed.checkTopology(t.Context(), steppingClock()); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("a rebuild installed into a closed router", err)
+	}
+	if frozen, shards := frozenMap(t, f.seed); frozen != nil || shards != nil {
+		t.Fatal("a closed router holds a map")
+	}
+}
+
+func TestClusterRouterReadStopsWhenTheCallerCancels(t *testing.T) {
+	f, nodes := threeShardFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	seedNode(t, nodes).hook = func(request []string) string {
+		if request[1] == clusterMapScript {
+			cancel()
+		}
+		return ""
+	}
+	if err := f.seed.router.check(ctx); err == nil {
+		t.Fatal("a read canceled by its caller produced a map")
+	}
+	if frozen, _ := frozenMap(t, f.seed); frozen != nil {
+		t.Fatal("a canceled read froze a map")
+	}
+}
+
+func TestClusterRouterSeedCloseWaitsForAnActiveRead(t *testing.T) {
+	f, nodes := threeShardFake(t)
+	closed := make(chan error, 1)
+	seed := f.seed
+	seedNode(t, nodes).hook = func(request []string) string {
+		if request[1] != clusterMapScript || request[3] != "1" {
+			return ""
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			closed <- seed.close(ctx)
+		}()
+		// Hold this page until Close has begun waiting for the read.
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			seed.mu.Lock()
+			closing := seed.closed
+			seed.mu.Unlock()
+			if closing {
+				break
+			}
+		}
+		return ""
+	}
+	if err := seed.router.check(t.Context()); err == nil {
+		t.Fatal("a rebuild completed into a seed that closed during its read")
+	}
+	if err := <-closed; err != nil {
+		t.Fatal("Close did not finish once the active read drained", err)
 	}
 }
