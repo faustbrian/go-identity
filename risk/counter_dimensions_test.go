@@ -97,3 +97,149 @@ func TestAdmitsCounterDimensionsMatchesPreparedCommands(t *testing.T) {
 		}
 	}
 }
+
+// History of a discovery attempt may outlive the policy flag that prepared
+// it, so history also admits exactly the discovery set for an operation the
+// catalog marks discovery-capable. Everything else is judged as for a live
+// command.
+func TestAdmitsHistoryDimensionsKeepsDiscoveryHistoryAfterTheFlagTurnsOff(t *testing.T) {
+	off, err := NewPolicy(testPolicyConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := []Dimension{TenantDimension, NetworkDimension, DeviceDimension, IdentifierDimension}
+	for _, op := range []Action{"identity.passkey.signin-options", "identity.passkey.signin-verify", "identity.oauth.signin-start", "identity.oauth.callback"} {
+		if off.AdmitsCounterDimensions(op, BeforeCredential, discoveryDimensions) {
+			t.Fatal("a live command with the discovery set was admitted with discovery off", op)
+		}
+		if !off.AdmitsHistoryDimensions(op, BeforeCredential, discoveryDimensions) {
+			t.Fatal("discovery history was refused after discovery turned off", op)
+		}
+		if !off.AdmitsHistoryDimensions(op, BeforeCredential, full) {
+			t.Fatal("identified history of a discovery-capable operation was refused", op)
+		}
+	}
+	for name, tc := range map[string]struct {
+		policy Policy
+		op     Action
+		phase  Phase
+		dims   []Dimension
+	}{
+		"discovery set off a discovery operation": {off, "identity.password.signin", BeforeCredential, discoveryDimensions},
+		"reordered discovery set":                 {off, "identity.passkey.signin-options", BeforeCredential, []Dimension{TenantDimension, DeviceDimension, NetworkDimension}},
+		"discovery superset":                      {off, "identity.passkey.signin-options", BeforeCredential, []Dimension{TenantDimension, NetworkDimension, DeviceDimension, SubjectDimension}},
+		"wrong phase":                             {off, "identity.passkey.signin-options", BeforeReturn, discoveryDimensions},
+		"SSO discovery not enabled":               {off, ssoDiscoveryAction, BeforeCredential, discoveryDimensions},
+		"reserve with command":                    {off, "identity.password.change", ReserveWithCommand, []Dimension{TenantDimension, SubjectDimension, SessionDimension, NetworkDimension}},
+		"zero policy":                             {Policy{}, "identity.passkey.signin-options", BeforeCredential, discoveryDimensions},
+	} {
+		if tc.policy.AdmitsHistoryDimensions(tc.op, tc.phase, tc.dims) {
+			t.Fatal("history dimensions no policy ever prepared were admitted", name)
+		}
+	}
+}
+
+// OAuth proxy forwarding narrows its counters to tenant, network and
+// resource when selected; history recorded then stays restorable after a
+// policy without it.
+func TestAdmitsHistoryDimensionsKeepsProxyForwardHistory(t *testing.T) {
+	off, err := NewPolicy(testPolicyConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err := off.WithOAuthProxyForward()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !on.AdmitsCounterDimensions(oauthProxyForwardAction, BeforeCredential, proxyForwardDimensions) {
+		t.Fatal("a selected proxy-forward policy refused its own dimensions")
+	}
+	if off.AdmitsCounterDimensions(oauthProxyForwardAction, BeforeCredential, proxyForwardDimensions) {
+		t.Fatal("a live proxy-forward command was admitted without proxy forwarding")
+	}
+	if !off.AdmitsHistoryDimensions(oauthProxyForwardAction, BeforeCredential, proxyForwardDimensions) {
+		t.Fatal("proxy-forward history was refused after proxy forwarding turned off")
+	}
+	full := []Dimension{TenantDimension, NetworkDimension, DeviceDimension, IdentifierDimension}
+	if on.AdmitsCounterDimensions(oauthProxyForwardAction, BeforeCredential, full) {
+		t.Fatal("a live four-dimension proxy-forward command was admitted with proxy forwarding selected")
+	}
+	if !on.AdmitsHistoryDimensions(oauthProxyForwardAction, BeforeCredential, full) {
+		t.Fatal("proxy-forward history from before proxy forwarding was selected was refused")
+	}
+	for name, tc := range map[string]struct {
+		op   Action
+		dims []Dimension
+	}{
+		"proxy set off proxy forwarding": {"identity.password.signin", proxyForwardDimensions},
+		"reordered proxy set":            {oauthProxyForwardAction, []Dimension{NetworkDimension, TenantDimension, ResourceDimension}},
+		"discovery set for proxy":        {oauthProxyForwardAction, discoveryDimensions},
+	} {
+		if off.AdmitsHistoryDimensions(tc.op, BeforeCredential, tc.dims) {
+			t.Fatal("history dimensions no policy prepared were admitted", name)
+		}
+	}
+}
+
+// Every narrowing flag, in both directions: history admits each list the
+// policy could have prepared under either setting of that flag, so turning a
+// flag on or off never strands earlier history, and nothing else.
+func TestAdmitsHistoryDimensionsAcrossEveryFlagInBothDirections(t *testing.T) {
+	full := []Dimension{TenantDimension, NetworkDimension, DeviceDimension, IdentifierDimension}
+	base := testPolicyConfig()
+	off, err := NewPolicy(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discovery := base
+	discovery.PasskeyDiscovery, discovery.OAuthProviderDiscovery = true, true
+	discoveryOn, err := NewPolicy(discovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyOn, err := off.WithOAuthProxyForward()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssoOn, err := NewSSODiscoveryPolicy(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		policies []Policy
+		op       Action
+		admitted [][]Dimension
+	}{
+		"passkey discovery":   {[]Policy{off, discoveryOn}, "identity.passkey.signin-options", [][]Dimension{full, discoveryDimensions}},
+		"oauth discovery":     {[]Policy{off, discoveryOn}, "identity.oauth.callback", [][]Dimension{full, discoveryDimensions}},
+		"oauth proxy forward": {[]Policy{off, proxyOn}, oauthProxyForwardAction, [][]Dimension{full, proxyForwardDimensions}},
+		"sso discovery":       {[]Policy{ssoOn}, ssoDiscoveryAction, [][]Dimension{discoveryDimensions}},
+		"password sign-in":    {[]Policy{off, discoveryOn, proxyOn, ssoOn}, "identity.password.signin", [][]Dimension{full}},
+	} {
+		for i, policy := range tc.policies {
+			for _, dims := range tc.admitted {
+				if !policy.AdmitsHistoryDimensions(tc.op, BeforeCredential, dims) {
+					t.Fatal("history a flag setting prepared was refused", name, i, dims)
+				}
+			}
+			for _, near := range [][]Dimension{
+				{NetworkDimension, TenantDimension, DeviceDimension},
+				append(slices.Clone(full), SubjectDimension),
+				{TenantDimension, NetworkDimension},
+			} {
+				if policy.AdmitsHistoryDimensions(tc.op, BeforeCredential, near) {
+					t.Fatal("a near-miss history list was admitted", name, i, near)
+				}
+			}
+		}
+	}
+	if ssoOn.AdmitsHistoryDimensions(ssoDiscoveryAction, BeforeCredential, full) {
+		t.Fatal("full SSO discovery history, which no setting prepares, was admitted")
+	}
+	if off.AdmitsHistoryDimensions(ssoDiscoveryAction, BeforeCredential, discoveryDimensions) {
+		t.Fatal("SSO discovery history was admitted by a policy that denies SSO discovery")
+	}
+	if off.AdmitsHistoryDimensions("identity.password.signin", BeforeCredential, proxyForwardDimensions) || off.AdmitsHistoryDimensions("identity.password.signin", BeforeCredential, discoveryDimensions) {
+		t.Fatal("a narrowed set was admitted for an operation no flag narrows")
+	}
+}

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `Policy.AdmitsHistoryDimensions`: the dimension lists journal history
+  may carry for an operation and phase, which are exactly those this
+  policy could have prepared under any setting of its narrowing flags: the
+  class's full profile, the discovery set (tenant, network, device) for a
+  passkey or OAuth discovery operation, only that set for SSO discovery,
+  and tenant, network and resource for OAuth proxy forwarding. Turning a
+  flag on or off no longer strands earlier history at restore. History of
+  SSO discovery is refused while the policy denies SSO discovery.
 - Add `Policy.AdmitsCounterDimensions`: whether a dimension list is one a
   counter command this policy prepares carries for an operation and phase,
   either the admitted profile's or the identifier-free discovery set

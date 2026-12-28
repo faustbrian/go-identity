@@ -396,14 +396,73 @@ const (
 )
 
 func (p *policyState) discovery(op Action) discoveryMode {
-	switch {
-	case op == ssoDiscoveryAction:
+	switch mode := discoveryCapable(op); {
+	case mode == discoveryAlways:
 		return discoveryAlways
-	case p.passkeyDiscovery && (op == "identity.passkey.signin-options" || op == "identity.passkey.signin-verify"),
-		p.oauthDiscovery && (op == "identity.oauth.signin-start" || op == "identity.oauth.callback"):
+	case mode == discoveryWithoutIdentifier && (p.passkeyDiscovery && passkeyDiscoveryOperation(op) || p.oauthDiscovery && oauthDiscoveryOperation(op)):
 		return discoveryWithoutIdentifier
 	}
 	return discoveryNever
+}
+
+// discoveryCapable is the catalog's discovery mode for op, whatever a policy
+// enables: SSO discovery always narrows; passkey and OAuth discovery narrow
+// without an identifier when their policy flag is set.
+func discoveryCapable(op Action) discoveryMode {
+	switch {
+	case op == ssoDiscoveryAction:
+		return discoveryAlways
+	case passkeyDiscoveryOperation(op), oauthDiscoveryOperation(op):
+		return discoveryWithoutIdentifier
+	}
+	return discoveryNever
+}
+
+func passkeyDiscoveryOperation(op Action) bool {
+	return op == "identity.passkey.signin-options" || op == "identity.passkey.signin-verify"
+}
+
+func oauthDiscoveryOperation(op Action) bool {
+	return op == "identity.oauth.signin-start" || op == "identity.oauth.callback"
+}
+
+// proxyForwardDimensions are the dimensions Admit narrows OAuth proxy
+// forwarding to when a policy selects it.
+var proxyForwardDimensions = []Dimension{TenantDimension, NetworkDimension, ResourceDimension}
+
+// AdmitsHistoryDimensions is AdmitsCounterDimensions for journal history.
+// History may outlive the flags that shaped it, so it admits exactly the lists
+// this policy could have prepared for op at phase under any flag setting: the
+// class's full profile, the discovery set for a discovery-capable operation
+// (only that set for SSO discovery, which always narrows), and the proxy set
+// for OAuth proxy forwarding. Any other list is refused.
+func (p Policy) AdmitsHistoryDimensions(op Action, phase Phase, dims []Dimension) bool {
+	if p.state == nil {
+		return false
+	}
+	a, err := p.Admit(op)
+	if err != nil || a.Preflight != "" || phase != a.Profile.Phase || phase == ReserveWithCommand {
+		return false
+	}
+	full := p.state.profiles[a.Profile.Class].Dimensions
+	var lists [][]Dimension
+	discoverable := phase == BeforeCredential && a.Profile.Class == Authentication
+	switch {
+	case discoverable && discoveryCapable(op) == discoveryAlways:
+		lists = append(lists, discoveryDimensions)
+	case discoverable && discoveryCapable(op) == discoveryWithoutIdentifier:
+		lists = append(lists, full, discoveryDimensions)
+	case op == oauthProxyForwardAction:
+		lists = append(lists, full, proxyForwardDimensions)
+	default:
+		lists = append(lists, full)
+	}
+	for _, list := range lists {
+		if slices.Equal(dims, list) {
+			return true
+		}
+	}
+	return false
 }
 
 // AdmitsCounterDimensions reports whether dims, in order, are the dimensions a

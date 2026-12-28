@@ -541,7 +541,7 @@ func (p Policy) Admit(action Action) (Admission, error) {
 	}
 	a.Profile = p.state.profiles[class]
 	if action == oauthProxyForwardAction && p.state.oauthProxyForward {
-		a.Profile.Dimensions = []Dimension{TenantDimension, NetworkDimension, ResourceDimension}
+		a.Profile.Dimensions = slices.Clone(proxyForwardDimensions)
 		a.Profile.MaxCounters = len(a.Profile.Dimensions)
 	} else {
 		a.Profile.Dimensions = slices.Clone(a.Profile.Dimensions)
