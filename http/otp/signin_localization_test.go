@@ -28,7 +28,7 @@ func signinLocalization(t *testing.T) otphttp.SigninLocalizationConfig {
 	config := otphttp.SigninLocalizationConfig{DefaultLocale: "en"}
 	for _, locale := range []string{"en", "fi"} {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
+		for _, code := range []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "unknown", "in_progress"} {
 			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.otp.signin." + code), Template: locale + ": " + code})
 		}
 		catalog, err := i18n.NewCatalog(locale, messages)
@@ -178,7 +178,8 @@ func TestSigninLocalizationPreservesOriginalErrorAndRecovery(t *testing.T) {
 					}
 					original, originalStatus = out, w.Code
 				}
-				if w.Code < 400 || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || strings.Contains(w.Body.String(), "private") {
+				failed := w.Code >= 400 || mode == "unknown" && w.Code == http.StatusAccepted
+				if !failed || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || strings.Contains(w.Body.String(), "private") {
 					t.Fatal("failure delivered credentials/diagnostics")
 				}
 			}

@@ -79,11 +79,16 @@ func TestSigninRecoveryReturnsHistoryWithoutCredentialDelivery(t *testing.T) {
 		h.ServeHTTP(w, r)
 		want := 200
 		if unavailable {
-			want = 503
+			// A recovered outcome that is still unknown beside an error is
+			// 202: recover again later, never treat it as an outage.
+			want = http.StatusAccepted
 		}
 		var out otphttp.SigninResponse
 		if w.Code != want || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.SignedIn || out.Recovery == nil || out.CommandID != b.Attempt.CommandID || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" || strings.Contains(w.Body.String(), "private") {
 			t.Fatalf("unsafe recovery status=%d", w.Code)
+		}
+		if unavailable && (out.CommitOutcome != "unknown" || out.Error != "unknown" || strings.Contains(w.Body.String(), "private")) {
+			t.Fatal("a still-unknown recovery lost its outcome or leaked diagnostics", out.CommitOutcome, out.Error)
 		}
 		if !unavailable && (out.CommitOutcome != "committed" || out.SessionID != result.SessionID) {
 			t.Fatal("history lost")

@@ -90,7 +90,7 @@ func TestSigninFeatureActualResponsesMatchConcreteWire(t *testing.T) {
 			media := "application/json"
 			switch mode {
 			case "unknown":
-				want = 503
+				want = http.StatusAccepted
 			case "invalid":
 				r = request(`{"identifier":"replacement","code":"123456"}`)
 				want = 400

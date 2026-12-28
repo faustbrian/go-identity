@@ -41,7 +41,7 @@ const (
 	signinMaximumLanguageBytes = 4096
 )
 
-var signinPublicErrorCodes = []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"}
+var signinPublicErrorCodes = []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "unknown", "in_progress"}
 
 // Only the final public classification enters localization, never the native
 // error, destination, code, flow or recovery fields.

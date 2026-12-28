@@ -38,9 +38,12 @@ func signinWireSelected(localized bool, captcha ...bool) *identityhttp.WireOpera
 		return map[string]any{"description": "Credential-free original outcome; no-store and nosniff. No response trailers. Correlation is not authority or permission to retry.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	responses := map[string]any{"200": response(success)}
-	for _, status := range []string{"400", "403", "404", "405", "421", "429", "503"} {
+	for _, status := range []string{"202", "400", "403", "404", "405", "421", "429", "503"} {
 		responses[status] = response(failure)
 	}
+	responses["202"].(map[string]any)["description"] = "The sign-in's outcome is not known yet (unknown) or its command is still running (in_progress): recover with the returned recovery or repeat the same command. No credential; no-store and nosniff."
+	responses["202"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded whole seconds for in_progress.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["503"].(map[string]any)["description"] = "An outage with no known outcome; credential-free, no-store and nosniff."
 	// Shared router origin admission owns a fixed plaintext denial before this
 	// feature's JSON response guard; advertise its real media, not a conversion.
 	originContent := map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
@@ -71,7 +74,7 @@ func signinWireSelected(localized bool, captcha ...bool) *identityhttp.WireOpera
 			"name": "Accept-Language", "in": "header", "schema": text(signinMaximumLanguageBytes),
 			"description": "Advisory preference for OTP-signin public error text. Invalid, oversized or repeated fields use the configured default.",
 		})
-		for _, status := range []string{"400", "403", "404", "405", "421", "429", "503"} {
+		for _, status := range []string{"202", "400", "403", "404", "405", "421", "429", "503"} {
 			reply := responses[status].(map[string]any)
 			headers, _ := reply["headers"].(map[string]any)
 			if headers == nil {

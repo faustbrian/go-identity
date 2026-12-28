@@ -177,7 +177,11 @@ func TestSigninAmbiguityReplayCancellationNeverDeliver(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			if w.Code != 503 || len(w.Header().Values("Set-Cookie")) != 0 || w.Header().Get("X-CSRF-Token") != "" {
+			want := http.StatusServiceUnavailable
+			if mode == "unknown" {
+				want = http.StatusAccepted
+			}
+			if w.Code != want || len(w.Header().Values("Set-Cookie")) != 0 || w.Header().Get("X-CSRF-Token") != "" {
 				t.Fatal("failure delivered credentials")
 			}
 			var response otphttp.SigninResponse
@@ -309,7 +313,8 @@ func TestSigninPreparedRecoverySurvivesBeforeIssuance(t *testing.T) {
 }
 
 // Only the owner's charged denial is the generic 403 denial. A rollback after
-// a server fault is NotCommitted too and stays 503, as does an unknown outcome.
+// a server fault is NotCommitted too and stays 503; an unknown outcome is 202
+// with its recovery, never a denial.
 func TestSigninDefiniteDenialIsGenericForbidden(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -320,7 +325,13 @@ func TestSigninDefiniteDenialIsGenericForbidden(t *testing.T) {
 	}{
 		{"denied", identity.CommitOutcomeNotCommitted, func(id identity.CommandID) error { return otp.SigninDeniedError{CommandID: id} }, http.StatusForbidden, "denied"},
 		{"rollback", identity.CommitOutcomeNotCommitted, func(id identity.CommandID) error { return identity.NotCommittedError{CommandID: id} }, http.StatusServiceUnavailable, "unavailable"},
-		{"unknown", identity.CommitOutcomeUnknown, func(id identity.CommandID) error { return identity.UnknownCommitError{CommandID: id} }, http.StatusServiceUnavailable, "unavailable"},
+		{"unknown", identity.CommitOutcomeUnknown, func(id identity.CommandID) error { return identity.UnknownCommitError{CommandID: id} }, http.StatusAccepted, "unknown"},
+		{"unknown outcome", identity.CommitOutcomeUnknown, func(identity.CommandID) error { return nil }, http.StatusAccepted, "unknown"},
+		{"in progress", identity.CommitOutcomeInProgress, func(id identity.CommandID) error {
+			return identity.InProgressError{CommandID: id, RetryAfter: 2 * time.Second}
+		}, http.StatusAccepted, "in_progress"},
+		{"unknown beside an outage", identity.CommitOutcomeUnknown, func(identity.CommandID) error { return identity.UnavailableError{} }, http.StatusAccepted, "unknown"},
+		{"unknown beside a forbidden", identity.CommitOutcomeUnknown, func(identity.CommandID) error { return identity.ForbiddenError{} }, http.StatusServiceUnavailable, "unavailable"},
 	} {
 		c, s, body := fixture(t)
 		s.result = func(_ context.Context, r otp.SigninRequest) (otp.SigninResult, error) {
@@ -342,6 +353,12 @@ func TestSigninDefiniteDenialIsGenericForbidden(t *testing.T) {
 		}
 		if w.Code != tc.status || out.Error != tc.code {
 			t.Fatal("a refused attempt was misclassified", tc.name, w.Code, out.Error)
+		}
+		if w.Code == http.StatusAccepted && (out.CommitOutcome != tc.code || out.CommandID == "" || out.CommandID != out.Recovery.Attempt.CommandID) {
+			t.Fatal("a pending sign-in lost its outcome or command", tc.name, out.CommitOutcome, out.CommandID)
+		}
+		if tc.name == "in progress" && w.Header().Get("Retry-After") != "2" {
+			t.Fatal("an in-progress sign-in lost its retry hint", w.Header().Get("Retry-After"))
 		}
 	}
 }

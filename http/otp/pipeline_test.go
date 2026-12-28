@@ -183,7 +183,7 @@ func TestSigninPipelineAfterHandlerObservesUnknownWithoutRetry(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, request(body))
-	if w.Code != 503 || s.attempts != 1 || observed.CommitOutcome != "unknown" || observed.Recovery == nil || observed.SignedIn || len(w.Result().Cookies()) != 0 {
+	if w.Code != http.StatusAccepted || s.attempts != 1 || observed.CommitOutcome != "unknown" || observed.Recovery == nil || observed.SignedIn || len(w.Result().Cookies()) != 0 {
 		t.Fatal("unknown result lost or retried")
 	}
 }

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Client-visible contract change:** OTP sign-in (`/v1/otp/signin`, email
+  and phone) and its recovery (`/v1/otp/signin/recover`) answer an
+  outcome that is not known yet, or a command that is still running, with
+  202 and `commitOutcome` and `error` `unknown` or `in_progress`, plus the
+  `commandID` and recovery, instead of 503. An unknown or running outcome
+  wins over an accompanying outage error. 503 means an outage with no
+  known outcome; it promises no recovery, even when its body still
+  carries `commitOutcome` `unknown`. The charged denial stays 403. Localized sign-in
+  catalogs must now also hold `identity.otp.signin.unknown` and
+  `identity.otp.signin.in_progress`.
+
 - The email verification and email change OTP handlers answer
   `identity.ProofDeniedError` from a refused session send as `403 denied`.
 - **Breaking:** a definite OTP signin denial (charged, not committed) now

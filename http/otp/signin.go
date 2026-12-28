@@ -361,6 +361,18 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				respond(http.StatusForbidden, "denied")
 				return
 			}
+			// An outcome not known yet, or a command still running, is 202 with
+			// the command and its recovery: the client recovers or repeats,
+			// never starts over. It wins over a non-definite error such as an
+			// outage; 503 stays for an outage with no known outcome.
+			if code, retry, ok := signinPending(result, err, out); ok {
+				if retry > 0 {
+					w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
+				}
+				out.CommitOutcome = code
+				respond(http.StatusAccepted, code)
+				return
+			}
 			if err != nil || ctx.Err() != nil || out.CommandID == "" || result.Issuance.CommandID != out.CommandID || out.Recovery == nil || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || result.Issuance.Replayed {
 				respond(503, "unavailable")
 				return
@@ -500,6 +512,44 @@ func nilOwner(v any) bool {
 	}
 	return false
 }
+
+// signinPending reports a sign-in whose outcome is not known yet or whose
+// command is still running, as the code and retry hint of its 202. It needs
+// the owner's own issuance for this command with its recovery correlation;
+// a typed unknown or in-progress error counts, and a definite refusal
+// (invalid input, a denial or a conflict) never does.
+func signinPending(result otp.SigninResult, err error, out *SigninResponse) (string, time.Duration, bool) {
+	if out.CommandID == "" || result.Issuance.CommandID != out.CommandID || out.Recovery == nil || result.Issuance.Replayed {
+		return "", 0, false
+	}
+	return signinPendingOutcome(result.Issuance.CommitOutcome, result.Issuance.RetryAfter, err)
+}
+
+// signinPendingOutcome classifies an owner outcome and error already bound to
+// the original command and its recovery: a typed unknown or in-progress error,
+// or that outcome beside a non-definite error, is pending.
+func signinPendingOutcome(o identity.CommitOutcome, retryAfter time.Duration, err error) (string, time.Duration, bool) {
+	if errors.Is(err, identityhttp.ErrInvalidInput) || errors.As(err, new(identity.InvalidInputError)) || errors.As(err, new(identity.ForbiddenError)) ||
+		errors.As(err, new(identity.ConflictError)) || errors.As(err, new(otp.SigninDeniedError)) {
+		return "", 0, false
+	}
+	var busy identity.InProgressError
+	switch {
+	case errors.As(err, new(identity.UnknownCommitError)):
+		return "unknown", 0, true
+	case errors.As(err, &busy):
+		return "in_progress", busy.RetryAfter, true
+	}
+	switch o {
+	case identity.CommitOutcomeUnknown:
+		return "unknown", 0, true
+	case identity.CommitOutcomeInProgress:
+		return "in_progress", retryAfter, true
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeCommitted, identity.CommitOutcomeNotCommitted, identity.CommitOutcomeConflict:
+	}
+	return "", 0, false
+}
+
 func outcome(o identity.CommitOutcome) string {
 	switch o {
 	case identity.CommitOutcomeCommitted:

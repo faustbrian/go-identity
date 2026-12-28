@@ -277,6 +277,16 @@ func newSigninRecoveryHandler(c SigninRecoveryConfig, middleware []identityhttp.
 				signinResponse(w, a, http.StatusForbidden, "denied")
 				return
 			}
+			// A recovered outcome still unknown, or a command still running,
+			// is 202 with the same recovery: recover again later.
+			if code, retry, ok := signinPendingOutcome(result.Issuance.CommitOutcome, result.Issuance.RetryAfter, err); ok {
+				if retry > 0 {
+					w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
+				}
+				a.out.CommitOutcome = code
+				signinResponse(w, a, http.StatusAccepted, code)
+				return
+			}
 			if err != nil || r.Context().Err() != nil || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted && result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted {
 				signinResponse(w, a, 503, "unavailable")
 				return

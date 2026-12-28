@@ -82,7 +82,7 @@ func TestSigninRecoveryFeatureActualResponsesMatchWire(t *testing.T) {
 			media := "application/json"
 			switch mode {
 			case "unknown":
-				want = 503
+				want = http.StatusAccepted
 			case "invalid":
 				r = recoveryRequest(`{"code":"123456"}`)
 				want = 400

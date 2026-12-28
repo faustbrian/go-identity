@@ -131,7 +131,8 @@ func TestPhoneSigninLocalizationPreservesMachineOutcomeAndCustody(t *testing.T) 
 				} else {
 					baseline, baselineStatus, baselineHeaders = out, w.Code, w.Header().Clone()
 				}
-				if w.Code < 400 || out["signedIn"] != false || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
+				failed := w.Code >= 400 || mode == "unknown" && w.Code == http.StatusAccepted && out["commitOutcome"] == "unknown"
+				if !failed || out["signedIn"] != false || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
 					t.Fatal("failure delivered credentials")
 				}
 				if strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), "2025550123") {
