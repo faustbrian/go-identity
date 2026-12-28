@@ -208,6 +208,12 @@ func NewRefreshHandler(c RefreshConfig) (http.Handler, error) {
 }
 
 func handleRefresh(w http.ResponseWriter, r *http.Request, state refreshState, c RefreshConfig, native *session.SessionRotator) {
+	// An operation middleware already committed the response, so the
+	// rotated cookies could never be delivered: rotating now would replace
+	// the browser's session with one it never receives.
+	if state.attempt.delivery.committed {
+		return
+	}
 	out := RefreshResponse{CommitOutcome: "none"}
 	send := func(status int, code string) {
 		out.Error = code

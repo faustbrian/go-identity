@@ -14,6 +14,12 @@
   owner returned. They answered 503, which hid the commit (ban and the
   status routes with `commitOutcome` `committed`).
 
+- Session refresh no longer rotates a session after an operation
+  middleware has already committed the response. Before, the rotation
+  still ran, so the browser kept its old cookie for a session that had
+  just been replaced and was in effect signed out. Session responses now
+  also scrub a planted `Location` header at commit.
+
 - `ProfileGetConfig` refuses implicit JSON and text serialization with
   `session.ErrSecretSerialization`, like every other redacting value in the
   package, instead of `identityhttp.ErrInvalidInput`.

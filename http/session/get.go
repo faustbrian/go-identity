@@ -529,7 +529,7 @@ func serveSessionCookiesChecked(handler http.Handler, w http.ResponseWriter, r *
 		// Header maps permit noncanonical keys. Remove every spelling before
 		// establishing the single reviewed policy at the actual commit edge.
 		for name := range w.Header() {
-			if strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, sessionVersionHeader) ||
+			if strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, sessionVersionHeader) || strings.EqualFold(name, "Location") ||
 				delivery != nil && delivery.protectSynchronizer && strings.EqualFold(name, "X-CSRF-Token") {
 				delete(w.Header(), name)
 			}
