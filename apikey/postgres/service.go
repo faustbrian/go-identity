@@ -61,17 +61,21 @@ type ServiceConfig struct {
 	Session                sessionpg.Config
 	Profile                sessionpg.IdentifierAdmissionConfig
 	LookupKeys             map[uint32]session.DigestKey
-	Authorization          authorization.Service
-	PolicyID               string
-	PolicyVersion          uint64
-	Pepper                 apikey.Pepper
-	Counters               *riskpg.Repository
-	Risk                   risk.ProtectedProviderAdmissionCustodyConfig
-	CounterPolicy          risk.Policy
-	Coordinator            kernel.CoordinatorConfig
-	RequestKeys            kernel.RequestKeyConfig
-	ActiveEnvelopeKeyID    string
-	RetainedEnvelopeKeys   map[string][]byte
+	// Authorization decides every API-key permission. For a key whose
+	// organization was withdrawn, the organization.version and
+	// organization.credential-version attributes are a synthetic "0"; the
+	// policy must decide on them without returning an error.
+	Authorization        authorization.Service
+	PolicyID             string
+	PolicyVersion        uint64
+	Pepper               apikey.Pepper
+	Counters             *riskpg.Repository
+	Risk                 risk.ProtectedProviderAdmissionCustodyConfig
+	CounterPolicy        risk.Policy
+	Coordinator          kernel.CoordinatorConfig
+	RequestKeys          kernel.RequestKeyConfig
+	ActiveEnvelopeKeyID  string
+	RetainedEnvelopeKeys map[string][]byte
 }
 
 // Service supplies native API-key operations through the existing coordinator.

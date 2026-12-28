@@ -8,7 +8,9 @@
   secret is compared, so the archive is no longer disclosed to a caller
   without the secret. A matching secret is still refused. The withdrawn key
   still makes its permission decisions, so an authorization outage answers
-  the same for both.
+  the same for both. Those decisions present a synthetic "0" for
+  organization.version and organization.credential-version; an
+  `Authorization` policy must decide on them without returning an error.
 
 - `VerifyAndConsume` refuses an organization-owned key definitely, with
   nothing claimed, debited or committed, when its organization is no longer
