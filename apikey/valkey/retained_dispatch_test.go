@@ -217,6 +217,13 @@ func TestOrganizationRetainedDispatchPassesTheNativeOutcomeThrough(t *testing.T)
 		t.Fatal("organization retained denial was hidden, retried or replaced", err)
 	}
 	cache, source, request = organizationFixture(t)
+	source.result = apikey.AtomicVerificationResult{AttemptID: request.AttemptID, State: apikey.VerificationAttemptPossibleDebit, Outcome: identity.CommitOutcomeUnknown}
+	source.failure = apikey.ErrDebitOutcomeUnknown{AttemptID: request.AttemptID}
+	var possible apikey.ErrDebitOutcomeUnknown
+	if out, err := cache.VerifyAndConsume(t.Context(), request); !errors.As(err, &possible) || out != source.result || len(source.requests) != 1 {
+		t.Fatal("organization retained possible debit was hidden, retried or replaced", err)
+	}
+	cache, source, request = organizationFixture(t)
 	request.TenantID = "other-tenant"
 	if out, err := cache.VerifyAndConsume(t.Context(), request); err == nil || out.Result != nil || len(source.requests) != 0 {
 		t.Fatal("a foreign-tenant organization retained request reached the source")
