@@ -8,6 +8,13 @@
   pins organization/postgres 5e6b0ff8a, whose AdmissionEvent ends at the
   closure.
 
+- The baseline command's default graph screens signup, reset and change
+  passwords through `NewHIBPScreening` instead of a bare HIBP client: every
+  provider query is attributed to its command and policy and audited
+  fail-closed through the baseline audit custody, which the default graph
+  now always opens. The baseline screening policy's HIBP cache lifetime
+  changes from 1 hour to 24 hours, which that composition requires.
+
 - The organization deletion SCIM cascade closes a deleted connection's open
   directory sync generations, through SSO's organization deletion close,
   before SSO's acknowledgement, so a generation left open at archive no

@@ -22,9 +22,11 @@ ownership. Native schema, provisioning and Work semantics are documented in
 [the native profile](../risk/postgres/hibp_cache_reset.md).
 
 `NewHIBPScreening` explicitly composes the existing HIBP client, observed checker
-and neutral risk provider. It does not change existing graphs or the baseline
-command, mount an HTTP endpoint, decide password acceptance, or introduce a
-configuration database or lifecycle journal.
+and neutral risk provider. It does not change existing graphs, mount an HTTP
+endpoint, decide password acceptance, or introduce a configuration database or
+lifecycle journal. The baseline command screens signup, reset and change
+through it by default, with fail-closed audit delivery to its audit custody;
+`-hibp-lifecycle` selects the managed lifecycle instead.
 
 ## Configure and compose
 

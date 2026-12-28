@@ -34,16 +34,33 @@ const (
 	baselineHIBPRiskPolicy = "hibp-risk-policy"
 )
 
+// The default (non-lifecycle) screening profile. Signup screening is
+// attributed to the signup policy and its HTTP policy revision.
+const (
+	baselineHIBPScreeningProfile = "local-baseline-v1"
+	baselineSignupPolicy         = "password-signup"
+	baselineSignupPolicyRevision = 9
+)
+
+// baselineHIBPScreening is the Reference observed composition the default
+// graph uses: the same padded provider, fail-closed audit delivery through the
+// graph's audit custody and bounds as the lifecycle profile, under the
+// default screening profile.
+func baselineHIBPScreening(o options, sink audit.Sink) reference.HIBPConfiguration {
+	return reference.HIBPConfiguration{ModuleVersion: "v0.0.0-local-baseline", SecurityContactURL: o.origin + "/security", PolicyVersion: baselineHIBPScreeningProfile, MaxWaiters: 8, MaxCandidateBytes: 128, CacheBytes: 8 << 20,
+		Observation: hibp.ObservationConfig{Delivery: audit.RecorderConfig{Sink: sink, Mode: audit.DeliveryFailClosed}, AuditTimeout: time.Second}}
+}
+
 var baselineHIBPVersions = reference.ManagedHIBPLifecycleVersions{Cache: 1, Provisioning: 2, Configuration: 3, Enrollment: 7, Policy: 8, PolicyProvisioning: 9}
 
 // baselineScreeningPolicy is a password flow's screening policy. Under
 // -hibp-lifecycle the Reference provider Clients keep evidence for 24 hours,
 // so the flows that consume that evidence use the same HIBP cache lifetime.
 func baselineScreeningPolicy(o options, reset, change bool) (risk.Policy, error) {
+	// The Reference screening composition fixes a 24-hour provider cache,
+	// which the observed provider requires the policy to match.
 	c := baselineRiskPolicyConfig(3, true, reset, change)
-	if o.hibpLifecycle {
-		c.HIBP.CacheTTL = 24 * time.Hour
-	}
+	c.HIBP.CacheTTL = 24 * time.Hour
 	return risk.NewPolicy(c)
 }
 

@@ -39,11 +39,15 @@ import (
 )
 
 type baselineGraph struct {
-	stores             reference.StoreSet
-	features           reference.FeatureSet
-	workers            reference.WorkerSet
-	server             *reference.Server
-	hibp               *hibp.Client
+	stores   reference.StoreSet
+	features reference.FeatureSet
+	workers  reference.WorkerSet
+	server   *reference.Server
+	// screening serves signup and reset, changeScreening the change policy;
+	// both are the Reference observed composition over the graph's audit
+	// custody, so every provider query is attributed and fail-closed audited.
+	screening          *reference.HIBPScreening
+	changeScreening    *reference.HIBPScreening
 	http               *httpclient.Client
 	audits             *localAuditCustody
 	registrationExpiry time.Time
@@ -60,7 +64,13 @@ func (g *baselineGraph) close(ctx context.Context) error {
 	if g == nil {
 		return nil
 	}
-	return errors.Join(g.stores.Close(ctx), g.lifecycle.Close(ctx), g.hibp.Close(ctx), g.http.Close(), g.audits.Close())
+	var screenings []error
+	for _, s := range []*reference.HIBPScreening{g.screening, g.changeScreening} {
+		if s != nil {
+			screenings = append(screenings, s.Close(ctx))
+		}
+	}
+	return errors.Join(g.stores.Close(ctx), g.lifecycle.Close(ctx), errors.Join(screenings...), g.http.Close(), g.audits.Close())
 }
 
 type fixedTenant struct{}
@@ -195,17 +205,7 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 	if err != nil {
 		return nil, err
 	}
-	// The leaf Client's cache lifetime must equal the screening policy's.
-	leafTTL := time.Hour
-	if o.hibpLifecycle {
-		leafTTL = 24 * time.Hour
-	}
-	checker, err := hibp.New(hibp.Config{UserAgent: "golib-identity/local-baseline", AddPadding: true, CacheEntries: 100, CacheTTL: leafTTL, ResponseBytes: 1 << 20, MaxBreachCount: 1000000000, OutboundConcurrency: 1, Timeout: 2 * time.Second, PolicyVersion: "local-baseline-v1", MaxWaiters: 8, MaxCandidateBytes: 128, CacheBytes: 8 << 20, DisableCache: true}, transport, clock.System{})
-	if err != nil {
-		_ = transport.Close()
-		return nil, err
-	}
-	g := &baselineGraph{hibp: checker.(*hibp.Client), http: transport, registrationExpiry: registration.ExpiresAt}
+	g := &baselineGraph{http: transport, registrationExpiry: registration.ExpiresAt}
 	defer func() {
 		if err != nil {
 			cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
@@ -213,10 +213,6 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 			_ = g.close(cleanup)
 		}
 	}()
-	provider, err := hibp.NewSignalProvider(g.hibp, screeningPolicy)
-	if err != nil {
-		return nil, err
-	}
 	collect := func(ctx context.Context, b risk.Context, candidate primitive.Secret) ([]risk.Signal, error) {
 		command, err := identity.ParseCommandID(b.Attempt)
 		if err != nil {
@@ -226,7 +222,9 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 			signal, err := g.lifecycle.Assess(ctx, baselineHIBPRequest("identity.password.signup", "identity.password.signup", "password-screening", b.Operation, identity.TenantID(b.Tenant), command, command, audit.ActorInput{Kind: audit.ActorSystem, ID: baselineActor}, identity.PreAuthTransactionID(command), baselineHIBPPolicyID, candidate))
 			return []risk.Signal{signal}, err
 		}
-		signal, err := provider.Assess(ctx, hibp.CheckRequest{OperationID: "identity.password.signup", TenantID: identity.TenantID(b.Tenant), Action: b.Operation, Purpose: "identity.password.signup", SubjectScope: "password-screening", PolicyVersion: "local-baseline-v1", ReplayID: command, Candidate: candidate})
+		request := baselineHIBPRequest("identity.password.signup", "identity.password.signup", "password-screening", b.Operation, identity.TenantID(b.Tenant), command, command, audit.ActorInput{Kind: audit.ActorSystem, ID: baselineActor}, identity.PreAuthTransactionID(command), baselineSignupPolicy, candidate)
+		request.PolicyVersion, request.Attribution.PolicyVersion = baselineHIBPScreeningProfile, baselineSignupPolicyRevision
+		signal, err := g.screening.Assess(ctx, request)
 		return []risk.Signal{signal}, err
 	}
 	normalization, err := identifier.NewNormalizationProfile(identifier.NormalizationProfileSpec{ID: "local-email-nfc", Version: 1, Unicode: identifier.UnicodeNormalizationNFC, MaximumBytes: 512})
@@ -309,7 +307,7 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 	}
 	configured.PasswordSignup = &reference.PasswordSignupConfiguration{
 		Native: passwordpg.SignupConfig{
-			Repository: signin.Repository, Registration: password.RegistrationPolicy{Enabled: true, RequireVerifiedEmail: true, MinimumBytes: 12, MaximumBytes: 128}, ConfigurationID: "local-signup-v1", PolicyID: "password-signup", Fields: fields, FieldSchema: schema, Address: address, SelectUser: func(ctx context.Context) (identity.UserID, error) {
+			Repository: signin.Repository, Registration: password.RegistrationPolicy{Enabled: true, RequireVerifiedEmail: true, MinimumBytes: 12, MaximumBytes: 128}, ConfigurationID: "local-signup-v1", PolicyID: baselineSignupPolicy, Fields: fields, FieldSchema: schema, Address: address, SelectUser: func(ctx context.Context) (identity.UserID, error) {
 				if err := ctx.Err(); err != nil {
 					return "", err
 				}
@@ -324,22 +322,19 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 		Preparation: issuerpg.IssuancePreparationConfig{Deployment: "deployment", ActiveEnvelopeKey: "capability-envelope", EnvelopeKeys: map[string][]byte{"capability-envelope": bytes("capability-envelope")}, VerificationKeys: []issuerpg.PreparationVerificationKey{{ID: "local-baseline", HMAC: bytes("capability-signing")}}, Clock: time.Now},
 		Counters:    riskpg.Config{Schema: "risk_store", PolicyVersion: 9, EvidenceKeys: []risk.EvidenceKey{evidence}, EnvelopeKeys: map[string][]byte{"counter": bytes("counter-envelope")}, CurrentEnvelopeKey: "counter", CommandCounters: &risk.CommandCounterPolicyConfig{Policy: protectedPolicy, Keys: []risk.CounterDigestKey{digest}}}, PreAuth: preauth,
 	}
-	configured.HTTPPasswordSignup = &reference.HTTPPasswordSignupConfiguration{ActorID: baselineActor, PolicyRevision: 9}
+	configured.HTTPPasswordSignup = &reference.HTTPPasswordSignupConfiguration{ActorID: baselineActor, PolicyRevision: baselineSignupPolicyRevision}
 	configured.HTTPRegistrationVerification = &reference.HTTPRegistrationVerificationConfiguration{Origin: o.origin, ActorID: baselineActor, PolicyRevision: 9, VerificationNamespace: "local-registration", VerificationKey: key("verification-http")}
-	var observed *hibp.ObservedChecker
-	if o.passwordReset || o.passwordChange || o.hibpLifecycle {
-		audits, err := auditpg.New(pool.Raw(), auditpg.Config{})
-		if err != nil {
-			return nil, err
-		}
-		g.audits, err = openLocalAuditCustody(o.directory, audits)
-		if err != nil {
-			return nil, err
-		}
-		observed, err = hibp.NewObservedChecker(g.hibp, hibp.ObservationConfig{Delivery: audit.RecorderConfig{Sink: g.audits, Mode: audit.DeliveryFailClosed}, AuditTimeout: time.Second})
-		if err != nil {
-			return nil, err
-		}
+	audits, err := auditpg.New(pool.Raw(), auditpg.Config{})
+	if err != nil {
+		return nil, err
+	}
+	g.audits, err = openLocalAuditCustody(o.directory, audits)
+	if err != nil {
+		return nil, err
+	}
+	g.screening, err = reference.NewHIBPScreening(ctx, baselineHIBPScreening(o, g.audits), g.http, clock.System{}, screeningPolicy)
+	if err != nil {
+		return nil, err
 	}
 	if o.hibpLifecycle {
 		g.hibpLifecycle, err = baselineHIBPLifecycle(o, evidence, coordinator, g.audits)
@@ -352,10 +347,6 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 		}
 	}
 	if o.passwordReset {
-		resetProvider, err := hibp.NewObservedSignalProvider(observed, screeningPolicy)
-		if err != nil {
-			return nil, err
-		}
 		resetCollect := func(ctx context.Context, original identity.CommandBinding, challenge string, binding risk.Context, candidate primitive.Secret) ([]risk.Signal, error) {
 			attempt, err := identity.ParsePreAuthTransactionID(challenge)
 			if err != nil {
@@ -368,8 +359,8 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 			if original.ActorKind != authorization.SubjectServiceAccount || binding.Attempt != string(original.CommandID) || binding.Tenant != string(original.TenantID) || string(binding.Operation) != original.OperationID || original.OperationID != "identity.password.reset-complete" {
 				return nil, hibp.ErrInvalidRequest
 			}
-			request := hibp.CheckRequest{OperationID: original.OperationID, Action: binding.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "reset", SubjectScope: "password-reset", PolicyVersion: "local-baseline-v1", Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorSystem, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}}
-			assess := resetProvider.Assess
+			request := hibp.CheckRequest{OperationID: original.OperationID, Action: binding.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "reset", SubjectScope: "password-reset", PolicyVersion: baselineHIBPScreeningProfile, Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorSystem, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}}
+			assess := g.screening.Assess
 			if g.lifecycle != nil {
 				// The lifecycle records the native risk policy and its version.
 				assess, request.Attribution.PolicyID = g.lifecycle.Assess, baselineHIBPPolicyID
@@ -418,7 +409,7 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 		if err != nil {
 			return nil, err
 		}
-		changeProvider, err := hibp.NewObservedSignalProvider(observed, changePolicy)
+		g.changeScreening, err = reference.NewHIBPScreening(ctx, baselineHIBPScreening(o, g.audits), g.http, clock.System{}, changePolicy)
 		if err != nil {
 			return nil, err
 		}
@@ -434,8 +425,8 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 			if original.ActorKind != authorization.SubjectUser || original.ActorID != identity.ActorID(original.UserID) || original.PolicyID != baselineChangePolicy || original.OperationID != "identity.password.change" || scope.Tenant != string(original.TenantID) || scope.Attempt != string(original.CommandID) || string(scope.Operation) != original.OperationID {
 				return nil, hibp.ErrInvalidRequest
 			}
-			request := hibp.CheckRequest{OperationID: original.OperationID, Action: scope.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "change", SubjectScope: "password-change", PolicyVersion: "local-baseline-v1", Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}}
-			assess := changeProvider.Assess
+			request := hibp.CheckRequest{OperationID: original.OperationID, Action: scope.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "change", SubjectScope: "password-change", PolicyVersion: baselineHIBPScreeningProfile, Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}}
+			assess := g.changeScreening.Assess
 			if g.lifecycle != nil {
 				// The lifecycle records the native risk policy and its version.
 				assess, request.Attribution.PolicyID = g.lifecycle.Assess, baselineHIBPPolicyID
