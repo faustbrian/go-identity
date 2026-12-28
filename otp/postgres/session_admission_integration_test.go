@@ -236,6 +236,9 @@ func TestNativeSessionOTPPrimaryComposition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+				t.Fatal("resolve issuance privacy", err)
+			}
 			t.Cleanup(func() {
 				if err := pool.Close(ctx); err != nil {
 					t.Error(err)

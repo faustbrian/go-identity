@@ -161,6 +161,9 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	defer func() { _ = pool.Close(context.Background()) }()
 	evidence, err := identity.NewLifecycleAcknowledgementEvidenceKey(1, [32]byte{23})
 	if err != nil {

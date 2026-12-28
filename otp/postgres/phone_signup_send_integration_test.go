@@ -278,6 +278,9 @@ func phoneSignupSendDatabaseFixture(t *testing.T) (context.Context, *pgx.Conn, *
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()

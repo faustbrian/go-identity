@@ -101,6 +101,9 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	t.Cleanup(func() {
 		c, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
