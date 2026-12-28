@@ -83,8 +83,15 @@ and executes the native challenge, and returns `CandidateID`.
 mapping retains only authenticated command/record correlation: a matching retry
 observes the original command through the recovery owners above and never
 prepares, consumes, charges or delivers again. Changed intent conflicts. A
-mapping whose original call never reached the journal stays denied; start a
-new attempt with a new key and fresh proof. Keyed `VerificationSend`,
+mapping whose original call never reached the journal, such as a lost
+acknowledgement, is run once by a matching retry. The replay reads command
+absence through `ObserveCommandAdmission`, so this needs the proof source's
+`Coordinator.AdmissionPolicy` at the request-key policy version. It then
+prepares again from the retry's own proof, bearer and token, which the
+intent digest binds, at the retained command and candidate. Re-prepared input
+that differs is refused with nothing attached, and a spent proof or token
+denies. A journaled original, whether committed, denied or pending, is only
+observed. Keyed `VerificationSend`,
 `ChangeRequest` and `RequestRateSource` deny this selection.
 
 This finite profile does not select TOTP/current-address fallback,

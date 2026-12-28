@@ -47,17 +47,26 @@ type KeyedEmailManagementService struct {
 	config     func() KeyedEmailManagementConfig
 	profile    [32]byte
 	csrfIntent session.CSRFKey
+	// lostAcknowledgement is a test-only seam, nil in production. When set,
+	// it runs after a current-address mapping is won and before execution;
+	// a non-nil result abandons the call as if its acknowledgement was lost.
+	lostAcknowledgement func(confirm bool) error
 }
 
 // NewKeyedEmailManagementService validates additive keyed composition without
 // IO. It preserves the native cookie/bearer profile and existing unkeyed APIs.
 // A selected current-address native exposes only CurrentAddressRequest and
 // CurrentAddressConfirm; its VerificationSend/ChangeRequest/rate source deny.
+// It also requires the proof source's Coordinator.AdmissionPolicy at the
+// request-key policy version: a replay reads command absence through it.
 func NewKeyedEmailManagementService(native *EmailManagementService, c KeyedEmailManagementConfig) (*KeyedEmailManagementService, error) {
-	if native == nil || native.primary == nil || native.config == nil || native.crypto == nil || c.intentKey == nil || c.intentKey() == ([32]byte{}) {
+	if native == nil || native.primary == nil || native.primary.source == nil || native.config == nil || native.crypto == nil || c.intentKey == nil || c.intentKey() == ([32]byte{}) {
 		return nil, password.ErrPasswordWork
 	}
 	source := native.primary.source
+	if native.currentAddress != nil && (source.c.Coordinator.AdmissionPolicy == nil || source.c.Coordinator.AdmissionPolicy.PolicyVersion != c.RequestKeys.Policy.PolicyVersion) {
+		return nil, password.ErrPasswordWork
+	}
 	frame, err := json.Marshal(struct {
 		Native                                   [32]byte
 		Namespace, Issuer, Environment, Audience string

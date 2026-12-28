@@ -17,12 +17,15 @@ import (
 )
 
 // keyedCurrentAddressInvocation is the selected keyed current-address stage.
-// The winning mapping prepares and executes in the same call; a replay only
-// observes the original journal command and never prepares again.
+// The winning mapping prepares and executes in the same call. A replay
+// observes the original journal command; only a mapped original that never
+// reached the journal is prepared again, at its retained identity.
 type keyedCurrentAddressInvocation struct {
-	service  *KeyedEmailManagementService
-	confirm  bool
-	prepare  func(context.Context, identity.CommandID) (*emailManagementPhase, keyedCurrentAddressInput, error)
+	service *KeyedEmailManagementService
+	confirm bool
+	// prepare builds the native phase for a command. The request stage uses
+	// candidate when it is set and generates one otherwise.
+	prepare  func(ctx context.Context, command identity.CommandID, candidate identity.IdentifierID) (*emailManagementPhase, keyedCurrentAddressInput, error)
 	prepared *emailManagementPhase
 	wire     []byte
 	// err keeps the native preparation denial. The request-key coordinator
@@ -46,8 +49,10 @@ type keyedCurrentAddressInput struct {
 // as CandidateID for the separate continuation. A matching retry observes the
 // original command through CurrentAddressRequestRecover and never prepares,
 // assesses, charges, issues or delivers again; changed intent conflicts. A
-// mapping whose original call never reached the journal remains denied: start
-// a new attempt with a new key and fresh proof. No address is attached here.
+// mapping whose original call never reached the journal (a lost
+// acknowledgement) is prepared again from the retry at the retained command
+// and candidate and executed once; see replayAbsentCurrentAddress. No address
+// is attached here.
 func (s *KeyedEmailManagementService) CurrentAddressRequest(ctx context.Context, r EmailManagementRequest, key identity.IdempotencyKey) (out EmailCurrentAddressRequestResult, err error) {
 	if ctx == nil || s == nil || s.native == nil || s.config == nil || s.native.currentAddress == nil {
 		return out, password.ErrPasswordWork
@@ -64,13 +69,16 @@ func (s *KeyedEmailManagementService) CurrentAddressRequest(ctx context.Context,
 	if err != nil {
 		return out, err
 	}
-	stage := &keyedCurrentAddressInvocation{service: s, prepare: func(ctx context.Context, command identity.CommandID) (*emailManagementPhase, keyedCurrentAddressInput, error) {
-		candidate, err := identity.NewCommandID()
-		if err != nil {
-			return nil, keyedCurrentAddressInput{}, password.ErrPasswordWork
+	stage := &keyedCurrentAddressInvocation{service: s, prepare: func(ctx context.Context, command identity.CommandID, candidate identity.IdentifierID) (*emailManagementPhase, keyedCurrentAddressInput, error) {
+		if candidate == "" {
+			id, err := identity.NewCommandID()
+			if err != nil {
+				return nil, keyedCurrentAddressInput{}, password.ErrPasswordWork
+			}
+			candidate = identity.IdentifierID(id)
 		}
 		selected := r
-		selected.Primary.CommandID, selected.Primary.AddressID = command, identity.IdentifierID(candidate)
+		selected.Primary.CommandID, selected.Primary.AddressID = command, candidate
 		p, err := s.native.prepareCurrentAddressRequest(ctx, selected)
 		if err != nil {
 			return nil, keyedCurrentAddressInput{}, err
@@ -101,7 +109,9 @@ func (s *KeyedEmailManagementService) CurrentAddressRequest(ctx context.Context,
 // old-address token; the winning mapping prepares and executes the existing
 // same-Work consumption, pending attachment and new-address delivery. A matching
 // retry observes the original command with ChangeRequestRecover, never the
-// spent proof or token again. Promotion still requires ChangeConfirm.
+// spent proof or token again; a lost acknowledgement is prepared again and
+// executed once, as for CurrentAddressRequest. Promotion still requires
+// ChangeConfirm.
 func (s *KeyedEmailManagementService) CurrentAddressConfirm(ctx context.Context, r EmailCurrentAddressConfirmRequest, key identity.IdempotencyKey) (out EmailManagementResult, err error) {
 	if ctx == nil || s == nil || s.native == nil || s.config == nil || s.native.currentAddress == nil {
 		return out, password.ErrPasswordWork
@@ -118,7 +128,7 @@ func (s *KeyedEmailManagementService) CurrentAddressConfirm(ctx context.Context,
 	if err != nil {
 		return out, err
 	}
-	stage := &keyedCurrentAddressInvocation{service: s, confirm: true, prepare: func(ctx context.Context, command identity.CommandID) (*emailManagementPhase, keyedCurrentAddressInput, error) {
+	stage := &keyedCurrentAddressInvocation{service: s, confirm: true, prepare: func(ctx context.Context, command identity.CommandID, _ identity.IdentifierID) (*emailManagementPhase, keyedCurrentAddressInput, error) {
 		selected := r
 		selected.Primary.CommandID = command
 		p, err := s.native.prepareCurrentAddressConfirm(ctx, selected)
@@ -189,18 +199,66 @@ func (s *KeyedEmailManagementService) resolveCurrentAddress(ctx context.Context,
 	if stage.prepared == nil || len(stage.wire) == 0 || !bytes.Equal(stage.wire, wire) {
 		// Replay or a lost preparation race: the original owner executes.
 		stage.prepared = nil
-		return binding, input, result, nil
+		return s.replayAbsentCurrentAddress(ctx, c, primary, binding, input, stage)
 	}
+	return s.executeCurrentAddressStage(ctx, binding, input, stage)
+}
+
+// replayAbsentCurrentAddress handles a matching replay. A journaled original,
+// committed, denied or pending, keeps its own recovery: stage.prepared stays
+// nil and the caller observes it. Only an authorized, actually absent command
+// (the original call's acknowledgement was lost before it reached the
+// journal) is prepared again from the retry, which carries the same proof,
+// bearer and token the mapping's intent digest binds. The re-prepared input
+// must equal the retained one, or the replay is refused with nothing
+// attached. The journal's command reservation stays the atomic fence against
+// a concurrent original or a second replay.
+func (s *KeyedEmailManagementService) replayAbsentCurrentAddress(ctx context.Context, c *kernel.Coordinator, primary EmailPrimaryRequest, binding kernel.RequestKeyPreparationBinding, input keyedCurrentAddressInput, stage *keyedCurrentAddressInvocation) (kernel.RequestKeyPreparationBinding, keyedCurrentAddressInput, identity.CommandResult, error) {
+	var result identity.CommandResult
+	observed, err := c.ObserveCommandAdmission(ctx, s.currentAddressQuery(primary, binding.Admission.CommandID, input.RecordID), s.currentAddressObserver(primary))
+	if err != nil || !observed.Absent {
+		return binding, input, result, err
+	}
+	p, again, err := stage.prepare(ctx, binding.Admission.CommandID, input.Candidate)
+	if err != nil {
+		return binding, input, result, err
+	}
+	if again != input {
+		return binding, input, result, identity.ForbiddenError{}
+	}
+	stage.prepared = p
+	return s.executeCurrentAddressStage(ctx, binding, input, stage)
+}
+
+// executeCurrentAddressStage executes the stage's own prepared command.
+func (s *KeyedEmailManagementService) executeCurrentAddressStage(ctx context.Context, binding kernel.RequestKeyPreparationBinding, input keyedCurrentAddressInput, stage *keyedCurrentAddressInvocation) (kernel.RequestKeyPreparationBinding, keyedCurrentAddressInput, identity.CommandResult, error) {
+	var result identity.CommandResult
 	if spec, ok := stage.prepared.command.Feature(); !ok || spec.Binding.CommandID != binding.Admission.CommandID {
 		return binding, input, result, password.ErrPasswordWork
 	}
 	result.Outcome = identity.CommitOutcomeUnknown
+	if s.lostAcknowledgement != nil {
+		if err := s.lostAcknowledgement(stage.confirm); err != nil {
+			return binding, input, result, err
+		}
+	}
 	executed, err := stage.prepared.executeCurrentAddress(ctx)
 	if executed.Outcome != identity.CommitOutcomeInvalid {
 		result.Outcome = executed.Outcome
 	}
 	result.RetryAfter = executed.RetryAfter
 	return binding, input, result, err
+}
+
+// currentAddressObserver is the trusted caller for the replay's absence read:
+// the authenticated user on its own identity.user resource at the admission
+// policy revision.
+func (s *KeyedEmailManagementService) currentAddressObserver(primary EmailPrimaryRequest) authorization.DecisionContext {
+	caller := primary.Caller.Clone()
+	caller.PolicyRevision = authorization.Revision(s.native.primary.source.c.Coordinator.AdmissionPolicy.PolicyVersion)
+	caller.Request.Tenant, caller.Request.Action = authorization.TenantID(primary.TenantID), "identity.email.change-request"
+	caller.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(primary.Caller.Request.Subject.ID)}
+	return caller
 }
 
 // currentAddressIntent binds the complete original keyed input. Confirmation
@@ -277,7 +335,7 @@ func (p *emailManagementPhase) prepareCurrentAddressKey(ctx context.Context, k k
 		return nil, err
 	}
 	stage := p.keyedCurrent
-	prepared, input, err := stage.prepare(ctx, k.Admission.CommandID)
+	prepared, input, err := stage.prepare(ctx, k.Admission.CommandID, "")
 	if err != nil {
 		stage.err = err
 		return nil, err

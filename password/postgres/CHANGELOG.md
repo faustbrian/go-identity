@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Breaking: keyed current-address stages (`CurrentAddressRequest`,
+  `CurrentAddressConfirm`) now run a matching retry whose original call
+  never reached the command journal, such as a lost acknowledgement. Such a
+  retry used to stay denied. A replay reads command absence through the
+  kernel's `ObserveCommandAdmission`. Only an actually absent command is
+  prepared again from the retry, at the retained command and candidate, and
+  executed once. Re-prepared input that differs is refused, and a
+  journaled original, whether committed, denied or pending, keeps its own
+  recovery. `NewKeyedEmailManagementService` with a current-address native
+  now requires the proof source's `Coordinator.AdmissionPolicy` at the
+  request-key policy version. Migration: set `AdmissionPolicy.PolicyVersion`
+  equal to `RequestKeys.Policy.PolicyVersion`.
+
 - Add `SecurityKeyCompletionService` (`NewSecurityKeyCompletionService`,
   `SecurityKeyCompletionConfig`), the native owner of
   `identity.mfa.security-key-assert-verify`: it completes a password-MFA
