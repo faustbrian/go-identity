@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `Policy.AdmitHistory`, `Admit` for authenticated journal history.
+  It admits SSO discovery with its Authentication profile even while the
+  policy denies SSO discovery, and `AdmitsHistoryDimensions` now admits the
+  SSO discovery set the same way. Restoring that history only reinstates
+  stricter counters; refusing it stalled velocity recovery for the whole
+  tenant. Live SSO discovery stays denied. Every other operation is
+  admitted exactly as by `Admit`.
+
 - Add `Policy.AdmitsHistoryDimensions`: the dimension lists journal history
   may carry for an operation and phase, which are exactly those this
   policy could have prepared under any setting of its narrowing flags: the

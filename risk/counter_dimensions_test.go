@@ -3,6 +3,8 @@ package risk
 import (
 	"bytes"
 	"context"
+	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -129,7 +131,8 @@ func TestAdmitsHistoryDimensionsKeepsDiscoveryHistoryAfterTheFlagTurnsOff(t *tes
 		"reordered discovery set":                 {off, "identity.passkey.signin-options", BeforeCredential, []Dimension{TenantDimension, DeviceDimension, NetworkDimension}},
 		"discovery superset":                      {off, "identity.passkey.signin-options", BeforeCredential, []Dimension{TenantDimension, NetworkDimension, DeviceDimension, SubjectDimension}},
 		"wrong phase":                             {off, "identity.passkey.signin-options", BeforeReturn, discoveryDimensions},
-		"SSO discovery not enabled":               {off, ssoDiscoveryAction, BeforeCredential, discoveryDimensions},
+		"full SSO discovery set":                  {off, ssoDiscoveryAction, BeforeCredential, []Dimension{TenantDimension, NetworkDimension, DeviceDimension, IdentifierDimension}},
+		"SSO discovery at the wrong phase":        {off, ssoDiscoveryAction, BeforeReturn, discoveryDimensions},
 		"reserve with command":                    {off, "identity.password.change", ReserveWithCommand, []Dimension{TenantDimension, SubjectDimension, SessionDimension, NetworkDimension}},
 		"zero policy":                             {Policy{}, "identity.passkey.signin-options", BeforeCredential, discoveryDimensions},
 	} {
@@ -213,7 +216,7 @@ func TestAdmitsHistoryDimensionsAcrossEveryFlagInBothDirections(t *testing.T) {
 		"passkey discovery":   {[]Policy{off, discoveryOn}, "identity.passkey.signin-options", [][]Dimension{full, discoveryDimensions}},
 		"oauth discovery":     {[]Policy{off, discoveryOn}, "identity.oauth.callback", [][]Dimension{full, discoveryDimensions}},
 		"oauth proxy forward": {[]Policy{off, proxyOn}, oauthProxyForwardAction, [][]Dimension{full, proxyForwardDimensions}},
-		"sso discovery":       {[]Policy{ssoOn}, ssoDiscoveryAction, [][]Dimension{discoveryDimensions}},
+		"sso discovery":       {[]Policy{off, ssoOn}, ssoDiscoveryAction, [][]Dimension{discoveryDimensions}},
 		"password sign-in":    {[]Policy{off, discoveryOn, proxyOn, ssoOn}, "identity.password.signin", [][]Dimension{full}},
 	} {
 		for i, policy := range tc.policies {
@@ -236,10 +239,46 @@ func TestAdmitsHistoryDimensionsAcrossEveryFlagInBothDirections(t *testing.T) {
 	if ssoOn.AdmitsHistoryDimensions(ssoDiscoveryAction, BeforeCredential, full) {
 		t.Fatal("full SSO discovery history, which no setting prepares, was admitted")
 	}
-	if off.AdmitsHistoryDimensions(ssoDiscoveryAction, BeforeCredential, discoveryDimensions) {
-		t.Fatal("SSO discovery history was admitted by a policy that denies SSO discovery")
+	if off.AdmitsHistoryDimensions(ssoDiscoveryAction, BeforeCredential, full) {
+		t.Fatal("full SSO discovery history was admitted by a policy that denies SSO discovery")
 	}
 	if off.AdmitsHistoryDimensions("identity.password.signin", BeforeCredential, proxyForwardDimensions) || off.AdmitsHistoryDimensions("identity.password.signin", BeforeCredential, discoveryDimensions) {
 		t.Fatal("a narrowed set was admitted for an operation no flag narrows")
+	}
+}
+
+// SSO discovery history is restored after SSO discovery is turned off: it
+// only reinstates stricter counters, and refusing it would stall the whole
+// tenant's recovery. Live SSO discovery stays denied.
+func TestAdmitHistoryKeepsSSODiscoveryAfterItIsTurnedOff(t *testing.T) {
+	off, err := NewPolicy(testPolicyConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err := NewSSODiscoveryPolicy(testPolicyConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := off.Admit(ssoDiscoveryAction)
+	if err != nil || live.Preflight != Deny {
+		t.Fatal("live SSO discovery was admitted with SSO discovery off", err)
+	}
+	history, err := off.AdmitHistory(ssoDiscoveryAction)
+	enabled, _ := on.Admit(ssoDiscoveryAction)
+	if err != nil || history.Preflight != "" || !reflect.DeepEqual(history, enabled) {
+		t.Fatal("SSO discovery history was not admitted as the enabled policy admits it", err)
+	}
+	if again, _ := off.Admit(ssoDiscoveryAction); again.Preflight != Deny {
+		t.Fatal("admitting history enabled live SSO discovery")
+	}
+	for _, op := range []Action{"identity.password.signin", "identity.passkey.signin-options", "identity.unknown"} {
+		want, wantErr := off.Admit(op)
+		got, gotErr := off.AdmitHistory(op)
+		if !reflect.DeepEqual(got, want) || !errors.Is(gotErr, wantErr) && gotErr != wantErr {
+			t.Fatal("history admission differs from Admit outside SSO discovery", op)
+		}
+	}
+	if _, err := (Policy{}).AdmitHistory(ssoDiscoveryAction); !errors.Is(err, ErrInvalidPolicy) {
+		t.Fatal("a zero policy admitted history", err)
 	}
 }

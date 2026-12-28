@@ -430,17 +430,33 @@ func oauthDiscoveryOperation(op Action) bool {
 // forwarding to when a policy selects it.
 var proxyForwardDimensions = []Dimension{TenantDimension, NetworkDimension, ResourceDimension}
 
+// AdmitHistory is Admit for authenticated journal history. SSO discovery
+// history outlives the SSO discovery opt-in: restoring it only reinstates
+// stricter counters, and refusing it would stall recovery for the whole
+// tenant. So SSO discovery is admitted with its Authentication profile
+// whether or not this policy enables it now. Every other operation is
+// admitted exactly as Admit admits it.
+func (p Policy) AdmitHistory(op Action) (Admission, error) {
+	if op != ssoDiscoveryAction || p.state == nil || p.state.ssoDiscovery {
+		return p.Admit(op)
+	}
+	enabled := *p.state
+	enabled.ssoDiscovery = true
+	return Policy{state: &enabled}.Admit(op)
+}
+
 // AdmitsHistoryDimensions is AdmitsCounterDimensions for journal history.
 // History may outlive the flags that shaped it, so it admits exactly the lists
 // this policy could have prepared for op at phase under any flag setting: the
 // class's full profile, the discovery set for a discovery-capable operation
-// (only that set for SSO discovery, which always narrows), and the proxy set
-// for OAuth proxy forwarding. Any other list is refused.
+// (only that set for SSO discovery, which always narrows, whether or not SSO
+// discovery is enabled now), and the proxy set for OAuth proxy forwarding.
+// Any other list is refused.
 func (p Policy) AdmitsHistoryDimensions(op Action, phase Phase, dims []Dimension) bool {
 	if p.state == nil {
 		return false
 	}
-	a, err := p.Admit(op)
+	a, err := p.AdmitHistory(op)
 	if err != nil || a.Preflight != "" || phase != a.Profile.Phase || phase == ReserveWithCommand {
 		return false
 	}
