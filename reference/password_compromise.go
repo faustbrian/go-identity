@@ -189,7 +189,9 @@ func passwordCompromiseCascadeCatalog(ctx context.Context, catalog []migrationHi
 		return nil, err
 	}
 	return append(catalog, migrationHistory{namespace: statusConsumerAcknowledgementHistory, history: acknowledgements, owners: map[migrations.Version]ModuleID{5502: "identity/postgres"},
-		guards: []migrationGuard{{version: 5502, schema: "identity", tables: []string{"status_consumer_acknowledgements"}, functions: []string{"keep_status_consumer_acknowledgement"}}}}), nil
+		guards: []migrationGuard{{version: 5502, schema: "identity", tables: []string{"status_consumer_acknowledgements"}, functions: []string{"keep_status_consumer_acknowledgement"},
+			triggers: []migrationTrigger{{table: "status_consumer_acknowledgements", name: "keep_status_consumer_acknowledgement", function: "keep_status_consumer_acknowledgement",
+				before: true, row: true, update: true, del: true}}}}}), nil
 }
 
 // selectCredentialCompromiseLedgers returns the ledgers a selected compromise

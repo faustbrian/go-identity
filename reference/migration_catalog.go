@@ -5,6 +5,8 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+	"strconv"
+	"strings"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -126,6 +128,10 @@ type migrationGuard struct {
 	columns     []string // table.column; only columns first introduced by this step
 	functions   []string
 	constraints []string // table.constraint; only constraints introduced by this step
+	// triggers must be attached, enabled for ordinary sessions and still call
+	// their guard function with their timing, events and UPDATE OF columns; a
+	// dropped, disabled, replica-only or repointed trigger is not ready.
+	triggers []migrationTrigger
 	// constraintValue distinguishes a new allowance when the native migration
 	// deliberately reuses an existing CHECK name instead of creating an object.
 	constraintValue string
@@ -137,6 +143,46 @@ type migrationGuard struct {
 	// there is left to the staged clock-lead swap, whose expand must verify an
 	// existing replacement instead of accepting it by name.
 	readinessOnly bool
+}
+
+// migrationTrigger is one guard trigger a step installs on a table in the
+// guard's schema. Function names a function in that schema unless qualified.
+type migrationTrigger struct {
+	table, name, function string
+	before                bool
+	row                   bool
+	insert, update, del   bool
+	columns               []string // UPDATE OF columns, if the step names any
+}
+
+// PostgreSQL pg_trigger.tgtype bits.
+const (
+	triggerTypeRow    = 1 << 0
+	triggerTypeBefore = 1 << 1
+	triggerTypeInsert = 1 << 2
+	triggerTypeDelete = 1 << 3
+	triggerTypeUpdate = 1 << 4
+)
+
+// readinessIdentity is the exact catalog identity readiness compares:
+// schema.table.trigger|function|tgtype|sorted UPDATE OF columns.
+func (t migrationTrigger) readinessIdentity(schema string) string {
+	function := t.function
+	if !strings.Contains(function, ".") {
+		function = schema + "." + function
+	}
+	kind := 0
+	for _, bit := range []struct {
+		set bool
+		v   int
+	}{{t.row, triggerTypeRow}, {t.before, triggerTypeBefore}, {t.insert, triggerTypeInsert}, {t.del, triggerTypeDelete}, {t.update, triggerTypeUpdate}} {
+		if bit.set {
+			kind |= bit.v
+		}
+	}
+	columns := slices.Clone(t.columns)
+	slices.Sort(columns)
+	return schema + "." + t.table + "." + t.name + "|" + function + "|" + strconv.Itoa(kind) + "|" + strings.Join(columns, ",")
 }
 
 func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, error) {
@@ -940,8 +986,17 @@ func (g migrationGuard) exists(ctx context.Context, s *storeState) (bool, error)
 	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=ANY($4::text[]))
 	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND NOT a.attisdropped AND (c.relname::text||'.'||a.attname::text)=ANY($5::text[]))
 	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 AND p.proname=ANY($6::text[]))
-	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND (c.relname::text||'.'||k.conname::text)=ANY($7::text[]) AND ($8::text='' OR position($8::text IN pg_catalog.pg_get_constraintdef(k.oid))>0))`, g.schema, len(g.tables) == 0 && len(g.columns) == 0 && len(g.functions) == 0 && len(g.constraints) == 0, g.tables, g.roles, g.columns, g.functions, g.constraints, g.constraintValue).Scan(&exists)
+	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND (c.relname::text||'.'||k.conname::text)=ANY($7::text[]) AND ($8::text='' OR position($8::text IN pg_catalog.pg_get_constraintdef(k.oid))>0))
+	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND NOT t.tgisinternal AND (c.relname::text||'.'||t.tgname::text)=ANY($9::text[]))`, g.schema, len(g.tables) == 0 && len(g.columns) == 0 && len(g.functions) == 0 && len(g.constraints) == 0 && len(g.triggers) == 0, g.tables, g.roles, g.columns, g.functions, g.constraints, g.constraintValue, g.triggerNames()).Scan(&exists)
 	return exists, err
+}
+
+func (g migrationGuard) triggerNames() []string {
+	names := make([]string, 0, len(g.triggers))
+	for _, t := range g.triggers {
+		names = append(names, t.table+"."+t.name)
+	}
+	return names
 }
 
 // Keep this independent suffix last: older MFA counter migrations replace the

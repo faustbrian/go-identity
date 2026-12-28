@@ -353,7 +353,7 @@ func durableCounterPruneIndexesPresent(ctx context.Context, state *storeState) (
 }
 
 func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []migrationHistory) (bool, error) {
-	schemas, tables, roles, columns, functions, constraints := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
+	schemas, tables, roles, columns, functions, constraints, triggers := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
 	trustedDeviceSchema := trustedDeviceUseCatalogSchema(catalog)
 	clockLeadSchema := mfaClockLeadCatalogSchema(catalog)
 	// A previously applied Bulk suffix keeps the alias CHECK's monotonic
@@ -400,6 +400,9 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 			for _, function := range guard.functions {
 				functions = append(functions, guard.schema+"."+function)
 			}
+			for _, trigger := range guard.triggers {
+				triggers = append(triggers, trigger.readinessIdentity(guard.schema))
+			}
 			for _, constraint := range guard.constraints {
 				if bulkAlias && history.namespace == canonicalRequestHistory && constraint == scimSAMLPredecessor {
 					constraint = scimBulkAliasGuard
@@ -424,7 +427,13 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 	 AND (NOT $7::boolean OR (
 	 EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$8::text AND c.relname='counter_windows' AND k.conname='counter_windows_dimension_check' AND k.contype='c' AND k.convalidated AND position('identity.mfa.trusted-device-use' IN pg_catalog.pg_get_constraintdef(k.oid))>0 AND position('capability' IN pg_catalog.pg_get_constraintdef(k.oid))>0)
 	 AND EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$8::text AND c.relname='counter_snapshots' AND k.conname='counter_snapshots_dimension_check' AND k.contype='c' AND k.convalidated AND position('capability' IN pg_catalog.pg_get_constraintdef(k.oid))>0)
-	 ))`, schemas, tables, roles, columns, functions, constraints, trustedDeviceUse, state.config.Schema).Scan(&present)
+	 ))
+	 AND NOT EXISTS(SELECT 1 FROM unnest($9::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_trigger t
+	 JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+	 JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace
+	 WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A')
+	 AND n.nspname::text||'.'||c.relname::text||'.'||t.tgname::text||'|'||pn.nspname::text||'.'||p.proname::text||'|'||t.tgtype::text||'|'||
+	 COALESCE((SELECT string_agg(a.attname::text,',' ORDER BY a.attname::text) FROM unnest(t.tgattr::int2[]) k JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k),'')=x))`, schemas, tables, roles, columns, functions, constraints, trustedDeviceUse, state.config.Schema, triggers).Scan(&present)
 	return present, err
 }
 

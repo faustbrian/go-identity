@@ -47,7 +47,9 @@ func appendMFAOTPReplacementFactorHistory(ctx context.Context, catalog []migrati
 	catalog = append(catalog, migrationHistory{
 		namespace: MFAOTPReplacementBindingNamespace, history: guarded[len(guarded)-1:],
 		owners: map[migrations.Version]ModuleID{42: "identity/mfa/postgres"},
-		guards: []migrationGuard{{version: 42, schema: "identity_mfa", functions: []string{"guard_otp_replacement_binding"}}},
+		guards: []migrationGuard{{version: 42, schema: "identity_mfa", functions: []string{"guard_otp_replacement_binding"},
+			triggers: []migrationTrigger{{table: "otp_factors", name: "otp_replacement_binding_immutable", function: "guard_otp_replacement_binding",
+				before: true, row: true, update: true, columns: []string{"replaces_factor_id", "replaces_version", "created_purpose"}}}}},
 	})
 	return append(catalog, migrationHistory{
 		namespace: MFAOTPReplacementIndexNamespace, history: steps[split:], nativeOnly: true, nativeAfterReference: true,

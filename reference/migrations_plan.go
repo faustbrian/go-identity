@@ -248,6 +248,15 @@ func migrationSourceDigest(h migrationHistory) [32]byte {
 				d.string(name)
 			}
 		}
+		// Preserve legacy source fingerprints for histories without trigger
+		// guards; a history that guards triggers binds their full identities.
+		if len(g.triggers) != 0 {
+			d.string("trigger-guards-v1")
+			d.number(uint64(len(g.triggers)))
+			for _, t := range g.triggers {
+				d.string(t.readinessIdentity(g.schema))
+			}
+		}
 		// Preserve legacy source fingerprints for histories without constraint
 		// guards; selected extensions bind their complete additional identities.
 		if len(g.constraints) != 0 {
