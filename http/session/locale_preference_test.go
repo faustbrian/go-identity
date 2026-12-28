@@ -430,3 +430,36 @@ func TestLocalePreferenceCreateOnlyAndFullWidthVersions(t *testing.T) {
 		t.Fatal("full-width predecessor/successor lost")
 	}
 }
+
+// Both locale routes serve only their exact path and method: another path is
+// 404 and another method is 405 naming the one allowed method, and neither
+// reaches the native owner.
+func TestLocalePreferenceRoutesOnlyTheirExactPathAndMethod(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		other := http.MethodPut
+		if method == http.MethodPut {
+			other = http.MethodGet
+		}
+		for _, tc := range []struct {
+			name   string
+			mutate func(*http.Request)
+			status int
+			code   string
+			allow  string
+		}{
+			{"other path", func(r *http.Request) { r.URL.Path, r.URL.RawPath = "/v1/i18n/preferences", "" }, 404, "not_found", ""},
+			{"escaped path", func(r *http.Request) { r.URL.Path, r.URL.RawPath = "/v1/i18n/preference", "/v1/i18n/pref%65rence" }, 404, "not_found", ""},
+			{"other method", func(r *http.Request) { r.Method = other }, 405, "method_not_allowed", method},
+		} {
+			t.Run(method+"/"+tc.name, func(t *testing.T) {
+				n, h := localePreferenceFixture(t, method)
+				r := localePreferenceRequest(method)
+				tc.mutate(r)
+				w := serveLocalePreference(t, h, r)
+				if w.Code != tc.status || w.Body.String() != "{\"error\":\""+tc.code+"\"}\n" || w.Header().Get("Allow") != tc.allow || n.calls != 0 {
+					t.Fatalf("status=%d allow=%q calls=%d body=%s", w.Code, w.Header().Get("Allow"), n.calls, w.Body.String())
+				}
+			})
+		}
+	}
+}
