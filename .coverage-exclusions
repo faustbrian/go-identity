@@ -93,7 +93,7 @@ http/session/metadata.go:145-146  NewCanonicalOperation with a fixed owner, cata
 http/session/preauth_feature.go:53-54  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
 http/session/profile_update.go:73-74  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
 http/session/transfer.go:203-204  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
-http/session/admin_user_status.go:524-526  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
+http/session/admin_user_status.go:549-551  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans, pointers to such structs and slices of them cannot fail
 http/session/admin_user_update.go:69-70  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
 http/session/refresh.go:341-343  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
 http/session/self_revoke.go:146-148  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
