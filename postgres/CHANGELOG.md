@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Breaking: `UserAnonymizeSignupInputMigrationSource` now installs
+  `identity_signup_input_disposition_composing`. It keeps every original
+  statement but appends the signup route exclusion to
+  `request_key_mapping_preparation_guard` instead of replacing its whole
+  predicate, so it composes with the MFA, request key expiry, first password
+  set and phone reset request input dispositions in any order. It refuses to
+  run over any existing signup input object. A database that applied the
+  original step through this source now sees a name or checksum mismatch and
+  is refused; adopt it through Reference, or treat the step from the new
+  ledger-only `UserAnonymizeSignupInputLegacyStep` as applied history, which
+  must never be planned or run.
+  `UserAnonymizePhoneResetRequestHistoricalInputRetirementMigrationSource`
+  accepts either signup input step in its base.
+
+- Add `RequireRequestPreparationExclusions`, which requires the shared
+  request preparation guard to exclude the routes of every installed
+  dedicated input guard, and fails with `RequestPreparationExclusionError`
+  naming any it lacks. A database that applied the original signup input
+  step after another input disposition lost that disposition's exclusion;
+  `RequestPreparationExclusionRepairSQL` returns the one self-contained script that
+  appends exactly the named exclusions back, without touching any ledger.
+
 - Breaking: every host that composes kernel coordinators must now call
   `ResolveIssuancePrivacy(ctx, pool)` once per pool before serving; two
   pools to one primary need two calls. This includes test fixtures and

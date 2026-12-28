@@ -51,6 +51,7 @@ func (s UserAnonymizePhoneResetRequestModernInputRetirementMigrationSource) Load
 		}
 		previous = step.Version()
 		for i, want := range required {
+			want = acceptedPhonePrerequisite(want, step)
 			if step.Name() != want.name {
 				continue
 			}

@@ -59,6 +59,7 @@ func validateHistoricalPhoneInputSelectionBase(history []migrations.Migration, i
 		}
 		previous = step.Version()
 		for i, predecessor := range required {
+			predecessor = acceptedPhonePrerequisite(predecessor, step)
 			if step.Name() != predecessor.name {
 				continue
 			}

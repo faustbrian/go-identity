@@ -61,7 +61,7 @@ func TestUserAnonymizeSignupInputMigrationPreservesForwardHistory(t *testing.T) 
 	if err != nil || len(steps) != len(history)+1 || !slices.Equal(steps[:len(history)], history) {
 		t.Fatal("signup input disposition changed predecessor history", err)
 	}
-	if steps[3].Name() != "identity_signup_input_disposition" || steps[3].Version() != 4 || steps[3].DownSQL() != "" {
+	if steps[3].Name() != "identity_signup_input_disposition_composing" || steps[3].Version() != 4 || steps[3].DownSQL() != "" {
 		t.Fatal("signup input disposition lost its forward-only identity")
 	}
 	repeated, err := source.Load(t.Context())

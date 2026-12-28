@@ -15,6 +15,11 @@ import (
 // Apply before enabling disposal and retain this forward-only history after
 // disabling it. The nullable recovery proof and write-time shape check do not
 // rewrite retained inputs, scan existing mappings or change an installed step.
+//
+// The step appends the signup route exclusion to the installed request
+// preparation guard, so it composes with the other input dispositions in any
+// order. A database that installed the original step records it as
+// UserAnonymizeSignupInputLegacyStep; this step refuses to run over it.
 type UserAnonymizeSignupInputMigrationSource struct {
 	Base    migrations.Source
 	Version migrations.Version
@@ -62,7 +67,10 @@ func (s UserAnonymizeSignupInputMigrationSource) Load(ctx context.Context) ([]mi
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	step, err := migrations.NewMigration(s.Version, "identity_signup_input_disposition", migrations.TransactionModeDefault, signupInputDispositionSQL, "")
+	if !signupInputComposingPiecesFound() {
+		return nil, identity.UnavailableError{}
+	}
+	step, err := migrations.NewMigration(s.Version, signupInputComposingName, migrations.TransactionModeDefault, signupInputComposingSQL, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}

@@ -95,8 +95,8 @@ var (
 // password reset step's own or the phone step's own, each with or without
 // the reset completion declaration's profile widening. The phone step keeps
 // a widening it found (phoneResetKeepDeclarationSQL). Any other installed
-// body or shape is refused rather than replaced.
-// phoneResetKnownGuardBodies lists the four accepted reset guard bodies.
+// body or shape is refused rather than replaced. phoneResetKnownGuardBodies
+// lists the four accepted reset guard bodies.
 func phoneResetKnownGuardBodies() []string {
 	_, rest, _ := strings.Cut(passwordResetCompletionOutputDispositionTriggerSQL, "AS $$")
 	body, _, _ := strings.Cut(rest, "$$;")
@@ -185,9 +185,10 @@ func sqlLiteral(s string) string {
 // the composing forms records them. It exists only so a migration catalog can
 // recognise such a ledger as already applied history. It must never be
 // planned or run: those steps replace the whole preparation predicate and
-// would drop every exemption installed before them. No Reference or kernel
-// code passes its result to a planner or runner; TestPasswordOutputLegacy
-// LedgerIsNeverPlanned enforces that.
+// would drop every exemption installed before them. No production Reference
+// or kernel code passes its result to a planner or runner, which
+// TestPasswordOutputLegacyLedgerOnlyBuildsVariants enforces; tests may run it
+// to reproduce a database an older runner left behind.
 func UserAnonymizePasswordOutputLegacyLedger(ctx context.Context) ([]migrations.Migration, error) {
 	if ctx == nil {
 		return nil, identity.InvalidInputError{Field: "user_anonymize_password_output_legacy_ledger"}

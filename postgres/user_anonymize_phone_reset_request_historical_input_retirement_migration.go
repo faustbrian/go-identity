@@ -55,6 +55,7 @@ func (s UserAnonymizePhoneResetRequestHistoricalInputRetirementMigrationSource) 
 			return nil, invalidRequestKey()
 		}
 		for i, want := range required {
+			want = acceptedPhonePrerequisite(want, m)
 			if m.Name() != want.name {
 				continue
 			}
@@ -79,6 +80,16 @@ func (s UserAnonymizePhoneResetRequestHistoricalInputRetirementMigrationSource) 
 		return nil, identity.UnavailableError{}
 	}
 	return append(append([]migrations.Migration(nil), history...), expand, validate), nil
+}
+
+// acceptedPhonePrerequisite lets the composing signup input step stand in for
+// the original one in a phone prerequisite list: both install the same
+// signup input disposition. Every other prerequisite must match exactly.
+func acceptedPhonePrerequisite(want struct{ name, sql string }, step migrations.Migration) struct{ name, sql string } {
+	if want.name == "identity_signup_input_disposition" && step.Name() == signupInputComposingName {
+		return struct{ name, sql string }{signupInputComposingName, signupInputComposingSQL}
+	}
+	return want
 }
 
 func historicalPhoneRetirementPrerequisites() []struct{ name, sql string } {
