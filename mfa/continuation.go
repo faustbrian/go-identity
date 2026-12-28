@@ -108,9 +108,11 @@ type ContinuationSpec struct {
 	OAuthCommandID identity.CommandID `json:",omitempty"`
 	// OAuthCredential binds an OAuthCommandID origin to the exact provider
 	// credential and authority epochs its signin verified, so completion
-	// fences that credential rather than whichever one is linked later. It is
-	// present exactly when OAuthCommandID is. Zero preserves every existing
-	// continuation encoding and scope digest.
+	// fences that credential rather than whichever one is linked later. It
+	// requires OAuthCommandID and, when present, must be complete. Zero
+	// preserves every existing encoding and scope digest, so continuations
+	// stored before the binding still decode and can be erased; persisting a
+	// new OAuth continuation and completing one require Valid.
 	OAuthCredential OAuthCredentialBinding `json:",omitzero"`
 }
 
@@ -128,7 +130,8 @@ func (OAuthCredentialBinding) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "mfa.OAuthCredentialBinding(redacted)")
 }
 
-func (b OAuthCredentialBinding) valid() bool {
+// Valid reports whether every credential reference and epoch is present.
+func (b OAuthCredentialBinding) Valid() bool {
 	return continuationText(string(b.CredentialID), 128) && b.CredentialVersion != 0 && b.UserAuthorityVersion != 0 && b.IdentifierAuthorityVersion != 0 && b.CredentialAuthorityVersion != 0 && b.GlobalAuthorityVersion != 0 && b.TenantAuthorityVersion != 0
 }
 
@@ -154,7 +157,7 @@ func NewPartialAuthContinuation(s ContinuationSpec) (PartialAuthContinuation, er
 		}
 	}
 	if s.OAuthCommandID != "" {
-		if _, err := identity.ParseCommandID(string(s.OAuthCommandID)); err != nil || s.VerificationCommandID != "" || s.PasskeyCommandID != "" || string(s.OAuthCommandID) == string(s.ID) || string(s.OAuthCommandID) != string(s.PrimaryProofID) || !s.OAuthCredential.valid() {
+		if _, err := identity.ParseCommandID(string(s.OAuthCommandID)); err != nil || s.VerificationCommandID != "" || s.PasskeyCommandID != "" || string(s.OAuthCommandID) == string(s.ID) || string(s.OAuthCommandID) != string(s.PrimaryProofID) || s.OAuthCredential != (OAuthCredentialBinding{}) && !s.OAuthCredential.Valid() {
 			return PartialAuthContinuation{}, invalidContinuation()
 		}
 	} else if s.OAuthCredential != (OAuthCredentialBinding{}) {

@@ -4,9 +4,11 @@
 
 - Add ContinuationSpec.OAuthCredential (OAuthCredentialBinding): an OAuth
   signin origin now binds the exact provider credential and authority
-  epochs its signin verified, and NewPartialAuthContinuation requires it
-  exactly when OAuthCommandID is set. Continuations without an OAuth
-  origin keep their encoding and scope digest.
+  epochs its signin verified. NewPartialAuthContinuation refuses a binding
+  without an OAuth origin or an incomplete one; OAuthCredentialBinding.Valid
+  is what persisting and completing a new OAuth continuation require. OAuth
+  continuations stored before the binding, and every other continuation,
+  keep their encoding and scope digest and still decode.
 
 - Add the security-key step-up contract for organization owner actions:
   `SecurityKeyStepUpOptionsRequest`, `SecurityKeyStepUpVerifyRequest`,

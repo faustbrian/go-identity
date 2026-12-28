@@ -65,6 +65,31 @@ func TestContinuationOAuthOriginCorrelatesTheSigninCommand(t *testing.T) {
 	}
 }
 
+// A continuation stored before the credential binding existed still decodes:
+// its scope bytes lack the field, so its digest is unchanged, and it reports
+// no valid binding, which persist and completion require.
+func TestContinuationOAuthOriginWithoutBindingStillDecodes(t *testing.T) {
+	s := oauthContinuationFixture(t)
+	s.OAuthCredential = mfa.OAuthCredentialBinding{}
+	legacy, err := mfa.NewPartialAuthContinuation(s)
+	if err != nil {
+		t.Fatal("a legacy OAuth continuation no longer decodes", err)
+	}
+	bound, err := mfa.NewPartialAuthContinuation(oauthContinuationFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ld, lerr := legacy.ScopeDigest()
+	bd, berr := bound.ScopeDigest()
+	if lerr != nil || berr != nil || ld == bd {
+		t.Fatal("the binding does not change the scope digest", lerr, berr)
+	}
+	spec, err := legacy.Bindings()
+	if err != nil || spec.OAuthCredential.Valid() {
+		t.Fatal("a legacy continuation claims a valid credential binding", err)
+	}
+}
+
 func TestContinuationOAuthOriginRefusesForeignShapes(t *testing.T) {
 	for name, change := range map[string]func(*mfa.ContinuationSpec){
 		"malformed":       func(s *mfa.ContinuationSpec) { s.OAuthCommandID = "malformed" },
@@ -75,7 +100,6 @@ func TestContinuationOAuthOriginRefusesForeignShapes(t *testing.T) {
 		},
 		"with passkey":          func(s *mfa.ContinuationSpec) { s.PasskeyCommandID = s.OAuthCommandID },
 		"with verification":     func(s *mfa.ContinuationSpec) { s.VerificationCommandID = "AwMDAwMDAwMDAwMDAwMDAw" },
-		"no credential":         func(s *mfa.ContinuationSpec) { s.OAuthCredential = mfa.OAuthCredentialBinding{} },
 		"no credential id":      func(s *mfa.ContinuationSpec) { s.OAuthCredential.CredentialID = "" },
 		"no credential version": func(s *mfa.ContinuationSpec) { s.OAuthCredential.CredentialVersion = 0 },
 		"no tenant epoch":       func(s *mfa.ContinuationSpec) { s.OAuthCredential.TenantAuthorityVersion = 0 },
