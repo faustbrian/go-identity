@@ -90,7 +90,9 @@ func newDeletionFixture(t *testing.T) *deletionFixture {
 			f.confirms++
 			f.confirmed = in
 			if !f.skipAdmission {
-				if err := admit(ctx, "tenant-a", "user-a", f.confirmCommand); err != nil {
+				// Confirm admission carries the request command that issued the
+				// confirmation, which differs from the confirmation's own.
+				if err := admit(ctx, "tenant-a", "user-a", f.request.CommandID); err != nil {
 					return sessionhttp.DeletionConfirmOutcome{}, err
 				}
 			}
@@ -309,7 +311,8 @@ func TestDeletionUnknownOutcomeNamesNoCommand(t *testing.T) {
 		command     func(*deletionFixture) identity.CommandID
 	}{
 		{"request naming a command", "request", func(*deletionFixture) identity.CommandID { return foreign }},
-		{"confirm naming the admitted request command", "confirm", func(f *deletionFixture) identity.CommandID { return f.confirmCommand }},
+		{"confirm naming the admitted request command", "confirm", func(f *deletionFixture) identity.CommandID { return f.request.CommandID }},
+		{"confirm naming its own command", "confirm", func(f *deletionFixture) identity.CommandID { return f.confirmCommand }},
 		{"confirm naming a foreign command", "confirm", func(*deletionFixture) identity.CommandID { return foreign }},
 		{"confirm naming no command", "confirm", func(*deletionFixture) identity.CommandID { return "" }},
 	} {

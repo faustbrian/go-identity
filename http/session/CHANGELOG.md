@@ -8,8 +8,10 @@
   the rest of the package, and name no `commandID`: an owner's error
   alone no longer supplies a disclosed command, and neither route has a
   command the transport can bind (confirm's admission carries the request
-  command that issued the confirmation, not the confirmation's own). A 503
-  without `commitOutcome` still means nothing was committed.
+  command that issued the confirmation, not the confirmation's own). The
+  client recovers by retrying: the same request with the same
+  Idempotency-Key, or the same confirmation. A 503 without `commitOutcome`
+  still means nothing was committed.
 
 - Ban, unban, suspend and restore disclose a command ID and outcome only
   when a typed outcome error from the owner names the same command and

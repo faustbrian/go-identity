@@ -37,7 +37,7 @@ func TestDeletionRoutesRefuseEachStageBeforeOrAtAdmission(t *testing.T) {
 			return request(ctx, in, admit)
 		}
 		f.config.Confirm = func(ctx context.Context, in sessionhttp.DeletionConfirmInput, admit sessionhttp.DeletionConfirmAdmit) (sessionhttp.DeletionConfirmOutcome, error) {
-			_ = admit(ctx, "tenant-a", "user-a", f.confirmCommand)
+			_ = admit(ctx, "tenant-a", "user-a", f.request.CommandID)
 			return confirm(ctx, in, admit)
 		}
 	}
@@ -48,7 +48,7 @@ func TestDeletionRoutesRefuseEachStageBeforeOrAtAdmission(t *testing.T) {
 		}
 		f.config.Confirm = func(ctx context.Context, _ sessionhttp.DeletionConfirmInput, admit sessionhttp.DeletionConfirmAdmit) (sessionhttp.DeletionConfirmOutcome, error) {
 			f.confirms++
-			return sessionhttp.DeletionConfirmOutcome{}, admit(ctx, "tenant-b", "user-a", f.confirmCommand)
+			return sessionhttp.DeletionConfirmOutcome{}, admit(ctx, "tenant-b", "user-a", f.request.CommandID)
 		}
 	}
 	for _, tc := range []struct {

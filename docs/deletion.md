@@ -86,12 +86,13 @@ cookie, exact HTTPS Origin and stored session synchronizer in `X-CSRF-Token`.
 A 503 without `commitOutcome` means nothing was committed: retry a request
 with a new Idempotency-Key, or retry the same confirmation, which was not
 reserved. A 503 with `commitOutcome` `unknown` means the outcome may have
-committed: repeat the same request with the same Idempotency-Key, or repeat
-the same confirmation, which stays reserved and completes once the original
-attempt's lease has passed. It carries no `commandID`: neither route has a
-command the transport can bind to the attempt. Only a refusal after reservation (403)
-spends it, and a 409 means it is already spent; either way the user requests
-deletion again.
+committed. It carries no `commandID`, because the transport cannot verify
+which command the attempt ran, so the client recovers by retrying: repeat the
+same request with the same Idempotency-Key, which replays its original
+outcome, or repeat the same confirmation, which stays reserved and completes
+once the original attempt's lease has passed. Only a refusal after
+reservation (403) spends it, and a 409 means it is already spent; either way
+the user requests deletion again.
 
 Each route's owner must call its admit callback exactly once, after
 authenticating the session and before consuming a proof or committing. An
