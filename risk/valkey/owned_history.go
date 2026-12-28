@@ -22,7 +22,7 @@ func (l commandLayout) history(ctx context.Context, reader risk.VelocityJournalV
 		return commandPlan{}, nil, ErrUnavailable
 	}
 	a, err := l.policy.Admit(risk.Action(b.Operation))
-	if err != nil || l.replay.Namespace() != scope.Namespace || b.Namespace != scope.Namespace || b.Tenant != scope.Tenant || b.PolicyVersion > a.PolicyVersion || risk.Phase(b.Phase) != a.Profile.Phase || b.Window != a.Profile.Window || b.Limit != a.Profile.Limit || !l.policy.AdmitsCounterDimensions(risk.Action(b.Operation), risk.Phase(b.Phase), targetDimensions(b.Targets)) {
+	if err != nil || l.replay.Namespace() != scope.Namespace || b.Namespace != scope.Namespace || b.Tenant != scope.Tenant || b.PolicyVersion > a.PolicyVersion || risk.Phase(b.Phase) != a.Profile.Phase || b.Window != a.Profile.Window || b.Limit != a.Profile.Limit || !l.policy.AdmitsHistoryDimensions(risk.Action(b.Operation), risk.Phase(b.Phase), targetDimensions(b.Targets)) {
 		return commandPlan{}, nil, risk.ErrInvalidCounterCommand
 	}
 	binding := risk.CounterBinding{Tenant: b.Tenant, Operation: risk.Action(b.Operation), Phase: risk.Phase(b.Phase), PolicyVersion: b.PolicyVersion, PreparedAt: b.PreparedAt, Window: b.Window, Limit: b.Limit, Fingerprint: b.Fingerprint}

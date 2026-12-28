@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Restore admits journal history under the dimensions any setting of the
+  policy's narrowing flags prepared (`risk.Policy.AdmitsHistoryDimensions`),
+  so turning passkey or OAuth discovery, or OAuth proxy forwarding, on or
+  off no longer refuses earlier history and stalls velocity recovery. Live
+  commands still follow the current flags.
 - Fix: identifier-free discovery commands are planned. risk freezes SSO
   discovery, and passkey or OAuth discovery without an identifier digest,
   to tenant, network and device; the owner re-admitted the operation's

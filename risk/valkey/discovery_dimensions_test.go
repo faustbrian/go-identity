@@ -13,16 +13,21 @@ import (
 	"github.com/faustbrian/go-identity/risk"
 )
 
-// discoveryFixture is a passkey-discovery policy, its one digest key and an
-// identifier-free discovery command its coordinator prepared.
-func discoveryFixture(t *testing.T) (risk.Policy, risk.CounterDigestKey, risk.CounterCommand) {
-	t.Helper()
-	p, err := risk.NewPolicy(risk.PolicyConfig{Version: 3, PasskeyDiscovery: true, Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour}, Profiles: []risk.Profile{
+// discoveryPolicyConfig is the fixture policy, with passkey discovery as set.
+func discoveryPolicyConfig(passkeyDiscovery bool) risk.PolicyConfig {
+	return risk.PolicyConfig{Version: 3, PasskeyDiscovery: passkeyDiscovery, Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour}, Profiles: []risk.Profile{
 		{Class: risk.Authentication, Phase: risk.BeforeCredential, Dimensions: []risk.Dimension{risk.TenantDimension, risk.NetworkDimension, risk.DeviceDimension, risk.IdentifierDimension}, Window: 5 * time.Minute, Limit: 10, ThresholdAction: risk.Throttle, EvidenceTTL: 5 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
 		{Class: risk.CredentialMutation, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.SubjectDimension, risk.SessionDimension, risk.NetworkDimension}, Window: 15 * time.Minute, Limit: 5, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
 		{Class: risk.Privileged, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.ActorDimension, risk.ResourceDimension, risk.NetworkDimension}, Window: time.Hour, Limit: 20, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
 		{Class: risk.StateNeutralRead, Phase: risk.BeforeReturn, Dimensions: []risk.Dimension{risk.TenantDimension, risk.SubjectOrNetworkDimension}, Window: time.Minute, Limit: 120, ThresholdAction: risk.Throttle, EvidenceTTL: time.Minute, Unknown: risk.StepUpWithIndependentFactor, MaxCounters: 2, RequiredSignals: []string{"velocity"}},
-	}})
+	}}
+}
+
+// discoveryFixture is a passkey-discovery policy, its one digest key and an
+// identifier-free discovery command its coordinator prepared.
+func discoveryFixture(t *testing.T) (risk.Policy, risk.CounterDigestKey, risk.CounterCommand) {
+	t.Helper()
+	p, err := risk.NewPolicy(discoveryPolicyConfig(true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +150,70 @@ func TestHistoryWithReorderedDimensionsIsRefused(t *testing.T) {
 	}
 	if _, _, err := layout.history(context.Background(), reader, lease, history); !errors.Is(err, risk.ErrInvalidCounterCommand) {
 		t.Fatal("history with dimensions the policy never prepares was planned", err)
+	}
+}
+
+// discoveryHistory records command's committed journal history under the
+// "discovery" namespace and returns the lease, history and journal reader.
+func discoveryHistory(t *testing.T, command risk.CounterCommand) (risk.VelocityLease, risk.VelocityHistory, risk.VelocityJournalVerifier) {
+	t.Helper()
+	replay, err := risk.NewVelocityReplayIdentity("discovery", bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := replay.Attempt(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := command.Bindings()
+	issuer, reader, _, _ := risk.NewVelocityRecoveryAuthorities()
+	lease, err := issuer.Lease(risk.VelocityLeaseBinding{Tenant: b.Tenant, Namespace: replay.Namespace(), Epoch: [16]byte{1}, Generation: 1, Owner: [16]byte{2}, ExpiresAt: b.PreparedAt.Add(time.Minute)}, func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := risk.VelocityHistoryBinding{ID: strings.Repeat("A", 43), Position: 1, Tenant: b.Tenant, Namespace: replay.Namespace(), Attempt: digest, Fingerprint: b.Fingerprint, Operation: b.Operation, Phase: b.Phase, PolicyVersion: b.PolicyVersion, PreparedAt: b.PreparedAt, RecordedAt: b.PreparedAt, Window: b.Window, Limit: b.Limit, Outcome: risk.VelocityHistoryCommitted}
+	for _, target := range b.Targets {
+		facts.Targets = append(facts.Targets, risk.CounterTarget{Dimension: target.Dimension, Keys: slices.Clone(target.Keys)})
+		facts.Snapshot = append(facts.Snapshot, risk.Counter{Kind: string(target.Dimension), Value: 1, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt, WindowExpiresAt: b.PreparedAt.Add(b.Window)})
+	}
+	history, err := issuer.History(lease, facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lease, history, reader
+}
+
+// Discovery history recorded while passkey discovery was on still restores
+// after the policy turns it off, so the flag change does not stall recovery.
+// A live discovery command under that policy is still refused.
+func TestDiscoveryHistoryRestoresAfterDiscoveryIsTurnedOff(t *testing.T) {
+	on, key, command := discoveryFixture(t)
+	off, err := risk.NewPolicy(discoveryPolicyConfig(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := bytes.Repeat([]byte{1}, 32)
+	before, err := newCommandLayout("discovery", secret, on, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := newCommandLayout("discovery", secret, off, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := before.prepare(command, [16]byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, history, reader := discoveryHistory(t, command)
+	plan, snapshots, err := after.history(context.Background(), reader, lease, history)
+	if err != nil {
+		t.Fatal("discovery history was refused after discovery was turned off", err)
+	}
+	if !reflect.DeepEqual(plan, live) || len(snapshots) != 3 {
+		t.Fatal("restored discovery history did not rebuild the original plan", len(snapshots))
+	}
+	if off.AdmitsCounterDimensions(command.Bindings().Operation, risk.BeforeCredential, targetDimensions(command.Bindings().Targets)) {
+		t.Fatal("a live discovery command's dimensions were admitted with discovery off")
 	}
 }
