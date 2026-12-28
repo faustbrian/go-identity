@@ -81,3 +81,26 @@ func TestPreferencePolicyGetOutcomes(t *testing.T) {
 		t.Fatal("provider panic not redacted", err)
 	}
 }
+
+// panicContext panics when asked for its error, as a hostile caller context.
+type panicContext struct{ context.Context }
+
+func (panicContext) Err() error { panic("caller context diagnostic") }
+
+// A caller context that panics before the store is invoked is recovered as
+// input failure with a zero result, and the store is never called.
+func TestPreferencePolicySetRecoversPreInvocationPanic(t *testing.T) {
+	called := false
+	store := preferenceStoreFixture{set: func(context.Context, PreferenceCommand) (Preference, error) {
+		called = true
+		return Preference{}, nil
+	}}
+	policy, err := NewPreferencePolicy(PreferencePolicyConfig{Store: store, Supported: []Locale{"en", "fi"}, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := policy.SetPreference(panicContext{context.Background()}, preferenceCommandFixture(t))
+	if !errors.As(err, new(PreferenceInputError)) || got != (Preference{}) || called {
+		t.Fatal("pre-invocation panic not recovered as input failure", got, err, called)
+	}
+}

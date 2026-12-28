@@ -25,5 +25,4 @@ risk/captcha/recaptcha/client.go:165-166  http.NewRequestWithContext with a cons
 i18n/catalog.go:447-447  scalarText fallthrough: checkedParameters admits only string, bool, int64 and time scalars
 i18n/constructors.go:101-102  NewPreferencePolicy with the store's own 1..256 canonical locales and a fixed 5s timeout cannot fail
 i18n/matcher.go:45-46  defensive bound: a structurally valid tag of at most 64 bytes does not canonicalize past 64 bytes
-i18n/preference.go:223-224  panic recovery before the store call: the pre-invocation checks cannot panic
 i18n/resolver.go:265-266  nil snapshot after construction: NewConfiguredResolver requires one and Replace only swaps in non-nil ones
