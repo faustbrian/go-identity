@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** the deletion request and confirm routes answer an outcome
+  that may have committed with 503
+  `{"commitOutcome":"unknown","error":"unavailable"}` instead of 202, like
+  the rest of the package. A `commandID` appears only on confirm, and only
+  when the owner's unknown outcome names the command the owner admitted;
+  the request route never names one, and an owner's error alone no longer
+  supplies a disclosed command. A 503 without `commitOutcome` still means
+  nothing was committed.
+
 - Ban, unban, suspend and restore disclose a command ID and outcome only
   when a typed outcome error from the owner names the same command and
   outcome as its result; a mismatched error now answers with

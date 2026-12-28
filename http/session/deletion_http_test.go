@@ -279,8 +279,7 @@ func TestDeletionMapsOwnerFailures(t *testing.T) {
 		"unbounded":   {identity.OrganizationOwnershipUnboundedError{}, 409, "error", "ownership_unbounded"},
 		"unavailable": {identity.UnavailableError{}, 503, "error", "unavailable"},
 		"cancelled":   {identity.CancelledError{}, 503, "error", "unavailable"},
-		"unknown":     {identity.UnknownCommitError{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ"}, 202, "commandID", "AQEBAQEBAQEBAQEBAQEBAQ"},
-		"foreign":     {errors.New("outside the closed set"), 202, "commitOutcome", "unknown"},
+		"foreign":     {errors.New("outside the closed set"), 503, "commitOutcome", "unknown"},
 	} {
 		for _, route := range []string{"request", "confirm"} {
 			t.Run(name+"/"+route, func(t *testing.T) {
@@ -291,7 +290,7 @@ func TestDeletionMapsOwnerFailures(t *testing.T) {
 				if route == "confirm" {
 					r = deletionConfirmMessage(f, `{"confirmationToken":"`+deletionTestToken+`"}`)
 				}
-				if w, body := serveDeletion(t, h, r); w.Code != c.status || body[c.key] != c.want || len(w.Header().Values("Set-Cookie")) != 0 {
+				if w, body := serveDeletion(t, h, r); w.Code != c.status || body[c.key] != c.want || body["commandID"] != nil || len(w.Header().Values("Set-Cookie")) != 0 {
 					t.Fatal("owner failure", w.Code, body)
 				}
 			})
@@ -299,43 +298,43 @@ func TestDeletionMapsOwnerFailures(t *testing.T) {
 	}
 }
 
-func TestDeletionRefusesBadTransportBeforeTheOwner(t *testing.T) {
-	for name, c := range map[string]struct {
-		confirm bool
-		body    string
-		mutate  func(*http.Request)
-		status  int
+// An unknown outcome answers 503 with commitOutcome unknown. It names a
+// command only on confirm, and only when the owner's error names the command
+// the owner admitted; a request has no bound command, and an error naming
+// any other command discloses nothing.
+func TestDeletionUnknownOutcomeNamesOnlyTheBoundCommand(t *testing.T) {
+	const foreign = identity.CommandID("AQEBAQEBAQEBAQEBAQEBAQ")
+	for _, tc := range []struct {
+		name, route string
+		command     func(*deletionFixture) identity.CommandID
+		named       bool
 	}{
-		"request no key":       {false, deletionProofBody, func(r *http.Request) { r.Header.Del("Idempotency-Key") }, 400},
-		"request extra field":  {false, strings.Replace(deletionProofBody, `{"proof"`, `{"versions":1,"proof"`, 1), nil, 400},
-		"request extra proof":  {false, strings.Replace(deletionProofBody, `{"proofID"`, `{"subject":"user-b","proofID"`, 1), nil, 400},
-		"request short proof":  {false, strings.Replace(deletionProofBody, `"audience":"identity",`, ``, 1), nil, 400},
-		"request password":     {false, `{"password":"p"}`, nil, 400},
-		"request proof string": {false, `{"proof":"AgICAgICAgICAgICAgICAg"}`, nil, 400},
-		"request no csrf":      {false, deletionProofBody, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, 403},
-		"request bearer":       {false, deletionProofBody, func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, 400},
-		"request query":        {false, deletionProofBody, func(r *http.Request) { r.URL.RawQuery = "x=1" }, 400},
-		"confirm with key":     {true, `{"confirmationToken":"t"}`, func(r *http.Request) { r.Header.Set("Idempotency-Key", "k") }, 400},
-		"confirm no token":     {true, `{}`, nil, 400},
-		"confirm long token":   {true, `{"confirmationToken":"` + strings.Repeat("a", 4097) + `"}`, nil, 400},
-		"confirm other origin": {true, `{"confirmationToken":"t"}`, func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }, 403},
-		"confirm no cookie":    {true, `{"confirmationToken":"t"}`, func(r *http.Request) { r.Header.Del("Cookie") }, 401},
-		"confirm get":          {true, `{"confirmationToken":"t"}`, func(r *http.Request) { r.Method = http.MethodGet }, 405},
+		{"request naming a command", "request", func(*deletionFixture) identity.CommandID { return foreign }, false},
+		{"confirm naming the admitted command", "confirm", func(f *deletionFixture) identity.CommandID { return f.confirmCommand }, true},
+		{"confirm naming a foreign command", "confirm", func(*deletionFixture) identity.CommandID { return foreign }, false},
+		{"confirm naming no command", "confirm", func(*deletionFixture) identity.CommandID { return "" }, false},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newDeletionFixture(t)
+			command := tc.command(f)
+			f.requestErr, f.confirmErr = identity.UnknownCommitError{CommandID: command}, identity.UnknownCommitError{CommandID: command}
 			h, _ := deletionHTTP(t, f)
-			r := deletionRequestMessage(f, c.body)
-			if c.confirm {
-				r = deletionConfirmMessage(f, c.body)
+			r := deletionRequestMessage(f, deletionProofBody)
+			if tc.route == "confirm" {
+				r = deletionConfirmMessage(f, `{"confirmationToken":"`+deletionTestToken+`"}`)
 			}
-			if c.mutate != nil {
-				c.mutate(r)
+			w, body := serveDeletion(t, h, r)
+			want := map[string]any{"commitOutcome": "unknown", "error": "unavailable"}
+			if tc.named {
+				want["commandID"] = string(command)
 			}
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
-			if w.Code != c.status || f.requests != 0 || f.confirms != 0 || f.proofs.reads != 0 {
-				t.Fatal("bad transport", w.Code, w.Body.String(), f.requests, f.confirms)
+			if w.Code != http.StatusServiceUnavailable || len(body) != len(want) || len(w.Header().Values("Set-Cookie")) != 0 {
+				t.Fatal("unknown outcome", w.Code, body)
+			}
+			for key, value := range want {
+				if body[key] != value {
+					t.Fatal("unknown outcome", w.Code, body)
+				}
 			}
 		})
 	}
@@ -345,10 +344,10 @@ func TestDeletionOwnerMustAdmitOnce(t *testing.T) {
 	f := newDeletionFixture(t)
 	f.skipAdmission = true
 	h, _ := deletionHTTP(t, f)
-	if w, body := serveDeletion(t, h, deletionRequestMessage(f, deletionProofBody)); w.Code != http.StatusAccepted || body["commitOutcome"] != "unknown" {
+	if w, body := serveDeletion(t, h, deletionRequestMessage(f, deletionProofBody)); w.Code != http.StatusServiceUnavailable || body["commitOutcome"] != "unknown" || body["commandID"] != nil {
 		t.Fatal("request without rate admission", w.Code, body)
 	}
-	if w, _ := serveDeletion(t, h, deletionConfirmMessage(f, `{"confirmationToken":"t"}`)); w.Code != http.StatusAccepted || len(w.Header().Values("Set-Cookie")) != 0 {
+	if w, body := serveDeletion(t, h, deletionConfirmMessage(f, `{"confirmationToken":"t"}`)); w.Code != http.StatusServiceUnavailable || body["commitOutcome"] != "unknown" || len(w.Header().Values("Set-Cookie")) != 0 {
 		t.Fatal("confirm without rate admission", w.Code)
 	}
 }

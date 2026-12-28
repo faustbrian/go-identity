@@ -374,7 +374,7 @@ func proveReferenceSelfDeletionHTTP(t *testing.T, ctx context.Context, f liveSto
 		t.Fatal("refused confirmation changed the identity", s, d)
 	}
 	// The same confirmation is the same command: its journaled refusal
-	// replays as 403, never a 202 that cannot resolve.
+	// replays as 403, never an unknown outcome that cannot resolve.
 	if r, again := call("/v1/deletion/confirm", confirmation, "", human.csrf); r.StatusCode != http.StatusForbidden || again["error"] != "forbidden" {
 		t.Fatal("a spent confirmation did not replay its refusal", r.StatusCode, again)
 	}

@@ -18,16 +18,19 @@ func deletionWireParts() (func(map[string]any, ...string) map[string]any, func(m
 
 func deletionResponses(success map[string]any, successDescription, retry, unknownDescription string) map[string]any {
 	object, content, id := deletionWireParts()
-	failure := content(object(map[string]any{"error": map[string]any{"type": "string"}}, "error"))
-	unknown := object(map[string]any{"commitOutcome": map[string]any{"const": "unknown"}, "commandID": id}, "commitOutcome")
+	refusal := object(map[string]any{"error": map[string]any{"type": "string"}}, "error")
+	failure := content(refusal)
+	unknown := object(map[string]any{"commitOutcome": map[string]any{"const": "unknown"}, "error": map[string]any{"const": "unavailable"}, "commandID": id}, "commitOutcome", "error")
 	responses := map[string]any{
 		"200": map[string]any{"description": successDescription, "content": content(success)},
-		"202": map[string]any{"description": unknownDescription, "content": content(unknown)},
 	}
 	for _, status := range []string{"400", "401", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = map[string]any{"description": "Redacted no-store refusal.", "content": failure}
 	}
-	responses["503"].(map[string]any)["description"] = "Nothing was committed. " + retry
+	responses["503"] = map[string]any{
+		"description": "Without commitOutcome, nothing was committed. " + retry + " With commitOutcome unknown: " + unknownDescription + " commandID appears only when it is the command bound to this request.",
+		"content":     content(map[string]any{"oneOf": []any{refusal, unknown}}),
+	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	return responses
 }
@@ -70,7 +73,7 @@ func deletionRequestWire(cookie string) *identityhttp.WireOperation {
 		"expiresAt":         map[string]any{"type": "string", "format": "date-time", "description": "Exclusive expiry of the confirmation, at most five minutes after issue."},
 	}, "commandID", "commitOutcome", "expiresAt")
 	requestResponses := deletionResponses(success, "Confirmation issued; the account is unchanged.", "Retry with a new Idempotency-Key.",
-		"The outcome is unknown and may have committed. Repeat the same request with the same Idempotency-Key, or reconcile by commandID when present, before any new attempt.")
+		"the outcome may have committed. Repeat the same request with the same Idempotency-Key before any new attempt.")
 	requestResponses["409"].(map[string]any)["description"] = "Redacted no-store refusal; nothing changed and the password proof is not spent. Error conflict: the Idempotency-Key belongs to a different request, or a concurrent organization change conflicted; retry with a new key. Error sole_owner: the user is the only owner of an organization in some state; it needs another owner or a transfer first. Error ownership_unbounded: the user belongs to more organizations than the sole-owner check reads at once; it needs fewer memberships first. The same Idempotency-Key replays the same error."
 	return deletionWire(deletionRequestOperation, "DeletionRequestCookie", cookie,
 		"Fresh ordinary password-browser self-service deletion request. The original session cookie, exact HTTPS Origin, stored session CSRF synchronizer and one Idempotency-Key are required, with the proof from POST /v1/password/verify. It consumes that proof once and issues one one-use confirmation for this session; the account stays active until POST /v1/deletion/confirm. Passkey-only, provider-only and recovery profiles are not offered.",
@@ -86,7 +89,7 @@ func deletionConfirmWire(cookie string) *identityhttp.WireOperation {
 	}, "commandID", "commitOutcome", "status", "cascadeID", "generation")
 	responses := deletionResponses(success, "The account is suspended as deletion-pending and every deletion consumer starts pending; no erasure or terminal deletion is claimed. The session cookie is cleared.",
 		"Nothing was used: the confirmation failed before it was reserved. Retry the same confirmation.",
-		"The outcome is unknown and may have committed; the confirmation stays reserved. Repeat the same confirmation to complete or observe it.")
+		"the outcome may have committed and the confirmation stays reserved. Repeat the same confirmation to complete or observe it.")
 	responses["403"].(map[string]any)["description"] = "Redacted no-store refusal. A refusal after the confirmation was reserved may have spent it: request deletion again."
 	responses["409"].(map[string]any)["description"] = "Redacted no-store refusal; nothing changed and the confirmation is spent: request deletion again once the cause is gone. Error conflict: the confirmation was already spent or another command holds it, or a concurrent organization change conflicted. Error sole_owner: the user is the only owner of an organization in some state; it needs another owner or a transfer first. Error ownership_unbounded: the user belongs to more organizations than the sole-owner check reads at once; it needs fewer memberships first. Repeating the same confirmation answers the same error."
 	responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Deletion of the session cookie.", "schema": map[string]any{"type": "string"}}}
