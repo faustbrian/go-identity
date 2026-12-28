@@ -141,6 +141,11 @@ jobs:
       # shards, since tools/ is not a checked module.
       - name: CI tool tests
         run: (cd tools && GOWORK=off go test ./cmd/gosecpkg ./cmd/covmerge)
+      # Every coverage exclusion is anchored to its function's text, so an
+      # edit that drifts one fails here, in the change that made it, without
+      # coverage profiles; the scheduled coverage job checks the blocks.
+      - name: Exclusion anchors
+        run: (cd tools && GOWORK=off go run ./cmd/covmerge -root .. -check-anchors -exclusions ../.coverage-exclusions)
 
   # Every Fuzz target in the repository, bounded per target and sharded by
   # target-name hash. Not required yet: it reports until two consecutive main
@@ -484,16 +489,17 @@ jobs:
       - uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4
 
   # Statement coverage per module, merged from every test job's profile.
-  # Report-only: the per-module table goes to the step summary and the merged
-  # profiles to an artifact. Profiling runs only on scheduled and dispatched
-  # runs: on every push it cost the slowest check shard its timeout headroom. Floors in .coverage-floors become a ratchet in
-  # Required in a later change.
+  # The per-module table goes to the step summary and the merged profiles to
+  # an artifact. Floors stay report-only; an exclusion that no longer names a
+  # whole uncovered block fails the job, and Required with it. Profiling runs
+  # only on scheduled and dispatched runs: on every push it cost the slowest
+  # check shard its timeout headroom. On other events the job is skipped,
+  # which Required accepts, and the fuzz job's anchor check covers drift.
   coverage:
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: [check, password-postgres, integration-required, reference, risk-valkey-integration]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -520,13 +526,18 @@ jobs:
           for result in $RESULTS; do [[ "$result" == success ]] || complete=false; done
           if [[ -f .coverage-floors && "$complete" == true ]]; then
             floors=(-floors .coverage-floors)
-            # Exclusions are checked for staleness against every block, so
-            # they also apply only when the profiles are complete.
-            [[ -f .coverage-exclusions ]] && floors+=(-exclusions .coverage-exclusions)
+            # Exclusions are checked against every block, so they also apply
+            # only when the profiles are complete. A drifted, stale, partial,
+            # covered or duplicate entry fails the job; floors stay
+            # report-only.
+            [[ -f .coverage-exclusions ]] && floors+=(-exclusions .coverage-exclusions -enforce-exclusions)
           elif [[ "$complete" != true ]]; then
             echo "Some test jobs did not succeed; coverage below is partial and floors are not applied." >>"$GITHUB_STEP_SUMMARY"
           fi
           shopt -s nullglob
+          # The report is piped through tee, so pipefail lets a refused
+          # exclusion fail the step.
+          set -o pipefail
           profiles=("$COVER_DIR"/*.out)
           (( ${#profiles[@]} )) || { echo "no coverage profiles were uploaded" >&2; exit 1; }
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/covmerge" ./cmd/covmerge)
@@ -545,7 +556,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required, reference, risk-valkey-integration]
+    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required, reference, risk-valkey-integration, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

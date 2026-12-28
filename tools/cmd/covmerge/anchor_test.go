@@ -171,3 +171,51 @@ func TestAnchorWindowsEndOnCode(t *testing.T) {
 		t.Fatal("a window ending on a blank line matched", err)
 	}
 }
+
+// -enforce-exclusions fails on a drifted entry while a module below its floor
+// only warns.
+func TestEnforceExclusionsKeepsFloorsReportOnly(t *testing.T) {
+	root := anchorRoot(t, anchorSource)
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:26.3,27.3 1 0\nexample.com/root/a.go:9.2,9.24 2 0\n")
+	floors := filepath.Join(root, "floors")
+	writeFile(t, floors, ". = 100\n")
+	exclusions := filepath.Join(root, "exclusions")
+	writeFile(t, exclusions, printedAnchor(t, root, "a.go:26-27")+"  make1 never fails here\n")
+	var b strings.Builder
+	if err := runWith(&b, root, floors, exclusions, "", false, true, []string{profile}); err != nil || !strings.Contains(b.String(), "below floor") {
+		t.Fatal("a module below its floor failed an exclusions-only run", err, b.String())
+	}
+	writeFile(t, exclusions, "a.go:T.Run@00000000+2#00000000  drifted\n")
+	if err := runWith(&strings.Builder{}, root, floors, exclusions, "", false, true, []string{profile}); err == nil || !strings.Contains(err.Error(), "anchor drifted") {
+		t.Fatal("an exclusions-only run accepted a drifted entry", err)
+	}
+}
+
+// -check-anchors resolves every entry from source alone: a current file
+// passes, and a drifted, ambiguous or line-numbered entry fails.
+func TestCheckAnchorsFailsOnDriftWithoutProfiles(t *testing.T) {
+	root := anchorRoot(t, anchorSource)
+	exclusions := filepath.Join(root, "exclusions")
+	good := printedAnchor(t, root, "a.go:26-27") + "  make1 never fails here\n" + printedAnchor(t, root, "a.go:11-12") + "  first\n"
+	writeFile(t, exclusions, good)
+	var b strings.Builder
+	if err := checkExclusionAnchors(&b, root, exclusions); err != nil || !strings.Contains(b.String(), "All 2 exclusion anchors") {
+		t.Fatal("current anchors were refused", err, b.String())
+	}
+	first := printedAnchor(t, root, "a.go:11-12")
+	for name, test := range map[string]struct{ entries, source, want string }{
+		"drifted function": {good, strings.Replace(anchorSource, `errors.New("run")`, `errors.New("ran")`, 1), "anchor drifted"},
+		"ambiguous":        {strings.TrimSuffix(first, ".1") + "  no ordinal\n", anchorSource, "ambiguous"},
+		"line entry":       {"a.go:26-27  numbered\n", anchorSource, "line-numbered exclusions are refused"},
+	} {
+		writeFile(t, filepath.Join(root, "a.go"), test.source)
+		writeFile(t, exclusions, test.entries)
+		if err := checkExclusionAnchors(&strings.Builder{}, root, exclusions); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatal(name, "check passed", err)
+		}
+	}
+	if err := checkExclusionAnchors(&strings.Builder{}, root, ""); err == nil {
+		t.Fatal("a check without an exclusions file passed")
+	}
+}

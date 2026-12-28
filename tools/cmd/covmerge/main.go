@@ -16,11 +16,13 @@
 // An anchor names its lines by the code they hold (see anchor.go), so moving
 // code does not stale it, and any edit to the enclosing function fails it as
 // drifted so its reason is confirmed again. -print-anchors prints the anchor
-// for each dir/file.go:start-end argument. Every profile block lying wholly
+// for each dir/file.go:start-end argument, and -check-anchors resolves every
+// entry against the source without profiles. Every profile block lying wholly
 // within an entry's lines is dropped before coverage is computed. An entry without a reason, an
 // entry that matches no block (stale), a block that only partly overlaps an
 // entry, a covered block inside an entry, or a block matched by two entries
-// fails the run with -enforce and is reported as a warning without it, so
+// fails the run with -enforce or -enforce-exclusions and is reported as a
+// warning without them, so
 // the list cannot silently drift from the code it names. An entry whose
 // module has no block in any input profile is skipped with a note instead of
 // being called stale, so a run over some modules' profiles does not judge
@@ -52,8 +54,17 @@ func main() {
 	out := flag.String("out", "", "directory receiving one merged profile per module")
 	enforce := flag.Bool("enforce", false, "exit 1 when a module falls below its floor")
 	exclusions := flag.String("exclusions", "", "file of dir/file.go:Func@function+L#block reason lines to drop")
+	enforceExclusions := flag.Bool("enforce-exclusions", false, "exit 1 on a drifted, stale, partial, covered or duplicate exclusion, while floors stay report-only")
+	checkAnchors := flag.Bool("check-anchors", false, "resolve every entry of the -exclusions file against the source, without profiles, and exit 1 on drift")
 	printAnchors := flag.Bool("print-anchors", false, "print the anchor naming each dir/file.go:start-end argument, then exit")
 	flag.Parse()
+	if *checkAnchors {
+		if err := checkExclusionAnchors(os.Stdout, *root, *exclusions); err != nil {
+			fmt.Fprintln(os.Stderr, "covmerge:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *printAnchors {
 		if err := writeAnchors(os.Stdout, *root, flag.Args()); err != nil {
 			fmt.Fprintln(os.Stderr, "covmerge:", err)
@@ -61,13 +72,20 @@ func main() {
 		}
 		return
 	}
-	if err := run(os.Stdout, *root, *floors, *exclusions, *out, *enforce, flag.Args()); err != nil {
+	if err := runWith(os.Stdout, *root, *floors, *exclusions, *out, *enforce, *enforce || *enforceExclusions, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "covmerge:", err)
 		os.Exit(1)
 	}
 }
 
+// run enforces floors and exclusions together, as -enforce does.
 func run(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce bool, profiles []string) error {
+	return runWith(w, root, floorsFile, exclusionsFile, out, enforce, enforce, profiles)
+}
+
+// runWith enforces floors and exclusions separately, so CI can fail on a
+// drifted exclusion while a module below its floor only warns.
+func runWith(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce, enforceExclusions bool, profiles []string) error {
 	if len(profiles) == 0 {
 		return errors.New("no coverage profiles")
 	}
@@ -110,7 +128,7 @@ func run(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce bool
 	if err := report(w, modules, blocks, floors, out, enforce); err != nil {
 		return errors.Join(err, exclusionErr)
 	}
-	if exclusionErr != nil && !enforce {
+	if exclusionErr != nil && !enforceExclusions {
 		fmt.Fprintf(w, "\nExclusions not applied: %v\n", exclusionErr)
 		return nil
 	}
@@ -321,6 +339,23 @@ type exclusion struct {
 	file       string // path relative to the root
 	start, end int
 	reason     string
+}
+
+// checkExclusionAnchors resolves every entry of an exclusions file against
+// the source alone. It needs no coverage profile, so it can run on every
+// change and fail the change that drifts an anchor; whether each entry still
+// names a whole uncovered block needs profiles and is checked by a coverage
+// run.
+func checkExclusionAnchors(w io.Writer, root, exclusionsFile string) error {
+	if exclusionsFile == "" {
+		return errors.New("-check-anchors needs -exclusions")
+	}
+	entries, err := readExclusions(root, exclusionsFile)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "All %d exclusion anchors in %s resolve.\n", len(entries), filepath.Base(exclusionsFile))
+	return nil
 }
 
 // writeAnchors prints the anchor for each dir/file.go:start-end range.
