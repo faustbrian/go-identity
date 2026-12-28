@@ -567,7 +567,7 @@ func proveBaselineSignupScreeningAudited(t *testing.T, ctx context.Context, conn
 	}
 	signups := 0
 	for _, record := range baselineHIBPAuditRecords(t, ctx, pool) {
-		if record.Policy().PolicyID == baselineSignupPolicy {
+		if record.Policy().PolicyID == baselineSignupScreeningAudit {
 			if record.Actor().Kind() != audit.ActorSystem || record.Attributes()["command.id"] != record.Context().CorrelationID() {
 				t.Fatal("signup HIBP auditing lost its command or actor attribution")
 			}

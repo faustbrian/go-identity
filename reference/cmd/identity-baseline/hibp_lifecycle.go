@@ -34,11 +34,14 @@ const (
 	baselineHIBPRiskPolicy = "hibp-risk-policy"
 )
 
-// The default (non-lifecycle) screening profile. Signup screening is
-// attributed to the signup policy and its HTTP policy revision.
+// The default (non-lifecycle) screening profile. Signup screening's security
+// audit is attributed to its own opaque audit policy ID, as the security event
+// profile requires, at the signup HTTP policy revision; the native signup
+// configuration keeps its own policy name.
 const (
 	baselineHIBPScreeningProfile = "local-baseline-v1"
 	baselineSignupPolicy         = "password-signup"
+	baselineSignupScreeningAudit = "AAAAAAAAAAAAAAAAAAAACw"
 	baselineSignupPolicyRevision = 9
 )
 

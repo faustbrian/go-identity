@@ -146,7 +146,7 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer secret.Destroy()
-		request := baselineHIBPRequest("identity.password.signup", "identity.password.signup", "password-screening", "identity.password.signup", baselineTenant, command, command, audit.ActorInput{Kind: audit.ActorSystem, ID: baselineActor}, identity.PreAuthTransactionID(command), baselineSignupPolicy, secret)
+		request := baselineHIBPRequest("identity.password.signup", "identity.password.signup", "password-screening", "identity.password.signup", baselineTenant, command, command, audit.ActorInput{Kind: audit.ActorSystem, ID: baselineActor}, identity.PreAuthTransactionID(command), baselineSignupScreeningAudit, secret)
 		request.PolicyVersion, request.Attribution.PolicyVersion = baselineHIBPScreeningProfile, baselineSignupPolicyRevision
 		signal, err := graph.screening.Assess(ctx, request)
 		return command, signal, err
@@ -181,7 +181,7 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 	seen := map[string]int{}
 	for _, record := range baselineHIBPAuditRecords(t, ctx, pool) {
 		command := record.Attributes()["command.id"]
-		if record.Actor().Kind() != audit.ActorSystem || record.Policy().PolicyID != baselineSignupPolicy || record.Context().CorrelationID() != command {
+		if record.Actor().Kind() != audit.ActorSystem || record.Policy().PolicyID != baselineSignupScreeningAudit || record.Context().CorrelationID() != command {
 			t.Fatal("a screening audit record lost its signup attribution", fmt.Sprint(record.Actor().Kind()), record.Policy().PolicyID)
 		}
 		seen[command]++
@@ -263,7 +263,7 @@ CREATE TRIGGER baseline_hibp_audit_fault BEFORE INSERT ON audit.records FOR EACH
 		t.Fatal("the replay did not deliver exactly the refused signup's HIBP record", len(records)-audited)
 	}
 	for _, record := range records {
-		if record.Policy().PolicyID != baselineSignupPolicy {
+		if record.Policy().PolicyID != baselineSignupScreeningAudit {
 			t.Fatal("a replayed HIBP record lost its signup attribution", record.Policy().PolicyID)
 		}
 	}

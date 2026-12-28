@@ -222,7 +222,7 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 			signal, err := g.lifecycle.Assess(ctx, baselineHIBPRequest("identity.password.signup", "identity.password.signup", "password-screening", b.Operation, identity.TenantID(b.Tenant), command, command, audit.ActorInput{Kind: audit.ActorSystem, ID: baselineActor}, identity.PreAuthTransactionID(command), baselineHIBPPolicyID, candidate))
 			return []risk.Signal{signal}, err
 		}
-		request := baselineHIBPRequest("identity.password.signup", "identity.password.signup", "password-screening", b.Operation, identity.TenantID(b.Tenant), command, command, audit.ActorInput{Kind: audit.ActorSystem, ID: baselineActor}, identity.PreAuthTransactionID(command), baselineSignupPolicy, candidate)
+		request := baselineHIBPRequest("identity.password.signup", "identity.password.signup", "password-screening", b.Operation, identity.TenantID(b.Tenant), command, command, audit.ActorInput{Kind: audit.ActorSystem, ID: baselineActor}, identity.PreAuthTransactionID(command), baselineSignupScreeningAudit, candidate)
 		request.PolicyVersion, request.Attribution.PolicyVersion = baselineHIBPScreeningProfile, baselineSignupPolicyRevision
 		signal, err := g.screening.Assess(ctx, request)
 		return []risk.Signal{signal}, err
