@@ -72,7 +72,10 @@ func TestNativeSignupBreachedPasswordIsJournaledRefusal(t *testing.T) {
 			t.Fatal("the refusal's audit is not a denial", denied, err)
 		}
 		q, _, qerr := result.Recovery.Bindings()
-		if qerr == nil {
+		if qerr != nil {
+			t.Fatal("the refused signup returned no recovery bindings", qerr)
+		}
+		{
 			id, _ := base64.RawURLEncoding.DecodeString(string(q.CommandID))
 			var messages, grants int
 			if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.delivery_intents WHERE command_id=$1),(SELECT count(*) FROM capability_identity_one_use WHERE origin_command_id=$2)`, id, string(q.CommandID)).Scan(&messages, &grants); err != nil || messages != 0 || grants != 0 {
@@ -83,7 +86,7 @@ func TestNativeSignupBreachedPasswordIsJournaledRefusal(t *testing.T) {
 		if !refused(err) || replay.Outcome != identity.CommitOutcomeNotCommitted || screens.Load() != 1 {
 			t.Fatal("a same-key replay did not return the journaled refusal without screening", err, replay.Outcome, screens.Load())
 		}
-		if qerr == nil {
+		{
 			recovered, err := service.RecoverSignup(ctx, password.SignupRecoveryRequest{Recovery: result.Recovery, Cookie: r.Cookie, Caller: r.Caller, Origin: r.Origin, Network: r.Network, Device: r.Device})
 			if !refused(err) || recovered.Outcome != identity.CommitOutcomeNotCommitted || screens.Load() != 1 {
 				t.Fatal("recovery did not observe the journaled refusal", err, recovered.Outcome)

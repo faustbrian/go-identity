@@ -524,6 +524,7 @@ func (s *SignupService) RecoverSignup(ctx context.Context, r password.SignupReco
 	p.input.selected = selected
 	result.Recovery, result.Outcome, result.Replayed = r.Recovery, identity.CommitOutcomeUnknown, true
 	receipt, err := coordinator.RecoverFeatureCommand(ctx, q, caller)
+	err = passwordBreachRefusal(err)
 	if receipt.Outcome != identity.CommitOutcomeInvalid {
 		result.Outcome = receipt.Outcome
 	}
