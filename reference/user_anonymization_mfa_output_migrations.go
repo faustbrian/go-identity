@@ -8,7 +8,6 @@ import (
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
-	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -248,38 +247,6 @@ func (s StoreSet) requireUserAnonymizationTOTPUnattachedEnrollmentOutputStorage(
 		return checkFailure(call, err)
 	}
 	return nil
-}
-
-// These published migrations replace the whole preparation-trigger predicate.
-// Native TOTP URI, step-up and enrollment disposition histories require these
-// migrations first. Match immutable source names rather than changing SQL.
-// Attributed phases are harmless on replay of an already applied command.
-// Unreachable from Reference Apply since the composing password output steps
-// (W2-MIGGAP class B): canonical histories install only *_composing steps,
-// and every legacy expansion an accepted variant holds lies inside the prefix
-// its ledger must already record, so none is ever planned. Kept as a
-// fail-closed guard; W3 lists it in .coverage-exclusions with this reason.
-func rewritesInstalledPreparationGuard(command migrationdb.CommandRequest, progress migrationdb.CommandProgress) bool {
-	receipts := progress.Receipts()
-	for _, batch := range command.Batches {
-		for _, step := range batch.Migrations {
-			switch step.Name() {
-			case "identity_signup_output_disposition", "identity_password_change_output_disposition",
-				"identity_password_reset_output_disposition", "identity_phone_reset_output_disposition":
-				applied := false
-				for _, receipt := range receipts {
-					if receipt.Namespace == batch.Namespace && receipt.Record.Version() == step.Version() {
-						applied = true
-						break
-					}
-				}
-				if !applied {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 const mfaOutputStorageReadySQL = `WITH guards(selected,relation,name,handler,kind) AS (VALUES

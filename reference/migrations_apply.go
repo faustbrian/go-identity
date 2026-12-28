@@ -277,21 +277,6 @@ func (s StoreSet) ReferenceMigrationApply(ctx context.Context, input ReferenceMi
 	if err != nil {
 		return fail(MigrationApplyIncompatible, identity.ConflictError{CommandID: req.CommandID})
 	}
-	if rewritesInstalledPreparationGuard(native, progress) {
-		protected := []migrationdb.CatalogIdentity{
-			{Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_uri_output_erased_cascade_id"},
-			{Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_stepup_output_erased_cascade_id"},
-			{Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_aborted_enrollment_output_erased_cascade_id"},
-			{Kind: migrationdb.CatalogColumn, Schema: "identity", Name: "commands", Member: "totp_unattached_enrollment_output_erased_cascade_id"},
-		}
-		present, err := owned.CatalogPresence(bounded, protected)
-		if err != nil {
-			return failMigrationNative(out, bounded, req.CommandID, err)
-		}
-		if len(present) != len(protected) || slices.Contains(present, true) {
-			return fail(MigrationApplyIncompatible, identity.ConflictError{CommandID: req.CommandID})
-		}
-	}
 	executed = true
 	progress, err = owned.Execute(bounded, native)
 	if progress.ID() != "" {
