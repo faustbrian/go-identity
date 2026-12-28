@@ -83,8 +83,11 @@ func proveReferenceRiskAnonymization(t *testing.T, ctx context.Context, f liveSt
 		t.Fatal("expired evidence kept its sealed response", err)
 	}
 	// Stand in for the hour-long wait: move only this disposable cascade's
-	// admission past the policy's maximum velocity window.
-	exec(`UPDATE identity.user_anonymize_cascades SET requested_at=requested_at-interval '1 hour' WHERE tenant_id=$1 AND cascade_id=$2 AND generation=1`, string(scope.TenantID), string(scope.CascadeID))
+	// admission just past the policy's maximum velocity window, anchored to
+	// the database clock rather than shifted by a flat hour, so an attempt
+	// aged to just before it stays inside the durable prune age (an hour plus
+	// the stamp lead) however long the journey ran before this proof.
+	exec(`UPDATE identity.user_anonymize_cascades SET requested_at=clock_timestamp()-interval '1 hour 500 milliseconds' WHERE tenant_id=$1 AND cascade_id=$2 AND generation=1`, string(scope.TenantID), string(scope.CascadeID))
 	// One durable counter attempt recorded just before admission keeps the
 	// consumer pending until the durable prune retires it.
 	// The consumer counts only its own durable store's namespace, so age one
@@ -95,7 +98,7 @@ func proveReferenceRiskAnonymization(t *testing.T, ctx context.Context, f liveSt
 	namespace := c.DurableAdmission.Namespace
 	var aged int
 	if err := f.pool.Raw().QueryRow(ctx, `WITH one AS (SELECT namespace,tenant_id,attempt_digest FROM `+riskSchema+`.durable_counter_attempts WHERE tenant_id=$1 AND namespace=$3 ORDER BY attempt_digest LIMIT 1),
- aged AS (UPDATE `+riskSchema+`.durable_counter_attempts a SET recorded_at=(SELECT c.requested_at-interval '1 second' FROM identity.user_anonymize_cascades c WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.generation=1)
+ aged AS (UPDATE `+riskSchema+`.durable_counter_attempts a SET recorded_at=(SELECT c.requested_at-interval '500 milliseconds' FROM identity.user_anonymize_cascades c WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.generation=1)
  FROM one WHERE (a.namespace,a.tenant_id,a.attempt_digest)=(one.namespace,one.tenant_id,one.attempt_digest) RETURNING 1)
  SELECT count(*) FROM aged`, string(scope.TenantID), string(scope.CascadeID), namespace).Scan(&aged); err != nil || aged != 1 {
 		t.Fatal("the consumer's durable namespace holds no attempt to age to before admission", namespace, aged, err)
