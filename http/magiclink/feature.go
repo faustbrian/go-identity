@@ -109,7 +109,7 @@ func requestWire(c RequestConfig, captcha bool) *identityhttp.WireOperation {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
-	enum := []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "signup_disabled", "unavailable", "conflict", "in_progress"}
+	enum := []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "signup_disabled", "unavailable", "conflict", "in_progress", "unknown"}
 	if captcha {
 		enum = append(enum, "captcha_rejected")
 	}
@@ -124,13 +124,15 @@ func requestWire(c RequestConfig, captcha bool) *identityhttp.WireOperation {
 		return map[string]any{"description": "No-store enumeration-safe acknowledgement; no email, proof, retry key, cookie, session or redirect.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	responses := map[string]any{"200": response(success)}
-	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+	for _, status := range []string{"202", "400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(failureSchema)
 	}
+	responses["202"].(map[string]any)["description"] = "The request's outcome is not known yet (unknown) or its command is still running (in_progress): repeat it with the same key. No email, proof, cookie or session; no-store."
+	responses["503"].(map[string]any)["description"] = "An outage with no known outcome; no-store."
 	plain := map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = plain
 	responses["408"] = map[string]any{"description": "Canceled during shared origin admission, without native request execution.", "content": map[string]any{"text/plain": plain}}
-	for _, status := range []string{"409", "429"} {
+	for _, status := range []string{"202", "429"} {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded whole seconds; preserve original attempt and key.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}
 	mail := map[string]any{"type": "string", "minLength": 1, "maxLength": 4096, "writeOnly": true, "description": "Raw bounded mailbox; native frozen email policy owns canonicalization."}
@@ -157,7 +159,7 @@ func requestWire(c RequestConfig, captcha bool) *identityhttp.WireOperation {
 		})
 	}
 	if c.Localization != nil {
-		for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+		for _, status := range []string{"202", "400", "403", "404", "405", "409", "421", "429", "503"} {
 			reply := responses[status].(map[string]any)
 			headers, _ := reply["headers"].(map[string]any)
 			if headers == nil {

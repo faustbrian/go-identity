@@ -116,12 +116,13 @@ func TestRequestCaptchaDispatchPreservesOriginalInputAndOutcome(t *testing.T) {
 				wantStatus, wantOutcome = http.StatusOK, "committed"
 			case "unknown":
 				native.outcome = identity.CommitOutcomeUnknown
+				wantStatus = http.StatusAccepted
 			case "conflict":
 				native.outcome = identity.CommitOutcomeConflict
 				wantStatus, wantOutcome = http.StatusConflict, "conflict"
 			case "in-progress":
 				native.outcome = identity.CommitOutcomeInProgress
-				wantStatus, wantOutcome = http.StatusConflict, "in_progress"
+				wantStatus, wantOutcome = http.StatusAccepted, "in_progress"
 			case "not-committed":
 				native.outcome = identity.CommitOutcomeNotCommitted
 				wantStatus, wantOutcome = http.StatusForbidden, "not_committed"

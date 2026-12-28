@@ -252,19 +252,34 @@ func TestRequestTransportAdmissionAndAcknowledgement(t *testing.T) {
 	}
 }
 func TestRequestTransportPreservesAmbiguity(t *testing.T) {
-	for _, mode := range []string{"unknown", "conflict", "in-progress", "not-committed", "committed-error", "panic"} {
+	for _, mode := range []string{"unknown", "unknown-outage", "unknown-refused", "in-progress-typed", "conflict", "in-progress", "not-committed", "committed-error", "panic"} {
 		t.Run(mode, func(t *testing.T) {
 			c, w := fixture(t)
 			want := 503
 			switch mode {
 			case "unknown":
 				w.outcome = identity.CommitOutcomeUnknown
+				want = http.StatusAccepted
+			case "unknown-outage":
+				// An unknown outcome wins over an outage error.
+				w.outcome = identity.CommitOutcomeUnknown
+				w.failure = identity.UnavailableError{}
+				want = http.StatusAccepted
+			case "in-progress-typed":
+				// A typed running command with no owner hint still carries 1s.
+				w.outcome = identity.CommitOutcomeUnknown
+				w.failure = identity.InProgressError{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ"}
+				want = http.StatusAccepted
+			case "unknown-refused":
+				// A definite refusal beside it is never pending.
+				w.outcome = identity.CommitOutcomeUnknown
+				w.failure = magiclink.FlowRefusedError{}
 			case "conflict":
 				w.outcome = identity.CommitOutcomeConflict
 				want = 409
 			case "in-progress":
 				w.outcome = identity.CommitOutcomeInProgress
-				want = 409
+				want = http.StatusAccepted
 			case "not-committed":
 				w.outcome = identity.CommitOutcomeNotCommitted
 				want = 403
@@ -282,6 +297,9 @@ func TestRequestTransportPreservesAmbiguity(t *testing.T) {
 			var ack magiclinkhttp.RequestResponse
 			if out.Code != want || json.Unmarshal(out.Body.Bytes(), &ack) != nil || ack.Accepted || ack.CommandID != "AQEBAQEBAQEBAQEBAQEBAQ" || ack.CommitOutcome == "none" || strings.Contains(out.Body.String(), "private") {
 				t.Fatal("attempt ambiguity lost", out.Code, out.Body.String())
+			}
+			if mode == "in-progress-typed" && (ack.CommitOutcome != "in_progress" || out.Header().Get("Retry-After") != "1") {
+				t.Fatal("a typed running request lost its outcome or 1s retry hint", ack.CommitOutcome, out.Header().Get("Retry-After"))
 			}
 			if mode == "committed-error" && ack.CommitOutcome != "committed" {
 				t.Fatal("known commit rewritten as rollback")

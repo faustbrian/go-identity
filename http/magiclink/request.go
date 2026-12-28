@@ -377,6 +377,22 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 					return
 				}
 			}
+			// An outcome not known yet, or a command still running, is 202 with
+			// the original command: repeat it with the same key, never start a
+			// new request. It wins over a non-definite error such as an outage;
+			// 503 stays for an outage with no known outcome.
+			if result.CommandID == s.request.CommandID {
+				if code, retry, ok := magicLinkPending(result.Outcome, time.Second, e); ok {
+					if code == "in_progress" {
+						// A running command always carries a retry hint, so a
+						// zero owner hint cannot invite a tight retry loop.
+						retry = max(retry, time.Second)
+					}
+					a.out.CommitOutcome = code
+					reject(w, r, failure{status: http.StatusAccepted, code: code, retry: retry})
+					return
+				}
+			}
 			if e != nil || r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
@@ -388,8 +404,6 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 				_ = json.NewEncoder(w).Encode(a.out)
 			case identity.CommitOutcomeConflict:
 				reject(w, r, failure{status: 409, code: "conflict"})
-			case identity.CommitOutcomeInProgress:
-				reject(w, r, failure{status: 409, code: "in_progress", retry: time.Second})
 			case identity.CommitOutcomeNotCommitted:
 				reject(w, r, failure{status: 403, code: "denied"})
 			default:

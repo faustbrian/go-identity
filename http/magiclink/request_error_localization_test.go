@@ -23,7 +23,7 @@ func requestErrorLocalization(t *testing.T) magiclinkhttp.RequestLocalizationCon
 	config := magiclinkhttp.RequestLocalizationConfig{DefaultLocale: "en"}
 	for _, locale := range []string{"en", "fi"} {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress"} {
+		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "unknown"} {
 			text := "The request could not be completed: " + code
 			if locale == "fi" {
 				text = "Pyyntöä ei voitu käsitellä: " + code
@@ -76,8 +76,9 @@ func TestRequestErrorLocalizationNegotiatesSupportedHeaderOnly(t *testing.T) {
 		{"unsupported header", []string{"de"}, "en"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// A committed result beside an error is the outage 503; an unknown
+			// outcome would be the pending 202.
 			c, service := fixture(t)
-			service.outcome = identity.CommitOutcomeUnknown
 			service.failure = errors.New("private native diagnostic")
 			config := requestErrorLocalization(t)
 			c.Localization = &config
@@ -101,7 +102,7 @@ func TestRequestErrorLocalizationNegotiatesSupportedHeaderOnly(t *testing.T) {
 			if json.Unmarshal(document["message"], &message) != nil || message != want || out.Header().Get("Content-Language") != tc.locale || !slices.Contains(out.Header().Values("Vary"), "Accept-Language") {
 				t.Fatal("supported public error text was not selected independently from delivery")
 			}
-			if out.Code != http.StatusServiceUnavailable || string(document["error"]) != `"unavailable"` || string(document["commitOutcome"]) != `"unknown"` || string(document["commandID"]) != `"AQEBAQEBAQEBAQEBAQEBAQ"` || service.calls != 1 || service.reads != 1 || len(service.last.DeliveryLocales) != 0 {
+			if out.Code != http.StatusServiceUnavailable || string(document["error"]) != `"unavailable"` || string(document["commitOutcome"]) != `"committed"` || string(document["commandID"]) != `"AQEBAQEBAQEBAQEBAQEBAQ"` || service.calls != 1 || service.reads != 1 || len(service.last.DeliveryLocales) != 0 {
 				t.Fatal("localized message changed native identity, attempt custody or template selection")
 			}
 			assertRequestErrorCustody(t, out)
@@ -127,8 +128,8 @@ func TestRequestErrorLocalizationPreservesEveryMachineEnvelope(t *testing.T) {
 		{"rate outage", 503, "unavailable", "none", false},
 		{"native denial", 403, "denied", "not_committed", true},
 		{"conflict", 409, "conflict", "conflict", true},
-		{"in progress", 409, "in_progress", "in_progress", true},
-		{"unknown", 503, "unavailable", "unknown", true},
+		{"in progress", http.StatusAccepted, "in_progress", "in_progress", true},
+		{"unknown", http.StatusAccepted, "unknown", "unknown", true},
 		{"committed error", 503, "unavailable", "committed", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -44,7 +44,7 @@ const (
 	requestMaximumResponseBytes = 16384
 )
 
-var requestPublicErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress"}
+var requestPublicErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "unknown"}
 
 // Only the already-public classification enters i18n. Native errors and original
 // command, browser and recipient custody never become interpolation inputs.

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Client-visible contract change:** magic-link request
+  (`/v1/magic-link/request`) answers an outcome that is not known yet
+  with 202 and `commitOutcome` and `error` `unknown`, instead of 503, and
+  a command that is still running with 202 `in_progress` (with
+  `Retry-After`), instead of 409, like consume. An unknown or running
+  outcome wins over an accompanying outage error; a refused flow stays
+  definite. Localized request catalogs must now also hold
+  `identity.magic-link.request.unknown`.
+
 - **Client-visible contract change:** magic-link consumption
   (`/v1/magic-link/consume`) answers an outcome that is not known yet with
   202 and `commitOutcome` and `error` `unknown`, instead of 503, and a

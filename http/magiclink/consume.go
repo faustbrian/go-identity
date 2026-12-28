@@ -315,7 +315,7 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 			// It wins over a non-definite error such as an outage; 503 stays
 			// for an outage with no known outcome.
 			if result.Session.CommandID == s.request.CommandID && result.Outcome == result.Session.CommitOutcome && !result.Session.Replayed {
-				if code, retry, ok := consumePending(result.Outcome, result.Session.RetryAfter, e); ok {
+				if code, retry, ok := magicLinkPending(result.Outcome, result.Session.RetryAfter, e); ok {
 					a.out.CommitOutcome = code
 					reject(w, r, failure{status: http.StatusAccepted, code: code, retry: retry})
 					return
@@ -482,16 +482,17 @@ func sessionDeadline(c ConsumeConfig, spec session.SessionSpec, meta session.Mag
 	return identity.DeadlineInstant(c.Now(), spec.IssuedAt, spec.LastActivityAt, meta.AuthenticatedAt)
 }
 
-// consumePending classifies an owner outcome already bound to the original
-// command: a typed unknown or in-progress error, or that outcome beside a
-// non-definite error, is pending. A definite refusal (invalid input, a
-// denial, a conflict, supersession, expiry, disabled signup or a risk
-// denial) never is.
-func consumePending(o identity.CommitOutcome, retryAfter time.Duration, err error) (string, time.Duration, bool) {
+// magicLinkPending classifies an owner outcome already bound to the original
+// command, for request and consume alike: a typed unknown or in-progress
+// error, or that outcome beside a non-definite error, is pending. A definite
+// refusal (invalid input, a denial, a conflict, a refused flow, supersession,
+// expiry, disabled signup or a risk denial) never is.
+func magicLinkPending(o identity.CommitOutcome, retryAfter time.Duration, err error) (string, time.Duration, bool) {
 	var specific failure
 	if errors.Is(err, identityhttp.ErrInvalidInput) || errors.As(err, new(identity.InvalidInputError)) || errors.As(err, new(identity.ForbiddenError)) ||
 		errors.As(err, new(identity.ConflictError)) || errors.As(err, &specific) || errors.As(err, new(magiclink.SupersededError)) ||
-		errors.As(err, new(magiclink.ExpiredError)) || errors.As(err, new(magiclink.SignupDisabledError)) || errors.As(err, new(magiclink.RiskDeniedError)) {
+		errors.As(err, new(magiclink.ExpiredError)) || errors.As(err, new(magiclink.SignupDisabledError)) || errors.As(err, new(magiclink.RiskDeniedError)) ||
+		errors.As(err, new(magiclink.FlowRefusedError)) {
 		return "", 0, false
 	}
 	var busy identity.InProgressError
