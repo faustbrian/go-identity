@@ -166,7 +166,7 @@ func TestVerificationRetryHorizonIsFinal(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, request(`{"requiredPermissions":[]}`))
-	if w.Code != 410 || !strings.Contains(w.Body.String(), "retry_horizon_expired") || strings.Contains(w.Body.String(), "principal") || n.calls != 1 {
+	if w.Code != http.StatusGone || !strings.Contains(w.Body.String(), "retry_horizon_expired") || strings.Contains(w.Body.String(), "principal") || n.calls != 1 {
 		t.Fatal("a purged attempt's retry was not a final 410", w.Code, w.Body.String())
 	}
 }
