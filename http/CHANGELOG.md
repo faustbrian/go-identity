@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The security-key assertion options and verify routes admit the stored
+  session synchronizer profile (`CSRFSessionState`, or
+  `CSRFVariantOriginSessionState` beside the login arm) for their
+  authenticated security-key step-up arms, as the OTP routes do.
+
 - New test-support package `deliverytest`: `EarlyWrite` middleware that
   commits a response (flush, error-returning flush or stream) before the
   operation handler, a streaming `Recorder`, `Undelivered`, which reports

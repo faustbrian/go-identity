@@ -14,8 +14,8 @@ func TestMFAVerifyConditionalStoredSessionPolicyIsNarrow(t *testing.T) {
 		if _, err := identityhttp.NewCanonicalOperation(c); err != nil {
 			t.Fatal("owned confirmation profile denied", err)
 		}
-		// The OTP step-up arms of Send and Verify take the same profile.
-		for _, id := range []string{"identity.mfa.otp-send", "identity.mfa.otp-verify"} {
+		// The OTP and security-key step-up arms take the same profile.
+		for _, id := range []string{"identity.mfa.otp-send", "identity.mfa.otp-verify", "identity.mfa.security-key-assert-options", "identity.mfa.security-key-assert-verify"} {
 			otp := c
 			otp.OperationID = id
 			if _, err := identityhttp.NewCanonicalOperation(otp); err != nil {
