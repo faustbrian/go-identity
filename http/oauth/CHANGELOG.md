@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Client-visible contract change:** provider access token, OIDC logout
+  start and completion, and account unlink answer an original outcome
+  that is not known yet with 202 `{"error":"unknown","commandID":...}`,
+  instead of 503, like provider refresh. Access token also answers a
+  command that is still running with 202 `in_progress` (with
+  `Retry-After`), instead of 409. Repeat the same request; 503 now means
+  only an outage with no known outcome.
+
 - **Client-visible contract change:** provider refresh
   (`/v1/account/refresh-token`) answers an original outcome that is not
   known yet with 202 `{"error":"unknown","commandID":...}`, instead of

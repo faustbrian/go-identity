@@ -394,8 +394,9 @@ func TestProviderAccessTokenHandlerRetainsTypedOriginalCommandOutcomes(t *testin
 		retry  bool
 	}{
 		{"conflict", identity.ConflictError{CommandID: id}, 409, "conflict", false},
-		{"pending", identity.InProgressError{CommandID: id, RetryAfter: 1500 * time.Millisecond}, 409, "in_progress", true},
-		{"unknown", identity.UnknownCommitError{CommandID: id}, 503, "unknown", false},
+		{"pending", identity.InProgressError{CommandID: id, RetryAfter: 1500 * time.Millisecond}, http.StatusAccepted, "in_progress", true},
+		{"unknown", identity.UnknownCommitError{CommandID: id}, http.StatusAccepted, "unknown", false},
+		{"unknown beside an outage", errors.Join(identity.UnavailableError{}, identity.UnknownCommitError{CommandID: id}), http.StatusAccepted, "unknown", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := providerAccessTokenHandlerFixture(t)

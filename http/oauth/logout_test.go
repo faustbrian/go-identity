@@ -175,7 +175,7 @@ func TestLogoutStartRefusesBeforeTheOwnerAndNeverDeliversABadRedirect(t *testing
 	service.startResult, service.startErr = LogoutResult{}, identity.UnknownCommitError{CommandID: "AAAAAAAAAAAAAAAAAAAAAQ"}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, logoutStartRequest(`{"provider":"generic"}`))
-	if w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != `{"error":"unknown","commandID":"AAAAAAAAAAAAAAAAAAAAAQ"}` {
+	if w.Code != http.StatusAccepted || strings.TrimSpace(w.Body.String()) != `{"error":"unknown","commandID":"AAAAAAAAAAAAAAAAAAAAAQ"}` {
 		t.Fatal("unknown start", w.Code, w.Body.String())
 	}
 }
@@ -343,12 +343,12 @@ func TestLogoutUnknownAndConflictResponsesMatchTheWire(t *testing.T) {
 		run                     func() *httptest.ResponseRecorder
 		set                     func()
 	}{
-		{"start unknown", logoutStartOperation, "503", http.StatusServiceUnavailable, func() *httptest.ResponseRecorder {
+		{"start unknown", logoutStartOperation, "202", http.StatusAccepted, func() *httptest.ResponseRecorder {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, logoutStartRequest(`{"provider":"generic"}`))
 			return w
 		}, func() { service.startErr = identity.UnknownCommitError{CommandID: "AAAAAAAAAAAAAAAAAAAAAQ"} }},
-		{"complete unknown", logoutCompleteOperation, "503", http.StatusServiceUnavailable, func() *httptest.ResponseRecorder {
+		{"complete unknown", logoutCompleteOperation, "202", http.StatusAccepted, func() *httptest.ResponseRecorder {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, logoutCompleteRequest("state=s"))
 			return w

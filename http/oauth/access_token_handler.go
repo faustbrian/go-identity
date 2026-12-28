@@ -297,7 +297,7 @@ func rejectProviderAccessToken(w http.ResponseWriter, r *http.Request, err error
 		if id, invalid := identity.ParseCommandID(string(pending.CommandID)); invalid == nil {
 			retry := min(max(pending.RetryAfter, time.Second), time.Hour)
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10))
-			writeProviderAccountJSON(w, http.StatusConflict, refreshErrorResponse{Error: "in_progress", CommandID: id})
+			writeProviderAccountJSON(w, http.StatusAccepted, refreshErrorResponse{Error: "in_progress", CommandID: id})
 			return
 		}
 		err = identityhttp.ErrUnavailable

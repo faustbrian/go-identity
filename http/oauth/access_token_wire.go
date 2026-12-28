@@ -42,18 +42,17 @@ func providerAccessTokenWire(cookie string, origin identityhttp.Origin) *identit
 		"200": response("Access-only credential from the original eligible stored grant.", result),
 		"400": response("Invalid request.", failure("invalid_request")),
 		"403": response("Access denied.", failure("denied")),
-		"409": response("The original request conflicts or is still pending.", map[string]any{
-			"oneOf": []any{locatedFailure("conflict", []string{"error"}), locatedFailure("in_progress", []string{"error", "commandID"})},
+		"202": response("The original outcome is not known yet (unknown) or its command is still running (in_progress); repeat the same request.", map[string]any{
+			"oneOf": []any{locatedFailure("unknown", []string{"error", "commandID"}), locatedFailure("in_progress", []string{"error", "commandID"})},
 		}),
+		"409": response("The original request conflicts.", locatedFailure("conflict", []string{"error"})),
 		"429": response("The shared provider budget is exhausted.", failure("rate_limited")),
-		"503": response("Unavailable or original outcome unknown.", map[string]any{
-			"oneOf": []any{failure("unavailable"), locatedFailure("unknown", []string{"error", "commandID"})},
-		}),
+		"503": response("An outage with no known outcome.", failure("unavailable")),
 	}
 	responses["200"].(map[string]any)["headers"] = map[string]any{
 		"Cache-Control": map[string]any{"schema": map[string]any{"const": "no-store"}},
 	}
-	for _, status := range []string{"409", "429"} {
+	for _, status := range []string{"202", "429"} {
 		responses[status].(map[string]any)["headers"] = map[string]any{
 			"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}},
 		}

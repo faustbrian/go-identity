@@ -43,9 +43,10 @@ func logoutStartWire(cookie string, origin identityhttp.Origin) *identityhttp.Wi
 		"200": response("The local session is revoked. provider_redirect carries the provider end-session URL; local_only means the provider offers no logout, is disabled or was re-profiled. The session cookie is cleared.", result),
 		"400": response("Invalid request, or a final redirect outside the exact allowlist.", failure("invalid_request")),
 		"403": response("The cookie, synchronizer token, provider link or policy was denied.", failure("denied")),
+		"202": response("The original outcome is not known yet; repeat with the same key.", unknown),
 		"409": response("The original keyed request conflicts.", failure("conflict")),
 		"429": response("The provider request budget is exhausted.", failure("rate_limited")),
-		"503": response("Unavailable, or the original outcome is unknown; retry with the same key.", map[string]any{"oneOf": []any{failure("unavailable"), unknown}}),
+		"503": response("An outage with no known outcome.", failure("unavailable")),
 	}
 	responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Deletion of the session cookie.", "schema": text(1, 4096)}}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
@@ -75,7 +76,8 @@ func logoutCompleteWire() *identityhttp.WireOperation {
 		"403": response("Unknown, consumed or foreign-origin state.", failure("denied")),
 		"409": response("A concurrent completion of the same state with a different provider result.", failure("conflict")),
 		"429": response("The callback budget is exhausted.", failure("rate_limited")),
-		"503": response("Unavailable, or the outcome is unknown; no redirect.", map[string]any{"oneOf": []any{failure("unavailable"), logoutUnknown()}}),
+		"202": response("The outcome is not known yet; no redirect. Repeat the same return.", logoutUnknown()),
+		"503": response("An outage with no known outcome; no redirect.", failure("unavailable")),
 	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	definition, _ := json.Marshal(map[string]any{

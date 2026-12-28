@@ -33,7 +33,7 @@ func TestProviderRefreshDeadlineRetainsOnlyCurrentUnknownReceipt(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			err := providerRefreshOutcomeError(test.native, context.DeadlineExceeded, test.current)
-			rejectRefreshAttempt(response, nil, err)
+			rejectProviderRefresh(response, nil, err)
 			var body refreshErrorResponse
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != test.wantStatus ||
 				body.Error != test.wantCode || body.CommandID != test.wantCommand {

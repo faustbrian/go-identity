@@ -54,7 +54,8 @@ func accountUnlinkWire(cookie string, origin identityhttp.Origin, revocation boo
 		"403": response("The current cookie, synchronizer, or operation authority was denied.", failure("denied")),
 		"409": response("The original request or optimistic version conflicts.", failure("conflict")),
 		"429": response("The shared request budget is exhausted.", failure("rate_limited")),
-		"503": response("Unavailable or original outcome unknown.", map[string]any{"oneOf": []any{failure("unavailable"), unknown}}),
+		"202": response("The original outcome is not known yet; repeat the same request.", unknown),
+		"503": response("An outage with no known outcome.", failure("unavailable")),
 	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	const schemeName = "AccountUnlinkSession"
