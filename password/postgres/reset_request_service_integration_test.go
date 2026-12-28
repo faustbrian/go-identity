@@ -310,6 +310,9 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 			if e != nil {
 				t.Fatal("request fault pool unavailable")
 			}
+			if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+				t.Fatal("resolve issuance privacy", err)
+			}
 			defer func() {
 				cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 				defer stop()

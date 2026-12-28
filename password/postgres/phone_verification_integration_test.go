@@ -714,6 +714,9 @@ func testNativePhoneEnrollment(t *testing.T, ctx context.Context, pool *database
 		if err != nil {
 			t.Fatal("phone isolated commit-fault connection", err)
 		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, faulted); err != nil {
+			t.Fatal("resolve issuance privacy", err)
+		}
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stop()

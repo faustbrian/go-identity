@@ -408,6 +408,9 @@ func testNativeUsernameRename(t *testing.T, ctx context.Context, pool *database.
 	if e != nil {
 		t.Fatal("rename commit fault connection unavailable")
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, faulted); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()

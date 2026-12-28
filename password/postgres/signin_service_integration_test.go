@@ -247,6 +247,9 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 					if e != nil {
 						t.Fatal("fault pool unavailable")
 					}
+					if err := kernel.ResolveIssuancePrivacy(ctx, selectedPool); err != nil {
+						t.Fatal("resolve issuance privacy", err)
+					}
 					defer func() {
 						cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 						defer stop()

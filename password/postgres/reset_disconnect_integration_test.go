@@ -97,6 +97,9 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			if err != nil {
 				t.Fatal("completion disconnect pool unavailable")
 			}
+			if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+				t.Fatal("resolve issuance privacy", err)
+			}
 			defer func() {
 				cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 				defer stop()

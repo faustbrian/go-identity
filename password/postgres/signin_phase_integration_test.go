@@ -253,6 +253,9 @@ func testNativeSigninPhaseIntegration(t *testing.T, scenario string, consumers .
 	if err != nil {
 		t.Fatal("primary unavailable")
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	defer func() {
 		stop, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

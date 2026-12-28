@@ -62,6 +62,9 @@ func TestConsumptionPurposeMigrationIsOrderIndependent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+			t.Fatal("resolve issuance privacy", err)
+		}
 		t.Cleanup(func() { _ = pool.Close(context.Background()) })
 		if err := passworddb.RequireConsumptionPurposes(ctx, pool, "identity_password", runtime); err != nil {
 			t.Fatal("installed runtime purposes not admitted", err)

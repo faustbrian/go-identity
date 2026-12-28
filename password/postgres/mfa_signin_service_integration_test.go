@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"io/fs"
 	"strings"
 	"testing"
@@ -235,6 +236,9 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()
@@ -268,6 +272,9 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 	beforePool, err := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(pc *database.PoolConfig) error { pc.ConnConfig.DialFunc = beforeFault.dial; return nil }})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, beforePool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)

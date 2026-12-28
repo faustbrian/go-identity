@@ -4,6 +4,7 @@ package passwordpostgres
 
 import (
 	"context"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"sync"
 	"testing"
 	"time"
@@ -77,6 +78,9 @@ func testPhoneOTPLostCommit(t *testing.T, ctx context.Context, pool *database.Po
 	faulted, err := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.DialFunc = fault.dial; return nil }})
 	if err != nil {
 		t.Fatal("isolated phone OTP commit-fault connection", err)
+	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, faulted); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
