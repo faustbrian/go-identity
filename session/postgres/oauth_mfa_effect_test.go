@@ -197,6 +197,25 @@ func TestOAuthMFACommitCheckBelongsToTheOAuthSelection(t *testing.T) {
 	if otp.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil || recovery.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil {
 		t.Fatal("the OTP or recovery commit check passed without its Work")
 	}
+	key, err := NewMFAOAuthSecurityKeyCompletionEffect(c, oauthMFAEffectProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	//glippy:ignore nil-flow -- this test proves an absent owner and Work are refused.
+	if key.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil {
+		t.Fatal("the OAuth security-key commit check passed without its Work")
+	}
+	passwordKey, err := NewMFAPasswordSecurityKeyCompletionEffect(c, IdentifierAdmissionConfig{GlobalAuthorityID: "global", PolicyNamespace: "users", Audience: "identity", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	//glippy:ignore nil-flow -- this test proves a password selection has no OAuth check.
+	if passwordKey.Check(t.Context(), kernel.Work{}, nil, identity.Command{}) == nil || passwordKey.native.oauth != nil {
+		t.Fatal("a password security-key selection ran the OAuth commit check")
+	}
+	if key.native.oauth == nil {
+		t.Fatal("the OAuth security-key selection lost its OAuth fences")
+	}
 }
 
 func TestOAuthMFAReaderDispatch(t *testing.T) {

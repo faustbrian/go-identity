@@ -86,6 +86,17 @@ func (e *MFASecurityKeyCompletionEffect) Apply(ctx context.Context, w kernel.Wor
 	})
 }
 
+// Check repeats the OAuth selection's fences at commit, after the coordinator
+// provisionally finalized the child: directory, the original provider
+// credential, policy and the session record. Only an OAuth selection has it;
+// a password selection's Check refuses.
+func (e *MFASecurityKeyCompletionEffect) Check(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command) error {
+	if e == nil || e.native == nil {
+		return session.ErrInvalidSessionCommand
+	}
+	return e.native.Check(ctx, w, owner, command)
+}
+
 // Recover votes only from the exact historical security-key issuance
 // identity; it never verifies, consumes or redelivers a credential.
 func (e *MFASecurityKeyCompletionEffect) Recover(ctx context.Context, w kernel.RecoveryWork, owner kernel.MFACompletionContributor) (kernel.RecoveryStatus, error) {

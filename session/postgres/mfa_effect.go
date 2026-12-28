@@ -552,6 +552,8 @@ func (e *MFATOTPCompletionEffect) Check(ctx context.Context, w kernel.Work, owne
 		method = "otp"
 	case mfaRecoveryCompletionSessionOperation():
 		method = "recovery-code"
+	case securityKeyCompletionSessionOperation():
+		method = "security-key"
 	default:
 		return session.ErrInvalidSessionCommand
 	}
