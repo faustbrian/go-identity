@@ -199,10 +199,6 @@ func (h localePreferenceGetHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 		writeLocalePreferenceError(w, status, code)
 		return
 	}
-	if ctx.Err() != nil {
-		writeLocalePreferenceError(w, 503, "unavailable")
-		return
-	}
 	result, err := h.native.GetLocalePreference(ctx, facts, LocalePreferenceGetInput{Bearer: bearer})
 	if ctx.Err() != nil {
 		writeLocalePreferenceError(w, 503, "unavailable")

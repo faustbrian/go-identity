@@ -190,10 +190,6 @@ func (h privacyArchiveHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		writePrivacyArchiveHoldError(w, status, code)
 		return
 	}
-	if ctx.Err() != nil {
-		writePrivacyArchiveHoldError(w, 503, "unavailable")
-		return
-	}
 	var attempted, finished bool
 	var retry time.Duration
 	var admissionErr error

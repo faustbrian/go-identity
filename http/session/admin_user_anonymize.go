@@ -193,10 +193,6 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer input.Password.Destroy()
-	if ctx.Err() != nil {
-		deny(503, "unavailable")
-		return
-	}
 	var attempted, finished bool
 	var actor identity.UserID
 	var admittedUntil time.Time

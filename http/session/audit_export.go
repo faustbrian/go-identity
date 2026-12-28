@@ -184,10 +184,6 @@ func (h auditExportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAuditGetError(w, 400, "invalid_request")
 		return
 	}
-	if ctx.Err() != nil {
-		writeAuditGetError(w, 503, "unavailable")
-		return
-	}
 	admission := auditReadAdmission{ctx: ctx, facts: facts, rate: h.rate.AdmitAuditExport}
 	out, err := h.native.AuditExportWithAdmission(ctx, input, admission.admit)
 	if !adminStatusMissing(out.Stream) {

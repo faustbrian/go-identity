@@ -173,10 +173,6 @@ func (h auditRetentionPolicyUpdateHandler) ServeHTTP(w http.ResponseWriter, r *h
 		writeAuditRetentionPolicyError(w, status, code)
 		return
 	}
-	if ctx.Err() != nil {
-		writeAuditRetentionPolicyError(w, 503, "unavailable")
-		return
-	}
 	var attempted, finished bool
 	var retry time.Duration
 	var admissionErr error

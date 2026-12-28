@@ -154,10 +154,6 @@ func (h adminSessionRevokeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		writeAdminSessionListError(w, status, code)
 		return
 	}
-	if ctx.Err() != nil {
-		writeAdminSessionListError(w, 503, "unavailable")
-		return
-	}
 	var attempted bool
 	var admissionErr error
 	var retry time.Duration

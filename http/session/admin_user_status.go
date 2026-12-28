@@ -258,10 +258,6 @@ func (h adminStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAdminStatus(w, status, adminStatusResponse{CommitOutcome: "none", Error: code})
 		return
 	}
-	if ctx.Err() != nil {
-		writeAdminStatus(w, 503, adminStatusResponse{CommitOutcome: "none", Error: "unavailable"})
-		return
-	}
 	attempted := false
 	var retry time.Duration
 	var admissionErr error
