@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Breaking: WithMFA refuses a method selection with no method an OAuth
+  continuation can complete (TOTP today), instead of composing a service
+  that refuses every enrolled user. An otp-, security-key- or
+  otp+recovery-code-only selection now fails at startup.
+
 - An OAuth signin of a user with enrolled factors offers only the methods
   that have an OAuth completion (TOTP today) and for which the user has a
   confirmed factor. A user with none is refused like any other account

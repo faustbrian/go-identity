@@ -28,7 +28,9 @@ import (
 // SigninMFAConfig selects the MFA continuation for existing-account signins
 // whose verified user has enrolled factors. AllowedMethods is the explicit,
 // owned selection from totp, otp, recovery-code and security-key, with at
-// least one primary factor (a recovery code alone is not enrollment).
+// least one primary factor (a recovery code alone is not enrollment) and at
+// least one method an OAuth continuation can complete (TOTP today). Only
+// completable methods the user has confirmed are offered.
 // Lifetime is whole seconds, at most five minutes, and capped by the original
 // browser flow. Issuer and Custody keep their native key and clock
 // ownership; use independent signing, replay and envelope keys. Install the
@@ -79,6 +81,11 @@ func (s *SigninCompletionService) WithMFA(c SigninMFAConfig) (*SigninCompletionS
 	methods, err := freezeSigninMFAMethods(c.AllowedMethods)
 	if err != nil {
 		return nil, err
+	}
+	// A selection with no method an OAuth continuation can complete would
+	// silently refuse every enrolled user.
+	if !completableSelection(methods) {
+		return nil, invalid
 	}
 	u, err := url.Parse(c.IssuerURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawFragment != "" || u.Opaque != "" || len(c.IssuerURL) > 2048 ||
@@ -429,4 +436,10 @@ func (s *SigninCompletionService) offeredMethods() []string {
 		}
 	}
 	return offered
+}
+
+// completableSelection reports whether a method selection includes at least
+// one method an OAuth continuation can complete.
+func completableSelection(methods []string) bool {
+	return slices.ContainsFunc(methods, func(m string) bool { return slices.Contains(oauthMFACompletableMethods, m) })
 }
