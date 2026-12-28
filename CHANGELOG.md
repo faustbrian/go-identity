@@ -34,6 +34,8 @@
   `AnonymizedSessionCompletion`, `OrganizationDeletionSessionConsumer`,
   `PrivacyDownloader` and `PrivacyDownloadIssuer`; and session/valkey
   `OrganizationDeletionCacheConsumer`.
+  To migrate, stop JSON- or text-encoding these key configs and
+  services, and use their explicit export functions where they exist.
 
 - Add `SSODirectoryGenerationCloseOrganizationDeletionOperation`, the exact
   record operation a deployment's organization deletion service actor runs
