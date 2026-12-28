@@ -228,13 +228,12 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 	result, err := h.native.ChangeAuditLegalHoldWithAdmission(ctx, input, admit)
 	finished = true
-	if ctx.Err() != nil {
-		writeAuditRetentionPolicyError(w, 503, "unavailable")
-		return
-	}
+	// A cancellation after the owner returned does not undo its commit: only
+	// an admitted, error-free and exactly bound result is answered.
+	cancelled := ctx.Err() != nil
 	if !attempted {
 		status, code := 503, "unavailable"
-		if err != nil {
+		if err != nil && !cancelled {
 			status, code = auditRetentionPolicyNativeError(err)
 		}
 		writeAuditRetentionPolicyError(w, status, code)
@@ -242,7 +241,7 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 	if admissionErr != nil {
 		status, code := 503, "unavailable"
-		if errors.Is(admissionErr, identityhttp.ErrRateLimited) {
+		if errors.Is(admissionErr, identityhttp.ErrRateLimited) && !cancelled {
 			status, code = 429, "rate_limited"
 			w.Header().Set("Retry-After", strconv.FormatInt(int64(retry/time.Second), 10))
 		}
@@ -250,7 +249,10 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
-		status, code := auditRetentionPolicyNativeError(err)
+		status, code := 503, "unavailable"
+		if !cancelled {
+			status, code = auditRetentionPolicyNativeError(err)
+		}
 		writeAuditRetentionPolicyError(w, status, code)
 		return
 	}
@@ -263,7 +265,7 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	body, err := json.Marshal(result)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		writeAuditRetentionPolicyError(w, 503, "unavailable")
 		return
 	}

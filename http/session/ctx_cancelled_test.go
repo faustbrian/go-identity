@@ -174,9 +174,9 @@ func (s cancelAfterSelfRevoke) RevokeWithAdmission(ctx context.Context, in sessi
 	return result, err
 }
 
-// A request cancelled while its owner runs is answered as unavailable once
-// the owner returns, whatever the owner reported, because the handler can no
-// longer deliver the owner's answer within the caller's bound.
+// A request cancelled while its owner runs never hides a commit: a bound
+// committed result keeps its outcome, as 200 where the failure contract has
+// no committed outcome, and anything else answers 503 unavailable.
 func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -201,7 +201,7 @@ func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 			c.Native = cancelAfterAnonymize{anonymizeNative: n, cancel: cancel}
 			f, err := sessionhttp.NewAdminUserAnonymizeFeature(c)
 			return featureHandler(t, f, err), anonymizeRequest(anonymizeBody), func() int { return n.calls }
-		}, http.StatusServiceUnavailable, `{"commitOutcome":"none","error":"unavailable"}`},
+		}, http.StatusOK, `{"commandID":"AAAAAAAAAAAAAAAAAAAAAQ","commitOutcome":"committed","status":"pending","cascadeID":"AAAAAAAAAAAAAAAAAAAAAQ","generation":"1","userVersion":"9007199254740993","legalHold":true,"legalHoldVersion":"7","retentionPolicyVersion":"18446744073709551615"}`},
 		{"audit get", func(t *testing.T, cancel func()) (http.Handler, *http.Request, func() int) {
 			n, _, c := auditGetFixture(t)
 			c.Native = cancelAfterAuditGet{auditGetNative: n, cancel: cancel}
@@ -213,7 +213,7 @@ func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 			n := &legalHoldNative{admissions: 1}
 			ops, err := sessionhttp.NewAuditLegalHoldOperations(sessionhttp.AuditLegalHoldConfig{Network: policy.Network, TrustedOrigins: policy.TrustedOrigins, OriginalCookieName: policy.OriginalCookieName, Native: cancelAfterLegalHold{legalHoldNative: n, cancel: cancel}, Rate: &legalHoldRate{}, MaximumDuration: policy.MaximumDuration})
 			return firstOperation(t, ops, err), legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", legalHoldCreateBody, true), func() int { return n.calls }
-		}, http.StatusServiceUnavailable, `{"error":"unavailable"}`},
+		}, http.StatusOK, `{"holdID":"hold-1","holdVersion":1,"auditID":"AAAAAAAAAAAAAAAAAAAAAQ"}`},
 		{"durable last login method read", func(t *testing.T, cancel func()) (http.Handler, *http.Request, func() int) {
 			f, o, c, proof := durableMethodConfig(t)
 			o.admit = func(ctx context.Context, admit func(context.Context, identity.UserID) error) error {
@@ -227,7 +227,7 @@ func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 			f, p, c, proof := m38LabelConfig(t)
 			c.Native = cancelAfterLabel{m38LabelOwner: p, cancel: cancel}
 			return m38LabelHandler(t, c), m38LabelRequest(f, proof, `{"sessionID":"session-a","expectedVersion":1,"deviceLabel":"Laptop"}`), func() int { return p.calls }
-		}, http.StatusServiceUnavailable, `{"error":"unavailable"}`},
+		}, http.StatusServiceUnavailable, `{"commandID":"ID","commitOutcome":"committed","error":"unavailable"}`},
 		{"self revoke", func(t *testing.T, cancel func()) (http.Handler, *http.Request, func() int) {
 			o := &selfRevokeOwner{}
 			_, _, config := adminStatusFixture(t)
@@ -242,7 +242,7 @@ func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r.WithContext(ctx))
 			body := w.Body.String()
-			if tc.name == "self revoke" {
+			if tc.name == "self revoke" || tc.name == "cookie label update" {
 				body = selfRevokeCommandID.ReplaceAllString(body, `"commandID":"ID"`)
 			}
 			if w.Code != tc.status || body != tc.body+"\n" || owners() != 1 || len(w.Header().Values("Set-Cookie")) != 0 {

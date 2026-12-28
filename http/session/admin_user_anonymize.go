@@ -230,13 +230,12 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	result, err := h.native.AnonymizeUserWithAdmission(ctx, input, admit)
 	input.Password.Destroy()
 	finished = true
-	if ctx.Err() != nil {
-		deny(503, "unavailable")
-		return
-	}
+	// A cancellation after the owner returned does not undo its commit: only
+	// a bound, error-free committed result is answered, with its outcome.
+	cancelled := ctx.Err() != nil
 	if !attempted {
 		status, code := 503, "unavailable"
-		if err != nil {
+		if err != nil && !cancelled {
 			status, code = privacyArchiveHoldNativeError(err)
 		}
 		deny(status, code)
@@ -244,7 +243,7 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	}
 	if admissionErr != nil {
 		status, code := 503, "unavailable"
-		if errors.Is(admissionErr, identityhttp.ErrRateLimited) {
+		if errors.Is(admissionErr, identityhttp.ErrRateLimited) && !cancelled {
 			status, code = 429, "rate_limited"
 			w.Header().Set("Retry-After", strconv.FormatInt(int64(retry/time.Second), 10))
 		}
@@ -258,7 +257,10 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	boundResult := result.Validate() == nil && result.Binding.OperationID == identity.UserAnonymizeOperation &&
 		result.Binding.TenantID == input.TenantID && result.Binding.UserID == input.UserID && result.Binding.ActorID == identity.ActorID(actor)
 	if err != nil && (!boundResult || !adminUserAnonymizeOutcomeError(result, err)) {
-		status, code := privacyArchiveHoldNativeError(err)
+		status, code := 503, "unavailable"
+		if !cancelled {
+			status, code = privacyArchiveHoldNativeError(err)
+		}
 		deny(status, code)
 		return
 	}
@@ -279,7 +281,7 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		Generation: strconv.FormatUint(p.Generation, 10), UserVersion: strconv.FormatUint(p.UserVersion, 10), LegalHold: p.LegalHold,
 		LegalHoldVersion: strconv.FormatUint(p.LegalHoldVersion, 10), RetentionPolicyVersion: strconv.FormatUint(p.RetentionPolicyVersion, 10)}
 	body, err := json.Marshal(out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		deny(503, "unavailable")
 		return
 	}

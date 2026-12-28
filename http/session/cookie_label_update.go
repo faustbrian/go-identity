@@ -195,6 +195,12 @@ func (h cookieLabelHandler) serve(w http.ResponseWriter, r *http.Request, delive
 		return denied
 	})
 	if ctx.Err() != nil {
+		// A cancellation after the owner returned does not undo its commit:
+		// a bound committed result keeps its outcome, without delivery.
+		if denied == nil && err == nil && attempted && result.CommitOutcome == identity.CommitOutcomeCommitted && cookieLabelResultScope(result, input, actor) {
+			h.writeResult(w, ctx, input, result, ctx.Err(), delivery)
+			return
+		}
 		rejectCookieLabel(w, ctx.Err())
 		return
 	}
