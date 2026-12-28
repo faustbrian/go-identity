@@ -476,6 +476,9 @@ jobs:
           for result in $RESULTS; do [[ "$result" == success ]] || complete=false; done
           if [[ -f .coverage-floors && "$complete" == true ]]; then
             floors=(-floors .coverage-floors)
+            # Exclusions are checked for staleness against every block, so
+            # they also apply only when the profiles are complete.
+            [[ -f .coverage-exclusions ]] && floors+=(-exclusions .coverage-exclusions)
           elif [[ "$complete" != true ]]; then
             echo "Some test jobs did not succeed; coverage below is partial and floors are not applied." >>"$GITHUB_STEP_SUMMARY"
           fi

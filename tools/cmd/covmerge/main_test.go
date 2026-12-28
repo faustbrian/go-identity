@@ -32,7 +32,7 @@ func TestMergeAttributesBlocksToTheLongestModule(t *testing.T) {
 	writeFile(t, floors, "# floors\n. = 100\nsub = 10\n")
 	var b strings.Builder
 	out := filepath.Join(root, "merged")
-	if err := run(&b, root, floors, out, true, []string{unit, integration}); err == nil {
+	if err := run(&b, root, floors, "", out, true, []string{unit, integration}); err == nil {
 		t.Fatal("a module below its floor passed with -enforce")
 	}
 	got := b.String()
@@ -49,7 +49,7 @@ func TestMergeAttributesBlocksToTheLongestModule(t *testing.T) {
 		t.Fatal("the merged profile did not keep the covered block", err)
 	}
 	b.Reset()
-	if err := run(&b, root, floors, "", false, []string{unit, integration}); err != nil {
+	if err := run(&b, root, floors, "", "", false, []string{unit, integration}); err != nil {
 		t.Fatal("report-only mode failed", err)
 	}
 }
@@ -66,7 +66,7 @@ func TestMergeRefusesMalformedOrConflictingProfiles(t *testing.T) {
 		profile := filepath.Join(root, "p.out")
 		writeFile(t, profile, content)
 		var b strings.Builder
-		if err := run(&b, root, "", "", false, []string{profile}); err == nil {
+		if err := run(&b, root, "", "", "", false, []string{profile}); err == nil {
 			t.Fatal(name, "was accepted")
 		}
 	}
@@ -74,10 +74,83 @@ func TestMergeRefusesMalformedOrConflictingProfiles(t *testing.T) {
 	writeFile(t, first, "mode: set\nexample.com/root/a.go:1.1,2.1 3 1\n")
 	writeFile(t, second, "mode: set\nexample.com/root/a.go:1.1,2.1 4 1\n")
 	var b strings.Builder
-	if err := run(&b, root, "", "", false, []string{first, second}); err == nil {
+	if err := run(&b, root, "", "", "", false, []string{first, second}); err == nil {
 		t.Fatal("profiles disagreeing on a block's statements were merged")
 	}
-	if err := run(&b, root, "", "", false, nil); err == nil {
+	if err := run(&b, root, "", "", "", false, nil); err == nil {
 		t.Fatal("no profiles was accepted")
+	}
+}
+
+// An excluded block leaves the module's statements entirely, so a module
+// whose only uncovered block is excluded reports 100%; the merged profile
+// omits it too.
+func TestExclusionsDropMatchingBlocksBeforeCoverage(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	writeFile(t, filepath.Join(root, "sub", "go.mod"), "module example.com/root/sub\n")
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:1.1,2.1 3 1\nexample.com/root/sub/b.go:10.3,11.1 1 0\nexample.com/root/sub/b.go:12.2,14.1 2 1\n")
+	exclusions := filepath.Join(root, ".coverage-exclusions")
+	writeFile(t, exclusions, "# defensive\nsub/b.go:10-11  unreachable defensive check\n")
+	floors := filepath.Join(root, "floors")
+	writeFile(t, floors, "sub = 100\n")
+	var b strings.Builder
+	out := filepath.Join(root, "merged")
+	if err := run(&b, root, floors, exclusions, out, true, []string{profile}); err != nil {
+		t.Fatal("excluded block still held the module below its floor", err, b.String())
+	}
+	got := b.String()
+	for _, want := range []string{"| sub | 2 | 100.0% | 100.0% | ok |", "Excluded 1 statements named in .coverage-exclusions."} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("report lacks %q:\n%s", want, got)
+		}
+	}
+	merged, err := os.ReadFile(filepath.Join(out, "sub.out"))
+	if err != nil || strings.Contains(string(merged), "b.go:10.3") {
+		t.Fatal("the merged profile kept the excluded block", err)
+	}
+}
+
+func TestExclusionsRefuseStaleUnreasonedOverlappingOrDuplicateEntries(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:10.3,11.1 1 0\nexample.com/root/a.go:12.2,14.1 2 1\n")
+	for name, test := range map[string]struct{ entries, want string }{
+		"stale":     {"a.go:40-41  no such block\n", "stale exclusion"},
+		"no reason": {"a.go:10-11\n", "has no reason"},
+		"blank":     {"a.go:10-11   \n", "has no reason"},
+		"overlap":   {"a.go:10-13  straddles the covered block\n", "only partly overlaps"},
+		"duplicate": {"a.go:10-11  first\na.go:9-11  second\n", "already excluded"},
+		"malformed": {"a.go:11  missing range end\n", "want dir/file.go"},
+		"reversed":  {"a.go:11-10  end before start\n", "want dir/file.go"},
+		"escape":    {"../a.go:10-11  outside the root\n", "want dir/file.go"},
+		"covered":   {"a.go:12-14  names a covered block\n", "is covered"},
+	} {
+		exclusions := filepath.Join(root, "exclusions")
+		writeFile(t, exclusions, test.entries)
+		var b strings.Builder
+		err := run(&b, root, "", exclusions, "", false, []string{profile})
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatal(name, "exclusion not refused by its own guard", err)
+		}
+		// The unexcluded report is still written for report-only runs.
+		if !strings.Contains(b.String(), "| . | 3 |") {
+			t.Fatal(name, "refused exclusions suppressed the report", b.String())
+		}
+	}
+}
+
+func TestExclusionsAcceptATabSeparatedReason(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:10.3,11.1 1 0\n")
+	exclusions := filepath.Join(root, "exclusions")
+	writeFile(t, exclusions, "a.go:10-11\tdefensive check\n")
+	var b strings.Builder
+	if err := run(&b, root, "", exclusions, "", false, []string{profile}); err != nil {
+		t.Fatal("tab-separated reason refused", err)
 	}
 }

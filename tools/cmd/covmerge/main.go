@@ -1,7 +1,7 @@
 // Command covmerge merges Go coverage profiles from several CI jobs and
 // reports statement coverage per module.
 //
-// Usage: covmerge -root DIR -floors FILE -out DIR PROFILE...
+// Usage: covmerge -root DIR -floors FILE -exclusions FILE -out DIR PROFILE...
 //
 // A block counts as covered when any profile covered it. Each block is
 // attributed to the module whose path is the longest prefix of its import
@@ -10,6 +10,13 @@
 // -floors it marks each module against its floor, a "dir = percent" line per
 // module keyed by the module's directory relative to -root ("." for the
 // root), and exits 1 when -enforce is set and a module falls below it.
+//
+// -exclusions names a file of "dir/file.go:start-end  reason" lines, paths
+// relative to -root. Every profile block lying wholly within an entry's
+// lines is dropped before coverage is computed. An entry without a reason, an
+// entry that matches no block (stale), a block that only partly overlaps an
+// entry, a covered block inside an entry, or a block matched by two entries
+// is an error, so the list cannot silently drift from the code it names.
 package main
 
 import (
@@ -36,14 +43,15 @@ func main() {
 	floors := flag.String("floors", "", "file of module-directory = percent floors")
 	out := flag.String("out", "", "directory receiving one merged profile per module")
 	enforce := flag.Bool("enforce", false, "exit 1 when a module falls below its floor")
+	exclusions := flag.String("exclusions", "", "file of dir/file.go:start-end reason lines to drop")
 	flag.Parse()
-	if err := run(os.Stdout, *root, *floors, *out, *enforce, flag.Args()); err != nil {
+	if err := run(os.Stdout, *root, *floors, *exclusions, *out, *enforce, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "covmerge:", err)
 		os.Exit(1)
 	}
 }
 
-func run(w io.Writer, root, floorsFile, out string, enforce bool, profiles []string) error {
+func run(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce bool, profiles []string) error {
 	if len(profiles) == 0 {
 		return errors.New("no coverage profiles")
 	}
@@ -57,13 +65,32 @@ func run(w io.Writer, root, floorsFile, out string, enforce bool, profiles []str
 			return err
 		}
 	}
+	// An exclusion error still yields the unexcluded report and merged
+	// profiles, so a report-only run keeps its artifacts; the error then
+	// fails the run.
+	var exclusionErr error
+	if exclusionsFile != "" {
+		entries, err := readExclusions(exclusionsFile)
+		dropped := 0
+		if err == nil {
+			dropped, err = exclude(blocks, modules, entries)
+		}
+		if err != nil {
+			exclusionErr = err
+		} else {
+			defer fmt.Fprintf(w, "\nExcluded %d statements named in %s.\n", dropped, filepath.Base(exclusionsFile))
+		}
+	}
 	floors := map[string]float64{}
 	if floorsFile != "" {
 		if floors, err = readFloors(floorsFile); err != nil {
 			return err
 		}
 	}
-	return report(w, modules, blocks, floors, out, enforce)
+	if err := report(w, modules, blocks, floors, out, enforce); err != nil {
+		return errors.Join(err, exclusionErr)
+	}
+	return exclusionErr
 }
 
 // readModules maps each module path to its directory relative to root.
@@ -262,4 +289,117 @@ func writeProfile(out, dir string, keys []string, blocks map[string]block) error
 		name = "root"
 	}
 	return os.WriteFile(filepath.Join(out, name+".out"), []byte(b.String()), 0o644)
+}
+
+// exclusion is one named, reasoned range of a file's lines.
+type exclusion struct {
+	source     string // file:line of the entry, for errors
+	file       string // path relative to the root
+	start, end int
+	reason     string
+}
+
+func readExclusions(name string) ([]exclusion, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	var entries []exclusion
+	scanner := bufio.NewScanner(file)
+	for line := 1; scanner.Scan(); line++ {
+		text := strings.TrimSpace(scanner.Text())
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		source := fmt.Sprintf("%s:%d", name, line)
+		where, reason := text, ""
+		if i := strings.IndexAny(text, " \t"); i >= 0 {
+			where, reason = text[:i], strings.TrimSpace(text[i:])
+		}
+		if reason == "" {
+			return nil, fmt.Errorf("%s: exclusion has no reason", source)
+		}
+		path, lines, ok := strings.Cut(where, ":")
+		first, last, ranged := strings.Cut(lines, "-")
+		start, startErr := strconv.Atoi(first)
+		end, endErr := strconv.Atoi(last)
+		if !ok || !ranged || startErr != nil || endErr != nil || start < 1 || end < start || !strings.HasSuffix(path, ".go") || filepath.IsAbs(path) || strings.Contains(path, "..") {
+			return nil, fmt.Errorf("%s: want dir/file.go:start-end reason", source)
+		}
+		entries = append(entries, exclusion{source: source, file: filepath.ToSlash(path), start: start, end: end, reason: reason})
+	}
+	return entries, scanner.Err()
+}
+
+// exclude drops every block lying wholly within an entry and returns the
+// statements dropped. Stale entries, partial overlaps and blocks matched
+// twice are errors.
+func exclude(blocks map[string]block, modules map[string]string, entries []exclusion) (int, error) {
+	matched := make([]int, len(entries))
+	drop := map[string]bool{}
+	dropped := 0
+	for key, b := range blocks {
+		file, position, _ := strings.Cut(key, ":")
+		rel, ok := relativeFile(file, modules)
+		if !ok {
+			continue
+		}
+		start, end, err := blockLines(position)
+		if err != nil {
+			return 0, fmt.Errorf("block %s: %w", key, err)
+		}
+		for i, e := range entries {
+			if e.file != rel || end < e.start || start > e.end {
+				continue
+			}
+			if start < e.start || end > e.end {
+				return 0, fmt.Errorf("%s: block %s only partly overlaps the excluded lines", e.source, key)
+			}
+			if drop[key] {
+				return 0, fmt.Errorf("%s: block %s is already excluded by another entry", e.source, key)
+			}
+			if b.covered {
+				return 0, fmt.Errorf("%s: block %s is covered, so it needs no exclusion", e.source, key)
+			}
+			drop[key] = true
+			matched[i]++
+			dropped += b.statements
+		}
+	}
+	for i, e := range entries {
+		if matched[i] == 0 {
+			return 0, fmt.Errorf("%s: stale exclusion matches no block", e.source)
+		}
+	}
+	for key := range drop {
+		delete(blocks, key)
+	}
+	return dropped, nil
+}
+
+// relativeFile maps a profile's import path to its path relative to the root.
+func relativeFile(file string, modules map[string]string) (string, bool) {
+	module := owner(file, modules)
+	if module == "" {
+		return "", false
+	}
+	rest := strings.TrimPrefix(strings.TrimPrefix(file, module), "/")
+	if dir := modules[module]; dir != "." {
+		return dir + "/" + rest, true
+	}
+	return rest, true
+}
+
+// blockLines reads the start and end lines of a "l.c,l.c" block position.
+func blockLines(position string) (int, int, error) {
+	from, to, ok := strings.Cut(position, ",")
+	startText, _, okStart := strings.Cut(from, ".")
+	endText, _, okEnd := strings.Cut(to, ".")
+	start, startErr := strconv.Atoi(startText)
+	end, endErr := strconv.Atoi(endText)
+	if !ok || !okStart || !okEnd || startErr != nil || endErr != nil || end < start {
+		return 0, 0, errors.New("malformed block position")
+	}
+	return start, end, nil
 }
