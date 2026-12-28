@@ -18,7 +18,10 @@
   other profile's originals, whose custody it cannot open. Select the epoch
   before or with the popup rollout: selecting it changes the start profile,
   so popup flows issued in the preceding five minutes can no longer complete
-  or be retired.
+  or be retired. A claim is never released by the library: to move a provider
+  client to the other popup profile, drain the old profile's originals, then
+  reset `provider_authorities.onetap_popup_profile` to NULL as an operator
+  step before the new profile serves.
 - A redirect-mode One Tap start (`NewOneTapRedirectStartService`) can now
   select `OneTapStartConfig.ProviderAuthority`: a provider disable fences its
   starts and callbacks, and `RetireDisabledProviderOrigin`,
