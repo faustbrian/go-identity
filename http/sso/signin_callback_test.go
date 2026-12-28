@@ -248,7 +248,9 @@ func testEnterpriseCallbackOriginalFlow(t *testing.T, installedProvider string) 
 		before := probe.calls
 		recorder := deliverytest.NewRecorder()
 		early.ServeHTTP(recorder, r)
-		if probe.calls != before || len(recorder.Result().Cookies()) != 0 || recorder.Result().Header.Get("Location") != "" {
+		// 200 proves the request passed admission and the early write
+		// committed, so the guard, not a refusal, kept native work out.
+		if recorder.Code != http.StatusOK || probe.calls != before || len(recorder.Result().Cookies()) != 0 || recorder.Result().Header.Get("Location") != "" {
 			t.Fatal(write, "an early commit still completed native OIDC or delivered", recorder.Code, probe.calls-before)
 		}
 	}

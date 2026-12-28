@@ -298,7 +298,9 @@ func proveSAMLHTTPSelectedFlow(t *testing.T, omitRelay bool) {
 		before := completeCalls
 		recorder := deliverytest.NewRecorder()
 		early.ServeHTTP(recorder, r)
-		if completeCalls != before || recorder.Result().Header.Get("Location") != "" {
+		// 200 proves the request passed admission and the early write
+		// committed, so the guard, not a refusal, kept native work out.
+		if recorder.Code != http.StatusOK || completeCalls != before || recorder.Result().Header.Get("Location") != "" {
 			t.Fatal(write, "an early commit still completed native SAML or redirected", recorder.Code, completeCalls-before)
 		}
 		for _, cookie := range recorder.Result().Cookies() {

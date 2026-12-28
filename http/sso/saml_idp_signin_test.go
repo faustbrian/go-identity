@@ -15,6 +15,7 @@ import (
 	authentication "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/deliverytest"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -365,4 +366,30 @@ func TestSAMLIDPHTTPNativeDenialNeverEmitsCookiesOrRedirect(t *testing.T) {
 			t.Fatal("confirmation did not follow authenticated native attribution")
 		}
 	})
+}
+
+// An operation middleware that commits the response early leaves no way to
+// deliver the arrival's confirmation custody, so native preparation must
+// never run and no frontchannel cookie may be set.
+func TestSAMLIDPHTTPEarlyCommitNeverPreparesAnUndeliverableArrival(t *testing.T) {
+	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+		f := newSAMLIDPHTTPFixture(t)
+		op, err := NewSAMLIDPInitiatedOperation(f.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		early, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: f.config.Network, HandlerTimeout: time.Second,
+			CORS: []identityhttp.CORSRoutePolicy{f.config.NavigationPolicy()}, Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}},
+			[]identityhttp.OperationDescriptor{op}, deliverytest.EarlyWrite("sso/saml", write))
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorder := deliverytest.NewRecorder()
+		early.ServeHTTP(recorder, f.request(samlIDPTestIssuer, f.arrivalForm()))
+		// 200 proves the request passed admission and the early write
+		// committed, so the guard, not a refusal, kept native work out.
+		if recorder.Code != http.StatusOK || f.arrivals != 0 || len(recorder.Result().Cookies()) != 0 || recorder.Result().Header.Get("Location") != "" {
+			t.Fatal(write, "an early commit still prepared an IdP-initiated arrival or delivered", recorder.Code, f.arrivals)
+		}
+	}
 }

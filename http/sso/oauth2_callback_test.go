@@ -188,7 +188,9 @@ func TestEnterpriseOAuth2CallbackPreservesNativeIssuerSettlementAndCookieCustody
 		before := len(probe.completed)
 		recorder := deliverytest.NewRecorder()
 		early.ServeHTTP(recorder, r)
-		if len(probe.completed) != before || len(recorder.Result().Cookies()) != 0 || recorder.Result().Header.Get("Location") != "" {
+		// 200 proves the request passed admission and the early write
+		// committed, so the guard, not a refusal, kept native work out.
+		if recorder.Code != http.StatusOK || len(probe.completed) != before || len(recorder.Result().Cookies()) != 0 || recorder.Result().Header.Get("Location") != "" {
 			t.Fatal(write, "an early commit still completed native OAuth2 or delivered", recorder.Code, len(probe.completed)-before)
 		}
 	}
