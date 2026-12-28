@@ -78,7 +78,11 @@ ALTER TABLE identity.commands VALIDATE CONSTRAINT identity_signup_output_disposi
 		previous = step.Version()
 		for i, want := range required {
 			if step.Name() != want.name {
-				continue
+				composing, ok := composingPreparationStep(want.name)
+				if !ok || step.Name() != composing.name {
+					continue
+				}
+				want = composing
 			}
 			expected, err := migrations.NewMigration(step.Version(), want.name, migrations.TransactionModeDefault, want.sql, "")
 			if err != nil || seen[i] || step != expected {

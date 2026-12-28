@@ -27,7 +27,7 @@ func (s UserAnonymizePasswordChangeOutputMigrationSource) Load(ctx context.Conte
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	expand, err := migrations.NewMigration(s.Version, "identity_password_change_output_disposition", migrations.TransactionModeDefault, passwordChangeOutputDispositionSQL, "")
+	expand, err := migrations.NewMigration(s.Version, "identity_password_change_output_disposition_composing", migrations.TransactionModeDefault, passwordChangeOutputComposingSQL, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}

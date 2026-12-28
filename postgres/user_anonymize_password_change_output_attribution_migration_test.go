@@ -69,7 +69,7 @@ func TestUserAnonymizePasswordChangeOutputAttributionMigrationRejectsUnqualified
 	}
 	for _, name := range []string{
 		"identity_request_keys", "identity_request_key_preparation", "identity_command_preparation",
-		"identity_user_anonymize_fence", "identity_password_change_output_disposition",
+		"identity_user_anonymize_fence", "identity_password_change_output_disposition_composing",
 		"identity_password_change_output_retention",
 	} {
 		t.Run(name, func(t *testing.T) {

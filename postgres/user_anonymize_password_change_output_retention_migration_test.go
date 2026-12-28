@@ -74,7 +74,7 @@ func TestUserAnonymizePasswordChangeOutputRetentionMigrationRejectsUnqualifiedHi
 		}
 	}
 	// Retention cannot silently adopt substituted mapping or disposition owners.
-	for _, name := range []string{"identity_request_keys", "identity_request_key_preparation", "identity_command_preparation", "identity_command_preparation_admission", "identity_user_anonymize_fence", "identity_user_anonymize_fence_validate", "identity_password_change_output_disposition", "identity_password_change_output_disposition_validate"} {
+	for _, name := range []string{"identity_request_keys", "identity_request_key_preparation", "identity_command_preparation", "identity_command_preparation_admission", "identity_user_anonymize_fence", "identity_user_anonymize_fence_validate", "identity_password_change_output_disposition_composing", "identity_password_change_output_disposition_validate"} {
 		t.Run(name, func(t *testing.T) {
 			for i, old := range base {
 				if old.Name() != name {

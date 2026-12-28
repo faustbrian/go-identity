@@ -27,7 +27,7 @@ func (s UserAnonymizeSignupOutputMigrationSource) Load(ctx context.Context) ([]m
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	expand, err := migrations.NewMigration(s.Version, "identity_signup_output_disposition", migrations.TransactionModeDefault, signupOutputDispositionSQL, "")
+	expand, err := migrations.NewMigration(s.Version, "identity_signup_output_disposition_composing", migrations.TransactionModeDefault, signupOutputComposingSQL, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}

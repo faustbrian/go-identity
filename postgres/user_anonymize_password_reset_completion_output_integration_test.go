@@ -376,14 +376,27 @@ SELECT c.tenant_id,c.cascade_id,c.generation,m.ordinality-1,m.entry->>'consumer_
 		if err := RequireResetCompletionDeclarationRetention(ctx, pool); err != nil {
 			t.Fatal("an idempotent declaration copy lost retention", err)
 		}
-		// A reset output step selected after the widening reinstalls the
-		// profile-2 guard; the copy ordered after it widens it again.
+		// The composing phone step selected after the widening keeps it, so
+		// the declaration stays retained whatever order the two arrive in.
 		phone, err := (UserAnonymizePhoneResetCompletionOutputMigrationSource{Version: 25, ValidationVersion: 26}).Load(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Raw().Exec(ctx, phone[0].UpSQL()); err != nil {
 			t.Fatal("rerun a later reset output step", err)
+		}
+		if err := RequireResetCompletionDeclarationRetention(ctx, pool); err != nil {
+			t.Fatal("the composing phone step narrowed a widened guard", err)
+		}
+		// A database that ran the original whole-replace phone step after the
+		// widening holds the profile-2 guard until the declaration copy
+		// ordered after it widens it again.
+		legacy, err := UserAnonymizePasswordOutputLegacyLedger(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, legacy[6].UpSQL()); err != nil {
+			t.Fatal("rerun the legacy phone step", err)
 		}
 		if err := RequireResetCompletionDeclarationRetention(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
 			t.Fatal("a reinstalled profile-2 guard still read as retained", err)
@@ -427,10 +440,20 @@ INSERT INTO identity_password.replacements(tenant_id,command_id,purpose,user_id,
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
-		// With a profile-4 output erased, a later reset output step validates
-		// only once a copy widened its reinstalled shape in between.
+		// With a profile-4 output erased, the composing phone step keeps the
+		// widened shape, so its validation holds without any further copy.
 		if _, err := pool.Raw().Exec(ctx, phone[0].UpSQL()); err != nil {
 			t.Fatal("rerun the later reset output expansion", err)
+		}
+		kept := begin(t)
+		if _, err := kept.Exec(ctx, phone[1].UpSQL()); err != nil {
+			t.Fatal("the composing phone step narrowed the shape under an erased profile-4 output", err)
+		}
+		_ = kept.Rollback(ctx)
+		// The original whole-replace phone step reinstalls the profile-2
+		// shape, which validates only once a copy widened it in between.
+		if _, err := pool.Raw().Exec(ctx, legacy[6].UpSQL()); err != nil {
+			t.Fatal("rerun the legacy reset output expansion", err)
 		}
 		probe := begin(t)
 		if _, err := probe.Exec(ctx, phone[1].UpSQL()); err == nil {

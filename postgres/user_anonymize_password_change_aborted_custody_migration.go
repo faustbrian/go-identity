@@ -48,7 +48,11 @@ func (s UserAnonymizePasswordChangeAbortedCustodyMigrationSource) Load(ctx conte
 		previous = step.Version()
 		for i, want := range required {
 			if step.Name() != want.name {
-				continue
+				composing, ok := composingPreparationStep(want.name)
+				if !ok || step.Name() != composing.name {
+					continue
+				}
+				want = composing
 			}
 			exact, e := migrations.NewMigration(step.Version(), want.name, migrations.TransactionModeDefault, want.sql, "")
 			if e != nil || seen[i] || step != exact {

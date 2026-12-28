@@ -26,7 +26,7 @@ func (s UserAnonymizePhoneResetCompletionOutputMigrationSource) Load(ctx context
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	expand, err := migrations.NewMigration(s.Version, "identity_phone_reset_output_disposition", migrations.TransactionModeDefault, phoneResetCompletionOutputDispositionSQL, "")
+	expand, err := migrations.NewMigration(s.Version, "identity_phone_reset_output_disposition_composing", migrations.TransactionModeDefault, phoneResetCompletionOutputComposingSQL, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}

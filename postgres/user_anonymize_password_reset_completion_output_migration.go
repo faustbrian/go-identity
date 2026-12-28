@@ -26,7 +26,7 @@ func (s UserAnonymizePasswordResetCompletionOutputMigrationSource) Load(ctx cont
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	expand, err := migrations.NewMigration(s.Version, "identity_password_reset_output_disposition", migrations.TransactionModeDefault, passwordResetCompletionOutputDispositionSQL, "")
+	expand, err := migrations.NewMigration(s.Version, "identity_password_reset_output_disposition_composing", migrations.TransactionModeDefault, passwordResetCompletionOutputComposingSQL, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
