@@ -46,6 +46,14 @@ func TestSecurityKeyStepUpOptionsRateIsItsOwnDimension(t *testing.T) {
 	if out, err := l.AdmitSecurityKeyAssertOptionsIP(context.Background(), facts); err != nil || !out.Allowed {
 		t.Fatal("step-up options spent the login arm's pre-auth budget", err)
 	}
+	// Each bucket limits on its own: the exhausted address refuses a new
+	// subject, and the exhausted subject is refused from a new address.
+	if _, err := l.AdmitSecurityKeyStepUpOptions(context.Background(), facts, "user-c"); !errors.Is(err, identityhttp.ErrRateLimited) {
+		t.Fatal("the address bucket did not limit a new subject", err)
+	}
+	if _, err := l.AdmitSecurityKeyStepUpOptions(context.Background(), safeFacts(t, "198.51.100.4"), "user-a"); !errors.Is(err, identityhttp.ErrRateLimited) {
+		t.Fatal("the subject bucket did not limit a new address", err)
+	}
 	other := safeFacts(t, "198.51.100.3")
 	for i := range 20 {
 		if out, err := l.AdmitSecurityKeyStepUpOptions(context.Background(), other, "user-b"); err != nil || !out.Allowed {
