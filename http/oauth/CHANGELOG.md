@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Client-visible contract change:** provider refresh
+  (`/v1/account/refresh-token`) answers an original outcome that is not
+  known yet with 202 `{"error":"unknown","commandID":...}`, instead of
+  503. Repeat the same account and version; it never starts a second
+  exchange. 503 now means only an outage with no known outcome. Access
+  token, logout and account unlink are unchanged.
+
 - `OneTapAssertionCallbackConfig.RecoverLink` now takes the callback input
   and is bound to the original flow cookie, because a committed link ends the
   session that started it; a retried callback within the flow's lifetime

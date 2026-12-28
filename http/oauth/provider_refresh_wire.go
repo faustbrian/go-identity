@@ -44,9 +44,8 @@ func providerRefreshWire(cookie string, origin identityhttp.Origin) *identityhtt
 		"400": response("Invalid request.", failure("invalid_request")), "403": response("Refresh denied.", failure("denied")),
 		"409": response("The selected native grant version conflicts.", failure("conflict")),
 		"429": response("The shared provider budget is exhausted.", failure("rate_limited")),
-		"503": response("Unavailable or original outcome unknown; the same account and version never start a second possible exchange.", map[string]any{
-			"oneOf": []any{failure("unavailable"), unknown},
-		}),
+		"202": response("The original outcome is not known yet; repeat the same account and version, which never start a second possible exchange.", unknown),
+		"503": response("An outage with no known outcome.", failure("unavailable")),
 	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	const schemeName = "ProviderRefreshSession"

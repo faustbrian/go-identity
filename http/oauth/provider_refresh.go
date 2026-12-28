@@ -133,7 +133,7 @@ func newProviderRefreshOperation(c ProviderRefreshConfig) (identityhttp.Operatio
 			return nil
 		},
 		Handle: c.serveRefresh,
-		Reject: rejectProviderRefresh,
+		Reject: rejectRefreshAttempt,
 	})
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
@@ -235,17 +235,17 @@ type refreshResponse struct {
 
 func (c ProviderRefreshConfig) serveRefresh(w http.ResponseWriter, r *http.Request, s providerRefreshState) {
 	if s.session.ValidateAt(c.Now()) != nil {
-		rejectProviderRefresh(w, r, identity.ForbiddenError{})
+		rejectRefreshAttempt(w, r, identity.ForbiddenError{})
 		return
 	}
 	result, err := c.Service.RefreshProvider(r.Context(), s.request)
 	if err := providerRefreshOutcomeError(err, r.Context().Err(), s.session.ValidateAt(c.Now()) == nil); err != nil {
-		rejectProviderRefresh(w, r, err)
+		rejectRefreshAttempt(w, r, err)
 		return
 	}
 	id, err := identity.ParseCommandID(string(result.CommandID))
 	if err != nil || result.BeforeVersion != s.request.ExpectedVersion || result.AfterVersion != result.BeforeVersion+1 || result.Rejected != result.AccessExpiresAt.IsZero() {
-		rejectProviderRefresh(w, r, identityhttp.ErrUnavailable)
+		rejectRefreshAttempt(w, r, identityhttp.ErrUnavailable)
 		return
 	}
 	response := refreshResponse{CommandID: id, BeforeVersion: result.BeforeVersion, AfterVersion: result.AfterVersion, Outcome: "refreshed"}
@@ -278,7 +278,20 @@ type refreshErrorResponse struct {
 	CommandID identity.CommandID `json:"commandID,omitempty"`
 }
 
-func rejectProviderRefresh(w http.ResponseWriter, _ *http.Request, err error) {
+// rejectProviderRefresh is the shared provider-account rejection, which still
+// answers an unknown original outcome with 503 and its command.
+func rejectProviderRefresh(w http.ResponseWriter, r *http.Request, err error) {
+	rejectProviderOutcome(w, r, err, http.StatusServiceUnavailable)
+}
+
+// rejectRefreshAttempt rejects the refresh route, where an unknown original
+// outcome is 202 with its command: repeat the same account and version, never
+// start a second exchange. 503 stays for an outage with no known outcome.
+func rejectRefreshAttempt(w http.ResponseWriter, r *http.Request, err error) {
+	rejectProviderOutcome(w, r, err, http.StatusAccepted)
+}
+
+func rejectProviderOutcome(w http.ResponseWriter, _ *http.Request, err error, unknownStatus int) {
 	status := http.StatusServiceUnavailable
 	out := refreshErrorResponse{Error: "unavailable"}
 	switch {
@@ -297,7 +310,7 @@ func rejectProviderRefresh(w http.ResponseWriter, _ *http.Request, err error) {
 			status, out.Error = http.StatusBadRequest, "invalid_request"
 		} else if unknown, ok := errors.AsType[identity.UnknownCommitError](err); ok {
 			if id, invalid := identity.ParseCommandID(string(unknown.CommandID)); invalid == nil {
-				out.Error, out.CommandID = "unknown", id
+				status, out.Error, out.CommandID = unknownStatus, "unknown", id
 			}
 		}
 	}
