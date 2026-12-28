@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `OrganizationDeletionClosureConfiguration.SCIMCascade` has the
+  organization deletion reconciler delete a deleted organization's SCIM
+  connections, managed and bootstrap, through the SCIM connection deletion
+  cascade as the closure's service account, with SSO's acknowledgement
+  produced for it. It requires `SCIMConnectionDeletionFinalization`,
+  `DirectorySync` and the scim consumer, and SSO producer keys equal to the
+  finalization's `SSOKeys`; it installs SSO's source retirement and absent
+  source storage. Connections with a blocked Bulk child or a standalone
+  preparation stay pending.
+
 - `StoreConfiguration.HTTPMFAOTPActiveStepUp` selects the authenticated
   `X-MFA-Variant: step-up` arms of `POST /v1/mfa/otp-send` and
   `POST /v1/mfa/otp-verify` over the graph's OTP step-up. Its purposes must

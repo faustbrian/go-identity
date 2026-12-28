@@ -101,6 +101,13 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 		}
 	}
 	catalog = append(catalog, generation)
+	if f.organization != nil && f.organization.deletion != nil && f.organization.deletion.scimCascade != nil {
+		history, err := organizationDeletionSCIMAcknowledgementMigrationHistory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, history)
+	}
 	if profile.groups == nil && profile.users == nil {
 		return catalog, nil
 	}
@@ -248,4 +255,25 @@ func ensureDirectoryMembershipHistory(ctx context.Context, catalog []migrationHi
 		return nil, err
 	}
 	return append(catalog, history), nil
+}
+
+// organizationDeletionSCIMAcknowledgementHistory is the SSO storage the
+// organization deletion SCIM cascade's acknowledgement needs, after the
+// directory sync generations: the source retirement proofs and the absent
+// source proofs with their guards.
+const organizationDeletionSCIMAcknowledgementHistory = "identity_sso_organization_deletion_scim"
+
+func organizationDeletionSCIMAcknowledgementMigrationHistory(ctx context.Context) (migrationHistory, error) {
+	history := migrationHistory{namespace: organizationDeletionSCIMAcknowledgementHistory, owners: map[migrations.Version]ModuleID{}}
+	if err := appendEnterpriseMigration(ctx, &history, "sso/postgres", ssopg.DirectorySyncSourceRetirementMigrationSource{Version: 1},
+		migrationGuard{version: 1, schema: "sso_providers", tables: []string{"directory_sync_source_retirements"},
+			functions: []string{"require_directory_sync_source_not_retired"}}); err != nil {
+		return migrationHistory{}, err
+	}
+	if err := appendEnterpriseMigration(ctx, &history, "sso/postgres", ssopg.OrganizationDeletionSCIMAcknowledgementMigrationSource{Version: 2},
+		migrationGuard{version: 2, schema: "sso_providers", tables: []string{"directory_sync_absent_source_acknowledgements"},
+			functions: []string{"directory_source_lock_key", "require_directory_source_not_absent"}}); err != nil {
+		return migrationHistory{}, err
+	}
+	return history, nil
 }

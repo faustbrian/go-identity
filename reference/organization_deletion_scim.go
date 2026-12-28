@@ -20,6 +20,13 @@ func (d *organizationDeletionState) reconcileSCIM(ctx context.Context, f Feature
 	// Managed connection storage is composed exactly when the managed SCIM
 	// histories are, the predicate managedSCIMReadMigrationCatalog installs by.
 	managed := feats.httpManagedSCIMRead != nil || feats.httpManagedSCIMCreate != nil || feats.httpManagedSCIMUsers != nil || feats.httpManagedSCIMConnectionReconcile != nil || feats.scimDeletionHistory != 0
+	if d.scimCascade != nil && (!acknowledged(scimpg.OrganizationDeletionSCIMConsumerID) || !acknowledged(scimpg.OrganizationDeletionOrganizationConsumerID)) {
+		// Delete the organization's connections first, in their own
+		// transactions; the observers below then find them deleted.
+		if err := d.scimCascade.drive(ctx, d, r); err != nil {
+			return err
+		}
+	}
 	scope := scimpg.OrganizationDeletionScope{TenantID: d.tenant, OrganizationID: string(r.OrganizationID), CascadeID: identity.CascadeID(r.CascadeID), Generation: r.Generation, ContractVersion: 1, EventProfile: profile, EventID: event}
 	for _, consumer := range []struct {
 		id  string

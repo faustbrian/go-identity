@@ -68,6 +68,10 @@ type OrganizationDeletionConfiguration struct {
 // writes in the one PostgreSQL database the graph owns, so its effect and its
 // acknowledgement commit together.
 type OrganizationDeletionClosureConfiguration struct {
+	// SCIMCascade, when set, deletes the deleted organization's SCIM
+	// connections through their connection deletion cascade before the scim
+	// consumers observe them; see OrganizationDeletionSCIMCascadeConfiguration.
+	SCIMCascade             *OrganizationDeletionSCIMCascadeConfiguration
 	ActorID                 identity.ActorID
 	Authorization           authorization.Service
 	EvidenceKey             identity.LifecycleAcknowledgementEvidenceKey
@@ -232,8 +236,11 @@ type organizationDeletionState struct {
 	// waivers is the privacy administrator's waiver owner.
 	waivers    *organizationpg.DeletionWaiverService
 	cascadeKey [32]byte
-	mu         sync.Mutex
-	plans      *organizationpg.DeletionPlanService
+	// scimCascade deletes the organization's SCIM connections; nil when
+	// Closure.SCIMCascade is not selected.
+	scimCascade *organizationDeletionSCIMCascade
+	mu          sync.Mutex
+	plans       *organizationpg.DeletionPlanService
 }
 
 func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, envelopeKeys envelope.KeyProvider, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService, totp *passwordpg.ActionPrimarySource) (*organizationDeletionState, error) {

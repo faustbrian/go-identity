@@ -1398,6 +1398,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if err := composeOrganizationDeletionSCIMCascade(c, d, organizationOwner, scimFinalization); err != nil {
+		return err
+	}
 	defer func() {
 		if !retainedResetHTTP {
 			impersonationOwner.close()
