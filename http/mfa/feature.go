@@ -286,7 +286,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 			policy.Mode = identityhttp.CSRFSessionState
 			policy.TokenHeader = "X-CSRF-Token"
-			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil || c.PhonePasswordTOTPVerify != nil {
+			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil || c.PhonePasswordTOTPVerify != nil || c.OAuthTOTPVerify != nil {
 				policy.Mode = identityhttp.CSRFVariantOriginSessionState
 			}
 		}
@@ -297,7 +297,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 			policy.Mode = identityhttp.CSRFSessionState
 			policy.TokenHeader = "X-CSRF-Token"
-			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil || c.PhonePasswordTOTPVerify != nil {
+			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil || c.PhonePasswordTOTPVerify != nil || c.OAuthTOTPVerify != nil {
 				policy.Mode = identityhttp.CSRFVariantOriginSessionState
 			}
 		}
