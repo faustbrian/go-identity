@@ -128,6 +128,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The redaction guard reads the base's allowlist.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -136,11 +138,34 @@ jobs:
         run: |
           (cd impersonation && go test -run='^$' -fuzz='^FuzzReasonAndScope$' -fuzztime=3s -timeout=60s .)
           (cd oauth/onetap && go test -run='^$' -fuzz='^FuzzCSRF$' -fuzztime=3s -timeout=60s .)
-      # check.sh builds tools/cmd/gosecpkg for its gosec step and the coverage
-      # job builds tools/cmd/covmerge; their tests run here, outside the module
+      # check.sh builds tools/cmd/gosecpkg for its gosec step, the coverage
+      # job builds tools/cmd/covmerge and the step below builds
+      # tools/cmd/redactguard; their tests run here, outside the module
       # shards, since tools/ is not a checked module.
       - name: CI tool tests
-        run: (cd tools && GOWORK=off go test ./cmd/gosecpkg ./cmd/covmerge)
+        run: (cd tools && GOWORK=off go test ./cmd/gosecpkg ./cmd/covmerge ./cmd/redactguard)
+      # Every type that redacts Format must refuse JSON and text, and every
+      # struct holding a redacted value must redact Format itself, including
+      # one under an unexported field, which fmt prints raw. The guard loads
+      # every workspace module. Its [baseline] only shrinks: against the
+      # base's allowlist, an added baseline entry fails. A base that
+      # predates the allowlist has nothing to compare; a base that cannot
+      # be read fails.
+      - name: Redaction guard
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/redactguard" ./cmd/redactguard)
+          mapfile -t patterns < <(awk '/^use \(/ {f = 1; next} f && /^\)/ {f = 0} f {print $1 "/..."}' go.work)
+          ratchet=()
+          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
+            git cat-file -e "$BASE^{commit}"
+            if git cat-file -e "$BASE:.redaction-allowlist" 2>/dev/null; then
+              git show "$BASE:.redaction-allowlist" >"$RUNNER_TEMP/base-allowlist"
+              ratchet=(-baseline-from "$RUNNER_TEMP/base-allowlist")
+            fi
+          fi
+          "$RUNNER_TEMP/redactguard" -allowlist .redaction-allowlist "${ratchet[@]}" "${patterns[@]}"
       # Every coverage exclusion is anchored to its function's text, so an
       # edit that drifts one fails here, in the change that made it, without
       # coverage profiles; the scheduled coverage job checks the blocks.

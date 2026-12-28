@@ -1,0 +1,814 @@
+# Types exempt from tools/cmd/redactguard, one "importpath.Type reason"
+# per line, under one of two sections.
+#
+# [reviewed] holds exemptions decided in review. A new exemption goes
+# here, with a reason that says why the type may print, log or encode
+# what it holds.
+#
+# [baseline] is the gap the guard started from on 2026-12-29. It only
+# shrinks: CI fails when a change adds an entry its base did not list,
+# and when an entry exempts nothing. Remove an entry once its type
+# passes.
+
+[reviewed]
+
+[baseline]
+github.com/faustbrian/go-identity.Account baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AccountAccessSnapshot baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountLinkChange baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AccountLinkCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AccountLinkMutation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AccountLinkPreparationCommand baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountLinkProofSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountLinkQuery baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountLinkRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountLinkState baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AccountListResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountSnapshot baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountUnlinkMutation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AccountUnlinkPlan baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountUnlinkPreparationCommand baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountUnlinkProofSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountUnlinkRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.AccountUnlinkState baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AdminUserDeleteRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.AfterHookInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.BeforeHookInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.BeforeHookResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.CommandResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.CredentialAuthorityRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.CredentialRef baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.DeletionConfirmCommandSpec baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.DeletionRequestCommandSpec baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.DirectoryUserImportCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.DirectoryUserImportSnapshot baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.ExportErasureRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.GlobalAuthorityAdvanceCommandSpec baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.HookEnrichment baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.HookField baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.Identifier baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierAccessPlan baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierAccessSnapshot baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierChange baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierChangeRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.IdentifierCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierLoginMethod baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierMutation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierPrimarySelection baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierProofSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.IdentifierReceipt baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.IdentifierState baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.LifecycleAcknowledgementRecordV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.LifecycleAcknowledgementSpecV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.LifecycleCascadeAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.LoginMethod baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.PrivacyExportConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.PrivacyExportDownloadProofSpec baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportFragmentV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportPortableRowV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportPortableSpecV1 baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.PrivacyExportProofSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.PrivacyExportRecoveryRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.PrivacyExportRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.PrivacyExportRequestCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportRequestReceipt baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportSealedManifestRecordV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportSealedManifestSpecV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportSnapshotRecordV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.PrivacyExportSnapshotSpecV1 baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.ProfileGetResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.ProfileRecord baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.ProfileUpdateResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity.UserAnonymizeCommandSpec baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.UserProfile baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity.Verification baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/anonymous/postgres.CleanupItem baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/anonymous/postgres.CleanupResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.AdministrativeGetRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.AdministrativeListRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.AtomicVerificationRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.AtomicVerificationResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.Authentication baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.AuthenticatorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.ConfigurationAuthorityBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.CreateRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.CurrentAuthority baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.DeleteExpiredRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.DeletionKeyCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.DeletionKeyResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.Digest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.GetRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.GetResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/apikey.ListRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.ListResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/apikey.OrganizationCreateRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.OrganizationPositiveProjectionLookup baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.OrganizationSourceAuthorityBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.OrganizationSourceAuthorityObservation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.PermissionReductionDecision baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.PermissionReductionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/apikey.PermissionReductionUnknownError baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.PositiveProjectionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.PositiveProjectionLookup baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.PositiveProjectionPublication baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.Record baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.RecoveryRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.RequestAuthenticationRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.RequestAuthenticationResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.RequestHeader baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.Revocation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.Rotation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.SourceAuthorityBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.SourceAuthorityObservation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.UpdateRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.UpdateResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.VerificationReconcileQuery baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey.VerificationResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.DeletionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.OrganizationArchiveConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.OrganizationDeletionAPIKeyResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/apikey/postgres.OrganizationPermissionReductionStoreConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.PermissionNarrowingConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.PermissionReductionStoreConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.ServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.UserAnonymizationConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/postgres.UserAnonymizationResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/apikey/valkey.Config baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/apikey/valkey.OrganizationDeletionCacheScope baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/delivery.AdmissionUnknownError baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery.CancelRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/delivery.EnqueueScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery.MutationScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery.OutcomeUnknownError baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery.ReceiptRecordRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/delivery.ReconcileRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/delivery.ReconcileScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery.SignedReceiptCallback baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery.StatusGetRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/delivery.StatusScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.CancelCommandRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.EnqueueCommandRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.EnqueueConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.OrganizationDeletionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.OrganizationDeletionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/delivery/postgres.ReceiptAuthenticationConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.ReceiptCommandRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.ReceiptKeyProfile baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.ReconciliationConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.ReconciliationProvider baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.SignedReceiptCallback baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.UserAnonymizeDeliveryCompletionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.UserAnonymizeDeliveryCompletionResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.UserAnonymizePayloadConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/delivery/postgres.WorkerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/email.AdministrativeReadAuditConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/email.LifecycleCheckpointCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/email.LifecycleCheckpointResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http.MetadataConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http.TransportPolicy baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/anonymous.FeatureConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/apikey.Config baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/apikey.FeatureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/apikey.RequestAuthenticatorConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/authorization.Config baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/email.CurrentAddressChangeConfirmation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/email.CurrentAddressChangeRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/mfa.ListConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauth.FeatureConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/oauth.LogoutResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauth.ProviderInfoResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.DeviceFeatureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.FeatureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.HumanAuthorizationConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.OAuthDiscoveryConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.OAuthJWKSConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.OIDCLogoutConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.OIDCReadFeatureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.ProtectedResourceMetadataConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver.PublicAuthorizationOptions baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/oauthserver/base.FeatureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/oauthserver/internal/transport.FeatureConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/organization.DeletionOperationRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/organization.DeletionPlanOperationRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/organization.MFAPasswordReadFeatureConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/organization.OAuthReadFeatureConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/organization.OrganizationFieldView baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/organization.OrganizationFieldsResponse baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/organization.PasskeyReadFeatureConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/otp.CheckConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/phone.RecoveryAttempt baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/phone.VerificationRecovery baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/platform.Config baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/platform.RoleCreate baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/platform.RoleUpdate baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/platform.StatementCreate baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/platform.StatementUpdate baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/scim.BulkFeatureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/scim.BulkOnlyFeatureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.AccountSetEnrollmentConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AccountSetEnrollmentResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AccountSetRebindConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AccountSetRebindResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AccountSetSelectionConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AccountSetSelectionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AdminUserAnonymizeConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AdminUserCreateInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.AdminUserGetInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.AdminUserListInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.AdminUserUpdateInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.AnonymousGetConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.AuditExportInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.CookieLabelUpdateConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.DeletionConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.DeletionRequestOutcome baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.DurableLastLoginMethodConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.GetAccountSetSelection baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.GetConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.GetEnrichmentResponse baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.GetResponse baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.LastLoginMethodConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyDownloadConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyDownloadInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyDownloadIssueInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyDownloadIssueResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyExportCancelConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyExportCancelInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyExportRequestConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyExportStatusConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.PrivacyExportStatusInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.ProfileFieldView baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.ProfileUpdateConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.ProfileView baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/http/session.RefreshConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.SelfSessionListConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.SignOutConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.TransferConsumeInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.TransferConsumption baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.TransferGenerateInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.TransferGeneration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/session.TransferOperationsConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.BreakGlassIssueConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.Config baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.DirectoryStartRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.DirectorySyncConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.DomainVerificationConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.EnforcementUpdateConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.EnforcementUpdateRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderCredentialsRotateConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderDeleteConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderDisableConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderEnableConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderInventoryConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderLogoutConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderRegisterOAuthConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderRegisterOIDCConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderRegisterSAMLConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderUpdateConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.ProviderUpdateRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.SAMLIDPSigninConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.SAMLLogoutConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.SAMLLogoutStartConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.SAMLSigninConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/http/sso.SigninBrowserConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/i18n.I18nResolveRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/i18n.I18nResolveResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/i18n.LocalizedError baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.MatchInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.MessageResolveInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.Parameter baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.Preference baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.PreferenceCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.PreferenceKey baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.PreferenceLifecycleCommand baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.PreferenceLifecycleResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.PreferenceOutcomeUnknownError baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.RenderPart baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.RenderedMessage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.ResolutionError baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.ResolveInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n.SafeParameter baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n/postgres.DeletionPreferenceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n/postgres.PreferenceAnonymizationResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n/postgres.PreferenceDeletionResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/i18n/postgres.UserAnonymizePreferenceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/identitytest.OTPMailRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/identitytest.PublicClientFixtureData baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/identitytest.StoreConformanceUsernameSeed baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/identitytest.VerificationMailRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/identitytest.VerifiedUserResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/impersonation/postgres.ActivationConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.ActivationResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.ApproveInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.Config baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/impersonation/postgres.DenyInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.KeyedStartCustody baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/impersonation/postgres.KeyedStartInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.ReasonAnonymizationResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/impersonation/postgres.RequestInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.RevokeInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.StartInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.StopInput baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.StopResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.StoppableActivationResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/impersonation/postgres.UseInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/impersonation/postgres.UserAnonymizeReasonConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/impersonation/postgres.UserAnonymizeReasonPage baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/magiclink/postgres.ConsumeConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/magiclink/postgres.RequestDeliveryConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/magiclink/postgres.SignupConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa.AuthorityRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa.FactorUpdateResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/mfa.OAuthCredentialBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa.SecurityKeyAssertOptionsResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/mfa.SecurityKeyOptionsResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/mfa.SecurityKeyStepUpOptionsResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/mfa.TrustedDevice baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa.TrustedDeviceRevocationResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/mfa/postgres.SecurityKeyAssertionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.SecurityKeyCompletionFactor baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.SecurityKeyEnrollmentConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeContinuationScopePage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeContinuationScopePageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeEnrollmentOutputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeMFACompletionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeMFACompletionResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeOTPEnrollmentOutputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeOTPFactorPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeOTPFactorPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeOTPOutputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeOTPReplacementOutputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeOTPVerificationPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeOTPVerificationPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeRecoveryPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeRecoveryPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeRecoveryRegenerationOutputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeRecoveryRegenerationOutputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeReplacementOutputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeRequestInputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeSecurityKeyPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeSecurityKeyVerificationPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeSecurityKeyVerificationPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPEnrollmentOutputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPFactorPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPFactorPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPReplacementOutputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPStepUpOutputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPStepUpOutputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPURIOutputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPURIOutputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPVerificationPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTOTPVerificationPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTrustedDevicePage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeTrustedDevicePageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/oauth.ExchangeResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/oauth/onetap.BrowserRedirectStartProjection baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/oauth/postgres.LogoutStartRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/oauth/postgres.OneTapBrowserStart baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/oauth/postgres.OneTapStartConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/oauth/postgres.ProxyPreviewConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/oauth/postgres.UserAnonymizationConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/oauth/postgres.UserAnonymizationResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/oauth/providers.AppleClientSecretResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/oauth/providers.AppleClientSecretSignerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/oauth/providers.AppleSigningKeyEnvelope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/oauth/proxy.ProductionCallbackConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/otp.CheckResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/otp/postgres.OTPAnonymizationCompletionConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/otp/postgres.OTPAnonymizationCompletionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/otp/postgres.PhoneEnrollmentIssuerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/otp/postgres.PhoneSignupSendConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/otp/postgres.UserAnonymizeDeliveryOrigin baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/otp/postgres.UserAnonymizeDeliveryOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password.AdminPasswordSetResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password.ChangeResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password.RequiredPasswordChangeSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password.VerifierConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.AccountUnlinkPrimaryConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.ActionPrimaryConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.DeletionPrimaryConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.EmailPrimaryConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.EmailRemovalConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.FirstPasswordResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.KeyedPasswordChangeConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.PasswordAnonymizationCompletionConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.PasswordAnonymizationCompletionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.PasswordChangeConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.PasswordChangeRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.PasswordCompromiseConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.PasswordCompromiseRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.PhoneRemovalNoticeConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.PrivacyExportProofIssuanceConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.SecurityKeyActivationPrimaryRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.SecurityKeyCompletionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.SignupDeliveryConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.SignupVerificationConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizeMFAPrimaryOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizeMaterialResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePasswordChangeOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePasswordChangeOutputProgressResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePasswordResetCompletionOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePasswordResetCompletionOutputProgressResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePasswordResetRequestOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePasswordResetRequestOutputProgressResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePhoneResetCompletionOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePhoneResetCompletionOutputProgressResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePhoneResetRequestInputOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePhoneResetRequestOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePhoneResetRequestOutputProgressResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizePrimaryConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizeReauthenticationRecordOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UserAnonymizeSigninRecordOrigins baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UsernameAvailabilityConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/password/postgres.UsernameRenameConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/phone.NumberRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/phone.SigninSendRequestSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.APIKeyDeletionAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.AccountLinkPreparationRefusal baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.AdminRoleServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.AdminUserDeleteServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.AnonymousCreationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.AnonymousDisposalIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.AnonymousDisposalSnapshot baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CapabilityIssuanceBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CapabilityIssuancePlan baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.CapabilityPlan baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CapabilityReservationBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CommandPlan baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.CommandQueryPolicy baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.Config baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CoordinatorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CreationRecoveryAlert baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CreationRecoveryDeadlineConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CreationUnitOfWorkConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.CredentialAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CredentialCompromiseIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CredentialCompromiseReceipt baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CredentialReplacementIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CredentialReplacementReceipt baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CredentialResetIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.CurrentAddressChangeConfirmationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.DeletionCascadeScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.DeletionConsumerAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.DeletionRequestState baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.DirectoryAuthorityAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.DirectoryAuthorityQuery baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.DirectoryAuthorityRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.DirectoryUserImportRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.EmailAnonymizationRetirementEffect baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailAnonymizationRetirementIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailAttachmentDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailAttachmentIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailDeletionRetirementEffect baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailDeletionRetirementIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailDeliveryIntentMetadata baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailDeliveryMetadata baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailExportLifecycleScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailRemovalDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailRemovalIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.EmailVerificationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.FirstPasswordIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.GlobalAuthorityAdvanceRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.GlobalAuthorityAdvanceServiceConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.ImpersonationApproverAdmission baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.MFACompletionPlan baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.MFAContinuationPlan baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.MagicLinkDeliveryOrigin baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.MagicLinkRegistrationDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.MagicLinkRegistrationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.ManagedEmailPrevious baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.ManagedEmailVerificationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.OAuthProxyGlobalConsumerAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.OAuthProxyGlobalConsumerScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.OAuthSignupDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.OAuthSignupIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.OneTapExplicitLinkIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.OneTapGlobalConsumerAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.OneTapGlobalConsumerScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PasskeyRegistrationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PasswordRegistrationDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PasswordRegistrationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PasswordRequiredChangeIssuanceIntent baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.PhoneChangeDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PhoneChangeIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PhoneEnrollmentDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PhoneEnrollmentIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PhoneLifecycleResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.PhoneRemovalDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PhoneRemovalIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PhoneVerificationIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PlatformCatalogInitializeRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.PlatformCatalogServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PlatformCatalogSetupConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PlatformRoleCreateRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.PlatformRoleUpdateRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.PlatformStatementCreateRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.PlatformStatementUpdateRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.PrivacyDownloadPlaintextBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportRequestState baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportUnitOfWorkConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerFragmentReaderConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerLeaseRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerObjectReservationRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerObjectSealRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerPublicationRecord baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerRenderedArtifact baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerStoreConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.ProviderAccountAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.RequestKeyConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.RequestKeyPreparationBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.RequiredPasswordChangeIntent baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.RiskGlobalConsumerAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.RiskGlobalConsumerScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SCIMBulkComponentMember baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SCIMManagedReconcileWithdrawalPlan baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SCIMStandalonePatchPreparationProvenance baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SCIMStandalonePatchRetirementInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SCIMUserUpdateIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SSODomainChallengeIssuanceSelection baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SSOOAuth2JITDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SSOOAuth2JITIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SSOOIDCExplicitLinkIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SSOOIDCJITDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.SSOOIDCJITIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.StagedLifecycle baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.StatusCascadeConsumerAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.StatusCascadeConsumerScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.StatusImpersonationScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.StatusUnitOfWorkConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.TenantLifecycleExecutorConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.TenantLifecycleRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeAuthorizationConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeAuthorizationResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.UserAnonymizeCascadeScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeConsumerAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeExportErasure baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.UserAnonymizeExportScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeKeyRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeOTPConsumerRecoveryResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordChangeAbortedCustodyCandidates baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordChangeAbortedCustodyErasure baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordChangeOutputLegacyAttribution baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordChangeOutputMappingCandidates baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordChangeOutputProgress baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordChangeUnclaimedInputCandidates baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordChangeUnclaimedInputRetirement baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordMFAOrigin baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordResetCompletionOutputProgress baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePasswordResetRequestOutputProgress baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePendingPage baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.UserAnonymizePhoneResetCompletionOutputProgress baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePhoneResetRequestHistoricalInputObservation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePhoneResetRequestHistoricalInputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePhoneResetRequestHistoricalInputRetirement baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePhoneResetRequestModernInputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePhoneResetRequestModernInputRetirement baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizePhoneResetRequestOutputProgress baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeSettlementScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeSettlementServiceConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/postgres.UserAnonymizeStatus baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeTOTPAbortedEnrollmentOutputCandidates baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeTOTPUnattachedEnrollmentOutputCandidates baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAnonymizeTOTPUnattachedEnrollmentRecoveryResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAuthorityAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UserAuthorizationAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UsernameRenameDomainConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/postgres.UsernameRenameIntent baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.AdminPrivacyArchiveHoldRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.AuditExportRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.AuditLegalHoldAdministrationConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.AuditLegalHoldRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.AuditRetentionDeletionConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.AuditRetentionPolicyAdministrationConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.AuditRetentionPolicyUpdateRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.DirectoryGroupApplyConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.DirectorySyncConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.DirectoryUserApplyConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.EmailAddressStandaloneRateConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.EmailCurrentAddressConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.EnterpriseSAMLLogoutStartConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.HTTPDirectorySyncConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.HTTPEnterpriseSAMLConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.HTTPImpersonationConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.HTTPMFAListConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.HTTPOAuthProxyProductionConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.HTTPSessionRefreshConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.ImpersonationConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.LocalPrivacyExportSealerConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.MFAListStandaloneRateConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.MigrationApplyPolicy baseline: has an encoder that does more than refuse; redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.OAuthProxyProductionMigrationConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.OneTapLinkConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.OrganizationDeletionClosureConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.OrganizationDeletionSCIMCascadeConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.PasswordTOTPTrustedDeviceConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.PortablePrivacyDownloadResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.PrivacyArchiveHoldAdministrationConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.PrivacyDownloadHTTPConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.PrivacyExportCancelHTTPConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.PrivacyExportStatusHTTPConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.ReferenceMigrationApplyRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.SCIMBulkConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.SecurityKeyAssertionConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.SecurityKeyCompletionConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.SecurityKeyConfiguration baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.SessionAccountSetConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.SessionLastLoginMethodPreferenceRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.SocialOAuthUnlinkConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationAPIKeyConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationAuditConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationAuthorizationConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationCapabilityConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationDeliveryCompletionConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationFailedSettlement baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationImpersonationReasonConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationLocalePreferenceConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationMFACompletionConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationOAuthConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationOAuthServerConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationOTPCompletionConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationOneTapConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasskeyConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordChangeInputSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordChangeOutputSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordCompletionConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordMFAPrimarySweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordReauthenticationRecordSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordResetCompletionOutputSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordResetRequestOutputSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPasswordSigninRecordSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPendingSettlement baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationPhoneResetRequestInputSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationPhoneResetRequestOutputSweepResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/reference.UserAnonymizationRiskConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationSSOConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationSessionCompletionConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationSettlementSweep baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/reference.UserAnonymizationWebAuthnConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk.AuthenticationAdmissionCustodyConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk.Context baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.CounterBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.CounterCoordinatorConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk.CounterEvaluation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.CounterKey baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.CounterTarget baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.EvaluateRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.EvaluateResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.EvidenceIntentBinding baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.PhoneEvidenceIssuerConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk.PhoneEvidenceResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk.ProtectedProviderAdmissionCustodyConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk.RiskEvidence baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk.Signal baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk/postgres.CaptchaScopeMigrationSource baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk/postgres.CaptchaSiteProvisioningSource baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk/postgres.GlobalCompromiseReconcilerConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk/postgres.HIBPCacheResetProvisioningSource baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk/postgres.HIBPConfigurationEnrollmentSource baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk/postgres.RiskPolicyProvisioningSource baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/risk/postgres.UserAnonymizeConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/risk/postgres.UserAnonymizeResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.AdminRevokeConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.CanonicalRevokeOneCommandSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.Device baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.Enrichment baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.EnrichmentConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.EnrichmentSchema baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.GetRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.GetResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.IssueCommandSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.IssueExecution baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.IssuerConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.LastLoginMethodCookieConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.LastLoginMethodPreferenceSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.LastLoginMethodReadRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.LastLoginMethodReadResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.ListConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.OrganizationSelectionCommandSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.PreAuthIssuerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.PreAuthPrepareInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RevokeAllInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RevokeOneCommandSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.RevokeOtherInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RevokeSetCommandSpec baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RevokeSetExecutionResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RevokeSetResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RotationCommandSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.RotationConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RotationExecution baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.RotationResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SSORecoverySessionSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.SelectActiveRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.ServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SessionListEntry baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SessionLookup baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SessionObservation baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SessionPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SessionPageQuery baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SessionSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.SessionTransferSourceSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.SetRevocationConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.SignOutConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.StatelessSessionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.StatelessSessionKey baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.StatelessSessionScope baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.StatelessSessionView baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.TeamSelectionCommandSpec baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.TransferredSessionObservation baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session.UpdateConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.UpdateExecution baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session.VersionedDevice baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AccountSetBrowser baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.AccountSetExecutorConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.AccountSetMemberCustody baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AccountSetMemberRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.AccountSetResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AdminMFARecoveryIssueConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AdminMFAResetApprovalCaptureConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AdminRevokeExecutorConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.AuditLegalHoldAdministratorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AuditLegalHoldChangeRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AuditLegalHoldReleaseRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AuditRetentionPolicyAdministratorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.AuditRetentionPolicyUpdateRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.BearerAuthorizeRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.BearerAuthorizeResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.BearerAuthorizerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.BearerIssueRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.BearerIssueResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.CleanupServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.CookieLabelCommandConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.CookieLabelCommandRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.EnrollAccountSetRequest baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.FamilyReplayGuardConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.FamilyReplayInput baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.IdentifierAdmissionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.IssueAdmissionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.IssueExecutorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.LastLoginMethodPreferenceCommandConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.LastLoginMethodPreferenceCommandRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.LastLoginMethodPreferenceExecutorConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.ListServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.MFAPasskeySessionAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.MFAPasskeySessionServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.MagicLinkAdmissionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.MagicLinkSessionServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.OAuthAccountSelectionLocator baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.OTPAdmissionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.OTPSessionServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.OrganizationDeletionSessionConsumerConfig baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.OrganizationDeletionSessionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.OrganizationPasswordSessionAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.OriginalPasswordTOTPParentReference baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PasskeyAdmissionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PasskeySessionAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PasskeySessionServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PreAuthIssueExecutorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyArchiveHoldAdministratorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyArchiveHoldRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloadCurrentRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloadIssueRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloadIssueResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloadIssuerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloadPreparedResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloadRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloadResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyDownloaderConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportAdmissionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportCancellationRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportCancellerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportIntakeRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportRequestPreparerConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportStatusReaderConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportStatusRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.RevokeOneExecutorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.RevokeSetExecutorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.RevokeSetRecoveryResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.RotationExecutorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SSOOAuth2SessionAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SSOOIDCSessionAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SSOProviderDeletionAcknowledgementReceipt baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.SSOSAMLSessionAdmission baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SelectedSingleFactorRotationProfiles baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SessionAnonymizationCompletionConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.SessionAnonymizationCompletionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.SessionCacheAnonymizationCompletionConfiguration baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.SessionCacheAnonymizationCompletionResult baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.SessionCacheTargetPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SessionServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SetRevocationServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SignOutServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SingleFactorSessionAdmissionConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.SingleFactorSessionServiceConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.StoredSession baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/postgres.TransferConsumeRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.TransferConsumeResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.TransferGenerateRequest baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.TransferGenerateResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.TransferGeneratorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.UpdateExecutorConfig baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.UserAnonymizeMFAOTPInputPage baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/postgres.UserAnonymizeMFAOTPInputPageResult baseline: redacts Format but lacks a JSON or text refusal
+github.com/faustbrian/go-identity/session/valkey.Config baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/session/valkey.OrganizationDeletionCacheScope baseline: carries a redacted value in an exported field
+github.com/faustbrian/go-identity/username.Record baseline: redacts Format but lacks a JSON or text refusal
