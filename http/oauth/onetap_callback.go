@@ -498,6 +498,9 @@ type oneTapCallbackDelivery struct {
 	// accepted permits the link mode's in-progress or unknown 202, which
 	// delivers no cookie.
 	accepted bool
+	// mfaToken is the reveal-once MFA continuation bearer that emit set for
+	// the exact fresh commit; it is delivered as X-MFA-Token, never a cookie.
+	mfaToken string
 }
 type oneTapCallbackHandler struct{ pipeline http.Handler }
 
@@ -519,7 +522,7 @@ func (h *oneTapCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	refused, rendered := false, false
 	protect := func() {
 		for name := range w.Header() {
-			if strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Trailer") || strings.HasPrefix(strings.ToLower(name), strings.ToLower(http.TrailerPrefix)) {
+			if strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Trailer") || strings.HasPrefix(strings.ToLower(name), strings.ToLower(http.TrailerPrefix)) {
 				delete(w.Header(), name)
 			}
 		}
@@ -528,6 +531,9 @@ func (h *oneTapCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		for _, cookie := range cookies {
 			w.Header().Add("Set-Cookie", cookie)
+		}
+		if delivery.mfaToken != "" && !refused {
+			w.Header().Set("X-MFA-Token", delivery.mfaToken)
 		}
 	}
 	commit := func(status int) int {
@@ -542,6 +548,7 @@ func (h *oneTapCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 				}
 				if err != nil {
 					cookies = nil
+					delivery.mfaToken = ""
 					refused = true
 					status = 503
 					w.Header().Set("Content-Type", "application/json")

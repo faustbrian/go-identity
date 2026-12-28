@@ -2,6 +2,7 @@ package oauthhttp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,6 +42,11 @@ type SigninTokenConfig struct {
 	Audience          string
 	Now               func() time.Time
 	MaximumDuration   time.Duration
+	// MFA selects delivery of an OAuth MFA continuation for a user with
+	// enrolled factors: 200 mfa_required and, on the exact fresh commit
+	// only, its bearer as X-MFA-Token. Complete must be composed with MFA.
+	// False refuses such an outcome as unavailable.
+	MFA bool
 }
 
 // Format redacts borrowed owners and browser-device custody.
@@ -218,6 +224,14 @@ func NewSigninTokenHandler(c SigninTokenConfig) (http.Handler, error) {
 				signinTokenReject(w, r, err)
 				return
 			}
+			if out.MFA != nil {
+				if !c.MFA {
+					signinTokenReject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				signinTokenMFA(w, r, c, owner, s, *out.MFA)
+				return
+			}
 			callback, ok := out.Outcome.RedirectURI()
 			if _, err := oauth.NewValidatedCallbackURL(callback.String(), c.CallbackAllowlist); err != nil || !ok || out.Outcome.Denied() {
 				signinTokenReject(w, r, identityhttp.ErrUnavailable)
@@ -341,4 +355,56 @@ func signinTokenReject(w http.ResponseWriter, _ *http.Request, cause error) {
 	_ = json.NewEncoder(w).Encode(struct {
 		Error string `json:"error"`
 	}{code})
+}
+
+// signinTokenMFAResponse is the transport projection of an OAuth signin that
+// requires MFA: no session, only the continuation to complete through
+// POST /v1/mfa/totp-verify with X-MFA-Variant: oauth.
+type signinTokenMFAResponse struct {
+	Status             string             `json:"status"`
+	Replayed           bool               `json:"replayed,omitempty"`
+	ChallengeID        identity.CommandID `json:"challengeID"`
+	ChallengeMethods   []string           `json:"challengeMethods"`
+	ChallengeExpiresAt string             `json:"challengeExpiresAt"`
+}
+
+// signinTokenMFA answers an MFA continuation. Only the exact fresh commit
+// reveals its bearer, once, as X-MFA-Token at the 200 commit; a replay
+// names the same continuation without it, and nothing sets a cookie.
+func signinTokenMFA(w http.ResponseWriter, r *http.Request, c SigninTokenConfig, owner *oneTapCallbackDelivery, s signinTokenState, challenge oauth.SigninMFAChallenge) {
+	now := c.Now()
+	if now.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.ExpiresAt.After(now.Add(5*time.Minute+identity.MaximumStampLead)) {
+		signinTokenReject(w, r, identityhttp.ErrUnavailable)
+		return
+	}
+	body := signinTokenMFAResponse{Status: "mfa_required", Replayed: challenge.Replayed, ChallengeID: challenge.ContinuationID, ChallengeMethods: challenge.Methods, ChallengeExpiresAt: challenge.ExpiresAt.UTC().Format(time.RFC3339)}
+	var token string
+	if !challenge.Replayed {
+		if err := challenge.Proof.Transfer(r.Context(), func(_ context.Context, wire []byte) error {
+			if len(wire) < 32 || len(wire) > 4096 || strings.ContainsAny(string(wire), "\r\n") {
+				return identityhttp.ErrUnavailable
+			}
+			token = string(wire)
+			return nil
+		}); err != nil {
+			signinTokenReject(w, r, identityhttp.ErrUnavailable)
+			return
+		}
+	}
+	wire, err := json.Marshal(body)
+	if err != nil {
+		signinTokenReject(w, r, identityhttp.ErrUnavailable)
+		return
+	}
+	owner.emit = func() ([]string, error) {
+		at := c.Now()
+		if r.Context().Err() != nil || !s.device.ExpiresAt().After(at) || !at.Before(challenge.ExpiresAt) {
+			return nil, identityhttp.ErrUnavailable
+		}
+		owner.mfaToken = token
+		return nil, nil
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(wire, '\n'))
 }
