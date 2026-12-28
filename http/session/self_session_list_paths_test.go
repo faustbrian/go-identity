@@ -1,0 +1,178 @@
+package sessionhttp_test
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/session"
+)
+
+// selfListScript lets a row choose how the owner drives admission.
+type selfListScript struct {
+	calls  int
+	admit  func(context.Context, func(context.Context, identity.UserID) error) error
+	result session.AdmittedListResult
+	err    error
+}
+
+func (s *selfListScript) ListWithAdmission(ctx context.Context, _ session.ListRequest, admit func(context.Context, identity.UserID) error) (session.AdmittedListResult, error) {
+	s.calls++
+	if err := s.admit(ctx, admit); err != nil {
+		return session.AdmittedListResult{}, err
+	}
+	return s.result, s.err
+}
+
+func selfListCursor(marker string) string {
+	return base64.RawURLEncoding.EncodeToString(append(append([]byte{1}, make([]byte, 32)...), []byte(marker)...))
+}
+
+func TestSelfSessionListRefusesEachAdmissionAndOwnerFailure(t *testing.T) {
+	admitAs := func(ctx context.Context, admit func(context.Context, identity.UserID) error) error {
+		return admit(ctx, "user-a")
+	}
+	for _, tc := range []struct {
+		name   string
+		script func(*selfListScript, context.CancelFunc)
+		closed bool
+		status int
+		body   string
+	}{
+		{"owner skips admission", func(s *selfListScript, _ context.CancelFunc) {
+			s.admit = func(context.Context, func(context.Context, identity.UserID) error) error { return nil }
+		}, false, 503, `{"error":"unavailable"}`},
+		{"admission with a foreign subject", func(s *selfListScript, _ context.CancelFunc) {
+			s.admit = func(ctx context.Context, admit func(context.Context, identity.UserID) error) error {
+				_ = admit(ctx, "bad subject")
+				return nil
+			}
+		}, false, 503, `{"error":"unavailable"}`},
+		{"admission without a deadline", func(s *selfListScript, _ context.CancelFunc) {
+			s.admit = func(_ context.Context, admit func(context.Context, identity.UserID) error) error {
+				_ = admit(context.Background(), "user-a")
+				return nil
+			}
+		}, false, 503, `{"error":"unavailable"}`},
+		{"limiter closed", func(s *selfListScript, _ context.CancelFunc) { s.admit = admitAs }, true, 503, `{"error":"unavailable"}`},
+		{"owner error after admission", func(s *selfListScript, _ context.CancelFunc) {
+			s.admit, s.err = admitAs, errors.New("private list diagnostic")
+		}, false, 503, `{"error":"unavailable"}`},
+		{"owner reports the session gone", func(s *selfListScript, _ context.CancelFunc) {
+			s.admit, s.err = admitAs, session.ErrUnauthenticated
+		}, false, 401, `{"error":"unauthenticated"}`},
+		{"request cancelled during owner", func(s *selfListScript, cancel context.CancelFunc) {
+			s.admit = func(ctx context.Context, admit func(context.Context, identity.UserID) error) error {
+				err := admit(ctx, "user-a")
+				cancel()
+				return err
+			}
+		}, false, 503, `{"error":"unavailable"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, owner, c := m38SelfListConfig(t)
+			s := &selfListScript{result: owner.result}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			tc.script(s, cancel)
+			c.Native = s
+			h := m38SelfListHandler(t, c)
+			if tc.closed {
+				c.Rate.Close()
+			}
+			w := m38SelfListServe(t, f, h, m38SelfListRequest(f, "limit=1").WithContext(ctx))
+			if w.Code != tc.status || strings.TrimSuffix(w.Body.String(), "\n") != tc.body || s.calls != 1 {
+				t.Fatalf("status=%d calls=%d body=%s", w.Code, s.calls, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestSelfSessionListRefusesRouteAndQueryShape(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*http.Request)
+		status int
+		body   string
+		allow  string
+	}{
+		{"other path", func(r *http.Request) { r.URL.Path = "/v1/session/lists" }, 404, `{"error":"not_found"}`, ""},
+		{"other method", func(r *http.Request) { r.Method = http.MethodPost }, 405, `{"error":"method_not_allowed"}`, http.MethodGet},
+		{"empty cursor", func(r *http.Request) { r.URL.RawQuery = "limit=1&cursor=" }, 400, `{"error":"invalid_request"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, p, c := m38SelfListConfig(t)
+			r := m38SelfListRequest(f, "limit=1")
+			tc.mutate(r)
+			r.RequestURI = r.URL.RequestURI()
+			w := m38SelfListServe(t, f, m38SelfListHandler(t, c), r)
+			if w.Code != tc.status || strings.TrimSuffix(w.Body.String(), "\n") != tc.body || w.Header().Get("Allow") != tc.allow || p.calls != 0 || f.calls.Load() != 0 {
+				t.Fatalf("status=%d allow=%q calls=%d body=%s", w.Code, w.Header().Get("Allow"), p.calls, w.Body.String())
+			}
+		})
+	}
+}
+
+// A native page that breaks the list contract is withheld instead of being
+// partly projected.
+func TestSelfSessionListWithholdsInconsistentNativePage(t *testing.T) {
+	device := func(id string, current, inactive bool) session.Device {
+		now := time.Date(2026, 10, 8, 21, 0, 0, 0, time.UTC)
+		return session.Device{SessionID: id, Label: "<browser>", LastSeenAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Current: current, Inactive: inactive}
+	}
+	for _, tc := range []struct {
+		name     string
+		query    string
+		sessions []session.Device
+		next     string
+	}{
+		{"nil page", "limit=1", nil, ""},
+		{"page over the limit", "limit=1", []session.Device{device("session-a", false, false), device("session-b", false, false)}, ""},
+		{"inactive row not requested", "limit=2", []session.Device{device("session-a", false, true)}, ""},
+		{"current row inactive", "limit=2&includeInactive=true", []session.Device{device("session-a", true, true)}, ""},
+		{"two current rows", "limit=2", []session.Device{device("session-a", true, false), device("session-b", true, false)}, ""},
+		{"unordered rows", "limit=2", []session.Device{device("session-b", false, false), device("session-a", false, false)}, ""},
+		{"malformed next cursor", "limit=1", []session.Device{device("session-a", false, false)}, "not-a-cursor"},
+		{"next cursor behind the page", "limit=1", []session.Device{device("session-b", false, false)}, selfListCursor("session-a")},
+		{"next cursor in another scope", "limit=1&cursor=" + selfListCursor("session-0"), []session.Device{device("session-a", false, false)},
+			base64.RawURLEncoding.EncodeToString(append(append([]byte{1}, make([]byte, 31)...), append([]byte{1}, []byte("session-a")...)...))},
+		{"short inactive page with cursor", "limit=2&includeInactive=true", []session.Device{device("session-a", false, false)}, selfListCursor("session-a")},
+		{"full page cursor past last row", "limit=1", []session.Device{device("session-a", false, false)}, selfListCursor("session-b")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, p, c := m38SelfListConfig(t)
+			p.result.Sessions, p.result.NextCursor = tc.sessions, tc.next
+			w := m38SelfListServe(t, f, m38SelfListHandler(t, c), m38SelfListRequest(f, tc.query))
+			if w.Code != http.StatusServiceUnavailable || strings.TrimSuffix(w.Body.String(), "\n") != `{"error":"unavailable"}` || p.calls != 1 {
+				t.Fatalf("status=%d calls=%d body=%s", w.Code, p.calls, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestSelfSessionListConstructionRefusesInvalidOwners(t *testing.T) {
+	for name, mutate := range map[string]func(*sessionhttp.SelfSessionListConfig){
+		"no owner":       func(c *sessionhttp.SelfSessionListConfig) { c.Native = nil },
+		"invalid cookie": func(c *sessionhttp.SelfSessionListConfig) { c.OriginalCookieName = "bad name" },
+		"no limiter":     func(c *sessionhttp.SelfSessionListConfig) { c.Rate = nil },
+		"no clock":       func(c *sessionhttp.SelfSessionListConfig) { c.Now = nil },
+		"no tenant": func(c *sessionhttp.SelfSessionListConfig) {
+			c.Network = identityhttp.NetworkConfig{Limits: c.Network.Limits}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, c := m38SelfListConfig(t)
+			mutate(&c)
+			if _, err := sessionhttp.NewSelfSessionListOperation(c); err == nil {
+				t.Fatal("invalid self list configuration constructed an operation")
+			}
+		})
+	}
+}
