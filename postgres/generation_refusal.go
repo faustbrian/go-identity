@@ -3,6 +3,8 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"errors"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
@@ -43,7 +45,7 @@ func generationRefusalAllowed(op identity.FeatureOperation, code FeatureFailureC
 // as the key's terminal result. handled is false for ordinary output and for
 // owners that do not opt in; any uncertainty is an unknown outcome, never a
 // refusal, and repeats no external work.
-func (c *Coordinator) finishGenerationRefusal(ctx context.Context, original identity.Command, q claimRequest, plan *admittedKernelPlan, journal journalReservation, owner [16]byte, participant FeaturePreparationContributor, wire []byte) (identity.CommandResult, bool, error) {
+func (c *Coordinator) finishGenerationRefusal(ctx context.Context, original identity.Command, q claimRequest, plan *admittedKernelPlan, journal journalReservation, owner [16]byte, participant FeaturePreparationContributor, wire []byte) (result identity.CommandResult, handled bool, err error) {
 	refusalOwner, ok := participant.(FeatureGenerationRefusalContributor)
 	if !ok || q.feature == nil {
 		return identity.CommandResult{}, false, nil
@@ -59,8 +61,8 @@ func (c *Coordinator) finishGenerationRefusal(ctx context.Context, original iden
 	if err != nil || !sameParticipant(entry.contributor, participant) {
 		return unknown()
 	}
-	code, err := refusalOwner.RestoreFeatureGenerationRefusal(ctx, original, journal.generation, bytes.Clone(wire))
-	if err != nil || ctx.Err() != nil {
+	code, restoreErr := refusalOwner.RestoreFeatureGenerationRefusal(ctx, original, journal.generation, bytes.Clone(wire))
+	if restoreErr != nil || ctx.Err() != nil {
 		return unknown()
 	}
 	if code == 0 {
@@ -73,7 +75,17 @@ func (c *Coordinator) finishGenerationRefusal(ctx context.Context, original iden
 	if err != nil {
 		return unknown()
 	}
-	defer rollbackPreparation(tx)
+	defer func() {
+		// Roll back even after caller cancellation. A committed refusal has
+		// closed tx; any other rollback failure leaves the outcome unknown
+		// rather than a refusal.
+		//glippy:ignore context/no-background -- roll back the owned refusal transaction even after caller cancellation.
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer stop()
+		if rollbackErr := tx.Rollback(cleanup); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			result, handled, err = unknown()
+		}
+	}()
 	fence, err := beginJournal(ctx, tx, q, c.keys, journal, owner)
 	if err != nil {
 		return unknown()
@@ -126,7 +138,7 @@ func (c *Coordinator) finishGenerationRefusal(ctx context.Context, original iden
 		return unknown()
 	}
 	journal.failureCode = code
-	result := featureOutcome(binding, q.feature, identity.CommitOutcomeNotCommitted, 0)
+	result = featureOutcome(binding, q.feature, identity.CommitOutcomeNotCommitted, 0)
 	if err := c.terminalizeJournal(w.state.ctx, tx, q, journal, owner, result, "denied"); err != nil {
 		return unknown()
 	}
