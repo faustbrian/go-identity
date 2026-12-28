@@ -86,20 +86,20 @@ func TestReferencePostgresUserAnonymizationSettlementNeverComposed(t *testing.T)
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
 		userAnonymization: true, userAnonymizationHTTP: true, anonymizeWebAuthn: true, anonymizePasskey: true, anonymizeDeliveryCompletion: true,
-		anonymizePasswordCompletion: true,
+		anonymizePasswordCompletion: true, anonymizeRisk: true,
 		anonymizeSessionCompletion: true,
 	}, true)
 }
 
 // TestReferencePostgresUserAnonymizationSettlement admits over HTTPS and
 // applies the composed consumers whose Reference owners compose in one graph
-// (passkey, WebAuthn, delivery, password, session, authorization and audit) before the
+// (passkey, WebAuthn, delivery, password, session, risk, authorization and audit) before the
 // settlement sweep.
 func TestReferencePostgresUserAnonymizationSettlement(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
 		userAnonymization: true, userAnonymizationHTTP: true, anonymizeWebAuthn: true, anonymizePasskey: true, anonymizeDeliveryCompletion: true,
-		anonymizePasswordCompletion: true,
+		anonymizePasswordCompletion: true, anonymizeRisk: true,
 		anonymizeSessionCompletion: true,
 	}, true)
 }
@@ -726,7 +726,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	} else if worker, err := features.UserAnonymizationAPIKey(); err == nil || worker != nil {
 		t.Fatal("account anonymization without API keys enabled the API-key worker")
 	}
-	if riskJourney {
+	// The settlement journeys keep the hold for the webauthn proof and run
+	// the risk owner just before their sweep instead.
+	if riskJourney && !settlementJourney {
 		proveReferenceRiskAnonymization(t, ctx, f, features, result, referenceRiskSchema(c))
 	}
 	// Other journeys assert that no consumer acknowledged, so only the
@@ -972,6 +974,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 			// and its owner applies the acknowledgement before the sweep.
 			proveReferenceDeliveryCompletion(t, ctx, f, features, c, result)
 		}
+		if riskJourney {
+			proveReferenceRiskAnonymization(t, ctx, f, features, result, referenceRiskSchema(c))
+		}
 		// The settlement journey sweeps after every owner proof above.
 		proveReferenceUserAnonymizationSettlement(t, ctx, f, features, result)
 	}
@@ -1071,11 +1076,11 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 	// missingOwners is an explicit, sorted allowlist of composed consumers
 	// still open in this graph: no Reference owner wired here yet
 	// (otp), or an owner whose proof does not yet compose
-	// with this graph's (email, mfa, risk). It must equal the composed
+	// with this graph's (email, mfa). It must equal the composed
 	// but unapplied set exactly, so it can only shrink: a pinned consumer
 	// that its real worker now applies, or that this graph stops composing,
 	// fails here until its commit removes it. An empty list asserts settled.
-	missingOwners := []string{"identity/email", "identity/mfa", "identity/otp", "identity/risk"}
+	missingOwners := []string{"identity/email", "identity/mfa", "identity/otp"}
 	if !pending || len(first.Settled) != 0 || len(first.Failed) != 0 {
 		t.Fatal("an open closure did not stay pending in the sweep", composed, blocked, first.Failed)
 	}

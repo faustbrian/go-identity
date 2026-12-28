@@ -49,13 +49,28 @@ func proveReferenceRiskAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if err != nil {
 		t.Fatal("initialized Reference risk anonymization worker", err)
 	}
-	if got, err := worker.Contribute(ctx, scope); err != nil || !got.Held || got.Acknowledgement.Valid() {
-		t.Fatal("a held target must not erase or acknowledge", err)
+	// The dedicated journey still holds the target; the settlement journeys
+	// run this proof after the webauthn proof has released it. Assert the
+	// journey's expected hold, release only the held case, never re-hold.
+	var hold bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&hold); err != nil {
+		t.Fatal("read the target's fixture hold", err)
+	}
+	settlement := t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+	if settlement == hold {
+		t.Fatal("the risk proof saw an unexpected hold for its journey", settlement, hold)
+	}
+	if hold {
+		if got, err := worker.Contribute(ctx, scope); err != nil || !got.Held || got.Acknowledgement.Valid() {
+			t.Fatal("a held target must not erase or acknowledge", err)
+		}
 	}
 	if _, err := worker.ApplyToOwner(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizeCompletionPending) {
 		t.Fatal("the owner did not report the absent acknowledgement as pending", err)
 	}
-	exec(`UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID))
+	if hold {
+		exec(`UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID))
+	}
 	waiting, err := worker.Contribute(ctx, scope)
 	// Pending with RetryAfter is the normal answer, not an error, and the wait
 	// is the graph's real configured window (an hour here), not a constant.
