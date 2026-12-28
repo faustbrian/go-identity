@@ -35,6 +35,8 @@ type referenceOneTapProviderEpochFixture struct {
 	// drain disables through the committed cascade and the Reference drain
 	// instead of a plain epoch change.
 	drain bool
+	// redirect proves the drain over a redirect-mode graph.
+	redirect bool
 }
 
 func (f *referenceOneTapProviderEpochFixture) configure(t *testing.T, c *reference.StoreConfiguration, deps reference.ReferenceDependencies) {
@@ -91,6 +93,10 @@ func (f *referenceOneTapProviderEpochFixture) change(t *testing.T, ctx context.C
 
 func (f *referenceOneTapProviderEpochFixture) prove(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers reference.WorkerSet, baseClient *http.Client, endpoint, origin string, signing *rsa.PrivateKey) {
 	t.Helper()
+	if f.redirect {
+		f.proveRedirect(t, ctx, c, deps, workers, baseClient, endpoint, origin, signing)
+		return
+	}
 	// The unchanged real TLS journey proves current-epoch Start/callback,
 	// shared authenticated session/get/logout and original callback replay.
 	proveReferenceOneTapPopupTLS(t, ctx, c, deps, baseClient, endpoint, origin, signing)
