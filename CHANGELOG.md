@@ -2,16 +2,38 @@
 
 ## Unreleased
 
-- Redact every holder of key material or of a redacted value. fmt
-  prints a struct's unexported fields raw, without calling their own
-  Format, so a service, phase or config that kept a key, a redacted
-  config or an evidence key in an unexported field printed the key
-  bytes. Each such type now redacts Format and LogValue and refuses JSON
-  and text. `UserListConfig`, the reference
+- **Breaking:** redact every holder of key material or of a redacted
+  value. fmt prints a struct's unexported fields raw, without calling
+  their own Format, so a service, phase or config that kept a key, a
+  redacted config or an evidence key in an unexported field printed the
+  key bytes. Each such type now redacts Format and LogValue and refuses
+  JSON and text, so json.Marshal of these exported types now returns an
+  error. Five of them encoded their keys: `UserListConfig`, reference
   `HTTPAdminAuthorizationConfiguration` and
   `UserStatusAdministrationConfiguration`, and password/postgres
-  `SecurityKeyContinuationLane` and `SecurityKeyContinuationsConfig` no
-  longer encode to JSON, which wrote their keys.
+  `SecurityKeyContinuationLane` and `SecurityKeyContinuationsConfig`.
+  The others encoded `{}`: `UserQueryService`; apikey
+  `AuthenticatorAdapter` and `PositiveProjectionCodec`; apikey/postgres
+  `OrganizationDeletionAPIKeyConsumer`; delivery/postgres
+  `OrganizationDeletionDeliveryConsumer` and
+  `UserAnonymizeDeliveryCompletion`; i18n/postgres
+  `DeletionPreferenceContributor` and
+  `UserAnonymizePreferenceContributor`; impersonation/postgres
+  `UserAnonymizeReasonContributor`; magiclink `Inspector`;
+  magiclink/postgres `ConsumeService`; mfa/postgres
+  `UserAnonymizeMFACompletion`; oauth/postgres
+  `OneTapCompletionService`, `OneTapLinkCompletionService` and
+  `OneTapStartService`; otp/postgres
+  `AnonymizedOTPCompletion`; password `CredentialVerifier`;
+  password/postgres `AnonymizedPasswordCompletion` and
+  `SecurityKeyContinuations`; postgres `AdminRoleService`,
+  `AdminUserDeleteService`, `PlatformCatalogService`,
+  `PlatformCatalogSetup` and `PrivacyExportWorkerStore`; risk/captcha
+  `Client`; risk/postgres `UserAnonymizeContributor`; session/postgres
+  `AdminMFARecoveryIssueExecutor`, `AnonymizedSessionCacheCompletion`,
+  `AnonymizedSessionCompletion`, `OrganizationDeletionSessionConsumer`,
+  `PrivacyDownloader` and `PrivacyDownloadIssuer`; and session/valkey
+  `OrganizationDeletionCacheConsumer`.
 
 - Add `SSODirectoryGenerationCloseOrganizationDeletionOperation`, the exact
   record operation a deployment's organization deletion service actor runs
