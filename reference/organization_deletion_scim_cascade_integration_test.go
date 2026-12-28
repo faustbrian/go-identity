@@ -27,6 +27,7 @@ import (
 	organizationpg "github.com/faustbrian/go-organization/postgres"
 	database "github.com/faustbrian/go-postgres"
 	scimpg "github.com/faustbrian/go-scim/postgres"
+	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -666,8 +667,11 @@ func interruptReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context
 	fault.armed.Store(true)
 	got, err := interrupted.ReconcileOrganizationDeletion(ctx, request)
 	fault.armed.Store(false)
-	if !fault.hit.Load() || err == nil && got != organization.CascadeDeletionPending {
-		t.Fatal("the interrupted pass did not lose a retirement commit and stay open", fault.hit.Load(), got, err)
+	// SSO reports the lost reply of its committed retirement as
+	// unavailable, a retryable failure the reconcile returns without a
+	// status: the deletion is neither closed nor reported settled.
+	if !fault.hit.Load() || !errors.Is(err, sso.ErrUnavailable) || got != 0 {
+		t.Fatal("the interrupted pass did not lose a retirement commit and fail retryably", fault.hit.Load(), got, err)
 	}
 	var retired []string
 	var live int
