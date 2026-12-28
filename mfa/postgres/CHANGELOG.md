@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Add `SecurityKeyActiveStepUpService`, the security-key step-up for
+  organization owner actions (archive, restore, delete, owner transfer),
+  with `SecurityKeyStepUpPrimarySource` for the caller's current session.
+  Options issue an identified assertion ceremony bound to the session, its
+  version, the action and the organization; verify verifies a
+  user-verified assertion, advances the key's counter (`CounterRisk` and the
+  clone refusal are identical to login), consumes the ceremony and stores
+  one signed one-use proof in the same Work. A verify under another
+  session, action or organization is refused before any reservation. The
+  ceremony does not bind the factor generation: verify fences the current
+  generation and the consumer re-checks it, so a removed or replaced key is
+  refused, while a generation bump with the same key confirmed issues the
+  proof under the new generation.
+- Add `NewOrganizationActionSecurityKeyFactorSource`: it consumes a
+  security-key step-up proof only in the action command on the proof's own
+  organization record.
+- Add `SecurityKeyStepUpMigrationSource` for the proof storage
+  (`identity_mfa.security_key_factor_verifications`, schema 4 records bound
+  to one organization). The table names its factor without a foreign key,
+  so factor erasure is never blocked.
+- Add `SecurityKeyActiveStepUpService.EraseUserAnonymizeSecurityKeyVerificationPage`,
+  and include the new storage in the anonymization residual check: an
+  erased proof keeps its row as immutable original history.
+- TOTP, OTP and security-key proof sources share one proof-kind selection;
+  existing TOTP and OTP behaviour is unchanged.
+
 - OTP step-up accepts `identity.organization.delete`. Before, the service
   refused it and kept deletion TOTP-only.
   `OTPActiveStepUpConfig.OrganizationActions` may select it, its proof is

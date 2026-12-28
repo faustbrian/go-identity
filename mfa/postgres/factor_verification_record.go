@@ -25,6 +25,10 @@ type factorVerificationRecord struct {
 	Schema                 uint32
 	Original               auth.SignedReauthenticationRecord
 	FactorAuthorityVersion uint64
+	// OrganizationID is the one organization a security-key step-up proof
+	// (schema 4) is bound to. Every other schema leaves it empty, so their
+	// canonical encoding is unchanged.
+	OrganizationID string `json:",omitempty"`
 }
 
 func (factorVerificationRecord) Format(s fmt.State, _ rune) {
@@ -48,13 +52,25 @@ func encodeOTPFactorVerificationRecord(r factorVerificationRecord) ([]byte, erro
 	return encodeNativeFactorVerificationRecord(r, 2, "otp")
 }
 
+// The security-key step-up profile is schema 4: an organization owner action
+// proof bound to one organization, never readable as a TOTP or OTP record.
+func encodeSecurityKeyFactorVerificationRecord(r factorVerificationRecord) ([]byte, error) {
+	return encodeNativeFactorVerificationRecord(r, 4, "security-key")
+}
+
 func encodeNativeFactorVerificationRecord(r factorVerificationRecord, schema uint32, method string) ([]byte, error) {
 	bad := func() ([]byte, error) { return nil, invalidAuthority() }
 	p := r.Original.Proof
-	profile := schema == 1 && method == "totp" || (schema == 2 || schema == 3) && method == "otp"
+	profile := schema == 1 && method == "totp" || (schema == 2 || schema == 3) && method == "otp" || schema == 4 && method == "security-key"
 	purpose := nativeFactorEvidencePurpose(p.Proof.Purpose)
-	if method == "otp" {
+	switch method {
+	case "otp":
 		purpose = otpProofPurpose(schema, p.Proof.Purpose)
+	case "security-key":
+		purpose = organizationStepUpAction(p.Proof.Purpose) && securityKeyStepUpOrganization(r.OrganizationID)
+	}
+	if method != "security-key" && r.OrganizationID != "" {
+		return bad()
 	}
 	if !profile || r.Schema != schema || r.FactorAuthorityVersion == 0 || p.Proof.Method != method || p.Proof.Assurance != auth.AssuranceMultiFactor || !purpose || p.Action != string(p.Proof.Purpose) || p.Proof.ExpiresAt.Sub(p.Proof.IssuedAt) > 5*time.Minute || r.Original.ProofVersion != 1 || len(r.Original.Signature) != ed25519.SignatureSize {
 		return bad()
@@ -96,6 +112,10 @@ func nativeFactorEvidencePurpose(p auth.Purpose) bool {
 
 func decodeFactorVerificationRecord(id auth.ProofID, tenant, user string, wire []byte) (factorVerificationRecord, error) {
 	return decodeNativeFactorVerificationRecord(id, tenant, user, wire, 1, "totp")
+}
+
+func decodeSecurityKeyFactorVerificationRecord(id auth.ProofID, tenant, user string, wire []byte) (factorVerificationRecord, error) {
+	return decodeNativeFactorVerificationRecord(id, tenant, user, wire, 4, "security-key")
 }
 
 func decodeOTPFactorVerificationRecord(id auth.ProofID, tenant, user string, wire []byte) (factorVerificationRecord, error) {
@@ -148,4 +168,19 @@ func otpProofPurpose(schema uint32, purpose auth.Purpose) bool {
 	default:
 		return false
 	}
+}
+
+// securityKeyStepUpOrganization bounds the organization a security-key
+// step-up proof is bound to: 1 to 128 visible ASCII bytes, as the mfa
+// request contract requires. It names, and authorizes, nothing.
+func securityKeyStepUpOrganization(id string) bool {
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for i := range len(id) {
+		if id[i] < 0x21 || id[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }

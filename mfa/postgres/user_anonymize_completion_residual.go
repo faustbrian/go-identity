@@ -14,6 +14,7 @@ import (
 // erasure column hold material that no eraser can remove.
 type userAnonymizeMFAStorage struct {
 	totp, otp, totpVerifications, otpVerifications, recovery bool
+	securityKeyVerifications                                 bool
 	trustedDevices, trustedDeviceErasure, continuations      bool
 	securityKeys, totpReveal, commandOutputs                 bool
 	requestMappings, requestInputs                           bool
@@ -23,7 +24,7 @@ func readUserAnonymizeMFAStorage(ctx context.Context, tx pgx.Tx) (userAnonymizeM
 	var s userAnonymizeMFAStorage
 	err := tx.QueryRow(ctx, userAnonymizeMFAStorageSQL).Scan(&s.totp, &s.otp, &s.totpVerifications, &s.otpVerifications, &s.recovery,
 		&s.trustedDevices, &s.trustedDeviceErasure, &s.continuations, &s.securityKeys, &s.totpReveal, &s.commandOutputs,
-		&s.requestMappings, &s.requestInputs)
+		&s.requestMappings, &s.requestInputs, &s.securityKeyVerifications)
 	return s, err
 }
 
@@ -47,6 +48,9 @@ func (s userAnonymizeMFAStorage) residualSQL() (string, error) {
 	}
 	if s.otpVerifications {
 		checks = append(checks, userAnonymizeMFAResidualOTPVerificationSQL)
+	}
+	if s.securityKeyVerifications {
+		checks = append(checks, userAnonymizeMFAResidualSecurityKeyVerificationSQL)
 	}
 	if s.recovery {
 		checks = append(checks, userAnonymizeMFAResidualRecoverySQL)
@@ -136,7 +140,8 @@ const userAnonymizeMFAStorageSQL = `SELECT pg_catalog.to_regclass('identity_mfa.
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity_mfa.totp_factors') AND attname='reveal_command_id' AND NOT attisdropped),
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity.commands') AND attname='preparation_ciphertext' AND NOT attisdropped),
  pg_catalog.to_regclass('identity.request_key_mappings') IS NOT NULL,
- EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity.request_key_mappings') AND attname='request_preparation_ciphertext' AND NOT attisdropped)`
+ EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity.request_key_mappings') AND attname='request_preparation_ciphertext' AND NOT attisdropped),
+ pg_catalog.to_regclass('identity_mfa.security_key_factor_verifications') IS NOT NULL`
 
 // The management label is optional storage, so it is read through the row's
 // JSON shape: an absent column holds no label.
@@ -149,6 +154,8 @@ const userAnonymizeMFAResidualOTPSQL = `EXISTS(SELECT 1 FROM identity_mfa.otp_fa
 const userAnonymizeMFAResidualTOTPVerificationSQL = `EXISTS(SELECT 1 FROM identity_mfa.factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND record IS NOT NULL)`
 
 const userAnonymizeMFAResidualOTPVerificationSQL = `EXISTS(SELECT 1 FROM identity_mfa.otp_factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND record IS NOT NULL)`
+
+const userAnonymizeMFAResidualSecurityKeyVerificationSQL = `EXISTS(SELECT 1 FROM identity_mfa.security_key_factor_verifications WHERE tenant_id=$1 AND user_id=$2 AND record IS NOT NULL)`
 
 const userAnonymizeMFAResidualRecoverySQL = `EXISTS(SELECT 1 FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state<>3)
  OR EXISTS(SELECT 1 FROM identity_mfa.recovery_codes c JOIN identity_mfa.recovery_sets s ON s.tenant_id=c.tenant_id AND s.set_id=c.set_id

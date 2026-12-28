@@ -81,7 +81,7 @@ func TestOTPOrganizationActionFactorSourceRequiresItsSelectedAction(t *testing.T
 	if source, err := NewOrganizationActionOTPFactorSource(nil, "identity.organization.archive"); err == nil || source != nil {
 		t.Fatal("missing OTP step-up accepted")
 	}
-	if (&EmailChangeFactorSource{otp: true}).proofMethod() != "otp" || (&EmailChangeFactorSource{}).proofMethod() != "totp" {
+	if (&EmailChangeFactorSource{kind: factorProofOTP}).proofMethod() != "otp" || (&EmailChangeFactorSource{kind: factorProofTOTP}).proofMethod() != "totp" || (&EmailChangeFactorSource{kind: factorProofSecurityKey}).proofMethod() != "security-key" || (&EmailChangeFactorSource{}).proofMethod() != "" {
 		t.Fatal("source accepts the other kind's proofs")
 	}
 }
@@ -105,16 +105,20 @@ func TestActionFactorSessionFactorsByAction(t *testing.T) {
 }
 
 func TestActionFactorCurrentSQLNamesOnlyItsKinds(t *testing.T) {
-	totp := actionFactorCurrentSQL(false, "totp")
+	totp := actionFactorCurrentSQL(factorProofTOTP, "totp")
 	if strings.Contains(totp, "identity_mfa.otp_factor") || strings.Contains(totp, "security_key") {
 		t.Fatal("TOTP discovery names OTP or security-key storage")
 	}
-	otp := actionFactorCurrentSQL(true, "otp")
+	otp := actionFactorCurrentSQL(factorProofOTP, "otp")
 	if !strings.Contains(otp, "identity_mfa.otp_factor_verifications v") || strings.Contains(otp, "identity_mfa.factor_verifications v") || strings.Contains(otp, "totp_factors") {
 		t.Fatal("OTP discovery reads TOTP storage")
 	}
-	if key := actionFactorCurrentSQL(true, "security-key"); !strings.Contains(key, "identity_mfa.security_key_factors sf") {
+	if key := actionFactorCurrentSQL(factorProofOTP, "security-key"); !strings.Contains(key, "identity_mfa.security_key_factors sf") {
 		t.Fatal("security-key session factor not discovered in its storage")
+	}
+	key := actionFactorCurrentSQL(factorProofSecurityKey, "totp")
+	if !strings.Contains(key, "identity_mfa.security_key_factor_verifications v") || !strings.Contains(key, "JOIN identity_mfa.security_key_factors f") || strings.Contains(key, "identity_mfa.otp_factor") || strings.Contains(key, "identity_mfa.factor_verifications v") {
+		t.Fatal("security-key proof discovery reads another kind's storage")
 	}
 }
 
@@ -129,8 +133,8 @@ func TestOrganizationActionSourceRefusesTheOtherProofKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, otp := range []bool{false, true} {
-		s := &EmailChangeFactorSource{trust: actionFactorTrust{audience: "reference-mfa", keys: map[string]ed25519.PublicKey{}}, source: &FactorVerificationSource{}, validator: &auth.AuthorityAuthenticator{}, action: "identity.organization.archive", otp: otp}
+	for _, kind := range []factorProofKind{factorProofTOTP, factorProofOTP, factorProofSecurityKey} {
+		s := &EmailChangeFactorSource{trust: actionFactorTrust{audience: "reference-mfa", keys: map[string]ed25519.PublicKey{}}, source: &FactorVerificationSource{}, validator: &auth.AuthorityAuthenticator{}, action: "identity.organization.archive", kind: kind}
 		use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(b.TenantID), Subject: string(b.UserID), Purpose: "identity.organization.archive", Audience: "reference-mfa"}, SessionID: b.SessionID, SessionVersion: b.Version, Action: "identity.organization.archive", MaximumAge: time.Minute}
 		if _, err := emailChangeSessionFactor(original, use, true); err != nil {
 			t.Fatal("the control session does not pass the session check", err)
@@ -138,15 +142,16 @@ func TestOrganizationActionSourceRefusesTheOtherProofKind(t *testing.T) {
 		proof := func(method string) auth.ReauthenticationProof {
 			return auth.ReauthenticationProof{Proof: auth.Proof{Method: method, Assurance: auth.AssuranceMultiFactor, Purpose: "identity.organization.archive", Audience: "reference-mfa"}, Action: "identity.organization.archive"}
 		}
-		own, other := "totp", "otp"
-		if otp {
-			own, other = "otp", "totp"
+		for _, other := range []factorProofKind{factorProofTOTP, factorProofOTP, factorProofSecurityKey} {
+			if other == kind {
+				continue
+			}
+			if _, err := s.Prepare(t.Context(), proof(other.method()), use, original); !errors.As(err, new(identity.ForbiddenError)) {
+				t.Fatal("an organization source accepted the other proof kind", kind, other, err)
+			}
 		}
-		if _, err := s.Prepare(t.Context(), proof(other), use, original); !errors.As(err, new(identity.ForbiddenError)) {
-			t.Fatal("an organization source accepted the other proof kind", otp, err)
-		}
-		if _, err := s.Prepare(t.Context(), proof(own), use, original); err == nil || errors.As(err, new(identity.ForbiddenError)) {
-			t.Fatal("the matching-kind control did not get past the method and session checks", otp, err)
+		if _, err := s.Prepare(t.Context(), proof(kind.method()), use, original); err == nil || errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("the matching-kind control did not get past the method and session checks", kind, err)
 		}
 	}
 }

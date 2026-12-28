@@ -229,7 +229,7 @@ func (p *recoveryRegenerationPhase) lockProof(ctx context.Context, w kernel.Work
 	i := p.input
 	b := i.Binding
 	record := i.Record
-	if err := lockNativeFactorVerificationUse(ctx, w, record, b, used, p.state.otp != nil); err != nil {
+	if err := lockNativeFactorVerificationUse(ctx, w, record, b, used, factorProofKindFor(p.state.otp != nil)); err != nil {
 		return err
 	}
 	now, err := w.DatabaseTime(ctx)
@@ -247,15 +247,14 @@ func (p *recoveryRegenerationPhase) lockProof(ctx context.Context, w kernel.Work
 // The existing MFA evidence owner supplies the same exclusive original-record
 // and use-marker fence to its explicitly registered protected consumers.
 func lockFactorVerificationUse(ctx context.Context, w kernel.Work, record factorVerificationRecord, b identity.CommandBinding, used bool) error {
-	return lockNativeFactorVerificationUse(ctx, w, record, b, used, false)
+	return lockNativeFactorVerificationUse(ctx, w, record, b, used, factorProofTOTP)
 }
 
-func lockNativeFactorVerificationUse(ctx context.Context, w kernel.Work, record factorVerificationRecord, b identity.CommandBinding, used, otp bool) error {
-	table, encode := "identity_mfa.factor_verifications", encodeFactorVerificationRecord
-	if otp {
-		table, encode = "identity_mfa.otp_factor_verifications", encodeOTPFactorVerificationRecord
+func lockNativeFactorVerificationUse(ctx context.Context, w kernel.Work, record factorVerificationRecord, b identity.CommandBinding, used bool, kind factorProofKind) error {
+	if kind.table() == "" {
+		return invalidAuthority()
 	}
-	rows, err := w.Query(ctx, factorVerificationUseProjectionSQL+table+factorVerificationUsePredicateSQL, string(b.TenantID), string(b.UserID), string(record.Original.Proof.Proof.ID), record.Original.CredentialID, strconv.FormatUint(record.Original.CredentialVersion, 10), strconv.FormatUint(record.FactorAuthorityVersion, 10))
+	rows, err := w.Query(ctx, factorVerificationUseProjectionSQL+kind.table()+factorVerificationUsePredicateSQL, string(b.TenantID), string(b.UserID), string(record.Original.Proof.Proof.ID), record.Original.CredentialID, strconv.FormatUint(record.Original.CredentialVersion, 10), strconv.FormatUint(record.FactorAuthorityVersion, 10))
 	if err != nil {
 		return err
 	}
@@ -274,7 +273,7 @@ func lockNativeFactorVerificationUse(ctx context.Context, w kernel.Work, record 
 	rowErr := rows.Err()
 	rows.Close()
 	defer clear(wire)
-	want, encodeErr := encode(record)
+	want, encodeErr := kind.encode(record)
 	defer clear(want)
 	if err != nil || extra || rowErr != nil || encodeErr != nil {
 		return identity.UnavailableError{}

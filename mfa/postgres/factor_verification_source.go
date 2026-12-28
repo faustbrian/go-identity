@@ -24,7 +24,7 @@ import (
 type FactorVerificationSource struct {
 	pool            *database.Pool
 	maximumDuration time.Duration
-	otp             bool
+	kind            factorProofKind
 }
 
 var _ auth.ReauthenticationSource = (*FactorVerificationSource)(nil)
@@ -36,7 +36,7 @@ func NewFactorVerificationSource(pool *database.Pool, maximumDuration time.Durat
 	if pool == nil || pool.Raw() == nil || maximumDuration <= 0 || maximumDuration > 5*time.Second {
 		return nil, invalidAuthority()
 	}
-	return &FactorVerificationSource{pool: pool, maximumDuration: maximumDuration}, nil
+	return &FactorVerificationSource{pool: pool, maximumDuration: maximumDuration, kind: factorProofTOTP}, nil
 }
 
 // NewOTPFactorVerificationSource selects only committed native active-OTP
@@ -51,7 +51,7 @@ func NewOTPFactorVerificationSource(pool *database.Pool, maximumDuration time.Du
 	if err != nil {
 		return nil, err
 	}
-	source.otp = true
+	source.kind = factorProofOTP
 	return source, nil
 }
 
@@ -84,11 +84,7 @@ func (s *FactorVerificationSource) readRecord(ctx context.Context, id auth.Proof
 	raw, _ := base64.RawURLEncoding.DecodeString(string(id))
 	var tenant, user, factor, enrollment, authority string
 	var payload []byte
-	table, purpose := "identity_mfa.factor_verifications", "identity.mfa.totp-verify"
-	if s.otp {
-		table, purpose = "identity_mfa.otp_factor_verifications", "identity.mfa.otp-verify"
-	}
-	err := s.pool.Raw().QueryRow(bounded, factorVerificationSourceProjectionSQL+table+factorVerificationSourcePredicateSQL, string(id), raw, purpose).Scan(&tenant, &user, &factor, &enrollment, &authority, &payload)
+	err := s.pool.Raw().QueryRow(bounded, factorVerificationSourceProjectionSQL+s.kind.table()+factorVerificationSourcePredicateSQL, string(id), raw, s.kind.issuer()).Scan(&tenant, &user, &factor, &enrollment, &authority, &payload)
 	if cause := identity.CallerCause(bounded); cause != nil {
 		return zero, cause
 	}
@@ -98,11 +94,7 @@ func (s *FactorVerificationSource) readRecord(ctx context.Context, id auth.Proof
 	if err != nil {
 		return zero, identity.UnavailableError{}
 	}
-	decode := decodeFactorVerificationRecord
-	if s.otp {
-		decode = decodeOTPFactorVerificationRecord
-	}
-	r, err := decode(id, tenant, user, payload)
+	r, err := s.kind.decode(id, tenant, user, payload)
 	if err != nil || r.Original.CredentialID != factor || strconv.FormatUint(r.Original.CredentialVersion, 10) != enrollment || strconv.FormatUint(r.FactorAuthorityVersion, 10) != authority {
 		return zero, identity.UnavailableError{}
 	}
