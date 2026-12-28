@@ -385,13 +385,13 @@ func TestSignOutHTTPRejectsInvalidCompositionAndCookieMismatch(t *testing.T) {
 func TestSignOutHTTPMissingCSRFDeniesBeforeAdmissionAndOwner(t *testing.T) {
 	f := newLogout(t, session.CredentialCookie)
 	for range 100 {
-		if w := logoutServe(t, f, logoutRequest(f, false)); w.Code != 200 {
+		if w := logoutServe(t, f, logoutRequest(f, false)); w.Code != http.StatusOK {
 			t.Fatal("within-budget absent logout denied")
 		}
 	}
 	r := logoutRequest(f, true)
 	r.Header.Del("X-CSRF-Token")
-	if w := logoutServe(t, f, r); w.Code != 403 || f.executions != 0 || !f.observation.Active || len(w.Result().Cookies()) != 0 {
+	if w := logoutServe(t, f, r); w.Code != http.StatusForbidden || f.executions != 0 || !f.observation.Active || len(w.Result().Cookies()) != 0 {
 		t.Fatal("an exhausted budget turned a missing-CSRF denial into another answer", w.Code)
 	}
 	// A present token still reaches admission: the exhausted budget answers 429.
@@ -399,7 +399,7 @@ func TestSignOutHTTPMissingCSRFDeniesBeforeAdmissionAndOwner(t *testing.T) {
 	for range 100 {
 		logoutServe(t, f, logoutRequest(f, false))
 	}
-	if w := logoutServe(t, f, logoutRequest(f, true)); w.Code != 429 {
+	if w := logoutServe(t, f, logoutRequest(f, true)); w.Code != http.StatusTooManyRequests {
 		t.Fatal("a token-bearing logout skipped rate admission", w.Code)
 	}
 }
