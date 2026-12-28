@@ -3,15 +3,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1" // #nosec G505 -- the HIBP range protocol is defined over SHA-1 prefixes.
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,6 +27,7 @@ import (
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	identity "github.com/faustbrian/go-identity"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/risk/hibp"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -37,7 +43,7 @@ import (
 func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 	ctx, stop := context.WithTimeout(context.Background(), 40*time.Second)
 	defer stop()
-	dsn, _ := baselineTestDatabase(t, ctx)
+	dsn, connection := baselineTestDatabase(t, ctx)
 	directory := filepath.Join(t.TempDir(), "baseline")
 	if err := initializeCredentials(directory, time.Now()); err != nil {
 		t.Fatal(err)
@@ -90,7 +96,13 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mailbox.Close()
-	o, err := parseOptions([]string{"serve", "--local-capture", "--directory", directory, "--dsn-file", "private-dsn", "--origin", "https://127.0.0.1:1"})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal("owned loopback listener unavailable")
+	}
+	defer listener.Close()
+	origin := "https://" + listener.Addr().String()
+	o, err := parseOptions([]string{"serve", "--local-capture", "--directory", directory, "--dsn-file", "private-dsn", "--origin", origin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +117,20 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 	if err := migrateBaselineWithRequest(ctx, graph.stores, directory, migrationRequestName(o), syncDirectory); err != nil {
 		t.Fatal("native migrations rejected", err)
 	}
+	if err := graph.features.Initialize(ctx); err != nil || !graph.server.Readiness(ctx).Ready {
+		t.Fatal("the default graph could not initialize", err)
+	}
+	lifetime, cancel := context.WithCancel(ctx)
+	completed := make(chan error, 1)
+	go func() { completed <- serveBaselineOnListener(lifetime, graph, o, secrets, io.Discard, listener) }()
+	defer func() {
+		cancel()
+		select {
+		case <-completed:
+		case <-time.After(6 * time.Second):
+			t.Error("the served graph did not drain")
+		}
+	}()
 	assess := func(candidate string) (identity.CommandID, risk.Signal, error) {
 		t.Helper()
 		command, err := identity.NewCommandID()
@@ -171,5 +197,101 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 	}
 	if seen[string(clean)] != 1 || seen[string(positive)] != 1 {
 		t.Fatal("each answered check did not leave exactly one acknowledged audit record", seen[string(clean)], seen[string(positive)])
+	}
+	mu.Lock()
+	unavailable = false
+	mu.Unlock()
+	signup := baselineHTTPSignup(t, ctx, origin, secrets.Certificate)
+	accounts := func() (users, sessions int) {
+		t.Helper()
+		if err := connection.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users), (SELECT count(*) FROM session_store.sessions)`).Scan(&users, &sessions); err != nil {
+			t.Fatal(err)
+		}
+		return users, sessions
+	}
+	if status, committed := signup(breached); status == http.StatusOK || committed {
+		t.Fatal("a breached password was accepted at HTTP signup", status)
+	}
+	if users, sessions := accounts(); users != 0 || sessions != 0 {
+		t.Fatal("a refused breached signup left an account or session", users, sessions)
+	}
+	// Audit custody refuses to retain: the observed composition must fail
+	// closed, so no clean signal reaches signup.
+	spool := filepath.Join(directory, "audit-custody")
+	if err := os.Chmod(spool, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(spool, 0700) }()
+	if status, committed := signup("synthetic-clean-unaudited"); status == http.StatusOK || committed {
+		t.Fatal("signup accepted a password whose screening audit failed", status)
+	}
+	if users, sessions := accounts(); users != 0 || sessions != 0 {
+		t.Fatal("an unaudited signup left an account or session", users, sessions)
+	}
+	if err := os.Chmod(spool, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if status, committed := signup("synthetic-clean-audited"); status != http.StatusOK || !committed {
+		t.Fatal("a clean, audited signup was refused", status)
+	}
+	if users, _ := accounts(); users != 1 {
+		t.Fatal("the clean signup did not create exactly one account", users)
+	}
+
+}
+
+// baselineHTTPSignup returns a signup call against the served baseline that
+// reports the HTTP status and whether the signup committed.
+func baselineHTTPSignup(t *testing.T, ctx context.Context, origin, certificate string) func(password string) (int, bool) {
+	t.Helper()
+	trust := x509.NewCertPool()
+	if !trust.AppendCertsFromPEM([]byte(certificate)) {
+		t.Fatal("baseline certificate unusable")
+	}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS13}}
+	t.Cleanup(transport.CloseIdleConnections)
+	client := &http.Client{Transport: transport, Timeout: 8 * time.Second}
+	post := func(path string, body any, key string) (int, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("baseline HTTPS request failed", err)
+		}
+		payload, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+		_ = response.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.StatusCode, payload
+	}
+	attempt := 0
+	return func(password string) (int, bool) {
+		t.Helper()
+		attempt++
+		status, body := post("/v1/session/preauth-issue", map[string]string{"method": "signup"}, "")
+		var flow sessionhttp.PreAuthResponse
+		if status != http.StatusOK || json.Unmarshal(body, &flow) != nil || !flow.Issued {
+			t.Fatal("signup flow not issued", status)
+		}
+		address := fmt.Sprintf("screening-%d@example.invalid", attempt)
+		status, body = post("/v1/password/signup", map[string]any{"flowID": string(flow.FlowID), "email": address, "password": password, "callbackURL": origin + "/confirm"}, fmt.Sprintf("screening-signup-%04d-idempotency", attempt))
+		var out struct {
+			CommitOutcome string `json:"commitOutcome"`
+		}
+		_ = json.Unmarshal(body, &out)
+		return status, out.CommitOutcome == "committed"
 	}
 }
