@@ -3,12 +3,18 @@
 ## Unreleased
 
 - Breaking: every host that composes kernel coordinators must now call
-  `ResolveIssuancePrivacy(ctx, pool)` once per pool, after its schema is
-  installed and before serving; two pools to one primary need two calls.
-  This includes test fixtures and services that build `NewCoordinator` (or a
-  `NewCoordinatorWith*` variant) without Reference startup. Until then,
-  every user-subject capability issuance on that pool is refused as
-  `identity.UnavailableError`; Reference startup makes the call itself.
+  `ResolveIssuancePrivacy(ctx, pool)` once per pool before serving; two
+  pools to one primary need two calls. This includes test fixtures and
+  services that build `NewCoordinator` (or a `NewCoordinatorWith*` variant)
+  without Reference startup. An unregistered pool refuses every user-subject
+  capability issuance as `identity.UnavailableError`; Reference startup
+  makes the call itself. Each issuance is decided against the live schema: a
+  pool registered before `identity.users` exists stays pending and resolves
+  at its first issuance (refusing as `identity.UnavailableError` while that
+  table is absent), a pool resolved without the privacy schema re-checks for
+  it on every issuance and upgrades itself, one way, to the privacy check
+  once a live migration installs it, and a strict pool never reverts (a
+  dropped schema is refused as `identity.UnavailableError`).
 
 - Breaking: capability issuance now refuses, with `identity.ForbiddenError`,
   any grant whose user subject is absent, not active, or has a privacy

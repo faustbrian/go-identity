@@ -441,6 +441,9 @@ const (
 	issuancePrivacyUnresolved int32 = iota
 	issuancePrivacyStrict
 	issuancePrivacyAbsent
+	// issuancePrivacyPending is a pool registered before identity.users
+	// existed; its first issuance resolves it from the live catalog.
+	issuancePrivacyPending
 )
 
 // issuancePrivacy holds, per pool, the mode ResolveIssuancePrivacy fixed.
@@ -450,35 +453,74 @@ const (
 // the retained entries stay bounded.
 var issuancePrivacy sync.Map // *pgxpool.Pool -> int32
 
-// ResolveIssuancePrivacy fixes, once at startup and for the process's
-// lifetime, whether capability issuance through every coordinator on this
-// pool also refuses a user with a pending privacy operation. The mode is
-// held per pool, so two pools to one primary each need their own call. It reads
-// whether identity.users has the privacy disposition column: with it,
-// issuance refuses an absent, inactive or privacy-pending user subject;
-// without it, the deployment composes no privacy operation and issuance
-// refuses an absent or inactive one. Until it succeeds, every user-subject
-// issuance on the pool is refused as UnavailableError. A later call keeps
-// the first resolution: installing the privacy schema later takes effect
-// when the process restarts and resolves again.
+// ResolveIssuancePrivacy registers this pool for user-subject capability
+// issuance and fixes, for the process's lifetime, whether issuance through
+// every coordinator on it also refuses a user with a pending privacy
+// operation. The mode is held per pool, so two pools to one primary each need
+// their own call; an unregistered pool refuses every user-subject issuance as
+// UnavailableError. It reads the live catalog: with the privacy disposition
+// column, issuance refuses an absent, inactive or privacy-pending user
+// subject; without it no privacy operation can be pending, and issuance
+// refuses an absent or inactive one. Called before identity.users exists, it
+// registers the pool as pending, and the first issuance resolves it from the
+// catalog it then reads, refusing as UnavailableError while identity.users is
+// still absent. Every issuance re-asserts the schema it was resolved against:
+// once the column appears under a pool resolved without it, the pool is
+// upgraded in place, one way, to the privacy-checking mode, so a live privacy
+// migration needs no restart and is never ignored. A strict pool never
+// reverts; a schema dropped under it is refused as UnavailableError.
 func ResolveIssuancePrivacy(ctx context.Context, pool *database.Pool) error {
 	if ctx == nil || pool == nil || pool.Raw() == nil {
 		return identity.InvalidInputError{Field: "issuance_privacy"}
 	}
-	if _, resolved := issuancePrivacy.Load(pool.Raw()); resolved {
+	if resolved, ok := issuancePrivacy.Load(pool.Raw()); ok && resolved.(int32) != issuancePrivacyPending {
 		return nil
 	}
-	var present bool
-	if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
- WHERE attrelid=pg_catalog.to_regclass('identity.users') AND attname='privacy_disposition' AND NOT attisdropped)`).Scan(&present); err != nil {
+	var users, present bool
+	if err := pool.Raw().QueryRow(ctx, issuancePrivacyCatalogSQL).Scan(&users, &present); err != nil {
 		return readFailure(ctx, err)
 	}
-	mode := issuancePrivacyAbsent
-	if present {
-		mode = issuancePrivacyStrict
-	}
-	issuancePrivacy.LoadOrStore(pool.Raw(), mode)
+	settleIssuancePrivacy(pool.Raw(), issuancePrivacyFromCatalog(users, present))
 	return nil
+}
+
+const issuancePrivacyCatalogSQL = `SELECT pg_catalog.to_regclass('identity.users') IS NOT NULL,EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
+ WHERE attrelid=pg_catalog.to_regclass('identity.users') AND attname='privacy_disposition' AND NOT attisdropped)`
+
+func issuancePrivacyFromCatalog(users, present bool) int32 {
+	switch {
+	case !users:
+		return issuancePrivacyPending
+	case present:
+		return issuancePrivacyStrict
+	default:
+		return issuancePrivacyAbsent
+	}
+}
+
+// settleIssuancePrivacy records a resolution without ever loosening one: a
+// pending pool takes any mode, and nothing else changes here.
+func settleIssuancePrivacy(key any, mode int32) int32 {
+	actual, loaded := issuancePrivacy.LoadOrStore(key, mode)
+	if !loaded {
+		return mode
+	}
+	current := actual.(int32)
+	if current == issuancePrivacyPending && mode != issuancePrivacyPending {
+		if issuancePrivacy.CompareAndSwap(key, issuancePrivacyPending, mode) {
+			return mode
+		}
+		current, _ = issuancePrivacyMode(key)
+	}
+	return current
+}
+
+func issuancePrivacyMode(key any) (int32, bool) {
+	resolved, ok := issuancePrivacy.Load(key)
+	if !ok {
+		return issuancePrivacyUnresolved, false
+	}
+	return resolved.(int32), true
 }
 
 // ResolveIssuancePrivacy resolves the issuance privacy mode of this
@@ -494,35 +536,88 @@ func (c *Coordinator) ResolveIssuancePrivacy(ctx context.Context) error {
 // issuance unless that user exists, is active and, where the resolved mode
 // includes privacy, has no privacy operation pending. A suspended,
 // anonymization-pending, deletion-pending, deleted or absent user is never
-// issued a capability. An unresolved mode refuses every user subject.
+// issued a capability. An unresolved mode refuses every user subject. A pool
+// resolved without the privacy column re-asserts that absence in the same
+// statement; once the column appears, the pool is upgraded to the strict mode
+// in place and this issuance is decided strictly. The upgrade only tightens:
+// strict never reverts, and a column dropped under strict is a query error.
 func requireIssuableUserSubject(ctx context.Context, w Work, tenant identity.TenantID, subject string) error {
 	if w.state.issuableUser != nil {
 		return w.state.issuableUser(ctx, tenant, subject)
 	}
-	mode := issuancePrivacyUnresolved
-	if e := w.state.execution; e != nil && e.coordinator != nil && e.coordinator.pool != nil {
-		if resolved, ok := issuancePrivacy.Load(e.coordinator.pool.Raw()); ok {
-			mode = resolved.(int32)
-		}
-	}
-	query := `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`
-	switch mode {
-	case issuancePrivacyStrict:
-	case issuancePrivacyAbsent:
-		query = `SELECT status,'idle' FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`
-	default:
+	e := w.state.execution
+	if e == nil || e.coordinator == nil || e.coordinator.pool == nil || e.coordinator.pool.Raw() == nil {
 		return identity.UnavailableError{}
 	}
-	rows, err := w.Query(ctx, query, string(tenant), subject)
+	key := e.coordinator.pool.Raw()
+	mode, ok := issuancePrivacyMode(key)
+	if !ok {
+		return identity.UnavailableError{}
+	}
+	if mode == issuancePrivacyPending {
+		rows, err := w.Query(ctx, issuancePrivacyCatalogSQL)
+		if err != nil {
+			return readFailure(ctx, err)
+		}
+		var users, present bool
+		scanned := rows.Next() && rows.Scan(&users, &present) == nil
+		rows.Close()
+		if err := rows.Err(); err != nil || !scanned {
+			return readFailure(ctx, err)
+		}
+		if !users {
+			return identity.UnavailableError{}
+		}
+		mode = settleIssuancePrivacy(key, issuancePrivacyFromCatalog(users, present))
+	}
+	if mode == issuancePrivacyAbsent {
+		status, disposition, found, err := readIssuableUser(ctx, w, issuableUserWithoutPrivacySQL, tenant, subject)
+		if err != nil {
+			return err
+		}
+		if disposition != issuablePrivacyInstalled {
+			return issuableUserDecision(status, disposition, found)
+		}
+		issuancePrivacy.CompareAndSwap(key, issuancePrivacyAbsent, issuancePrivacyStrict)
+		mode = issuancePrivacyStrict
+	}
+	if mode != issuancePrivacyStrict {
+		return identity.UnavailableError{}
+	}
+	status, disposition, found, err := readIssuableUser(ctx, w, issuableUserSQL, tenant, subject)
 	if err != nil {
 		return err
+	}
+	return issuableUserDecision(status, disposition, found)
+}
+
+// issuablePrivacyInstalled marks a pool resolved without the privacy column
+// whose identity.users now has it.
+const issuablePrivacyInstalled = "privacy-installed"
+
+const issuableUserSQL = `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`
+
+// The resolved absence is re-asserted under the same statement, so a privacy
+// schema installed after resolution is never ignored.
+const issuableUserWithoutPrivacySQL = `SELECT u.status,CASE WHEN EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
+ WHERE attrelid='identity.users'::regclass AND attname='privacy_disposition' AND NOT attisdropped) THEN '` + issuablePrivacyInstalled + `' ELSE 'idle' END
+ FROM identity.users u WHERE u.tenant_id=$1 AND u.user_id=$2 FOR SHARE OF u`
+
+func readIssuableUser(ctx context.Context, w Work, query string, tenant identity.TenantID, subject string) (string, string, bool, error) {
+	rows, err := w.Query(ctx, query, string(tenant), subject)
+	if err != nil {
+		return "", "", false, readFailure(ctx, err)
 	}
 	var status, disposition string
 	found := rows.Next() && rows.Scan(&status, &disposition) == nil
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return "", "", false, readFailure(ctx, err)
 	}
+	return status, disposition, found, nil
+}
+
+func issuableUserDecision(status, disposition string, found bool) error {
 	if !found || status != string(identity.StatusActive) || disposition != "idle" {
 		return identity.ForbiddenError{}
 	}

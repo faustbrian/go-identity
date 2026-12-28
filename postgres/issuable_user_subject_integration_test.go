@@ -53,8 +53,27 @@ func TestIssuableUserSubjectPostgres(t *testing.T) {
 	if err := decide(unresolved, "active-user"); !errors.As(err, new(identity.UnavailableError)) {
 		t.Fatal("an unresolved primary issued to a user", err)
 	}
+	// Registered before migration, a pool stays pending: issuance refuses
+	// while identity.users is absent and resolves from the live catalog once
+	// it exists, so resolving early never fixes a mode that skips privacy.
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE identity.users RENAME TO users_unmigrated`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("registering an unmigrated pool", err)
+	}
+	if mode, _ := issuancePrivacyMode(pool.Raw()); mode != issuancePrivacyPending {
+		t.Fatal("an unmigrated pool was resolved", mode)
+	}
+	if err := decide(unresolved, "active-user"); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("an unmigrated pool issued", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE identity.users_unmigrated RENAME TO users`); err != nil {
+		t.Fatal(err)
+	}
 	// Without the privacy schema the deployment composes no privacy
-	// operation: only an absent or inactive user is refused.
+	// operation: only an absent or inactive user is refused. The pending pool
+	// resolves at its first issuance after migration.
 	early := coordinator()
 	if err := early.ResolveIssuancePrivacy(ctx); err != nil {
 		t.Fatal(err)
@@ -83,14 +102,44 @@ func TestIssuableUserSubjectPostgres(t *testing.T) {
  ('tenant','deleting-user','active',1,'deletion-pending')`); err != nil {
 		t.Fatal(err)
 	}
-	// The first resolution holds for the process's lifetime, for every
-	// coordinator on the primary.
+	// A privacy schema installed after resolution is never ignored: resolve,
+	// migrate, issue upgrades the pool in place, one way, to the strict mode,
+	// for every coordinator on it and without a restart.
 	later := coordinator()
 	if err := later.ResolveIssuancePrivacy(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := decide(later, "deleting-user"); err != nil {
-		t.Fatal("a later resolution changed the primary's resolved mode", err)
+	for _, row := range []struct {
+		c       *Coordinator
+		subject string
+		issued  bool
+	}{
+		{early, "deleting-user", false}, {later, "anonymizing-user", false}, {early, "active-user", true}, {later, "suspended-user", false},
+	} {
+		err := decide(row.c, row.subject)
+		if row.issued != (err == nil) || !row.issued && !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("issuance after a live privacy migration", row.subject, err)
+		}
+	}
+	if mode, _ := issuancePrivacy.Load(pool.Raw()); mode != issuancePrivacyStrict {
+		t.Fatal("a live privacy migration did not upgrade the pool", mode)
+	}
+	// Strict never reverts: with the column hidden, issuance is a refused
+	// query, not a decision without privacy, and resolving again keeps strict.
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE identity.users RENAME COLUMN privacy_disposition TO privacy_disposition_hidden`); err != nil {
+		t.Fatal(err)
+	}
+	if err := later.ResolveIssuancePrivacy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := decide(later, "active-user"); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("strict mode reverted after the privacy column disappeared", err)
+	}
+	if mode, _ := issuancePrivacy.Load(pool.Raw()); mode != issuancePrivacyStrict {
+		t.Fatal("strict mode reverted", mode)
+	}
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE identity.users RENAME COLUMN privacy_disposition_hidden TO privacy_disposition`); err != nil {
+		t.Fatal(err)
 	}
 	forget()
 	strict := coordinator()
@@ -117,6 +166,18 @@ func TestIssuableUserSubjectPerPrimaryPostgres(t *testing.T) {
 	ctx, privacyPool, privacyRepo := anonymousKernelDatabase(t)
 	_, plainPool, plainRepo := anonymousKernelDatabase(t)
 	t.Cleanup(func() { issuancePrivacy.Delete(privacyPool.Raw()); issuancePrivacy.Delete(plainPool.Raw()) })
+	// Empty database, then migrate, then issue: registered while identity.users
+	// is absent, the pool resolves strictly from the schema its first issuance
+	// reads.
+	if _, err := privacyPool.Raw().Exec(ctx, `ALTER TABLE identity.users RENAME TO users_unmigrated`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ResolveIssuancePrivacy(ctx, privacyPool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := privacyPool.Raw().Exec(ctx, `ALTER TABLE identity.users_unmigrated RENAME TO users`); err != nil {
+		t.Fatal(err)
+	}
 	history, err := (PrivacyExportMigrationSource{Base: StatusMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 150}).Load(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -162,9 +223,6 @@ func TestIssuableUserSubjectPerPrimaryPostgres(t *testing.T) {
 		w := Work{state: &workState{ctx: bounded, tx: tx, execution: &domainExecution{coordinator: c}}}
 		return requireIssuableUserSubject(bounded, w, "tenant", subject)
 	}
-	if err := privacy.ResolveIssuancePrivacy(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if err := decide(plain, "active-user"); !errors.As(err, new(identity.UnavailableError)) {
 		t.Fatal("resolving one primary resolved another", err)
 	}
@@ -183,5 +241,19 @@ func TestIssuableUserSubjectPerPrimaryPostgres(t *testing.T) {
 		if row.issued != (err == nil) || !row.issued && !errors.As(err, new(identity.ForbiddenError)) {
 			t.Fatal("per-primary issuable-user decision", row.subject, err)
 		}
+	}
+	if mode, _ := issuancePrivacyMode(privacyPool.Raw()); mode != issuancePrivacyStrict {
+		t.Fatal("the pending pool did not resolve strictly after migration", mode)
+	}
+	// A schema dropped after a strict resolution is refused, never decided
+	// without privacy.
+	if _, err := privacyPool.Raw().Exec(ctx, `DROP SCHEMA identity CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if err := decide(privacy, "active-user"); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("a dropped schema was not refused under strict mode", err)
+	}
+	if mode, _ := issuancePrivacyMode(privacyPool.Raw()); mode != issuancePrivacyStrict {
+		t.Fatal("strict mode reverted after the schema was dropped", mode)
 	}
 }

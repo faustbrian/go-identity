@@ -161,9 +161,9 @@ func (Coordinator) MarshalJSON() ([]byte, error) { return nil, coordinatorError(
 // capability reservation phases run only in coordinator-owned reservation
 // transactions. Invalid configuration returns a redacted error.
 // Capability issuance to a user subject stays refused, as
-// identity.UnavailableError, until ResolveIssuancePrivacy has run once for
-// this coordinator's pool after its schema is installed; a host that composes
-// coordinators without Reference startup must make that call itself.
+// identity.UnavailableError, until ResolveIssuancePrivacy has registered this
+// coordinator's pool; a host that composes coordinators without Reference
+// startup must make that call itself.
 func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config CoordinatorConfig) (*Coordinator, error) {
 	if pool == nil || pool.Raw() == nil || registry == nil || registry.state == nil || !validCoordinatorConfig(config) {
 		return nil, coordinatorError()
@@ -227,9 +227,9 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 // request-key migration before ResolveRequestKey. Invalid configuration returns
 // a redacted error. NewCoordinator alone keeps request correlation disabled.
 // Capability issuance to a user subject stays refused, as
-// identity.UnavailableError, until ResolveIssuancePrivacy has run once for
-// this coordinator's pool after its schema is installed; a host that composes
-// coordinators without Reference startup must make that call itself.
+// identity.UnavailableError, until ResolveIssuancePrivacy has registered this
+// coordinator's pool; a host that composes coordinators without Reference
+// startup must make that call itself.
 func NewCoordinatorWithRequestKeys(pool *database.Pool, registry *ContributorRegistry, config CoordinatorConfig, requestKeys RequestKeyConfig) (*Coordinator, error) {
 	if !validRequestKeyConfig(requestKeys) {
 		return nil, coordinatorError()
