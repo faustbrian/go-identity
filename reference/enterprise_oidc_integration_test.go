@@ -532,6 +532,23 @@ func proveReferenceEnterpriseOIDCJourney(t *testing.T, ctx context.Context, base
 // and browser before the real callback, and "signed" after it commits.
 func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned, created func(identity.UserID), whileAuthenticated func(identity.UserID, *http.Cookie, string), observe ...func(phase, callbackURL string, client *http.Client)) {
 	t.Helper()
+	enterpriseOIDCCookieJourney(t, ctx, base, origin, features, provider, selected, created, whileAuthenticated, false, observe...)
+}
+
+// proveReferenceEnterpriseOIDCCookieJourneyEndingSession runs the journey
+// with an authenticated hook that must end the caller's own session, such
+// as revoke-all including the caller. The journey asserts the session ended
+// and then stops before its logout steps, which need the live session.
+func proveReferenceEnterpriseOIDCCookieJourneyEndingSession(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned, endSession func(identity.UserID, *http.Cookie, string)) {
+	t.Helper()
+	if endSession == nil {
+		t.Fatal("a session-ending journey requires its ending hook")
+	}
+	enterpriseOIDCCookieJourney(t, ctx, base, origin, features, provider, selected, nil, endSession, true)
+}
+
+func enterpriseOIDCCookieJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned, created func(identity.UserID), whileAuthenticated func(identity.UserID, *http.Cookie, string), expectSessionEnded bool, observe ...func(phase, callbackURL string, client *http.Client)) {
+	t.Helper()
 	previousPosts := provider.posts.Load()
 	method, callbackPath := "sso-oidc", "/sso/oidc/callback"
 	if provider.oauth2 {
@@ -691,6 +708,10 @@ func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context
 	checkReferenceEnterpriseOrganization(t, ctx, features, token, public.Session.ID, method, selected)
 	if whileAuthenticated != nil {
 		whileAuthenticated(selected.user, sessionCookie, csrf)
+		if expectSessionEnded {
+			read(false)
+			return
+		}
 	}
 	wrong := request(http.MethodPost, "/v1/session/signout", []byte(`{}`), "", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 	_ = wrong.Body.Close()

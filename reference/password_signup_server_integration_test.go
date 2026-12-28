@@ -727,27 +727,30 @@ type signupGraphExtensions struct {
 	canonicalSessionCache                 *referenceCanonicalSessionCacheWitness
 	canonicalSessionFamilyCache           *referenceSessionFamilyCacheWitness
 	sessionSelfRevokeSet                  bool
-	sessionCookieLabel                    bool
-	sessionCookieCompanion                *referenceCookieCompanionProof
-	deploymentAuthority                   bool
-	sessionTransfer                       bool
-	bearerIssuance                        *referenceBearerIssuanceFixture
-	sessionAccountSets                    bool
-	sessionAccountSetToolkitBinary        string
-	oauthDevice                           bool
-	oauthDeviceTiming                     bool
-	oauthDeviceSubjectBound               bool
-	oauthDeviceConsentBound               bool
-	oauthDeviceConfidential               bool
-	oauthDeviceBasicToolkit               bool
-	oauthDeviceBaseInstalled              bool
-	oauthDeviceJWT                        bool
-	oauthConfidentialOIDC                 bool
-	oauthConfidentialOIDCJWT              bool
-	oauthConfidentialOIDCHumanExchange    bool
-	oauthConfidentialOIDCEmail            bool
-	oauthConfidentialOIDCPhone            bool
-	oauthConfidentialOIDCLogout           bool
+	// enterpriseSessionRevokeAll runs the enterprise set row as revoke-all
+	// including the caller instead of revoke-other.
+	enterpriseSessionRevokeAll         bool
+	sessionCookieLabel                 bool
+	sessionCookieCompanion             *referenceCookieCompanionProof
+	deploymentAuthority                bool
+	sessionTransfer                    bool
+	bearerIssuance                     *referenceBearerIssuanceFixture
+	sessionAccountSets                 bool
+	sessionAccountSetToolkitBinary     string
+	oauthDevice                        bool
+	oauthDeviceTiming                  bool
+	oauthDeviceSubjectBound            bool
+	oauthDeviceConsentBound            bool
+	oauthDeviceConfidential            bool
+	oauthDeviceBasicToolkit            bool
+	oauthDeviceBaseInstalled           bool
+	oauthDeviceJWT                     bool
+	oauthConfidentialOIDC              bool
+	oauthConfidentialOIDCJWT           bool
+	oauthConfidentialOIDCHumanExchange bool
+	oauthConfidentialOIDCEmail         bool
+	oauthConfidentialOIDCPhone         bool
+	oauthConfidentialOIDCLogout        bool
 	// oauthConfidentialOIDCTOTP runs the managed confidential OIDC flow and
 	// its RP-initiated logout from a genuine password/TOTP session; a separate
 	// single-factor user registers the client.
@@ -6130,6 +6133,17 @@ END $$`); err != nil {
 		restarted, features := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
 		handler := restarted.Handler()
 		organizationHandler.Store(&handler)
+		if extensions.sessionSelfRevokeSet {
+			revoke := func(_ identity.UserID, cookie *http.Cookie, csrf string) {
+				proveReferenceEnterpriseSessionRevokeSet(t, ctx, features, client, origin, cookie, csrf, extensions.enterpriseSessionRevokeAll)
+			}
+			if extensions.enterpriseSessionRevokeAll {
+				proveReferenceEnterpriseOIDCCookieJourneyEndingSession(t, ctx, client, origin, features, enterpriseOAuth2Issuer, selected, revoke)
+			} else {
+				proveReferenceEnterpriseOIDCCookieJourney(t, ctx, client, origin, features, enterpriseOAuth2Issuer, selected, nil, revoke)
+			}
+			return
+		}
 		proveReferenceEnterpriseOIDCJourney(t, ctx, client, origin, features, enterpriseOAuth2Issuer, selected)
 		if extensions.enterpriseOAuth2JIT {
 			proveReferenceEnterpriseOAuth2JITUpgrade(t, ctx, client, origin, &c, deps, config, selected, workerConfigs, modules, enterpriseOAuth2Issuer, func(next *reference.Server) {
@@ -6244,6 +6258,17 @@ END $$`); err != nil {
 			}
 			if extensions.socialOIDCLogoutLater {
 				proveReferenceEnterpriseAllowsLaterSocialLogout(t, ctx, c, deps, config, selected, workerConfigs, modules, origin)
+			}
+			return
+		}
+		if extensions.sessionSelfRevokeSet {
+			revoke := func(_ identity.UserID, cookie *http.Cookie, csrf string) {
+				proveReferenceEnterpriseSessionRevokeSet(t, ctx, features, client, origin, cookie, csrf, extensions.enterpriseSessionRevokeAll)
+			}
+			if extensions.enterpriseSessionRevokeAll {
+				proveReferenceEnterpriseOIDCCookieJourneyEndingSession(t, ctx, client, origin, features, enterpriseIssuer, selected, revoke)
+			} else {
+				proveReferenceEnterpriseOIDCCookieJourney(t, ctx, client, origin, features, enterpriseIssuer, selected, nil, revoke)
 			}
 			return
 		}

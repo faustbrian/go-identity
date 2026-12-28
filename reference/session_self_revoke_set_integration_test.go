@@ -349,3 +349,142 @@ func proveReferenceSelfSessionRevokeSet(t *testing.T, ctx context.Context, c ref
 		}
 	}
 }
+
+// The enterprise set rows: an enterprise-signed-in browser revokes its other
+// sessions and keeps its own, or revokes all including its own and is then
+// signed out. OAuth2 and OIDC compose the set executor differently in
+// Reference (a dedicated constructor versus the SSOOIDC field), so both run.
+func TestReferencePostgresEnterpriseOAuth2SessionRevokeOtherHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, enterpriseOAuth2: true, sessionSelfRevokeSet: true,
+	})
+}
+
+func TestReferencePostgresEnterpriseOAuth2SessionRevokeAllHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, enterpriseOAuth2: true, sessionSelfRevokeSet: true, enterpriseSessionRevokeAll: true,
+	})
+}
+
+func TestReferencePostgresEnterpriseOIDCSessionRevokeOtherHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, enterpriseOIDC: true, sessionSelfRevokeSet: true,
+	})
+}
+
+func TestReferencePostgresEnterpriseOIDCSessionRevokeAllHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, enterpriseOIDC: true, sessionSelfRevokeSet: true, enterpriseSessionRevokeAll: true,
+	})
+}
+
+// proveReferenceEnterpriseSessionRevokeSet revokes the enterprise caller's
+// other sessions, or with all every session including its own, over HTTPS
+// with its own cookie and CSRF proof. Revoke-other keeps the caller
+// authenticated; after revoke-all its cookie no longer authenticates and a
+// protected route answers 401.
+func proveReferenceEnterpriseSessionRevokeSet(t *testing.T, ctx context.Context, features reference.FeatureSet, base *http.Client, origin string, cookie *http.Cookie, csrf string, all bool) {
+	t.Helper()
+	transport := *base
+	transport.Jar = nil
+	transport.Timeout = 5 * time.Second
+	call := func(method, path string, body []byte) (*http.Response, []byte) {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, method, origin+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.AddCookie(cookie)
+		if body != nil {
+			request.Header.Set("Origin", origin)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-CSRF-Token", csrf)
+		}
+		response, err := transport.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+		if closeErr := response.Body.Close(); err != nil || closeErr != nil {
+			t.Fatal("enterprise set revocation response", err, closeErr)
+		}
+		return response, payload
+	}
+	read := func() sessionhttp.GetResponse {
+		t.Helper()
+		response, payload := call(http.MethodGet, "/v1/session/get", nil)
+		var got sessionhttp.GetResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &got) != nil {
+			t.Fatal("enterprise session GET failed", response.StatusCode)
+		}
+		return got
+	}
+	before := read()
+	if !before.Authenticated || before.Session == nil {
+		t.Fatal("enterprise caller is not authenticated before revoke-other")
+	}
+	fields, path := map[string]any{"currentSessionID": before.Session.ID}, "/v1/session/revoke-other"
+	if all {
+		fields["includeCurrent"] = true
+		// The subject CAS input comes from the guarded primary session owner.
+		owner, err := features.Sessions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := session.ParseToken(cookie.Value)
+		if err != nil {
+			t.Fatal("enterprise sign-in returned an invalid session token")
+		}
+		credential, err := session.NewCredential(session.CredentialCookie, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		native, err := owner.Get(ctx, session.GetRequest{TenantID: before.Principal.TenantID, Credential: credential})
+		if err != nil || !native.Authenticated {
+			t.Fatal("enterprise primary session projection unavailable", err)
+		}
+		spec, err := native.Session.Bindings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		vector, err := spec.Authority.Bindings()
+		if err != nil || vector.User.Version == 0 {
+			t.Fatal("enterprise session has no subject version", err)
+		}
+		fields["expectedSubjectVersion"] = strconv.FormatUint(vector.User.Version, 10)
+		path = "/v1/session/revoke-all"
+	}
+	wire, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, payload := call(http.MethodPost, path, wire)
+	var got struct {
+		CommitOutcome         string  `json:"commitOutcome"`
+		CurrentSessionRevoked *bool   `json:"currentSessionRevoked"`
+		RevokedCount          *uint32 `json:"revokedCount"`
+		Error                 string  `json:"error"`
+	}
+	if response.StatusCode != http.StatusOK || json.Unmarshal(payload, &got) != nil || got.Error != "" || got.CommitOutcome != "committed" || got.CurrentSessionRevoked == nil || *got.CurrentSessionRevoked != all || got.RevokedCount == nil {
+		t.Fatal("an enterprise-signed-in browser could not revoke its session set", path, response.StatusCode, got.Error)
+	}
+	after := read()
+	if !all {
+		if !after.Authenticated || after.Session == nil || after.Session.ID != before.Session.ID {
+			t.Fatal("revoke-other ended the enterprise caller's own session")
+		}
+		return
+	}
+	if after.Authenticated || after.Session != nil {
+		t.Fatal("revoke-all left the enterprise caller's own session authenticated")
+	}
+	// The probe is a well-formed revoke-other body, so the route reaches
+	// authentication: the revoked cookie is refused there.
+	probe, err := json.Marshal(map[string]any{"currentSessionID": before.Session.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused, body := call(http.MethodPost, "/v1/session/revoke-other", probe); refused.StatusCode != http.StatusUnauthorized {
+		t.Fatal("a protected session route did not refuse the revoked enterprise cookie as unauthenticated", refused.StatusCode, string(body))
+	}
+}

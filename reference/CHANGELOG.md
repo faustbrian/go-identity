@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The self revoke-other and revoke-all routes admit enterprise-signed-in
+  callers (OIDC, OAuth2, SAML) when those enterprise sign-ins are
+  selected, with the same enterprise admission revoke-one uses. The
+  Reference pins session/postgres 55f738c98; postgres stays at
+  9049b172d or newer and mfa/postgres keeps main's newer pin.
+
 - An OTP-enrolled organization owner can delete organizations. With
   organization deletion composed, the OTP step-up may select
   `identity.organization.delete`, and the deletion plan and admission use

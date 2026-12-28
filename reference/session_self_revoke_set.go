@@ -35,9 +35,49 @@ type sessionSelfRevokeSetState struct {
 	// mfa admits password MFA callers; the native set owner fences each
 	// caller's recorded factor.
 	mfa bool
+	// enterprise names the selected enterprise sign-in methods (sso-oidc,
+	// sso-oauth2, sso-saml) whose callers the native set owner admits
+	// through their original enterprise authority.
+	enterprise map[string]bool
 }
 
-func composeSessionSelfRevokeSet(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService) (*sessionSelfRevokeSetState, error) {
+func (e sessionSetEnterprise) methods() map[string]bool {
+	out := map[string]bool{}
+	if e.oidc != nil {
+		out["sso-oidc"] = true
+	}
+	if e.oauth2 != nil {
+		out["sso-oauth2"] = true
+	}
+	if e.saml != nil {
+		out["sso-saml"] = true
+	}
+	return out
+}
+
+// enterpriseRevokeSetSession reports a verified, organization-bound session
+// of a selected enterprise sign-in method, without passkey or trusted-device
+// authority. The native set owner fences its original enterprise
+// credential, factor generation and organization.
+func enterpriseRevokeSetSession(record session.Session, selected map[string]bool) bool {
+	spec, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	vector, err := spec.Authority.Bindings()
+	return err == nil && spec.Authentication.Kind == session.AuthenticationVerified && selected[spec.Authentication.Proof.Method] && vector.Organization.Present && !vector.Passkey.Present && record.TrustedDeviceAuthentication() == (session.TrustedDeviceAuthentication{})
+}
+
+// sessionSetEnterprise is the enterprise session admissions the session
+// reader and revoke-one already select; the set routes admit the same
+// enterprise callers.
+type sessionSetEnterprise struct {
+	oidc   *sessionpg.SSOOIDCSessionAdmission
+	oauth2 *sessionpg.SSOOAuth2SessionAdmission
+	saml   *sessionpg.SSOSAMLSessionAdmission
+}
+
+func composeSessionSelfRevokeSet(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, enterprise sessionSetEnterprise) (*sessionSelfRevokeSetState, error) {
 	if c.HTTPSession == nil || c.HTTPSession.SelfRevokeSet == nil {
 		return nil, nil
 	}
@@ -67,7 +107,17 @@ func composeSessionSelfRevokeSet(c StoreConfiguration, d ReferenceDependencies, 
 		return nil, invalid
 	}
 	execution := native.Native.Execution
-	executor, err := sessionpg.NewCookieRevokeSetExecutor(d.PostgreSQL, sessionpg.RevokeSetExecutorConfig{Execution: execution, Sessions: reader, MFAPassword: mfaPassword}, native.CSRFKeys)
+	setConfig := sessionpg.RevokeSetExecutorConfig{Execution: execution, Sessions: reader, MFAPassword: mfaPassword, SSOOIDC: enterprise.oidc}
+	var executor *sessionpg.CookieRevokeSetExecutor
+	var err error
+	switch {
+	case enterprise.saml != nil:
+		executor, err = sessionpg.NewCookieRevokeSetExecutorWithSSOSAML(d.PostgreSQL, setConfig, native.CSRFKeys, *enterprise.saml, enterprise.oauth2)
+	case enterprise.oauth2 != nil:
+		executor, err = sessionpg.NewCookieRevokeSetExecutorWithSSOOAuth2(d.PostgreSQL, setConfig, native.CSRFKeys, *enterprise.oauth2)
+	default:
+		executor, err = sessionpg.NewCookieRevokeSetExecutor(d.PostgreSQL, setConfig, native.CSRFKeys)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +133,7 @@ func composeSessionSelfRevokeSet(c StoreConfiguration, d ReferenceDependencies, 
 		return nil, err
 	}
 	return &sessionSelfRevokeSetState{
-		mfa: mfaPassword != nil, config: profile, reader: reader, owner: owner, keys: append([]session.CSRFKey(nil), native.CSRFKeys...),
+		mfa: mfaPassword != nil, enterprise: enterprise.methods(), config: profile, reader: reader, owner: owner, keys: append([]session.CSRFKey(nil), native.CSRFKeys...),
 		authorize: execution.Authorization, policyID: execution.PolicyID, policyVersion: execution.PolicyVersion,
 		now: execution.Clock.Now, duration: native.Native.MaximumDuration,
 	}, nil
@@ -136,7 +186,7 @@ func (s *sessionSelfRevokeSetState) RevokeSetWithAdmission(ctx context.Context, 
 		return session.RevokeSetResult{}, session.ErrUnavailable
 	}
 	now := s.now()
-	if !caller.Authenticated || caller.ValidateAt(now) != nil || !ordinaryPasswordRevokeSession(caller.Session) && !(s.mfa && passwordMFARevokeSession(caller.Session)) {
+	if !caller.Authenticated || caller.ValidateAt(now) != nil || !ordinaryPasswordRevokeSession(caller.Session) && !(s.mfa && passwordMFARevokeSession(caller.Session)) && !enterpriseRevokeSetSession(caller.Session, s.enterprise) {
 		return session.RevokeSetResult{}, session.ErrUnauthenticated
 	}
 	source, err := caller.Session.Bindings()

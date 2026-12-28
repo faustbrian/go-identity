@@ -391,7 +391,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	if c.Session.RevokeSetHistory {
 		state.revokeSetHistorySchema = e.Repository.Schema
 	}
-	state.selfRevokeSet, err = composeSessionSelfRevokeSet(c, d, reader)
+	state.selfRevokeSet, err = composeSessionSelfRevokeSet(c, d, reader, sessionSetEnterprise{oidc: enterprise, oauth2: enterpriseOAuth2, saml: enterpriseSAML})
 	if err != nil {
 		return nil, err
 	}
