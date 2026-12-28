@@ -103,12 +103,12 @@ func TestSigninTokenStripsAPlantedMFATokenAndDropsItOnARefusedCommit(t *testing.
 			now := c.Now()
 			challenge, wire := signinTokenMFAChallenge(t, now, callback.CallbackAllowlist[0], true)
 			owner.result = oauth.SigninCallbackResult{MFA: &challenge}
+			after := 0
 			if mode == "expired-at-commit" {
 				// The commit hook judges the continuation again: past its
 				// expiry the bearer is never delivered.
 				// Calls after native completion: the first is the response's
 				// own check, the next is the commit hook's.
-				after := 0
 				c.Now = func() time.Time {
 					if owner.calls == 0 {
 						return now
@@ -127,6 +127,7 @@ func TestSigninTokenStripsAPlantedMFATokenAndDropsItOnARefusedCommit(t *testing.
 			bound, err := identityhttp.WithOperationMiddleware(h, []identityhttp.MiddlewareDescriptor{{Owner: "identity/reference", Middleware: identityhttp.Middleware{Name: "planted-mfa-token", Phase: identityhttp.MiddlewareBeforeHandler, Order: 1, Handler: func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header()["x-mfa-token"] = []string{"planted-not-owned"}
+					w.Header().Set("X-MFA-Token", "planted-canonical")
 					next.ServeHTTP(w, r)
 				})
 			}}}})
@@ -135,14 +136,18 @@ func TestSigninTokenStripsAPlantedMFATokenAndDropsItOnARefusedCommit(t *testing.
 			}
 			w := httptest.NewRecorder()
 			bound.ServeHTTP(w, r)
-			tokens := w.Result().Header.Values("X-MFA-Token")
-			for _, token := range tokens {
-				if token == "planted-not-owned" {
-					t.Fatal("a planted X-MFA-Token survived the delivery gate")
+			// Every spelling counts: net/http sends raw keys as they are.
+			var tokens []string
+			for name, values := range w.Result().Header {
+				if strings.EqualFold(name, "X-MFA-Token") {
+					tokens = append(tokens, values...)
 				}
 			}
 			if mode == "planted" && (w.Code != http.StatusOK || len(tokens) != 1 || tokens[0] != wire) {
 				t.Fatal("the fresh commit did not deliver exactly its own bearer", w.Code, len(tokens))
+			}
+			if mode == "expired-at-commit" && after < 2 {
+				t.Fatal("the refusal did not come from the commit hook", after)
 			}
 			if mode == "expired-at-commit" && (w.Code != http.StatusServiceUnavailable || len(tokens) != 0 || strings.Contains(w.Body.String(), "mfa_required")) {
 				t.Fatal("an expired continuation delivered its bearer at commit", w.Code, w.Body.String())
