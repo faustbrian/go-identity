@@ -443,21 +443,22 @@ const (
 	issuancePrivacyAbsent
 )
 
-// issuancePrivacy holds, per primary, the mode ResolveIssuancePrivacy fixed.
+// issuancePrivacy holds, per pool, the mode ResolveIssuancePrivacy fixed.
 // Entries are never removed: the mode is fixed for the process's lifetime,
 // and holding the pool keeps a closed pool's address from being reused by a
-// new pool that would inherit its mode. A process opens few primaries, so
+// new pool that would inherit its mode. A process opens few pools, so
 // the retained entries stay bounded.
 var issuancePrivacy sync.Map // *pgxpool.Pool -> int32
 
 // ResolveIssuancePrivacy fixes, once at startup and for the process's
 // lifetime, whether capability issuance through every coordinator on this
-// primary also refuses a user with a pending privacy operation. It reads
+// pool also refuses a user with a pending privacy operation. The mode is
+// held per pool, so two pools to one primary each need their own call. It reads
 // whether identity.users has the privacy disposition column: with it,
 // issuance refuses an absent, inactive or privacy-pending user subject;
 // without it, the deployment composes no privacy operation and issuance
 // refuses an absent or inactive one. Until it succeeds, every user-subject
-// issuance on the primary is refused as UnavailableError. A later call keeps
+// issuance on the pool is refused as UnavailableError. A later call keeps
 // the first resolution: installing the privacy schema later takes effect
 // when the process restarts and resolves again.
 func ResolveIssuancePrivacy(ctx context.Context, pool *database.Pool) error {

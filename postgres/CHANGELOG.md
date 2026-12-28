@@ -3,12 +3,12 @@
 ## Unreleased
 
 - Breaking: every host that composes kernel coordinators must now call
-  `ResolveIssuancePrivacy(ctx, pool)` once per primary, after its schema is
-  installed and before serving. This includes test fixtures and services that
-  build `NewCoordinator` (or a `NewCoordinatorWith*` variant) without
-  Reference startup. Until then, every user-subject capability issuance on
-  that primary is refused as `identity.UnavailableError`; Reference startup
-  makes the call itself.
+  `ResolveIssuancePrivacy(ctx, pool)` once per pool, after its schema is
+  installed and before serving; two pools to one primary need two calls.
+  This includes test fixtures and services that build `NewCoordinator` (or a
+  `NewCoordinatorWith*` variant) without Reference startup. Until then,
+  every user-subject capability issuance on that pool is refused as
+  `identity.UnavailableError`; Reference startup makes the call itself.
 
 - Breaking: capability issuance now refuses, with `identity.ForbiddenError`,
   any grant whose user subject is absent, not active, or has a privacy
@@ -19,10 +19,10 @@
   still reach a departing user's sessions. Every other subject path counts
   as a user, so a new one fails closed. Call `ResolveIssuancePrivacy(ctx,
   pool)` (or `Coordinator.ResolveIssuancePrivacy`) once at startup for each
-  primary: it fixes, for the process's lifetime and for every coordinator on
-  that primary, whether the privacy disposition is also checked (when
+  pool: it fixes, for the process's lifetime and for every coordinator on
+  that pool, whether the privacy disposition is also checked (when
   `identity.users.privacy_disposition` exists). Until it is called, every
-  user-subject issuance on that primary is refused, so a host must make this
+  user-subject issuance on that pool is refused, so a host must make this
   call in the same change that adopts this version.
 
 - Breaking: `UserAnonymizeSignupOutputMigrationSource`,
