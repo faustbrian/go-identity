@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add SigninCompletionService.ReadMFAOAuthPrimary and MFAOAuthPrimary: the
+  completion owner of an OAuth MFA continuation authenticates the child
+  issued by this signin's own derived challenge, the committed challenge,
+  the signin's retained mfa-required output (digest-bound to the
+  continuation) and the unchanged original browser, and reads the exact
+  original provider credential and directory epochs from the continuation's
+  binding. A continuation without the binding never completes.
+
 - Breaking: WithMFA refuses a method selection with no method an OAuth
   continuation can complete (TOTP today), instead of composing a service
   that refuses every enrolled user. An otp-, security-key- or
