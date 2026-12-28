@@ -251,6 +251,9 @@ func TestInspectionRejectsInvalidComposition(t *testing.T) {
 		"unbounded timeout":  func(c *magiclink.InspectionConfig) { c.Timeout = 2 * time.Minute },
 		"zero lifetime":      func(c *magiclink.InspectionConfig) { c.MaximumLifetime = 0 },
 		"unbounded lifetime": func(c *magiclink.InspectionConfig) { c.MaximumLifetime = 25 * time.Hour },
+		"tenant with space":  func(c *magiclink.InspectionConfig) { c.Tenant = "tenant one" },
+		"audience control":   func(c *magiclink.InspectionConfig) { c.Audience = "identity\n" },
+		"audience non-ascii": func(c *magiclink.InspectionConfig) { c.Audience = "identit\u00e9" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			cc := c
