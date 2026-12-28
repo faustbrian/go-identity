@@ -5,6 +5,11 @@
 - Add `NewSecurityKeyFactorVerificationSource`, the read-only source of
   committed security-key step-up proofs, for composing an organization
   action proof resolver beside the TOTP and OTP sources.
+||||||| parent of cb1d60bd8 (feat(mfa/postgres): read OAuth-completable MFA methods)
+- Add ReadOAuthSigninCompletableMethods: the offered methods (TOTP only, the
+  one factor with an OAuth completion today) for which the user has a
+  confirmed factor, so an OAuth signin never hands out a continuation that
+  nothing can complete.
 
 - User anonymization's continuation-scope erasure now admits an OAuth MFA
   continuation, whose origin is the identity.oauth.callback signin that ended
