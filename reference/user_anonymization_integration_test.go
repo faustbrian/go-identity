@@ -729,7 +729,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	// The settlement journeys keep the hold for the webauthn proof and run
 	// the risk owner just before their sweep instead.
 	if riskJourney && !settlementJourney {
-		proveReferenceRiskAnonymization(t, ctx, f, features, result, referenceRiskSchema(c))
+		proveReferenceRiskAnonymization(t, ctx, f, features, result, c)
 	}
 	// Other journeys assert that no consumer acknowledged, so only the
 	// capability journey runs the always-configured worker.
@@ -975,7 +975,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 			proveReferenceDeliveryCompletion(t, ctx, f, features, c, result)
 		}
 		if riskJourney {
-			proveReferenceRiskAnonymization(t, ctx, f, features, result, referenceRiskSchema(c))
+			proveReferenceRiskAnonymization(t, ctx, f, features, result, c)
 		}
 		// The settlement journey sweeps after every owner proof above.
 		proveReferenceUserAnonymizationSettlement(t, ctx, f, features, result)
