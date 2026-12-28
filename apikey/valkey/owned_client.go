@@ -16,7 +16,8 @@ const maximumClientSockets = 4
 
 // dialHooks lets tests run code at two points of a dial that no real network
 // can time: after the TCP dial, given the abort set, and after the socket is
-// registered, given the raw socket. Both are nil outside tests.
+// registered, given the raw socket. Both are nil outside tests. Tests that
+// set them must not run in parallel with any other test of this package.
 var dialHooks atomic.Pointer[struct {
 	afterDial  func(*socketSet)
 	registered func(net.Conn)

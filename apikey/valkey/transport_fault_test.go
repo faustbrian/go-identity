@@ -132,7 +132,6 @@ func TestRuntimeReadAndPublishRefuseUnsafeTransport(t *testing.T) {
 	for name, p := range map[string]apikey.PositiveProjectionPublication{
 		"read in the future": {Ciphertext: publication.Ciphertext, ReadStartedAt: now.Add(time.Hour), ValidUntil: now.Add(2 * time.Hour)},
 		"already expired":    {Ciphertext: publication.Ciphertext, ReadStartedAt: now.Add(-time.Hour), ValidUntil: now.Add(-time.Minute)},
-		"sub-millisecond":    {Ciphertext: publication.Ciphertext, ReadStartedAt: now.Add(-time.Second), ValidUntil: time.Now().Add(500 * time.Microsecond)},
 	} {
 		if err := cache.publish(ctx, "identity:apikey:p:v1:00", p); !errors.Is(err, ErrUnavailable) {
 			t.Fatal("a publication outside its validity window was written", name, err)

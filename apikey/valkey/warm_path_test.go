@@ -213,7 +213,9 @@ func TestTransportPanicIsUnavailable(t *testing.T) {
 func TestWarmPathFailsClosedWhenTheClockFails(t *testing.T) {
 	// After construction the source clock is read once by Begin, twice by
 	// Complete, once by publish and once by the final check. Zeroing it from
-	// a given read on fails that step and every later one.
+	// a given read on fails that step and every later one. These rows count
+	// exact reads, so a change to how often the codec or cache reads the
+	// clock moves them; re-derive the counts rather than widen the rows.
 	for name, tc := range map[string]struct {
 		read      int
 		cause     error
