@@ -162,6 +162,9 @@ func testNativeMagicLinkRequestPostgres(t *testing.T, databaseName string, selec
 	if err != nil {
 		t.Fatal("primary unavailable")
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	defer func() {
 		stop, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
