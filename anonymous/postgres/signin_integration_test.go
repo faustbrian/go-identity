@@ -364,6 +364,9 @@ END $$;`); err != nil {
 			if err != nil {
 				t.Fatal("owned transport fault pool", err)
 			}
+			if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+				t.Fatal("resolve issuance privacy", err)
+			}
 			defer func() {
 				bounded, stop := context.WithTimeout(context.Background(), 3*time.Second)
 				defer stop()

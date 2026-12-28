@@ -451,6 +451,9 @@ func TestNativeCleanupOriginalCommitRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if err := kernel.ResolveIssuancePrivacy(f.ctx, pool); err != nil {
+				t.Fatal("resolve issuance privacy", err)
+			}
 			defer func() {
 				ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 				defer stop()

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"testing"
 	"time"
 
@@ -265,6 +266,9 @@ func TestNativeAnonymousUpgradeSelectedDisplayNameUnknownFinalCommit(t *testing.
 			}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if err := kernel.ResolveIssuancePrivacy(j.f.ctx, pool); err != nil {
+				t.Fatal("resolve issuance privacy", err)
 			}
 			defer func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

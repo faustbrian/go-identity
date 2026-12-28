@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"runtime"
 	"strings"
 	"sync"
@@ -398,6 +399,9 @@ CREATE FUNCTION public.anonymous_disposal_fault() RETURNS trigger LANGUAGE plpgs
 				}})
 				if err != nil {
 					t.Fatal(err)
+				}
+				if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+					t.Fatal("resolve issuance privacy", err)
 				}
 				defer func() {
 					bounded, stop := context.WithTimeout(context.Background(), 3*time.Second)
