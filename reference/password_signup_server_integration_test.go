@@ -825,6 +825,7 @@ type signupGraphExtensions struct {
 	socialOIDCPopupReject                string
 	socialOIDCFormPostReject             string
 	socialOIDCLinkToken                  bool
+	socialOIDCLinkTokenRefusals          bool
 	socialOIDCLinkTokenReject            string
 	socialOIDCSigninTokenReject          string
 	socialOIDCSigninTokenAccountRefusals bool
@@ -7187,7 +7188,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					human := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "link-token-second")
 					return human.cookies, human.csrf
 				}
-				proveReferenceSocialLinkTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, second, deps)
+				proveReferenceSocialLinkTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, second, deps, extensions.socialOIDCLinkTokenRefusals)
 				return
 			}
 			if fixture := extensions.socialDiscord; fixture != nil {

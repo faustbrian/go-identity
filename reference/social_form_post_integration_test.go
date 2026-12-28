@@ -69,12 +69,19 @@ func TestReferenceGenericOIDCFormPostFirstAccount(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCSignup: "form-post"}, true)
 }
 
+// TestReferenceGenericOIDCFormPostRefusalsHTTP runs the form_post first-account
+// signin in its own graph, then refuses an expired front-channel token, so
+// these starts stay inside the start admission budget.
+func TestReferenceGenericOIDCFormPostRefusalsHTTP(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCSignup: "form-post-refusals"}, true)
+}
+
 // proveReferenceSocialFormPost drives a form_post signin over HTTPS. The
 // provider's cross-site POST carries only the path-scoped frontchannel
 // correlation cookie, never the Lax flow or device cookies, so the callback is
 // sent with that cookie alone. Every refusal runs first on its own transaction; the
 // successful first-account signin consumes the original flow last.
-func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, deps reference.ReferenceDependencies, provider *referenceSocialOIDCIssuer) {
+func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, deps reference.ReferenceDependencies, provider *referenceSocialOIDCIssuer, refusalsOnly bool) {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -116,14 +123,22 @@ func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.
 		t.Fatal("browser holds no flow cookie")
 		return ""
 	}
-	preauth := post("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`, nil)
+	var startBody []byte
 	var flow struct{ FlowID string }
-	err = json.NewDecoder(preauth.Body).Decode(&flow)
-	preauth.Body.Close()
-	if preauth.StatusCode != 200 || err != nil || flow.FlowID == "" {
-		t.Fatal("form_post preauth", preauth.StatusCode, err)
+	// newFlow issues a fresh pre-auth flow for later starts: each flow admits
+	// a bounded number of signin starts.
+	newFlow := func() {
+		t.Helper()
+		preauth := post("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`, nil)
+		flow.FlowID = ""
+		err := json.NewDecoder(preauth.Body).Decode(&flow)
+		preauth.Body.Close()
+		if preauth.StatusCode != 200 || err != nil || flow.FlowID == "" {
+			t.Fatal("form_post preauth", preauth.StatusCode, err)
+		}
+		startBody, _ = json.Marshal(map[string]any{"flowID": flow.FlowID, "provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
 	}
-	startBody, _ := json.Marshal(map[string]any{"flowID": flow.FlowID, "provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
+	newFlow()
 	type started struct {
 		transaction  string
 		frontchannel *http.Cookie
@@ -212,116 +227,118 @@ func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.
 	}
 	providerOrigin := provider.server.URL
 
-	// Transport refusals leave the transaction intact.
-	intact := start("form-post-transport")
-	refused(callback(intact.form, nil, providerOrigin), http.StatusForbidden, "a callback without the frontchannel cookie was accepted")
-	// A frontchannel cookie issued before the correlation held the flow
-	// bearer: it is a definite refusal, not an outage.
-	refused(callback(intact.form, &http.Cookie{Name: intact.frontchannel.Name, Value: flowBearer(t)}, providerOrigin), http.StatusForbidden, "a pre-correlation flow bearer cookie was accepted")
-	// The same browser's correlation for another transaction does not
-	// complete this one.
-	foreign := start("form-post-foreign-transaction")
-	refused(callback(intact.form, foreign.frontchannel, providerOrigin), http.StatusForbidden, "another transaction's correlation was accepted")
-	if !socialTransactionIntact(t, ctx, deps, foreign.transaction) {
-		t.Fatal("a foreign-correlation refusal consumed the other transaction")
-	}
-	refused(callback(intact.form, intact.frontchannel, "https://foreign.example"), http.StatusForbidden, "a foreign sender origin was accepted")
-	refused(callback(intact.form, intact.frontchannel, origin), http.StatusForbidden, "the application's own origin was accepted as the provider")
-	// Another browser B, with its own valid flow and frontchannel cookie,
-	// cannot complete A's transaction by posting A's form.
-	otherJar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherClient := client
-	otherClient.Jar = otherJar
-	otherPost := func(path, body string, headers map[string]string) *http.Response {
-		t.Helper()
-		r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+path, strings.NewReader(body))
+	if !refusalsOnly {
+		// Transport refusals leave the transaction intact.
+		intact := start("form-post-transport")
+		refused(callback(intact.form, nil, providerOrigin), http.StatusForbidden, "a callback without the frontchannel cookie was accepted")
+		// A frontchannel cookie issued before the correlation held the flow
+		// bearer: it is a definite refusal, not an outage.
+		refused(callback(intact.form, &http.Cookie{Name: intact.frontchannel.Name, Value: flowBearer(t)}, providerOrigin), http.StatusForbidden, "a pre-correlation flow bearer cookie was accepted")
+		// The same browser's correlation for another transaction does not
+		// complete this one.
+		foreign := start("form-post-foreign-transaction")
+		refused(callback(intact.form, foreign.frontchannel, providerOrigin), http.StatusForbidden, "another transaction's correlation was accepted")
+		if !socialTransactionIntact(t, ctx, deps, foreign.transaction) {
+			t.Fatal("a foreign-correlation refusal consumed the other transaction")
+		}
+		refused(callback(intact.form, intact.frontchannel, "https://foreign.example"), http.StatusForbidden, "a foreign sender origin was accepted")
+		refused(callback(intact.form, intact.frontchannel, origin), http.StatusForbidden, "the application's own origin was accepted as the provider")
+		// Another browser B, with its own valid flow and frontchannel cookie,
+		// cannot complete A's transaction by posting A's form.
+		otherJar, err := cookiejar.New(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.Header.Set("Origin", origin)
-		r.Header.Set("Content-Type", "application/json")
-		for name, value := range headers {
-			r.Header.Set(name, value)
+		otherClient := client
+		otherClient.Jar = otherJar
+		otherPost := func(path, body string, headers map[string]string) *http.Response {
+			t.Helper()
+			r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Content-Type", "application/json")
+			for name, value := range headers {
+				r.Header.Set(name, value)
+			}
+			out, err := otherClient.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
 		}
-		out, err := otherClient.Do(r)
-		if err != nil {
-			t.Fatal(err)
+		otherPreauth := otherPost("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`, nil)
+		var otherFlow struct{ FlowID string }
+		err = json.NewDecoder(otherPreauth.Body).Decode(&otherFlow)
+		otherPreauth.Body.Close()
+		if otherPreauth.StatusCode != 200 || err != nil || otherFlow.FlowID == "" || otherFlow.FlowID == flow.FlowID {
+			t.Fatal("second browser preauth", otherPreauth.StatusCode, err)
 		}
-		return out
-	}
-	otherPreauth := otherPost("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`, nil)
-	var otherFlow struct{ FlowID string }
-	err = json.NewDecoder(otherPreauth.Body).Decode(&otherFlow)
-	otherPreauth.Body.Close()
-	if otherPreauth.StatusCode != 200 || err != nil || otherFlow.FlowID == "" || otherFlow.FlowID == flow.FlowID {
-		t.Fatal("second browser preauth", otherPreauth.StatusCode, err)
-	}
-	otherBody, _ := json.Marshal(map[string]any{"flowID": otherFlow.FlowID, "provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
-	otherStart := otherPost("/v1/oauth/signin-start", string(otherBody), map[string]string{"Idempotency-Key": "form-post-other-browser"})
-	otherStart.Body.Close()
-	var otherCookie *http.Cookie
-	for _, cookie := range otherStart.Cookies() {
-		if cookie.Path == "/v1/oauth/callback/form-post" {
-			otherCookie = cookie
+		otherBody, _ := json.Marshal(map[string]any{"flowID": otherFlow.FlowID, "provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
+		otherStart := otherPost("/v1/oauth/signin-start", string(otherBody), map[string]string{"Idempotency-Key": "form-post-other-browser"})
+		otherStart.Body.Close()
+		var otherCookie *http.Cookie
+		for _, cookie := range otherStart.Cookies() {
+			if cookie.Path == "/v1/oauth/callback/form-post" {
+				otherCookie = cookie
+			}
 		}
-	}
-	if otherStart.StatusCode != 200 || otherCookie == nil || otherCookie.Value == intact.frontchannel.Value {
-		t.Fatal("second browser form_post start", otherStart.StatusCode)
-	}
-	refused(callback(intact.form, otherCookie, providerOrigin), http.StatusForbidden, "another browser's valid frontchannel cookie completed this browser's transaction")
-	if !socialTransactionIntact(t, ctx, deps, intact.transaction) {
-		t.Fatal("a transport refusal consumed the transaction")
-	}
+		if otherStart.StatusCode != 200 || otherCookie == nil || otherCookie.Value == intact.frontchannel.Value {
+			t.Fatal("second browser form_post start", otherStart.StatusCode)
+		}
+		refused(callback(intact.form, otherCookie, providerOrigin), http.StatusForbidden, "another browser's valid frontchannel cookie completed this browser's transaction")
+		if !socialTransactionIntact(t, ctx, deps, intact.transaction) {
+			t.Fatal("a transport refusal consumed the transaction")
+		}
 
-	// An unproven front-channel token is refused before any exchange and
-	// closes its transaction.
-	for name, edit := range map[string]func(map[string]any){
-		"c_hash for another code": func(c map[string]any) { c["c_hash"] = "AAAAAAAAAAAAAAAAAAAAAA" },
-		"another nonce":           func(c map[string]any) { c["nonce"] = strings.Repeat("B", 43) },
-		"another azp":             func(c map[string]any) { c["azp"] = "another-client" },
-		"another audience":        func(c map[string]any) { c["aud"] = "another-client" },
-	} {
-		provider.formPostClaims.Store(&edit)
-		before := provider.exchanges.Load()
-		tx := start("form-post-" + strings.ReplaceAll(name, " ", "-"))
+		// An unproven front-channel token is refused before any exchange and
+		// closes its transaction.
+		for name, edit := range map[string]func(map[string]any){
+			"c_hash for another code": func(c map[string]any) { c["c_hash"] = "AAAAAAAAAAAAAAAAAAAAAA" },
+			"another nonce":           func(c map[string]any) { c["nonce"] = strings.Repeat("B", 43) },
+			"another azp":             func(c map[string]any) { c["azp"] = "another-client" },
+			"another audience":        func(c map[string]any) { c["aud"] = "another-client" },
+		} {
+			provider.formPostClaims.Store(&edit)
+			before := provider.exchanges.Load()
+			tx := start("form-post-" + strings.ReplaceAll(name, " ", "-"))
+			provider.formPostClaims.Store(nil)
+			refused(callback(tx.form, tx.frontchannel, providerOrigin), http.StatusForbidden, name+" was accepted")
+			if provider.exchanges.Load() != before || !closed(tx.transaction) {
+				t.Fatal(name, "exchanged the code or left the transaction open")
+			}
+		}
+
+		// A front-channel subject the exchanged proof does not repeat is refused
+		// after exchange.
+		other := func(c map[string]any) { c["sub"] = "another-provider-subject" }
+		provider.formPostClaims.Store(&other)
+		mismatch := start("form-post-subject")
 		provider.formPostClaims.Store(nil)
-		refused(callback(tx.form, tx.frontchannel, providerOrigin), http.StatusForbidden, name+" was accepted")
-		if provider.exchanges.Load() != before || !closed(tx.transaction) {
-			t.Fatal(name, "exchanged the code or left the transaction open")
+		before := provider.exchanges.Load()
+		refused(callback(mismatch.form, mismatch.frontchannel, providerOrigin), http.StatusForbidden, "a subject mismatch between front channel and exchange was accepted")
+		if provider.exchanges.Load() != before+1 || !closed(mismatch.transaction) {
+			t.Fatal("subject mismatch did not exchange once and close")
 		}
-	}
 
-	// A front-channel subject the exchanged proof does not repeat is refused
-	// after exchange.
-	other := func(c map[string]any) { c["sub"] = "another-provider-subject" }
-	provider.formPostClaims.Store(&other)
-	mismatch := start("form-post-subject")
-	provider.formPostClaims.Store(nil)
-	before := provider.exchanges.Load()
-	refused(callback(mismatch.form, mismatch.frontchannel, providerOrigin), http.StatusForbidden, "a subject mismatch between front channel and exchange was accepted")
-	if provider.exchanges.Load() != before+1 || !closed(mismatch.transaction) {
-		t.Fatal("subject mismatch did not exchange once and close")
-	}
-
-	// A provider denial closes the transaction and redirects to the error
-	// callback without credentials.
-	provider.denyAuthorization.Store(true)
-	denied := start("form-post-denied")
-	out := callback(denied.form, denied.frontchannel, providerOrigin)
-	_, _ = io.Copy(io.Discard, out.Body)
-	out.Body.Close()
-	if out.StatusCode != http.StatusSeeOther || out.Header.Get("Location") != origin+"/social/error" || !closed(denied.transaction) {
-		t.Fatal("provider denial", out.StatusCode, out.Header.Get("Location"))
-	}
-	for _, cookie := range out.Cookies() {
-		if cookie.Value != "" {
-			t.Fatal("provider denial issued a cookie", cookie.Name)
+		// A provider denial closes the transaction and redirects to the error
+		// callback without credentials.
+		provider.denyAuthorization.Store(true)
+		denied := start("form-post-denied")
+		out := callback(denied.form, denied.frontchannel, providerOrigin)
+		_, _ = io.Copy(io.Discard, out.Body)
+		out.Body.Close()
+		if out.StatusCode != http.StatusSeeOther || out.Header.Get("Location") != origin+"/social/error" || !closed(denied.transaction) {
+			t.Fatal("provider denial", out.StatusCode, out.Header.Get("Location"))
 		}
-	}
+		for _, cookie := range out.Cookies() {
+			if cookie.Value != "" {
+				t.Fatal("provider denial issued a cookie", cookie.Name)
+			}
+		}
 
+	}
 	var users int
 	if err := deps.PostgreSQL.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.users`).Scan(&users); err != nil || users != 0 {
 		t.Fatal("a refused form_post created a user", users, err)
@@ -329,8 +346,8 @@ func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.
 
 	// The proved first-account signin.
 	success := start("form-post-success")
-	before = provider.exchanges.Load()
-	out = callback(success.form, success.frontchannel, providerOrigin)
+	before := provider.exchanges.Load()
+	out := callback(success.form, success.frontchannel, providerOrigin)
 	_, _ = io.Copy(io.Discard, out.Body)
 	out.Body.Close()
 	sessionCookies, spent := 0, false
@@ -362,6 +379,24 @@ func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.
 	// never redelivers credentials, and creates nothing.
 	if err := deps.PostgreSQL.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users),(SELECT count(*) FROM session_store.sessions)`).Scan(&users, &sessions); err != nil || users != 1 || sessions != 1 {
 		t.Fatal("a replayed form_post created state", users, sessions, err)
+	}
+
+	if !refusalsOnly {
+		return
+	}
+	// An expired front-channel token is refused before any exchange and closes
+	// its transaction, like the other unproven tokens.
+	newFlow()
+	expired := func(c map[string]any) {
+		c["iat"], c["exp"] = time.Now().Add(-10*time.Minute).Unix(), time.Now().Add(-5*time.Minute).Unix()
+	}
+	provider.formPostClaims.Store(&expired)
+	stale := start("form-post-expired")
+	provider.formPostClaims.Store(nil)
+	beforeExpired := provider.exchanges.Load()
+	refused(callback(stale.form, stale.frontchannel, providerOrigin), http.StatusForbidden, "an expired front-channel token was accepted")
+	if provider.exchanges.Load() != beforeExpired || !closed(stale.transaction) {
+		t.Fatal("an expired token exchanged the code or left the transaction open")
 	}
 }
 

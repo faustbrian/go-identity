@@ -242,6 +242,34 @@ func proveReferenceSocialLogoutHTTP(t *testing.T, ctx context.Context, base *htt
 	if referenceLogoutAuthenticated(t, second, endpoint) {
 		t.Fatal("session survived a provider-error logout")
 	}
+	provider.logoutError.Store(false)
+
+	// No caller endpoint is accepted: a provider logout endpoint in the body is
+	// a closed-body refusal that revokes nothing.
+	third, thirdCSRF := referenceSocialBrowserSignin(t, ctx, base, endpoint, origin, provider, "reference-logout-signin-complete")
+	foreign := start(third, thirdCSRF, "reference-logout-caller-endpoint", `{"provider":"reference-oidc","endSessionEndpoint":"https://foreign.example/logout"}`)
+	foreign.Body.Close()
+	if foreign.StatusCode != http.StatusBadRequest || len(foreign.Cookies()) != 0 {
+		t.Fatal("a caller-supplied provider endpoint reached logout start", foreign.StatusCode)
+	}
+	if !referenceLogoutAuthenticated(t, third, endpoint) {
+		t.Fatal("a refused logout start revoked the session")
+	}
+	// Without a final page, a completed provider logout answers provider_complete
+	// with no redirect.
+	plain := referenceLogoutJSON(t, start(third, thirdCSRF, "reference-logout-complete", `{"provider":"reference-oidc"}`))
+	navigation = referenceLogoutGet(t, third, plain["redirect"])
+	navigation.Body.Close()
+	done := referenceLogoutGet(t, third, navigation.Header.Get("Location"))
+	if done.StatusCode != http.StatusOK || done.Header.Get("Location") != "" {
+		t.Fatal("provider complete completion", done.StatusCode)
+	}
+	if body := referenceLogoutJSON(t, done); len(body) != 1 || body["outcome"] != "provider_complete" {
+		t.Fatal("provider complete body", body)
+	}
+	if referenceLogoutAuthenticated(t, third, endpoint) {
+		t.Fatal("session survived a completed provider logout")
+	}
 }
 
 // Fresh install: enterprise OIDC logout and social logout expand one

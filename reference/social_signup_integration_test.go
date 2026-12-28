@@ -28,7 +28,7 @@ func configureReferenceSocialSignup(t *testing.T, c *reference.StoreConfiguratio
 	configureReferenceSocialSigninHTTP(t, c)
 	p.signupEmail, p.signupEmailVerified = "first-oidc@example.test", mode != "unverified"
 	redirect, responseMode := p.redirect, ""
-	if mode == "form-post" {
+	if mode == "form-post" || mode == "form-post-refusals" {
 		// The form_post provider returns only to its own callback route, and
 		// the query callback is not mounted for it.
 		p.formPostRedirect = strings.TrimSuffix(p.redirect, "/v1/oauth/callback") + "/v1/oauth/callback/form-post"
@@ -46,8 +46,8 @@ func configureReferenceSocialSignup(t *testing.T, c *reference.StoreConfiguratio
 
 func proveReferenceSocialSignup(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, deps reference.ReferenceDependencies, mode string, provider ...*referenceSocialOIDCIssuer) {
 	t.Helper()
-	if mode == "form-post" {
-		proveReferenceSocialFormPost(t, ctx, base, endpoint, origin, deps, provider[0])
+	if mode == "form-post" || mode == "form-post-refusals" {
+		proveReferenceSocialFormPost(t, ctx, base, endpoint, origin, deps, provider[0], mode == "form-post-refusals")
 		return
 	}
 	jar, err := cookiejar.New(nil)

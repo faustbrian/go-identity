@@ -510,6 +510,44 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		if unlinkedResponse != disabledResponse || unlinkedResponse != mfaResponse || !strings.HasSuffix(unlinkedResponse, `{"error":"denied"}`+"\n") {
 			t.Fatalf("account refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s", unlinkedResponse, disabledResponse, mfaResponse)
 		}
+		// The redirect callback refuses an MFA-enrolled user the same way: a
+		// definite 403 with no session or cookie, never a session without MFA.
+		mfaRedirect := post("/v1/oauth/signin-start", origin, startBody, map[string]string{"Idempotency-Key": "reference-http-redirect-mfa"})
+		var mfaStart struct{ RedirectURI string }
+		decodeErr := json.NewDecoder(mfaRedirect.Body).Decode(&mfaStart)
+		mfaRedirect.Body.Close()
+		if mfaRedirect.StatusCode != 200 || decodeErr != nil {
+			t.Fatal("redirect initiation for the MFA row failed", mfaRedirect.StatusCode, decodeErr)
+		}
+		providerClient := *provider.server.Client()
+		providerClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		authorized, err := providerClient.Get(mfaStart.RedirectURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		authorized.Body.Close()
+		if authorized.StatusCode != http.StatusSeeOther || !strings.HasPrefix(authorized.Header.Get("Location"), endpoint+"/v1/oauth/callback?") {
+			t.Fatal("provider authorization did not return to the callback", authorized.StatusCode)
+		}
+		issued := func() int {
+			t.Helper()
+			var n int
+			if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT count(*) FROM session_store.session_issuances WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		before := issued()
+		setReferenceMFAActive(t, ctx, d, user, true)
+		mfaCallback, err := client.Get(authorized.Header.Get("Location"))
+		setReferenceMFAActive(t, ctx, d, user, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused(mfaCallback, http.StatusForbidden, "the redirect callback signed in an MFA-enrolled user")
+		if after := issued(); after != before {
+			t.Fatal("the redirect callback issued a session for an MFA-enrolled user", before, after)
+		}
 		return
 	}
 	before := provider.exchanges.Load()
@@ -543,6 +581,12 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 	expiredState, expiredNonce := startToken("reference-http-token-expired")
 	refused(present(expiredState, provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: expiredNonce, expiresAt: time.Now().Add(-20 * time.Second)})), http.StatusForbidden, "expired evidence was not a definite denial", "denied")
 	refused(signinToken(origin, expiredState, "stable-provider-subject", expiredNonce), http.StatusConflict, "corrected token reopened an expired-evidence refusal", "replayed")
+	// A token bound to another nonce, or issued to another platform audience,
+	// is the same definite 403 denied over HTTPS.
+	nonceState, _ := startToken("reference-http-token-wrong-nonce")
+	refused(present(nonceState, provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: "reference-http-token-foreign-nonce"})), http.StatusForbidden, "a token for another nonce was not a definite denial", "denied")
+	audienceState, audienceNonce := startToken("reference-http-token-wrong-audience")
+	refused(present(audienceState, provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: audienceNonce, extra: map[string]any{"aud": "reference-foreign-platform-client"}})), http.StatusForbidden, "a token for another audience was not a definite denial", "denied")
 	refused(present(forgedState, forged), http.StatusForbidden, "same-key forged retry did not replay its refusal", "denied")
 	refused(signinToken(origin, forgedState, "stable-provider-subject", forgedNonce), http.StatusConflict, "corrected token reopened a refused transaction", "replayed")
 	refused(presentKeyed("reference-signin-token-other-key", forgedState, forged), http.StatusConflict, "another key reopened a refused transaction", "replayed")
