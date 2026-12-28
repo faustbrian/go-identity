@@ -38,6 +38,15 @@ func TestBoundedResponseReaderRejectsHostileFramesBeforeForwarding(t *testing.T)
 		"*32\r\n" + strings.Repeat("*2\r\n:1\r\n:2\r\n", 32),
 		"*1\r\n*1\r\n*1\r\n*1\r\n*0\r\n",
 		"*1\r\n*1\r\n*1\r\n*1\r\n*-1\r\n",
+		// A well-formed frame whose last status line runs past the 4096-byte
+		// frame buffer: bulk payloads are bounded up front, lines byte by byte.
+		"*31\r\n" + strings.Repeat("$128\r\n"+strings.Repeat("x", 128)+"\r\n", 30) + "+" + strings.Repeat("y", 100) + "\r\n",
+		// The stream ends inside a status line.
+		"+OK",
+		// A carriage return not followed by a line feed.
+		"+O\rK\r\n",
+		// An empty length or integer.
+		":\r\n", "$\r\n",
 	}
 	for i, wire := range cases {
 		reader := newBoundedResponseReader(strings.NewReader(wire))
