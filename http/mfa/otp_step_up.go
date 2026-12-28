@@ -468,10 +468,14 @@ func deliveryStateName(state delivery.DeliveryState) string {
 	return "unknown"
 }
 
-// stepUpDispatch routes an OTP route's request by its X-MFA-Variant header:
-// a request naming any variant goes to the step-up arm, which accepts only
-// the singleton "step-up"; one without the header goes to the login arm. A
-// missing arm leaves its requests to the other, which refuses them.
+// stepUpDispatch routes an OTP or security-key route's request by its
+// X-MFA-Variant header: a request naming any variant goes to the step-up
+// arm, which accepts only the singleton "step-up"; one without the header
+// goes to the login arm, which refuses any variant. A missing arm leaves its
+// requests to the other, which refuses them. It routes on the header's
+// presence, not its value: a route that gains another variant (such as an
+// OAuth completion variant on the security-key verify route) must route by
+// value instead, or that variant reaches the step-up arm and is refused.
 type stepUpDispatch struct{ login, stepup http.Handler }
 
 func (h *stepUpDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {

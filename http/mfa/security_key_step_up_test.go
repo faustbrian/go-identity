@@ -278,3 +278,62 @@ func TestSecurityKeyStepUpHTTPFeatureRoutes(t *testing.T) {
 		}
 	}
 }
+
+// securityKeyLoginVerifyStub records whether the login verify arm reached
+// its native owner.
+type securityKeyLoginVerifyStub struct{ calls *int }
+
+func (s securityKeyLoginVerifyStub) AssertVerify(context.Context, mfa.SecurityKeyAssertVerifyRequest) (mfa.SecurityKeyAssertVerifyResult, error) {
+	*s.calls++
+	return mfa.SecurityKeyAssertVerifyResult{}, identity.UnavailableError{}
+}
+
+func (s securityKeyLoginVerifyStub) SecurityKeyVerificationRateSource(context.Context, mfa.SecurityKeyAssertVerifyRequest) (identity.UserID, string, time.Duration, error) {
+	*s.calls++
+	return "", "", 0, identity.UnavailableError{}
+}
+
+// The login security-key verify arm refuses any X-MFA-Variant on its own,
+// so it stays disjoint from the step-up arm even without the dispatch. The
+// same well-formed request without the header reaches its native owner.
+func TestSecurityKeyAssertVerifyLoginArmRefusesVariants(t *testing.T) {
+	c, _, totpBody, device := handlerFixture(t)
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(totpBody), &fields); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{"commandID": fields["commandID"], "preAuthID": fields["preAuthID"], "continuationID": fields["challengeID"], "token": fields["token"],
+		"ceremonyID": "BQUFBQUFBQUFBQUFBQUFBQ", "callbackURL": fields["callbackURL"], "credential": map[string]any{"id": "AQ", "type": "public-key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	selected := SecurityKeyAssertVerifyConfig{Network: c.Network, Service: securityKeyLoginVerifyStub{calls: &calls}, Rate: c.Rate, Origin: c.Origin, CallbackURL: c.CallbackURL, SessionCookie: c.SessionCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Audience: c.Audience, Now: c.Now, MaximumDuration: c.MaximumDuration}
+	h, err := NewSecurityKeyAssertVerifyHandler(selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := func(variant *string) int {
+		r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/mfa/security-key-assert-verify", strings.NewReader(string(body)))
+		r.RequestURI = r.URL.RequestURI()
+		r.RemoteAddr = "127.0.0.1:4242"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", string(c.Origin))
+		r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+		r.AddCookie(device)
+		if variant != nil {
+			r.Header.Set("X-MFA-Variant", *variant)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for _, variant := range []string{"step-up", "password", ""} {
+		if code := serve(&variant); code != http.StatusBadRequest || calls != 0 {
+			t.Fatal("the login verify arm accepted an X-MFA-Variant", variant, code, calls)
+		}
+	}
+	if serve(nil); calls == 0 {
+		t.Fatal("the well-formed control request never reached the native owner")
+	}
+}

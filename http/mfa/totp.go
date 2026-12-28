@@ -288,7 +288,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				return s, identityhttp.ErrInvalidInput
 			}
 			for name := range r.Header {
-				if strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Proxy-Authorization") || strings.EqualFold(name, "X-CSRF-Token") || otp && strings.EqualFold(name, "X-MFA-Variant") {
+				if strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Proxy-Authorization") || strings.EqualFold(name, "X-CSRF-Token") || (otp || key) && strings.EqualFold(name, "X-MFA-Variant") {
 					return s, identityhttp.ErrInvalidInput
 				}
 			}
