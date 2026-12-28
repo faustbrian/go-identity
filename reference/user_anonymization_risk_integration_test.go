@@ -86,15 +86,30 @@ func proveReferenceRiskAnonymization(t *testing.T, ctx context.Context, f liveSt
 	exec(`UPDATE identity.user_anonymize_cascades SET requested_at=requested_at-interval '1 hour' WHERE tenant_id=$1 AND cascade_id=$2 AND generation=1`, string(scope.TenantID), string(scope.CascadeID))
 	// One durable counter attempt recorded just before admission keeps the
 	// consumer pending until the durable prune retires it.
+	// The consumer counts only its own durable namespace, and a journey that
+	// also admits over HTTPS records attempts in more than one, so age one
+	// attempt in every namespace of the tenant.
 	var aged int
-	if err := f.pool.Raw().QueryRow(ctx, `WITH one AS (SELECT namespace,tenant_id,attempt_digest FROM `+riskSchema+`.durable_counter_attempts WHERE tenant_id=$1 LIMIT 1)
- UPDATE `+riskSchema+`.durable_counter_attempts a SET recorded_at=(SELECT c.requested_at-interval '1 second' FROM identity.user_anonymize_cascades c WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.generation=1)
- FROM one WHERE (a.namespace,a.tenant_id,a.attempt_digest)=(one.namespace,one.tenant_id,one.attempt_digest) RETURNING 1`, string(scope.TenantID), string(scope.CascadeID)).Scan(&aged); err != nil || aged != 1 {
-		t.Fatal("age one durable attempt to before admission", err)
+	if err := f.pool.Raw().QueryRow(ctx, `WITH one AS (SELECT DISTINCT ON (namespace) namespace,tenant_id,attempt_digest FROM `+riskSchema+`.durable_counter_attempts WHERE tenant_id=$1 ORDER BY namespace,attempt_digest),
+ aged AS (UPDATE `+riskSchema+`.durable_counter_attempts a SET recorded_at=(SELECT c.requested_at-interval '1 second' FROM identity.user_anonymize_cascades c WHERE c.tenant_id=$1 AND c.cascade_id=$2 AND c.generation=1)
+ FROM one WHERE (a.namespace,a.tenant_id,a.attempt_digest)=(one.namespace,one.tenant_id,one.attempt_digest) RETURNING 1)
+ SELECT count(*) FROM aged`, string(scope.TenantID), string(scope.CascadeID)).Scan(&aged); err != nil || aged < 1 {
+		t.Fatal("age one durable attempt to before admission", aged, err)
 	}
 	held, err := worker.Contribute(ctx, scope)
 	if err != nil || held.State != riskpg.UserAnonymizePending || held.Held || held.RetryAfter < 30*time.Second || held.Acknowledgement.Valid() {
-		t.Fatal("a durable attempt from before admission did not keep the consumer pending", held.State, held.RetryAfter, err)
+		rows, queryErr := f.pool.Raw().Query(ctx, `SELECT namespace,count(*) FROM `+riskSchema+`.durable_counter_attempts WHERE tenant_id=$1 GROUP BY namespace ORDER BY namespace`, string(scope.TenantID))
+		if queryErr == nil {
+			for rows.Next() {
+				var namespace string
+				var n int
+				if rows.Scan(&namespace, &n) == nil {
+					t.Logf("durable attempts: namespace=%s count=%d", namespace, n)
+				}
+			}
+			rows.Close()
+		}
+		t.Fatal("a durable attempt from before admission did not keep the consumer pending", held.State, held.RetryAfter, aged, err)
 	}
 	exec(`UPDATE `+riskSchema+`.durable_counter_attempts SET recorded_at=recorded_at-interval '3 hours' WHERE tenant_id=$1 AND recorded_at<(SELECT requested_at FROM identity.user_anonymize_cascades WHERE tenant_id=$1 AND cascade_id=$2 AND generation=1)`, string(scope.TenantID), string(scope.CascadeID))
 	done, err := worker.Contribute(ctx, scope)
