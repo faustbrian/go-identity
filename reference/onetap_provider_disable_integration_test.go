@@ -29,6 +29,14 @@ func TestReferencePostgresOneTapProviderDisableDrainHTTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oneTapAssertion: true, oneTapProviderEpoch: &referenceOneTapProviderEpochFixture{drain: true}}, true)
 }
 
+// TestReferencePostgresOneTapGooglePopupProviderDisableDrainHTTP proves the
+// same drain over a Google popup One Tap graph: a current-epoch popup journey
+// signs in, the committed disable cascade's Reference drain retires the pending
+// original, and its callback and a new start fail closed with exactly 403.
+func TestReferencePostgresOneTapGooglePopupProviderDisableDrainHTTP(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oneTapPopup: true, oneTapProviderEpoch: &referenceOneTapProviderEpochFixture{drain: true}}, true)
+}
+
 type referenceOneTapProviderEpochFixture struct {
 	operator *oauthpg.ProviderAuthorityOperator
 	key      oauthpg.ProviderAuthorityKey
@@ -64,6 +72,11 @@ func (f *referenceOneTapProviderEpochFixture) initialize(t *testing.T, ctx conte
 	if err != nil {
 		t.Fatal(err)
 	}
+	claim, err := (oauthpg.ProviderAuthorityOneTapProfileMigrationSource{Schema: c.OneTap.Start.Schema, Version: 92, ValidationVersion: 93}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history = append(history, claim...)
 	if f.drain {
 		cascade, err := (oauthpg.ProviderDisableCascadeMigrationSource{Schema: c.OneTap.Start.Schema, Version: 91}).Load(ctx)
 		if err != nil {
