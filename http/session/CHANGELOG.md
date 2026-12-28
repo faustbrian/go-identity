@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Ban, unban, suspend and restore disclose a command ID and outcome only
+  when a typed outcome error from the owner names the same command and
+  outcome as its result; a mismatched error now answers with
+  `commitOutcome` `none`. The command ID always comes from the result,
+  never from the error.
+
 - Audit retention policy update, privacy archive hold and the ban, unban,
   suspend and restore routes answer an error-free committed result with
   200 when the request was cancelled or its deadline passed after the

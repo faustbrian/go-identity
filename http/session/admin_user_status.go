@@ -440,7 +440,7 @@ func (h adminStatusHandler) writeResult(w http.ResponseWriter, input AdminUserSt
 		return
 	}
 	_, commandErr := identity.ParseCommandID(string(result.CommandID))
-	if commandErr == nil && result.CommitOutcome >= identity.CommitOutcomeNotCommitted && result.CommitOutcome <= identity.CommitOutcomeInProgress {
+	if commandErr == nil && result.CommitOutcome >= identity.CommitOutcomeNotCommitted && result.CommitOutcome <= identity.CommitOutcomeInProgress && adminStatusOutcomeBound(result, err) {
 		out.CommandID, out.CommitOutcome = result.CommandID, logoutOutcome(result.CommitOutcome)
 	}
 	switch {
@@ -460,6 +460,25 @@ func (h adminStatusHandler) writeResult(w http.ResponseWriter, input AdminUserSt
 		status, out.Error = 200, ""
 	}
 	writeAdminStatus(w, status, out)
+}
+
+// adminStatusOutcomeBound reports whether the owner's result may disclose
+// its command: the command comes from the result, never from an error, and
+// a typed outcome error must name the same command and outcome.
+func adminStatusOutcomeBound(result identity.UserStatusResult, err error) bool {
+	if unknown, ok := errors.AsType[identity.UnknownCommitError](err); ok {
+		return unknown.CommandID == result.CommandID && result.CommitOutcome == identity.CommitOutcomeUnknown
+	}
+	if progress, ok := errors.AsType[identity.InProgressError](err); ok {
+		return progress.CommandID == result.CommandID && result.CommitOutcome == identity.CommitOutcomeInProgress
+	}
+	if conflict, ok := errors.AsType[identity.ConflictError](err); ok {
+		return conflict.CommandID == result.CommandID && result.CommitOutcome == identity.CommitOutcomeConflict
+	}
+	if absent, ok := errors.AsType[identity.NotCommittedError](err); ok {
+		return absent.CommandID == result.CommandID && result.CommitOutcome == identity.CommitOutcomeNotCommitted
+	}
+	return true
 }
 
 func adminStatusHasProjection(result identity.UserStatusResult) bool {
