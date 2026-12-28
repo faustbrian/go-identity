@@ -154,6 +154,12 @@ func TestAccountSetRebindUsesFreshOriginalCustodyAndDeadline(t *testing.T) {
 	if w, result := serve(request(sync, true)); w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 || len(result) != 1 || backend.calls != 7 {
 		t.Fatal("rebind committed a cookie or routing metadata after the original admission expired", w.Code)
 	}
+	// The same composition without middleware succeeds, so the refusal below
+	// is the middleware's, not the configuration's.
+	if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: fixture.config.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}},
+		[]identityhttp.OperationDescriptor{op}, nil); err != nil {
+		t.Fatal("account-set rebind did not compose", err)
+	}
 	// Rebind shares the slot delivery that takes no operation middleware, so
 	// no middleware can commit its response early and strand the slot cookie.
 	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {

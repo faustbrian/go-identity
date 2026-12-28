@@ -152,6 +152,12 @@ func TestAccountSetEnrollmentDeliversOriginalOnceAfterAcknowledgedCommit(t *test
 	if w.Code != http.StatusConflict || result["error"] != "account_set_full" || len(w.Result().Cookies()) != 0 {
 		t.Fatal("a full account set did not preserve the non-enrolling outcome", w.Code)
 	}
+	// The same composition without middleware succeeds, so the refusal below
+	// is the middleware's, not the configuration's.
+	if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: fixture.config.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}},
+		[]identityhttp.OperationDescriptor{op}, nil); err != nil {
+		t.Fatal("account-set enrollment did not compose", err)
+	}
 	// Account-set slot delivery takes no operation middleware: composing it
 	// with any is refused, so no middleware can commit its response early
 	// and strand the slot cookie. If this ever binds, the handler needs the
