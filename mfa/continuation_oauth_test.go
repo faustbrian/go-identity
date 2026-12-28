@@ -1,6 +1,7 @@
 package mfa_test
 
 import (
+	"fmt"
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v3"
@@ -14,6 +15,7 @@ func oauthContinuationFixture(t *testing.T) mfa.ContinuationSpec {
 	s.OAuthCommandID = "AQEBAQEBAQEBAQEBAQEBAQ"
 	s.PrimaryProofID = auth.ProofID(s.OAuthCommandID)
 	s.AllowedMethods = []string{"otp", "recovery-code", "totp"}
+	s.OAuthCredential = mfa.OAuthCredentialBinding{CredentialID: "BAQEBAQEBAQEBAQEBAQEBA", CredentialVersion: 1, UserAuthorityVersion: 2, IdentifierAuthorityVersion: 3, CredentialAuthorityVersion: 4, GlobalAuthorityVersion: 5, TenantAuthorityVersion: 6}
 	return s
 }
 
@@ -32,7 +34,7 @@ func TestContinuationOAuthOriginCorrelatesTheSigninCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	without := s
-	without.OAuthCommandID = ""
+	without.OAuthCommandID, without.OAuthCredential = "", mfa.OAuthCredentialBinding{}
 	legacy, err := mfa.NewPartialAuthContinuation(without)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +42,16 @@ func TestContinuationOAuthOriginCorrelatesTheSigninCommand(t *testing.T) {
 	legacyDigest, err := legacy.ScopeDigest()
 	if err != nil || legacyDigest == digest {
 		t.Fatal("OAuth origin is not part of the scope digest", err)
+	}
+	rebound := s
+	rebound.OAuthCredential.CredentialVersion++
+	if other, err := mfa.NewPartialAuthContinuation(rebound); err != nil {
+		t.Fatal(err)
+	} else if d, err := other.ScopeDigest(); err != nil || d == digest {
+		t.Fatal("the OAuth credential binding is not part of the scope digest", err)
+	}
+	if got := fmt.Sprint(s.OAuthCredential); got != "mfa.OAuthCredentialBinding(redacted)" {
+		t.Fatal("OAuth credential binding is not redacted", got)
 	}
 	for _, methods := range [][]string{{"totp"}, {"otp"}, {"security-key"}, {"otp", "recovery-code", "security-key", "totp"}} {
 		s := oauthContinuationFixture(t)
@@ -61,8 +73,16 @@ func TestContinuationOAuthOriginRefusesForeignShapes(t *testing.T) {
 			s.OAuthCommandID = identity.CommandID(s.ID)
 			s.PrimaryProofID = auth.ProofID(s.ID)
 		},
-		"with passkey":      func(s *mfa.ContinuationSpec) { s.PasskeyCommandID = s.OAuthCommandID },
-		"with verification": func(s *mfa.ContinuationSpec) { s.VerificationCommandID = "AwMDAwMDAwMDAwMDAwMDAw" },
+		"with passkey":          func(s *mfa.ContinuationSpec) { s.PasskeyCommandID = s.OAuthCommandID },
+		"with verification":     func(s *mfa.ContinuationSpec) { s.VerificationCommandID = "AwMDAwMDAwMDAwMDAwMDAw" },
+		"no credential":         func(s *mfa.ContinuationSpec) { s.OAuthCredential = mfa.OAuthCredentialBinding{} },
+		"no credential id":      func(s *mfa.ContinuationSpec) { s.OAuthCredential.CredentialID = "" },
+		"no credential version": func(s *mfa.ContinuationSpec) { s.OAuthCredential.CredentialVersion = 0 },
+		"no tenant epoch":       func(s *mfa.ContinuationSpec) { s.OAuthCredential.TenantAuthorityVersion = 0 },
+		"credential without origin": func(s *mfa.ContinuationSpec) {
+			s.OAuthCommandID = ""
+			s.PrimaryProofID = "AgICAgICAgICAgICAgICAg"
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := oauthContinuationFixture(t)

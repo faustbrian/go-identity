@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add ContinuationSpec.OAuthCredential (OAuthCredentialBinding): an OAuth
+  signin origin now binds the exact provider credential and authority
+  epochs its signin verified, and NewPartialAuthContinuation requires it
+  exactly when OAuthCommandID is set. Continuations without an OAuth
+  origin keep their encoding and scope digest.
+
 - Add the security-key step-up contract for organization owner actions:
   `SecurityKeyStepUpOptionsRequest`, `SecurityKeyStepUpVerifyRequest`,
   their results and the `SecurityKeyStepUpService` port. A step-up is
