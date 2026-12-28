@@ -174,21 +174,8 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 	if queried != 3 {
 		t.Fatal("each check did not make exactly one provider query", queried)
 	}
-	store, err := auditpg.New(pool.Raw(), auditpg.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tenant, _ := audit.Tenant(baselineTenant)
-	query, err := audit.NewQuery(audit.QueryInput{Tenant: tenant, Action: "identity.hibp.query_range", Limit: 16})
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := store.Query(ctx, query)
-	if err != nil {
-		t.Fatal(err)
-	}
 	seen := map[string]int{}
-	for _, record := range page.Records {
+	for _, record := range baselineHIBPAuditRecords(t, ctx, pool) {
 		command := record.Attributes()["command.id"]
 		if record.Actor().Kind() != audit.ActorSystem || record.Policy().PolicyID != baselineSignupPolicy || record.Context().CorrelationID() != command {
 			t.Fatal("a screening audit record lost its signup attribution", fmt.Sprint(record.Actor().Kind()), record.Policy().PolicyID)
@@ -293,5 +280,36 @@ func baselineHTTPSignup(t *testing.T, ctx context.Context, origin, certificate s
 		}
 		_ = json.Unmarshal(body, &out)
 		return status, out.CommitOutcome == "committed"
+	}
+}
+
+// baselineHIBPAuditRecords pages through every acknowledged HIBP range-query
+// security audit record of the baseline tenant, to the final page.
+func baselineHIBPAuditRecords(t *testing.T, ctx context.Context, pool *database.Pool) []audit.Record {
+	t.Helper()
+	store, err := auditpg.New(pool.Raw(), auditpg.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, _ := audit.Tenant(baselineTenant)
+	var records []audit.Record
+	var after audit.Cursor
+	for pages := 0; ; pages++ {
+		if pages > 64 {
+			t.Fatal("HIBP audit paging did not end")
+		}
+		query, err := audit.NewQuery(audit.QueryInput{Tenant: tenant, Action: "identity.hibp.query_range", Limit: 16, After: after})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := store.Query(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records = append(records, page.Records...)
+		if page.Next == (audit.Cursor{}) {
+			return records
+		}
+		after = page.Next
 	}
 }

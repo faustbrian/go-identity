@@ -13,7 +13,11 @@
   provider query is attributed to its command and policy and audited
   fail-closed through the baseline audit custody, which the default graph
   now always opens. The baseline screening policy's HIBP cache lifetime
-  changes from 1 hour to 24 hours, which that composition requires.
+  changes from 1 hour to 24 hours, which that composition requires. The
+  provider client profile changes with it: range responses are now cached
+  in memory (10,000 prefixes for 24 hours, single-flight) where the cache
+  was disabled, outbound concurrency rises from 1 to 8, and the total
+  timeout from 2 seconds to 10 seconds.
 
 - The organization deletion SCIM cascade closes a deleted connection's open
   directory sync generations, through SSO's organization deletion close,

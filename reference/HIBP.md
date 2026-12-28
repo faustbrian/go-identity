@@ -25,8 +25,10 @@ ownership. Native schema, provisioning and Work semantics are documented in
 and neutral risk provider. It does not change existing graphs, mount an HTTP
 endpoint, decide password acceptance, or introduce a configuration database or
 lifecycle journal. The baseline command screens signup, reset and change
-through it by default, with fail-closed audit delivery to its audit custody;
-`-hibp-lifecycle` selects the managed lifecycle instead.
+through it by default, with fail-closed audit delivery to its audit custody,
+so it caches range responses in memory for 24 hours with the Reference
+concurrency and timeout; `-hibp-lifecycle` selects the managed lifecycle
+instead.
 
 ## Configure and compose
 

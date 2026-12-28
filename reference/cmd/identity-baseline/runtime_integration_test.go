@@ -565,21 +565,8 @@ func proveBaselineSignupScreeningAudited(t *testing.T, ctx context.Context, conn
 	if err := connection.QueryRow(ctx, `SELECT count(*) FROM identity.users`).Scan(&users); err != nil || users == 0 {
 		t.Fatal("the journey signed up no account", err)
 	}
-	store, err := auditpg.New(pool.Raw(), auditpg.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tenant, _ := audit.Tenant(baselineTenant)
-	query, err := audit.NewQuery(audit.QueryInput{Tenant: tenant, Action: "identity.hibp.query_range", Limit: 64})
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := store.Query(ctx, query)
-	if err != nil {
-		t.Fatal(err)
-	}
 	signups := 0
-	for _, record := range page.Records {
+	for _, record := range baselineHIBPAuditRecords(t, ctx, pool) {
 		if record.Policy().PolicyID == baselineSignupPolicy {
 			if record.Actor().Kind() != audit.ActorSystem || record.Attributes()["command.id"] != record.Context().CorrelationID() {
 				t.Fatal("signup HIBP auditing lost its command or actor attribution")
