@@ -7,18 +7,6 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-func preAuthWire() *identityhttp.WireOperation {
-	return preAuthWireProfile(false, false)
-}
-
-func preAuthWireProfile(device, bindBase bool, methods ...PreAuthMethod) *identityhttp.WireOperation {
-	return preAuthWireProfileForPurpose(device, bindBase, session.PreAuthSessionIssuance, methods...)
-}
-
-func preAuthWireProfileForPurpose(device, bindBase bool, purpose session.PreAuthPurpose, methods ...PreAuthMethod) *identityhttp.WireOperation {
-	return preAuthWireOptions(device, bindBase, false, purpose, methods...)
-}
-
 func preAuthWireOptions(device, bindBase, accounts bool, purpose session.PreAuthPurpose, methods ...PreAuthMethod) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {
