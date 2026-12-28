@@ -168,7 +168,7 @@ func (o referencePlatformOwner) DeleteRole(ctx context.Context, r platformhttp.R
 }
 
 func deletionResult(out kernel.PlatformDeletionResult) platformhttp.DeletionResult {
-	phase := map[kernel.PlatformDeletionPhase]string{kernel.PlatformDeletionRetiring: "retiring", kernel.PlatformDeletionDraining: "draining", kernel.PlatformDeletionDeleted: "deleted"}[out.Phase]
+	phase := map[kernel.PlatformDeletionPhase]string{kernel.PlatformDeletionRetiring: "retiring", kernel.PlatformDeletionDraining: "draining", kernel.PlatformDeletionDeleted: "deleted", kernel.PlatformDeletionCancelled: "cancelled"}[out.Phase]
 	block := map[kernel.PlatformDrainBlock]string{kernel.PlatformDrainBlockNone: "none", kernel.PlatformDrainBlockReplacementRetired: "replacement_retired", kernel.PlatformDrainBlockReceiptPolicy: "receipt_policy"}[out.DrainBlock]
 	return platformhttp.DeletionResult{Phase: phase, Holders: out.Holders, HoldersTruncated: out.HoldersTruncated, Rewritten: out.Rewritten, BlockedTenants: out.BlockedTenants, DrainBlock: block, DetachedRoles: out.DetachedRoles, PolicyVersion: out.PolicyVersion}
 }
