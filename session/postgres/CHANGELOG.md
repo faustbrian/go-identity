@@ -8,6 +8,11 @@
   definite proof denial), and the action session guard admits the exact
   `mfa-security-key-step-up-options` and `-verify` schemas. The options
   command is record-free.
+||||||| parent of 8ddbf140f (feat(session/postgres): add OAuth security-key MFA effect)
+- Add NewMFAOAuthSecurityKeyCompletionEffect: an identity/oauth signin that
+  required MFA can complete with a verified security-key assertion, beside
+  TOTP, OTP and recovery codes, under the same OAuth provider credential
+  fences.
 
 - Enterprise-signed-in callers (SAML, OAuth2, OIDC) can revoke their other
   sessions and all their sessions. `RevokeSetExecutorConfig.SSOOIDC` selects

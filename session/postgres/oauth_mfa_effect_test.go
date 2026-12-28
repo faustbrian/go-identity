@@ -31,6 +31,9 @@ func TestOAuthMFACompletionEffectsSelectOnlyTheOAuthProfile(t *testing.T) {
 	if _, err := NewMFAOAuthRecoveryCompletionEffect(c, p); err != nil {
 		t.Fatal("OAuth recovery effect refused", err)
 	}
+	if _, err := NewMFAOAuthSecurityKeyCompletionEffect(c, p); err != nil {
+		t.Fatal("OAuth security-key effect refused", err)
+	}
 	for name, change := range map[string]func(*IdentifierAdmissionConfig){
 		"password method": func(p *IdentifierAdmissionConfig) { p.AuthenticationMethod = "password" },
 		"password kind":   func(p *IdentifierAdmissionConfig) { p.CredentialKind = identity.CredentialPassword },
@@ -41,6 +44,9 @@ func TestOAuthMFACompletionEffectsSelectOnlyTheOAuthProfile(t *testing.T) {
 		change(&bad)
 		if _, err := NewMFAOAuthTOTPCompletionEffect(c, bad); err == nil {
 			t.Fatal(name, "accepted")
+		}
+		if _, err := NewMFAOAuthSecurityKeyCompletionEffect(c, bad); err == nil {
+			t.Fatal(name, "accepted by the security-key effect")
 		}
 	}
 	if _, err := NewMFAOAuthTOTPCompletionEffect(Config{Schema: "bad schema", MaximumDuration: time.Second}, p); err == nil {
@@ -60,7 +66,7 @@ func TestOAuthMFACompletionEffectCompletesOnlyOAuthOrigins(t *testing.T) {
 	}
 	const signin identity.CommandID = "AQEBAQEBAQEBAQEBAQEBAQ"
 	origin := mfa.ContinuationSpec{OAuthCommandID: signin}
-	for _, method := range []string{"totp", "otp", "recovery-code"} {
+	for _, method := range []string{"totp", "otp", "recovery-code", "security-key"} {
 		if !oauth.originSelected(origin, signin, method) {
 			t.Fatal("OAuth effect refused its own origin", method)
 		}

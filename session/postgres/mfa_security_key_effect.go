@@ -48,6 +48,19 @@ func NewMFAPhonePasswordSecurityKeyCompletionEffect(c Config, p IdentifierAdmiss
 	return e, nil
 }
 
+// NewMFAOAuthSecurityKeyCompletionEffect selects an identity/oauth MFA
+// primary completed with a verified security-key assertion. It requires the
+// OAuth MFA session record expansion (OAuthMFAMigrationSource, schemas 23
+// and 24) after the security-key session record history. Ownership and the
+// original provider credential fences follow NewMFAOAuthTOTPCompletionEffect.
+func NewMFAOAuthSecurityKeyCompletionEffect(c Config, p IdentifierAdmissionConfig) (*MFASecurityKeyCompletionEffect, error) {
+	engine, err := NewMFAOAuthTOTPCompletionEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	return &MFASecurityKeyCompletionEffect{native: engine}, nil
+}
+
 // Apply binds the original primary, continuation, factor and remember policy
 // to the recorded security-key completion in this Work. A TOTP, OTP or
 // recovery handle cannot substitute for it. Current authority and time fences
