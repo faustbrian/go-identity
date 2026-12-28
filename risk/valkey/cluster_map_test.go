@@ -3,6 +3,7 @@ package valkey
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -347,6 +348,54 @@ func TestParseClusterMapReplicas(t *testing.T) {
 			t.Fatal("an unsafe replicated map was admitted", name)
 		}
 	}
+}
+
+func TestClusterReplicatedHostsIncludeReplicas(t *testing.T) {
+	primaries := []string{"valkey-a.test", "valkey-b.test", "valkey-c.test"}
+	replicas := []string{"valkey-ra.test", "valkey-rb.test", "valkey-rc.test"}
+	m, ok := parseClusterMap(clusterReplicatedNodes(), 3, true)
+	if !ok || !slices.Equal(m.replicaHosts, replicas) {
+		t.Fatal("the replicas' announced hosts were not recorded", ok, m.replicaHosts)
+	}
+	if m.hostsListed(primaries) {
+		t.Fatal("a map whose replicas announce unlisted hosts was admitted")
+	}
+	if !m.hostsListed(append(slices.Clone(primaries), replicas...)) {
+		t.Fatal("a map with every primary and replica host listed was refused")
+	}
+	// After a failover promotes shard 0's replica, the rebuilt map names the
+	// former replica as the shard host and the old primary as its replica.
+	a, d := strings.Repeat("a", 40), strings.Repeat("d", 40)
+	promoted := strings.Replace(clusterReplicatedNodes(), a+" 127.0.0.1:7001@17001,valkey-a.test myself,master - 0 0 1 connected 0-5460", a+" 127.0.0.1:7001@17001,valkey-a.test myself,slave "+d+" 0 0 1 connected", 1)
+	promoted = strings.Replace(promoted, d+" 127.0.0.1:7004@17004,valkey-ra.test slave "+a+" 0 0 1 connected", d+" 127.0.0.1:7004@17004,valkey-ra.test master - 0 0 4 connected 0-5460", 1)
+	rebuilt, ok := parseClusterMap(promoted, 4, true)
+	if !ok || !slices.Contains(shardHosts(rebuilt), "valkey-ra.test") || !rebuilt.hostsListed(append(slices.Clone(primaries), replicas...)) {
+		t.Fatal("the rebuilt map onto the promoted replica was refused", ok)
+	}
+	client, _ := nativeTLSFixture(t)
+	config := nativeTransportConfig{endpoint: "rediss://valkey.test:6379", tls: client, credential: nativeCredential{username: "default", password: "secret"}, timeout: time.Second, poolSize: 1, topology: TopologyClusterReplicated}
+	for _, tc := range []struct {
+		topology string
+		hosts    int
+		ok       bool
+	}{{TopologyClusterReplicated, 128, true}, {TopologyClusterReplicated, 129, false}, {TopologyCluster, 65, false}} {
+		c := config
+		c.topology = tc.topology
+		for i := range tc.hosts {
+			c.clusterHosts = append(c.clusterHosts, "valkey-"+strconv.Itoa(i)+".test")
+		}
+		if _, err := newNativeTransport(c); (err == nil) != tc.ok {
+			t.Fatal("the ClusterHosts bound is wrong", tc.topology, tc.hosts, err)
+		}
+	}
+}
+
+func shardHosts(m clusterMap) []string {
+	hosts := make([]string, len(m.shards))
+	for i, shard := range m.shards {
+		hosts[i] = shard.host
+	}
+	return hosts
 }
 
 func TestClusterReplicatedShardProfile(t *testing.T) {

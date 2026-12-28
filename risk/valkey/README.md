@@ -548,3 +548,6 @@ write waits for `WAIT 1` on the exact connection under the original
 deadline, exactly as the replicated-primary profile. A failover changes the
 old primary's role and retires only that shard; the next `CheckTopology`
 rebuilds the map onto the promoted primary when the epochs moved forward.
+`ClusterHosts` must list every replica's hostname as well as every primary's,
+up to 128 hosts: a map whose replica announces an unlisted host is refused at
+`CheckTopology`, so a missing entry fails at startup, not at the first failover.

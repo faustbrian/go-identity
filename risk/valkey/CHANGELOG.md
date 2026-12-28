@@ -10,6 +10,9 @@
   as a failover, retires only that shard. The next `CheckTopology` rebuilds
   the map onto the promoted primary once the epochs moved forward. A
   primary without exactly one connected replica refuses the map.
+  `ClusterHosts` must list every replica's hostname as well as every
+  primary's (up to 128 hosts), so the rebuild can admit a promoted
+  replica; a map whose replica announces an unlisted host is refused.
 - Add `TopologyCluster`: a multi-shard cluster of primaries without replicas.
   `CheckTopology` reads a frozen slot map from the configured seed: every
   slot owned by exactly one connected primary, each announcing a DNS

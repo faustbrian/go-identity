@@ -237,13 +237,7 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 		return clusterMap{}, ErrUnavailable
 	}
 	m, ok := parseClusterMap(strings.Join(lines, "\n")+"\n", epoch, r.seed.config.topology == TopologyClusterReplicated)
-	for _, shard := range m.shards {
-		// The credential reaches only configured hosts, never a hostname a
-		// cluster member merely announces.
-		if !slices.Contains(t.config.clusterHosts, shard.host) {
-			ok = false
-		}
-	}
+	ok = ok && m.hostsListed(t.config.clusterHosts)
 	if !ok {
 		return clusterMap{}, fmt.Errorf("risk/valkey: cluster does not match the %s profile: %w", r.seed.config.topology, ErrUnavailable)
 	}

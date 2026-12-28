@@ -1,6 +1,7 @@
 package valkey
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -41,7 +42,10 @@ type clusterShard struct {
 
 // clusterMap is a complete slot map: every slot owned by exactly one shard.
 type clusterMap struct {
-	shards       []clusterShard
+	shards []clusterShard
+	// replicaHosts are the replicas' announced hostnames, which a failover
+	// can promote to shard hosts.
+	replicaHosts []string
 	owner        [clusterSlotCount]uint8
 	currentEpoch uint64
 }
@@ -102,9 +106,11 @@ func parseClusterMap(nodes string, currentEpoch uint64, replicas bool) (clusterM
 			if !replicas || len(words) != 8 || !lowerHex(master, 40) || master == id {
 				return clusterMap{}, false
 			}
-			if _, _, ok := clusterAnnouncedEndpoint(address); !ok {
+			host, _, ok := clusterAnnouncedEndpoint(address)
+			if !ok {
 				return clusterMap{}, false
 			}
+			m.replicaHosts = append(m.replicaHosts, host)
 			followers[master]++
 			continue
 		}
@@ -150,6 +156,25 @@ func parseClusterMap(nodes string, currentEpoch uint64, replicas bool) (clusterM
 	}
 	m.currentEpoch = currentEpoch
 	return m, len(m.shards) > 0
+}
+
+// hostsListed reports whether every shard and every replica announces one of
+// the configured hosts. The credential reaches only configured hosts, never a
+// hostname a cluster member merely announces. Replica hosts must be listed
+// too, so a failover can rebuild onto the promoted replica; an unlisted one
+// refuses the map now rather than at the first failover.
+func (m clusterMap) hostsListed(configured []string) bool {
+	for _, shard := range m.shards {
+		if !slices.Contains(configured, shard.host) {
+			return false
+		}
+	}
+	for _, host := range m.replicaHosts {
+		if !slices.Contains(configured, host) {
+			return false
+		}
+	}
+	return true
 }
 
 // clusterAnnouncedEndpoint reads "ip:port@bus,hostname" and returns the

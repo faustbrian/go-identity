@@ -104,7 +104,12 @@ func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
 		return nil, risk.ErrInvalidPolicy
 	}
 	seed := routedClusterTopology(c.topology) && c.shardSlots == ""
-	if seed != (len(c.clusterHosts) > 0) || len(c.clusterHosts) > clusterMaximumShards {
+	// A replicated cluster lists each primary's and each replica's host.
+	maximumHosts := clusterMaximumShards
+	if c.topology == TopologyClusterReplicated {
+		maximumHosts = 2 * clusterMaximumShards
+	}
+	if seed != (len(c.clusterHosts) > 0) || len(c.clusterHosts) > maximumHosts {
 		return nil, risk.ErrInvalidPolicy
 	}
 	for _, host := range c.clusterHosts {

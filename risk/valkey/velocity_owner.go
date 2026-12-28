@@ -51,9 +51,11 @@ func NewCredential(username string, password []byte) (Credential, error) {
 // decision to its slot's primary and never follows a redirect.
 // TopologyClusterReplicated does the same with exactly one online replica per
 // primary and WAIT 1 per write. ClusterHosts is required for both cluster
-// routing topologies and empty otherwise: 1–64 canonical DNS
-// hostnames, and a shard is admitted only if it announces one of them, so the
-// credential is never sent to a host a cluster member merely announces.
+// routing topologies and empty otherwise: 1–64 canonical DNS hostnames, or
+// 1–128 for TopologyClusterReplicated, and a map is admitted only if every
+// shard and every replica announces one of them, so the credential is never
+// sent to a host a cluster member merely announces. A replicated cluster must
+// list its replicas' hostnames, since a failover promotes one to a shard.
 // Neither selection grants health or transparent failover. Zero is invalid. Treat all inputs as
 // sensitive; formatting is redacted and serialization is denied.
 type VelocityRecoveryConfig struct {
