@@ -159,7 +159,7 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// This fixed JSON profile has no response trailers. Go publishes magic
 		// Trailer: fields after handler return, including middleware unwind.
 		for name := range w.Header() {
-			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") {
+			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Location") {
 				delete(w.Header(), name)
 			}
 		}
@@ -188,6 +188,15 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	commit := func() {
+		// A response committed before the result, by an early middleware
+		// write, delivered no credential: a later sign-in or armed challenge
+		// is demoted like a failed commit, so the body never claims what the
+		// browser did not receive. A historical recovery carries none.
+		if committed && deliveredCookie == "" && deliveredChallenge == "" && (a.out.SignedIn || armed()) {
+			a.cookie, a.csrf = "", ""
+			a.out.SignedIn, a.out.SessionID = false, ""
+			withdraw()
+		}
 		protect()
 		if !committed {
 			challengeDecided = true
@@ -215,7 +224,27 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 			return func(body []byte) (int, error) { commit(); return next(body) }
 		},
-		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { commit(); next() } },
+		// A flush before any status carries no bytes and must not commit a
+		// 200 ahead of the result.
+		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
+			return func() {
+				if committed {
+					commit()
+					next()
+				}
+			}
+		},
+		// The error-returning flush follows the same rule, whatever the
+		// writer chain below resolves it to.
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
+				if !committed {
+					return nil
+				}
+				commit()
+				return next()
+			}
+		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(body io.Reader) (int64, error) { commit(); return next(body) }
 		},

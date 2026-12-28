@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- OTP sign-in and its recovery never claim a sign-in they did not
+  deliver. A flush by operation middleware before any status no longer
+  commits a 200, so the fresh sign-in is delivered in full. After a real
+  early write the status is already sent, so a later sign-in or armed
+  challenge is demoted in the body to `unavailable`, with no `signedIn`,
+  session ID, cookie, synchronizer or challenge, and `commitOutcome`
+  kept. The owner has no revoke hook, so that issued session holds a
+  token nobody received; it is unusable and expires on its own.
+
 - **Client-visible contract change:** OTP sign-in (`/v1/otp/signin`, email
   and phone) and its recovery (`/v1/otp/signin/recover`) answer an
   outcome that is not known yet, or a command that is still running, with
