@@ -86,7 +86,7 @@ func TestOTPFactorVerificationRetainsDistinctDisablePurpose(t *testing.T) {
 }
 
 func TestOTPFactorVerificationRetainsOrganizationActionPurposes(t *testing.T) {
-	for _, action := range []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.owner-transfer"} {
+	for _, action := range []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"} {
 		r := otpFactorVerificationFixture(t)
 		r.Original.Proof.Proof.Purpose = action
 		r.Original.Proof.Action = string(action)
@@ -100,10 +100,10 @@ func TestOTPFactorVerificationRetainsOrganizationActionPurposes(t *testing.T) {
 		}
 	}
 	r := otpFactorVerificationFixture(t)
-	for _, foreign := range []string{"identity.organization.update", "identity.organization.delete"} {
+	for _, foreign := range []string{"identity.organization.update", "identity.organization.deletion-plan"} {
 		r.Original.Proof.Proof.Purpose, r.Original.Proof.Action = auth.Purpose(foreign), foreign
 		if _, err := encodeOTPFactorVerificationRecord(r); err == nil {
-			t.Fatal("a foreign or TOTP-only organization purpose was retained as OTP evidence", foreign)
+			t.Fatal("a foreign organization purpose was retained as OTP evidence", foreign)
 		}
 	}
 }

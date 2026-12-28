@@ -133,9 +133,9 @@ func NewOrganizationActionOTPFactorSource(stepup *OTPActiveStepUpService, action
 }
 
 // otpOrganizationStepUpAction is an organization owner action an OTP step-up
-// may prove: archive, restore or owner transfer. Deletion stays TOTP-only.
+// may prove: archive, restore, delete or owner transfer.
 func otpOrganizationStepUpAction(p auth.Purpose) bool {
-	return organizationStepUpAction(p) && p != "identity.organization.delete"
+	return organizationStepUpAction(p)
 }
 
 func newActionFactorValidator(trust actionFactorTrust, source *FactorVerificationSource, shared *totpEnrollmentState) (*auth.AuthorityAuthenticator, error) {

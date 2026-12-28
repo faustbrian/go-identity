@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- OTP step-up accepts `identity.organization.delete`. Before, the service
+  refused it and kept deletion TOTP-only.
+  `OTPActiveStepUpConfig.OrganizationActions` may select it, its proof is
+  retained as schema 2 OTP evidence, and
+  `NewOrganizationActionOTPFactorSource` builds its delete proof source.
+
 - `RequireSSOSAMLSessionFactors`, `RequireSSOOAuth2SessionFactors` and
   `RequireSSOOIDCSessionFactors` also admit the native revoke-other and
   revoke-all set revocations, by exact operation with their

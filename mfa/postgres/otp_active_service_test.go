@@ -118,13 +118,13 @@ func TestOTPProofPurposeBySchema(t *testing.T) {
 		schema  uint32
 	}{
 		{"identity.mfa.factor-update", 2}, {"identity.mfa.disable", 2}, {"identity.organization.archive", 2},
-		{"identity.organization.restore", 2}, {"identity.organization.owner-transfer", 2}, {"identity.mfa.recovery-regenerate", 3},
+		{"identity.organization.restore", 2}, {"identity.organization.delete", 2}, {"identity.organization.owner-transfer", 2}, {"identity.mfa.recovery-regenerate", 3},
 	} {
 		if otpProofSchema(tc.purpose) != tc.schema || !otpProofPurpose(tc.schema, tc.purpose) || otpProofPurpose(5-tc.schema, tc.purpose) {
 			t.Fatal("proof schema for", tc.purpose)
 		}
 	}
-	for _, purpose := range []auth.Purpose{"identity.organization.delete", "identity.email.change-request", "identity.mfa.trusted-device-revoke", ""} {
+	for _, purpose := range []auth.Purpose{"identity.organization.update", "identity.email.change-request", "identity.mfa.trusted-device-revoke", ""} {
 		if otpProofPurpose(otpProofSchema(purpose), purpose) {
 			t.Fatal("an OTP proof record holds", purpose)
 		}

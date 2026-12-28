@@ -151,14 +151,21 @@ func TestOrganizationActionSourceRefusesTheOtherProofKind(t *testing.T) {
 	}
 }
 
-// Deletion stays TOTP-only: an OTP step-up never issues or consumes a delete
-// proof.
-func TestOTPOrganizationActionsExcludeDeletion(t *testing.T) {
-	if otpOrganizationStepUpAction("identity.organization.delete") || !otpOrganizationStepUpAction("identity.organization.archive") {
-		t.Fatal("OTP organization actions include deletion or lost archive")
+// An OTP step-up proves every organization owner action, deletion included,
+// and nothing beyond them.
+func TestOTPOrganizationActionsIncludeDeletion(t *testing.T) {
+	for _, action := range []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"} {
+		if !otpOrganizationStepUpAction(action) {
+			t.Fatal("OTP organization action refused", action)
+		}
 	}
-	stepup := &OTPActiveStepUpService{state: &otpActiveState{config: OTPActiveStepUpConfig{OrganizationActions: []auth.Purpose{"identity.organization.delete"}}}}
+	for _, foreign := range []auth.Purpose{"identity.organization.update", "identity.organization.deletion-plan", ""} {
+		if otpOrganizationStepUpAction(foreign) {
+			t.Fatal("foreign OTP organization action accepted", foreign)
+		}
+	}
+	stepup := &OTPActiveStepUpService{state: &otpActiveState{config: OTPActiveStepUpConfig{OrganizationActions: []auth.Purpose{"identity.organization.archive"}}}}
 	if source, err := NewOrganizationActionOTPFactorSource(stepup, "identity.organization.delete"); err == nil || source != nil {
-		t.Fatal("an OTP delete proof source was built")
+		t.Fatal("an OTP delete proof source was built for an unselected action")
 	}
 }
