@@ -190,6 +190,12 @@ func TestTurnstileMalformedFieldsAreRefused(t *testing.T) {
 	if _, err := baseline.Verify(context.Background(), input(t)); errors.Is(err, captcha.ErrMalformedResponse) {
 		t.Fatal("the one-field baseline was refused as malformed", err)
 	}
+	rejected := client(t, config(), func(r *http.Request) (*http.Response, error) {
+		return response(r, `{"success":false,"error-codes":["timeout-or-duplicate"]}`), nil
+	})
+	if got, err := rejected.Verify(context.Background(), input(t)); !errors.Is(err, captcha.ErrInvalidToken) || got.Outcome != captcha.OutcomeRejected {
+		t.Fatal("the failure baseline was not a plain rejection", got.Outcome, err)
+	}
 	long := func(n int) string { return strings.Repeat("a", n) }
 	for name, body := range map[string]string{
 		"array body":             `[]`,
