@@ -394,6 +394,7 @@ func discoverOwnedMigrations(ctx context.Context, owned *migrationdb.CommandSess
 		if err != nil {
 			return nil, err
 		}
+		h = h.resolve(records)
 		statuses := h.project(records)
 		for _, g := range h.guards {
 			if _, ok := h.owners[g.version]; !ok || g.readinessOnly {

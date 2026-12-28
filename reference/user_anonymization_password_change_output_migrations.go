@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"slices"
 
 	identity "github.com/faustbrian/go-identity"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -63,6 +64,9 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 			constraints: []string{"commands.identity_signup_output_disposition_shape"}, functions: []string{"guard_signup_output_disposition"}}},
 	}
 	if !changeHistory && !n.passwordResetOutputHistory && !n.phoneResetOutputHistory && !n.resetRequestOutputHistory {
+		if output.variants, err = passwordOutputLegacyVariants(ctx, output.history); err != nil {
+			return nil, err
+		}
 		return append(catalog, output), nil
 	}
 	change, err := (kernel.UserAnonymizePasswordChangeOutputMigrationSource{Version: 3, ValidationVersion: 4}).Load(ctx)
@@ -96,6 +100,9 @@ func (s StoreSet) userAnonymizationPasswordChangeOutputMigrationCatalog(ctx cont
 		output.owners[7], output.owners[8] = owner, owner
 		output.guards = append(output.guards, migrationGuard{version: 8, schema: "identity",
 			constraints: []string{"commands.identity_password_reset_output_disposition_shape"}, constraintValue: "identity.phone.password-reset-complete"})
+	}
+	if output.variants, err = passwordOutputLegacyVariants(ctx, output.history); err != nil {
+		return nil, err
 	}
 	catalog = append(catalog, output)
 	if n.passwordChangeOutputDurableHistory {
@@ -246,4 +253,24 @@ func (s StoreSet) requireUserAnonymizationPasswordChangeOutputStorage(ctx contex
 		return identity.UnavailableError{}
 	}
 	return nil
+}
+
+// passwordOutputLegacyVariants accepts a database that installed some of the
+// password output dispositions in their original whole-predicate form: the
+// first 2k legacy steps followed by the composing remainder, for every k the
+// selected history reaches. Validation steps are identical in both forms, so
+// a pair stopped after its expansion is covered too. New databases install
+// only the composing history, and no legacy step is ever planned: a variant
+// resolves only when the ledger already holds its legacy prefix.
+func passwordOutputLegacyVariants(ctx context.Context, canonical []migrations.Migration) ([]migrationVariant, error) {
+	legacy, err := kernel.UserAnonymizePasswordOutputLegacyLedger(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var variants []migrationVariant
+	for k := 2; k <= len(canonical) && k <= len(legacy); k += 2 {
+		// The variant holds legacy expansion k-1; its validation k is shared.
+		variants = append(variants, migrationVariant{steps: append(slices.Clone(legacy[:k]), canonical[k:]...), held: k - 1})
+	}
+	return variants, nil
 }

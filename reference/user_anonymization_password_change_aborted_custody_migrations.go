@@ -57,6 +57,7 @@ func appendPasswordChangeAbortedCustodyHistory(ctx context.Context, catalog []mi
 				"identity_scim_standalone_preparation_validate",
 				"identity_password_change_input_disposition",
 				"identity_password_change_output_disposition",
+				"identity_password_change_output_disposition_composing",
 				"identity_password_change_output_disposition_validate",
 				"identity_password_change_unclaimed_input_retirement",
 				"identity_password_change_unclaimed_input_retirement_validate":

@@ -189,6 +189,7 @@ func (s StoreSet) discoverMigrations(ctx context.Context, ids []ModuleID) ([]mig
 		if readErr != nil && !foreign {
 			return nil, checkFailure(ctx, readErr)
 		}
+		h = h.resolve(records)
 		projection := h.project(records)
 		unmanaged := false
 		for _, guard := range h.guards {

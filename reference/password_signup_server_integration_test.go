@@ -447,6 +447,8 @@ type signupGraphExtensions struct {
 	anonymizeOrganizationSelectionSnapshots bool
 	anonymizeSSORecoverySessions            bool
 	anonymizeSessionCompletion              bool
+	migrationCatalogSweep                   bool
+	migrationApplyOrder                     bool
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
 	anonymizeImpersonationReasons           bool
@@ -8606,6 +8608,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if extensions.anonymizeQueuedSignupDelivery {
 			proveReferenceUserAnonymizationSignupDelivery(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages)
+			return
+		}
+		if extensions.migrationApplyOrder {
+			proveReferenceSignupOutputAfterMFAOutputs(t, ctx, c, deps, workerConfigs)
+			return
+		}
+		if extensions.migrationCatalogSweep {
+			proveReferenceMigrationCatalogSelectionOrder(t, ctx, c, deps, workerConfigs)
 			return
 		}
 		if extensions.anonymizePasswordCompletion {

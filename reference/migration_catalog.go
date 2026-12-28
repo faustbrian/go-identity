@@ -34,6 +34,60 @@ type migrationHistory struct {
 	nativeAfterReference bool
 	// activationBoundary must be planned separately from this history's expansion.
 	activationBoundary migrations.Version
+	// variants are the closed set of complete legacy histories a database may
+	// already hold for this namespace in place of history. Discovery resolves
+	// to the one variant whose steps the ledger matches exactly (version, name
+	// and checksum); any other ledger stays compared against history and is
+	// refused. New databases always install history.
+	variants []migrationVariant
+}
+
+// migrationVariant is one accepted legacy history. It applies only to a
+// ledger that already holds at least its first held steps, so variants that
+// share a legacy prefix never match the same ledger.
+type migrationVariant struct {
+	steps []migrations.Migration
+	held  int
+}
+
+// resolve returns the history a ledger is evaluated against: history itself
+// when its records fit it, otherwise the single accepted variant whose
+// leading steps equal every record exactly. Ambiguity or no match keeps
+// history, so the mismatch is reported as drift and refused.
+func (h migrationHistory) resolve(records []migrations.Record) migrationHistory {
+	if len(h.variants) == 0 || recordsFit(h.history, records) {
+		return h
+	}
+	var matched []migrations.Migration
+	for _, variant := range h.variants {
+		if len(records) < variant.held || !recordsFit(variant.steps, records) {
+			continue
+		}
+		if matched != nil {
+			return h
+		}
+		matched = variant.steps
+	}
+	if matched == nil {
+		return h
+	}
+	h.history, h.variants = matched, nil
+	return h
+}
+
+// recordsFit reports whether records are exactly the leading steps of
+// history, in order, by version, name and checksum.
+func recordsFit(history []migrations.Migration, records []migrations.Record) bool {
+	if len(records) > len(history) {
+		return false
+	}
+	for i, r := range records {
+		m := history[i]
+		if r.Version() != m.Version() || r.Name() != m.Name() || r.Checksum() != m.Checksum() {
+			return false
+		}
+	}
+	return true
 }
 
 // Reference's command runner cannot execute this optional concurrent index.

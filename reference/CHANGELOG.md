@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The signup, password change, password reset and phone reset output
+  dispositions can now be enabled in any order relative to the MFA and other
+  preparation dispositions: selecting signup output after MFA completion no
+  longer fails with an incompatible migration apply. A database that already
+  installed the original output steps is adopted through an exact-match
+  accepted history (version, name and checksum) and never re-plans them; any
+  other ledger is still refused. Enabling signup input erasure or password
+  completion after MFA completion still cannot install (the shared request
+  preparation disposition history uses fixed versions); that is the next
+  fix.
+
 - With admin authorization selected, the Reference installs and guards
   `PlatformDeletionCancelMigrationSource` (version 10600, namespace
   `identity_platform_deletion_cancels`) after the platform bootstrap step.
