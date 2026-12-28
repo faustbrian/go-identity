@@ -13,3 +13,7 @@ risk/captcha/hcaptcha/client.go:87-88  httpclient.New after captcha.New has alre
 risk/captcha/hcaptcha/client.go:165-166  http.NewRequestWithContext with a constant endpoint and a non-nil context cannot fail
 risk/captcha/captchafox/client.go:89-90  httpclient.New after captcha.New has already validated the timeout cannot fail
 risk/captcha/captchafox/client.go:167-168  http.NewRequestWithContext with a constant endpoint and a non-nil context cannot fail
+delivery/html.go:78-79  splitting a reserialized token cannot fail: every marker in it was minted by compileHTML, which refuses sources containing the prefix
+delivery/html.go:114-115  splitting an attribute value cannot fail: every marker in it was minted by compileHTML, which refuses sources containing the prefix
+delivery/html.go:147-148  a marker without its X terminator: compileHTML mints every marker with one and refuses sources containing the prefix
+delivery/html.go:152-153  an unknown marker: compileHTML mints every marker it maps and refuses sources containing the prefix

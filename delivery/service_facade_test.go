@@ -277,3 +277,30 @@ func TestNewAcceptsNonNillableCollaborators(t *testing.T) {
 		t.Fatal("a value-kind queue was refused", err)
 	}
 }
+
+// A caller cancelling while the legacy renderer runs wins over its successful
+// render: the context error returns and the queue is never called.
+func TestServiceLegacyEnqueueHonoursCancellationDuringRender(t *testing.T) {
+	var calls int
+	q := &serviceQueue{enqueue: func(context.Context, EnqueueRequest) (EnqueueResult, error) {
+		calls++
+		return EnqueueResult{}, nil
+	}}
+	template, err := NewTemplateRenderer([]Template{plainTemplate()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s, err := New(DefaultConfig(), q, rendererFunc(func(w context.Context, m Message) (RenderedMessage, error) {
+		out, err := template.Render(w, m)
+		cancel()
+		return out, err
+	}), noSender())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.Enqueue(ctx, admissionRequest()); !errors.Is(err, context.Canceled) || out != (EnqueueResult{}) || calls != 0 {
+		t.Fatal("a render finished after cancellation reached the queue", err, calls)
+	}
+}
