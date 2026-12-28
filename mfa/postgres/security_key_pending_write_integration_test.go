@@ -611,7 +611,7 @@ func TestSecurityKeyFactorProfilesPostgres(t *testing.T) {
 				t.Fatal("pending security key did not deny the selected email-OTP reset", err)
 			}
 		})
-	}	// An abandoned security-key enrollment that expired can never activate
+	} // An abandoned security-key enrollment that expired can never activate
 	// (security-key activation refuses at or past expires_at), so it no
 	// longer holds back the selected email-OTP reset.
 	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.security_key_enrollments SET created_at=clock_timestamp()-interval '20 minutes',expires_at=clock_timestamp()-interval '10 minutes' WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
