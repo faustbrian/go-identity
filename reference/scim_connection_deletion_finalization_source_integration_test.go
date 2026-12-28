@@ -13,6 +13,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
@@ -32,7 +33,7 @@ import (
 )
 
 func TestReferencePostgresSCIMConnectionDeletionFinalizationActualConsumersHTTPS(t *testing.T) {
-	journey := newReferenceSCIMFinalizationJourney(t)
+	journey := newReferenceSCIMFinalizationJourney(t, referenceSCIMFinalizationOnly)
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, organization: true, directorySync: true,
 		scimManagedRead: true, scimManagedCreate: true, scimManagedConnectionDelete: true,
@@ -80,20 +81,56 @@ func (p *referenceSCIMFinalizationSourcePolicy) ObserveDirectorySyncAuthorizatio
 		ActorAuthorizationVersion: version, ValidUntil: d.Request.Environment.Time.Add(15 * time.Second)}, err
 }
 
-func newReferenceSCIMFinalizationJourney(t *testing.T) *referenceSCIMFinalizationJourney {
+// referenceSCIMFinalizationFollowUp selects what the terminal phase does
+// after the original connection's finalization.
+type referenceSCIMFinalizationFollowUp uint8
+
+const (
+	// referenceSCIMFinalizationOnly ends with the finalization.
+	referenceSCIMFinalizationOnly referenceSCIMFinalizationFollowUp = iota
+	// referenceSCIMFinalizationOrganizationDeletion deletes the organization
+	// over HTTPS and has the reconciler cascade its remaining connections.
+	referenceSCIMFinalizationOrganizationDeletion
+	// referenceSCIMFinalizationUnmanagedRetirement selects the cascade over
+	// SSO retirement storage installed outside the Reference history.
+	referenceSCIMFinalizationUnmanagedRetirement
+)
+
+func newReferenceSCIMFinalizationJourney(t *testing.T, followUp referenceSCIMFinalizationFollowUp) *referenceSCIMFinalizationJourney {
 	t.Helper()
 	var deps reference.ReferenceDependencies
 	var provider *ssopg.ProviderService
 	var policy *referenceSCIMFinalizationSourcePolicy
 	journey := &referenceSCIMFinalizationJourney{}
-	journey.configure = func(t *testing.T, c *reference.StoreConfiguration, selected reference.ReferenceDependencies) {
+	journey.configure = func(t *testing.T, c *reference.StoreConfiguration, selected reference.ReferenceDependencies, origin string) {
 		t.Helper()
 		deps = selected
+		journey.deps = selected
 		if c.DirectorySync == nil || c.HTTPManagedSCIMCreate == nil || c.SCIMBulk != nil {
 			t.Fatal("terminal journey requires native directory history and managed connection owners, without public Bulk")
 		}
 		c.HTTPDirectorySync = nil
 		c.SCIMDeletionHistory = reference.SCIMDeletionHistoryPrepare
+		if followUp != referenceSCIMFinalizationOnly {
+			// After every SCIM owner, so the deletion manifest names scim. The
+			// SCIM graph composes no organization routes; select only the
+			// lifecycle and deletion ones. Managed Create then shares their
+			// administrative rate, under its own namespace and key.
+			admin := c.HTTPManagedSCIMCreate.AdminRate
+			if c.HTTPOrganization != nil || admin == nil {
+				t.Fatal("the SCIM graph unexpectedly selected organization routes")
+			}
+			c.HTTPManagedSCIMCreate.AdminRate = nil
+			c.HTTPOrganization = &reference.HTTPOrganizationConfiguration{
+				SafeNamespace: "reference-organization-deletion-safe", EmergencyMaximumKeys: 64,
+				Degraded:        func(ctx context.Context, _ identityhttp.SafeRateEvent) error { return ctx.Err() },
+				SecretNamespace: "reference-organization-deletion-secret", SecretKey: [32]byte{0xd3},
+				AdminNamespace: admin.Namespace, AdminKey: admin.Key, Denied: admin.Denied,
+			}
+			configureReferenceOrganizationLifecycle(t, c, origin)
+			configureReferenceOrganizationDeletion(t, c)
+			journey.organizationLifecycle = true
+		}
 	}
 	journey.providers = func(t *testing.T, ctx context.Context, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman) [2]string {
 		t.Helper()
@@ -135,7 +172,14 @@ func newReferenceSCIMFinalizationJourney(t *testing.T) *referenceSCIMFinalizatio
 		t.Helper()
 		policy.scope = scope
 		// Retirement belongs to SSO independently of the SCIM receiver history.
-		installReferenceSCIMFinalizationSSORetirement(t, ctx, source)
+		namespace := "identity_sso_directory_sync_source_retirement"
+		if followUp == referenceSCIMFinalizationOrganizationDeletion {
+			// The cascade's Reference history owns this storage: install its
+			// first step under that history, which the terminal apply then
+			// finds recorded.
+			namespace = referenceOrganizationDeletionSCIMHistory
+		}
+		installReferenceSCIMFinalizationSSORetirement(t, ctx, source, namespace)
 		native := referenceManagedUsersNative(t, c, source, referenceManagedSCIMNativeConfiguration(c.HTTPManagedSCIMCreate))
 		managedSource, err := native.SelectDirectoryStartSource(scim.Scope{
 			TenantID: scope.Connection.TenantID, OrganizationID: scope.Connection.OrganizationID,
@@ -163,13 +207,13 @@ func newReferenceSCIMFinalizationJourney(t *testing.T) *referenceSCIMFinalizatio
 		hold uint64, features reference.FeatureSet, original []byte, replay func() []byte,
 	) {
 		t.Helper()
-		finishReferenceSCIMFinalizationJourney(t, ctx, journey, c, source, human, scope, native, hold, policy, original, replay)
+		finishReferenceSCIMFinalizationJourney(t, ctx, journey, followUp, c, source, human, scope, native, hold, policy, original, replay)
 	}
 	return journey
 }
 
 func finishReferenceSCIMFinalizationJourney(t *testing.T, ctx context.Context, journey *referenceSCIMFinalizationJourney,
-	c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman,
+	followUp referenceSCIMFinalizationFollowUp, c reference.StoreConfiguration, source referenceDirectorySCIMSource, human organizationTestHuman,
 	scope scimpg.ConnectionDeletionBulkScope, native *scimpg.ManagedConnectionService, hold uint64,
 	policy *referenceSCIMFinalizationSourcePolicy, original []byte, replay func() []byte,
 ) {
@@ -207,9 +251,19 @@ func finishReferenceSCIMFinalizationJourney(t *testing.T, ctx context.Context, j
 		},
 	}
 	terminal.SCIMConnectionDeletionFinalization.Native.Authorization = policy
+	if followUp != referenceSCIMFinalizationOnly {
+		selectReferenceOrganizationDeletionSCIMCascade(t, &terminal, source)
+	}
+	if followUp == referenceSCIMFinalizationUnmanagedRetirement {
+		proveReferenceOrganizationDeletionSCIMCascadeRefusesUnmanagedRetirement(t, ctx, cutover, terminal, journey.deps)
+		return
+	}
 	features := journey.bind(ctx, terminal)
 	proveReferenceSCIMConnectionDeletionFinalization(t, ctx, features, source, human,
 		scimpg.ConnectionDeletionStandalonePreparationInventoryScope{Inventory: scope, HoldRevision: hold}, scimKey, original, replay)
+	if followUp == referenceSCIMFinalizationOrganizationDeletion {
+		proveReferenceOrganizationDeletionSCIMCascade(t, ctx, journey, features, source, human)
+	}
 }
 
 func referenceSCIMFinalizationEvidenceKey(t *testing.T, version uint32, material [32]byte) identity.LifecycleAcknowledgementEvidenceKey {
@@ -308,6 +362,17 @@ func referenceSCIMFinalizationBearer(t *testing.T, ctx context.Context, c refere
 	signin.Native.Transport = password.BearerSignin
 	signin.Native.CSRFKey, signin.Native.Issuance.Cookie = session.CSRFKey{}, session.CookiePolicy{}
 	c.PasswordSignin, c.HTTPPasswordSignin = &signin, nil
+	if c.Organization != nil && c.Organization.Lifecycle != nil {
+		// The lifecycle's password proofs need the browser graph's
+		// verification transport; this administrator graph needs neither.
+		// Its organization routes were only those, so managed Create takes
+		// back their administrative rate.
+		selected, transport, create := *c.Organization, c.HTTPOrganization, *c.HTTPManagedSCIMCreate
+		selected.Lifecycle, selected.Deletion = nil, nil
+		create.AdminRate = &reference.ManagedSCIMCreateAdminConfiguration{Namespace: transport.AdminNamespace, Key: transport.AdminKey, Denied: transport.Denied}
+		c.Organization, c.HTTPOrganization, c.HTTPManagedSCIMCreate = &selected, nil, &create
+		c.PasswordVerification, c.HTTPPasswordVerification = nil, nil
+	}
 	worker := deliverypg.WorkerConfig{ProviderConfigVersion: c.OTP.ProviderVersion, Scope: authorization.DecisionContext{
 		PolicyRevision: 9, CorrelationID: "worker-correlation", Request: authorization.Request{
 			Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "worker"},
@@ -366,7 +431,7 @@ func failReferenceSCIMFinalizationStep(t *testing.T, step string, err error) {
 	t.Fatalf("%s: %T: %v", step, err, err)
 }
 
-func installReferenceSCIMFinalizationSSORetirement(t *testing.T, ctx context.Context, source referenceDirectorySCIMSource) {
+func installReferenceSCIMFinalizationSSORetirement(t *testing.T, ctx context.Context, source referenceDirectorySCIMSource, namespace string) {
 	t.Helper()
 	db := stdlib.OpenDBFromPool(source.pool.Raw())
 	defer db.Close()
@@ -374,7 +439,7 @@ func installReferenceSCIMFinalizationSSORetirement(t *testing.T, ctx context.Con
 	if err != nil {
 		failReferenceSCIMFinalizationStep(t, "construct SSO retirement migration backend", err)
 	}
-	owned, err := backend.ForNamespace("identity_sso_directory_sync_source_retirement")
+	owned, err := backend.ForNamespace(namespace)
 	if err != nil {
 		failReferenceSCIMFinalizationStep(t, "select SSO retirement migration ledger", err)
 	}

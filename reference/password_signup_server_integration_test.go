@@ -3859,7 +3859,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *scimBulkSource, origin)
 	}
 	if extensions.scimFinalization != nil {
-		extensions.scimFinalization.configure(t, &c, deps)
+		extensions.scimFinalization.configure(t, &c, deps, origin)
 	}
 	if extensions.scimStandalonePatchWriterRollout {
 		c.SCIMDeletionHistory = reference.SCIMDeletionHistoryPrepare
@@ -5507,7 +5507,7 @@ END $$`); err != nil {
 			t.Fatal("transfer selected unrelated password transport")
 		}
 	}
-	if extensions.organizationLifecycle {
+	if extensions.organizationLifecycle || extensions.scimFinalization != nil && extensions.scimFinalization.organizationLifecycle {
 		wantOperations++
 		if !seen["identity.password.verify"] || seen["identity.password.change"] {
 			t.Fatal("lifecycle selected unrelated password transport")
@@ -6789,6 +6789,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				if extensions.scimFinalization != nil {
 					extensions.scimFinalization.bind = scimBind
+					extensions.scimFinalization.transport = referenceSCIMFinalizationTransport{client: client, base: network.URL, origin: origin, workers: workers, messages: messages}
 				}
 			}
 			if extensions.scimStandalonePatchWriterRollout {

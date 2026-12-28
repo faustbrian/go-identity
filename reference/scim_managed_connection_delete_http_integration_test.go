@@ -38,11 +38,29 @@ type referenceManagedConnectionDeletePolicy struct {
 }
 
 type referenceSCIMFinalizationJourney struct {
-	configure func(*testing.T, *reference.StoreConfiguration, reference.ReferenceDependencies)
+	configure func(*testing.T, *reference.StoreConfiguration, reference.ReferenceDependencies, string)
 	providers func(*testing.T, context.Context, reference.StoreConfiguration, referenceDirectorySCIMSource, organizationTestHuman) [2]string
 	ssoProof  func(*testing.T, context.Context, reference.StoreConfiguration, referenceDirectorySCIMSource, organizationTestHuman, scimpg.ConnectionDeletionBulkScope) identity.LifecycleAcknowledgementV1
 	finish    func(*testing.T, context.Context, reference.StoreConfiguration, referenceDirectorySCIMSource, organizationTestHuman, scimpg.ConnectionDeletionBulkScope, *scimpg.ManagedConnectionService, uint64, reference.FeatureSet, []byte, func() []byte)
 	bind      referenceDirectorySCIMStartBinding
+	// transport is the graph's own TLS client, base URL and origin, with its
+	// delivery workers and captured messages, for a finish that continues
+	// over HTTPS.
+	transport referenceSCIMFinalizationTransport
+	deps      reference.ReferenceDependencies
+	// organizationLifecycle reports that configure selected the
+	// organization lifecycle and deletion with their password proofs.
+	organizationLifecycle bool
+	// organizationDeleted reports that finish deleted the organization and
+	// with it every connection.
+	organizationDeleted bool
+}
+
+type referenceSCIMFinalizationTransport struct {
+	client       *http.Client
+	base, origin string
+	workers      reference.WorkerSet
+	messages     <-chan string
 }
 
 func (p *referenceManagedConnectionDeletePolicy) Decide(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
@@ -555,6 +573,12 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 			return call(http.MethodPost, route, "", input, http.StatusOK, browser)
 		})
 		readUser(0, users[0], http.StatusUnauthorized)
-		readUser(1, users[1], http.StatusOK)
+		// Deleting the organization deleted the sibling too: its original
+		// bearer no longer reads its User.
+		sibling := http.StatusOK
+		if finalization.organizationDeleted {
+			sibling = http.StatusUnauthorized
+		}
+		readUser(1, users[1], sibling)
 	}
 }
