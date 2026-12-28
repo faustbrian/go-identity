@@ -120,3 +120,16 @@ func (sessionSnapshotCandidate) MarshalJSON() ([]byte, error) {
 func (sessionSnapshotCandidate) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+func (adminRevokeAllParticipant) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.adminRevokeAllParticipant(redacted)")
+}
+func (adminRevokeAllParticipant) LogValue() slog.Value {
+	return slog.StringValue("postgres.adminRevokeAllParticipant(redacted)")
+}
+func (adminRevokeAllParticipant) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (adminRevokeAllParticipant) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

@@ -91,3 +91,16 @@ func (SecurityKeyAssertionConfig) MarshalJSON() ([]byte, error) {
 func (SecurityKeyAssertionConfig) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+func (adminMFARecoveryIssueDeliveryPreparation) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "mfapostgres.adminMFARecoveryIssueDeliveryPreparation(redacted)")
+}
+func (adminMFARecoveryIssueDeliveryPreparation) LogValue() slog.Value {
+	return slog.StringValue("mfapostgres.adminMFARecoveryIssueDeliveryPreparation(redacted)")
+}
+func (adminMFARecoveryIssueDeliveryPreparation) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (adminMFARecoveryIssueDeliveryPreparation) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

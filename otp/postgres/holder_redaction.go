@@ -82,3 +82,16 @@ func (phoneSignupSendProfileState) MarshalJSON() ([]byte, error) {
 func (phoneSignupSendProfileState) MarshalText() ([]byte, error) {
 	return nil, otp.ErrSensitiveSerialization
 }
+
+func (preparedSendConfig) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.preparedSendConfig(redacted)")
+}
+func (preparedSendConfig) LogValue() slog.Value {
+	return slog.StringValue("postgres.preparedSendConfig(redacted)")
+}
+func (preparedSendConfig) MarshalJSON() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+func (preparedSendConfig) MarshalText() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}

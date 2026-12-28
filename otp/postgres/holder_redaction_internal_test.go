@@ -27,6 +27,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{OTPAnonymizationCompletionConfiguration{}, "otp.postgres.OTPAnonymizationCompletionConfiguration(redacted)"},
 		{phoneSigninProfile{}, "postgres.phoneSigninProfile(redacted)"},
 		{phoneSignupSendProfileState{}, "postgres.phoneSignupSendProfileState(redacted)"},
+		{preparedSendConfig{}, "postgres.preparedSendConfig(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

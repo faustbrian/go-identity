@@ -28,6 +28,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{&securityKeyStepUpState{}, "mfapostgres.securityKeyStepUpState(redacted)"},
 		{totpEnrollmentState{}, "mfapostgres.totpEnrollmentState(redacted)"},
 		{SecurityKeyAssertionConfig{}, "mfapostgres.SecurityKeyAssertionConfig(redacted)"},
+		{adminMFARecoveryIssueDeliveryPreparation{}, "mfapostgres.adminMFARecoveryIssueDeliveryPreparation(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
