@@ -92,7 +92,6 @@
   against the connection at its unchanged version, and its recovery and
   read-admission queries require a service actor with no user, authorized
   on the SCIM connection resource.
-||||||| parent of 0ad25eb61 (feat(postgres): refuse issuance to inactive users)
 
 - The protected security audit admits `admin.reason` for the native password
   compromise (`identity.password.mark_compromised`), as it does for the
