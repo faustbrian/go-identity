@@ -26,3 +26,74 @@ i18n/catalog.go:447-447  scalarText fallthrough: checkedParameters admits only s
 i18n/constructors.go:101-102  NewPreferencePolicy with the store's own 1..256 canonical locales and a fixed 5s timeout cannot fail
 i18n/matcher.go:45-46  defensive bound: a structurally valid tag of at most 64 bytes does not canonicalize past 64 bytes
 i18n/resolver.go:265-266  nil snapshot after construction: NewConfiguredResolver requires one and Replace only swaps in non-nil ones
+http/session/account_set_enroll.go:98-99  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/account_set_rebind.go:90-91  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/account_set_select.go:100-101  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/admin_session_list.go:71-72  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/admin_session_revoke.go:101-102  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/admin_session_revoke_all.go:101-102  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/admin_user_anonymize.go:123-124  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/admin_user_read.go:109-110  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/admin_user_status.go:123-124  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/audit_export.go:126-127  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/audit_get.go:118-119  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/audit_legal_hold.go:134-135  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/audit_list.go:108-109  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/audit_retention_policy_update.go:121-122  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/audit_search.go:128-129  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/bearer_authorize.go:130-131  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/bearer_issue.go:88-89  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/cookie_label_update.go:102-103  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/deletion.go:175-176  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/get.go:373-374  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/last_login_method.go:69-70  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/last_login_method_durable.go:95-96  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/preauth.go:256-257  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/privacy_archive_hold.go:130-131  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/privacy_download.go:120-121  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/privacy_export_cancel.go:69-70  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/privacy_export_request.go:110-111  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/privacy_export_status.go:76-77  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/profile.go:101-102  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/self_revoke.go:102-103  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/self_revoke_set.go:119-120  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/self_session_list.go:65-66  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/transfer.go:140-141  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/account_set_enroll.go:106-107  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/account_set_rebind.go:98-99  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/account_set_select.go:108-109  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/admin_session_revoke.go:109-110  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/admin_session_revoke_all.go:109-110  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/admin_user_anonymize.go:131-132  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/admin_user_status.go:131-132  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/audit_export.go:134-135  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/audit_legal_hold.go:142-143  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/audit_retention_policy_update.go:129-130  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/bearer_authorize.go:138-139  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/cookie_label_update.go:98-99  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/deletion.go:183-184  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/last_login_method_durable.go:103-104  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/locale_preference.go:150-151  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/privacy_archive_hold.go:138-139  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/privacy_download.go:128-129  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/privacy_export_cancel.go:79-80  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/privacy_export_request.go:118-119  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/profile_update.go:68-69  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/refresh.go:99-100  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/self_revoke.go:110-111  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/self_revoke_set.go:127-128  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/transfer.go:166-167  NewCSRFDecoder cannot fail: the origin guard passed to it was just built from a valid resolver, and the form field is the fixed valid name csrf_token
+http/session/feature.go:51-52  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/feature.go:55-56  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/last_login_method.go:93-94  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/last_login_method_durable.go:119-120  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/locale_preference.go:126-127  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/locale_preference.go:155-156  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/metadata.go:145-146  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/preauth_feature.go:53-54  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/profile_update.go:73-74  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/transfer.go:203-204  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/admin_user_status.go:524-526  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
+http/session/admin_user_update.go:69-70  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
+http/session/refresh.go:341-343  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
+http/session/self_revoke.go:146-148  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
