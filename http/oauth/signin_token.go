@@ -357,6 +357,10 @@ func signinTokenReject(w http.ResponseWriter, _ *http.Request, cause error) {
 	}{code})
 }
 
+// signinTokenMFAMethods are the factors POST /v1/mfa/totp-verify with
+// X-MFA-Variant: oauth can complete.
+var signinTokenMFAMethods = []string{"totp"}
+
 // signinTokenMFAResponse is the transport projection of an OAuth signin that
 // requires MFA: no session, only the continuation to complete through
 // POST /v1/mfa/totp-verify with X-MFA-Variant: oauth.
@@ -372,6 +376,12 @@ type signinTokenMFAResponse struct {
 // reveals its bearer, once, as X-MFA-Token at the 200 commit; a replay
 // names the same continuation without it, and nothing sets a cookie.
 func signinTokenMFA(w http.ResponseWriter, r *http.Request, c SigninTokenConfig, owner *oneTapCallbackDelivery, s signinTokenState, challenge oauth.SigninMFAChallenge) {
+	// Only factors with an OAuth completion route may be advertised; any
+	// other would hand the client a continuation nothing can complete.
+	if len(challenge.Methods) == 0 || slices.ContainsFunc(challenge.Methods, func(m string) bool { return !slices.Contains(signinTokenMFAMethods, m) }) {
+		signinTokenReject(w, r, identityhttp.ErrUnavailable)
+		return
+	}
 	now := c.Now()
 	if now.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.ExpiresAt.After(now.Add(5*time.Minute+identity.MaximumStampLead)) {
 		signinTokenReject(w, r, identityhttp.ErrUnavailable)

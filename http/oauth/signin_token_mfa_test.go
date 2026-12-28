@@ -2,10 +2,15 @@ package oauthhttp_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	identityhttp "github.com/faustbrian/go-identity/http"
+	oauthhttp "github.com/faustbrian/go-identity/http/oauth"
 
 	"github.com/faustbrian/go-capability/v2"
 	"github.com/faustbrian/go-identity/oauth"
@@ -75,5 +80,109 @@ func TestSigninTokenRefusesAnMFAContinuationItDidNotSelect(t *testing.T) {
 	w := serveSigninToken(t, c, r)
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("X-MFA-Token") != "" || strings.Contains(w.Body.String(), wire) || len(w.Result().Cookies()) != 0 {
 		t.Fatal("an unselected MFA continuation was delivered", w.Code, w.Body.String())
+	}
+}
+
+func TestSigninTokenRefusesAChallengeAdvertisingAnUncompletableMethod(t *testing.T) {
+	c, callback, _, owner, r := signinTokenFixture(t)
+	c.MFA = true
+	challenge, wire := signinTokenMFAChallenge(t, c.Now(), callback.CallbackAllowlist[0], true)
+	challenge.Methods = []string{"totp", "security-key"}
+	owner.result = oauth.SigninCallbackResult{MFA: &challenge}
+	w := serveSigninToken(t, c, r)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("X-MFA-Token") != "" || strings.Contains(w.Body.String(), wire) || strings.Contains(w.Body.String(), "mfa_required") {
+		t.Fatal("a continuation with an uncompletable method was advertised", w.Code, w.Body.String())
+	}
+}
+
+func TestSigninTokenStripsAPlantedMFATokenAndDropsItOnARefusedCommit(t *testing.T) {
+	for _, mode := range []string{"planted", "expired-at-commit"} {
+		t.Run(mode, func(t *testing.T) {
+			c, callback, _, owner, r := signinTokenFixture(t)
+			c.MFA = true
+			now := c.Now()
+			challenge, wire := signinTokenMFAChallenge(t, now, callback.CallbackAllowlist[0], true)
+			owner.result = oauth.SigninCallbackResult{MFA: &challenge}
+			if mode == "expired-at-commit" {
+				// The commit hook judges the continuation again: past its
+				// expiry the bearer is never delivered.
+				// Calls after native completion: the first is the response's
+				// own check, the next is the commit hook's.
+				after := 0
+				c.Now = func() time.Time {
+					if owner.calls == 0 {
+						return now
+					}
+					after++
+					if after < 2 {
+						return now
+					}
+					return challenge.ExpiresAt.Add(time.Second)
+				}
+			}
+			h, err := oauthhttp.NewSigninTokenHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bound, err := identityhttp.WithOperationMiddleware(h, []identityhttp.MiddlewareDescriptor{{Owner: "identity/reference", Middleware: identityhttp.Middleware{Name: "planted-mfa-token", Phase: identityhttp.MiddlewareBeforeHandler, Order: 1, Handler: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header()["x-mfa-token"] = []string{"planted-not-owned"}
+					next.ServeHTTP(w, r)
+				})
+			}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			bound.ServeHTTP(w, r)
+			tokens := w.Result().Header.Values("X-MFA-Token")
+			for _, token := range tokens {
+				if token == "planted-not-owned" {
+					t.Fatal("a planted X-MFA-Token survived the delivery gate")
+				}
+			}
+			if mode == "planted" && (w.Code != http.StatusOK || len(tokens) != 1 || tokens[0] != wire) {
+				t.Fatal("the fresh commit did not deliver exactly its own bearer", w.Code, len(tokens))
+			}
+			if mode == "expired-at-commit" && (w.Code != http.StatusServiceUnavailable || len(tokens) != 0 || strings.Contains(w.Body.String(), "mfa_required")) {
+				t.Fatal("an expired continuation delivered its bearer at commit", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestSigninTokenMFAEarlyCommitDeliversNothing(t *testing.T) {
+	for _, channel := range []string{"header", "flush", "read-from"} {
+		t.Run(channel, func(t *testing.T) {
+			c, callback, _, owner, r := signinTokenFixture(t)
+			c.MFA = true
+			challenge, wire := signinTokenMFAChallenge(t, c.Now(), callback.CallbackAllowlist[0], true)
+			owner.result = oauth.SigninCallbackResult{MFA: &challenge}
+			h, err := oauthhttp.NewSigninTokenHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bound, err := identityhttp.WithOperationMiddleware(h, []identityhttp.MiddlewareDescriptor{{Owner: "identity/reference", Middleware: identityhttp.Middleware{Name: "early-unowned-output", Phase: identityhttp.MiddlewareBeforeHandler, Order: 1, Handler: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch channel {
+					case "header":
+						w.WriteHeader(200)
+					case "flush":
+						w.(http.Flusher).Flush()
+					case "read-from":
+						_, _ = w.(io.ReaderFrom).ReadFrom(strings.NewReader("not-owned"))
+					}
+					next.ServeHTTP(w, r)
+				})
+			}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			bound.ServeHTTP(callbackReadFromWriter{w}, r)
+			if w.Code != http.StatusServiceUnavailable || w.Header().Get("X-MFA-Token") != "" || strings.Contains(w.Body.String(), wire) || strings.Contains(w.Body.String(), "mfa_required") || len(w.Result().Cookies()) != 0 {
+				t.Fatal("an early commit delivered the MFA continuation", w.Code, w.Body.String())
+			}
+		})
 	}
 }
