@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	migrations "github.com/faustbrian/go-migrations/v3"
 	"testing"
 	"time"
 
@@ -60,6 +61,9 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every row runs on the privacy schema, so no row's result depends on
+	// whether an earlier row installed it.
+	installProspectivePrivacyHistory(t, ctx, pool)
 	for _, neutral := range []bool{false, true} {
 		for _, mode := range []string{"commit", "occupied-email", "suspended-owner-email", "occupied-user", "occupied-identifier", "retired-email", "wrong-policy", "foreign-origin", "outbox-failure", "missing-declaration", "missing-fence"} {
 			name := "strict/" + mode
@@ -101,7 +105,6 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 					// An address held by a suspended user pending anonymization is
 					// still occupied: a prospective signup never bypasses its owner.
 					if mode == "suspended-owner-email" {
-						installProspectivePrivacyHistory(t, ctx, pool)
 						if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET status='suspended',privacy_disposition='anonymization-pending' WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), old); err != nil {
 							t.Fatal(err)
 						}
@@ -234,7 +237,14 @@ func installProspectivePrivacyHistory(t *testing.T, ctx context.Context, pool *d
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range history[len(base):] {
+	applied := make(map[migrations.Version]bool, len(base))
+	for _, step := range base {
+		applied[step.Version()] = true
+	}
+	for _, step := range history {
+		if applied[step.Version()] {
+			continue
+		}
 		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
 			t.Fatal("privacy history", step.Version(), err)
 		}
