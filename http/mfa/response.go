@@ -61,6 +61,18 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	commit := func(status int) {
+		// A response committed before the result, by an early middleware
+		// write, delivered no credential: a later sign-in is demoted like a
+		// failed commit, so the body never claims what the browser did not
+		// receive.
+		if committed && len(cookies) == 0 && a.out.SignedIn {
+			a.trustedDelivery = nil
+			a.cookie, a.csrf, a.trustedCookie, a.csrfCookie = "", "", "", ""
+			a.out.SignedIn = false
+			a.out.RecoveryRequired = nil
+			a.out.SessionID = ""
+			a.out.Error = "unavailable"
+		}
 		if !committed && a.out.SignedIn {
 			valid := status == http.StatusOK && a.ctx != nil && a.ctx.Err() == nil && a.fresh != nil && a.fresh()
 			if valid && a.trustedDelivery != nil {
@@ -105,7 +117,27 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 			return func(body []byte) (int, error) { commit(http.StatusOK); return next(body) }
 		},
-		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { commit(http.StatusOK); next() } },
+		// A flush before any status carries no bytes and must not commit a
+		// 200 ahead of the result.
+		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
+			return func() {
+				if committed {
+					commit(http.StatusOK)
+					next()
+				}
+			}
+		},
+		// The error-returning flush follows the same rule, whatever the
+		// writer chain below resolves it to.
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
+				if !committed {
+					return nil
+				}
+				commit(http.StatusOK)
+				return next()
+			}
+		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(body io.Reader) (int64, error) { commit(http.StatusOK); return next(body) }
 		},

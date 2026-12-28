@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- MFA sign-in completion (TOTP, OTP, recovery code and security key)
+  never claims a sign-in it did not deliver. A flush by operation
+  middleware before any status no longer commits a 200, so the fresh
+  sign-in is delivered in full. After a real early write the status is
+  already sent, so a later sign-in is demoted in the body to
+  `unavailable`, with no `signedIn`, session ID, cookies or
+  synchronizer, and `commitOutcome` kept. The owner has no revoke hook,
+  so that issued session holds a token nobody received; it is unusable
+  and expires on its own.
+
 - The OTP step-up arms accept `identity.organization.delete` where it is
   selected, so an OTP-enrolled owner can step up for organization deletion
   over HTTP.
