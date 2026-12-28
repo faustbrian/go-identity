@@ -245,6 +245,25 @@ func TestCommandEvidencePurgedRotateRetry(t *testing.T) {
 	}
 }
 
+// A purged plain update's exact retry is the final horizon with its committed
+// receipt, never Unavailable, and starts no command.
+func TestCommandEvidencePurgedUpdateRetry(t *testing.T) {
+	x := setupCommandEvidence(t)
+	_, record, _ := x.create(t, "update")
+	request := apikey.UpdateRequest{Authentication: x.f.caller, IdempotencyKey: updateKey(t, "evidence-update-original"), KeyID: record.ID, ExpectedVersion: record.Version, Name: "renamed", Permissions: slices.Clone(record.Grant), Network: "192.0.2.1"}
+	original, err := x.s.Update(x.f.ctx, request)
+	if err != nil {
+		t.Fatal("original update", err)
+	}
+	purgeAgedEvidence(t, x.f, x.s)
+	before := x.commands(t)
+	out, err := x.s.Update(x.f.ctx, request)
+	expectHorizon(t, x.f, "update", before, err)
+	if out.Receipt.Outcome != identity.CommitOutcomeCommitted || out.Receipt.Binding != original.Receipt.Binding || out.Record != nil || out.ConfigurationAuthority != nil {
+		t.Error("purged update retry lost its committed receipt or disclosed a result", out.Receipt.Outcome)
+	}
+}
+
 func TestCommandEvidencePurgedQuotaUpdateRetry(t *testing.T) {
 	f := setupNativeConsumer(t)
 	installQuota(t, f)

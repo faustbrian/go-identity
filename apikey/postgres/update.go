@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 
@@ -50,6 +51,11 @@ func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.Up
 			executionErr = identity.UnavailableError{}
 		}
 		return apikey.UpdateResult{}, executionErr
+	}
+	if errors.Is(executionErr, ErrRetryHorizonExpired) {
+		// The original committed; only its purged result is gone. Return the
+		// final receipt with the horizon, as issuance does, never Unavailable.
+		return apikey.UpdateResult{Receipt: out.receipt}, executionErr
 	}
 	result := apikey.UpdateResult{Receipt: out.receipt, Record: out.record, ConfigurationAuthority: out.configurationAuthority}
 	if r.QuotaCapacity != nil && out.receipt.Outcome == identity.CommitOutcomeCommitted {
