@@ -88,6 +88,10 @@ CREATE TRIGGER keep_columns BEFORE UPDATE OF b,a ON trigger_guard.ledger FOR EAC
 			`DROP TRIGGER keep_ledger ON trigger_guard.ledger; CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger()`, "no longer guarding deletes"},
 		{`DROP TRIGGER keep_ledger ON trigger_guard.ledger; CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH STATEMENT EXECUTE FUNCTION trigger_guard.keep_ledger()`,
 			`DROP TRIGGER keep_ledger ON trigger_guard.ledger; CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger()`, "per statement instead of per row"},
+		{`DROP TRIGGER keep_ledger ON trigger_guard.ledger; CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH ROW WHEN (false) EXECUTE FUNCTION trigger_guard.keep_ledger()`,
+			`DROP TRIGGER keep_ledger ON trigger_guard.ledger; CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger()`, "WHEN (false) conditional"},
+		{`DROP TRIGGER keep_ledger ON trigger_guard.ledger; CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger('bypass')`,
+			`DROP TRIGGER keep_ledger ON trigger_guard.ledger; CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger()`, "argument-carrying"},
 		{`DROP TRIGGER keep_columns ON trigger_guard.ledger; CREATE TRIGGER keep_columns BEFORE UPDATE OF a ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger()`,
 			`DROP TRIGGER keep_columns ON trigger_guard.ledger; CREATE TRIGGER keep_columns BEFORE UPDATE OF a,b ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger()`, "narrowed UPDATE OF columns"},
 	} {

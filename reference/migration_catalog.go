@@ -128,9 +128,10 @@ type migrationGuard struct {
 	columns     []string // table.column; only columns first introduced by this step
 	functions   []string
 	constraints []string // table.constraint; only constraints introduced by this step
-	// triggers must be attached, enabled for ordinary sessions and still call
-	// their guard function with their timing, events and UPDATE OF columns; a
-	// dropped, disabled, replica-only or repointed trigger is not ready.
+	// triggers must be attached, enabled for ordinary sessions, unconditional
+	// (no WHEN clause or arguments) and still call their guard function with
+	// their timing, events and UPDATE OF columns; a dropped, disabled,
+	// replica-only, conditional or repointed trigger is not ready.
 	triggers []migrationTrigger
 	// constraintValue distinguishes a new allowance when the native migration
 	// deliberately reuses an existing CHECK name instead of creating an object.
