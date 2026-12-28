@@ -58,7 +58,9 @@ func TestProcessNotificationRefusesMalformedTargetsAndClaims(t *testing.T) {
 	}
 	var answer ClaimResult
 	var answerErr error
-	w := notificationWorker(t, func(context.Context, ClaimRequest, NotificationRequest) (ClaimResult, error) { return answer, answerErr })
+	w := notificationWorker(t, func(context.Context, ClaimRequest, NotificationRequest) (ClaimResult, error) {
+		return answer, answerErr
+	})
 	for _, c := range []struct{ err, want error }{{ErrConflict, ErrConflict}, {ErrForbidden, ErrForbidden}, {errOpaqueAdapter, ErrUnavailable}} {
 		answerErr = c.err
 		if _, err := w.ProcessNotification(context.Background(), scope, request); err != c.want {
