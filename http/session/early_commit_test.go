@@ -63,8 +63,33 @@ func TestRefreshEarlyCommitNeverRotatesAnUndeliverableSession(t *testing.T) {
 		r.Header.Set("X-CSRF-Token", wire)
 		w := deliverytest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		if calls != 0 || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), `"committed"`) {
+		// 200 proves the request passed admission and the early write
+		// committed, so the guard, not a refusal, kept the rotation out.
+		if w.Result().StatusCode != http.StatusOK || calls != 0 || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), `"committed"`) {
 			t.Fatal(write, "an early commit still rotated the session or claimed it", calls, w.Result().StatusCode, w.Body.String())
+		}
+		if err := deliverytest.Redirected(w.ResponseRecorder); err != nil {
+			t.Fatal(write, err)
+		}
+	}
+}
+
+// An operation middleware that commits the response early leaves no way to
+// deliver the flow cookie, so no flow may be issued and the body must not
+// claim one.
+func TestPreAuthEarlyCommitNeverIssuesAnUndeliverableFlow(t *testing.T) {
+	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+		c, owner, executor := preAuthHTTPFixture(t)
+		h, err := sessionhttp.NewPreAuthHandlerWithMiddleware(c, deliverytest.EarlyWrite("identity/session", write))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := deliverytest.NewRecorder()
+		h.ServeHTTP(w, preAuthHTTPRequest(`{}`))
+		// 200 proves the request passed admission and the early write
+		// committed, so the guard, not a refusal, kept the issuance out.
+		if w.Result().StatusCode != http.StatusOK || owner.prepares.Load() != 0 || executor.calls.Load() != 0 || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), `"issued":true`) {
+			t.Fatal(write, "an early commit still issued a flow or claimed one", w.Result().StatusCode, owner.prepares.Load(), executor.calls.Load(), w.Body.String())
 		}
 		if err := deliverytest.Redirected(w.ResponseRecorder); err != nil {
 			t.Fatal(write, err)

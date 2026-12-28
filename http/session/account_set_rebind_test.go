@@ -3,6 +3,7 @@ package sessionhttp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/deliverytest"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -151,5 +153,13 @@ func TestAccountSetRebindUsesFreshOriginalCustodyAndDeadline(t *testing.T) {
 	expirySample, subjectSamples = 2, 0
 	if w, result := serve(request(sync, true)); w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 || len(result) != 1 || backend.calls != 7 {
 		t.Fatal("rebind committed a cookie or routing metadata after the original admission expired", w.Code)
+	}
+	// Rebind shares the slot delivery that takes no operation middleware, so
+	// no middleware can commit its response early and strand the slot cookie.
+	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+		if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: fixture.config.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}},
+			[]identityhttp.OperationDescriptor{op}, deliverytest.EarlyWrite("identity/session", write)); !errors.Is(err, identityhttp.ErrInvalidInput) {
+			t.Fatal(write, "account-set rebind accepted operation middleware", err)
+		}
 	}
 }

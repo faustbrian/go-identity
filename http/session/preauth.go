@@ -145,6 +145,9 @@ type preAuthAttempt struct {
 	deviceCookie     string
 	accountSetCookie string
 	ctx              context.Context
+	// delivery records the response commit, so a flow is never issued
+	// after an operation middleware committed early.
+	delivery readDelivery
 }
 type preAuthAttemptKey struct{}
 
@@ -505,6 +508,12 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s PreAuthState) {
 			a := s.attempt
+			// An operation middleware already committed the response, so the
+			// flow cookie could never be delivered: issuing now would answer
+			// issued for a flow the browser never receives.
+			if a.delivery.committed {
+				return
+			}
 			profile := s.profile
 			a.attempted = true
 			a.ctx = r.Context()
@@ -622,7 +631,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		if r != nil {
 			r = r.WithContext(context.WithValue(r.Context(), preAuthAttemptKey{}, a))
 		}
-		serveSessionCookies(h, w, r, func() []string {
+		serveSessionCookiesChecked(h, w, r, func() []string {
 			if a.ctx != nil && a.ctx.Err() != nil {
 				return nil
 			}
@@ -630,7 +639,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 				return nil
 			}
 			return []string{a.cookie, a.deviceCookie, a.accountSetCookie}
-		})
+		}, &a.delivery)
 	}}, nil
 }
 

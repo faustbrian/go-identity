@@ -3,6 +3,7 @@ package sessionhttp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/deliverytest"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -149,5 +151,15 @@ func TestAccountSetEnrollmentDeliversOriginalOnceAfterAcknowledgedCommit(t *test
 	w, result = serve()
 	if w.Code != http.StatusConflict || result["error"] != "account_set_full" || len(w.Result().Cookies()) != 0 {
 		t.Fatal("a full account set did not preserve the non-enrolling outcome", w.Code)
+	}
+	// Account-set slot delivery takes no operation middleware: composing it
+	// with any is refused, so no middleware can commit its response early
+	// and strand the slot cookie. If this ever binds, the handler needs the
+	// early-commit guard the other cookie bindings have.
+	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+		if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: fixture.config.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}},
+			[]identityhttp.OperationDescriptor{op}, deliverytest.EarlyWrite("identity/session", write)); !errors.Is(err, identityhttp.ErrInvalidInput) {
+			t.Fatal(write, "account-set enrollment accepted operation middleware", err)
+		}
 	}
 }

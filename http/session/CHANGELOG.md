@@ -19,6 +19,10 @@
   still ran, so the browser kept its old cookie for a session that had
   just been replaced and was in effect signed out. Session responses now
   also scrub a planted `Location` header at commit.
+- Pre-auth flow issuance no longer issues a flow after an operation
+  middleware has already committed the response. Before, the flow was
+  issued and the body answered `issued` with a flow cookie the browser
+  never received.
 
 - `ProfileGetConfig` refuses implicit JSON and text serialization with
   `session.ErrSecretSerialization`, like every other redacting value in the
