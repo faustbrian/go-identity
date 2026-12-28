@@ -436,6 +436,7 @@ func (s *SignupService) Signup(ctx context.Context, r password.SignupRequest) (r
 		return result, err
 	}
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
+	err = passwordBreachRefusal(err)
 	if receipt.Outcome != identity.CommitOutcomeInvalid {
 		result.Outcome = receipt.Outcome
 	}

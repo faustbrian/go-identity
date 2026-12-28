@@ -192,18 +192,10 @@ func (r *Repository) restoreSignupOutput(ctx context.Context, crypto *envelope.S
 	if err := identity.CallerCause(ctx); err != nil {
 		return out, err
 	}
-	aad, err := signupOutputAAD(original, generation, profile)
+	plain, err := openSignupOutput(ctx, crypto, original, generation, profile, wire)
+	defer clear(plain)
 	if err != nil {
 		return out, err
-	}
-	sealed, err := envelope.ParseEnvelope(wire)
-	if err != nil {
-		return out, password.ErrPasswordWork
-	}
-	plain, err := crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
-	defer clear(plain)
-	if err != nil || len(plain) == 0 || len(plain) > maximumSignupOutput-4096 {
-		return out, password.ErrPasswordWork
 	}
 	decoder := json.NewDecoder(bytes.NewReader(plain))
 	decoder.DisallowUnknownFields()
@@ -223,4 +215,89 @@ func (r *Repository) restoreSignupOutput(ctx context.Context, crypto *envelope.S
 		return out, password.ErrPasswordWork
 	}
 	return out, nil
+}
+
+// openSignupOutput authenticates and decrypts one generation's sealed output
+// against the original command, generation and profile.
+func openSignupOutput(ctx context.Context, crypto *envelope.Service, original identity.Command, generation uint64, profile [32]byte, wire []byte) ([]byte, error) {
+	aad, err := signupOutputAAD(original, generation, profile)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := envelope.ParseEnvelope(wire)
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	plain, err := crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
+	if err != nil || len(plain) == 0 || len(plain) > maximumSignupOutput-4096 {
+		clear(plain)
+		return nil, password.ErrPasswordWork
+	}
+	return plain, nil
+}
+
+// signupRefusalOutput is the sealed output of a generation that refused the
+// candidate password. Its schema is distinct from generated output, so an
+// ordinary restore can never read it as a signup.
+type signupRefusalOutput struct {
+	Schema  uint8
+	Refusal string
+}
+
+const signupBreachedRefusal = "password_breached"
+
+// sealSignupRefusal seals a breached-password refusal for the original
+// command and generation. It carries no hash, fact or issuance.
+func sealSignupRefusal(ctx context.Context, crypto *envelope.Service, key string, original identity.Command, generation uint64, profile [32]byte) ([]byte, error) {
+	if ctx == nil || crypto == nil || !reauthenticationText(key, 256) {
+		return nil, password.ErrPasswordWork
+	}
+	aad, err := signupOutputAAD(original, generation, profile)
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	plain, err := json.Marshal(signupRefusalOutput{Schema: 2, Refusal: signupBreachedRefusal})
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	sealed, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: key, Context: aad})
+	if identity.CallerCause(ctx) != nil {
+		return nil, identity.CallerCause(ctx)
+	}
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	wire, err := sealed.MarshalBinary()
+	if err != nil || len(wire) > maximumSignupOutput {
+		return nil, password.ErrPasswordWork
+	}
+	return wire, nil
+}
+
+// restoreSignupRefusal reports whether one generation's authenticated output
+// is a breached-password refusal. Ordinary generated output is not a refusal;
+// anything else fails.
+func restoreSignupRefusal(ctx context.Context, crypto *envelope.Service, original identity.Command, generation uint64, profile [32]byte, wire []byte) (bool, error) {
+	if ctx == nil || crypto == nil || len(wire) == 0 || len(wire) > maximumSignupOutput {
+		return false, password.ErrPasswordWork
+	}
+	plain, err := openSignupOutput(ctx, crypto, original, generation, profile, wire)
+	defer clear(plain)
+	if err != nil {
+		return false, err
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(plain, &fields) != nil {
+		return false, password.ErrPasswordWork
+	}
+	if _, refusal := fields["Refusal"]; !refusal {
+		return false, nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(plain))
+	decoder.DisallowUnknownFields()
+	var out signupRefusalOutput
+	if decoder.Decode(&out) != nil || decoder.Decode(new(any)) != io.EOF || out != (signupRefusalOutput{Schema: 2, Refusal: signupBreachedRefusal}) {
+		return false, password.ErrPasswordWork
+	}
+	return true, nil
 }

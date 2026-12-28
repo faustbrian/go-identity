@@ -21,6 +21,12 @@
   `FactorMethod` and `ActionPrimaryCommandProofMethod` report
   "security-key".
 
+- A breached password at signup is a definite refusal: generation seals a
+  refusal instead of a signup, the kernel journals it as
+  `FeatureFailurePasswordBreached`, and `Signup` returns an error matching
+  `password.ErrPasswordBreached` on the call and every same-key replay,
+  with nothing committed. It previously ended as an unknown outcome.
+
 - Breaking: keyed current-address stages (`CurrentAddressRequest`,
   `CurrentAddressConfirm`) now run a matching retry whose original call
   never reached the command journal, such as a lost acknowledgement. Such a

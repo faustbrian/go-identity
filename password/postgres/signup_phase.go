@@ -146,6 +146,23 @@ func (p *signupPhase) RestoreFeaturePreparation(ctx context.Context, c identity.
 	plan, err := signupExecutionPlan(p.coordinator, p.registry, p, p.execution.command, p.input.at, p.execution.issuancePlan, p.execution.deliveryPlan, p.execution.captchaPlan)
 	return p.execution.command, plan, err
 }
+
+var _ kernel.FeatureGenerationRefusalContributor = (*signupPhase)(nil)
+
+// RestoreFeatureGenerationRefusal reports the kernel code of a generation
+// that refused the original candidate as breached, or zero for an ordinary
+// generated signup.
+func (p *signupPhase) RestoreFeatureGenerationRefusal(ctx context.Context, c identity.Command, generation uint64, wire []byte) (kernel.FeatureFailureCode, error) {
+	if p == nil || c != p.original || p.service == nil {
+		return 0, password.ErrPasswordWork
+	}
+	config := p.input.generation
+	refused, err := restoreSignupRefusal(ctx, config.crypto, p.original, generation, config.profile, wire)
+	if err != nil || !refused {
+		return 0, err
+	}
+	return kernel.FeatureFailurePasswordBreached, nil
+}
 func (p *signupPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	if p == nil || p.execution == nil {
 		return identity.FeatureReceipt{}, password.ErrPasswordWork

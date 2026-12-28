@@ -2,6 +2,7 @@ package passwordpostgres
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"time"
 
@@ -86,6 +87,11 @@ func (r *Repository) generateSignupOutput(ctx context.Context, original identity
 		return nil, password.ErrPasswordWork
 	}
 	hash, facts, err := r.prepareSignupHash(ctx, c.screening, admission, scope, candidate)
+	if errors.Is(err, password.ErrPasswordBreached) {
+		// A breach is a definite refusal: seal it instead of a signup so the
+		// kernel journals it before any issuance or delivery is prepared.
+		return sealSignupRefusal(ctx, c.crypto, c.envelopeKey, original, generation, c.profile)
+	}
 	if err != nil {
 		return nil, err
 	}
