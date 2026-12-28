@@ -19,6 +19,10 @@ import (
 // registry, original ciphertext and command journal retain their existing
 // ownership. Install CanonicalRequestMigrationSource before activation.
 // Construction performs no I/O or callback; the pool remains borrowed.
+// Capability issuance to a user subject stays refused, as
+// identity.UnavailableError, until ResolveIssuancePrivacy has run once for
+// this primary after its schema is installed; a host that composes
+// coordinators without Reference startup must make that call itself.
 func NewCoordinatorWithCanonicalRequestKeys(pool *database.Pool, registry *ContributorRegistry, config CoordinatorConfig, requestKeys RequestKeyConfig) (*Coordinator, error) {
 	return newCoordinatorWithCanonicalRequestMethod(pool, registry, config, requestKeys, "DELETE")
 }
@@ -30,6 +34,10 @@ func NewCoordinatorWithCanonicalRequestKeys(pool *database.Pool, registry *Contr
 // keys or canonical DELETE. The registered feature provides the stable
 // original selector and independently authorizes the requested command.
 // Construction performs no I/O or callback; the pool remains borrowed.
+// Capability issuance to a user subject stays refused, as
+// identity.UnavailableError, until ResolveIssuancePrivacy has run once for
+// this primary after its schema is installed; a host that composes
+// coordinators without Reference startup must make that call itself.
 func NewCoordinatorWithCanonicalPostRequestKeys(pool *database.Pool, registry *ContributorRegistry, config CoordinatorConfig, requestKeys RequestKeyConfig) (*Coordinator, error) {
 	return newCoordinatorWithCanonicalRequestMethod(pool, registry, config, requestKeys, "POST")
 }
@@ -40,6 +48,10 @@ func NewCoordinatorWithCanonicalPostRequestKeys(pool *database.Pool, registry *C
 // command. Use a distinct namespace and install
 // CanonicalSAMLStartRequestMigrationSource before enabling this profile.
 // Construction performs no I/O or callback; the pool remains borrowed.
+// Capability issuance to a user subject stays refused, as
+// identity.UnavailableError, until ResolveIssuancePrivacy has run once for
+// this primary after its schema is installed; a host that composes
+// coordinators without Reference startup must make that call itself.
 func NewCoordinatorWithCanonicalSSOSAMLStartRequestKeys(pool *database.Pool, registry *ContributorRegistry, config CoordinatorConfig, requestKeys RequestKeyConfig) (*Coordinator, error) {
 	return newCoordinatorWithCanonicalRequestMethod(pool, registry, config, requestKeys, "GET")
 }
@@ -50,6 +62,10 @@ func NewCoordinatorWithCanonicalSSOSAMLStartRequestKeys(pool *database.Pool, reg
 // distinct trusted namespace per configured connection and install
 // CanonicalSCIMBulkRequestMigrationSource before enabling this profile.
 // Correlation does not admit or execute children.
+// Capability issuance to a user subject stays refused, as
+// identity.UnavailableError, until ResolveIssuancePrivacy has run once for
+// this primary after its schema is installed; a host that composes
+// coordinators without Reference startup must make that call itself.
 func NewCoordinatorWithCanonicalSCIMBulkRequestKeys(pool *database.Pool, registry *ContributorRegistry, config CoordinatorConfig, requestKeys RequestKeyConfig) (*Coordinator, error) {
 	c, err := newCoordinatorWithCanonicalRequestMethod(pool, registry, config, requestKeys, "POST")
 	if err != nil {

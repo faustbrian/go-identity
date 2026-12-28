@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Breaking: every host that composes kernel coordinators must now call
+  `ResolveIssuancePrivacy(ctx, pool)` once per primary, after its schema is
+  installed and before serving. This includes test fixtures and services that
+  build `NewCoordinator` (or a `NewCoordinatorWith*` variant) without
+  Reference startup. Until then, every user-subject capability issuance on
+  that primary is refused as `identity.UnavailableError`; Reference startup
+  makes the call itself.
+
 - Breaking: capability issuance now refuses, with `identity.ForbiddenError`,
   any grant whose user subject is absent, not active, or has a privacy
   operation pending (anonymization or deletion), read under a share lock in
