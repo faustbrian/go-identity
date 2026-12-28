@@ -446,17 +446,17 @@ const (
 	issuancePrivacyPending
 )
 
-// issuancePrivacy holds, per pool, the mode ResolveIssuancePrivacy fixed.
-// Entries are never removed: the mode is fixed for the process's lifetime,
-// and holding the pool keeps a closed pool's address from being reused by a
-// new pool that would inherit its mode. A process opens few pools, so
+// issuancePrivacy holds, per pool, the issuance privacy mode. Entries are
+// never removed and only ever tighten (pending to a resolved mode, no-privacy
+// to strict), and holding the pool keeps a closed pool's address from being
+// reused by a new pool that would inherit its mode. A process opens few pools, so
 // the retained entries stay bounded.
 var issuancePrivacy sync.Map // *pgxpool.Pool -> int32
 
 // ResolveIssuancePrivacy registers this pool for user-subject capability
-// issuance and fixes, for the process's lifetime, whether issuance through
-// every coordinator on it also refuses a user with a pending privacy
-// operation. The mode is held per pool, so two pools to one primary each need
+// issuance and resolves whether issuance through every coordinator on it
+// also refuses a user with a pending privacy operation; the resolution only
+// ever tightens for the process's lifetime. The mode is held per pool, so two pools to one primary each need
 // their own call; an unregistered pool refuses every user-subject issuance as
 // UnavailableError. It reads the live catalog: with the privacy disposition
 // column, issuance refuses an absent, inactive or privacy-pending user

@@ -25,11 +25,12 @@
   still reach a departing user's sessions. Every other subject path counts
   as a user, so a new one fails closed. Call `ResolveIssuancePrivacy(ctx,
   pool)` (or `Coordinator.ResolveIssuancePrivacy`) once at startup for each
-  pool: it fixes, for the process's lifetime and for every coordinator on
-  that pool, whether the privacy disposition is also checked (when
-  `identity.users.privacy_disposition` exists). Until it is called, every
-  user-subject issuance on that pool is refused, so a host must make this
-  call in the same change that adopts this version.
+  pool: for every coordinator on that pool, it decides from the live schema
+  whether the privacy disposition is also checked (when
+  `identity.users.privacy_disposition` exists), and that decision only ever
+  tightens. Until it is called, every user-subject issuance on that pool is
+  refused, so a host must make this call in the same change that adopts this
+  version.
 
 - Breaking: `UserAnonymizeSignupOutputMigrationSource`,
   `UserAnonymizePasswordChangeOutputMigrationSource`,

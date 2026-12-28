@@ -45,7 +45,7 @@ func TestIssuableUserSubjectPostgres(t *testing.T) {
 	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('tenant','active-user','active',1),('tenant','suspended-user','suspended',1)`); err != nil {
 		t.Fatal(err)
 	}
-	// Resolution is per primary for the process's lifetime; forget stands in
+	// Resolution is per pool for the process's lifetime; forget stands in
 	// for a restart of this disposable database's process.
 	forget := func() { issuancePrivacy.Delete(pool.Raw()) }
 	t.Cleanup(forget)
