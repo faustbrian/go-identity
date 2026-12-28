@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Cookie signout from an authenticated session that sends no CSRF token is
+  now refused with 403 before rate admission, read freshness and the domain
+  owner, so a transient in those steps can no longer turn that definite
+  denial into 503 (or an exhausted budget into 429). A present token still
+  takes the transactional check after admission.
 - The administrative user create and update handlers answer a committed
   result as committed (200, with the command ID) even when the caller's
   deadline passed after commit or the user projection was withheld; the

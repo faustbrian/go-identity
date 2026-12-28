@@ -330,6 +330,13 @@ func NewSignOutHandlerWithMiddleware(c SignOutConfig, middleware []identityhttp.
 			return state, err
 		},
 		Admit: func(r *http.Request, state SignOutState) error {
+			// An authenticated cookie session without any CSRF token can never
+			// pass the transactional check, and a stale read would be refused as
+			// unauthenticated: both are a definite 403. Answer it before rate,
+			// freshness or domain work, so no transient there turns it into 503.
+			if c.Transport == session.CredentialCookie && state.read.accountSet == nil && state.read.result.Authenticated && state.csrf == (session.CSRFToken{}) {
+				return getFailure{status: http.StatusForbidden, code: "denied"}
+			}
 			admitted, err := c.Rate.Admit(r.Context(), state.read.facts, "identity.session.signout", state.read.principal.UserID)
 			if errors.Is(err, identityhttp.ErrRateLimited) {
 				return getFailure{status: 429, code: "rate_limited", retry: admitted.RetryAfter}

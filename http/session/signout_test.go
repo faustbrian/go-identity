@@ -377,3 +377,29 @@ func TestSignOutHTTPRejectsInvalidCompositionAndCookieMismatch(t *testing.T) {
 		t.Fatal("miscomposed cookie cleared wrong transport or lost committed outcome")
 	}
 }
+
+// A missing CSRF token on an active cookie session is a definite 403 decided
+// before rate admission, read freshness and the domain owner, so an exhausted
+// budget cannot turn it into 429. A failed session read still answers 503: it
+// cannot tell an active session from an absent one.
+func TestSignOutHTTPMissingCSRFDeniesBeforeAdmissionAndOwner(t *testing.T) {
+	f := newLogout(t, session.CredentialCookie)
+	for range 100 {
+		if w := logoutServe(t, f, logoutRequest(f, false)); w.Code != 200 {
+			t.Fatal("within-budget absent logout denied")
+		}
+	}
+	r := logoutRequest(f, true)
+	r.Header.Del("X-CSRF-Token")
+	if w := logoutServe(t, f, r); w.Code != 403 || f.executions != 0 || !f.observation.Active || len(w.Result().Cookies()) != 0 {
+		t.Fatal("an exhausted budget turned a missing-CSRF denial into another answer", w.Code)
+	}
+	// A present token still reaches admission: the exhausted budget answers 429.
+	f = newLogout(t, session.CredentialCookie)
+	for range 100 {
+		logoutServe(t, f, logoutRequest(f, false))
+	}
+	if w := logoutServe(t, f, logoutRequest(f, true)); w.Code != 429 {
+		t.Fatal("a token-bearing logout skipped rate admission", w.Code)
+	}
+}
