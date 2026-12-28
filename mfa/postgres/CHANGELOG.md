@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- User anonymization's continuation-scope erasure now admits an OAuth MFA
+  continuation, whose origin is the identity.oauth.callback signin that ended
+  through the refusal terminal. Before, the erasure page required a committed
+  origin and answered Unavailable, so anonymizing a user with an OAuth MFA
+  continuation stalled. It uses the completion fences' origin predicate.
 - The TOTP, OTP, recovery-code and security-key completion fences and
   `ContinuationReader` now admit an identity.oauth.callback origin that ended
   through the refusal terminal (aborted, class denied) with its sealed

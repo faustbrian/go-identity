@@ -229,7 +229,7 @@ const continuationScopeErasurePageSQL = `WITH selected AS MATERIALIZED (
  SELECT true committed FROM identity.commands j
  JOIN identity.identity_command_id_claims k ON (k.tenant_id,k.purpose,k.command_id)=(j.tenant_id,j.purpose,j.command_id)
  WHERE (j.tenant_id,j.purpose,j.command_id)=(c.tenant_id,c.origin_purpose,c.origin_command_id)
- AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
+ AND ` + continuationOriginLiveSQL + ` AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
  LIMIT 1
  ) journal ON true
  ORDER BY c.tenant_id,c.user_id,c.continuation_id`
