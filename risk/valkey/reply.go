@@ -60,9 +60,38 @@ func decodeMutationReply(command risk.CounterCommand, reply []string) (risk.Coun
 	default:
 		return unknown()
 	}
-	observed, ok := parseWireTime(reply[2])
+	snapshot, ok := committedSnapshot(b, reply)
 	if !ok {
 		return unknown()
+	}
+	result, err := risk.NewCounterResult(command, risk.CounterCommitted, snapshot)
+	if err != nil {
+		return unknown()
+	}
+	return result, nil
+}
+
+// decodeRecordedReceipt reads a complete committed receipt for a journal's
+// recorded binding. Anything else, including pending, noncommitted, unknown
+// or another fingerprint's receipt, is no receipt.
+func decodeRecordedReceipt(b risk.CounterBinding, reply []string) ([]risk.Counter, bool) {
+	if len(b.Targets) == 0 || len(b.Targets) > 4 || len(reply) != 3+4*len(b.Targets) || reply[0] != "committed" || reply[1] != b.Fingerprint {
+		return nil, false
+	}
+	for _, field := range reply {
+		if len(field) > 128 {
+			return nil, false
+		}
+	}
+	return committedSnapshot(b, reply)
+}
+
+// committedSnapshot decodes a committed reply of exactly 3+4*len(b.Targets)
+// fields: one shared observation time, then each target's counter in order.
+func committedSnapshot(b risk.CounterBinding, reply []string) ([]risk.Counter, bool) {
+	observed, ok := parseWireTime(reply[2])
+	if !ok {
+		return nil, false
 	}
 	snapshot := make([]risk.Counter, 0, len(b.Targets))
 	for i, target := range b.Targets {
@@ -71,15 +100,11 @@ func decodeMutationReply(command risk.CounterCommand, reply []string) (risk.Coun
 		start, startOK := parseWireTime(fields[2])
 		expires, expiresOK := parseWireTime(fields[3])
 		if fields[0] != string(target.Dimension) || !valueOK || value == 0 || !startOK || !expiresOK || observed.Before(start) || !observed.Before(expires) || !expires.After(start) || expires.Sub(start) != b.Window {
-			return unknown()
+			return nil, false
 		}
 		snapshot = append(snapshot, risk.Counter{Kind: fields[0], Value: value, ObservedAt: observed, WindowStartedAt: start, WindowExpiresAt: expires})
 	}
-	result, err := risk.NewCounterResult(command, risk.CounterCommitted, snapshot)
-	if err != nil {
-		return unknown()
-	}
-	return result, nil
+	return snapshot, true
 }
 
 func parseWireInteger(value string) (uint64, bool) {

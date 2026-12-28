@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `RecoverPendingCounter` resolves a pending attempt the journal holds
+  under a different fingerprint than the caller's rebuilt command, such as
+  after a policy flag change altered its dimensions. It reads the native
+  receipt by the journal's recorded binding, admits the binding as history
+  under any flag setting, and retains only a complete committed receipt;
+  otherwise the row stays pending. The rebuilt command still gets
+  `risk.ErrInvalidCounterCommand` and no result; a retry with the original
+  command gets its committed result. A recorded binding this configuration
+  can never plan, such as one naming a removed key version or a changed
+  profile, returns `risk.ErrInvalidVelocityRecovery` and its row stays
+  pending. Previously such a row was refused on every retry and stayed
+  pending.
+- Restore and pending recovery admit SSO discovery history while SSO
+  discovery is off (`risk.Policy.AdmitHistory`), so turning it off no longer
+  stalls a tenant's velocity recovery.
+
 - Restore admits journal history under the dimensions any setting of the
   policy's narrowing flags prepared (`risk.Policy.AdmitsHistoryDimensions`),
   so turning passkey or OAuth discovery, or OAuth proxy forwarding, on or

@@ -2,6 +2,7 @@ package valkey
 
 import (
 	"context"
+	"slices"
 
 	"github.com/faustbrian/go-identity/risk"
 )
@@ -21,31 +22,15 @@ func (l commandLayout) history(ctx context.Context, reader risk.VelocityJournalV
 	if b.Outcome != risk.VelocityHistoryCommitted && b.Outcome != risk.VelocityHistoryNotCommitted {
 		return commandPlan{}, nil, ErrUnavailable
 	}
-	a, err := l.policy.Admit(risk.Action(b.Operation))
-	if err != nil || l.replay.Namespace() != scope.Namespace || b.Namespace != scope.Namespace || b.Tenant != scope.Tenant || b.PolicyVersion > a.PolicyVersion || risk.Phase(b.Phase) != a.Profile.Phase || b.Window != a.Profile.Window || b.Limit != a.Profile.Limit || !l.policy.AdmitsHistoryDimensions(risk.Action(b.Operation), risk.Phase(b.Phase), targetDimensions(b.Targets)) {
+	if l.replay.Namespace() != scope.Namespace || b.Namespace != scope.Namespace || b.Tenant != scope.Tenant {
 		return commandPlan{}, nil, risk.ErrInvalidCounterCommand
 	}
 	binding := risk.CounterBinding{Tenant: b.Tenant, Operation: risk.Action(b.Operation), Phase: risk.Phase(b.Phase), PolicyVersion: b.PolicyVersion, PreparedAt: b.PreparedAt, Window: b.Window, Limit: b.Limit, Fingerprint: b.Fingerprint}
-	aliases := len(b.Targets[0].Keys)
 	for _, target := range b.Targets {
-		if len(target.Keys) != aliases {
-			return commandPlan{}, nil, risk.ErrInvalidCounterCommand
-		}
-		original := risk.CounterTarget{Dimension: risk.Dimension(target.Dimension)}
-		for _, key := range target.Keys {
-			retained := false
-			for _, local := range l.keys {
-				if local.Version() == key.Version {
-					retained = true
-					break
-				}
-			}
-			if !retained {
-				return commandPlan{}, nil, risk.ErrInvalidCounterCommand
-			}
-			original.Keys = append(original.Keys, risk.CounterKey{Version: key.Version, Encoded: key.Encoded})
-		}
-		binding.Targets = append(binding.Targets, original)
+		binding.Targets = append(binding.Targets, risk.CounterTarget{Dimension: target.Dimension, Keys: slices.Clone(target.Keys)})
+	}
+	if err := l.admitsRecorded(binding); err != nil {
+		return commandPlan{}, nil, err
 	}
 	plan, err := l.plan(binding, scope.Epoch, b.Attempt)
 	if err != nil {
@@ -62,4 +47,28 @@ func (l commandLayout) history(ctx context.Context, reader risk.VelocityJournalV
 		}
 	}
 	return plan, snapshot, nil
+}
+
+// admitsRecorded checks original journal facts against this configuration:
+// the policy could have prepared the binding's profile and dimension set under
+// any flag setting (SSO discovery included while it is off), and this native
+// configuration still retains every alias.
+// It never calls Prepare or recalculates intent.
+func (l commandLayout) admitsRecorded(b risk.CounterBinding) error {
+	a, err := l.policy.AdmitHistory(b.Operation)
+	if err != nil || b.PolicyVersion > a.PolicyVersion || b.Phase != a.Profile.Phase || b.Window != a.Profile.Window || b.Limit != a.Profile.Limit || !l.policy.AdmitsHistoryDimensions(b.Operation, b.Phase, targetDimensions(b.Targets)) {
+		return risk.ErrInvalidCounterCommand
+	}
+	aliases := len(b.Targets[0].Keys)
+	for _, target := range b.Targets {
+		if len(target.Keys) != aliases {
+			return risk.ErrInvalidCounterCommand
+		}
+		for _, key := range target.Keys {
+			if !slices.ContainsFunc(l.keys, func(local risk.CounterDigestKey) bool { return local.Version() == key.Version }) {
+				return risk.ErrInvalidCounterCommand
+			}
+		}
+	}
+	return nil
 }

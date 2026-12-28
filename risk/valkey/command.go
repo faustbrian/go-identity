@@ -34,6 +34,8 @@ type commandPlan struct {
 	window                   time.Duration
 	limit                    uint64
 	policyVersion            uint64
+	// replay is the attempt's keyed replay digest, which addresses its receipt.
+	replay [32]byte
 }
 
 func (commandLayout) Format(s fmt.State, _ rune) {
@@ -113,7 +115,7 @@ func (l commandLayout) plan(b risk.CounterBinding, epoch [16]byte, digest [32]by
 	base := "irv2:{" + slot + "}:"
 	epochText := hex.EncodeToString(epoch[:])
 	replay := hex.EncodeToString(digest[:])
-	p := commandPlan{slot: slot, epoch: epochText, fingerprint: b.Fingerprint, window: b.Window, limit: b.Limit, policyVersion: b.PolicyVersion, targets: b.Targets, keys: []string{base + "health", base + epochText + ":replay:" + replay}}
+	p := commandPlan{slot: slot, epoch: epochText, replay: digest, fingerprint: b.Fingerprint, window: b.Window, limit: b.Limit, policyVersion: b.PolicyVersion, targets: b.Targets, keys: []string{base + "health", base + epochText + ":replay:" + replay}}
 	// The freshly encoded HMAC guarantees hexadecimal syntax. Fixed bounded
 	// probes avoid a growing index and give each reservation atomic expiry.
 	seed, _ := strconv.ParseUint(replay[:4], 16, 16)

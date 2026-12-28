@@ -128,3 +128,32 @@ func TestPostEffectProfileFailureReportsTheCallersCancellation(t *testing.T) {
 		t.Fatal("a post-effect profile failure lost the effect or the caller's cancellation", values, err)
 	}
 }
+
+// A recorded receipt is only a complete committed reply carrying the
+// recorded fingerprint; every other reply is no receipt.
+func TestRecordedReceiptIsOnlyACompleteCommit(t *testing.T) {
+	_, _, c := commandFixture(t, 9)
+	b := prepareFixture(t, c, "reply-tenant", "reply-attempt", "192.0.2.1").Bindings()
+	complete := []string{"committed", b.Fingerprint, "1000000"}
+	for _, target := range b.Targets {
+		complete = append(complete, string(target.Dimension), "1", "1000000", fmt.Sprint(1000000+b.Window.Microseconds()))
+	}
+	if snapshot, ok := decodeRecordedReceipt(b, complete); !ok || len(snapshot) != len(b.Targets) {
+		t.Fatal("a complete committed receipt was refused")
+	}
+	oversized := append([]string(nil), complete...)
+	oversized[3] = strings.Repeat("t", 129)
+	for name, reply := range map[string][]string{
+		"oversized field":     oversized,
+		"foreign fingerprint": append([]string{"committed", strings.Repeat("c", 64)}, complete[2:]...),
+		"pending":             append([]string{"pending"}, complete[1:]...),
+		"truncated":           complete[:len(complete)-1],
+	} {
+		if _, ok := decodeRecordedReceipt(b, reply); ok {
+			t.Fatal("an incomplete or foreign reply was read as a receipt", name)
+		}
+	}
+	if _, ok := decodeRecordedReceipt(risk.CounterBinding{}, complete); ok {
+		t.Fatal("a receipt was read for a binding with no targets")
+	}
+}

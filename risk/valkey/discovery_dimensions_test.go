@@ -216,6 +216,13 @@ func TestDiscoveryHistoryRestoresAfterDiscoveryIsTurnedOff(t *testing.T) {
 	if off.AdmitsCounterDimensions(command.Bindings().Operation, risk.BeforeCredential, targetDimensions(command.Bindings().Targets)) {
 		t.Fatal("a live discovery command's dimensions were admitted with discovery off")
 	}
+	elsewhere, err := newCommandLayout("elsewhere", secret, off, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := elsewhere.history(context.Background(), reader, lease, history); !errors.Is(err, risk.ErrInvalidCounterCommand) {
+		t.Fatal("history was restored into another namespace's layout", err)
+	}
 }
 
 // A profile window that is not a whole number of microseconds passes risk's
