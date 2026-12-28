@@ -39,7 +39,8 @@ func RequireMFAPasskeyConsumedPreAuth(ctx context.Context, w kernel.Work, owner 
 // RequireMFAOAuthConsumedPreAuth fences only the original identity/oauth
 // signin browser that this signin's committed OAuth MFA challenge consumed,
 // during protected TOTP completion. primary is that challenge command,
-// taken from verified child issuance custody. Like RequireMFAConsumedPreAuth
+// taken from verified child issuance custody, and the browser's intent is
+// identity.oauth.callback. Like RequireMFAConsumedPreAuth
 // it authenticates nothing, consumes nothing again and issues nothing.
 func RequireMFAOAuthConsumedPreAuth(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
 	return requireMFAConsumedPreAuthProfile(ctx, w, owner, command, c, original, primary, consumedPreAuthOAuth)
@@ -277,9 +278,9 @@ func requireMFAConsumedPreAuthOrigin[R SessionRows](ctx context.Context, q Sessi
 	case consumedPreAuthPasskey:
 		validPurpose = primaryPurpose == "identity.passkey.signin-verify"
 	case consumedPreAuthOAuth:
-		// The signin start issued the browser; the signin's derived MFA
-		// challenge, not the signin itself, consumed it.
-		validPurpose = primaryPurpose == "identity.oauth.signin-start"
+		// The OAuth signin browser carries the callback intent; the signin's
+		// derived MFA challenge, not the signin itself, consumed it.
+		validPurpose = primaryPurpose == "identity.oauth.callback"
 		primaryPurpose = "identity.oauth.mfa-challenge"
 	}
 	if s.Binding.Intent.TenantID != b.TenantID || string(s.Binding.ID) != b.AnonymousFlowID || !validPurpose {
