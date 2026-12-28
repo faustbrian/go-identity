@@ -319,7 +319,12 @@ func (h adminStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// A request that ended after the owner returned an error-free committed
 	// result keeps that commit; anything else is answered as unavailable.
+	// The owner's own error decides whether its command may be disclosed,
+	// before cancellation replaces it.
 	if ctx.Err() != nil && (err != nil || result.CommitOutcome != identity.CommitOutcomeCommitted) {
+		if !adminStatusOutcomeBound(result, err) {
+			result.CommandID = ""
+		}
 		err = ctx.Err()
 	}
 	h.writeResult(w, input, result, err)
