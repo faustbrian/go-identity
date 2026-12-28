@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The journal's pending recovery finds an attempt by its identity alone and,
+  when the row holds a different fingerprint than the caller's rebuilt
+  command (for example after a policy flag change), binds the row's own
+  recorded binding instead of refusing. Retaining its native receipt is a
+  compare-and-set from pending to committed: one concurrent recovery
+  writes, later ones with the same snapshot write nothing, and any other
+  state or snapshot is refused. A non-pending row under another fingerprint
+  returns `risk.ErrInvalidCounterCommand`.
+
 - Fix `VelocityRecovery.ReadPage` refusing every journal row of a
   passkey-discovery command, which records only tenant, network and device.
   Recovery failed closed for any tenant with such history. A row now pages

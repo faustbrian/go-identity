@@ -94,15 +94,7 @@ func (j VelocityJournal) recordResult(ctx context.Context, a VelocityAttempt, ou
 			return err
 		}
 	}
-	for _, counter := range snapshot {
-		if _, err = tx.Exec(bounded, `INSERT INTO `+s.schema+`.velocity_snapshots(sequence,phase,window_us,dimension,value,observed_at,started_at,expires_at) VALUES($1,$2,$3,$4,$5::numeric,$6,$7,$8)`, sequence, string(b.Phase), b.Window.Microseconds(), counter.Kind, strconv.FormatUint(counter.Value, 10), counter.ObservedAt, counter.WindowStartedAt, counter.WindowExpiresAt); err != nil {
-			return identity.UnavailableError{}
-		}
-	}
-	if _, err = tx.Exec(bounded, `UPDATE `+s.schema+`.velocity_attempts SET outcome=$1 WHERE sequence=$2 AND outcome='pending'`, name, sequence); err != nil {
-		return identity.UnavailableError{}
-	}
-	if err := s.sealVelocity(bounded, tx, sequence); err != nil {
+	if err := s.stageVelocityTerminal(bounded, tx, sequence, b, name, snapshot); err != nil {
 		return err
 	}
 	if err = tx.Commit(bounded); err != nil {
@@ -313,4 +305,20 @@ func (s *velocityJournal) velocityRead(ctx context.Context, tx pgx.Tx, c risk.Co
 		return 0, "", nil, err
 	}
 	return sequence, state, snapshot, nil
+}
+
+// stageVelocityTerminal writes a locked pending row's terminal outcome and
+// snapshot and reseals it. The update is a compare-and-set from pending: a row
+// another writer already resolved changes nothing and is refused.
+func (s *velocityJournal) stageVelocityTerminal(ctx context.Context, tx pgx.Tx, sequence int64, b risk.CounterBinding, name string, snapshot []risk.Counter) error {
+	for _, counter := range snapshot {
+		if _, err := tx.Exec(ctx, `INSERT INTO `+s.schema+`.velocity_snapshots(sequence,phase,window_us,dimension,value,observed_at,started_at,expires_at) VALUES($1,$2,$3,$4,$5::numeric,$6,$7,$8)`, sequence, string(b.Phase), b.Window.Microseconds(), counter.Kind, strconv.FormatUint(counter.Value, 10), counter.ObservedAt, counter.WindowStartedAt, counter.WindowExpiresAt); err != nil {
+			return identity.UnavailableError{}
+		}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE `+s.schema+`.velocity_attempts SET outcome=$1 WHERE sequence=$2 AND outcome='pending'`, name, sequence)
+	if err != nil || tag.RowsAffected() != 1 {
+		return identity.UnavailableError{}
+	}
+	return s.sealVelocity(ctx, tx, sequence)
 }
