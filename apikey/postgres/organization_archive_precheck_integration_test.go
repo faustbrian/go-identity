@@ -3,14 +3,18 @@
 package postgres_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"net"
+	"sync"
 	"testing"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"
+	organizationpg "github.com/faustbrian/go-organization/postgres"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 )
@@ -173,4 +177,81 @@ func TestOrganizationArchivePrecheckRequiresTheSecret(t *testing.T) {
 	right.AttemptID = apikey.VerificationAttemptID(commandID(t))
 	out, err := x.primary.VerifyAndConsume(x.native.ctx, right)
 	assertDefiniteDenial(t, x, "proved secret", out, err)
+}
+
+// credentialHook runs once, just before the first organization credential
+// read on its pool is sent.
+type credentialHook struct {
+	once sync.Once
+	run  func()
+}
+
+var credentialMarker = []byte("FROM organization.organizations WHERE tenant_id=")
+
+func (h *credentialHook) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	c, err := (&net.Dialer{}).DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	return &credentialConn{Conn: c, hook: h}, nil
+}
+
+type credentialConn struct {
+	net.Conn
+	hook *credentialHook
+}
+
+func (c *credentialConn) Write(p []byte) (int, error) {
+	if bytes.Contains(p, credentialMarker) {
+		c.hook.once.Do(c.hook.run)
+	}
+	return c.Conn.Write(p)
+}
+
+// A duplicate R of attempt O reads O as absent; O then commits and the
+// organization is archived before R's credential read. R must not answer
+// the definite pre-submission denial for an attempt that committed.
+func TestOrganizationArchivePrecheckRechecksADuplicateAttempt(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	_, request := x.issueUsable(t, "duplicate")
+	request.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	var original apikey.AtomicVerificationResult
+	var originalErr error
+	hook := &credentialHook{run: func() {
+		original, originalErr = x.primary.VerifyAndConsume(x.native.ctx, request)
+		x.setState(t, "archived")
+	}}
+	source := x.native.pool.Raw().Config().ConnConfig
+	pool, err := database.Connect(x.native.ctx, database.Config{DSN: source.ConnString(), MaxConns: 2, Configure: func(c *database.PoolConfig) error {
+		c.ConnConfig.Database = source.Database
+		c.ConnConfig.DialFunc = hook.dial
+		c.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		closing, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := pool.Close(closing); err != nil {
+			t.Error("hook pool cleanup", err)
+		}
+	})
+	repository, err := organizationpg.NewRepository(pool, organizationpg.Config{MaximumDuration: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate, err := apikeypg.NewOrganizationService(pool, x.config, repository.CredentialAuthority())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := duplicate.VerifyAndConsume(x.native.ctx, request)
+	if originalErr != nil || original.Result == nil || original.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("the interleaved original did not commit", originalErr)
+	}
+	t.Logf("duplicate after the original committed and the archive: %T %v outcome %v state %v", err, err, out.Outcome, out.State)
+	if errors.Is(err, apikey.ErrDenied) && out.Outcome == identity.CommitOutcomeNotCommitted && out.Fingerprint == ([32]byte{}) {
+		t.Fatal("a committed attempt was answered with the definite pre-submission denial")
+	}
 }

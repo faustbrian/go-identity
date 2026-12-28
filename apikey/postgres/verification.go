@@ -147,10 +147,17 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 		// backstop for a change that races these checks; a retry then
 		// reaches them and gets the definite answer.
 		if err := s.definiteVerificationRefusal(ctx, r.TenantID, record, digest, retainedIneligible); err != nil {
-			if errors.Is(err, apikey.ErrDenied) {
-				out.State, out.Outcome = apikey.VerificationAttemptNotDebited, identity.CommitOutcomeNotCommitted
+			if !errors.Is(err, apikey.ErrDenied) {
+				return out, err
 			}
-			return out, err
+			// A duplicate of this attempt may have claimed and committed
+			// since the first observation. Answer definitely only if the
+			// attempt is still unclaimed or terminally not committed;
+			// otherwise take the existing path, which replays the original.
+			if p.stillRefusable(ctx) {
+				out.State, out.Outcome = apikey.VerificationAttemptNotDebited, identity.CommitOutcomeNotCommitted
+				return out, err
+			}
 		}
 	}
 	if configurationErr != nil {
@@ -534,6 +541,17 @@ func (p *verificationPhase) restoreOriginal(ctx context.Context) error {
 	}
 	p.original, err = p.originalCommand()
 	return err
+}
+
+// stillRefusable re-reads the attempt's original observation; only a valid
+// read showing no claim or a terminal non-commit permits a definite refusal.
+func (p *verificationPhase) stillRefusable(ctx context.Context) bool {
+	kind, target := "identity.user", string(p.binding.UserID)
+	if p.binding.UserID == "" {
+		kind, target = "identity.anonymous-flow", p.binding.AnonymousFlowID
+	}
+	observed, _ := p.coordinator.ObserveCommandAdmission(ctx, p.query(), p.caller(kind, target))
+	return observed.Validate() == nil && (observed.Absent || observed.Record.Outcome == identity.CommitOutcomeNotCommitted)
 }
 
 func (p *verificationPhase) originalCommand() (identity.Command, error) {
