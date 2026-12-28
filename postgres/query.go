@@ -743,7 +743,8 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 		}
 		return authorizeCommandResourceIn(ctx, q, caller, policy, admission, policy.tenantLifecycleDecisionTenant, TenantResource, q.RecordID)
 	}
-	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID {
+	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID ||
+		q.OperationID == identity.SSODirectoryGenerationCloseOrganizationDeletionOperation().OperationID {
 		if !validQuerySubject(q) {
 			return false, nil
 		}
@@ -830,7 +831,8 @@ func validQuerySubject(q identity.RecoveryQuery) bool {
 	if q.OperationID == identity.CaptchaSiteDisableOperation().OperationID || q.OperationID == identity.CaptchaSiteConfigurationChangeOperation().OperationID || q.OperationID == identity.CaptchaSiteSecretRotateOperation().OperationID {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}
-	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID {
+	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID ||
+		q.OperationID == identity.SSODirectoryGenerationCloseOrganizationDeletionOperation().OperationID {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}
 	if tenantLifecycleOperation(q.OperationID) || q.OperationID == identity.OrganizationDeletionCloseOperation().OperationID || q.OperationID == identity.UserAnonymizeSettleOperation().OperationID || scimOrganizationDeletionOperationID(q.OperationID) || q.OperationID == identity.SSOSCIMDeletionOrganizationDeletionOperation().OperationID {

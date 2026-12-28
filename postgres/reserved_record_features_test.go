@@ -13,25 +13,26 @@ import (
 func TestReservedRecordFeaturesRefuseAliases(t *testing.T) {
 	// The subjects recordFeatureSubject answered before it read the table.
 	wantSubjects := map[string]string{
-		RiskPolicyChangeRegistration().Operation.OperationID:                    "risk_policy",
-		HIBPConfigurationChangeRegistration().Operation.OperationID:             "hibp_configuration",
-		HIBPCacheResetRegistration().Operation.OperationID:                      "hibp_configuration",
-		CaptchaSiteSecretRotateRegistration().Operation.OperationID:             "captcha_site",
-		CaptchaSiteConfigurationChangeRegistration().Operation.OperationID:      "captcha_site",
-		CaptchaSiteDisableRegistration().Operation.OperationID:                  "captcha_site",
-		TenantDisableRegistration().Operation.OperationID:                       tenantLifecycleSubject,
-		TenantRestoreRegistration().Operation.OperationID:                       tenantLifecycleSubject,
-		OrganizationDeletionCloseRegistration().Operation.OperationID:           organizationDeletionCloseSubject,
-		SSODirectorySyncSourcePassFinishRegistration().Operation.OperationID:    ssoDirectorySyncGenerationSubject,
-		SSODirectorySyncSourcePassAdvanceRegistration().Operation.OperationID:   ssoDirectorySyncGenerationSubject,
-		UserAnonymizeSettleRegistration().Operation.OperationID:                 userAnonymizeSettleSubject,
-		SSOSCIMDeletionOrganizationDeletionRegistration().Operation.OperationID: ssoSCIMDeletionSubject,
+		RiskPolicyChangeRegistration().Operation.OperationID:                                "risk_policy",
+		HIBPConfigurationChangeRegistration().Operation.OperationID:                         "hibp_configuration",
+		HIBPCacheResetRegistration().Operation.OperationID:                                  "hibp_configuration",
+		CaptchaSiteSecretRotateRegistration().Operation.OperationID:                         "captcha_site",
+		CaptchaSiteConfigurationChangeRegistration().Operation.OperationID:                  "captcha_site",
+		CaptchaSiteDisableRegistration().Operation.OperationID:                              "captcha_site",
+		TenantDisableRegistration().Operation.OperationID:                                   tenantLifecycleSubject,
+		TenantRestoreRegistration().Operation.OperationID:                                   tenantLifecycleSubject,
+		OrganizationDeletionCloseRegistration().Operation.OperationID:                       organizationDeletionCloseSubject,
+		SSODirectorySyncSourcePassFinishRegistration().Operation.OperationID:                ssoDirectorySyncGenerationSubject,
+		SSODirectorySyncSourcePassAdvanceRegistration().Operation.OperationID:               ssoDirectorySyncGenerationSubject,
+		UserAnonymizeSettleRegistration().Operation.OperationID:                             userAnonymizeSettleSubject,
+		SSOSCIMDeletionOrganizationDeletionRegistration().Operation.OperationID:             ssoSCIMDeletionSubject,
+		SSODirectoryGenerationCloseOrganizationDeletionRegistration().Operation.OperationID: ssoDirectorySyncGenerationSubject,
 	}
 	for _, reg := range SCIMConnectionOrganizationDeletionRegistrations() {
 		wantSubjects[reg.Operation.OperationID] = scimOrganizationDeletionSubject
 	}
 	features := recordFeatureTable
-	if len(features) != 13+len(SCIMConnectionOrganizationDeletionRegistrations()) {
+	if len(features) != 14+len(SCIMConnectionOrganizationDeletionRegistrations()) {
 		t.Fatal("record feature table changed size; reserve the new registration", len(features))
 	}
 	for _, f := range features {

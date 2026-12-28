@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `SSODirectoryGenerationCloseOrganizationDeletionRegistration`, the SSO
+  owner's service-actor contributor for identity's
+  `SSODirectoryGenerationCloseOrganizationDeletionOperation`. It records
+  `sso.directory_sync.generation_closed.v1` against the generation one
+  version past its prior one, and its recovery and read-admission queries
+  require a service actor with no user, authorized on the generation.
+
 - Add `SSOSCIMDeletionOrganizationDeletionRegistration`, the SSO owner's
   service-actor contributor for identity's
   `SSOSCIMDeletionOrganizationDeletionOperation`. It records the
