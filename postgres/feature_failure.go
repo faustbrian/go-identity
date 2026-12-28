@@ -138,10 +138,15 @@ const (
 	// before the generation start marker of an allowlisted request (HTTP
 	// 429). Its journal result also carries the instant the wait ends.
 	FeatureFailurePreparationThrottled
+	// FeatureFailurePasswordBreached retains a password refused during
+	// generation because screening found it in a breach corpus (HTTP 422).
+	// Only the coordinator journals it, from a registered owner's generation
+	// refusal on the closed generation-refusal allowlist.
+	FeatureFailurePasswordBreached
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailurePreparationThrottled
+	return c >= FeatureFailureUniqueness && c <= FeatureFailurePasswordBreached
 }
 
 // organizationDeletionOperation is go-organization's native deletion
@@ -253,6 +258,9 @@ func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailure
 	if preparationDenialCode(code) {
 		return deniableOperation(op)
 	}
+	if generationRefusalCode(code) {
+		return generationRefusalAllowed(op, code)
+	}
 	if adminDeleteFailureCode(code) || op == adminUserDeleteOperation() {
 		return adminDeleteFailureCode(code) && op == adminUserDeleteOperation()
 	}
@@ -332,7 +340,7 @@ func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code Fe
 		return class == "conflict" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature == nil && r.Feature == nil &&
 			(op == identity.DeletionRequestOperation || op == identity.DeletionConfirmOperation) && r.Binding.ActorKind == authorization.SubjectUser
 	}
-	if preparationDenialCode(code) {
+	if preparationDenialCode(code) || generationRefusalCode(code) {
 		return class == "denied" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature != nil && featureFailureCodeAllowed(*q.feature, code) && r.Feature != nil && r.Feature.Operation == *q.feature
 	}
 	if code == FeatureFailureOTPSendLimited {
@@ -394,8 +402,9 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 	if s.rows != nil || !invocationMatches {
 		return reject(invalidWork())
 	}
-	if preparationDenialCode(code) {
-		// Only the coordinator journals a pre-start refusal, never Work.
+	if preparationDenialCode(code) || generationRefusalCode(code) {
+		// Only the coordinator journals a pre-start or generation refusal,
+		// never Work.
 		return reject(invalidWork())
 	}
 	if code == FeatureFailureOTPSendLimited {

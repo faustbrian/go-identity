@@ -303,6 +303,9 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 				return result, err
 			}
 		}
+		if result, handled, err := c.finishGenerationRefusal(ctx, original, q, admitted, r.journal, owner, phase, wire); handled {
+			return result, err
+		}
 		wire, err = c.retainGeneratedFeaturePreparation(ctx, q, r, owner, wire)
 		if err != nil {
 			return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}

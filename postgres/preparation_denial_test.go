@@ -117,7 +117,7 @@ func TestJournalResultRetryAtOnlyWithThrottle(t *testing.T) {
 }
 
 func TestPreparationDenialCodesAreValid(t *testing.T) {
-	if !FeatureFailurePreparationDenied.valid() || !FeatureFailurePreparationThrottled.valid() || (FeatureFailurePreparationThrottled + 1).valid() {
+	if !FeatureFailurePreparationDenied.valid() || !FeatureFailurePreparationThrottled.valid() || (FeatureFailurePasswordBreached + 1).valid() {
 		t.Fatal("pre-start refusal codes outside the valid range")
 	}
 	for _, op := range otpSendRequestOperations {

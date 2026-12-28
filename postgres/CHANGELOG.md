@@ -32,6 +32,17 @@
   refused, so a host must make this call in the same change that adopts this
   version.
 
+- A registered preparation owner can end a started generation with a
+  definite refusal through `FeatureGenerationRefusalContributor`. For an
+  (operation, code) pair on the kernel's closed generation-refusal allowlist,
+  the coordinator stages the denial audit, releases the original reserved
+  capability generation and terminalizes the lease NotCommitted with the
+  code; the call and every same-key replay return
+  `TypedFeatureFailureError`. The first code is
+  `FeatureFailurePasswordBreached`, allowed for password and username signup
+  and the password, phone and email-OTP reset completions. Work can never
+  stage it.
+
 - Breaking: `UserAnonymizeSignupOutputMigrationSource`,
   `UserAnonymizePasswordChangeOutputMigrationSource`,
   `UserAnonymizePasswordResetCompletionOutputMigrationSource` and
