@@ -15,6 +15,7 @@ func TestCaptureCallsHonourCancellationAfterEachCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = capture.Close() })
 	for _, after := range []int{2, 3} {
 		out, err := capture.Send(&flipContext{Context: context.Background(), after: after}, testAttempt())
 		if !errors.Is(err, context.Canceled) || out != (DeliveryResult{}) {
