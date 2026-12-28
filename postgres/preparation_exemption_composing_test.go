@@ -50,3 +50,20 @@ func TestPasswordOutputLegacyLedgerMatchesPublishedSteps(t *testing.T) {
 		t.Fatal("legacy signup step is not the published bytes")
 	}
 }
+
+// The phone step's known guard bodies are cut from the published steps; if
+// the markers they are cut on ever moved, a body would come out empty or two
+// would collapse into one, silently changing what the closed check admits.
+func TestPhoneResetKnownGuardBodiesAreDistinct(t *testing.T) {
+	bodies := phoneResetKnownGuardBodies()
+	if len(bodies) != 4 {
+		t.Fatal("expected four known guard bodies", len(bodies))
+	}
+	seen := map[string]bool{}
+	for i, body := range bodies {
+		if !strings.Contains(body, "BEGIN") || seen[body] {
+			t.Fatal("known guard body is empty or repeated", i)
+		}
+		seen[body] = true
+	}
+}

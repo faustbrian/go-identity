@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Breaking: `UserAnonymizeSignupOutputMigrationSource`,
+  `UserAnonymizePasswordChangeOutputMigrationSource`,
+  `UserAnonymizePasswordResetCompletionOutputMigrationSource` and
+  `UserAnonymizePhoneResetCompletionOutputMigrationSource` now install
+  composing forms (`*_composing` steps). Each keeps every original statement
+  but appends its exemption to the command preparation guard instead of
+  replacing the whole predicate, so these dispositions can be enabled in any
+  order relative to the dispositions that already append. A database that
+  applied the original steps through these sources directly now sees a name
+  or checksum mismatch and is refused; adopt it through Reference, which
+  accepts that ledger as history, or treat the steps from the new
+  `UserAnonymizePasswordOutputLegacyLedger` as already applied history. That
+  accessor exists only for ledger recognition and must never be planned or
+  run. The phone reset step widens the password reset guard only over one of
+  its four known bodies and keeps a reset completion declaration widening it
+  finds, so the two converge in either order.
+
 - `Work.RequireLinkedSSOOIDCProviderCredential` also admits the native
   caller-owned session set revocations, `identity.session.revoke-other` and
   `identity.session.revoke-all`, by exact operation with their

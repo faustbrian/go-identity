@@ -96,7 +96,8 @@ var (
 // the reset completion declaration's profile widening. The phone step keeps
 // a widening it found (phoneResetKeepDeclarationSQL). Any other installed
 // body or shape is refused rather than replaced.
-func phoneResetWideningCheckSQL() string {
+// phoneResetKnownGuardBodies lists the four accepted reset guard bodies.
+func phoneResetKnownGuardBodies() []string {
 	_, rest, _ := strings.Cut(passwordResetCompletionOutputDispositionTriggerSQL, "AS $$")
 	body, _, _ := strings.Cut(rest, "$$;")
 	// The phone step itself is rerunnable: its own widened body, before or
@@ -106,7 +107,11 @@ func phoneResetWideningCheckSQL() string {
 	declare := func(b string) string {
 		return strings.Replace(b, resetDeclarationOldGuard, resetDeclarationNewGuard, 1)
 	}
-	known := []string{body, declare(body), phoneBody, declare(phoneBody)}
+	return []string{body, declare(body), phoneBody, declare(phoneBody)}
+}
+
+func phoneResetWideningCheckSQL() string {
+	known := phoneResetKnownGuardBodies()
 	return `SET LOCAL lock_timeout='2s';
 DO $phone_widening$
 BEGIN
