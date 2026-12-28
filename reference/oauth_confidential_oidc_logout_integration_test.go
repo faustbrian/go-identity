@@ -634,3 +634,67 @@ func proveReferenceOIDCForeignHintRefused(t *testing.T, ctx context.Context, cli
 		t.Fatal("a foreign end-session attempt revoked the hinted session")
 	}
 }
+
+// referenceSessionCredential returns the session cookie credential among a
+// browser's cookies.
+func referenceSessionCredential(t *testing.T, c reference.StoreConfiguration, cookies []*http.Cookie) session.Credential {
+	t.Helper()
+	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range cookies {
+		if cookie.Name != attrs.Name {
+			continue
+		}
+		token, err := session.ParseToken(cookie.Value)
+		if err != nil {
+			t.Fatal("session cookie is not a session token")
+		}
+		credential, err := session.NewCredential(session.CredentialCookie, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return credential
+	}
+	t.Fatal("browser holds no session cookie")
+	return session.Credential{}
+}
+
+// proveReferenceOIDCClientCreateRefused asks the managed issuer to register a
+// client from a password/TOTP session whose factor was just disabled. The
+// issuer's client-management fence and the session's own factor binding both
+// stand in the way; either way no client is created.
+func proveReferenceOIDCClientCreateRefused(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, origin string, cookies []*http.Cookie, csrfWire string) {
+	t.Helper()
+	admin, err := features.OAuthConfidentialOIDCAdministration()
+	if err != nil {
+		t.Fatal("selected native OIDC administration unavailable", err)
+	}
+	csrf, err := session.ParseCSRFToken(csrfWire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bearer string
+	for _, cookie := range cookies {
+		if cookie.Name == attrs.Name {
+			bearer = cookie.Value
+		}
+	}
+	key, err := identity.NewIdempotencyKey([]byte("reference-oidc-client-create-after-disable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocol := c.OAuthConfidentialOIDC.Protocol
+	created, err := admin.CreateClient(ctx, oauth.ClientManagementRequest{
+		Owner: protocol.ManagedClients.Owner, TenantID: otpTenant, Session: auth.NewBearerCredential(bearer), CSRF: csrf, Origin: origin, Network: "127.0.0.1",
+		RequestKey: key, Redirects: []string{referenceOIDCRedirect}, Scopes: []string{"openid"}, PostLogoutRedirects: protocol.ManagedClients.PostLogoutRedirects,
+	})
+	if err == nil || created.Completion.Outcome == identity.CommitOutcomeCommitted || created.Client.ID != "" {
+		t.Fatal("a session whose factor was disabled registered a managed client", err)
+	}
+}

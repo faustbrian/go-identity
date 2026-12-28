@@ -215,16 +215,8 @@ type referenceConfidentialOIDCTrial struct {
 	MaxAge               *uint32
 	FreshSession         func() ([]*http.Cookie, string)
 	AccountSelection     *referenceOIDCAccountSelectionTrial
-	// Creator, when set, is a separate single-factor password session that
-	// registers the managed client; the trial session then only authorizes.
-	Creator *referenceOIDCClientCreator
 	// AMR is the expected signed amr; nil expects a password-only pwd.
 	AMR []string
-}
-
-type referenceOIDCClientCreator struct {
-	Cookies []*http.Cookie
-	CSRF    string
 }
 
 type referenceOIDCTrialAdministration interface {
@@ -295,11 +287,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 			t.Fatal("activate the published signing key", err)
 		}
 	}
-	creatorCookies, creatorCSRF := cookies, wireCSRF
-	if trial.Creator != nil {
-		creatorCookies, creatorCSRF = trial.Creator.Cookies, trial.Creator.CSRF
-	}
-	csrf, err := session.ParseCSRFToken(creatorCSRF)
+	csrf, err := session.ParseCSRFToken(wireCSRF)
 	if err != nil {
 		t.Fatal("password signin did not supply the original synchronizer")
 	}
@@ -308,7 +296,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		t.Fatal(err)
 	}
 	var sessionWire string
-	for _, cookie := range creatorCookies {
+	for _, cookie := range cookies {
 		if cookie.Name == attrs.Name {
 			sessionWire = cookie.Value
 		}

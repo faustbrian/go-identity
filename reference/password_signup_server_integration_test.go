@@ -8101,12 +8101,18 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if !readTOTPSession(cookies) {
 				t.Fatal("issuer proof requires a genuine current password/TOTP session")
 			}
-			creator := &referenceOIDCClientCreator{}
-			human := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "oidc-client-creator")
-			creator.Cookies, creator.CSRF = human.cookies, human.csrf
 			// Client management is allowed only for the graph's selected
-			// manager; here that is the single-factor creator.
-			manager := authorization.SubjectID(human.user)
+			// manager; here that is the password/TOTP user, whose own MFA
+			// session registers every managed client below.
+			owner, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: referenceSessionCredential(t, c, cookies)})
+			if err != nil || !owner.Authenticated {
+				t.Fatal("password/TOTP owner session unreadable", err)
+			}
+			ownerSpec, err := owner.Session.Bindings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager := authorization.SubjectID(ownerSpec.UserID)
 			oidcManager.manager.Store(&manager)
 			totp := []string{"mfa", "otp", "pwd"}
 			// liveGrant runs the managed flow from one password/TOTP session and
@@ -8114,7 +8120,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			liveGrant := func(browser []*http.Cookie, browserCSRF, label string, initialize bool) referenceConsentDeleteGrant {
 				var live referenceConsentDeleteGrant
 				proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, browser, browserCSRF, referenceConfidentialOIDCTrial{
-					Label: label, Redirect: referenceOIDCRedirect, InitializeSigning: initialize, Creator: creator, AMR: totp,
+					Label: label, Redirect: referenceOIDCRedirect, InitializeSigning: initialize, AMR: totp,
 					KeepLiveGrant: func(grant referenceConsentDeleteGrant) { live = grant },
 				})
 				return live
@@ -8139,7 +8145,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				live := liveGrant(sibling, siblingCSRF, "totp-live", true)
 				proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, cookies, csrf, referenceConfidentialOIDCTrial{
-					Label: "totp", Redirect: referenceOIDCRedirect, Creator: creator, AMR: totp,
+					Label: "totp", Redirect: referenceOIDCRedirect, AMR: totp,
 				}, func(clientID, idToken string) {
 					// The session revoke fences the session's TOTP factor inside the
 					// end-session Work; that fence leaves nothing observable over
@@ -8171,10 +8177,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOIDCRecoverySessionRefused(t, ctx, c, client, origin, recoveryBearer, live.ClientID)
 			case "disable":
 				// The disable owner's 5-minute primary-age bound (its maximum)
-				// covers the client-creator registration, this session's live
-				// flow and one TOTP-step wait.
+				// covers this session's live flow and one TOTP-step wait.
 				live := liveGrant(cookies, csrf, "totp-live", true)
 				proveReferenceOIDCTOTPDisableEndsGrant(t, ctx, c, f, features, client, network.URL, origin, factor, secret, cookies, csrf, live)
+				// The same session can no longer register a managed client once
+				// the factor it completed with is disabled.
+				proveReferenceOIDCClientCreateRefused(t, ctx, c, features, origin, cookies, csrf)
 			default:
 				t.Fatal("unknown password/TOTP issuer mode", extensions.oauthConfidentialOIDCTOTPMode)
 			}

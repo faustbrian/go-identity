@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A password session that completed TOTP can register managed OIDC
+  clients through the issuer. Once its TOTP factor is disabled, the grant
+  ends and registration is refused. The Reference pins go-oauth-server
+  4da824de and postgres 8f7dced5.
+
 - `OrganizationDeletionClosureConfiguration.SCIMCascade` has the
   organization deletion reconciler delete a deleted organization's SCIM
   connections, managed and bootstrap, through the SCIM connection deletion
