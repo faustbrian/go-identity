@@ -29,6 +29,9 @@ type privacyDownloadPaths struct {
 
 func newPrivacyDownloadPaths(t *testing.T) *privacyDownloadPaths {
 	t.Helper()
+	// The synchronizer, job and capability come from the flow fixture because
+	// they must parse; the handler only checks their syntax and the owners
+	// here are fakes, so pairing them with this fixture's cookie is sound.
 	flow := newPrivacyDownloadFlow(t, nil, nil)
 	p := &privacyDownloadPaths{f: newFixture(t, session.CredentialCookie), backend: &privacyStatusRateBackend{}, csrf: flow.csrf, job: flow.job, proofs: flow.proofs}
 	rate, err := identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: p.backend, Namespace: "privacy-download-paths", Key: [32]byte{4}, Now: p.f.config.Now, MaximumDuration: time.Second})

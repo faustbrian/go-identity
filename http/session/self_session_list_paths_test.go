@@ -126,6 +126,13 @@ func TestSelfSessionListWithholdsInconsistentNativePage(t *testing.T) {
 		now := time.Date(2026, 10, 8, 21, 0, 0, 0, time.UTC)
 		return session.Device{SessionID: id, Label: "<browser>", LastSeenAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Current: current, Inactive: inactive}
 	}
+	// Positive control: a page built by the same helpers is served, so each
+	// row below is refused by its own defect and not by a broken helper.
+	f, p, c := m38SelfListConfig(t)
+	p.result.Sessions, p.result.NextCursor = []session.Device{device("session-a", false, false)}, selfListCursor("session-a")
+	if w := m38SelfListServe(t, f, m38SelfListHandler(t, c), m38SelfListRequest(f, "limit=1")); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"nextCursor":"`+selfListCursor("session-a")+`"`) {
+		t.Fatalf("helper-built page was refused: status=%d body=%s", w.Code, w.Body.String())
+	}
 	for _, tc := range []struct {
 		name     string
 		query    string

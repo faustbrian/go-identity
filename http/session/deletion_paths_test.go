@@ -102,8 +102,7 @@ func TestDeletionRoutesRefuseEachStageBeforeOrAtAdmission(t *testing.T) {
 	}
 }
 
-// An owner refusal raised after admission keeps its own status; anything
-// unrecognised after the owner ran answers 202 unknown.
+// An owner refusal raised after admission keeps its own status.
 func TestDeletionConfirmMapsOwnerRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
