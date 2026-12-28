@@ -653,3 +653,42 @@ func (ssoProviderRegisterSAMLState) MarshalJSON() ([]byte, error) {
 func (ssoProviderRegisterSAMLState) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+func (*auditInvestigation) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.auditInvestigation(redacted)")
+}
+func (*auditInvestigation) LogValue() slog.Value {
+	return slog.StringValue("reference.auditInvestigation(redacted)")
+}
+func (*auditInvestigation) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (*auditInvestigation) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+func (emailOTPResetState) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.emailOTPResetState(redacted)")
+}
+func (emailOTPResetState) LogValue() slog.Value {
+	return slog.StringValue("reference.emailOTPResetState(redacted)")
+}
+func (emailOTPResetState) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (emailOTPResetState) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+func (passkeyKeyedOptionsInput) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.passkeyKeyedOptionsInput(redacted)")
+}
+func (passkeyKeyedOptionsInput) LogValue() slog.Value {
+	return slog.StringValue("reference.passkeyKeyedOptionsInput(redacted)")
+}
+func (passkeyKeyedOptionsInput) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (passkeyKeyedOptionsInput) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

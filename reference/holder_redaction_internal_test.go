@@ -75,6 +75,9 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{&storeState{}, "reference.storeState(redacted)"},
 		{userStatusAdministrationState{}, "reference.userStatusAdministrationState(redacted)"},
 		{usernameState{}, "reference.usernameState(redacted)"},
+		{&auditInvestigation{}, "reference.auditInvestigation(redacted)"},
+		{emailOTPResetState{}, "reference.emailOTPResetState(redacted)"},
+		{passkeyKeyedOptionsInput{}, "reference.passkeyKeyedOptionsInput(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -99,7 +102,12 @@ func assertHolderRedacted(t *testing.T, value any, want string) {
 	if out, err := json.Marshal(value); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
 		t.Errorf("json.Marshal = %q, %v", out, err)
 	}
-	if out, err := value.(encoding.TextMarshaler).MarshalText(); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
+	marshaler, ok := value.(encoding.TextMarshaler)
+	if !ok {
+		t.Errorf("%T has no MarshalText", value)
+		return
+	}
+	if out, err := marshaler.MarshalText(); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
 		t.Errorf("MarshalText = %q, %v", out, err)
 	}
 }

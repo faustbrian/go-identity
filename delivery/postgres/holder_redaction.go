@@ -76,3 +76,16 @@ func (reconciliationExecutor) MarshalJSON() ([]byte, error) {
 func (reconciliationExecutor) MarshalText() ([]byte, error) {
 	return nil, delivery.ErrSerializationForbidden
 }
+
+func (receiptStore) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.receiptStore(redacted)")
+}
+func (receiptStore) LogValue() slog.Value {
+	return slog.StringValue("postgres.receiptStore(redacted)")
+}
+func (receiptStore) MarshalJSON() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}
+func (receiptStore) MarshalText() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}

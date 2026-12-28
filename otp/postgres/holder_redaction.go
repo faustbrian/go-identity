@@ -46,3 +46,39 @@ func (sendCaptchaInvocation) LogValue() slog.Value {
 }
 func (sendCaptchaInvocation) MarshalJSON() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
 func (sendCaptchaInvocation) MarshalText() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
+
+func (OTPAnonymizationCompletionConfiguration) LogValue() slog.Value {
+	return slog.StringValue("otp.postgres.OTPAnonymizationCompletionConfiguration(redacted)")
+}
+func (OTPAnonymizationCompletionConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+func (OTPAnonymizationCompletionConfiguration) MarshalText() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+
+func (phoneSigninProfile) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.phoneSigninProfile(redacted)")
+}
+func (phoneSigninProfile) LogValue() slog.Value {
+	return slog.StringValue("postgres.phoneSigninProfile(redacted)")
+}
+func (phoneSigninProfile) MarshalJSON() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+func (phoneSigninProfile) MarshalText() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+
+func (phoneSignupSendProfileState) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.phoneSignupSendProfileState(redacted)")
+}
+func (phoneSignupSendProfileState) LogValue() slog.Value {
+	return slog.StringValue("postgres.phoneSignupSendProfileState(redacted)")
+}
+func (phoneSignupSendProfileState) MarshalJSON() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+func (phoneSignupSendProfileState) MarshalText() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}

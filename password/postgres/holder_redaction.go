@@ -311,3 +311,55 @@ func (signupPhase) LogValue() slog.Value {
 }
 func (signupPhase) MarshalJSON() ([]byte, error) { return nil, password.ErrSensitiveSerialization }
 func (signupPhase) MarshalText() ([]byte, error) { return nil, password.ErrSensitiveSerialization }
+
+func (emailCurrentAddressProfile) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.emailCurrentAddressProfile(redacted)")
+}
+func (emailCurrentAddressProfile) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.emailCurrentAddressProfile(redacted)")
+}
+func (emailCurrentAddressProfile) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (emailCurrentAddressProfile) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+
+func (phonePasswordRecoverySource) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.phonePasswordRecoverySource(redacted)")
+}
+func (phonePasswordRecoverySource) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.phonePasswordRecoverySource(redacted)")
+}
+func (phonePasswordRecoverySource) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phonePasswordRecoverySource) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+
+func (resetRequestDeliveryPreparation) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.resetRequestDeliveryPreparation(redacted)")
+}
+func (resetRequestDeliveryPreparation) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.resetRequestDeliveryPreparation(redacted)")
+}
+func (resetRequestDeliveryPreparation) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (resetRequestDeliveryPreparation) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+
+func (signupDeliveryPreparation) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.signupDeliveryPreparation(redacted)")
+}
+func (signupDeliveryPreparation) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.signupDeliveryPreparation(redacted)")
+}
+func (signupDeliveryPreparation) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (signupDeliveryPreparation) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}

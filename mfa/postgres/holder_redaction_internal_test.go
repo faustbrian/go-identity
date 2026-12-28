@@ -27,6 +27,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{&securityKeyEnrollmentState{}, "mfapostgres.securityKeyEnrollmentState(redacted)"},
 		{&securityKeyStepUpState{}, "mfapostgres.securityKeyStepUpState(redacted)"},
 		{totpEnrollmentState{}, "mfapostgres.totpEnrollmentState(redacted)"},
+		{SecurityKeyAssertionConfig{}, "mfapostgres.SecurityKeyAssertionConfig(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -51,7 +52,12 @@ func assertHolderRedacted(t *testing.T, value any, want string) {
 	if out, err := json.Marshal(value); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
 		t.Errorf("json.Marshal = %q, %v", out, err)
 	}
-	if out, err := value.(encoding.TextMarshaler).MarshalText(); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
+	marshaler, ok := value.(encoding.TextMarshaler)
+	if !ok {
+		t.Errorf("%T has no MarshalText", value)
+		return
+	}
+	if out, err := marshaler.MarshalText(); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
 		t.Errorf("MarshalText = %q, %v", out, err)
 	}
 }

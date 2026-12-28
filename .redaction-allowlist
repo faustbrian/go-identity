@@ -315,7 +315,6 @@ github.com/faustbrian/go-identity/impersonation/postgres.UseInput baseline: reda
 github.com/faustbrian/go-identity/impersonation/postgres.UserAnonymizeReasonConfig baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/impersonation/postgres.UserAnonymizeReasonPage baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/magiclink/postgres.ConsumeConfig baseline: redacts Format but lacks a JSON or text refusal
-github.com/faustbrian/go-identity/magiclink/postgres.RequestDeliveryConfig baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/magiclink/postgres.SignupConfig baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/mfa.AuthorityRecord baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/mfa.FactorUpdateResult baseline: carries a redacted value in an exported field
@@ -325,7 +324,6 @@ github.com/faustbrian/go-identity/mfa.SecurityKeyOptionsResult baseline: carries
 github.com/faustbrian/go-identity/mfa.SecurityKeyStepUpOptionsResult baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/mfa.TrustedDevice baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/mfa.TrustedDeviceRevocationResult baseline: carries a redacted value in an exported field
-github.com/faustbrian/go-identity/mfa/postgres.SecurityKeyAssertionConfig baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/mfa/postgres.SecurityKeyCompletionFactor baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/mfa/postgres.SecurityKeyEnrollmentConfig baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/mfa/postgres.UserAnonymizeContinuationScopePage baseline: redacts Format but lacks a JSON or text refusal
@@ -374,7 +372,6 @@ github.com/faustbrian/go-identity/oauth/providers.AppleClientSecretSignerConfig 
 github.com/faustbrian/go-identity/oauth/providers.AppleSigningKeyEnvelope baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/oauth/proxy.ProductionCallbackConfig baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/otp.CheckResult baseline: carries a redacted value in an exported field
-github.com/faustbrian/go-identity/otp/postgres.OTPAnonymizationCompletionConfiguration baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/otp/postgres.OTPAnonymizationCompletionResult baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/otp/postgres.PhoneEnrollmentIssuerConfig baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/otp/postgres.PhoneSignupSendConfig baseline: redacts Format but lacks a JSON or text refusal

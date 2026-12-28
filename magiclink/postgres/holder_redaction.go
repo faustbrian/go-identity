@@ -29,3 +29,16 @@ func (requestPhase) LogValue() slog.Value {
 }
 func (requestPhase) MarshalJSON() ([]byte, error) { return nil, identity.ForbiddenError{} }
 func (requestPhase) MarshalText() ([]byte, error) { return nil, identity.ForbiddenError{} }
+
+func (RequestDeliveryConfig) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "magiclinkpostgres.RequestDeliveryConfig(redacted)")
+}
+func (RequestDeliveryConfig) LogValue() slog.Value {
+	return slog.StringValue("magiclinkpostgres.RequestDeliveryConfig(redacted)")
+}
+func (RequestDeliveryConfig) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+func (RequestDeliveryConfig) MarshalText() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}

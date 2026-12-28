@@ -24,6 +24,9 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{AnonymizedOTPCompletion{}, "postgres.AnonymizedOTPCompletion(redacted)"},
 		{phoneSignupVerifyService{}, "postgres.phoneSignupVerifyService(redacted)"},
 		{sendCaptchaInvocation{}, "postgres.sendCaptchaInvocation(redacted)"},
+		{OTPAnonymizationCompletionConfiguration{}, "otp.postgres.OTPAnonymizationCompletionConfiguration(redacted)"},
+		{phoneSigninProfile{}, "postgres.phoneSigninProfile(redacted)"},
+		{phoneSignupSendProfileState{}, "postgres.phoneSignupSendProfileState(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -48,7 +51,12 @@ func assertHolderRedacted(t *testing.T, value any, want string) {
 	if out, err := json.Marshal(value); out != nil || !errors.Is(err, otp.ErrSensitiveSerialization) {
 		t.Errorf("json.Marshal = %q, %v", out, err)
 	}
-	if out, err := value.(encoding.TextMarshaler).MarshalText(); out != nil || !errors.Is(err, otp.ErrSensitiveSerialization) {
+	marshaler, ok := value.(encoding.TextMarshaler)
+	if !ok {
+		t.Errorf("%T has no MarshalText", value)
+		return
+	}
+	if out, err := marshaler.MarshalText(); out != nil || !errors.Is(err, otp.ErrSensitiveSerialization) {
 		t.Errorf("MarshalText = %q, %v", out, err)
 	}
 }

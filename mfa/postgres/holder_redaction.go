@@ -81,3 +81,13 @@ func (totpEnrollmentState) LogValue() slog.Value {
 }
 func (totpEnrollmentState) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
 func (totpEnrollmentState) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
+
+func (SecurityKeyAssertionConfig) LogValue() slog.Value {
+	return slog.StringValue("mfapostgres.SecurityKeyAssertionConfig(redacted)")
+}
+func (SecurityKeyAssertionConfig) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (SecurityKeyAssertionConfig) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

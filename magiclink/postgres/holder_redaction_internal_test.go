@@ -23,6 +23,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 	}{
 		{ConsumeService{}, "magiclinkpostgres.ConsumeService(redacted)"},
 		{requestPhase{}, "magiclinkpostgres.requestPhase(redacted)"},
+		{RequestDeliveryConfig{}, "magiclinkpostgres.RequestDeliveryConfig(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -47,7 +48,12 @@ func assertHolderRedacted(t *testing.T, value any, want string) {
 	if out, err := json.Marshal(value); out != nil || !errors.Is(err, identity.ForbiddenError{}) {
 		t.Errorf("json.Marshal = %q, %v", out, err)
 	}
-	if out, err := value.(encoding.TextMarshaler).MarshalText(); out != nil || !errors.Is(err, identity.ForbiddenError{}) {
+	marshaler, ok := value.(encoding.TextMarshaler)
+	if !ok {
+		t.Errorf("%T has no MarshalText", value)
+		return
+	}
+	if out, err := marshaler.MarshalText(); out != nil || !errors.Is(err, identity.ForbiddenError{}) {
 		t.Errorf("MarshalText = %q, %v", out, err)
 	}
 }

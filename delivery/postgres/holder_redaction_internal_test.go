@@ -26,6 +26,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{receiptAuthProfile{}, "postgres.receiptAuthProfile(redacted)"},
 		{receiptAuthenticator{}, "postgres.receiptAuthenticator(redacted)"},
 		{reconciliationExecutor{}, "postgres.reconciliationExecutor(redacted)"},
+		{receiptStore{}, "postgres.receiptStore(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -50,7 +51,12 @@ func assertHolderRedacted(t *testing.T, value any, want string) {
 	if out, err := json.Marshal(value); out != nil || !errors.Is(err, delivery.ErrSerializationForbidden) {
 		t.Errorf("json.Marshal = %q, %v", out, err)
 	}
-	if out, err := value.(encoding.TextMarshaler).MarshalText(); out != nil || !errors.Is(err, delivery.ErrSerializationForbidden) {
+	marshaler, ok := value.(encoding.TextMarshaler)
+	if !ok {
+		t.Errorf("%T has no MarshalText", value)
+		return
+	}
+	if out, err := marshaler.MarshalText(); out != nil || !errors.Is(err, delivery.ErrSerializationForbidden) {
 		t.Errorf("MarshalText = %q, %v", out, err)
 	}
 }

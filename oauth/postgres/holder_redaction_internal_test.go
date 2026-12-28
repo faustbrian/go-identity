@@ -54,7 +54,12 @@ func assertHolderRedacted(t *testing.T, value any, want string) {
 	if out, err := json.Marshal(value); out != nil || !errors.Is(err, identity.InvalidInputError{Field: "sensitive_configuration"}) {
 		t.Errorf("json.Marshal = %q, %v", out, err)
 	}
-	if out, err := value.(encoding.TextMarshaler).MarshalText(); out != nil || !errors.Is(err, identity.InvalidInputError{Field: "sensitive_configuration"}) {
+	marshaler, ok := value.(encoding.TextMarshaler)
+	if !ok {
+		t.Errorf("%T has no MarshalText", value)
+		return
+	}
+	if out, err := marshaler.MarshalText(); out != nil || !errors.Is(err, identity.InvalidInputError{Field: "sensitive_configuration"}) {
 		t.Errorf("MarshalText = %q, %v", out, err)
 	}
 }

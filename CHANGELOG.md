@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking:** redact three more exported configs that wrote key
+  material. magiclink/postgres `RequestDeliveryConfig` printed and
+  encoded its `ScopeKey`; mfa/postgres `SecurityKeyAssertionConfig` and
+  otp/postgres `OTPAnonymizationCompletionConfiguration` encoded their
+  `IntentKey` and `LockoutKey` to JSON. Each now redacts Format and
+  LogValue and refuses JSON and text. To migrate, stop JSON- or
+  text-encoding them: they have no supported serialized form.
+
 - **Breaking:** redact every holder of key material or of a redacted
   value. fmt prints a struct's unexported fields raw, without calling
   their own Format, so a service, phase or config that kept a key, a
