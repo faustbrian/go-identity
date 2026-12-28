@@ -23,7 +23,7 @@ import (
 // This check alone is not browser possession, factor proof or session authority.
 // Locks last until the sole coordinator closes Work; propagate every error.
 func RequireMFAConsumedPreAuth(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
-	return requireMFAConsumedPreAuthProfile(ctx, w, owner, command, c, original, primary, false)
+	return requireMFAConsumedPreAuthProfile(ctx, w, owner, command, c, original, primary, consumedPreAuthPrimary)
 }
 
 // RequireMFAPasskeyConsumedPreAuth fences only the original browser consumed
@@ -33,10 +33,55 @@ func RequireMFAConsumedPreAuth(ctx context.Context, w kernel.Work, owner kernel.
 // child custody and compare the submitted cookie before calling. Propagate any
 // error to abort; original expiry and command/fingerprint/generation remain fixed.
 func RequireMFAPasskeyConsumedPreAuth(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
-	return requireMFAConsumedPreAuthProfile(ctx, w, owner, command, c, original, primary, true)
+	return requireMFAConsumedPreAuthProfile(ctx, w, owner, command, c, original, primary, consumedPreAuthPasskey)
 }
 
-func requireMFAConsumedPreAuthProfile(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, c Config, original session.PreAuthTransaction, primary identity.CommandID, passkey bool) error {
+// RequireMFAOAuthConsumedPreAuth fences only the original identity/oauth
+// signin browser that this signin's committed OAuth MFA challenge consumed,
+// during protected TOTP completion. primary is that challenge command,
+// taken from verified child issuance custody. Like RequireMFAConsumedPreAuth
+// it authenticates nothing, consumes nothing again and issues nothing.
+func RequireMFAOAuthConsumedPreAuth(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
+	return requireMFAConsumedPreAuthProfile(ctx, w, owner, command, c, original, primary, consumedPreAuthOAuth)
+}
+
+// RequireMFAOAuthConsumedPreAuthAttempt applies the OAuth challenge browser
+// fence in the counted-TOTP callback, before any shared-budget charge.
+func RequireMFAOAuthConsumedPreAuthAttempt(ctx context.Context, w kernel.MFATOTPAttemptWork, owner kernel.MFATOTPAttemptContributor, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
+	if ctx == nil || owner == nil {
+		return identity.InvalidInputError{Field: "session_mfa_preauth"}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b, err := w.Binding(owner)
+	if err != nil {
+		return err
+	}
+	command, err := w.NativeCommand(owner)
+	if err != nil {
+		return err
+	}
+	spec, ok := command.Feature()
+	_, cookie := command.PreAuthCookie()
+	_, code := command.OneTimeCode()
+	if !ok || !cookie || !code || spec.Binding != b.Command || spec.Operation != mfaTOTPCompletionSessionOperation() || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
+		return identity.ForbiddenError{}
+	}
+	return requireMFAConsumedPreAuthOrigin(ctx, w, w.DatabaseTime, b.Command, c, original, primary, consumedPreAuthOAuth)
+}
+
+// consumedPreAuthOrigin selects which committed primary consumed the browser.
+type consumedPreAuthOrigin uint8
+
+const (
+	consumedPreAuthPrimary consumedPreAuthOrigin = iota
+	consumedPreAuthVerification
+	consumedPreAuthPasskey
+	consumedPreAuthOAuth
+)
+
+func requireMFAConsumedPreAuthProfile(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, c Config, original session.PreAuthTransaction, primary identity.CommandID, origin consumedPreAuthOrigin) error {
 	if ctx == nil || owner == nil {
 		return identity.InvalidInputError{Field: "session_mfa_preauth"}
 	}
@@ -61,10 +106,10 @@ func requireMFAConsumedPreAuthProfile(ctx context.Context, w kernel.Work, owner 
 	if err != nil || !ok || !cookie || !validSubmission || spec.Binding != b || spec.Operation != feature.Operation || feature.Operation != operation || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || transition.EventType != "session.created.v1" || transition.BeforeVersion != 0 || transition.AfterVersion != 0 {
 		return identity.ForbiddenError{}
 	}
-	if passkey && operation != mfaTOTPCompletionSessionOperation() {
+	if (origin == consumedPreAuthPasskey || origin == consumedPreAuthOAuth) && operation != mfaTOTPCompletionSessionOperation() {
 		return identity.ForbiddenError{}
 	}
-	return requireMFAConsumedPreAuthOrigin(ctx, w, w.DatabaseTime, b, c, original, primary, false, passkey)
+	return requireMFAConsumedPreAuthOrigin(ctx, w, w.DatabaseTime, b, c, original, primary, origin)
 }
 
 // RequireMFAConsumedPreAuthAttempt applies the same original-browser fence in
@@ -208,10 +253,14 @@ func requireMFAConsumedPreAuth[R SessionRows](ctx context.Context, q SessionQuer
 }
 
 func requireMFAConsumedPreAuthMode[R SessionRows](ctx context.Context, q SessionQueryer[R], databaseTime func(context.Context) (time.Time, error), b identity.CommandBinding, c Config, original session.PreAuthTransaction, primary identity.CommandID, verification bool) error {
-	return requireMFAConsumedPreAuthOrigin(ctx, q, databaseTime, b, c, original, primary, verification, false)
+	origin := consumedPreAuthPrimary
+	if verification {
+		origin = consumedPreAuthVerification
+	}
+	return requireMFAConsumedPreAuthOrigin(ctx, q, databaseTime, b, c, original, primary, origin)
 }
 
-func requireMFAConsumedPreAuthOrigin[R SessionRows](ctx context.Context, q SessionQueryer[R], databaseTime func(context.Context) (time.Time, error), b identity.CommandBinding, c Config, original session.PreAuthTransaction, primary identity.CommandID, verification, passkey bool) error {
+func requireMFAConsumedPreAuthOrigin[R SessionRows](ctx context.Context, q SessionQueryer[R], databaseTime func(context.Context) (time.Time, error), b identity.CommandBinding, c Config, original session.PreAuthTransaction, primary identity.CommandID, origin consumedPreAuthOrigin) error {
 	if _, err := identity.ParseCommandID(string(primary)); err != nil || primary == b.CommandID {
 		return identity.ForbiddenError{}
 	}
@@ -222,11 +271,16 @@ func requireMFAConsumedPreAuthOrigin[R SessionRows](ctx context.Context, q Sessi
 	defer stop()
 	primaryPurpose := s.Binding.Intent.Action
 	validPurpose := primaryPurpose == "identity.magic-link.consume" || primaryPurpose == "identity.password.signin" || primaryPurpose == "identity.username.signin" || primaryPurpose == "identity.phone.password-signin" || primaryPurpose == "identity.phone.signin"
-	if verification {
+	switch origin {
+	case consumedPreAuthVerification:
 		validPurpose = primaryPurpose == "identity.password.signup"
-	}
-	if passkey {
-		validPurpose = !verification && primaryPurpose == "identity.passkey.signin-verify"
+	case consumedPreAuthPasskey:
+		validPurpose = primaryPurpose == "identity.passkey.signin-verify"
+	case consumedPreAuthOAuth:
+		// The signin start issued the browser; the signin's derived MFA
+		// challenge, not the signin itself, consumed it.
+		validPurpose = primaryPurpose == "identity.oauth.signin-start"
+		primaryPurpose = "identity.oauth.mfa-challenge"
 	}
 	if s.Binding.Intent.TenantID != b.TenantID || string(s.Binding.ID) != b.AnonymousFlowID || !validPurpose {
 		return identity.ForbiddenError{}

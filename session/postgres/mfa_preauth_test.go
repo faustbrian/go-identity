@@ -46,8 +46,8 @@ func TestMFAPasskeyConsumedBrowserCannotEnterAnotherPrimaryProfile(t *testing.T)
 	now := time.Now().UTC()
 	s, _ := testPreAuth(t, now).Bindings()
 	b := identity.CommandBinding{CommandID: "AgICAgICAgICAgICAgICAg", TenantID: s.Binding.Intent.TenantID, AnonymousFlowID: string(s.Binding.ID)}
-	for _, purpose := range []string{"identity.passkey.signin-verify", "identity.password.signin", "identity.magic-link.consume", "identity.password.signup"} {
-		for _, passkey := range []bool{false, true} {
+	for _, purpose := range []string{"identity.passkey.signin-verify", "identity.password.signin", "identity.magic-link.consume", "identity.password.signup", "identity.oauth.signin-start"} {
+		for _, origin := range []consumedPreAuthOrigin{consumedPreAuthPrimary, consumedPreAuthPasskey, consumedPreAuthOAuth} {
 			s.Binding.Intent.Action = purpose
 			flow, err := session.NewPreAuthTransaction(s)
 			if err != nil {
@@ -57,13 +57,24 @@ func TestMFAPasskeyConsumedBrowserCannotEnterAnotherPrimaryProfile(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			q := &consumedMFAFlowQuery{rows: &consumedMFAFlowRows{record: wire}, purpose: purpose}
-			err = requireMFAConsumedPreAuthOrigin(t.Context(), q, func(context.Context) (time.Time, error) { return now, nil }, b, Config{Schema: "session_store", MaximumDuration: time.Second}, flow, "AwMDAwMDAwMDAwMDAwMDAw", false, passkey)
-			want := passkey && purpose == "identity.passkey.signin-verify" || !passkey && (purpose == "identity.password.signin" || purpose == "identity.magic-link.consume")
+			// The OAuth challenge, not the start, consumed its browser.
+			consumer := purpose
+			if origin == consumedPreAuthOAuth {
+				consumer = "identity.oauth.mfa-challenge"
+			}
+			q := &consumedMFAFlowQuery{rows: &consumedMFAFlowRows{record: wire}, purpose: consumer}
+			err = requireMFAConsumedPreAuthOrigin(t.Context(), q, func(context.Context) (time.Time, error) { return now, nil }, b, Config{Schema: "session_store", MaximumDuration: time.Second}, flow, "AwMDAwMDAwMDAwMDAwMDAw", origin)
+			want := origin == consumedPreAuthPasskey && purpose == "identity.passkey.signin-verify" || origin == consumedPreAuthOAuth && purpose == "identity.oauth.signin-start" || origin == consumedPreAuthPrimary && (purpose == "identity.password.signin" || purpose == "identity.magic-link.consume")
 			if want != (err == nil) || want != q.rows.closed {
-				t.Fatal("consumed browser crossed original primary profile", purpose, passkey, err)
+				t.Fatal("consumed browser crossed original primary profile", purpose, origin, err)
 			}
 		}
+	}
+	if err := RequireMFAOAuthConsumedPreAuth(t.Context(), kernel.Work{}, nil, identity.Command{}, Config{}, session.PreAuthTransaction{}, ""); err == nil {
+		t.Fatal("unowned Work admitted a consumed OAuth browser")
+	}
+	if err := RequireMFAOAuthConsumedPreAuthAttempt(t.Context(), kernel.MFATOTPAttemptWork{}, nil, Config{}, session.PreAuthTransaction{}, ""); err == nil {
+		t.Fatal("unowned attempt admitted a consumed OAuth browser")
 	}
 	if err := RequireMFAPasskeyConsumedPreAuth(t.Context(), kernel.Work{}, nil, identity.Command{}, Config{}, session.PreAuthTransaction{}, ""); err == nil {
 		t.Fatal("unowned Work admitted consumed passkey browser")
