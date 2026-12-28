@@ -8,8 +8,6 @@
   definite proof denial), and the action session guard admits the exact
   `mfa-security-key-step-up-options` and `-verify` schemas. The options
   command is record-free.
-||||||| parent of 8ddbf140f (feat(session/postgres): add OAuth security-key MFA effect)
-||||||| parent of b98dce5b1 (feat(session/postgres): fence the OAuth MFA challenge browser)
 - Add RequireMFAOAuthConsumedPreAuth and
   RequireMFAOAuthConsumedPreAuthAttempt: TOTP completion of an OAuth signin
   that required MFA fences the original signin browser, which the signin's
