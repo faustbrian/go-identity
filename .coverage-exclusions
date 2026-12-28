@@ -48,7 +48,7 @@ http/session/deletion.go:175-176  NewRequestDecoder(c.Network.Limits) cannot fai
 http/session/get.go:373-374  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
 http/session/last_login_method.go:69-70  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
 http/session/last_login_method_durable.go:95-96  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
-http/session/preauth.go:256-257  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
+http/session/preauth.go:259-260  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
 http/session/privacy_archive_hold.go:130-131  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
 http/session/privacy_download.go:120-121  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
 http/session/privacy_export_cancel.go:69-70  NewRequestDecoder(c.Network.Limits) cannot fail: NewNetworkResolver(c.Network) already succeeded above, and it builds the same decoder from the same limits
@@ -95,7 +95,7 @@ http/session/profile_update.go:73-74  NewCanonicalOperation with a fixed owner, 
 http/session/transfer.go:203-204  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
 http/session/admin_user_status.go:545-547  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans, pointers to such structs and slices of them cannot fail
 http/session/admin_user_update.go:69-70  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
-http/session/refresh.go:341-343  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
+http/session/refresh.go:347-349  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
 http/session/self_revoke.go:146-148  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
 apikey/valkey/cache.go:32-33  json.Marshal of a struct holding a string, a uint64 and a lookup of plain value fields cannot fail
 apikey/valkey/cache.go:96-98  admissionEntry fails only through the Lookup, OrganizationLookup and json.Marshal failures listed here, none reachable
