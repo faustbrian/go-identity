@@ -11,13 +11,13 @@
 // module keyed by the module's directory relative to -root ("." for the
 // root), and exits 1 when -enforce is set and a module falls below it.
 //
-// -exclusions names a file of "dir/file.go:start-end  reason" or anchored
-// "dir/file.go:Func@function+L#block[.N]  reason" lines, paths relative to
-// -root. An anchor names its lines by the code they hold (see anchor.go), so
-// moving code does not stale it and any edit to the enclosing function fails
-// it as drifted, so its reason is confirmed again.
-// -print-anchors prints the anchor for each dir/file.go:start-end argument. Every profile block lying wholly within an entry's
-// lines is dropped before coverage is computed. An entry without a reason, an
+// -exclusions names a file of anchored "dir/file.go:Func@function+L#block[.N]
+// reason" lines, paths relative to -root; line-numbered entries are refused.
+// An anchor names its lines by the code they hold (see anchor.go), so moving
+// code does not stale it, and any edit to the enclosing function fails it as
+// drifted so its reason is confirmed again. -print-anchors prints the anchor
+// for each dir/file.go:start-end argument. Every profile block lying wholly
+// within an entry's lines is dropped before coverage is computed. An entry without a reason, an
 // entry that matches no block (stale), a block that only partly overlaps an
 // entry, a covered block inside an entry, or a block matched by two entries
 // fails the run with -enforce and is reported as a warning without it, so
@@ -51,7 +51,7 @@ func main() {
 	floors := flag.String("floors", "", "file of module-directory = percent floors")
 	out := flag.String("out", "", "directory receiving one merged profile per module")
 	enforce := flag.Bool("enforce", false, "exit 1 when a module falls below its floor")
-	exclusions := flag.String("exclusions", "", "file of dir/file.go:start-end or dir/file.go:Func@function+L#block reason lines to drop")
+	exclusions := flag.String("exclusions", "", "file of dir/file.go:Func@function+L#block reason lines to drop")
 	printAnchors := flag.Bool("print-anchors", false, "print the anchor naming each dir/file.go:start-end argument, then exit")
 	flag.Parse()
 	if *printAnchors {
@@ -369,7 +369,7 @@ func readExclusions(root, name string) ([]exclusion, error) {
 		}
 		path, lines, ok := strings.Cut(where, ":")
 		if !ok || !strings.HasSuffix(path, ".go") || filepath.IsAbs(path) || strings.Contains(path, "..") {
-			return nil, fmt.Errorf("%s: want dir/file.go:start-end or dir/file.go:Func@function+L#block reason", source)
+			return nil, fmt.Errorf("%s: want dir/file.go:Func@function+L#block reason", source)
 		}
 		var start, end int
 		if anchor, anchored := parseAnchor(lines); anchored {
@@ -383,14 +383,10 @@ func readExclusions(root, name string) ([]exclusion, error) {
 			if start, end, err = src.resolve(anchor); err != nil {
 				return nil, fmt.Errorf("%s: %w", source, err)
 			}
+		} else if first, last, ranged := strings.Cut(lines, "-"); ranged && isDigits(first) && isDigits(last) {
+			return nil, fmt.Errorf("%s: line-numbered exclusions are refused because they go stale; anchor it with covmerge -print-anchors %s", source, where)
 		} else {
-			first, last, ranged := strings.Cut(lines, "-")
-			var startErr, endErr error
-			start, startErr = strconv.Atoi(first)
-			end, endErr = strconv.Atoi(last)
-			if !ranged || startErr != nil || endErr != nil || start < 1 || end < start {
-				return nil, fmt.Errorf("%s: want dir/file.go:start-end or dir/file.go:Func@function+L#block reason", source)
-			}
+			return nil, fmt.Errorf("%s: want dir/file.go:Func@function+L#block reason", source)
 		}
 		entries = append(entries, exclusion{source: source, file: filepath.ToSlash(path), start: start, end: end, reason: reason})
 	}

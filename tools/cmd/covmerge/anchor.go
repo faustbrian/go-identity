@@ -172,7 +172,9 @@ func (src sourceFile) find(name string) (function, error) {
 func (src sourceFile) occurrences(fn function, lines int, block string) []int {
 	var starts []int
 	for start := fn.start + 1; start+lines-1 < fn.end; start++ {
-		if src.lines[start-1] != "" && src.fingerprint(start, start+lines-1) == block {
+		// A window starts and ends on code, so blank lines dropped from the
+		// fingerprint cannot let a shifted window match.
+		if src.lines[start-1] != "" && src.lines[start+lines-2] != "" && src.fingerprint(start, start+lines-1) == block {
 			starts = append(starts, start)
 		}
 	}
