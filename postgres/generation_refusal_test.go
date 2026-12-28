@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -62,5 +63,51 @@ func TestGenerationRefusalResultShape(t *testing.T) {
 	other := identity.OTPPasswordResetRequestOperation()
 	if validFeatureFailureResult(claimRequest{feature: &other}, identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeNotCommitted, Feature: &identity.FeatureReceipt{Operation: other}}, FeatureFailurePasswordBreached, "denied") {
 		t.Fatal("a breach terminal of an unlisted operation was accepted")
+	}
+}
+
+type refusalPreparationParticipant struct {
+	outputPreparationParticipant
+	code  FeatureFailureCode
+	calls int
+}
+
+func (p *refusalPreparationParticipant) RestoreFeatureGenerationRefusal(context.Context, identity.Command, uint64, []byte) (FeatureFailureCode, error) {
+	p.calls++
+	return p.code, nil
+}
+
+// Before any journal work, the coordinator ignores ordinary output and turns a
+// refusal for an operation off the allowlist into an unknown outcome, never a
+// journaled refusal.
+func TestFinishGenerationRefusalScreensOwnerAndAllowlist(t *testing.T) {
+	_, command, declaration := featurePlanFixture(t)
+	s, _ := command.Feature()
+	if generationRefusalAllowed(s.Operation, FeatureFailurePasswordBreached) {
+		t.Fatal("the fixture operation must be off the allowlist")
+	}
+	owner := &refusalPreparationParticipant{outputPreparationParticipant: outputPreparationParticipant{scopeFeatureParticipant{operations: []identity.FeatureOperation{s.Operation}}}}
+	registry, err := NewContributorRegistry([]Contributor{owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration.Feature.Contributor = owner.Descriptor()
+	plan := &admittedKernelPlan{registry: registry.state, binding: s.Binding, feature: declaration.Feature}
+	c := &Coordinator{registry: registry}
+	q := claimRequest{feature: &s.Operation}
+	journal := journalReservation{generation: 1}
+	wire := []byte("sealed")
+	if _, handled, err := c.finishGenerationRefusal(t.Context(), command, q, plan, journal, [16]byte{1}, owner, wire); handled || err != nil || owner.calls != 1 {
+		t.Fatal("ordinary generated output was treated as a refusal", handled, err)
+	}
+	owner.code = FeatureFailurePasswordBreached
+	result, handled, err := c.finishGenerationRefusal(t.Context(), command, q, plan, journal, [16]byte{1}, owner, wire)
+	var unknown identity.UnknownCommitError
+	if !handled || !errors.As(err, &unknown) || result.Outcome != identity.CommitOutcomeUnknown {
+		t.Fatal("a refusal for an operation off the allowlist did not end unknown", handled, err, result.Outcome)
+	}
+	var plain outputPreparationParticipant = owner.outputPreparationParticipant
+	if _, handled, err := c.finishGenerationRefusal(t.Context(), command, q, plan, journal, [16]byte{1}, &plain, wire); handled || err != nil {
+		t.Fatal("an owner that does not opt in was treated as refusing", handled, err)
 	}
 }
