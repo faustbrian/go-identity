@@ -48,8 +48,21 @@ func TestClusterReplicatedLiveValkey(t *testing.T) {
 		}
 	}
 
-	// Promote shard 0's replica. Its old primary's role change retires that
-	// shard only; the other shards keep their acknowledged writes.
+	// Promote node A's replica. The frozen map's shard order follows the
+	// seed's CLUSTER NODES order, so find A's shard by its announced port.
+	// Its old primary's role change retires that shard only; the other
+	// shards keep their acknowledged writes.
+	failed, others := -1, []int{}
+	for i, shard := range frozen.shards {
+		if "127.0.0.1:"+shard.port == os.Getenv("VALKEY_TLS_CLUSTER3R_A_ADDRESS") {
+			failed = i
+		} else {
+			others = append(others, i)
+		}
+	}
+	if failed < 0 || len(others) != 2 {
+		t.Fatal("node A is not a shard of the frozen map")
+	}
 	config := transport.config
 	config.endpoint, config.topology, config.clusterHosts = "rediss://localhost:"+os.Getenv("VALKEY_TLS_CLUSTER3R_RA_ADDRESS")[len("127.0.0.1:"):], TopologyClusterSingleShard, nil
 	management, err := newNativeTransport(config)
@@ -88,7 +101,7 @@ func TestClusterReplicatedLiveValkey(t *testing.T) {
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		if _, err := transport.executeScript(ctx, whoami, []string{probes[0]}, nil); err != nil {
+		if _, err := transport.executeScript(ctx, whoami, []string{probes[failed]}, nil); err != nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -96,10 +109,10 @@ func TestClusterReplicatedLiveValkey(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if !router.shards[0].lostContinuity() {
+	if !router.shards[failed].lostContinuity() {
 		t.Fatal("the failed-over shard was not retired")
 	}
-	for _, shard := range []int{1, 2} {
+	for _, shard := range others {
 		if reply, err := transport.executeScript(ctx, whoami, []string{probes[shard]}, nil); err != nil || reply[0] != frozen.shards[shard].nodeID || router.shards[shard].lostContinuity() {
 			t.Fatal("an undisturbed replicated shard stopped serving", shard, reply, err)
 		}
@@ -118,7 +131,7 @@ func TestClusterReplicatedLiveValkey(t *testing.T) {
 	if err != nil {
 		t.Fatal("the failed-over cluster was not rebuilt at a full check", err)
 	}
-	if reply, err := transport.executeScript(ctx, whoami, []string{probes[0]}, nil); err != nil || reply[0] != promoted {
+	if reply, err := transport.executeScript(ctx, whoami, []string{probes[failed]}, nil); err != nil || reply[0] != promoted {
 		t.Fatal("the rebuilt map did not route the failed-over slots to the promoted primary", reply, err)
 	}
 }

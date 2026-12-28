@@ -551,6 +551,9 @@ rebuilds the map onto the promoted primary when the epochs moved forward.
 `ClusterHosts` must list every replica's hostname as well as every primary's,
 up to 128 hosts: a map whose replica announces an unlisted host is refused at
 `CheckTopology`, so a missing entry fails at startup, not at the first failover.
+Give every node, primaries included, `tls-replication yes` and `masterauth`: a
+failover demotes the old primary into the promoted node's replica, and until it
+follows, that shard has no replica and stays refused.
 
 In both routed cluster profiles a shard's continuity binds its own node ID,
 config epoch, slots and boot. The cluster's current epoch is global and rises

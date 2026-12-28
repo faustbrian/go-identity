@@ -93,7 +93,9 @@ func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Le
 		// published, and deriving it from an ephemeral P (P+10000) could
 		// exceed 65535 and stop the node from starting.
 		config := string(baseConfig) + "tls-port " + ports[i] + "\ncluster-port 16379\ncluster-announce-hostname " + valkeyTLSServerName + "\n"
-		if i >= 3 {
+		// Every node can follow: a failover demotes a primary into the
+		// replica of the node it promoted, over TLS with the shared password.
+		if replicas {
 			config += "tls-replication yes\nmasterauth " + password + "\n"
 		}
 		file := fmt.Sprintf("node-%d.conf", i)
