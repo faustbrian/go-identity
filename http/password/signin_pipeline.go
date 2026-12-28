@@ -191,5 +191,18 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		return status
+	}, func() {
+		// Committed early with nothing delivered: no later sign-in,
+		// challenge or required change may be claimed.
+		if a.out.SignedIn || a.out.ChallengeRequired || a.out.PasswordChangeRequired {
+			a.cookie, a.csrf, a.csrfCookie, a.lastLoginMethod, a.trustedDeviceCookie = "", "", "", "", ""
+			a.challenge, a.requiredChange = "", ""
+			a.out.SignedIn, a.out.SessionID = false, ""
+			a.out.ChallengeRequired = false
+			a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
+			a.out.PasswordChangeRequired = false
+			a.out.PasswordChangeID, a.out.PasswordChangeExpiresAt = "", ""
+			a.out.Error = "unavailable"
+		}
 	})
 }

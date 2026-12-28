@@ -608,7 +608,7 @@ func servePasswordPipelineWithDelivery(w http.ResponseWriter, r *http.Request, p
 	servePasswordPipelineWithCustody(w, r, pipeline, func() passwordResponseCustody {
 		cookie, csrf := delivery()
 		return passwordResponseCustody{cookie: cookie, csrf: csrf}
-	}, nil)
+	}, nil, nil)
 }
 
 type passwordResponseCustody struct{ cookie, csrf, csrfCookie, challenge, requiredChange, lastLoginMethod, trustedDevice string }
@@ -616,7 +616,12 @@ type passwordResponseCustody struct{ cookie, csrf, csrfCookie, challenge, requir
 // Password credential output has one commitment owner. Challenge custody is
 // disjoint from session/CSRF custody; informational output and middleware
 // unwinding cannot inject or replace either frozen tuple.
-func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pipeline http.Handler, delivery func() passwordResponseCustody, beforeCommit func(int) int) {
+//
+// undelivered, when set, runs at every later final status or write after a
+// commit that delivered no credential, such as an early middleware write;
+// the operation demotes any success it now claims, so the body never claims
+// what the browser did not receive.
+func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pipeline http.Handler, delivery func() passwordResponseCustody, beforeCommit func(int) int, undelivered func()) {
 	var committed bool
 	var delivered passwordResponseCustody
 	protect := func() {
@@ -650,6 +655,9 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 		}
 	}
 	commit := func(status int) int {
+		if committed && undelivered != nil && delivered == (passwordResponseCustody{}) {
+			undelivered()
+		}
 		if !committed {
 			if beforeCommit != nil {
 				status = beforeCommit(status)
@@ -678,7 +686,26 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 		}
 	}, Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 		return func(b []byte) (int, error) { commit(http.StatusOK); return next(b) }
-	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { commit(http.StatusOK); next() } }, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
+		// A flush before any status carries no bytes and must not commit a
+		// 200 ahead of the result.
+		return func() {
+			if committed {
+				commit(http.StatusOK)
+				next()
+			}
+		}
+	}, FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+		// The error-returning flush follows the same rule, whatever the
+		// writer chain below resolves it to.
+		return func() error {
+			if !committed {
+				return nil
+			}
+			commit(http.StatusOK)
+			return next()
+		}
+	}, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 		return func(b io.Reader) (int64, error) { commit(http.StatusOK); return next(b) }
 	}})
 	pipeline.ServeHTTP(writer, r)

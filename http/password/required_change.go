@@ -275,5 +275,5 @@ func (p *requiredChangeHTTPPipeline) ServeHTTP(w http.ResponseWriter, r *http.Re
 		_ = a.request.Proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 	}()
 	r = r.WithContext(context.WithValue(r.Context(), requiredChangeHTTPKey{}, a))
-	servePasswordPipelineWithCustody(w, r, p.pipeline, func() passwordResponseCustody { return passwordResponseCustody{} }, nil)
+	servePasswordPipelineWithCustody(w, r, p.pipeline, func() passwordResponseCustody { return passwordResponseCustody{} }, nil, nil)
 }

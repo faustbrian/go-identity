@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Password sign-in never claims a sign-in, MFA challenge or required
+  password change it did not deliver. A flush by operation middleware
+  before any status no longer commits a 200, so the fresh result is
+  delivered in full. After a real early write the status is already
+  sent, so a later result is demoted in the body to `unavailable`, with
+  no `signedIn`, session ID, cookies, synchronizer or tokens, and
+  `commitOutcome` kept. The owner has no revoke hook, so an issued
+  session holds a token nobody received; it is unusable and expires on
+  its own. Other password operations deliver no credential and are
+  unchanged.
+
 - SigninConfig.LastLoginMethodID names the last-login hint method; the
   username and phone routes carry the hint under an explicit method their
   codec allows.
