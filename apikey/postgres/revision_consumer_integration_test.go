@@ -198,12 +198,23 @@ func TestGenuineRetainedRevisionMigrationPreservesOriginalAttempt(t *testing.T) 
 	}
 	withdrawnUse := apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: currentRecord.ConfigurationID, ConfigurationRevision: currentRecord.ConfigurationRevision, Candidate: currentRecord.ID, Secret: secret, RequiredPermissions: []string{"invoice.read"}, DebitAmount: 1}
 	withdrawn, withdrawnErr := selected.VerifyAndConsume(f.ctx, withdrawnUse)
+	reconcileOf := func(out apikey.AtomicVerificationResult) string {
+		if out.Fingerprint == ([32]byte{}) {
+			return "unreconcilable"
+		}
+		got, err := selected.ReconcileVerifyAndConsume(f.ctx, apikey.VerificationReconcileQuery{AttemptID: out.AttemptID, TenantID: out.Original.TenantID, Fingerprint: out.Fingerprint, Original: out.Original})
+		return fmt.Sprintf("%T state=%v outcome=%v principal=%v quota=%v", err, got.State, got.Outcome, got.Result != nil, got.Quota != nil)
+	}
+	withdrawnReconciled := reconcileOf(withdrawn)
 	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_api_keys.configurations SET enabled=true WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, request.ConfigurationID); err != nil {
 		t.Fatal(err)
 	}
 	var withdrawnUnknown apikey.ErrDebitOutcomeUnknown
-	if fmt.Sprintf("%T", withdrawnErr) != fmt.Sprintf("%T", expiredErr) || !errors.As(withdrawnErr, &withdrawnUnknown) || withdrawn.State != expired.State || withdrawn.Outcome != expired.Outcome || withdrawn.Result != nil || withdrawn.Quota != nil {
+	if fmt.Sprintf("%T", withdrawnErr) != fmt.Sprintf("%T", expiredErr) || !errors.As(withdrawnErr, &withdrawnUnknown) || withdrawn.State != expired.State || withdrawn.Outcome != expired.Outcome || withdrawn.Result != nil || withdrawn.Quota != nil || (withdrawn.Fingerprint == [32]byte{}) != (expired.Fingerprint == [32]byte{}) || (withdrawn.Original == identity.RecoveryQuery{}) != (expired.Original == identity.RecoveryQuery{}) {
 		t.Fatalf("expired retained revision (%T state %v outcome %v) is distinguishable from a withdrawn configuration (%T state %v outcome %v)", expiredErr, expired.State, expired.Outcome, withdrawnErr, withdrawn.State, withdrawn.Outcome)
+	}
+	if expiredReconciled := reconcileOf(expired); expiredReconciled != withdrawnReconciled {
+		t.Fatalf("expired retained revision reconciles as %s, a withdrawn configuration as %s", expiredReconciled, withdrawnReconciled)
 	}
 	history, err = selected.ReconcileVerifyAndConsume(f.ctx, query)
 	assertOriginal(t, history, err, false)

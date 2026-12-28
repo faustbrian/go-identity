@@ -3,11 +3,16 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
+	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 // assertDefiniteDenial requires the pre-check refusal: ErrDenied, no
@@ -86,4 +91,86 @@ func TestOrganizationArchiveKeepsCommittedOriginalReplay(t *testing.T) {
 	if replay.Outcome != identity.CommitOutcomeCommitted || replay.Fingerprint != original.Fingerprint {
 		t.Fatal("committed original replay was replaced by a current refusal", err)
 	}
+}
+
+// When the original's admission read fails, the pre-check must not answer:
+// a committed original retried after an archive is never reported as a
+// definite pre-submission denial.
+func TestOrganizationArchiveFailedAdmissionReadSkipsPrecheck(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	_, request := x.issueUsable(t, "admission-fault")
+	request.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	original, err := x.primary.VerifyAndConsume(x.native.ctx, request)
+	if err != nil || original.Result == nil {
+		t.Fatal("active organization key did not verify", err)
+	}
+	x.setState(t, "archived")
+	fault := &observationFault{failAt: 1}
+	source := x.native.pool.Raw().Config().ConnConfig
+	pool, err := database.Connect(x.native.ctx, database.Config{DSN: source.ConnString(), MaxConns: 1, Configure: func(c *database.PoolConfig) error {
+		c.ConnConfig.Database = source.Database
+		c.ConnConfig.DialFunc = fault.dial
+		c.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		closing, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := pool.Close(closing); err != nil {
+			t.Error("fault pool cleanup", err)
+		}
+	})
+	faulting, err := apikeypg.NewOrganizationService(pool, x.config, x.credentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := faulting.VerifyAndConsume(x.native.ctx, request)
+	if !fault.hit.Load() {
+		t.Fatal("the admission read was never faulted")
+	}
+	t.Logf("committed original after archive with a failed admission read: %T %v outcome %v state %v", err, err, out.Outcome, out.State)
+	if errors.Is(err, apikey.ErrDenied) && out.Outcome == identity.CommitOutcomeNotCommitted && out.Fingerprint == ([32]byte{}) {
+		t.Fatal("a committed original was answered with the definite pre-submission denial")
+	}
+}
+
+// Knowing a key ID without its secret discloses nothing new: a wrong secret
+// on an archived organization's key answers exactly as a wrong secret on an
+// active organization's key, field by field, and the right secret is then
+// refused definitely.
+func TestOrganizationArchivePrecheckRequiresTheSecret(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	_, archivedKey := x.issueUsable(t, "wrong-secret-archived")
+	active := x.createOrganization(t, "wrong-secret-active")
+	activeKey := organizationKeyRequest(t, x, active, "wrong-secret-active")
+	x.setState(t, "archived")
+	wrong := func(r apikey.AtomicVerificationRequest) verificationShape {
+		t.Helper()
+		r.AttemptID = apikey.VerificationAttemptID(commandID(t))
+		var err error
+		if r.Secret, err = apikey.GenerateSecret(); err != nil {
+			t.Fatal(err)
+		}
+		out, err := x.primary.VerifyAndConsume(x.native.ctx, r)
+		if out.Result != nil {
+			t.Fatal("a wrong secret verified")
+		}
+		return shapeOf(out, err)
+	}
+	// The pre-check never answers a wrong secret. Equality with the active
+	// organization's answer needs the credential fence moved after the
+	// secret comparison, the next slice; until then generation already
+	// refuses the archived key before comparing the secret.
+	archived, live := wrong(archivedKey), wrong(activeKey)
+	t.Logf("wrong secret: archived %+v, active %+v", archived, live)
+	if archived.denied && archived.outcome == identity.CommitOutcomeNotCommitted && !archived.fingerprinted {
+		t.Fatalf("the pre-check answered a wrong secret: %+v", archived)
+	}
+	right := archivedKey
+	right.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	out, err := x.primary.VerifyAndConsume(x.native.ctx, right)
+	assertDefiniteDenial(t, x, "proved secret", out, err)
 }

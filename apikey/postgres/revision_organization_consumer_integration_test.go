@@ -3,6 +3,7 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -85,7 +86,7 @@ func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = verify(selected, request)
-	disabledRow := shapeOf(out, err)
+	disabledRow, disabledRowReconciled := shapeOf(out, err), reconcileShape(t, ctx, selected, out)
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_api_keys.retained_revision SET enabled=true WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, request.ConfigurationID); err != nil {
 		t.Fatal(err)
 	}
@@ -105,9 +106,9 @@ func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 	// The withdrawn-configuration answer is the undisclosed reference: a
 	// disabled retained row and a revision past its cutoff must be
 	// indistinguishable from it on this profile.
-	withdrawn := withdrawnConfigurationShape(t, x, selected, currentRequest)
-	if disabledRow != withdrawn {
-		t.Fatalf("disabled retained row %+v is distinguishable from a withdrawn configuration %+v", disabledRow, withdrawn)
+	withdrawn, withdrawnReconciled := withdrawnConfigurationShape(t, x, selected, currentRequest)
+	if disabledRow != withdrawn || disabledRowReconciled != withdrawnReconciled {
+		t.Fatalf("disabled retained row %+v / reconcile %+v is distinguishable from a withdrawn configuration %+v / reconcile %+v", disabledRow, disabledRowReconciled, withdrawn, withdrawnReconciled)
 	}
 
 	timer := time.NewTimer(time.Until(until) + 10*time.Millisecond)
@@ -118,8 +119,17 @@ func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 	case <-timer.C:
 	}
 	out, err = verify(selected, request)
-	if cutoff := shapeOf(out, err); cutoff != withdrawn {
+	// The primary answer is indistinguishable. Reconciliation keeps one
+	// accepted difference: the past-cutoff attempt was never claimed, so it
+	// reconciles as a plain denial, while the claimed withdrawn attempt
+	// reconciles as its undisclosed answer.
+	cutoff, reconciled := shapeOf(out, err), reconcileShape(t, ctx, selected, out)
+	if cutoff != withdrawn {
 		t.Fatalf("retained key past the cutoff %+v is distinguishable from a withdrawn configuration %+v", cutoff, withdrawn)
+	}
+	neverClaimed := verificationShape{errType: fmt.Sprintf("%T", apikey.ErrDenied), denied: true}
+	if reconciled != neverClaimed || withdrawnReconciled != withdrawn {
+		t.Fatalf("reconcile differs beyond the never-claimed limit: past cutoff %+v, withdrawn %+v", reconciled, withdrawnReconciled)
 	}
 	if out, err := verify(selected, currentRequest); err != nil || out.Result == nil || !out.Result.ValidUntil.After(until) {
 		t.Fatal("retained cutoff denied or shortened the current organization key", err)
@@ -127,25 +137,37 @@ func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 }
 
 // verificationShape is everything a verification answer discloses: its
-// error class, attempt state, outcome and whether it carries a principal or
-// quota.
+// error class, attempt state, outcome and whether it carries a principal,
+// quota, claim fingerprint or original scope.
 type verificationShape struct {
-	errType             string
-	denied, unknown     bool
-	state               apikey.VerificationAttemptState
-	outcome             identity.CommitOutcome
-	principal, hasQuota bool
+	errType                    string
+	denied, unknown            bool
+	state                      apikey.VerificationAttemptState
+	outcome                    identity.CommitOutcome
+	principal, hasQuota        bool
+	fingerprinted, hasOriginal bool
 }
 
 func shapeOf(out apikey.AtomicVerificationResult, err error) verificationShape {
 	var unknown identity.UnknownCommitError
 	var debit apikey.ErrDebitOutcomeUnknown
-	return verificationShape{errType: fmt.Sprintf("%T", err), denied: errors.Is(err, apikey.ErrDenied), unknown: errors.As(err, &unknown) || errors.As(err, &debit), state: out.State, outcome: out.Outcome, principal: out.Result != nil, hasQuota: out.Quota != nil}
+	return verificationShape{errType: fmt.Sprintf("%T", err), denied: errors.Is(err, apikey.ErrDenied), unknown: errors.As(err, &unknown) || errors.As(err, &debit), state: out.State, outcome: out.Outcome, principal: out.Result != nil, hasQuota: out.Quota != nil, fingerprinted: out.Fingerprint != ([32]byte{}), hasOriginal: out.Original != (identity.RecoveryQuery{})}
+}
+
+// reconcileShape reconciles an answered attempt by the scope its answer
+// carries; an answer without a fingerprint has nothing to reconcile.
+func reconcileShape(t *testing.T, ctx context.Context, s *apikeypg.Service, out apikey.AtomicVerificationResult) verificationShape {
+	t.Helper()
+	if out.Fingerprint == ([32]byte{}) {
+		return verificationShape{errType: "unreconcilable"}
+	}
+	got, err := s.ReconcileVerifyAndConsume(ctx, apikey.VerificationReconcileQuery{AttemptID: out.AttemptID, TenantID: out.Original.TenantID, Fingerprint: out.Fingerprint, Original: out.Original})
+	return shapeOf(got, err)
 }
 
 // withdrawnConfigurationShape answers a fresh attempt while the tenant's
 // configuration row is disabled, then re-enables it.
-func withdrawnConfigurationShape(t *testing.T, x archiveFixture, s *apikeypg.Service, r apikey.AtomicVerificationRequest) verificationShape {
+func withdrawnConfigurationShape(t *testing.T, x archiveFixture, s *apikeypg.Service, r apikey.AtomicVerificationRequest) (verificationShape, verificationShape) {
 	t.Helper()
 	ctx, pool := x.native.ctx, x.native.pool
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_api_keys.configurations SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, r.ConfigurationID); err != nil {
@@ -153,13 +175,14 @@ func withdrawnConfigurationShape(t *testing.T, x archiveFixture, s *apikeypg.Ser
 	}
 	r.AttemptID = apikey.VerificationAttemptID(commandID(t))
 	out, err := s.VerifyAndConsume(ctx, r)
+	reconciled := reconcileShape(t, ctx, s, out)
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_api_keys.configurations SET enabled=true WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, r.ConfigurationID); err != nil {
 		t.Fatal(err)
 	}
 	if out.Result != nil || err == nil {
 		t.Fatal("a withdrawn configuration verified a key")
 	}
-	return shapeOf(out, err)
+	return shapeOf(out, err), reconciled
 }
 
 // assertRetainedDenied requires the definite native denial: no principal and

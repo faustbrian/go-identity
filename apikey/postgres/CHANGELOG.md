@@ -10,7 +10,9 @@
   superseded configuration, now gets the same undisclosed answer as a
   withdrawn configuration on every profile, so the cutoff is not disclosed; a
   retired retained revision stays a definite refusal. A storage failure while
-  observing such an attempt is unavailable, no longer a denial.
+  observing such an attempt is unavailable, no longer a denial. One limit
+  remains: `ReconcileVerifyAndConsume` still distinguishes the never-claimed
+  past-cutoff attempt from a withdrawn one, which was claimed.
 - `ErrRetryHorizonExpired` is now the domain `apikey.ErrRetryHorizonExpired`
   itself, so transports importing only the domain recognise a purged
   command's exact retry. Its text is now "apikey: retry horizon expired".

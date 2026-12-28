@@ -141,12 +141,12 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 	if err := p.restoreOriginal(ctx); err != nil {
 		return out, nativeError(ctx, err)
 	}
-	if !p.committedOriginal {
+	if p.refusable {
 		// Definite key-state refusals are answered before the attempt is
 		// claimed or executed. The in-Work fences stay as the fail-closed
 		// backstop for a change that races these checks; a retry then
 		// reaches them and gets the definite answer.
-		if err := s.definiteVerificationRefusal(ctx, r.TenantID, record, retainedIneligible); err != nil {
+		if err := s.definiteVerificationRefusal(ctx, r.TenantID, record, digest, retainedIneligible); err != nil {
 			if errors.Is(err, apikey.ErrDenied) {
 				out.State, out.Outcome = apikey.VerificationAttemptNotDebited, identity.CommitOutcomeNotCommitted
 			}
@@ -181,6 +181,15 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 					out.State, out.Outcome = apikey.VerificationAttemptNotDebited, identity.CommitOutcomeNotCommitted
 					return out, apikey.ErrDenied
 				}
+			}
+			// On an unlimited profile the withdrawn-configuration answer
+			// carries the claim's fingerprint and original scope, so this one
+			// does too; on a finite profile both stay zero. Reconciliation
+			// still tells them apart: this attempt is never claimed, while
+			// the withdrawn one was claimed through Execute. That limit is
+			// accepted, since claiming here would submit a command.
+			if fp != ([32]byte{}) && s.config().Configuration.Spec().Quota != apikey.QuotaTokenBucket {
+				out.Fingerprint, out.Original = fp, p.query()
 			}
 			return s.unknownVerification(out)
 		}
@@ -223,14 +232,34 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 // revision past its cutoff. That undisclosed answer is a deliberate
 // non-disclosure contract, not a misclassified refusal: do not turn it into
 // a definite denial here.
-func (s *Service) definiteVerificationRefusal(ctx context.Context, tenant identity.TenantID, record *apikey.Record, retainedIneligible bool) error {
+//
+// The refusal is answered only to a caller that proved the key: the
+// presented secret must match the stored digest first. Without that proof
+// the attempt takes the existing path, so knowing a key ID alone discloses
+// nothing new about its owner.
+func (s *Service) definiteVerificationRefusal(ctx context.Context, tenant identity.TenantID, record *apikey.Record, presented apikey.Digest, retainedIneligible bool) error {
 	if retainedIneligible || record == nil || record.Owner.Spec().Kind != apikey.OwnerOrganization {
 		return nil
 	}
 	if _, err := s.configurationAuthority(ctx, tenant); err != nil {
 		return nil
 	}
+	if proved, err := s.presentedSecretMatches(ctx, tenant, *record, presented); err != nil || !proved {
+		return nil
+	}
 	return s.currentOrganizationCredential(ctx, tenant, *record)
+}
+
+// presentedSecretMatches compares the presented digest with the stored one
+// in constant time, without a lock; Work still compares under its lock.
+func (s *Service) presentedSecretMatches(ctx context.Context, tenant identity.TenantID, record apikey.Record, presented apikey.Digest) (bool, error) {
+	var pepper int64
+	var stored []byte
+	err := s.pool.Raw().QueryRow(ctx, `SELECT pepper_version,lookup_digest FROM identity_api_keys.keys WHERE tenant_id=$1 AND configuration_id=$2 AND key_id=$3`, string(tenant), record.ConfigurationID, string(record.ID)).Scan(&pepper, &stored)
+	if err != nil || len(stored) != 32 || pepper < 0 || pepper > 4294967295 {
+		return false, err
+	}
+	return presented.Equal(apikey.Digest{PepperVersion: uint32(pepper), Sum: [32]byte(stored)}), nil
 }
 
 // retainedRevisionRetired reports that the tenant holds no retained row for
@@ -490,10 +519,10 @@ func (p *verificationPhase) restoreOriginal(ctx context.Context) error {
 			return err
 		}
 	}
+	p.refusable = observed.Validate() == nil && (observed.Absent || observed.Record.Outcome == identity.CommitOutcomeNotCommitted)
 	if observed.Absent {
 		return nil
 	}
-	p.committedOriginal = observed.Record.Outcome == identity.CommitOutcomeCommitted
 	feature := kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: verificationBindingOperation(p.binding)}
 	wire, generation, err := p.coordinator.QueryFeaturePreparation(ctx, q, caller, feature, p)
 	defer clear(wire)

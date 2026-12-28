@@ -35,9 +35,10 @@ type verificationPhase struct {
 	applied             bool
 	changed             bool
 	resultRecord        *apikey.Record
-	// committedOriginal reports that this attempt's original command already
-	// committed, so its replay must not be replaced by a current refusal.
-	committedOriginal bool
+	// refusable reports that the attempt's original observation validated
+	// and showed no claim or a terminal non-commit, so a definite current
+	// refusal cannot hide a pending or committed original.
+	refusable bool
 }
 
 // Scalar projections avoid accidentally invoking an owner's redacted encoder.
