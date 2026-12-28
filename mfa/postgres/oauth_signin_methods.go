@@ -33,7 +33,7 @@ func ReadOAuthSigninCompletableMethods(ctx context.Context, pool *database.Pool,
 	ctx, stop := context.WithTimeout(ctx, maximumDuration)
 	defer stop()
 	var totp bool
-	if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=2 AND confirmed_at IS NOT NULL)`, string(tenant), string(user)).Scan(&totp); err != nil {
+	if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=2 AND confirmed_at IS NOT NULL AND encrypted_secret IS NOT NULL)`, string(tenant), string(user)).Scan(&totp); err != nil {
 		if cause := identity.CallerCause(ctx); cause != nil {
 			return nil, cause
 		}
