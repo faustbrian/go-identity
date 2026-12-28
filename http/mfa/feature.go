@@ -179,7 +179,10 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = wire
+		op.Wire, err = withVariantRefusalWire(wire)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
 		operations = append(operations, op)
 	}
 	if c.Disable != nil {
@@ -461,7 +464,10 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = wire
+		op.Wire, err = withVariantRefusalWire(wire)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
 		operations = append(operations, op)
 	}
 	if c.URI != nil {

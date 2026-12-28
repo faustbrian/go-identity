@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -255,12 +256,17 @@ func TestSecurityKeyStepUpHTTPFeatureRoutes(t *testing.T) {
 	config := securityKeyStepUpHTTPConfig(t, owner, c, clock)
 	options, _, _, _ := securityKeyAssertFixture(t)
 	for name, features := range map[string]FeatureConfig{
+		"login only":           {SecurityKeyAssertOptions: &options},
 		"step-up only":         {SecurityKeyStepUp: &config},
 		"beside the login arm": {SecurityKeyStepUp: &config, SecurityKeyAssertOptions: &options},
 	} {
 		feature, err := NewFeature(features)
 		if err != nil {
 			t.Fatal("security-key step-up feature refused", name, err)
+		}
+		assertVariantRefusalWire(t, feature, name, securityKeyAssertOptionsOperation, securityKeyAssertVerifyOperation)
+		if name == "login only" {
+			continue
 		}
 		ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 		if err != nil {
@@ -314,7 +320,7 @@ func TestSecurityKeyAssertVerifyLoginArmRefusesVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	serve := func(variant *string) int {
-		r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/mfa/security-key-assert-verify", strings.NewReader(string(body)))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/security-key-assert-verify", strings.NewReader(string(body)))
 		r.RequestURI = r.URL.RequestURI()
 		r.RemoteAddr = "127.0.0.1:4242"
 		r.Header.Set("Content-Type", "application/json")
@@ -335,5 +341,90 @@ func TestSecurityKeyAssertVerifyLoginArmRefusesVariants(t *testing.T) {
 	}
 	if serve(nil); calls == 0 {
 		t.Fatal("the well-formed control request never reached the native owner")
+	}
+}
+
+// The security-key and OTP routes dispatch by the X-MFA-Variant value: no
+// header reaches login, one singleton "step-up" reaches step-up, and every
+// other value, such as a future "oauth" variant, a duplicate or a variant
+// whose arm is not configured, is refused 400 with neither arm called.
+func TestStepUpDispatchRoutesByVariantValue(t *testing.T) {
+	type arms struct{ login, stepup int }
+	cases := []struct {
+		name          string
+		header        http.Header
+		login, stepup bool
+		want          arms
+		refused       bool
+	}{
+		{name: "absent", header: http.Header{}, login: true, stepup: true, want: arms{login: 1}},
+		{name: "step-up", header: http.Header{"X-Mfa-Variant": {"step-up"}}, login: true, stepup: true, want: arms{stepup: 1}},
+		{name: "oauth", header: http.Header{"X-Mfa-Variant": {"oauth"}}, login: true, stepup: true, refused: true},
+		{name: "case", header: http.Header{"X-Mfa-Variant": {"Step-Up"}}, login: true, stepup: true, refused: true},
+		{name: "empty", header: http.Header{"X-Mfa-Variant": {""}}, login: true, stepup: true, refused: true},
+		{name: "repeated", header: http.Header{"X-Mfa-Variant": {"step-up", "step-up"}}, login: true, stepup: true, refused: true},
+		{name: "split", header: http.Header{"X-Mfa-Variant": {"step-up"}, "x-mfa-variant": {"step-up"}}, login: true, stepup: true, refused: true},
+		{name: "no-login-arm", header: http.Header{}, stepup: true, refused: true},
+		{name: "no-step-up-arm", header: http.Header{"X-Mfa-Variant": {"step-up"}}, login: true, refused: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := arms{}
+			h := &stepUpDispatch{}
+			if tc.login {
+				h.login = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { got.login++; w.WriteHeader(http.StatusNoContent) })
+			}
+			if tc.stepup {
+				h.stepup = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { got.stepup++; w.WriteHeader(http.StatusNoContent) })
+			}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/security-key-assert-verify", nil)
+			r.Header = tc.header
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if tc.refused {
+				if w.Code != http.StatusBadRequest || got != (arms{}) || w.Body.String() != "{\"error\":\"invalid_request\"}\n" || w.Header().Get("Cache-Control") != "no-store" {
+					t.Fatal("dispatch did not refuse the variant itself", w.Code, got, w.Body.String())
+				}
+				return
+			}
+			if w.Code != http.StatusNoContent || got != tc.want {
+				t.Fatal("dispatch chose the wrong arm", w.Code, got)
+			}
+		})
+	}
+}
+
+// assertVariantRefusalWire checks that every listed operation present in the
+// feature publishes stepUpDispatch's bare 400 refusal beside its own failure.
+func assertVariantRefusalWire(t *testing.T, feature identityhttp.Feature, name string, ids ...string) {
+	t.Helper()
+	seen := 0
+	for _, op := range feature.Operations() {
+		if !slices.Contains(ids, op.Record.OperationID) {
+			continue
+		}
+		seen++
+		var definition map[string]any
+		if op.Wire == nil || json.Unmarshal(op.Wire.Definition, &definition) != nil {
+			t.Fatal("dispatch route has no wire", name, op.Record.OperationID)
+		}
+		schema, _ := definition["responses"].(map[string]any)["400"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+		branches, _ := schema["oneOf"].([]any)
+		found := false
+		for _, branch := range branches {
+			b, _ := branch.(map[string]any)
+			required, _ := b["required"].([]any)
+			properties, _ := b["properties"].(map[string]any)
+			errorField, _ := properties["error"].(map[string]any)
+			if b["additionalProperties"] == false && len(required) == 1 && required[0] == "error" && len(properties) == 1 && errorField["const"] == "invalid_request" {
+				found = true
+			}
+		}
+		if len(branches) != 2 || !found {
+			t.Fatal("the dispatch's bare 400 refusal is not in the published schema", name, op.Record.OperationID, schema)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no dispatch route was published", name)
 	}
 }

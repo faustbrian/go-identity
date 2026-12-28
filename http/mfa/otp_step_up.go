@@ -468,26 +468,32 @@ func deliveryStateName(state delivery.DeliveryState) string {
 	return "unknown"
 }
 
-// stepUpDispatch routes an OTP or security-key route's request by its
-// X-MFA-Variant header: a request naming any variant goes to the step-up
-// arm, which accepts only the singleton "step-up"; one without the header
-// goes to the login arm, which refuses any variant. A missing arm leaves its
-// requests to the other, which refuses them. It routes on the header's
-// presence, not its value: a route that gains another variant (such as an
-// OAuth completion variant on the security-key verify route) must route by
-// value instead, or that variant reaches the step-up arm and is refused.
+// stepUpDispatch routes an OTP or security-key route's request by the value
+// of its X-MFA-Variant header: no header goes to the login arm, one singleton
+// "step-up" value goes to the step-up arm, and anything else, including a
+// variant the route does not serve or an arm the feature did not configure, is
+// refused 400 here. Each arm still refuses a variant it does not own, so a
+// request never reaches an arm on the strength of the header alone.
 type stepUpDispatch struct{ login, stepup http.Handler }
 
 func (h *stepUpDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	variant := false
-	for name := range r.Header {
+	present, stepUp := false, false
+	for name, values := range r.Header {
 		if strings.EqualFold(name, "X-MFA-Variant") {
-			variant = true
+			stepUp = !present && len(values) == 1 && values[0] == "step-up"
+			present = true
 		}
 	}
-	if variant && h.stepup != nil || h.login == nil {
-		h.stepup.ServeHTTP(w, r)
+	selected := h.login
+	if present {
+		selected = nil
+		if stepUp {
+			selected = h.stepup
+		}
+	}
+	if selected == nil {
+		writeVariantRefusal(w)
 		return
 	}
-	h.login.ServeHTTP(w, r)
+	selected.ServeHTTP(w, r)
 }

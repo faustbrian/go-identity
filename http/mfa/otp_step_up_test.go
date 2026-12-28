@@ -268,12 +268,17 @@ func TestOTPActiveStepUpHTTPFeatureRoutes(t *testing.T) {
 	config := otpStepUpHTTPConfig(t, owner, c, clock)
 	send, _, _, _ := otpSendFixture(t)
 	for name, features := range map[string]FeatureConfig{
+		"login only":           {OTPSend: &send},
 		"step-up only":         {OTPActiveStepUp: &config},
 		"beside the login arm": {OTPActiveStepUp: &config, OTPSend: &send},
 	} {
 		feature, err := NewFeature(features)
 		if err != nil {
 			t.Fatal("OTP step-up feature refused", name, err)
+		}
+		assertVariantRefusalWire(t, feature, name, "identity.mfa.otp-send", "identity.mfa.otp-verify")
+		if name == "login only" {
+			continue
 		}
 		ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 		if err != nil {

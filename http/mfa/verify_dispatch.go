@@ -61,20 +61,26 @@ func (h *verifyDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !valid || selected == nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Pragma", "no-cache")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		for name := range w.Header() {
-			if strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Trailer") || strings.HasPrefix(name, http.TrailerPrefix) {
-				delete(w.Header(), name)
-			}
-		}
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("{\"error\":\"invalid_request\"}\n"))
+		writeVariantRefusal(w)
 		return
 	}
 	selected.ServeHTTP(w, r)
+}
+
+// writeVariantRefusal answers a request whose X-MFA-Variant selects no
+// configured arm with a credential-free 400 invalid_request.
+func writeVariantRefusal(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	for name := range w.Header() {
+		if strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Trailer") || strings.HasPrefix(name, http.TrailerPrefix) {
+			delete(w.Header(), name)
+		}
+	}
+	w.WriteHeader(http.StatusBadRequest)
+	_, _ = w.Write([]byte("{\"error\":\"invalid_request\"}\n"))
 }
 
 func (h *verifyDispatch) WithOperationMiddleware(m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {

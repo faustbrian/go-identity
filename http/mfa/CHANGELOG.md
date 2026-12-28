@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The OTP and security-key routes that carry a step-up arm now dispatch
+  by the `X-MFA-Variant` value: no header reaches the login arm, a
+  singleton `step-up` reaches the step-up arm, and any other value, a
+  repeated header or a variant whose arm is not configured is refused
+  `400 invalid_request` before either arm runs. Each such route's
+  published 400 schema admits that bare refusal beside its own failure.
+
 - Add the security-key step-up arms (`FeatureConfig.SecurityKeyStepUp`,
   `NewSecurityKeyStepUpOptionsHandler`, `NewSecurityKeyStepUpVerifyHandler`):
   the singleton `X-MFA-Variant: step-up` arms of

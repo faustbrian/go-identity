@@ -130,3 +130,28 @@ func mergeStepUpWire(base, active *identityhttp.WireOperation, origins []identit
 	}
 	return &merged, nil
 }
+
+// withVariantRefusalWire admits stepUpDispatch's bare 400 refusal, written
+// before either arm runs, beside the route's own 400 failure.
+func withVariantRefusalWire(w *identityhttp.WireOperation) (*identityhttp.WireOperation, error) {
+	var d map[string]any
+	if w == nil || json.Unmarshal(w.Definition, &d) != nil || d == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	responses, _ := d["responses"].(map[string]any)
+	refusal, _ := responses["400"].(map[string]any)
+	content, _ := refusal["content"].(map[string]any)
+	media, _ := content["application/json"].(map[string]any)
+	if media == nil || media["schema"] == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	variantError := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"const": "invalid_request"}}}
+	media["schema"] = map[string]any{"oneOf": []any{media["schema"], variantError}}
+	definition, err := json.Marshal(d)
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	out := *w
+	out.Definition = definition
+	return &out, nil
+}
