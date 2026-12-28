@@ -343,10 +343,10 @@ func compileMessage(message Message) (compiledMessage, error) {
 	if len(message.Template) == 0 || len(message.Template) > 8192 || !utf8.ValidString(message.Template) || !validSchema(message.Placeholders) {
 		return compiledMessage{}, bad
 	}
-	// These names only authorize parsing. Execute is never called, and every
-	// AST node/argument is checked below before becoming a closed compiled part.
-	placeholder := func(...string) string { return "" }
-	parsed, err := template.New("message").Funcs(template.FuncMap{"value": placeholder, "plural": placeholder, "select": placeholder}).Parse(message.Template)
+	// These names only authorize parsing. Execute is never called, so the
+	// bound function is never invoked, and every AST node/argument is checked
+	// below before becoming a closed compiled part.
+	parsed, err := template.New("message").Funcs(template.FuncMap{"value": fmt.Sprint, "plural": fmt.Sprint, "select": fmt.Sprint}).Parse(message.Template)
 	if err != nil || len(parsed.Templates()) != 1 || parsed.Tree == nil || parsed.Tree.Root.Position() != 0 || len(parsed.Tree.Root.Nodes) == 0 || len(parsed.Tree.Root.Nodes) > 256 {
 		return compiledMessage{}, bad
 	}
