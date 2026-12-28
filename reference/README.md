@@ -5868,17 +5868,23 @@ timeout must be less than the lease. `Native` selects the deployment namespace,
 stable replay secret, risk policy, complete retained digest-key history,
 canonical `rediss://DNS:port` endpoint, TLS name/preferences, explicit PEM trust,
 opaque copied credential, bounded native timeout/pool and the native topology:
-`standalone`, `replicated-primary` or `cluster-single-shard`.
+`standalone`, `replicated-primary`, `cluster-single-shard`, `cluster` or
+`cluster-replicated`. The two routed cluster profiles also need
+`Native.ClusterHosts`, the hostnames every primary and replica announces.
 The primary receives those exact namespace/secret/policy/key values internally.
 To rotate digest keys, put the new version first and keep every old version
 configured until its history has left journal replay: recovery that replays
 history naming a removed version fails with `risk.ErrInvalidCounterCommand`.
 Replay needs at least one hour of journal coverage, but when old history stops
 being replayed is not proven, so do not retire an old key yet.
-The two non-standalone topology tests need separate fixture leases: run
+The non-standalone topology tests need separate fixture leases: run
 `TestReferenceVelocityReplicatedPrimaryTopology` under
-`testenv -services=valkey-tls`, and `TestReferenceVelocityClusterSingleShardTopology`
-under `testenv -services=valkey-tls-cluster`.
+`testenv -services=valkey-tls`, `TestReferenceVelocityClusterSingleShardTopology`
+under `testenv -services=valkey-tls-cluster`, and
+`TestReferenceVelocityClusterTopology` and
+`TestReferenceVelocityClusterReplicatedTopology` under
+`testenv -services=valkey-tls-cluster3,valkey-tls-cluster3-replicas`. CI runs
+the last three in the `reference-topology` job.
 
 Construction performs no network IO or migration. Explicitly install the
 returned `MigrationSource()` using the existing `go-migrations/v3` PostgreSQL

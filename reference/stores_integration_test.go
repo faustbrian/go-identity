@@ -270,10 +270,23 @@ func newLiveStoresAuthenticationWindow(t *testing.T, ctx context.Context, instal
 // valkey-tls-cluster for cluster-single-shard) instead of the standalone port.
 func newLiveStoresTopology(t *testing.T, ctx context.Context, topology string) liveStores {
 	t.Helper()
-	if topology != riskvalkey.TopologyReplicatedPrimary && topology != riskvalkey.TopologyClusterSingleShard {
+	if topology != riskvalkey.TopologyReplicatedPrimary && topology != riskvalkey.TopologyClusterSingleShard && topology != riskvalkey.TopologyCluster && topology != riskvalkey.TopologyClusterReplicated {
 		t.Fatal("unsupported fixture topology")
 	}
 	return newLiveStoresWithValkey(t, ctx, true, 5*time.Minute, false, topology)
+}
+
+// referenceValkeyTopologyPrefix names the testenv environment prefix of the
+// fixture serving topology: the routed cluster profiles have leases of their
+// own beside valkey-tls.
+func referenceValkeyTopologyPrefix(topology string) string {
+	switch topology {
+	case riskvalkey.TopologyCluster:
+		return "VALKEY_TLS_CLUSTER3_"
+	case riskvalkey.TopologyClusterReplicated:
+		return "VALKEY_TLS_CLUSTER3R_"
+	}
+	return "VALKEY_TLS_"
 }
 
 func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, window time.Duration, durable bool, topology string) liveStores {
@@ -386,16 +399,21 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		c.Velocity.Native.Timeout, c.Velocity.Native.PoolSize, c.Velocity.Native.Topology = time.Second, 4, "standalone"
 	}
 	if topology != "" {
-		endpoint := os.Getenv("VALKEY_TLS_ENDPOINT")
+		prefix := referenceValkeyTopologyPrefix(topology)
+		endpoint := os.Getenv(prefix + "ENDPOINT")
 		if !strings.HasPrefix(endpoint, "rediss://localhost:") {
-			t.Fatal("explicit testenv TLS Valkey topology fixture required")
+			t.Fatal("explicit testenv TLS Valkey topology fixture required", prefix)
 		}
-		credential, err := riskvalkey.NewCredential("default", bytes.TrimSpace(read("VALKEY_TLS_PASSWORD_FILE")))
+		credential, err := riskvalkey.NewCredential("default", bytes.TrimSpace(read(prefix+"PASSWORD_FILE")))
 		if err != nil {
 			t.Fatal("invalid topology fixture credential")
 		}
-		c.Velocity.Native.Endpoint, c.Velocity.Native.TLS, c.Velocity.Native.TrustPEM, c.Velocity.Native.Credential = endpoint, &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, read("VALKEY_TLS_CA_FILE"), credential
+		c.Velocity.Native.Endpoint, c.Velocity.Native.TLS, c.Velocity.Native.TrustPEM, c.Velocity.Native.Credential = endpoint, &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, read(prefix+"CA_FILE"), credential
 		c.Velocity.Native.Timeout, c.Velocity.Native.PoolSize, c.Velocity.Native.Topology = time.Second, 4, topology
+		if topology == riskvalkey.TopologyCluster || topology == riskvalkey.TopologyClusterReplicated {
+			// Every fixture node announces localhost, the configured host.
+			c.Velocity.Native.ClusterHosts = []string{"localhost"}
+		}
 	}
 	selected := c
 	if durable {
