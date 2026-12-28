@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestNativeOTPUserAnonymizeErasure(t *testing.T) {
@@ -72,8 +74,19 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 			t.Fatal("erasure migration", m.Version(), err)
 		}
 	}
+	// Delivery origins are installed, so the erasure must also reach the
+	// subject-less challenges they link: readiness waits for that step.
+	if err := VerifyUserAnonymizeErasureSchema(ctx, db, "otp_store"); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("readiness accepted origins without the origin erasure", err)
+	}
+	installOTPAnonymizeOriginErasure(t, ctx, db)
 	if err := VerifyUserAnonymizeErasureSchema(ctx, db, "otp_store"); err != nil {
 		t.Fatal("installed erasure guards not verified", err)
+	}
+	var anonymousOriginal string
+	if err := db.QueryRow(ctx, `SELECT o.challenge_id FROM otp_store.user_anonymize_delivery_origins o JOIN otp_store.challenges c USING(tenant_id,challenge_id)
+ WHERE o.tenant_id=$1 AND o.user_id=$2 AND c.subject_id=''`, tenant, user).Scan(&anonymousOriginal); err != nil {
+		t.Fatal("the native anonymous send recorded no origin for its recipient", err)
 	}
 
 	// Real challenge rows, cloned from the committed native send under fresh
@@ -266,6 +279,16 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	if len(seen) != 3 || snapshot(live) == liveBefore {
 		t.Fatal("not every challenge of the anonymized user was erased", seen)
 	}
+	// The native anonymous send's challenge has no subject; its origin links
+	// it to the user, so it is erased too and the origin no longer names them.
+	var originalState string
+	var originalAnonymized bool
+	var userOrigins int
+	if err := db.QueryRow(ctx, `SELECT state,anonymized_at IS NOT NULL AND send_family_digest IS NULL,(SELECT count(*) FROM otp_store.user_anonymize_delivery_origins WHERE tenant_id=$1 AND user_id=$2)
+ FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$3`, tenant, user, anonymousOriginal).Scan(&originalState, &originalAnonymized, &userOrigins); err != nil ||
+		originalState != "revoked" || !originalAnonymized || userOrigins != 0 {
+		t.Fatal("the user's anonymous-send challenge or its origin survived the erasure", originalState, originalAnonymized, userOrigins, err)
+	}
 	var liveState string
 	if err := db.QueryRow(ctx, `SELECT state FROM otp_store.challenges WHERE challenge_id=$1`, live).Scan(&liveState); err != nil || liveState != "revoked" {
 		t.Fatal("the live challenge was not revoked", liveState, err)
@@ -419,6 +442,7 @@ func testNativeOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Co
 	if _, err := db.Exec(ctx, `DELETE FROM otp_store.lockouts WHERE kind='subject' AND scope_digest=$1`, subject.digest[:]); err == nil {
 		t.Fatal("one ledger row deleted a second subject lockout")
 	}
+	proveOriginLinkedOTPAnonymizeErasure(t, ctx, db, pool, completion, clone, admit, snapshot, other)
 	// Restoring an original guard must fail readiness.
 	base, err := guardBody(challengeSchemaSQL, "guard_challenge")
 	if err != nil {
@@ -531,6 +555,178 @@ func installOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Conn)
 	install(UserAnonymizeErasureMigrationSource{Schema: "otp_store", Version: 120})
 	if err := VerifyUserAnonymizeErasureSchema(ctx, db, "otp_store"); err != nil {
 		t.Fatal("installed erasure schema not verified", err)
+	}
+}
+
+// installOTPAnonymizeOriginErasure installs the origin erasure step and
+// proves its install check refuses any guard it does not expect.
+func installOTPAnonymizeOriginErasure(t *testing.T, ctx context.Context, db *pgx.Conn) {
+	t.Helper()
+	steps, err := (UserAnonymizeOriginErasureMigrationSource{Schema: "otp_store", Version: 121}).Load(ctx)
+	if err != nil || len(steps) != 1 {
+		t.Fatal(err)
+	}
+	expected, err := userAnonymizeOriginErasureGuards()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(why, body string, guard string) {
+		t.Helper()
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `CREATE OR REPLACE FUNCTION otp_store.`+guard+`() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $guard$`+strings.ReplaceAll(body, "@schema@", `"otp_store"`)+`$guard$`); err != nil {
+			t.Fatal(err)
+		}
+		var pg *pgconn.PgError
+		if _, err := tx.Exec(ctx, steps[0].UpSQL()); !errors.As(err, &pg) || pg.Code != "55000" {
+			t.Fatal("the origin erasure installed over "+why, err)
+		}
+	}
+	refused("an altered challenge guard", expected.challenge+"\n", "guard_challenge")
+	refused("an altered origin guard", expected.origin+"\n", "guard_delivery_origin")
+	if _, err := db.Exec(ctx, steps[0].UpSQL()); err != nil {
+		t.Fatal("origin erasure migration", err)
+	}
+	var pg *pgconn.PgError
+	if _, err := db.Exec(ctx, steps[0].UpSQL()); !errors.As(err, &pg) || pg.Code != "55000" {
+		t.Fatal("the origin erasure re-ran over its own guards", err)
+	}
+}
+
+// proveOriginLinkedOTPAnonymizeErasure erases a user whose only OTP custody
+// is subject-less challenges a delivery origin links to them: a live one and
+// one reserved by a pending consuming command. Completion waits for that
+// command, routes it, lets the owner hook confirm it for this user only, then
+// revokes and anonymizes both challenges and deletes the user's origins,
+// leaving another user's origin-linked challenge untouched. The guards admit
+// only those transitions.
+func proveOriginLinkedOTPAnonymizeErasure(t *testing.T, ctx context.Context, db *pgx.Conn, pool *database.Pool, completion *AnonymizedOTPCompletion,
+	clone func(string, byte, bool) string, admit func(string, identity.CascadeID), snapshot func(string) string, other string) {
+	t.Helper()
+	const tenant, linked = "AAAAAAAAAAAAAAAAAAAAAQ", "AAAAAAAAAAAAAAAAAAAABw"
+	if _, err := db.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, tenant, linked); err != nil {
+		t.Fatal(err)
+	}
+	origin := func(challenge, user string) {
+		t.Helper()
+		if _, err := db.Exec(ctx, `INSERT INTO otp_store.user_anonymize_delivery_origins(tenant_id,user_id,command_id,command_purpose,command_fingerprint,command_generation,challenge_id,effect_id,effect_index)
+ SELECT c.tenant_id,$2,c.issue_command_id,c.issue_command_purpose,c.issue_fingerprint,1,c.challenge_id,encode(pg_catalog.sha256(pg_catalog.convert_to(c.challenge_id,'UTF8')),'hex'),0
+ FROM otp_store.challenges c WHERE c.tenant_id=$1 AND c.challenge_id=$3`, tenant, user, challenge); err != nil {
+			t.Fatal("origin fixture", err)
+		}
+	}
+	live, reserved, foreign := clone("", 98, false), clone("", 99, false), clone("", 101, false)
+	origin(live, linked)
+	origin(reserved, linked)
+	origin(foreign, other)
+	consumer := otpCommand(t, ctx, db, tenant, 100)
+	if _, err := db.Exec(ctx, `UPDATE otp_store.challenges SET state='reserved',version=version+1,used_attempts=1,consumer_command_id=$2,consumer_purpose='identity.otp.send',
+ consumer_fingerprint=pg_catalog.sha256($2),consumer_generation=1,consumer_attempt_id='AQEBAQEBAQEBAQEBAQEBAQ',consumer_attempt_fingerprint=pg_catalog.sha256('attempt'),
+ consumer_issuer_version=1,reserved_at=pg_catalog.clock_timestamp(),consumer_envelope='\x01',consumer_owner='identity/otp',consumer_record_requirement=1,consumer_subject_requirement=1
+ WHERE challenge_id=$1`, reserved, consumer); err != nil {
+		t.Fatal("reserve the origin-linked challenge", err)
+	}
+	if _, err := db.Exec(ctx, `WITH instant AS MATERIALIZED(SELECT pg_catalog.clock_timestamp() AS now) UPDATE identity.commands SET state='pending',generation=1,attempt=1,
+ lease_owner=$1,lease_until=instant.now-interval '1 second',heartbeat_at=instant.now,created_at=instant.now,updated_at=instant.now FROM instant WHERE command_id=$1`, consumer); err != nil {
+		t.Fatal("leave the consuming command pending", err)
+	}
+	// Without the user in the erasure ledger no origin may be deleted.
+	if _, err := db.Exec(ctx, `DELETE FROM otp_store.user_anonymize_delivery_origins WHERE user_id=$1`, linked); err == nil {
+		t.Fatal("an origin of a user outside the erasure ledger was deleted")
+	}
+	cascade, _ := identity.NewCascadeID()
+	admit(linked, cascade)
+	if _, err := db.Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, linked); err != nil {
+		t.Fatal(err)
+	}
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: linked, CascadeID: cascade, Generation: 1}
+	liveBefore, reservedBefore, foreignBefore := snapshot(live), snapshot(reserved), snapshot(foreign)
+	waiting, err := completion.Complete(ctx, scope)
+	if err != nil || waiting.State != OTPAnonymizationRemaining || snapshot(live) != liveBefore || snapshot(reserved) != reservedBefore {
+		t.Fatal("anonymization erased an origin-linked challenge under a pending consuming command", waiting.State, err)
+	}
+	consumerID := identity.CommandID(base64.RawURLEncoding.EncodeToString(consumer))
+	claimed := identity.FeatureOperation{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-signin-anonymous", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequirement(1), SubjectRequirement: identity.FeatureSubjectRequirement(1)}
+	completion.operationOf = func(_ context.Context, _ pgx.Tx, command identity.CommandID) (identity.FeatureOperation, error) {
+		if command != consumerID {
+			return identity.FeatureOperation{}, identity.ForbiddenError{}
+		}
+		return claimed, nil
+	}
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := completion.ReadUserAnonymizePendingConsumers(ctx, tx, scope, 16)
+	if err != nil || len(listed) != 1 || listed[0] != (UserAnonymizePendingConsumer{CommandID: consumerID, Route: UserAnonymizeOTPConsumerRoute{Owner: "identity/otp", OperationID: "identity.otp.send", Schema: "identity-otp-signin-anonymous", SchemaVersion: 1, Record: 1, Subject: 1}}) {
+		_ = tx.Rollback(ctx)
+		t.Fatal("the origin-linked pending consumer was not routed", listed, err)
+	}
+	// The kernel recovery's owner hook confirms the challenge for this user,
+	// and for no one else.
+	confirmed, err := completion.LockUserAnonymizeOTPConsumer(ctx, tx, scope, consumerID)
+	_ = tx.Rollback(ctx)
+	if err != nil || confirmed != reserved {
+		t.Fatal("the owner hook did not confirm the origin-linked reservation", confirmed, err)
+	}
+	tx, err = pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = completion.LockUserAnonymizeOTPConsumer(ctx, tx, kernel.UserAnonymizeCascadeScope{TenantID: tenant, UserID: identity.UserID(other), CascadeID: cascade, Generation: 1}, consumerID)
+	_ = tx.Rollback(ctx)
+	if !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("the owner hook confirmed another user's origin-linked reservation", err)
+	}
+	if _, err := db.Exec(ctx, `WITH instant AS MATERIALIZED(SELECT pg_catalog.clock_timestamp() AS now) UPDATE identity.commands SET state='aborted',updated_at=instant.now,result_version=1,terminal_class='denied',result=$1,terminal_at=instant.now FROM instant WHERE command_id=$1`, consumer); err != nil {
+		t.Fatal("end the consuming journal", err)
+	}
+	done, err := completion.Complete(ctx, scope)
+	if err != nil || done.State != OTPAnonymizationApplied || done.Acknowledgement.Record().Status != identity.LifecycleAcknowledgementApplied {
+		t.Fatal("origin-linked anonymization did not apply", done.State, err)
+	}
+	for _, id := range []string{live, reserved} {
+		var state string
+		var erased bool
+		if err := db.QueryRow(ctx, `SELECT state,anonymized_at IS NOT NULL AND send_family_digest IS NULL AND consumer_envelope IS NULL AND consumer_owner IS NULL FROM otp_store.challenges WHERE challenge_id=$1`, id).Scan(&state, &erased); err != nil || state != "revoked" || !erased {
+			t.Fatal("an origin-linked challenge kept live or attributable custody", id, state, erased, err)
+		}
+	}
+	var origins, foreignOrigins int
+	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.user_anonymize_delivery_origins WHERE user_id=$1),(SELECT count(*) FROM otp_store.user_anonymize_delivery_origins WHERE user_id=$2 AND challenge_id=$3)`, linked, other, foreign).Scan(&origins, &foreignOrigins); err != nil || origins != 0 || foreignOrigins != 1 {
+		t.Fatal("the erased user's origins survived, or another user's was deleted", origins, foreignOrigins, err)
+	}
+	if snapshot(foreign) != foreignBefore {
+		t.Fatal("another user's origin-linked challenge changed")
+	}
+	// A later origin of the erased user is deletable only once its challenge
+	// is anonymized; nothing else about an origin can change.
+	fresh := clone("", 102, false)
+	origin(fresh, linked)
+	// An origin never reaches a challenge with a subject of its own: another
+	// user's challenge stays out of the erased user's anonymization.
+	owned := clone(other, 103, false)
+	origin(owned, linked)
+	if _, err := db.Exec(ctx, `UPDATE otp_store.challenges SET state='revoked',terminal_at=pg_catalog.clock_timestamp(),version=version+1 WHERE challenge_id=$1`, owned); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE otp_store.challenges SET state='revoked',terminal_at=pg_catalog.clock_timestamp(),version=version+1 WHERE challenge_id=$1`, foreign); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`DELETE FROM otp_store.user_anonymize_delivery_origins WHERE challenge_id='` + fresh + `'`,
+		`DELETE FROM otp_store.user_anonymize_delivery_origins WHERE challenge_id='` + foreign + `'`,
+		`UPDATE otp_store.user_anonymize_delivery_origins SET user_id='` + linked + `' WHERE challenge_id='` + foreign + `'`,
+		`TRUNCATE otp_store.user_anonymize_delivery_origins`,
+		`UPDATE otp_store.challenges SET version=version+1,send_family_digest=NULL,anonymized_at=pg_catalog.clock_timestamp(),code_digest=pg_catalog.sha256('x'),scope_digest=pg_catalog.sha256('y') WHERE challenge_id='` + owned + `'`,
+		`UPDATE otp_store.challenges SET version=version+1,send_family_digest=NULL,anonymized_at=pg_catalog.clock_timestamp(),code_digest=pg_catalog.sha256('x'),scope_digest=pg_catalog.sha256('y') WHERE challenge_id='` + foreign + `'`,
+	} {
+		if _, err := db.Exec(ctx, statement); err == nil {
+			t.Fatal("a guarded origin erasure state changed", statement)
+		}
 	}
 }
 

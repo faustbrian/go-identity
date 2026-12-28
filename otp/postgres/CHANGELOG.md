@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Anonymization now erases a user's subject-less OTP challenges that a
+  delivery origin links to them, such as anonymous email sign-in. Before,
+  `AnonymizedOTPCompletion` reached only challenges whose subject was the
+  user, so those challenges stayed live with their sealed custody and the
+  origin row kept naming the user after the acknowledgement. Completion
+  now waits for and lists their pending consumers, revokes and anonymizes
+  them, and deletes the user's origins; `LockUserAnonymizeOTPConsumer`
+  confirms such a reservation for that user.
+
+- Add `UserAnonymizeOriginErasureMigrationSource`, which admits those two
+  transitions: anonymizing an origin-linked challenge of an erased user,
+  and deleting an origin once its challenge is anonymized. Breaking: where
+  the delivery origins table exists, `VerifyUserAnonymizeErasureSchema`
+  refuses a schema without this step.
+
 - The active MFA issuer accepts `identity.organization.delete`, so an
   OTP-enrolled organization owner can receive a deletion step-up challenge.
 

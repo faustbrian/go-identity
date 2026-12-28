@@ -158,17 +158,21 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 		return OTPAnonymizationCompletionResult{State: OTPAnonymizationHeld}, nil
 	}
 	tenant, user := string(scope.TenantID), string(scope.UserID)
+	linked, origins, err := s.userChallenges(call, tx, "$1", "$2")
+	if err != nil {
+		return zero, err
+	}
 	// Never erase custody a pending consuming command needs for recovery; the
 	// worker settles it through the kernel first. Lock the user's live
 	// challenges first, so an in-flight reservation is waited for and its
 	// committed pending journal is visible to the check below.
-	if _, err := tx.Exec(call, `SELECT challenge_id FROM `+s.schema+`.challenges WHERE tenant_id=$1 AND subject_id=$2 AND state IN('issued','reserved') ORDER BY challenge_id FOR UPDATE`, tenant, user); err != nil {
+	if _, err := tx.Exec(call, `SELECT c.challenge_id FROM `+s.schema+`.challenges c WHERE c.tenant_id=$1 AND `+linked+` AND c.state IN('issued','reserved') ORDER BY c.challenge_id FOR UPDATE`, tenant, user); err != nil {
 		return zero, challengeFailure(call)
 	}
 	var pending bool
 	if err := tx.QueryRow(call, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.challenges c JOIN identity.commands j
   ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.consumer_command_id,c.consumer_purpose)
-  WHERE c.tenant_id=$1 AND c.subject_id=$2 AND c.state='reserved' AND j.state='pending')`, tenant, user).Scan(&pending); err != nil {
+  WHERE c.tenant_id=$1 AND `+linked+` AND c.state='reserved' AND j.state='pending')`, tenant, user).Scan(&pending); err != nil {
 		return zero, challengeFailure(call)
 	}
 	if pending {
@@ -179,17 +183,17 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
  VALUES($1,$2,$3::text::numeric,$4,$5)`, tenant, string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), user, subject.digest[:]); err != nil {
 		return zero, challengeFailure(call)
 	}
-	revoked, err := tx.Exec(call, `UPDATE `+s.schema+`.challenges SET state='revoked',version=version+1,
- terminal_at=GREATEST(pg_catalog.clock_timestamp(),issued_at,COALESCE(reserved_at,issued_at))
- WHERE tenant_id=$1 AND subject_id=$2 AND state IN('issued','reserved')`, tenant, user)
+	revoked, err := tx.Exec(call, `UPDATE `+s.schema+`.challenges c SET state='revoked',version=c.version+1,
+ terminal_at=GREATEST(pg_catalog.clock_timestamp(),c.issued_at,COALESCE(c.reserved_at,c.issued_at))
+ WHERE c.tenant_id=$1 AND `+linked+` AND c.state IN('issued','reserved')`, tenant, user)
 	if err != nil {
 		return zero, challengeFailure(call)
 	}
-	erased, err := tx.Exec(call, `UPDATE `+s.schema+`.challenges SET version=version+1,send_family_digest=NULL,anonymized_at=pg_catalog.clock_timestamp(),
+	erased, err := tx.Exec(call, `UPDATE `+s.schema+`.challenges c SET version=c.version+1,send_family_digest=NULL,anonymized_at=pg_catalog.clock_timestamp(),
  consumer_envelope=NULL,consumer_owner=NULL,consumer_record_requirement=NULL,consumer_subject_requirement=NULL,
  code_digest=pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.gen_random_uuid()::text||'code','UTF8')),
  scope_digest=pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.gen_random_uuid()::text||'scope','UTF8'))
- WHERE tenant_id=$1 AND subject_id=$2 AND anonymized_at IS NULL`, tenant, user)
+ WHERE c.tenant_id=$1 AND `+linked+` AND c.anonymized_at IS NULL`, tenant, user)
 	if err != nil {
 		return zero, challengeFailure(call)
 	}
@@ -198,12 +202,24 @@ func (s *AnonymizedOTPCompletion) Complete(ctx context.Context, scope kernel.Use
 		return zero, challengeFailure(call)
 	}
 	var remaining bool
-	if err := tx.QueryRow(call, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.challenges WHERE tenant_id=$1 AND subject_id=$2 AND anonymized_at IS NULL)
+	if err := tx.QueryRow(call, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.challenges c WHERE c.tenant_id=$1 AND `+linked+` AND c.anonymized_at IS NULL)
  OR EXISTS(SELECT 1 FROM `+s.schema+`.lockouts WHERE tenant_id=$1 AND kind='subject' AND scope_digest=$3)`, tenant, user, subject.digest[:]).Scan(&remaining); err != nil || remaining {
 		return zero, challengeFailure(call)
 	}
+	// Every linked challenge is anonymized; now no origin may name the user.
+	var unlinked int64
+	if origins {
+		deleted, err := tx.Exec(call, `DELETE FROM `+s.schema+`.user_anonymize_delivery_origins WHERE tenant_id=$1 AND user_id=$2`, tenant, user)
+		if err != nil {
+			return zero, challengeFailure(call)
+		}
+		unlinked = deleted.RowsAffected()
+		if err := tx.QueryRow(call, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.user_anonymize_delivery_origins WHERE tenant_id=$1 AND user_id=$2)`, tenant, user).Scan(&remaining); err != nil || remaining {
+			return zero, challengeFailure(call)
+		}
+	}
 	status := identity.LifecycleAcknowledgementApplied
-	if revoked.RowsAffected() == 0 && erased.RowsAffected() == 0 && lockouts.RowsAffected() == 0 {
+	if revoked.RowsAffected() == 0 && erased.RowsAffected() == 0 && lockouts.RowsAffected() == 0 && unlinked == 0 {
 		status = identity.LifecycleAcknowledgementNotApplicable
 	}
 	var now time.Time
@@ -391,9 +407,13 @@ func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.
 	}
 	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
 	defer cancel()
+	linked, _, err := s.userChallenges(call, tx, "$1", "$2")
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(call, `SELECT c.consumer_command_id,c.consumer_purpose,c.consumer_owner,c.consumer_record_requirement,c.consumer_subject_requirement FROM `+s.schema+`.challenges c JOIN identity.commands j
   ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.consumer_command_id,c.consumer_purpose)
-  WHERE c.tenant_id=$1 AND c.subject_id=$2 AND c.state='reserved' AND j.state='pending'
+  WHERE c.tenant_id=$1 AND `+linked+` AND c.state='reserved' AND j.state='pending'
   ORDER BY c.reserved_at,c.challenge_id LIMIT $3`, string(scope.TenantID), string(scope.UserID), limit)
 	if err != nil {
 		return nil, challengeFailure(call)
@@ -437,8 +457,9 @@ func (s *AnonymizedOTPCompletion) ReadUserAnonymizePendingConsumers(ctx context.
 }
 
 // LockUserAnonymizeOTPConsumer implements postgres.UserAnonymizeOTPConsumerOwner:
-// it locks the one challenge original reserved and confirms its subject is
-// the scope's user, so the binding holds until the caller's transaction ends.
+// it locks the one challenge original reserved and confirms it is the scope
+// user's, by its subject or by a delivery origin naming the user, so the
+// binding holds until the caller's transaction ends.
 // A challenge already settled by that command is accepted too, so a repeat
 // recovery returns the stored terminal receipt.
 func (s *AnonymizedOTPCompletion) LockUserAnonymizeOTPConsumer(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, original identity.CommandID) (string, error) {
@@ -449,9 +470,13 @@ func (s *AnonymizedOTPCompletion) LockUserAnonymizeOTPConsumer(ctx context.Conte
 	if err != nil || len(key) != 16 {
 		return "", identity.InvalidInputError{Field: "otp_anonymization_consumer"}
 	}
+	linked, _, err := s.userChallenges(ctx, tx, "$1", "$3")
+	if err != nil {
+		return "", err
+	}
 	var challenge string
-	err = tx.QueryRow(ctx, `SELECT challenge_id FROM `+s.schema+`.challenges
- WHERE tenant_id=$1 AND consumer_command_id=$2 AND subject_id=$3 AND state IN('reserved','released','revoked','finalized') FOR UPDATE`, string(scope.TenantID), key, string(scope.UserID)).Scan(&challenge)
+	err = tx.QueryRow(ctx, `SELECT c.challenge_id FROM `+s.schema+`.challenges c
+ WHERE c.tenant_id=$1 AND c.consumer_command_id=$2 AND `+linked+` AND c.state IN('reserved','released','revoked','finalized') FOR UPDATE`, string(scope.TenantID), key, string(scope.UserID)).Scan(&challenge)
 	if errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
 		return "", identity.ForbiddenError{}
 	}
@@ -459,6 +484,21 @@ func (s *AnonymizedOTPCompletion) LockUserAnonymizeOTPConsumer(ctx context.Conte
 		return "", challengeFailure(ctx)
 	}
 	return challenge, nil
+}
+
+// userChallenges returns the predicate, over alias c, selecting the user's
+// challenges: those of its subject and, where delivery origins are installed,
+// those an origin links to the user while the challenge has no subject of its
+// own (anonymous sign-in). tenant and user name the query's parameters.
+func (s *AnonymizedOTPCompletion) userChallenges(ctx context.Context, tx pgx.Tx, tenant, user string) (string, bool, error) {
+	var origins bool
+	if err := tx.QueryRow(ctx, `SELECT pg_catalog.to_regclass($1) IS NOT NULL`, s.schema+".user_anonymize_delivery_origins").Scan(&origins); err != nil {
+		return "", false, challengeFailure(ctx)
+	}
+	if !origins {
+		return "c.subject_id=" + user, false, nil
+	}
+	return "(c.subject_id=" + user + " OR (c.subject_id='' AND c.challenge_id IN(SELECT o.challenge_id FROM " + s.schema + ".user_anonymize_delivery_origins o WHERE o.tenant_id=" + tenant + " AND o.user_id=" + user + ")))", true, nil
 }
 
 // The completion is the owner the kernel recovery confirms challenges with.

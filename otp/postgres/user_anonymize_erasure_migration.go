@@ -260,7 +260,9 @@ CREATE TRIGGER otp_user_anonymize_acknowledgement_guard BEFORE UPDATE OR DELETE 
 // VerifyUserAnonymizeErasureSchema reports whether the schema holds exactly
 // the replaced guard definitions this migration installs, so readiness never
 // accepts a history where a re-run or older migration restored the originals.
-// It reads only pg_proc and takes no locks.
+// Where the delivery origins table exists it requires the
+// UserAnonymizeOriginErasureMigrationSource definitions instead.
+// It reads only the catalog and takes no locks.
 func VerifyUserAnonymizeErasureSchema(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, schema string,
@@ -274,6 +276,31 @@ func VerifyUserAnonymizeErasureSchema(ctx context.Context, q interface {
 	}
 	quoted := pgx.Identifier{schema}.Sanitize()
 	expand := func(s string) string { return strings.ReplaceAll(s, "@schema@", quoted) }
+	var origins bool
+	if err := q.QueryRow(ctx, `SELECT pg_catalog.to_regclass($1) IS NOT NULL`, quoted+".user_anonymize_delivery_origins").Scan(&origins); err != nil {
+		return challengeFailure(ctx)
+	}
+	if origins {
+		// Delivery origins link subject-less challenges to their user, so
+		// the erasure must also reach those: require the origin erasure.
+		o, err := userAnonymizeOriginErasureGuards()
+		if err != nil {
+			return err
+		}
+		d.newChallenge = o.newChallenge
+		var ok bool
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+ WHERE l.lanname='plpgsql' AND NOT p.prosecdef AND p.proconfig=ARRAY['search_path=pg_catalog'] AND p.oid=pg_catalog.to_regprocedure($1) AND p.prosrc=$2)
+ AND (SELECT count(*) FROM pg_catalog.pg_trigger t WHERE t.tgrelid=pg_catalog.to_regclass($3) AND t.tgname IN('otp_delivery_origin_immutable','otp_delivery_origin_no_truncate')
+  AND t.tgfoid=pg_catalog.to_regprocedure($1) AND NOT t.tgisinternal AND t.tgenabled IN('O','A'))=2`,
+			quoted+".guard_delivery_origin()", expand(o.newOrigin), quoted+".user_anonymize_delivery_origins").Scan(&ok)
+		if err != nil {
+			return challengeFailure(ctx)
+		}
+		if !ok {
+			return ErrUnavailable
+		}
+	}
 	var ok bool
 	err = q.QueryRow(ctx, `SELECT count(*)=4 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid=p.prolang
  WHERE l.lanname='plpgsql' AND NOT p.prosecdef AND p.proconfig=ARRAY['search_path=pg_catalog']
