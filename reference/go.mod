@@ -74,7 +74,7 @@ require (
 	github.com/faustbrian/go-identity/risk/captcha/turnstile v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261226092605-40286d8c9e23
-	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261226075003-e8684595f237
+	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261228061835-07d776606f50
 	github.com/faustbrian/go-identity/session v0.0.0-20261226062455-528f6ed3fbc6
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261228004019-d27c70f8976a
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261225122932-2a96c6700389
