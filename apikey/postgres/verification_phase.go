@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -57,6 +58,12 @@ type verificationSnapshot struct {
 	Permissions                         []string
 	Started, Verified, Until            time.Time
 	Organization                        *organization.CredentialAuthorityObservation `json:",omitempty"`
+	// OrganizationWithdrawn records that the key's organization was no longer
+	// active at its credential epoch when preparation read it. The attempt
+	// still runs, so a wrong secret commits the same unauthenticated effect
+	// as on an active organization's key; a matching secret is refused in
+	// Work, because no owner observation exists to authenticate it.
+	OrganizationWithdrawn bool `json:",omitempty"`
 }
 
 func (x verificationSnapshot) owner(record apikey.Record, c apikey.Configuration) (apikey.Owner, error) {
@@ -176,10 +183,16 @@ func (p *verificationPhase) GenerateFeaturePreparation(ctx context.Context, comm
 			// creator. Its durable credential epoch is distinct from the
 			// aggregate version that fences current organization policy.
 			observed, err := s.organization.repository.ObserveCredentialAuthority(ctx, organization.CredentialAuthorityQuery{TenantID: p.binding.TenantID, OrganizationID: organization.ID(record.Owner.Spec().OrganizationID)})
-			if err != nil || observed.CredentialVersion != record.Owner.Spec().Version {
-				return nil, apikey.ErrDenied
+			switch {
+			case errors.Is(err, organization.ErrForbidden) || err == nil && observed.CredentialVersion != record.Owner.Spec().Version:
+				// Refusing here, before the secret is compared, would tell a
+				// caller without the secret that the organization is gone.
+				x.OrganizationWithdrawn = true
+			case err != nil:
+				return nil, identity.UnavailableError{}
+			default:
+				x.Organization = &observed
 			}
-			x.Organization = &observed
 		} else {
 			status, err := s.directory.GetStatus(ctx, identity.UserStatusQuery{TenantID: p.binding.TenantID, UserID: p.binding.UserID})
 			if err != nil {
@@ -197,6 +210,9 @@ func (p *verificationPhase) GenerateFeaturePreparation(ctx context.Context, comm
 			x.AuthorizationVersion = policy.Version
 		}
 		for _, permission := range record.Grant {
+			if x.OrganizationWithdrawn {
+				break // No owner observation can authenticate this key.
+			}
 			decision, err := s.config().Authorization.Decide(ctx, p.permissionDecision(record, x, permission))
 			if err != nil || decision.Revision != authorization.Revision(x.PolicyVersion) || decision.Outcome != authorization.Allow && decision.Outcome != authorization.Deny || ctx.Err() != nil {
 				return nil, identity.UnavailableError{}
@@ -256,7 +272,7 @@ func (p *verificationPhase) restore(ctx context.Context, generation uint64, wire
 		return identity.UnavailableError{}
 	}
 	if p.binding.ActorKind == authorization.SubjectServiceAccount {
-		if len(x.Record) != 0 || x.UserVersion != 0 || x.UserSecurity != 0 || x.AuthorizationVersion != 0 || len(x.Permissions) != 0 || x.Organization != nil {
+		if len(x.Record) != 0 || x.UserVersion != 0 || x.UserSecurity != 0 || x.AuthorizationVersion != 0 || len(x.Permissions) != 0 || x.Organization != nil || x.OrganizationWithdrawn {
 			return identity.UnavailableError{}
 		}
 	} else {
@@ -269,13 +285,19 @@ func (p *verificationPhase) restore(ctx context.Context, generation uint64, wire
 			// uses PostgreSQL's clock. Exact interval nesting is not meaningful
 			// across them. Retain both original deadlines (the earliest wins)
 			// and validate the owner's original freshness below, without renewal.
-			if x.Organization == nil || x.UserVersion != 0 || x.UserSecurity != 0 || x.UserStatus != "" || x.AuthorizationVersion != 0 || x.Until.After(x.Organization.ValidUntil) {
-				return identity.UnavailableError{}
+			if x.OrganizationWithdrawn {
+				if x.Organization != nil || len(x.Permissions) != 0 || x.UserVersion != 0 || x.UserSecurity != 0 || x.UserStatus != "" || x.AuthorizationVersion != 0 {
+					return identity.UnavailableError{}
+				}
+			} else {
+				if x.Organization == nil || x.UserVersion != 0 || x.UserSecurity != 0 || x.UserStatus != "" || x.AuthorizationVersion != 0 || x.Until.After(x.Organization.ValidUntil) {
+					return identity.UnavailableError{}
+				}
+				if _, err := x.owner(record, p.service.config().Configuration); err != nil {
+					return identity.UnavailableError{}
+				}
 			}
-			if _, err := x.owner(record, p.service.config().Configuration); err != nil {
-				return identity.UnavailableError{}
-			}
-		} else if x.Organization != nil || x.UserVersion == 0 || x.UserSecurity == 0 || x.AuthorizationVersion == 0 {
+		} else if x.Organization != nil || x.OrganizationWithdrawn || x.UserVersion == 0 || x.UserSecurity == 0 || x.AuthorizationVersion == 0 {
 			return identity.UnavailableError{}
 		}
 		p.candidate = &record

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A wrong secret on an organization-owned key now answers exactly as it does
+  on an active organization's key, whatever the organization's state:
+  preparation records a withdrawn organization instead of refusing before the
+  secret is compared, so the archive is no longer disclosed to a caller
+  without the secret. A matching secret is still refused.
+
 - `VerifyAndConsume` refuses an organization-owned key definitely, with
   nothing claimed, debited or committed, when its organization is no longer
   active at the key's credential epoch. The in-Work credential fence stays as

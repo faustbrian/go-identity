@@ -164,14 +164,8 @@ func TestOrganizationArchivePrecheckRequiresTheSecret(t *testing.T) {
 		}
 		return shapeOf(out, err)
 	}
-	// The pre-check never answers a wrong secret. Equality with the active
-	// organization's answer needs the credential fence moved after the
-	// secret comparison, the next slice; until then generation already
-	// refuses the archived key before comparing the secret.
-	archived, live := wrong(archivedKey), wrong(activeKey)
-	t.Logf("wrong secret: archived %+v, active %+v", archived, live)
-	if archived.denied && archived.outcome == identity.CommitOutcomeNotCommitted && !archived.fingerprinted {
-		t.Fatalf("the pre-check answered a wrong secret: %+v", archived)
+	if archived, live := wrong(archivedKey), wrong(activeKey); archived != live {
+		t.Fatalf("a wrong secret discloses the archive: archived %+v, active %+v", archived, live)
 	}
 	right := archivedKey
 	right.AttemptID = apikey.VerificationAttemptID(commandID(t))
@@ -250,8 +244,7 @@ func TestOrganizationArchivePrecheckRechecksADuplicateAttempt(t *testing.T) {
 	if originalErr != nil || original.Result == nil || original.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("the interleaved original did not commit", originalErr)
 	}
-	t.Logf("duplicate after the original committed and the archive: %T %v outcome %v state %v", err, err, out.Outcome, out.State)
-	if errors.Is(err, apikey.ErrDenied) && out.Outcome == identity.CommitOutcomeNotCommitted && out.Fingerprint == ([32]byte{}) {
-		t.Fatal("a committed attempt was answered with the definite pre-submission denial")
+	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.Fingerprint != original.Fingerprint {
+		t.Fatalf("the duplicate did not replay the committed original: %T %v outcome %v", err, err, out.Outcome)
 	}
 }
