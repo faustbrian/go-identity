@@ -11,7 +11,9 @@
 # IDENTITY_RISK_VALKEY_TEST_* names, mapped here onto the fixture each row
 # needs. Every named row must pass; a skipped or missing row fails the phase.
 # TestOwnedNativeRestartRejectsOriginalReplayAndFreshDebit needs a restart
-# runner no fixture provides and stays out.
+# runner no fixture provides and stays out. COVER_DIR, when set, collects
+# one statement-coverage profile per run; the binary must then be built
+# with -cover.
 set -euo pipefail
 
 phase="${1:?phase required: topology or single-shard}"
@@ -19,6 +21,7 @@ binary="${RISK_VALKEY_TEST:?RISK_VALKEY_TEST must name the risk/valkey integrati
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
+runs=0
 
 # run ENDPOINT CA PASSWORD ROW... runs the rows with the admission names
 # mapped onto one fixture, then requires each row to have passed.
@@ -28,10 +31,13 @@ run() {
   local pattern
   pattern="$(IFS='|'; echo "$*")"
   : >"$log"
+  runs=$((runs + 1))
+  local cover=()
+  [[ -n "${COVER_DIR:-}" ]] && mkdir -p "$COVER_DIR" && cover=(-test.coverprofile="$COVER_DIR/integration-risk_valkey-$phase-$runs.out")
   (cd "$root/risk/valkey" &&
     IDENTITY_RISK_VALKEY_TEST_ENDPOINT="$endpoint" IDENTITY_RISK_VALKEY_TEST_CA="$ca" \
       IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE="$password" \
-      "$binary" -test.count=1 -test.timeout=600s -test.v -test.run "^($pattern)\$") | tee "$log"
+      "$binary" -test.count=1 -test.timeout=600s -test.v ${cover[@]+"${cover[@]}"} -test.run "^($pattern)\$") | tee "$log"
   if grep -q -- '--- SKIP' "$log"; then
     echo "a risk/valkey live row skipped" >&2
     exit 1
