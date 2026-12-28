@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The active MFA issuer accepts `identity.organization.delete`, so an
+  OTP-enrolled organization owner can receive a deletion step-up challenge.
+
 - Add `MFAActiveIssuer.StepUpPurposes`: the sorted actions the issuer sends
   challenges for (factor-update alone when none were selected), so native
   MFA can refuse a composition whose allowed actions differ.

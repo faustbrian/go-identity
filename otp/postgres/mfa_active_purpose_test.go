@@ -7,7 +7,7 @@ import (
 )
 
 func TestMFAActivePurposesAreClosed(t *testing.T) {
-	for _, p := range []auth.Purpose{"identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate", "identity.organization.archive", "identity.organization.restore", "identity.organization.owner-transfer"} {
+	for _, p := range []auth.Purpose{"identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate", "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"} {
 		if !mfaActivePurpose(p) {
 			t.Fatal("selectable active purpose refused", p)
 		}
