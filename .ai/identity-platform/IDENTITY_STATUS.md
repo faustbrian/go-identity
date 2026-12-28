@@ -1,10 +1,10 @@
-# W1+: 67/67 · W2: closing (breached-password 422, OAuth MFA completion, security-key step-up, API-key verification outcomes, OAuth signup 409 defect) · W3: coverage gates under way · slots busy: 12 (2026-12-28 15:20 EET)
+# W1+: 67/67 · W2: closing (OAuth MFA completion factors, breached-password signup, security-key Reference, risk velocity recovery, email export) · W3: coverage gates under way · slots busy: 12 (2026-12-28 22:30 EET)
 
-Overall launch-scope estimate: W2 about 88% (judgment); W3 per unit: risk/valkey 94.9%, http/session 92.0%, apikey/valkey 100% with named exclusions, go-sso floors enforced. Rulings since 10:10: unknown outcomes in http/session answer 503 with commandID and commitOutcome "unknown" (a commandID only from a bound command); a breached password is a definite 422 password_breached through the kernel generation-refusal path; OAuth MFA continuations bind the exact provider credential through issuer-signed ContinuationSpec fields, and stored rows without them must still read back for erasure; anonymization erases OAuth continuation scope with the live-origin predicate; risk journal history is judged by the dimension lists any flag setting could have prepared; coverage exclusions move to function-fingerprint anchors enforced in CI (floors stay report-only); unit-only -race runs use race-lock.sh, cap load 45.
+Overall launch-scope estimate: W2 about 90% (judgment); W3 per unit: risk/valkey 96.9%, http/session 92.2%, go-sso root 96.8% merged (postgres 74.6%), apikey/valkey 100%. Rulings since 15:20: OAuth MFA factors are TOTP, OTP, recovery code and security key (trusted device refused), offered only when completable and refused before sealing; deletion unknown outcomes answer 503 with no command ID; coverage exclusions are whole-function fingerprint anchors checked on every push; risk journal history is admitted for any flag setting, pending attempts resolve from their recorded binding, and retirement past VelocityPruneAge is audited with readiness denying when the audit table is missing; Reference runs no background prune (operator schedules it); L100 email export covers every email delivered to the user; floors are set from the lowest of several runs.
 
-Open W2 defects: OAuth signup-mode callback answers 409 conflict for an existing account where the contract says 403 denied (non-disclosure; no session issued); OAuth callback sealed provider output is not erased by anonymization; OAuth security-key completion effect lacks the commit-time Check; breached signup refusal ends as unknown commit in its PG row (cause unproven); API-key wrong-secret answer differs for archived organizations (slice 3). Logged for later: risk velocity recovery stops at the first history entry a changed window or limit refuses (reference/stores.go:1183-1191).
+Open W2 defects: OAuth signup-mode callback answers 409 where the contract says 403; OAuth callback sealed provider output not erased by anonymization; OAuth OTP, recovery and security-key completions and the redirect-callback MFA branch; breached signup refusal ends unknown commit in its PG row; security-key Reference acceptance rows; L100 export purposes (S2-S5); risk velocity recovery pushes (ReadPage, recorded binding, retirement audit). Logged for later: risk closed schema vetting rejects additive tables; proxy-forward cannot be journaled in risk/postgres (no composition uses it).
 
-Landed since 10:10 (go-identity unless noted): issuance privacy kernel 3f5bb5f69, Reference be250c5e8, marker fix 9455be38a; kernel generation refusals 4f5b6899c/d05abf2ca and lint fix 486630ac8; password breach 7cfe891be; http/password 422 98be772b8/356b92f5c; HIBP baseline 8b15911cb; class A kernel bcc48ef62/c71d6c0bd; red-main oracle fix 17680244e; security-key step-up mfa/postgres 87222bbc1/3ced8f362/536ba71f8; OAuth MFA origin fence 9ba3e3f67; risk discovery-dimension defect 93f5afe6b/019b0a361/59c9d1dbc; risk/valkey W3 27ebae273, 5983c0e0c, 8f0afcbe1, 3553a19ad, 63e7a7c6f; http/session W3 8a354ebda, a01a0f495, 89e08bad9, 640b9dbae; delivery lint e95b59824; apikey early-commit row d0793d136; session early-commit stack 6383a7224/bca184b33/86bd11156; journey B rows e56da182b/251c3f071; go-organization AdmissionEvent 5e6b0ff8a; go-sso coverage gate 843509a.
+Landed since 15:20 (go-identity unless noted): issuance module pins b2939b3ff..6a6d0a896; class A Reference 50bc5e995; API-key verification stack 4d30bac1 and wrong-secret equality a3110a939; deletion 503 c51e3e82d; anchors 5c82cce82/92c387cf3; risk recorded binding c4701bf28, SSO history 3f12b18d4; security-key step-up 0419c71af, 65d035520, 74ee66dcb, 0749c5a0a, d3ca38294 and go-organization 0b40a372d; OAuth MFA slice 1 67fada275..27e370053, de30f27c2..e546d8be4; trigger guards d8b0187f3/8e54685a0; L100 S1 kernel 67fada275; main-red fixes 117e97939, 0a9738825, 9706897b2; go-sso privacy refusals and covmerge anchors through 791c9a8 and 3ff384625.
 
 ## Unit table
 
@@ -82,20 +82,20 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 ## Running
 
-Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md (kernel notes 12:46Z issuance, 13:15Z class A). Decisions in decisions.log; deferred findings in deferred-findings.md.
+Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md (kernel notes 12:46Z and 13:15Z, anchors 13:27Z, CI backlog 18:07Z). Decisions in decisions.log; deferred findings in deferred-findings.md.
 
-- onetap_link_c → six module issuance pins, then the Reference and module wave closes
-- impersonation_status → class A Reference pin to c71d6c0bd
-- linear_deferrals → API-key stack plus duplicate-race fix 5029fd4b, then slice 3 (wrong-secret equality)
-- mfa_security_key → session/postgres step-up adapter, then go-organization refusal rows, http/mfa, Reference with proof eraser
-- phone_signin_ref → L408 anonymous phone challenge erasure (otp/postgres, Impact major)
-- sso_registry → go-sso W3
-- password_change → P1 signup breach PG row, then reset completions, R1 Reference catalog
-- session_valkey_family → risk history dimensions 8041ecc81, risk/valkey switch, then risk/valkey W3 to 100%
-- ci_lint_sweep → covmerge fingerprint anchors, then http/session W3
-- onetap_retirement → OAuth MFA completion (Check fix, credential binding, callback output eraser, signup 409 defect)
-- email_current_address → current-address Reference lost-ack slice f55df522e
-- journey_b → interrupted-pass first-reconcile assertion
+- onetap_retirement → OAuth MFA Reference composition, OTP/recovery/security-key completions, redirect branch, sealed-output eraser, signup 409 defect
+- mfa_security_key → security-key step-up Reference with the four acceptance rows
+- session_valkey_family → risk/postgres ReadPage and recorded binding, risk/valkey fix (1), retirement audit, then risk/valkey W3
+- sso_registry → go-sso stack push, merged-coverage floors after two main runs
+- email_current_address → L100 S1 delivery half, then S3 chunked bound, S2, S4, S5; L84 Reference
+- password_change → breached signup PG row diagnosis, reset completions, R1 Reference catalog
+- impersonation_status → identity/mfa settlement slice
+- linear_deferrals → API-key S3 Reference Valkey row
+- phone_signin_ref → L408 anonymous phone challenge erasure review and push
+- onetap_link_c → trigger guard slice 2 catalog scan
+- ci_lint_sweep → http/session W3 (preauth, transfer, signout)
+- journey_b → next free W2 item
 
 ## Ready
 
