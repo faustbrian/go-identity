@@ -451,13 +451,16 @@ func proveReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Con
 		}
 		return state
 	}
+	// interrupted holds the retirements a lost-reply pass committed, as
+	// connection:command.
+	var interrupted []string
 	switch followUp {
 	case referenceSCIMFinalizationOrganizationDeletionHeld:
 		proveReferenceOrganizationDeletionSCIMCascadeHeld(t, ctx, features, holds, admin, request, pool, observe)
 		journey.organizationHeld = true
 		return
 	case referenceSCIMFinalizationOrganizationDeletionInterrupted:
-		interruptReferenceOrganizationDeletionSCIMCascade(t, ctx, terminal, journey.deps, request, pool, org, sibling, directory)
+		interrupted = interruptReferenceOrganizationDeletionSCIMCascade(t, ctx, terminal, journey.deps, request, pool, org, sibling, directory)
 	}
 	// One reconcile drives every page of connections, closes both
 	// generations and settles both SCIM consumers; only consumers no
@@ -570,6 +573,16 @@ func proveReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Con
 	if !maps.Equal(commands, steps) {
 		t.Fatal("a cascade step committed other than once per connection", commands)
 	}
+	// The retry converged on what the interrupted pass committed: each of
+	// its retirements is still the one stored, under the same command.
+	for _, kept := range interrupted {
+		connection, command, _ := strings.Cut(kept, ":")
+		var stored string
+		if err := pool.QueryRow(ctx, `SELECT applied_command_id FROM sso_providers.directory_sync_source_retirements WHERE tenant_id=$1 AND organization_id=$2 AND connection_id=$3`,
+			otpTenant, string(org), connection).Scan(&stored); err != nil || stored != command {
+			t.Fatal("the retry replaced the interrupted pass's committed retirement", kept, stored, err)
+		}
+	}
 	journey.organizationDeleted = true
 	t.Log("organization deletion SCIM cascade proof complete")
 }
@@ -634,7 +647,7 @@ func proveReferenceOrganizationDeletionSCIMCascadeHeld(t *testing.T, ctx context
 // the deletion stays open for the next pass to resume.
 func interruptReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Context, terminal reference.StoreConfiguration, deps reference.ReferenceDependencies,
 	request reference.OrganizationDeletionReconcileRequest, pool *pgxpool.Pool, org organization.ID, sibling, directory referenceSCIMCascadeConnection,
-) {
+) []string {
 	t.Helper()
 	fault := &completionCommitFault{}
 	lossy, err := database.Connect(ctx, database.Config{DSN: deps.PostgreSQL.Raw().Config().ConnConfig.ConnString(), MaxConns: 4, Configure: func(config *database.PoolConfig) error {
@@ -669,13 +682,17 @@ func interruptReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context
 	fault.armed.Store(false)
 	// SSO reports the lost reply of its committed retirement as
 	// unavailable, a retryable failure the reconcile returns without a
-	// status: the deletion is neither closed nor reported settled.
+	// status: the deletion is neither closed nor reported settled. That is
+	// acceptable only because reconcile is idempotent: the caller retries,
+	// and the retry must converge on the committed retirement (checked by
+	// the caller: the deletion closes, the retirement is the one this pass
+	// committed, and every step is committed once).
 	if !fault.hit.Load() || !errors.Is(err, sso.ErrUnavailable) || got != 0 {
 		t.Fatal("the interrupted pass did not lose a retirement commit and fail retryably", fault.hit.Load(), got, err)
 	}
 	var retired []string
 	var live int
-	if err := pool.QueryRow(ctx, `SELECT coalesce(array_agg(r.connection_id),'{}'),(SELECT count(*)::int FROM scim.connections c WHERE c.tenant_id=$1 AND c.organization_id=$2 AND c.state<>'deleted')
+	if err := pool.QueryRow(ctx, `SELECT coalesce(array_agg(r.connection_id||':'||r.applied_command_id ORDER BY r.connection_id),'{}'),(SELECT count(*)::int FROM scim.connections c WHERE c.tenant_id=$1 AND c.organization_id=$2 AND c.state<>'deleted')
  FROM sso_providers.directory_sync_source_retirements r WHERE r.tenant_id=$1 AND r.organization_id=$2 AND r.connection_id IN ($3,$4)`,
 		otpTenant, string(org), sibling.connection, directory.connection).Scan(&retired, &live); err != nil {
 		t.Fatal("observe the interrupted pass", err)
@@ -683,6 +700,7 @@ func interruptReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context
 	if len(retired) == 0 || live == 0 {
 		t.Fatal("the lost reply did not leave a committed retirement and an undeleted connection", retired, live)
 	}
+	return retired
 }
 
 // referenceSCIMCascadeCommitConn loses the reply to the first armed commit
