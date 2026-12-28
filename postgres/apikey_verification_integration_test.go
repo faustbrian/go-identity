@@ -226,7 +226,7 @@ CREATE TABLE public.identity_test_api_key_lifecycle(command_id text PRIMARY KEY,
 					}
 				}()
 			}
-			config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+			config := CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			})}}
 			config.AdmissionPolicy = config.QueryPolicy
@@ -489,7 +489,7 @@ func testAPIKeyVerificationSubmission(t *testing.T, ctx context.Context, pool *d
 	policy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	})}
-	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}, 2: {2}}, QueryPolicy: policy, AdmissionPolicy: policy}
+	config := CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}, 2: {2}}, QueryPolicy: policy, AdmissionPolicy: policy}
 	executionPool := pool
 	var fault *registrationCommitFault
 	if lostAcknowledgement {
@@ -633,7 +633,7 @@ func testAPIKeyVerificationNarrowContention(t *testing.T, ctx context.Context, p
 		if err != nil {
 			t.Fatal(err)
 		}
-		coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+		coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		})}})
 		if err != nil {

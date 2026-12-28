@@ -29,7 +29,7 @@ func TestPasswordChangePreparationNegativeRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute,
+	config := CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute,
 		CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}},
 		QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9,
 			Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {

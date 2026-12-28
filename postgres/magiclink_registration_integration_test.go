@@ -188,7 +188,7 @@ CREATE TABLE identity.capability_recovery_fixture(tenant_id text NOT NULL,purpos
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, TrackLifecyclePositions: true})
+			c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, TrackLifecyclePositions: true})
 			if err != nil {
 				t.Fatal(err)
 			}

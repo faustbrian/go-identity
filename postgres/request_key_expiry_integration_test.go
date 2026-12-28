@@ -64,7 +64,7 @@ func testExpiredMappedOrigin(t *testing.T, ctx context.Context, c *Coordinator, 
 		t.Fatal("expired never-started mapped original lacks definitive fenced noncommit", result.Outcome, err)
 	}
 	for range 2 {
-		restarted, err := NewCoordinatorWithRequestKeys(c.pool, c.registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: c.maximumDuration, LeaseDuration: c.leaseDuration, CurrentFingerprintKeyVersion: c.keys.current, RetainedFingerprintKeys: c.keys.retained, QueryPolicy: c.queryPolicy}, *c.requestKeys)
+		restarted, err := NewCoordinatorWithRequestKeys(c.pool, c.registry, CoordinatorConfig{MaximumDuration: c.maximumDuration, LeaseDuration: c.leaseDuration, CurrentFingerprintKeyVersion: c.keys.current, RetainedFingerprintKeys: c.keys.retained, QueryPolicy: c.queryPolicy}, *c.requestKeys)
 		if err != nil {
 			t.Fatal(err)
 		}

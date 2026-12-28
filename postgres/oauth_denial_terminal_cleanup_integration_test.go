@@ -161,7 +161,7 @@ CREATE TABLE public.denial_exchange_secrets(command_id text PRIMARY KEY,cipherte
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+	c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 	if err != nil {
 		t.Fatal(err)
 	}

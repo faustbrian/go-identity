@@ -22,7 +22,7 @@ func testCreationOwner(t *testing.T, ctx context.Context, pool *database.Pool, r
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+	config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 	coordinator, err := NewCoordinator(pool, registry, config)
 	if err != nil {
 		t.Fatal(err)

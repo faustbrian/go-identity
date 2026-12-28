@@ -153,7 +153,7 @@ func TestSCIMUserCreationPostgres(t *testing.T) {
 					}
 				}()
 			}
-			config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+			config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 			coordinator, err := NewCoordinator(executionPool, registry, config)
 			if err != nil {
 				t.Fatal(err)

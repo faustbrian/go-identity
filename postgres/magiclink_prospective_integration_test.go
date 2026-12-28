@@ -141,9 +141,12 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 				if err != nil {
 					t.Fatal(err)
 				}
-				coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+				coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 				if err != nil {
 					t.Fatal(err)
+				}
+				if err := coordinator.ResolveIssuancePrivacy(t.Context()); err != nil {
+					t.Fatal("resolve issuance privacy", err)
 				}
 				plan.Contributors = registry.Descriptors()
 				seed, err := securityMutationAudit(ctx, b, 0, 0, time.Now().UTC().Truncate(time.Microsecond), "committed", plan.Audits[0].EventType, plan.SubjectType, b.AnonymousFlowID, "protected", true)

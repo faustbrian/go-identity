@@ -72,7 +72,7 @@ func testMFAOTPPreparedDeclaration(t *testing.T, ctx context.Context, pool *data
 	policy := &CommandQueryPolicy{Clock: finalProofClock{now}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	})}
-	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}
+	config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}
 	c, err := NewCoordinator(pool, registry, config)
 	if err != nil {
 		t.Fatal(err)

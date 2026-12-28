@@ -74,7 +74,7 @@ func TestOperationHooksPreparedRequestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conf := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1,
+	conf := CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1,
 		RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, Hooks: runner, HookOperations: []string{op.OperationID}}
 	for _, refused := range [][]string{{"identity.unregistered"}, {accountUnlinkRequestKeyOperation}, {identity.UserAnonymizeOperation}} {
 		bad := conf

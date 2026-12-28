@@ -134,7 +134,7 @@ func TestProviderAccountAdmissionPrimaryFence(t *testing.T) {
 			if expiryWait {
 				maximumDuration = 3 * time.Second
 			}
-			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: maximumDuration, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: maximumDuration, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}

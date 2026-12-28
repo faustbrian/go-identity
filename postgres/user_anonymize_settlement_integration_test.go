@@ -146,7 +146,7 @@ CREATE TABLE public.identity_test_settlement_events(event_id text PRIMARY KEY,co
 		Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AQEBAQEBAQEBAQEBAQEBAQ"},
 		Action:  authorization.Action(identity.UserAnonymizeSettleOperation().OperationID), Resource: authorization.Resource{Type: "identity.user"}}}
 	service, err := NewUserAnonymizeSettlementService(UserAnonymizeSettlementServiceConfig{Pool: pool, Audit: settlementAuditFixture{}, Lifecycle: settlementLifecycleFixture{},
-		Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
+		Coordinator: CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
 			RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy},
 		Caller: caller, PolicyID: "identity-settlement", PolicyVersion: 5, RetentionPolicyVersion: 11})
 	if err != nil {
@@ -161,7 +161,7 @@ CREATE TABLE public.identity_test_settlement_events(event_id text PRIMARY KEY,co
 		pinned := caller.Clone()
 		pin(&pinned)
 		if _, err := NewUserAnonymizeSettlementService(UserAnonymizeSettlementServiceConfig{Pool: pool, Audit: settlementAuditFixture{}, Lifecycle: settlementLifecycleFixture{},
-			Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
+			Coordinator: CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 8 * time.Second, CurrentFingerprintKeyVersion: 1,
 				RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy},
 			Caller: pinned, PolicyID: "identity-settlement", PolicyVersion: 5, RetentionPolicyVersion: 11}); err == nil {
 			t.Fatal("settlement service accepted a caller pinned by", name)

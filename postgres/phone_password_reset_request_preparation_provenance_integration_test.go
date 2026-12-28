@@ -76,7 +76,7 @@ func phonePreparationCoordinator(t *testing.T, pool *database.Pool, selected boo
 		t.Fatal(err)
 	}
 	keys.PhonePasswordResetRequestPreparationProvenance = selected
-	c, err := NewCoordinatorWithRequestKeys(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 4 * time.Second, LeaseDuration: time.Second,
+	c, err := NewCoordinatorWithRequestKeys(pool, registry, CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: time.Second,
 		CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, keys)
 	if err != nil {
 		t.Fatal(err)

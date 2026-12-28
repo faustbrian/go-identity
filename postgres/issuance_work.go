@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"fmt"
+	database "github.com/faustbrian/go-postgres"
+	"sync"
 	"time"
 
 	"github.com/faustbrian/go-capability/v2"
@@ -435,20 +437,76 @@ func (c *Coordinator) persistCapabilityIssuance(w Work) (err error) {
 	return invalidWork()
 }
 
+const (
+	issuancePrivacyUnresolved int32 = iota
+	issuancePrivacyStrict
+	issuancePrivacyAbsent
+)
+
+// issuancePrivacy holds, per primary, the mode ResolveIssuancePrivacy fixed.
+var issuancePrivacy sync.Map // *pgxpool.Pool -> int32
+
+// ResolveIssuancePrivacy fixes, once at startup and for the process's
+// lifetime, whether capability issuance through every coordinator on this
+// primary also refuses a user with a pending privacy operation. It reads
+// whether identity.users has the privacy disposition column: with it,
+// issuance refuses an absent, inactive or privacy-pending user subject;
+// without it, the deployment composes no privacy operation and issuance
+// refuses an absent or inactive one. Until it succeeds, every user-subject
+// issuance on the primary is refused as UnavailableError. A later call keeps
+// the first resolution: installing the privacy schema later takes effect
+// when the process restarts and resolves again.
+func ResolveIssuancePrivacy(ctx context.Context, pool *database.Pool) error {
+	if ctx == nil || pool == nil || pool.Raw() == nil {
+		return identity.InvalidInputError{Field: "issuance_privacy"}
+	}
+	if _, resolved := issuancePrivacy.Load(pool.Raw()); resolved {
+		return nil
+	}
+	var present bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
+ WHERE attrelid=pg_catalog.to_regclass('identity.users') AND attname='privacy_disposition' AND NOT attisdropped)`).Scan(&present); err != nil {
+		return readFailure(ctx, err)
+	}
+	mode := issuancePrivacyAbsent
+	if present {
+		mode = issuancePrivacyStrict
+	}
+	issuancePrivacy.LoadOrStore(pool.Raw(), mode)
+	return nil
+}
+
+// ResolveIssuancePrivacy resolves the issuance privacy mode of this
+// coordinator's primary; see the package function.
+func (c *Coordinator) ResolveIssuancePrivacy(ctx context.Context) error {
+	if c == nil {
+		return identity.InvalidInputError{Field: "issuance_privacy"}
+	}
+	return ResolveIssuancePrivacy(ctx, c.pool)
+}
+
 // requireIssuableUserSubject share-locks the grant's user subject and refuses
-// issuance unless that user exists, is active and, unless the coordinator was
-// composed without privacy, has no privacy operation pending. A suspended,
+// issuance unless that user exists, is active and, where the resolved mode
+// includes privacy, has no privacy operation pending. A suspended,
 // anonymization-pending, deletion-pending, deleted or absent user is never
-// issued a capability. A missing privacy column in the default mode is an
-// error, not an idle disposition.
+// issued a capability. An unresolved mode refuses every user subject.
 func requireIssuableUserSubject(ctx context.Context, w Work, tenant identity.TenantID, subject string) error {
 	if w.state.issuableUser != nil {
 		return w.state.issuableUser(ctx, tenant, subject)
 	}
-	withoutPrivacy := w.state.execution != nil && w.state.execution.coordinator != nil && w.state.execution.coordinator.issuanceWithoutPrivacy
+	mode := issuancePrivacyUnresolved
+	if e := w.state.execution; e != nil && e.coordinator != nil && e.coordinator.pool != nil {
+		if resolved, ok := issuancePrivacy.Load(e.coordinator.pool.Raw()); ok {
+			mode = resolved.(int32)
+		}
+	}
 	query := `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`
-	if withoutPrivacy {
+	switch mode {
+	case issuancePrivacyStrict:
+	case issuancePrivacyAbsent:
 		query = `SELECT status,'idle' FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`
+	default:
+		return identity.UnavailableError{}
 	}
 	rows, err := w.Query(ctx, query, string(tenant), subject)
 	if err != nil {
@@ -462,28 +520,6 @@ func requireIssuableUserSubject(ctx context.Context, w Work, tenant identity.Ten
 	}
 	if !found || status != string(identity.StatusActive) || disposition != "idle" {
 		return identity.ForbiddenError{}
-	}
-	return nil
-}
-
-// RequireIssuableUserSubjectStorage checks once, at startup, that the primary
-// holds what the coordinator's issuable-user check reads: the privacy
-// disposition column, unless the coordinator was composed with
-// IssuanceWithoutPrivacy. A missing column is UnavailableError.
-func (c *Coordinator) RequireIssuableUserSubjectStorage(ctx context.Context) error {
-	if c == nil || c.pool == nil || c.pool.Raw() == nil || ctx == nil {
-		return identity.InvalidInputError{Field: "issuable_user_subject_storage"}
-	}
-	if c.issuanceWithoutPrivacy {
-		return nil
-	}
-	var present bool
-	if err := c.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
- WHERE attrelid=pg_catalog.to_regclass('identity.users') AND attname='privacy_disposition' AND NOT attisdropped)`).Scan(&present); err != nil {
-		return readFailure(ctx, err)
-	}
-	if !present {
-		return identity.UnavailableError{}
 	}
 	return nil
 }

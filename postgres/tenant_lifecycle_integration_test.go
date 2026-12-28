@@ -137,7 +137,7 @@ CREATE TABLE public.tenant_test_lifecycle(event_id text PRIMARY KEY,command_id t
 		t.Helper()
 		executor, err := NewTenantLifecycleExecutor(TenantLifecycleExecutorConfig{
 			Pool: pool, Audit: &tenantLifecycleAuditPhase{fail: auditFailure}, Lifecycle: &tenantLifecycleOutboxPhase{},
-			Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second, CurrentFingerprintKeyVersion: 1,
+			Coordinator: CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second, CurrentFingerprintKeyVersion: 1,
 				RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &policy, AdmissionPolicy: &policy},
 			ActorID: "tenant-operator", ActorTenantID: "control-plane", AuthorityNamespace: "tenant-operators", PolicyID: "tenant-lifecycle", RetentionPolicyVersion: 1,
 		})
@@ -253,7 +253,7 @@ CREATE TABLE public.tenant_test_lifecycle(event_id text PRIMARY KEY,command_id t
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := NewCoordinator(pool, plainRegistry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second, CurrentFingerprintKeyVersion: 1,
+	plain, err := NewCoordinator(pool, plainRegistry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second, CurrentFingerprintKeyVersion: 1,
 		RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &allowAll, AdmissionPolicy: &allowAll})
 	if err != nil {
 		t.Fatal(err)

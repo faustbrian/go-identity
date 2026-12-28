@@ -78,7 +78,7 @@ func testAuthenticatedCommandIntegration(t *testing.T, ctx context.Context, pool
 	binding := codecBinding()
 	binding.OperationID, binding.SchemaID, binding.RecordID = "identity.session.issue", "session-issue", "new-session"
 	authority, mint, original := finalProofFactory(t, binding)
-	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, FinalAuthentication: &FinalAuthenticationConfig{Authority: authority, Namespace: "original-authentication"}}
+	config := CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, FinalAuthentication: &FinalAuthenticationConfig{Authority: authority, Namespace: "original-authentication"}}
 	config.QueryPolicy = &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	})}

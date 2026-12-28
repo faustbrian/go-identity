@@ -192,9 +192,12 @@ UPDATE identity.identifiers SET normalization_profile='identity.email.fixture-v1
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if err := coordinator.ResolveIssuancePrivacy(t.Context()); err != nil {
+				t.Fatal("resolve issuance privacy", err)
 			}
 			now := time.Now().UTC().Truncate(time.Second)
 			payload := capability.Payload{Version: 1, ID: string(b.CommandID), Issuer: "https://reset.test", Audiences: []string{"identity"}, Subject: string(r.User.ID), Tenant: string(b.TenantID), Resource: "identity.password/password", Operation: "identity.password.reset-complete", CorrelationID: string(b.CommandID), IssuedAt: now, NotBefore: now, ExpiresAt: now.Add(time.Minute), MaxUses: 1, Caveats: map[string]string{"password.identifier": "email", "password.identifier-version": "7", "password.credential-version": "5", "password.credential-authority-version": "4", "password.user-authority-version": "2"}}

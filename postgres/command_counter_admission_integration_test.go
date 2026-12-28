@@ -85,7 +85,7 @@ func testCommandCounterAdmission(t *testing.T, ctx context.Context, pool *databa
 			if e != nil {
 				t.Fatal(e)
 			}
-			c, e := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, e := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if e != nil {
 				t.Fatal(e)
 			}

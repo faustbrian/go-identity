@@ -77,7 +77,7 @@ func (f *platformStatementFixture) withReceipts(t *testing.T, receipts authzv3.S
 	t.Helper()
 	policy := CommandQueryPolicy{Authorization: receipts, Clock: clock.System{}, PolicyVersion: 9}
 	service, err := NewPlatformCatalogService(f.pool, f.repository, PlatformCatalogServiceConfig{
-		Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &policy, AdmissionPolicy: &policy},
+		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &policy, AdmissionPolicy: &policy},
 		Audit:       &anonymousCreationAuditPhase{}, Lifecycle: &recoveryLifecyclePhase{}, Policy: f.policy, Catalog: f.catalog,
 		ControlPlaneTenantID: platformControlPlane, PolicyID: "identity-platform", AuditRetentionVersion: 1, KeyAuthority: [32]byte{9}, Clock: clock.System{}, SecurityLog: slog.New(slog.NewJSONHandler(f.log, nil)),
 	})
@@ -137,7 +137,7 @@ func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture
 	receipts := CommandQueryPolicy{Authorization: platformReceiptPolicy{}, Clock: clock.System{}, PolicyVersion: 9}
 	log := &bytes.Buffer{}
 	service, err := NewPlatformCatalogService(pool, repository, PlatformCatalogServiceConfig{
-		Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
+		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
 		Audit:       &anonymousCreationAuditPhase{}, Lifecycle: &recoveryLifecyclePhase{}, Policy: policy, Catalog: catalog,
 		ControlPlaneTenantID: platformControlPlane, PolicyID: "identity-platform", AuditRetentionVersion: 1, KeyAuthority: [32]byte{9}, Clock: clock.System{}, SecurityLog: slog.New(slog.NewJSONHandler(log, nil)),
 	})
@@ -145,7 +145,7 @@ func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture
 		t.Fatal(err)
 	}
 	setup, err := NewPlatformCatalogSetup(pool, repository, PlatformCatalogSetupConfig{
-		Coordinator: CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
+		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
 		Audit:       &anonymousCreationAuditPhase{}, Lifecycle: &recoveryLifecyclePhase{}, Catalog: catalog,
 		ControlPlaneTenantID: platformControlPlane, PolicyID: "identity-platform", AuditRetentionVersion: 1, KeyAuthority: [32]byte{9}, Clock: clock.System{},
 		BootstrapCapability: sha256.Sum256([]byte(platformBootstrapSecret)),

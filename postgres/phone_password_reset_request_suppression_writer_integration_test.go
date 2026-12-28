@@ -29,7 +29,7 @@ func phoneSuppressionCoordinator(t *testing.T, pool *database.Pool, owner Reques
 		t.Fatal(err)
 	}
 	keys.PhonePasswordResetRequestPreparationProvenance, keys.PhonePasswordResetRequestSuppression = true, true
-	c, err := NewCoordinatorWithRequestKeys(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 4 * time.Second, LeaseDuration: time.Second,
+	c, err := NewCoordinatorWithRequestKeys(pool, registry, CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: time.Second,
 		CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, keys)
 	if err != nil {
 		t.Fatal(err)

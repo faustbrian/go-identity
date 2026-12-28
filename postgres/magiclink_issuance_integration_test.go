@@ -96,9 +96,12 @@ INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_
 			if err != nil {
 				t.Fatal(err)
 			}
-			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if err := coordinator.ResolveIssuancePrivacy(t.Context()); err != nil {
+				t.Fatal("resolve issuance privacy", err)
 			}
 			now := time.Now().UTC().Truncate(time.Second)
 			payload := capability.Payload{Version: 1, ID: string(b.CommandID), Issuer: "https://magic.test", Audiences: []string{"identity"}, Subject: string(r.User.ID), Tenant: string(b.TenantID), Resource: "identity.magiclink/" + string(r.Identifier.ID), Operation: "identity.magic-link.consume", CorrelationID: string(b.CommandID), IssuedAt: now, NotBefore: now, ExpiresAt: now.Add(time.Minute), MaxUses: 1, Caveats: map[string]string{"magiclink.identifier": string(r.Identifier.ID), "magiclink.identifier-version": strconv.FormatUint(r.Identifier.Version, 10), "magiclink.verification-version": strconv.FormatUint(r.Verification.Version, 10), "magiclink.identifier-authority-version": strconv.FormatUint(r.IdentifierAuthorityVersion, 10), "magiclink.user-authority-version": strconv.FormatUint(r.UserAuthorityVersion, 10), "magiclink.credential-authority-version": strconv.FormatUint(r.CredentialAuthorityVersion, 10), "magiclink.canonical-email": r.Query.CanonicalValue}}

@@ -135,7 +135,7 @@ func testRiskReservation(t *testing.T, ctx context.Context, pool *database.Pool)
 		p.RiskEvidence.EvidenceDigest = claimFingerprint([32]byte{1}, q.canonical)
 		command = featureCodecCommand(t, s)
 		var err error
-		c, err = NewCoordinator(pool, c.registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+		c, err = NewCoordinator(pool, c.registry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		})}})
 		if err != nil {

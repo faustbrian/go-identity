@@ -161,9 +161,12 @@ func TestSSOSAMLLogoutRelayIssuePreparationErasesOnlyTerminalOutput(t *testing.T
 	grant.ProofFingerprint = sha256.Sum256([]byte(token))
 	owner.final = plan
 	plan.Contributors, plan.CapabilityIssuance = plan.Contributors[:4], nil
-	c, err := NewCoordinator(pool, reg, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+	c, err := NewCoordinator(pool, reg, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := c.ResolveIssuancePrivacy(t.Context()); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	id, err := base64.RawURLEncoding.DecodeString(string(b.CommandID))
 	if err != nil {

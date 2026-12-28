@@ -268,9 +268,12 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if err := c.ResolveIssuancePrivacy(t.Context()); err != nil {
+				t.Fatal("resolve issuance privacy", err)
 			}
 			seedArgs := []any{string(input.Binding.TenantID), string(input.Binding.UserID), string(input.Change.AccountID)}
 			for _, seed := range []struct {

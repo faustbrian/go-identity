@@ -111,7 +111,7 @@ func testOTPAttemptDenial(t *testing.T, ctx context.Context, pool *database.Pool
 			queryPolicy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			})}
-			c, err = NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: queryPolicy})
+			c, err = NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: queryPolicy})
 			if err != nil {
 				t.Fatal(err)
 			}

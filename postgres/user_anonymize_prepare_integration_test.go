@@ -29,7 +29,7 @@ func anonymizePreparationService(t *testing.T, pool *database.Pool) *UserAnonymi
 	policy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 3, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision}, nil
 	})}
-	coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second,
+	coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second,
 		CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, AdmissionPolicy: policy, QueryPolicy: policy})
 	if err != nil {
 		t.Fatal(err)

@@ -38,7 +38,7 @@ func TestPhoneVerificationHistoryNativeCreationCohortAndReplay(t *testing.T) {
 	}
 	owner := func(selected bool) *CreationUnitOfWork {
 		t.Helper()
-		coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute,
+		coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute,
 			CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, TrackLifecyclePositions: true, TrackPhoneVerificationHistory: selected})
 		if err != nil {
 			t.Fatal(err)

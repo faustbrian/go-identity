@@ -221,9 +221,12 @@ CREATE TABLE public.identity_test_issuance(command_id text UNIQUE NOT NULL,capab
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+	c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := c.ResolveIssuancePrivacy(t.Context()); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	owner, err := NewAccountLinkUnitOfWork(c, repo, AccountLinkUnitOfWorkConfig{RetentionPolicyVersion: 1})
 	if err != nil {

@@ -131,9 +131,12 @@ func testSignupCapabilityIssuance(t *testing.T, ctx context.Context, pool *datab
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: 500 * time.Millisecond, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: 500 * time.Millisecond, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if err := c.ResolveIssuancePrivacy(t.Context()); err != nil {
+				t.Fatal("resolve issuance privacy", err)
 			}
 			now := time.Now().UTC().Truncate(time.Second)
 			payload := capability.Payload{Version: 1, Issuer: "https://issuer.example", Audiences: []string{"identity"}, Subject: string(u), Resource: "identifier-verification", Operation: "identity.identifier.verify", IssuedAt: now, NotBefore: now, ExpiresAt: now.Add(time.Hour), ID: string(b.CommandID), Tenant: string(b.TenantID), MaxUses: 1}

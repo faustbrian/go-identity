@@ -153,7 +153,7 @@ func testAPIKeyPermissionReductionOriginalCapturePostgres(t *testing.T, subject 
 			policy := &CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(_ context.Context, decision authorization.DecisionContext) (authorization.Decision, error) {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: decision.PolicyRevision}, nil
 			})}
-			configuration := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}
+			configuration := CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}
 			coordinator, err := NewCoordinator(executionPool, registry, configuration)
 			if err != nil {
 				t.Fatal(err)

@@ -112,7 +112,7 @@ CREATE TABLE public.identity_test_saml_settled(issue_id text PRIMARY KEY,command
 					}
 				})
 			}
-			config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+			config := CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 			c, err := NewCoordinator(executionPool, registry, config)
 			if err != nil {
 				t.Fatal(err)

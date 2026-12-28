@@ -127,7 +127,7 @@ func TestSCIMUserUpdatePostgres(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				configuration := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
+				configuration := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}
 				seedCoordinator, err := NewCoordinator(pool, seedRegistry, configuration)
 				if err != nil {
 					t.Fatal(err)

@@ -41,7 +41,7 @@ func testPreparedCommandCounters(t *testing.T, ctx context.Context, pool *databa
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+			c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +104,7 @@ func testPreparedCommandCounters(t *testing.T, ctx context.Context, pool *databa
 					t.Fatal(e)
 				}
 				// A new coordinator owns restart and keeps the old fingerprint key.
-				c, err = NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 2, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}, 2: {2}}})
+				c, err = NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 2, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}, 2: {2}}})
 				if err != nil {
 					t.Fatal(err)
 				}

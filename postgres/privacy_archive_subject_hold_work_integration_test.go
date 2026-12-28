@@ -161,7 +161,7 @@ VALUES($1,$2,'active',1,1),($1,$3,'active',1,1)`, string(tenant), string(target)
 				if err != nil {
 					t.Fatal("register exact native archive-hold participant", err)
 				}
-				coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute,
+				coordinator, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute,
 					CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {120}}})
 				if err != nil {
 					t.Fatal("compose native archive-hold coordinator", err)

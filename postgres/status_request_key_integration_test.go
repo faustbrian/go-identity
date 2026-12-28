@@ -58,7 +58,7 @@ INSERT INTO identity.users(tenant_id,user_id,status,version,authority_version) V
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := CoordinatorConfig{IssuanceWithoutPrivacy: true, MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &policy}
+	config := CoordinatorConfig{MaximumDuration: time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &policy}
 	newOwner := func(config CoordinatorConfig) *StatusUnitOfWork {
 		t.Helper()
 		registry, err := NewContributorRegistry([]Contributor{repo, &domainAuditPhase{}, &domainLifecyclePhase{}})
