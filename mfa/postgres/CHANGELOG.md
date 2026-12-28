@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `RequireOAuthIssuerSessionFactors` also admits the issuer's managed-client
+  registration, update, deletion and secret-rotation Work, so a password/MFA
+  session can manage OIDC clients while its original factor holds.
+
 - `OTPActiveStepUpService.OTPStepUpRateSource` authenticates an active OTP
   step-up verification's session, CSRF and confirmed factor without
   comparing a code or debiting an attempt, and returns the challenge

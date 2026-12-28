@@ -33,6 +33,10 @@ func TestOAuthIssuerFactorConsumerAdmitsGrantIssuance(t *testing.T) {
 		{"identity.oauth-server.continue", "grant.scope_changed.v1"},
 		{"identity.oauth-server.token", "grant.code_exchanged.v1"},
 		{"identity.oauth-server.token", "grant.refresh_rotated.v1"},
+		{"identity.oauth-server.client-create", "oauth_client.created.v1"},
+		{"identity.oauth-server.client-update", "oauth_client.configuration_changed.v1"},
+		{"identity.oauth-server.client-delete", "oauth_client.revoked.v1"},
+		{"identity.oauth-server.client-rotate-secret", "oauth_client.secret_rotated.v1"},
 	} {
 		b, f, life := oauthIssuerFactorScope(c.operation, c.event)
 		for _, before := range []uint64{0, 3, ^uint64(0) - 1} {
@@ -51,6 +55,13 @@ func TestOAuthIssuerFactorConsumerRejectsOtherWork(t *testing.T) {
 		},
 		"token event at authorize": func(_ *identity.CommandBinding, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
 			l.EventType = "grant.code_exchanged.v1"
+		},
+		"client event at authorize": func(_ *identity.CommandBinding, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+			l.EventType = "oauth_client.created.v1"
+		},
+		"consent delete operation": func(b *identity.CommandBinding, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+			f.Operation.OperationID, f.Operation.SchemaID = "identity.oauth-server.consent-delete", "identity.oauth-server.consent-delete.public-password-v1"
+			b.OperationID, b.SchemaID = f.Operation.OperationID, f.Operation.SchemaID
 		},
 		"revoke operation": func(b *identity.CommandBinding, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
 			f.Operation.OperationID, f.Operation.SchemaID = "identity.oauth-server.revoke", "identity.oauth-server.revoke.public-password-v1"

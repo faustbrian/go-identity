@@ -40,8 +40,8 @@ func oauthIssuerMethodRecord(t *testing.T, user identity.UserID, method, factorI
 	return record
 }
 
-// proveOAuthIssuerMethod runs the issuer's authorize Work and its
-// introspection read against the native factor tables: the recorded factor
+// proveOAuthIssuerMethod runs the issuer's authorize and managed client-create
+// Work and its introspection read against the native factor tables: the recorded factor
 // admits both, and another factor generation or enrollment denies both.
 func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Pool, user identity.UserID, method, factorID string, enrollment, authority uint64) {
 	t.Helper()
@@ -51,6 +51,10 @@ func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Po
 		kernel.LifecyclePlan{EventType: "grant.created.v1", BeforeVersion: 0, AfterVersion: 1}}
 	revoke := authorize
 	revoke.name, revoke.life = "issuer revocation", kernel.LifecyclePlan{EventType: "grant.revoked.v1", BeforeVersion: 3, AfterVersion: 4}
+	clientCreate := sessionOwnedConsumer{"issuer client create",
+		identity.FeatureOperation{Owner: "oauth-server", OperationID: "identity.oauth-server.client-create", SchemaID: "identity.oauth-server.client-create.public-password-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		kernel.ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}, "managed-client",
+		kernel.LifecyclePlan{EventType: "oauth_client.created.v1", BeforeVersion: 0, AfterVersion: 1}}
 	for _, c := range []struct {
 		name                   string
 		enrollment, generation uint64
@@ -65,10 +69,11 @@ func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Po
 			return RequireOAuthIssuerSessionFactors(ctx, w, owner, record)
 		}
 		workErr := runSessionOwnedFenceFor(t, ctx, pool, authorize, user, fence)
+		clientErr := runSessionOwnedFenceFor(t, ctx, pool, clientCreate, user, fence)
 		readErr := ReadOAuthIssuerSessionFactors(ctx, pool, record, time.Second)
 		if c.admit {
-			if workErr != nil || readErr != nil {
-				t.Fatal(method, c.name, "refused the recorded factor", workErr, readErr)
+			if workErr != nil || clientErr != nil || readErr != nil {
+				t.Fatal(method, c.name, "refused the recorded factor", workErr, clientErr, readErr)
 			}
 			if err := runSessionOwnedFenceFor(t, ctx, pool, revoke, user, fence); err == nil {
 				t.Fatal(method, "revocation Work acquired issuer factor authority")
@@ -76,8 +81,8 @@ func proveOAuthIssuerMethod(t *testing.T, ctx context.Context, pool *database.Po
 			continue
 		}
 		var forbidden identity.ForbiddenError
-		if workErr == nil || !errors.As(readErr, &forbidden) {
-			t.Fatal(method, c.name, "admitted a changed factor", workErr, readErr)
+		if workErr == nil || clientErr == nil || !errors.As(readErr, &forbidden) {
+			t.Fatal(method, c.name, "admitted a changed factor", workErr, clientErr, readErr)
 		}
 	}
 }

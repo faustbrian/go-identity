@@ -15,7 +15,8 @@ import (
 // RequireOAuthIssuerSessionFactors fences the original confirmed TOTP, OTP or
 // security-key enrollment and the account-wide factor generation of a
 // completed password/MFA session inside the native OAuth issuer's authorize,
-// consent-continuation, code-exchange and refresh-rotation Work. The session
+// consent-continuation, code-exchange, refresh-rotation and managed-client
+// create, update, delete and secret-rotation Work. The session
 // keeps its password primary; the factor it completed with must still be the
 // same confirmed enrollment at the same generation, so disabling, replacing or
 // resetting it ends every grant derived from that session.
@@ -145,10 +146,11 @@ func oauthIssuerSessionFactor(record session.Session) (session.SessionSpec, sess
 	return spec, factor, nil
 }
 
-// oauthIssuerFactorConsumer admits only the issuer's grant-issuing lifecycles:
-// a new interaction or its approval at authorize, an approval at consent
-// continuation, and code exchange or refresh rotation at the token endpoint.
-// Each advances the grant by exactly one version.
+// oauthIssuerFactorConsumer admits only the issuer's grant-issuing lifecycles
+// (a new interaction or its approval at authorize, an approval at consent
+// continuation, and code exchange or refresh rotation at the token endpoint)
+// and its managed-client registration, update, deletion and secret
+// rotation. Each advances its grant or client by exactly one version.
 func oauthIssuerFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
 	if f.Contributor != (kernel.ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) {
 		return false
@@ -157,6 +159,12 @@ func oauthIssuerFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegist
 		"identity.oauth-server.authorize": {"grant.created.v1", "grant.authorized.v1", "grant.scope_changed.v1"},
 		"identity.oauth-server.continue":  {"grant.authorized.v1", "grant.scope_changed.v1"},
 		"identity.oauth-server.token":     {"grant.code_exchanged.v1", "grant.refresh_rotated.v1"},
+		// Managed client registration and its changes from the owner's
+		// browser session; each advances the client by one version.
+		"identity.oauth-server.client-create":        {"oauth_client.created.v1"},
+		"identity.oauth-server.client-update":        {"oauth_client.configuration_changed.v1"},
+		"identity.oauth-server.client-delete":        {"oauth_client.revoked.v1"},
+		"identity.oauth-server.client-rotate-secret": {"oauth_client.secret_rotated.v1"},
 	}
 	allowed, ok := events[f.Operation.OperationID]
 	operation := identity.FeatureOperation{Owner: "oauth-server", OperationID: f.Operation.OperationID, SchemaID: f.Operation.OperationID + ".public-password-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
