@@ -61,6 +61,9 @@ func (w passwordWork) newScreenedHash(ctx context.Context, secret primitive.Secr
 		}
 		facts = slices.Clone(collected)
 		assessment, last, e = s.check(ctx, binding, last, facts)
+		if e == nil && breached(assessment) {
+			return ErrPasswordBreached
+		}
 		if e != nil || assessment.Decision.Action != risk.Allow {
 			return ErrPasswordWork
 		}
@@ -131,4 +134,19 @@ func (s passwordScreening) check(ctx context.Context, binding risk.Context, last
 		return risk.Assessment{}, time.Time{}, ErrPasswordWork
 	}
 	return assessment, now, nil
+}
+
+// breached reports a definite breach refusal: the assessment denies and a
+// server-verified HIBP fact found the candidate in a breach corpus. An
+// unavailable, unknown or unverified screening is never a breach.
+func breached(a risk.Assessment) bool {
+	if a.Decision.Action != risk.Deny {
+		return false
+	}
+	for _, s := range a.Signals {
+		if s.Name == "hibp" && s.State == risk.SignalPositive && s.BreachCount > 0 {
+			return true
+		}
+	}
+	return false
 }

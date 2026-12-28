@@ -13,6 +13,12 @@ import (
 // is reported separately through the standard context errors.
 var ErrPasswordWork = errors.New("identity.password.work_unavailable")
 
+// ErrPasswordBreached is a definite refusal of the candidate password:
+// screening found it in a breach corpus. It is not retryable with the same
+// password and discloses no hash; workflows answer it as a refusal, never as
+// unavailable.
+var ErrPasswordBreached = errors.New("identity.password.breached")
+
 // passwordWork is the shared pre-transaction execution path, not an authority
 // or store. The owning workflow freezes it at construction. Screening is an
 // owned service closure which completes the configured HIBP/risk decision; it
@@ -73,6 +79,9 @@ func (w passwordWork) newHash(ctx context.Context, secret primitive.Secret, scre
 	if e := screen(ctx, secret); e != nil {
 		if err := ctx.Err(); err != nil {
 			return primitive.EncodedHash{}, err
+		}
+		if errors.Is(e, ErrPasswordBreached) {
+			return primitive.EncodedHash{}, ErrPasswordBreached
 		}
 		return primitive.EncodedHash{}, ErrPasswordWork
 	}

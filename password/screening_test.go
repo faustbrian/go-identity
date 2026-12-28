@@ -73,8 +73,8 @@ func TestEveryPasswordCreatingPathRequiresRiskOwnedHIBPDecision(t *testing.T) {
 					if err != nil || hash.String() == "" || assessment.Decision.Action != risk.Allow {
 						t.Fatal("complete clean assessment denied", err)
 					}
-				} else if hash.String() != "" || !errors.Is(err, ErrPasswordWork) || assessment.Decision.Action != risk.Deny {
-					t.Fatal("mandatory HIBP decision bypassed")
+				} else if want := map[bool]error{true: ErrPasswordBreached, false: ErrPasswordWork}[scenario == "breached"]; hash.String() != "" || !errors.Is(err, want) || assessment.Decision.Action != risk.Deny {
+					t.Fatal("mandatory HIBP decision bypassed", err)
 				}
 			})
 		}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Screening now answers a breached candidate with `ErrPasswordBreached`
+  instead of `ErrPasswordWork`: a definite, non-retryable refusal of the
+  password. Unavailable, unknown or unverified screening keeps
+  `ErrPasswordWork`. No hash is disclosed either way.
+
 - `SigninResult.Validate` admits a ChallengeRequired result under
   BearerSignin as well as CookieSignin. It still carries no session, token,
   cookie or CSRF token.

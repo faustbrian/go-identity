@@ -96,7 +96,7 @@ func TestPhoneResetHashUsesExistingProviderScreeningWithoutVelocityFabrication(t
 				if err != nil || !matched.Match() {
 					t.Fatal("prepared hash changed original bytes", err)
 				}
-			} else if hash.String() != "" || !errors.Is(err, ErrPasswordWork) {
+			} else if want := map[bool]error{true: ErrPasswordBreached, false: ErrPasswordWork}[scenario == "breached"]; hash.String() != "" || !errors.Is(err, want) {
 				t.Fatal("incomplete or expired screening disclosed a verifier", err)
 			}
 			if calls != 1 {

@@ -72,7 +72,8 @@ func NewHashPreparer(c HashPreparationConfig) (*HashPreparer, error) {
 
 // Prepare screens and hashes the exact live caller-owned bytes before any
 // transaction. Earlier caller deadlines win. Missing, foreign, breached,
-// unavailable or non-Allow signals disclose no hash. Original signals are
+// unavailable or non-Allow signals disclose no hash; a breached candidate
+// returns ErrPasswordBreached, a definite refusal, and the rest ErrPasswordWork. Original signals are
 // copied and rechecked after crypto; they are never recollected or renewed.
 // Cancellation retains context errors; provider/crypto errors and panics redact.
 // The returned assessment is an internal summary, NOT one-use risk evidence,

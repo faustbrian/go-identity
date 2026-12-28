@@ -108,7 +108,7 @@ func TestProtectedHashPreparationKeepsProvidersAndDefersVelocity(t *testing.T) {
 				if err != nil || !match.Match() {
 					t.Fatal("candidate bytes changed", err)
 				}
-			} else if hash.String() != "" || !errors.Is(err, ErrPasswordWork) {
+			} else if want := map[bool]error{true: ErrPasswordBreached, false: ErrPasswordWork}[scenario == "breached"]; hash.String() != "" || !errors.Is(err, want) {
 				t.Fatal("incomplete provider check disclosed hash", err)
 			}
 			if calls != 1 {

@@ -56,8 +56,12 @@ func TestPublicHashPreparationRequiresCompletedOwnedScreening(t *testing.T) {
 					if err != nil || !match.Match() {
 						t.Fatal("prepared verifier changed candidate bytes", err)
 					}
-				} else if hash.String() != "" || !errors.Is(err, ErrPasswordWork) {
-					t.Fatal("incomplete screening disclosed a hash")
+				} else if scenario == "breached" {
+					if hash.String() != "" || !errors.Is(err, ErrPasswordBreached) || errors.Is(err, ErrPasswordWork) {
+						t.Fatal("a breached candidate was not its definite refusal", err)
+					}
+				} else if hash.String() != "" || !errors.Is(err, ErrPasswordWork) || errors.Is(err, ErrPasswordBreached) {
+					t.Fatal("incomplete screening disclosed a hash or claimed a breach", err)
 				}
 				if calls != 1 {
 					t.Fatal("provider work repeated")
