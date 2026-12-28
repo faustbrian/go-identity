@@ -76,7 +76,6 @@
 - Add `OTPReplacementBindingGuardMigrationSource`: one trigger step after
   the OTP replacement expansion that makes an OTP factor's
   `replaces_factor_id` and `replaces_version` immutable. It rewrites no row.
-||||||| parent of 90d5da2f (feat(mfa/postgres): fence OAuth issuer MFA sessions)
 
 - Add `RequireOrganizationActorSessionFactor`, which fences the acting
   user's TOTP, OTP or security-key session factor in go-organization's
