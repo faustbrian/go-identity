@@ -510,8 +510,14 @@ func loseCurrentAddressAcknowledgement(t *testing.T, ctx context.Context, f live
 	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION public.lose_current_address_ack() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost acknowledgement'; END $$; CREATE TRIGGER lose_current_address_ack BEFORE INSERT ON identity.identity_command_id_claims FOR EACH ROW EXECUTE FUNCTION public.lose_current_address_ack()`); err != nil {
 		t.Fatal(name, err)
 	}
+	drop := func() error {
+		_, err := f.pool.Raw().Exec(context.WithoutCancel(ctx), `DROP TRIGGER IF EXISTS lose_current_address_ack ON identity.identity_command_id_claims; DROP FUNCTION IF EXISTS public.lose_current_address_ack()`)
+		return err
+	}
+	// A t.Fatal inside call must not leave claim inserts refused for the run.
+	t.Cleanup(func() { _ = drop() })
 	call()
-	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER lose_current_address_ack ON identity.identity_command_id_claims; DROP FUNCTION public.lose_current_address_ack()`); err != nil {
+	if err := drop(); err != nil {
 		t.Fatal(name, err)
 	}
 	afterMappings, afterClaims := count()
