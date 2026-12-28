@@ -310,6 +310,12 @@ func (p *verificationPhase) restore(ctx context.Context, generation uint64, wire
 	return nil
 }
 
+// permissionDecision builds one permission request. For an organization-owned
+// key whose organization was withdrawn, the organization.version and
+// organization.credential-version attributes are a synthetic "0": policies
+// must decide on them without returning an error, or an archived
+// organization's wrong-secret attempt would answer unavailable where an
+// active one's answers a denial.
 func (p *verificationPhase) permissionDecision(record apikey.Record, x verificationSnapshot, permission string) authorization.DecisionContext {
 	s := p.service
 	dc := s.decision(p.binding.TenantID, p.binding.UserID, permission, "api-key", s.config().Configuration.Spec().ID, string(p.binding.CommandID))
