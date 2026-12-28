@@ -159,6 +159,17 @@ func proveNativeSocialSigninTokenMFA(t *testing.T, ctx context.Context, c refere
 		}
 	})
 
+	// A user whose enrolled factors include none an OAuth signin can
+	// complete (no confirmed TOTP) is refused like any other account before
+	// anything is sealed: no continuation is ever committed for it.
+	nonTOTP := startWith("oauth-mfa-non-totp")
+	exec(`UPDATE identity_mfa.totp_factors SET state=1,confirmed_at=NULL WHERE tenant_id=$1 AND user_id=$2`, string(r.TenantID), string(f.user))
+	stranded, err := present("oauth-mfa-non-totp-key", nonTOTP, "stable-provider-subject")
+	exec(`UPDATE identity_mfa.totp_factors SET state=2,confirmed_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2`, string(r.TenantID), string(f.user))
+	if !errors.As(err, new(identity.ForbiddenError)) || stranded.MFA != nil || !noSession(stranded) || continuations(stranded.Session.CommandID) != 0 || reason(stranded.Session.CommandID) != "not_authorized" {
+		t.Fatal("a user without an OAuth-completable factor was handed a continuation or a session", err)
+	}
+
 	// An ordinary account refusal keeps not_authorized.
 	refused, err := present("oauth-mfa-unlinked-key", unlinked, "unlinked-provider-subject")
 	if !errors.As(err, new(identity.ForbiddenError)) || refused.MFA != nil || reason(refused.Session.CommandID) != "not_authorized" {

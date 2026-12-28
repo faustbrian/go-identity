@@ -65,6 +65,23 @@ type composedMagicTOTP struct {
 	username     bool
 	phone        bool
 	passkey      bool
+	oauth        bool
+}
+
+// OAuthTOTP returns only explicitly selected OAuth-signin/TOTP completion. It
+// cannot fall back to another primary or to a weaker factor. Startup, tenant
+// and shutdown guards also apply to retained handles.
+func (f FeatureSet) OAuthTOTP() (mfa.TOTPCompletionService, error) {
+	s := f.state
+	if s == nil {
+		return nil, invalidTOTPCompletion()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.features == nil || !s.features.composed || s.features.socialOAuth == nil || s.features.socialOAuth.signin == nil || s.features.socialOAuth.signin.totp == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return composedMagicTOTP{state: s, oauth: true}, nil
 }
 
 // PasskeyTOTP returns only explicitly selected original-passkey/TOTP completion.
@@ -132,6 +149,9 @@ func (f FeatureSet) VerificationTOTP() (mfa.TOTPCompletionService, error) {
 }
 
 func (f composedMagicTOTP) owner() *magicLinkTOTPService {
+	if f.oauth {
+		return f.state.features.socialOAuth.signin.totp
+	}
 	if f.passkey {
 		return f.state.features.passkey.totp
 	}

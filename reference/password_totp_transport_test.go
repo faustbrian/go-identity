@@ -72,13 +72,13 @@ func TestPasswordTOTPCompletionTransportIsExplicit(t *testing.T) {
 
 func TestBearerTOTPSessionsRequireThePasswordPrimary(t *testing.T) {
 	config := MagicLinkTOTPCompletionConfig{BearerSessions: true}
-	if _, err := newNativeMFAServiceOrigin(nil, &magicpg.RequestService{}, nil, nil, nil, nil, config, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, nil, false); refusedField(t, err) != "reference_mfa_totp_bearer_primary" {
+	if _, err := newNativeMFAServiceOrigin(nil, &magicpg.RequestService{}, nil, nil, nil, nil, nil, config, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, nil, false); refusedField(t, err) != "reference_mfa_totp_bearer_primary" {
 		t.Fatal("bearer sessions selected for a magic-link primary", err)
 	}
-	if _, err := newNativeMFAServiceOrigin(nil, nil, &passwordpg.SigninService{}, nil, nil, nil, config, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, nil, true); refusedField(t, err) != "reference_mfa_totp_bearer_primary" {
+	if _, err := newNativeMFAServiceOrigin(nil, nil, &passwordpg.SigninService{}, nil, nil, nil, nil, config, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, nil, true); refusedField(t, err) != "reference_mfa_totp_bearer_primary" {
 		t.Fatal("bearer sessions selected for the phone/password profile", err)
 	}
-	if _, err := newNativeMFAServiceOrigin(nil, nil, &passwordpg.SigninService{}, nil, nil, nil, config, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, map[uint32][32]byte{1: {}}, false); refusedField(t, err) != "reference_mfa_totp_bearer_primary" {
+	if _, err := newNativeMFAServiceOrigin(nil, nil, &passwordpg.SigninService{}, nil, nil, nil, nil, config, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, map[uint32][32]byte{1: {}}, false); refusedField(t, err) != "reference_mfa_totp_bearer_primary" {
 		t.Fatal("bearer sessions selected for recovery-code completion", err)
 	}
 }
