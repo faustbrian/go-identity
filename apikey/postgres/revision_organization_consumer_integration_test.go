@@ -3,6 +3,8 @@
 package postgres_test
 
 import (
+	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -15,9 +17,10 @@ import (
 
 // An organization-owned key issued before a configuration revision migration
 // keeps verifying at its retained revision through the organization service
-// while the retained lease holds, and only then. A disabled retained row, an
-// archived organization and the cutoff each deny it; a current-revision
-// organization key keeps verifying after the cutoff.
+// while the retained lease holds, and only then. An archived organization
+// denies it definitely; a disabled retained row and the cutoff answer exactly
+// as a withdrawn configuration does; a current-revision organization key
+// keeps verifying after the cutoff.
 func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 	x := setupOrganizationArchive(t)
 	ctx, pool := x.native.ctx, x.native.pool
@@ -68,26 +71,26 @@ func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 	if err != nil || out.Result == nil || out.Result.Record.ID != record.ID || out.Result.Record.ConfigurationRevision != request.ConfigurationRevision || out.Result.Owner.Spec().Kind != apikey.OwnerOrganization || out.Result.ValidUntil.After(until) {
 		t.Fatal("retained organization key did not verify within the lease, or outlived the cutoff", err)
 	}
-	if out, err := verify(x.primary, request); err == nil || out.Result != nil {
-		t.Fatal("unmigrated organization service still verified after migration")
-	}
+	out, err = verify(x.primary, request)
+	assertRetainedUndisclosed(t, "unmigrated organization service", out, err)
 
 	if out, err := verify(selected, archived); err != nil || out.Result == nil {
 		t.Fatal("second organization's retained key did not verify before archive", err)
 	}
 	x.setStateFor(t, other, "archived")
-	if out, err := verify(selected, archived); err == nil || out.Result != nil {
-		t.Fatal("archived organization's retained key verified")
-	}
+	out, err = verify(selected, archived)
+	assertRetainedDenied(t, "archived organization's retained key", out, err)
 
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_api_keys.retained_revision SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, request.ConfigurationID); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := verify(selected, request); err == nil || out.Result != nil {
-		t.Fatal("disabled retained row verified an organization key")
-	}
+	out, err = verify(selected, request)
+	disabledRow := shapeOf(out, err)
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_api_keys.retained_revision SET enabled=true WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, request.ConfigurationID); err != nil {
 		t.Fatal(err)
+	}
+	if out, err := verify(selected, request); err != nil || out.Result == nil || out.Result.Record.ID != record.ID {
+		t.Fatal("re-enabled retained row did not verify the organization key within the lease", err)
 	}
 
 	current := x
@@ -99,6 +102,13 @@ func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 	if out, err := verify(selected, currentRequest); err != nil || out.Result == nil {
 		t.Fatal("current-revision organization key did not verify", err)
 	}
+	// The withdrawn-configuration answer is the undisclosed reference: a
+	// disabled retained row and a revision past its cutoff must be
+	// indistinguishable from it on this profile.
+	withdrawn := withdrawnConfigurationShape(t, x, selected, currentRequest)
+	if disabledRow != withdrawn {
+		t.Fatalf("disabled retained row %+v is distinguishable from a withdrawn configuration %+v", disabledRow, withdrawn)
+	}
 
 	timer := time.NewTimer(time.Until(until) + 10*time.Millisecond)
 	defer timer.Stop()
@@ -107,11 +117,68 @@ func TestGenuineOrganizationKeyVerifiesAtRetainedRevision(t *testing.T) {
 		t.Fatal(ctx.Err())
 	case <-timer.C:
 	}
-	if out, err := verify(selected, request); err == nil || out.Result != nil {
-		t.Fatal("retained organization key verified after the cutoff")
+	out, err = verify(selected, request)
+	if cutoff := shapeOf(out, err); cutoff != withdrawn {
+		t.Fatalf("retained key past the cutoff %+v is distinguishable from a withdrawn configuration %+v", cutoff, withdrawn)
 	}
 	if out, err := verify(selected, currentRequest); err != nil || out.Result == nil || !out.Result.ValidUntil.After(until) {
 		t.Fatal("retained cutoff denied or shortened the current organization key", err)
+	}
+}
+
+// verificationShape is everything a verification answer discloses: its
+// error class, attempt state, outcome and whether it carries a principal or
+// quota.
+type verificationShape struct {
+	errType             string
+	denied, unknown     bool
+	state               apikey.VerificationAttemptState
+	outcome             identity.CommitOutcome
+	principal, hasQuota bool
+}
+
+func shapeOf(out apikey.AtomicVerificationResult, err error) verificationShape {
+	var unknown identity.UnknownCommitError
+	var debit apikey.ErrDebitOutcomeUnknown
+	return verificationShape{errType: fmt.Sprintf("%T", err), denied: errors.Is(err, apikey.ErrDenied), unknown: errors.As(err, &unknown) || errors.As(err, &debit), state: out.State, outcome: out.Outcome, principal: out.Result != nil, hasQuota: out.Quota != nil}
+}
+
+// withdrawnConfigurationShape answers a fresh attempt while the tenant's
+// configuration row is disabled, then re-enables it.
+func withdrawnConfigurationShape(t *testing.T, x archiveFixture, s *apikeypg.Service, r apikey.AtomicVerificationRequest) verificationShape {
+	t.Helper()
+	ctx, pool := x.native.ctx, x.native.pool
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_api_keys.configurations SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, r.ConfigurationID); err != nil {
+		t.Fatal(err)
+	}
+	r.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	out, err := s.VerifyAndConsume(ctx, r)
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_api_keys.configurations SET enabled=true WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, r.ConfigurationID); err != nil {
+		t.Fatal(err)
+	}
+	if out.Result != nil || err == nil {
+		t.Fatal("a withdrawn configuration verified a key")
+	}
+	return shapeOf(out, err)
+}
+
+// assertRetainedDenied requires the definite native denial: no principal and
+// apikey.ErrDenied, so an unavailable or unknown outcome cannot pass.
+func assertRetainedDenied(t *testing.T, name string, out apikey.AtomicVerificationResult, err error) {
+	t.Helper()
+	if !errors.Is(err, apikey.ErrDenied) || out.Result != nil {
+		t.Fatalf("%s: got %T %v, want apikey.ErrDenied without a principal", name, err, err)
+	}
+}
+
+// assertRetainedUndisclosed requires the undisclosed shape of a withdrawn or
+// changed configuration on an unlimited profile: no principal, NotDebited and
+// UnknownCommitError for the attempt itself.
+func assertRetainedUndisclosed(t *testing.T, name string, out apikey.AtomicVerificationResult, err error) {
+	t.Helper()
+	var unknown identity.UnknownCommitError
+	if !errors.As(err, &unknown) || unknown.CommandID != identity.CommandID(out.AttemptID) || out.Result != nil || out.State != apikey.VerificationAttemptNotDebited || out.Outcome != identity.CommitOutcomeUnknown {
+		t.Fatalf("%s: got %T %v state %v, want the undisclosed UnknownCommitError shape", name, err, err, out.State)
 	}
 }
 
