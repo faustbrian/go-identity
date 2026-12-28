@@ -615,3 +615,102 @@ func testVelocityPageCancellation(t *testing.T, ctx context.Context, recovery Ve
 		t.Fatal("cancelled page leaked custody", err)
 	}
 }
+
+// A passkey-discovery command journals only tenant, network and device. Its
+// row must page in policy order, including after discovery is turned off,
+// because history outlives the flag that shaped it.
+func testVelocityPageDiscovery(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	policy := func(discovery bool) risk.Policy {
+		p, err := risk.NewPolicy(risk.PolicyConfig{Version: 3, PasskeyDiscovery: discovery, Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour}, Profiles: []risk.Profile{
+			{Class: risk.Authentication, Phase: risk.BeforeCredential, Dimensions: []risk.Dimension{risk.TenantDimension, risk.NetworkDimension, risk.DeviceDimension, risk.IdentifierDimension}, Window: 5 * time.Minute, Limit: 10, ThresholdAction: risk.Throttle, EvidenceTTL: 5 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
+			{Class: risk.CredentialMutation, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.SubjectDimension, risk.SessionDimension, risk.NetworkDimension}, Window: 15 * time.Minute, Limit: 5, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
+			{Class: risk.Privileged, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.ActorDimension, risk.ResourceDimension, risk.NetworkDimension}, Window: time.Hour, Limit: 20, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
+			{Class: risk.StateNeutralRead, Phase: risk.BeforeReturn, Dimensions: []risk.Dimension{risk.TenantDimension, risk.SubjectOrNetworkDimension}, Window: time.Minute, Limit: 120, ThresholdAction: risk.Throttle, EvidenceTTL: time.Minute, Unknown: risk.StepUpWithIndependentFactor, MaxCounters: 2, RequiredSignals: []string{"velocity"}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	key, err := risk.NewCounterDigestKey(9, wrappingKey(9))
+	if err != nil {
+		t.Fatal(err)
+	}
+	journalFor := func(p risk.Policy) VelocityJournal {
+		j, err := NewVelocityJournal(VelocityJournalConfig{Pool: pool, Schema: "risk_store", Namespace: "reference/discovery", JournalKey: wrappingKey(5), Policy: p, Keys: []risk.CounterDigestKey{key}, Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	on := policy(true)
+	var now time.Time
+	if err := pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	coordinator, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: on, Keys: []risk.CounterDigestKey{key}, Store: neverVelocityStore{}, Clock: func() time.Time { return now }, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := coordinator.Prepare(risk.Context{Tenant: "discovery-tenant", Operation: "identity.passkey.signin-options", Attempt: "discovery-attempt"}, risk.Subject{Network: "192.0.2.1", Device: "device"}, risk.BeforeCredential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := journalFor(on).RecordAttempt(ctx, command); err != nil {
+		t.Fatal("discovery command was not journaled", err)
+	}
+	recovery, err := NewVelocityRecovery(VelocityRecoveryConfig{Journal: journalFor(policy(false)), MaximumWindow: time.Hour, LeaseDuration: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := recovery.Acquire(ctx, "discovery-tenant", [16]byte{45})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := recovery.ReadPage(ctx, lease, VelocityReplayCursor{}, 10)
+	if err != nil || len(page.Records()) != 1 {
+		t.Fatal("the discovery journal row was refused by ReadPage", err)
+	}
+	got := page.Records()[0].Projection()
+	want := command.Bindings().Targets
+	if got.Fingerprint != command.Bindings().Fingerprint || got.Outcome != VelocityReplayPending || len(got.Targets) != 3 {
+		t.Fatal("the discovery row did not page its original facts", len(got.Targets))
+	}
+	for i, target := range want {
+		if got.Targets[i].Dimension != target.Dimension || len(got.Targets[i].Keys) != len(target.Keys) || got.Targets[i].Keys[0] != target.Keys[0] {
+			t.Fatal("the discovery row's targets lost their policy order", i)
+		}
+	}
+	// A sealed row whose dimension set no policy prepares for its operation,
+	// here the discovery set under password sign-in, is refused by ReadPage.
+	foreign, err := coordinator.Prepare(risk.Context{Tenant: "discovery-foreign", Operation: "identity.passkey.signin-options", Attempt: "foreign-attempt"}, risk.Subject{Network: "192.0.2.1", Device: "device"}, risk.BeforeCredential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := journalFor(on).RecordAttempt(ctx, foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE risk_store.velocity_attempts SET operation='identity.password.signin' WHERE sequence=$1`, receipt.state.sequence); err != nil {
+		t.Fatal(err)
+	}
+	if err := receipt.state.owner.sealVelocity(ctx, tx, receipt.state.sequence); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	foreignLease, err := recovery.Acquire(ctx, "discovery-foreign", [16]byte{46})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unavailable identity.UnavailableError
+	if _, err := recovery.ReadPage(ctx, foreignLease, VelocityReplayCursor{}, 10); !errors.As(err, &unavailable) {
+		t.Fatal("a row with a dimension set no policy prepares was paged", err)
+	}
+}

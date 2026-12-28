@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix `VelocityRecovery.ReadPage` refusing every journal row of a
+  passkey-discovery command, which records only tenant, network and device.
+  Recovery failed closed for any tenant with such history. A row now pages
+  its targets in policy order when the policy could have prepared its
+  dimension set under any flag setting, so history recorded with discovery
+  on still pages after discovery is turned off.
+
 - Add `DurableCounterStore.Prune` and `RetainedThrough` with
   `DurableCounterPruneMigrationSource`. The prune retires expired windows
   with their aliases and attempts recorded at least `DurableCounterPruneAge`

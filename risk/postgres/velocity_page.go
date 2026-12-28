@@ -276,7 +276,7 @@ func (s *velocityRecovery) readReplayRecord(ctx context.Context, tx pgx.Tx, tena
 	default:
 		return VelocityReplayRecord{}, identity.UnavailableError{}
 	}
-	targets, err := s.readReplayTargets(ctx, tx, sequence, b.Phase, b.Window)
+	targets, err := s.journal.readReplayTargets(ctx, tx, sequence, risk.Action(b.Operation), b.Phase, b.Window)
 	if err != nil {
 		return VelocityReplayRecord{}, err
 	}
@@ -315,14 +315,17 @@ func (s *velocityRecovery) readReplayRecord(ctx context.Context, tx pgx.Tx, tena
 	return VelocityReplayRecord{state: &velocityReplayRecord{projection: b, owner: s, sequence: sequence, position: position}}, nil
 }
 
-func (s *velocityRecovery) readReplayTargets(ctx context.Context, tx pgx.Tx, sequence int64, phase risk.Phase, window time.Duration) ([]risk.CounterTarget, error) {
+// readReplayTargets returns a row's original targets in policy order. A row
+// may hold fewer dimensions than the full profile, such as a discovery command,
+// so the recorded set is accepted only when the policy could have prepared it.
+func (s *velocityJournal) readReplayTargets(ctx context.Context, tx pgx.Tx, sequence int64, operation risk.Action, phase risk.Phase, window time.Duration) ([]risk.CounterTarget, error) {
 	dimensions := []risk.Dimension{risk.TenantDimension, risk.NetworkDimension, risk.DeviceDimension, risk.IdentifierDimension}
 	if phase == risk.BeforeReturn {
 		dimensions = []risk.Dimension{risk.TenantDimension, risk.SubjectOrNetworkDimension}
 	} else if phase != risk.BeforeCredential {
 		return nil, identity.UnavailableError{}
 	}
-	rows, err := tx.Query(ctx, `SELECT t.dimension,t.phase,t.window_us,a.key_rank,a.key_version,a.key_id FROM `+s.journal.schema+`.velocity_targets t LEFT JOIN `+s.journal.schema+`.velocity_aliases a USING(sequence,dimension) WHERE t.sequence=$1 ORDER BY t.dimension,a.key_rank LIMIT 17`, sequence)
+	rows, err := tx.Query(ctx, `SELECT t.dimension,t.phase,t.window_us,a.key_rank,a.key_version,a.key_id FROM `+s.schema+`.velocity_targets t LEFT JOIN `+s.schema+`.velocity_aliases a USING(sequence,dimension) WHERE t.sequence=$1 ORDER BY t.dimension,a.key_rank LIMIT 17`, sequence)
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
@@ -352,18 +355,26 @@ func (s *velocityRecovery) readReplayTargets(ctx context.Context, tx pgx.Tx, seq
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil || len(byDimension) != len(dimensions) {
+	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
 	var result []risk.CounterTarget
+	var present []risk.Dimension
 	aliases := 0
 	for _, d := range dimensions {
-		keys := byDimension[d]
+		keys, ok := byDimension[d]
+		if !ok {
+			continue
+		}
 		if len(keys) == 0 || aliases > 0 && len(keys) != aliases {
 			return nil, identity.UnavailableError{}
 		}
 		aliases = len(keys)
+		present = append(present, d)
 		result = append(result, risk.CounterTarget{Dimension: d, Keys: keys})
+	}
+	if !s.policy.AdmitsHistoryDimensions(operation, phase, present) {
+		return nil, identity.UnavailableError{}
 	}
 	return result, nil
 }
