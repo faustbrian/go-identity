@@ -82,9 +82,23 @@ INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,atte
 	if err := RequireAbortedPasswordPreparationErasure(ctx, pool); err != nil {
 		t.Fatal("the composition check refused the installed exemption", err)
 	}
-	at := strings.Index(before, " WHEN (")
-	if after := predicate(); at < 0 || !strings.Contains(after, before[at+7:strings.LastIndex(before, ") EXECUTE FUNCTION ")]) {
-		t.Fatal("the earlier signup exception was not carried verbatim")
+	// Each exemption appends its own conjuncts. PostgreSQL flattens the AND
+	// chain when it prints the predicate, so the earlier conjunction must be
+	// the verbatim start of the new one, followed by the appended conjuncts.
+	conjunction := func(definition string) string {
+		at, end := strings.Index(definition, " WHEN ("), strings.LastIndex(definition, ") EXECUTE FUNCTION ")
+		if at < 0 || end <= at {
+			t.Fatal("the preparation guard has no WHEN predicate", definition)
+		}
+		inner := definition[at+7 : end]
+		if strings.HasPrefix(inner, "(") && strings.HasSuffix(inner, ")") {
+			inner = inner[1 : len(inner)-1]
+		}
+		return inner
+	}
+	if earlier, carried := conjunction(before), conjunction(predicate()); !strings.HasPrefix(carried, earlier+" AND ") ||
+		!strings.Contains(earlier, "'identity.password.signup'::text") {
+		t.Fatal("the earlier signup exception was not carried verbatim", earlier, carried)
 	}
 	if err := clear(committed, ""); err == nil {
 		t.Fatal("a committed completion's preparation was cleared")
