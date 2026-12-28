@@ -297,6 +297,9 @@ func (p samlIDPSigninProfile) handler() (http.Handler, error) {
 			return nil
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s samlIDPState) {
+			if signinResponseCommitted(r) {
+				return
+			}
 			if s.arrival != nil {
 				p.prepare(w, r, *s.arrival)
 				return

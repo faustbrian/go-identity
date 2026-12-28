@@ -12,6 +12,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/deliverytest"
 	"github.com/faustbrian/go-identity/session"
 	"github.com/faustbrian/go-sso"
 )
@@ -167,6 +168,30 @@ func TestEnterpriseOAuth2CallbackPreservesNativeIssuerSettlementAndCookieCustody
 		t.Fatal("transaction quota did not run before native completion", w.Code)
 	}
 	assertNoDelivery(w, http.StatusTooManyRequests)
+	// An operation middleware that commits the response early leaves no
+	// deliverable session, so native completion must never run.
+	probe.err = nil
+	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+		transaction, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		probe.source.TransactionID = string(transaction)
+		early, _, err := identityhttp.NewRouter(transport, ops, deliverytest.EarlyWrite("sso/oauth2", write))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://tenant.example"+path+"?"+query, nil)
+		r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "192.0.2.18:32000"
+		r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+		r.AddCookie(deviceCookie)
+		before := len(probe.completed)
+		recorder := deliverytest.NewRecorder()
+		early.ServeHTTP(recorder, r)
+		if len(probe.completed) != before || len(recorder.Result().Cookies()) != 0 || recorder.Result().Header.Get("Location") != "" {
+			t.Fatal(write, "an early commit still completed native OAuth2 or delivered", recorder.Code, len(probe.completed)-before)
+		}
+	}
 }
 
 func FuzzOAuth2CallbackCredentialViewKeepsNonIssuerFields(f *testing.F) {

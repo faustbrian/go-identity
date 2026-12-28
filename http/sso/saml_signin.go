@@ -535,6 +535,9 @@ func (p samlSigninProfile) acsHandler() (http.Handler, error) {
 			return nil
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s samlACSState) {
+			if signinResponseCommitted(r) {
+				return
+			}
 			out, err := p.c.Callback.CompleteSSOSAML(r.Context(), s.request)
 			if err != nil {
 				writeSigninError(w, r, err)

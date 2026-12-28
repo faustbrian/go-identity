@@ -169,6 +169,9 @@ func newOAuth2SigninCallbackHandler(c OAuth2SigninCallbackConfig, browser signin
 			return nil
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s oauth2SigninCallbackState) {
+			if signinResponseCommitted(r) {
+				return
+			}
 			out, err := c.Callback.CompleteSSOOAuth2(r.Context(), s.request)
 			if err != nil {
 				writeSigninError(w, r, err)

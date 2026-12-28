@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Enterprise sign-in callbacks (OIDC, including member linking, OAuth2,
+  SAML ACS and IdP-initiated SAML) no longer create a session after an
+  operation middleware has already committed the response. Before, the
+  callback still completed natively and spent its one-time transaction
+  behind an empty 200, leaving a session nobody received.
+
 - `EnforcementUpdateConfig.Exclusions` selects POST
   `/v1/sso/enforcement/recovery-exclusion`, which returns only the
   authenticated administrator's own derived recovery exclusion (user, TOTP

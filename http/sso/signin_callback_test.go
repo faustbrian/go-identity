@@ -14,6 +14,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/deliverytest"
 	"github.com/faustbrian/go-identity/oauth"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -227,6 +228,29 @@ func testEnterpriseCallbackOriginalFlow(t *testing.T, installedProvider string) 
 	}
 	if !ipDenied {
 		t.Fatal("provider IP quota did not deny before native attribution")
+	}
+	// An operation middleware that commits the response early leaves no
+	// deliverable session, so native completion must never run.
+	probe.result = enterpriseIssueFixture(t, config, flow, transaction)
+	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+		probe.transaction, err = identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		early, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: config.Browser.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}}, operations, deliverytest.EarlyWrite("sso/oidc", write))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://tenant.example/sso/oidc/callback?"+query, nil)
+		r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "192.0.2.18:32000"
+		r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+		r.AddCookie(deviceCookie)
+		before := probe.calls
+		recorder := deliverytest.NewRecorder()
+		early.ServeHTTP(recorder, r)
+		if probe.calls != before || len(recorder.Result().Cookies()) != 0 || recorder.Result().Header.Get("Location") != "" {
+			t.Fatal(write, "an early commit still completed native OIDC or delivered", recorder.Code, probe.calls-before)
+		}
 	}
 }
 

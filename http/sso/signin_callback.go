@@ -202,6 +202,10 @@ type signinCallbackState struct {
 
 type signinDeliveryKey struct{}
 type signinDelivery struct {
+	// committed is set once the response is committed. A handler that
+	// finds it set returns before native work: a session created then
+	// could no longer be delivered.
+	committed    bool
 	parsed       oauth.QueryCallback
 	redirect     string
 	cookies      []string
@@ -306,6 +310,9 @@ func newSigninCallbackHandler(c SigninCallbackConfig, browser signinBrowserPolic
 		Handle: func(w http.ResponseWriter, r *http.Request, s signinCallbackState) {
 			ctx := r.Context()
 			delivery := ctx.Value(signinDeliveryKey{}).(*signinDelivery)
+			if delivery.committed {
+				return
+			}
 			if s.link {
 				var out MemberLinkCallbackResult
 				var err error
@@ -379,6 +386,7 @@ func (h *signinCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 			return status
 		}
 		committed = true
+		delivery.committed = true
 		if status == http.StatusOK && explicit && delivery.confirmation != nil {
 			form := delivery.confirmation
 			if form.current == nil || !form.current() {
@@ -455,6 +463,12 @@ func (h *signinCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		},
 	})
 	h.pipeline.ServeHTTP(writer, r)
+}
+
+// signinResponseCommitted reports a response an operation middleware already
+// committed, so the handler must not create a session it cannot deliver.
+func signinResponseCommitted(r *http.Request) bool {
+	return r.Context().Value(signinDeliveryKey{}).(*signinDelivery).committed
 }
 
 func writeSigninDelivery(w http.ResponseWriter, r *http.Request, c SigninCallbackConfig, operation, method string, out SigninCallbackResult, command identity.CommandID, flow identity.PreAuthTransactionID, deliveryExpires time.Time, clearCookies ...string) {

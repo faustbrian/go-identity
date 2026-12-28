@@ -14,6 +14,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/deliverytest"
 	"github.com/faustbrian/go-identity/session"
 	"github.com/faustbrian/go-rate-limit/v2/memory"
 	"github.com/faustbrian/go-sso"
@@ -281,6 +282,30 @@ func proveSAMLHTTPSelectedFlow(t *testing.T, omitRelay bool) {
 		issued[1].Name != "__Host-identity_csrf" || issued[1].Value == "" || issued[2].Name != cookies[0].Name || issued[2].Path != acsPath || issued[2].MaxAge >= 0 ||
 		sourceCalls != 1 || completeCalls != 1 {
 		t.Fatal("fresh native callback did not deliver session and remove only original correlation", callback.Code)
+	}
+	// An operation middleware that commits the response early leaves no
+	// deliverable session, so native completion must never run.
+	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+		early, _, err := identityhttp.NewRouter(transport, ops, deliverytest.EarlyWrite("sso/saml", write))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, spOrigin+acsPath, strings.NewReader(payload))
+		r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "192.0.2.18:32000"
+		r.Header.Set("Origin", idpOrigin)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(cookies[0])
+		before := completeCalls
+		recorder := deliverytest.NewRecorder()
+		early.ServeHTTP(recorder, r)
+		if completeCalls != before || recorder.Result().Header.Get("Location") != "" {
+			t.Fatal(write, "an early commit still completed native SAML or redirected", recorder.Code, completeCalls-before)
+		}
+		for _, cookie := range recorder.Result().Cookies() {
+			if cookie.Name == "__Host-identity_session" || cookie.Name == "__Host-identity_csrf" {
+				t.Fatal(write, "an early commit delivered a session credential")
+			}
+		}
 	}
 	allowSource = false
 	deny(serve(http.MethodPost, acsPath, idpOrigin, payload, cookies[0]), 403)
