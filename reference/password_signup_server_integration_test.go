@@ -8484,6 +8484,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.adminAuthorizationHTTP {
+		proveReferencePlatformDeletionCancelReadiness(t, ctx, server, deps.PostgreSQL)
 		proveReferenceAdminAuthorizationHTTP(t, ctx, f, features, workers, c, adminAuthorizationPolicy, client, network.URL, origin, messages)
 		return
 	}

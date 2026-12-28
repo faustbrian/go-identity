@@ -26,6 +26,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	database "github.com/faustbrian/go-postgres"
 )
 
 func TestReferencePostgresAdminAuthorizationHTTPS(t *testing.T) {
@@ -358,4 +359,24 @@ func proveReferenceAdminAuthorizationHTTP(t *testing.T, ctx context.Context, f l
 func roleSetKindIs(err error, kind authorization.AdminUserRoleSetErrorKind) bool {
 	var failure *authorization.AdminUserRoleSetError
 	return errors.As(err, &failure) && failure.Kind() == kind
+}
+
+// proveReferencePlatformDeletionCancelReadiness proves the migrated admin
+// authorization graph is ready with the platform delete-cancel history and
+// fails closed without it.
+func proveReferencePlatformDeletionCancelReadiness(t *testing.T, ctx context.Context, server *reference.Server, pool *database.Pool) {
+	t.Helper()
+	if ready := server.Readiness(ctx); !ready.Ready {
+		t.Fatal("migrated admin authorization graph is not ready", ready.Failures)
+	}
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE identity.platform_deletion_cancels RENAME TO platform_deletion_cancels_fixture_missing`); err != nil {
+		t.Fatal(err)
+	}
+	missing := server.Readiness(ctx)
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE identity.platform_deletion_cancels_fixture_missing RENAME TO platform_deletion_cancels`); err != nil {
+		t.Fatal(err)
+	}
+	if missing.Ready || !server.Readiness(ctx).Ready {
+		t.Fatal("readiness did not fail closed without the platform delete-cancel history")
+	}
 }

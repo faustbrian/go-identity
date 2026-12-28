@@ -139,12 +139,14 @@ const (
 	platformDeletionHistory       = "identity_platform_deletions"
 	platformBuiltinUpgradeHistory = "identity_platform_builtin_upgrades"
 	platformBootstrapHistory      = "identity_platform_bootstraps"
+	platformDeletionCancelHistory = "identity_platform_deletion_cancels"
 	adminRoleAssignmentVersion    = 10100
 	platformCatalogVersion        = 10200
 	platformRoleImpactVersion     = 10300
 	platformDeletionVersion       = 10400
 	platformBuiltinUpgradeVersion = 10450
 	platformBootstrapVersion      = 10500
+	platformDeletionCancelVersion = 10600
 )
 
 func validateAdminAuthorizationSelection(c StoreConfiguration) error {
@@ -435,20 +437,22 @@ func (s StoreSet) adminAuthorizationMigrationCatalog(ctx context.Context, catalo
 	// One chain: role assignments, then the platform catalog, then the role
 	// impact history, which requires both, then the deletion history, the
 	// built-in upgrade history and the bootstrap record, which deploy tooling
-	// writes once through PlatformCatalogSetup.BootstrapAdministrator.
+	// writes once through PlatformCatalogSetup.BootstrapAdministrator, then the
+	// delete-cancel history.
 	assignments := kernel.AdminRoleAssignmentMigrationSource{Base: fixedMigrationSource(catalog[0].history), Version: adminRoleAssignmentVersion}
 	platform := kernel.PlatformCatalogMigrationSource{Base: assignments, Version: platformCatalogVersion}
 	impacts := kernel.PlatformRoleImpactMigrationSource{Base: platform, Version: platformRoleImpactVersion}
 	deletions := kernel.PlatformDeletionMigrationSource{Base: impacts, Version: platformDeletionVersion}
 	upgrades := kernel.PlatformBuiltinUpgradeMigrationSource{Base: deletions, Version: platformBuiltinUpgradeVersion}
-	history, err := (kernel.PlatformBootstrapMigrationSource{Base: upgrades, Version: platformBootstrapVersion}).Load(ctx)
+	bootstrap := kernel.PlatformBootstrapMigrationSource{Base: upgrades, Version: platformBootstrapVersion}
+	history, err := (kernel.PlatformDeletionCancelMigrationSource{Base: bootstrap, Version: platformDeletionCancelVersion}).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(history) < 6 {
+	if len(history) < 7 {
 		return nil, identity.InvalidInputError{Field: "reference_admin_authorization_migrations"}
 	}
-	steps := history[len(history)-6:]
+	steps := history[len(history)-7:]
 	for i, item := range []struct {
 		namespace string
 		guard     migrationGuard
@@ -459,6 +463,7 @@ func (s StoreSet) adminAuthorizationMigrationCatalog(ctx context.Context, catalo
 		{platformDeletionHistory, migrationGuard{version: platformDeletionVersion, schema: "identity", tables: []string{"platform_deletion_starts", "platform_deletion_finishes"}}},
 		{platformBuiltinUpgradeHistory, migrationGuard{version: platformBuiltinUpgradeVersion, schema: "identity", tables: []string{"platform_builtin_upgrades"}}},
 		{platformBootstrapHistory, migrationGuard{version: platformBootstrapVersion, schema: "identity", tables: []string{"platform_bootstraps"}}},
+		{platformDeletionCancelHistory, migrationGuard{version: platformDeletionCancelVersion, schema: "identity", tables: []string{"platform_deletion_cancels"}}},
 	} {
 		step := steps[i]
 		if step.Version() != item.guard.version {

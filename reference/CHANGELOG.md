@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- With admin authorization selected, the Reference installs and guards
+  `PlatformDeletionCancelMigrationSource` (version 10600, namespace
+  `identity_platform_deletion_cancels`) after the platform bootstrap step.
+  Readiness fails until it is applied, so apply it before serving. The
+  platform catalog gains delete cancel from go-identity/postgres; the
+  Reference pins postgres 9db0bdc35.
+
 - A password session that completed TOTP can register managed OIDC
   clients through the issuer. Once its TOTP factor is disabled, the grant
   ends and registration is refused. The Reference pins go-oauth-server
