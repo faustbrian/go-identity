@@ -133,7 +133,49 @@ func TestEmailExportClassificationIsConsistent(t *testing.T) {
 // repository-relative file and enclosing function.
 func deliveryIntentSites(t *testing.T) map[string]bool {
 	t.Helper()
-	root := repositoryRoot(t)
+	found, err := scanIntentSites(repositoryRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// A producer that never writes an IntentInput literal is still a site.
+func TestEmailExportGuardCatchesNonLiteralProducers(t *testing.T) {
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"vars/producer.go":      "package vars\n\nimport deliverypg \"x/delivery/postgres\"\n\nfunc viaVar() { var in deliverypg.IntentInput; _ = in }\n",
+		"makes/producer.go":     "package makes\n\nimport deliverypg \"x/delivery/postgres\"\n\nfunc viaMake() { _ = make([]deliverypg.IntentInput, 1) }\n",
+		"pointer/producer.go":   "package pointer\n\nimport deliverypg \"x/delivery/postgres\"\n\nfunc viaPointer() { _ = []*deliverypg.IntentInput{nil} }\n",
+		"signature/only.go":     "package signature\n\nimport deliverypg \"x/delivery/postgres\"\n\nfunc only(in deliverypg.IntentInput) {}\n",
+		"vars/producer_test.go": "package vars\n\nimport deliverypg \"x/delivery/postgres\"\n\nfunc inTest() { var in deliverypg.IntentInput; _ = in }\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, err := scanIntentSites(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"vars/producer.go viaVar": true, "makes/producer.go viaMake": true, "pointer/producer.go viaPointer": true}
+	if len(found) != len(want) {
+		t.Fatalf("sites %v, want %v", found, want)
+	}
+	for site := range want {
+		if !found[site] {
+			t.Fatalf("non-literal producer %q escaped the guard: %v", site, found)
+		}
+	}
+}
+
+// scanIntentSites returns every non-test function body under root that
+// names IntentInput.
+func scanIntentSites(root string) (map[string]bool, error) {
 	found := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -175,10 +217,7 @@ func deliveryIntentSites(t *testing.T) map[string]bool {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return found
+	return found, err
 }
 
 func intentInputName(e ast.Expr) bool {
