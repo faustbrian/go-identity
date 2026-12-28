@@ -225,6 +225,9 @@ WHERE tenant_id=$1 AND purpose=$2`, string(intent.Binding.TenantID), nativePriva
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+			t.Fatal("resolve issuance privacy", err)
+		}
 		t.Cleanup(func() {
 			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()

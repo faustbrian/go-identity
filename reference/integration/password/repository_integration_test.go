@@ -125,6 +125,12 @@ INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,
 	if err != nil {
 		t.Fatal("password reader unavailable")
 	}
+	// The native services below compose kernel coordinators without
+	// Reference startup, so the pool's issuance privacy mode is resolved
+	// here, after the schema is installed.
+	if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	var portContract password.CredentialVerificationRepository = repo
 	key := password.CredentialKey{TenantID: "tenant-a", SubjectID: "user-a"}
 	got, err := portContract.ReadPasswordCredential(ctx, key)

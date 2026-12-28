@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -290,6 +291,9 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 		faultPool, e := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.DialFunc = fault.dial; return nil }})
 		if e != nil {
 			t.Fatal("change fault pool unavailable")
+		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+			t.Fatal("resolve issuance privacy", err)
 		}
 		t.Cleanup(func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)

@@ -424,6 +424,9 @@ func testNativeMFAEnablePrimary(t *testing.T, ctx context.Context, pool *databas
 		if err != nil {
 			t.Fatal("isolated protocol-fault pool unavailable")
 		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+			t.Fatal("resolve issuance privacy", err)
+		}
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stop()

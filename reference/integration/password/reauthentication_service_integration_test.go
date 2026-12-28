@@ -407,6 +407,9 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			if e != nil {
 				t.Fatal("fault pool unavailable")
 			}
+			if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+				t.Fatal("resolve issuance privacy", err)
+			}
 			t.Cleanup(func() {
 				cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 				defer stop()

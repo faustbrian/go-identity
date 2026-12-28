@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"io/fs"
 	"strings"
 	"testing"
@@ -175,6 +176,9 @@ CREATE TRIGGER reject_privacy_test_outbox BEFORE INSERT ON public.identity_outbo
 		}})
 		if err != nil {
 			t.Fatal("could not install disposable commit acknowledgement fault", err)
+		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+			t.Fatal("resolve issuance privacy", err)
 		}
 		t.Cleanup(func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)

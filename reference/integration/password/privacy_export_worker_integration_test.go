@@ -117,6 +117,9 @@ func proveNativePrivacyWorkerLeaseLostAck(t *testing.T, ctx context.Context, poo
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()

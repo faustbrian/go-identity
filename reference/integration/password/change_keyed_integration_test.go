@@ -99,6 +99,9 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 	if err != nil {
 		t.Fatal("keyed fault pool unavailable")
 	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()

@@ -8,6 +8,7 @@ import (
 	"crypto/sha1"
 	"encoding/binary"
 	"fmt"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"testing"
 	"time"
 
@@ -142,6 +143,9 @@ func testTOTPConfirmationAmbiguity(t *testing.T, ctx context.Context, pool *data
 	faultPool, err := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.DialFunc = fault.dial; return nil }})
 	if err != nil {
 		t.Fatal("confirmation fault pool unavailable")
+	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)

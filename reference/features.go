@@ -3110,6 +3110,12 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 			}
 		}
 	}
+	// Capability issuance stays refused until the primary's privacy mode is
+	// fixed, once, from the schema this startup verified.
+	if err := kernel.ResolveIssuancePrivacy(w, s.pool); err != nil {
+		cache.Close()
+		return err
+	}
 	// Last, once every check passed and before any feature serves, every
 	// graph records what it composes, so the never-composed absence proof
 	// never closes a consumer this graph composes.

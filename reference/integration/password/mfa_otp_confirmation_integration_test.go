@@ -5,6 +5,7 @@ package passwordintegration_test
 import (
 	"context"
 	"encoding/base64"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"net"
 	"net/url"
 	"os"
@@ -223,6 +224,9 @@ func testPublicOTPEnrollmentConfirmation(t *testing.T, ctx context.Context, pool
 		faultPool, err := database.Connect(ctx, database.Config{DSN: pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.DialFunc = fault.dial; return nil }})
 		if err != nil {
 			t.Fatal("isolated native OTP commit-fault pool unavailable")
+		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+			t.Fatal("resolve issuance privacy", err)
 		}
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)

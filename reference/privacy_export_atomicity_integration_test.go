@@ -33,6 +33,11 @@ func TestReferencePrivacyExportRejectsCreationOrigin(t *testing.T) {
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
 	installPrivacyExportComponentSchema(t, ctx, f)
+	// These coordinators are composed without Reference startup, so the
+	// primary's issuance privacy mode is resolved here, after its schema.
+	if err := kernel.ResolveIssuancePrivacy(ctx, f.pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
+	}
 	const proofIssuer = "https://identity.example.test"
 	signingMaterial := bytes.Repeat([]byte{74}, 32)
 	signer, err := capability.NewHMACSHA256Signer("reference-privacy-v1", signingMaterial)

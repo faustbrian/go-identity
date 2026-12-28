@@ -286,6 +286,9 @@ WHERE tenant_id=$1 AND purpose=$2 AND origin_command_id=$3`, string(issueRequest
 		if err != nil {
 			t.Fatal("connect actual consumption acknowledgement fault", err)
 		}
+		if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+			t.Fatal("resolve issuance privacy", err)
+		}
 		t.Cleanup(func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stop()
