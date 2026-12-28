@@ -14,7 +14,9 @@ import (
 )
 
 // anonymizeAdmitting drives admission the way a row selects, then returns
-// the ordinary native result.
+// the ordinary native result. It builds that result before admitting, so it
+// models an owner that ignores the admit-before-work ordering; the handler
+// must still refuse on the admission failure.
 type anonymizeAdmitting struct {
 	*anonymizeNative
 	admit func(context.Context, func(context.Context, identity.UserID) error) error
