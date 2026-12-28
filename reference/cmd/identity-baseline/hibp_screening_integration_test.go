@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
@@ -289,7 +290,13 @@ func baselineHTTPSignup(t *testing.T, ctx context.Context, origin, certificate s
 	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS13}}
 	t.Cleanup(transport.CloseIdleConnections)
-	client := &http.Client{Transport: transport, Timeout: 8 * time.Second}
+	// Signup requires the flow cookie preauth-issue sets, as a browser
+	// returns it.
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: transport, Jar: jar, Timeout: 8 * time.Second}
 	post := func(path string, body any, key string) (int, []byte) {
 		t.Helper()
 		wire, err := json.Marshal(body)
