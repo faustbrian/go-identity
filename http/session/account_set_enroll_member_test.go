@@ -116,7 +116,7 @@ func TestAccountSetEnrollmentByMemberBindsCallerSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := func(slot string, memberCookie bool) *http.Request {
-		r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/session/container/enroll",
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/session/container/enroll",
 			strings.NewReader(`{"joiningSessionID":"`+spec.SessionID+`","expectedSetVersion":1}`))
 		r.RequestURI = r.URL.RequestURI()
 		r.Header.Set("Origin", scope.Origin)

@@ -48,8 +48,8 @@ func profileUpdatePathsHandler(t *testing.T, native *profileUpdateScripted) (*fi
 	return f, feature.Operations()[0].Handler
 }
 
-func profileUpdatePathsRequest(f *fixture, body string) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "/v1/profile/update", strings.NewReader(body))
+func profileUpdatePathsRequest(t testing.TB, f *fixture, body string) *http.Request {
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/profile/update", strings.NewReader(body))
 	baseline := request(f, true)
 	r.Host, r.RemoteAddr, r.TLS = baseline.Host, baseline.RemoteAddr, baseline.TLS
 	r.Header = baseline.Header.Clone()
@@ -100,7 +100,7 @@ func TestProfileUpdateRefusesMalformedRequestsBeforeNative(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			native := &profileUpdateScripted{result: profileUpdateCommitted}
 			f, h := profileUpdatePathsHandler(t, native)
-			r := profileUpdatePathsRequest(f, tc.body)
+			r := profileUpdatePathsRequest(t, f, tc.body)
 			if tc.mutate != nil {
 				tc.mutate(r)
 			}
@@ -124,7 +124,7 @@ func TestProfileUpdateDecodesEveryAdditionalFieldKind(t *testing.T) {
 		`{"name":"born","kind":"time","value":"2000-01-02T03:04:05.5+02:00"},` +
 		`{"name":"tags","kind":"string-list","value":["a","b"]}]}`
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, profileUpdatePathsRequest(f, body))
+	h.ServeHTTP(w, profileUpdatePathsRequest(t, f, body))
 	if w.Code != http.StatusOK || native.calls != 1 {
 		t.Fatal("well-formed typed fields were refused", w.Code, w.Body.String())
 	}
@@ -187,7 +187,7 @@ func TestProfileUpdateMapsNativeOutcomes(t *testing.T) {
 			native := &profileUpdateScripted{result: tc.result}
 			f, h := profileUpdatePathsHandler(t, native)
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, profileUpdatePathsRequest(f, `{"expectedVersion":"2","name":"Updated"}`))
+			h.ServeHTTP(w, profileUpdatePathsRequest(t, f, `{"expectedVersion":"2","name":"Updated"}`))
 			if w.Code != tc.status || strings.TrimSuffix(w.Body.String(), "\n") != `{"error":"`+tc.code+`"}` || native.calls != 1 || len(w.Header().Values("Set-Cookie")) != 0 {
 				t.Fatalf("status=%d calls=%d body=%s", w.Code, native.calls, w.Body.String())
 			}

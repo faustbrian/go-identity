@@ -108,7 +108,7 @@ func TestAccountSetSelectionRefusesEveryUnprovenPath(t *testing.T) {
 	}
 	request := func(change func(*http.Request), target string) *http.Request {
 		body := fmt.Sprintf(`{"containerID":%q,"targetSessionID":%q,"expectedSetVersion":2}`, scope.ContainerID, target)
-		r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/session/select-active", strings.NewReader(body))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/session/select-active", strings.NewReader(body))
 		r.RequestURI = r.URL.RequestURI()
 		r.Header.Set("Origin", scope.Origin)
 		r.Header.Set("Content-Type", "application/json")

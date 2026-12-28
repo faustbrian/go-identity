@@ -2,6 +2,7 @@ package sessionhttp_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestAdminUserStatusBindsTheCommandAfterCancellation(t *testing.T) {
 			f, err := sessionhttp.NewAdminUserStatusFeature(c)
 			w := httptest.NewRecorder()
 			featureHandler(t, f, err).ServeHTTP(w, adminStatusRequest(true, `{"userID":"target-user","reason":"policy-reason"}`).WithContext(ctx))
-			if w.Code != 503 || strings.TrimSuffix(w.Body.String(), "\n") != tc.body || p.calls != 1 {
+			if w.Code != http.StatusServiceUnavailable || strings.TrimSuffix(w.Body.String(), "\n") != tc.body || p.calls != 1 {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
 		})

@@ -105,17 +105,17 @@ func TestAdminUserReadsMapEveryPath(t *testing.T) {
 		}
 	}
 	for _, op := range []struct {
-		path, query, ok string
-		get             bool
-		specific        []adminReadCase
+		path, query string
+		get         bool
+		specific    []adminReadCase
 	}{
-		{"/v1/user/get", "?userID=target-user", getOK, true, []adminReadCase{
+		{"/v1/user/get", "?userID=target-user", true, []adminReadCase{
 			{name: "ok", status: 200, body: getOK, calls: 1},
 			{name: "no userID", target: "/v1/user/get", status: 400, body: errBody("invalid_request")},
 			{name: "extra parameter", target: "/v1/user/get?userID=target-user&limit=1", status: 400, body: errBody("invalid_request")},
 			{name: "other user returned", change: func(_ *http.Request, p *adminReadScripted, _ *adminStatusRate) { p.user.ID = "other-user" }, status: 503, body: errBody("unavailable"), calls: 1},
 		}},
-		{"/v1/user/list", "?status=active&limit=2", listOK, false, []adminReadCase{
+		{"/v1/user/list", "?status=active&limit=2", false, []adminReadCase{
 			{name: "ok", status: 200, body: listOK, calls: 1},
 			{name: "zero limit", target: "/v1/user/list?status=active&limit=0", status: 400, body: errBody("invalid_request")},
 			{name: "over limit", target: "/v1/user/list?status=active&limit=101", status: 400, body: errBody("invalid_request")},

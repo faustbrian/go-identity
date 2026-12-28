@@ -161,11 +161,11 @@ func fillRedactionCanary(v reflect.Value, depth int) (filled int) {
 		if !f.CanSet() {
 			continue
 		}
-		switch f.Kind() {
-		case reflect.String:
+		// Only text can carry a secret the canary has to find.
+		if f.Kind() == reflect.String {
 			f.SetString(redactionCanary)
 			filled++
-		case reflect.Struct:
+		} else if f.Kind() == reflect.Struct {
 			filled += fillRedactionCanary(f, depth+1)
 		}
 	}

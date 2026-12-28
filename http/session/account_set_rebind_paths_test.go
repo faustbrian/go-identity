@@ -38,6 +38,7 @@ func (b *rebindDebit) AdmitAtomicStrict(ctx context.Context, r ratelimit.AtomicB
 }
 
 type rebindPaths struct {
+	t       *testing.T
 	f       *fixture
 	marker  http.Cookie
 	sync    string
@@ -50,7 +51,7 @@ type rebindPaths struct {
 
 func newRebindPaths(t *testing.T) *rebindPaths {
 	t.Helper()
-	p := &rebindPaths{f: newFixture(t, session.CredentialCookie), backend: &rebindDebit{}}
+	p := &rebindPaths{t: t, f: newFixture(t, session.CredentialCookie), backend: &rebindDebit{}}
 	browser, marker := newAccountSetCookie(t)
 	p.marker = marker
 	scope := accountSetBrowserScope()
@@ -98,7 +99,7 @@ func newRebindPaths(t *testing.T) *rebindPaths {
 }
 
 func (p *rebindPaths) request() *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/session/container/rebind", strings.NewReader(`{"sessionID":"session-a"}`))
+	r := httptest.NewRequestWithContext(p.t.Context(), http.MethodPost, "https://tenant.example/v1/session/container/rebind", strings.NewReader(`{"sessionID":"session-a"}`))
 	r.RequestURI = r.URL.RequestURI()
 	r.Header.Set("Origin", "https://tenant.example")
 	r.Header.Set("Content-Type", "application/json")

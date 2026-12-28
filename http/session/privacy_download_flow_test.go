@@ -112,7 +112,7 @@ func (p privacyDownloadFlow) serve(t *testing.T, issue bool) *httptest.ResponseR
 	if issue {
 		path, body = "/v1/privacy-export/download-capability-issue", fmt.Sprintf(`{"jobID":%q,"expectedVersion":7,"audience":"identity-service"}`, p.job)
 	}
-	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	r.Host, r.RemoteAddr, r.TLS = "tenant.example", "198.51.100.8:1234", &tls.ConnectionState{}
 	r.Header.Set("Origin", "https://tenant.example")
 	r.Header.Set("Content-Type", "application/json")
@@ -136,8 +136,7 @@ func TestPrivacyDownloadIssueReturnsOnlyTheAcknowledgedCapability(t *testing.T) 
 	var result sessionhttp.PrivacyDownloadIssueResult
 	var ownerErr error
 	admit := true
-	var flow privacyDownloadFlow
-	flow = newPrivacyDownloadFlow(t, func(ctx context.Context, in sessionhttp.PrivacyDownloadIssueInput, a sessionhttp.PrivacyDownloadAdmit) (sessionhttp.PrivacyDownloadIssueResult, error) {
+	flow := newPrivacyDownloadFlow(t, func(ctx context.Context, in sessionhttp.PrivacyDownloadIssueInput, a sessionhttp.PrivacyDownloadAdmit) (sessionhttp.PrivacyDownloadIssueResult, error) {
 		if admit {
 			if err := a(ctx, in.Source.TenantID, "user-a", "", 0); err != nil {
 				return sessionhttp.PrivacyDownloadIssueResult{}, err

@@ -17,6 +17,7 @@ import (
 )
 
 type privacyDownloadPaths struct {
+	t       *testing.T
 	f       *fixture
 	backend *privacyStatusRateBackend
 	config  sessionhttp.PrivacyDownloadConfig
@@ -33,7 +34,7 @@ func newPrivacyDownloadPaths(t *testing.T) *privacyDownloadPaths {
 	// they must parse; the handler only checks their syntax and the owners
 	// here are fakes, so pairing them with this fixture's cookie is sound.
 	flow := newPrivacyDownloadFlow(t, nil, nil)
-	p := &privacyDownloadPaths{f: newFixture(t, session.CredentialCookie), backend: &privacyStatusRateBackend{}, csrf: flow.csrf, job: flow.job, proofs: flow.proofs}
+	p := &privacyDownloadPaths{t: t, f: newFixture(t, session.CredentialCookie), backend: &privacyStatusRateBackend{}, csrf: flow.csrf, job: flow.job, proofs: flow.proofs}
 	rate, err := identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: p.backend, Namespace: "privacy-download-paths", Key: [32]byte{4}, Now: p.f.config.Now, MaximumDuration: time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +88,7 @@ func (p *privacyDownloadPaths) request(issue bool, body string) *http.Request {
 			body = fmt.Sprintf(`{"jobID":%q,"expectedVersion":7,"audience":"identity-service"}`, p.job)
 		}
 	}
-	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	r := httptest.NewRequestWithContext(p.t.Context(), http.MethodPost, path, strings.NewReader(body))
 	r.Host, r.RemoteAddr, r.TLS = "tenant.example", "198.51.100.8:1234", &tls.ConnectionState{}
 	r.Header.Set("Origin", "https://tenant.example")
 	r.Header.Set("Content-Type", "application/json")

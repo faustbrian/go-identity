@@ -90,7 +90,7 @@ func (p transferPaths) serve(t *testing.T, generate bool, targetToken string) (i
 		path, host, origin = "/v1/session/transfer-consume", "target.example", "https://target.example"
 		body = `{"flowID":"` + string(p.flow) + `","proof":"` + p.proofWire + `"}`
 	}
-	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	r.Host, r.RemoteAddr, r.TLS = host, "198.51.100.8:1234", &tls.ConnectionState{}
 	r.Header.Set("Origin", origin)
 	r.Header.Set("Content-Type", "application/json")
@@ -123,8 +123,7 @@ func (p transferPaths) serve(t *testing.T, generate bool, targetToken string) (i
 func TestTransferGenerateDeliversOnlyAFreshLiveCapability(t *testing.T) {
 	var result sessionhttp.TransferGeneration
 	var nativeErr error
-	var p transferPaths
-	p = newTransferPaths(t, func(sessionhttp.TransferGenerateInput) (sessionhttp.TransferGeneration, error) {
+	p := newTransferPaths(t, func(sessionhttp.TransferGenerateInput) (sessionhttp.TransferGeneration, error) {
 		return result, nativeErr
 	},
 		func(sessionhttp.TransferConsumeInput) (sessionhttp.TransferConsumption, error) {
