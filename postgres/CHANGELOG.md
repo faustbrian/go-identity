@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `PlatformCatalogService.CancelRoleDelete` and
+  `CancelPermissionStatementDelete`, which abandon an unfinished platform
+  catalog delete. The item stops retiring at a new version, the replacement
+  the delete named is no longer pinned, and the abandoned delete can no
+  longer continue; a new delete starts from the new version. Holders the
+  drain already rewrote keep the replacement. A cancel is decided on the
+  item's delete action and returns the new `PlatformDeletionCancelled`
+  phase; repeating it returns the same result. Install the new
+  `PlatformDeletionCancelMigrationSource`, a forward step that adds one
+  append-only table, before cancels run; deletes do not need it.
+
 - Add `SSODirectoryGenerationCloseOrganizationDeletionRegistration`, the SSO
   owner's service-actor contributor for identity's
   `SSODirectoryGenerationCloseOrganizationDeletionOperation`. It records

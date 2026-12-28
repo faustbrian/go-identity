@@ -31,6 +31,10 @@ const (
 	// PlatformDeletionDeleted means the item is removed. Repeating the same
 	// delete returns this again with the same policy version.
 	PlatformDeletionDeleted
+	// PlatformDeletionCancelled means a cancel abandoned the delete: the item
+	// no longer retires. Repeating the same cancel returns this again with the
+	// same policy version.
+	PlatformDeletionCancelled
 )
 
 // PlatformRoleDeleteRequest deletes one role in bounded steps. Replacement,
@@ -145,6 +149,9 @@ type platformDeletionState struct {
 	finishPolicy       int64
 	startPolicyVersion int64
 	startCommand       identity.CommandID
+	// newest reports that no later delete of the item started; a cancelled
+	// delete is superseded by the next one.
+	newest bool
 }
 
 func (s *PlatformCatalogService) readDeletion(ctx context.Context, d platformDeletion) (platformDeletionState, error) {
@@ -165,7 +172,7 @@ func (s *PlatformCatalogService) readDeletion(ctx context.Context, d platformDel
 	var replacement *string
 	var finish *int64
 	var startCommand string
-	err = s.pool.Raw().QueryRow(ctx, `SELECT s.command_id,s.replacement,s.detach_from_roles,s.policy_version,f.policy_version FROM identity.platform_deletion_starts s LEFT JOIN identity.platform_deletion_finishes f USING(global_authority_id,kind,item_id,from_version) WHERE s.global_authority_id=$1 AND s.kind=$2 AND s.item_id=$3 AND s.from_version=$4`, global, d.kind, d.id, int64(d.from)).Scan(&startCommand, &replacement, &st.startDetach, &st.startPolicyVersion, &finish)
+	err = s.pool.Raw().QueryRow(ctx, `SELECT s.command_id,s.replacement,s.detach_from_roles,s.policy_version,f.policy_version,NOT EXISTS(SELECT 1 FROM identity.platform_deletion_starts n WHERE n.global_authority_id=s.global_authority_id AND n.kind=s.kind AND n.item_id=s.item_id AND n.from_version>s.from_version) FROM identity.platform_deletion_starts s LEFT JOIN identity.platform_deletion_finishes f USING(global_authority_id,kind,item_id,from_version) WHERE s.global_authority_id=$1 AND s.kind=$2 AND s.item_id=$3 AND s.from_version=$4`, global, d.kind, d.id, int64(d.from)).Scan(&startCommand, &replacement, &st.startDetach, &st.startPolicyVersion, &finish, &st.newest)
 	switch {
 	case err == nil:
 		st.started, st.startCommand = true, identity.CommandID(startCommand)
@@ -232,8 +239,10 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 		return s.runDeletionStep(ctx, actor, d, &platformRetireItem{deletion: d}, d.from)
 	// A retiring item may have moved past its retire version since: a
 	// statement delete's detach gives a retiring role a new version. The
-	// start row and the retiring flag key the delete, not that version.
-	case st.startReplacement != d.replacement || st.startDetach != d.detach || !st.retiring || st.version <= d.from:
+	// start row and the retiring flag key the delete, not that version. A
+	// cancelled delete leaves the item not retiring, or retiring again under
+	// a newer delete's start; either way it cannot continue.
+	case st.startReplacement != d.replacement || st.startDetach != d.detach || !st.retiring || !st.newest || st.version <= d.from:
 		return PlatformDeletionResult{}, identity.ConflictError{}
 	}
 	holders, err := s.countHolders(bounded, d)
@@ -268,8 +277,11 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 // holders found under the lock, never blocks a later repeat.
 func (s *PlatformCatalogService) runDeletionStep(ctx context.Context, actor authorization.Subject, d platformDeletion, item platformDeletionItem, expected uint64) (PlatformDeletionResult, error) {
 	step := "retire"
-	if _, ok := item.(*platformRemoveItem); ok {
+	switch item.(type) {
+	case *platformRemoveItem:
 		step = "remove"
+	case *platformCancelItem:
+		step = "cancel"
 	}
 	nonce, err := identity.NewCommandID()
 	if err != nil {
@@ -294,8 +306,11 @@ func platformDeletionEvent(kind, step string) string {
 	if kind == "statement" {
 		name = "identity.platform.permission_statement."
 	}
-	if step == "retire" {
+	switch step {
+	case "retire":
 		return name + "retired.v1"
+	case "cancel":
+		return name + "delete_cancelled.v1"
 	}
 	return name + "deleted.v1"
 }
@@ -652,10 +667,12 @@ func (s *PlatformCatalogService) deletedResult(ctx context.Context, d platformDe
 
 func (i *platformRemoveItem) result() PlatformDeletionResult { return i.out }
 
-// platformReplacementInUse reports whether an unfinished role delete names
-// role as its replacement.
+// platformReplacementInUse reports whether an open role delete names role as
+// its replacement: an unfinished start that is its role's newest while that
+// role still retires. A cancelled delete is never open, without the pin
+// reading the cancel history.
 func platformReplacementInUse(ctx context.Context, w Work, global, role string) (bool, error) {
-	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_deletion_starts s WHERE s.global_authority_id=$1 AND s.kind='role' AND s.replacement=$2 AND NOT EXISTS(SELECT 1 FROM identity.platform_deletion_finishes f WHERE f.global_authority_id=s.global_authority_id AND f.kind=s.kind AND f.item_id=s.item_id AND f.from_version=s.from_version))`, global, role)
+	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_deletion_starts s JOIN identity.platform_roles r ON r.global_authority_id=s.global_authority_id AND r.role_id=s.item_id AND r.retiring WHERE s.global_authority_id=$1 AND s.kind='role' AND s.replacement=$2 AND NOT EXISTS(SELECT 1 FROM identity.platform_deletion_finishes f WHERE f.global_authority_id=s.global_authority_id AND f.kind=s.kind AND f.item_id=s.item_id AND f.from_version=s.from_version) AND NOT EXISTS(SELECT 1 FROM identity.platform_deletion_starts n WHERE n.global_authority_id=s.global_authority_id AND n.kind=s.kind AND n.item_id=s.item_id AND n.from_version>s.from_version))`, global, role)
 	if err != nil {
 		return false, err
 	}

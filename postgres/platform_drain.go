@@ -449,9 +449,11 @@ func (q *platformDrainPhase) ApplyFeature(ctx context.Context, w Work, command i
 	} else if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	// The authority: an unfinished deletion this start command began, whose
-	// item is still retiring. Nothing else lets this operation write.
-	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_deletion_starts s WHERE s.global_authority_id=$1 AND s.kind=$2 AND s.item_id=$3 AND s.from_version=$4 AND s.command_id=$5 AND s.replacement IS NOT DISTINCT FROM NULLIF($6,'') AND NOT EXISTS(SELECT 1 FROM identity.platform_deletion_finishes f WHERE f.global_authority_id=s.global_authority_id AND f.kind=s.kind AND f.item_id=s.item_id AND f.from_version=s.from_version))`, global, q.deletion.kind, q.deletion.id, int64(q.deletion.from), string(q.start), q.deletion.replacement)
+	// The authority: an unfinished deletion this start command began, that
+	// no later delete of the item superseded (a cancel leaves its start
+	// unfinished), whose item is still retiring. Nothing else lets this
+	// operation write.
+	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_deletion_starts s WHERE s.global_authority_id=$1 AND s.kind=$2 AND s.item_id=$3 AND s.from_version=$4 AND s.command_id=$5 AND s.replacement IS NOT DISTINCT FROM NULLIF($6,'') AND NOT EXISTS(SELECT 1 FROM identity.platform_deletion_finishes f WHERE f.global_authority_id=s.global_authority_id AND f.kind=s.kind AND f.item_id=s.item_id AND f.from_version=s.from_version) AND NOT EXISTS(SELECT 1 FROM identity.platform_deletion_starts n WHERE n.global_authority_id=s.global_authority_id AND n.kind=s.kind AND n.item_id=s.item_id AND n.from_version>s.from_version))`, global, q.deletion.kind, q.deletion.id, int64(q.deletion.from), string(q.start), q.deletion.replacement)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}

@@ -104,6 +104,7 @@ func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture
 		PlatformCatalogMigrationSource{Base: MigrationSource{}, Version: 50},
 		PlatformDeletionMigrationSource{Base: MigrationSource{}, Version: 52},
 		PlatformBootstrapMigrationSource{Base: MigrationSource{}, Version: 53},
+		PlatformDeletionCancelMigrationSource{Base: PlatformDeletionMigrationSource{Base: MigrationSource{}, Version: 52}, Version: 54},
 		PlatformRoleImpactMigrationSource{Base: MigrationSource{}, Version: 51},
 	} {
 		history, err := source.Load(ctx)
