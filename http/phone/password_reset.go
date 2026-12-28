@@ -436,6 +436,15 @@ func newPasswordResetHandler(c PasswordResetConfig, complete bool, middleware []
 					return
 				}
 				a.out.CommitOutcome = outcome(result.Outcome)
+				// An outcome not known yet, or a command still running, is 202
+				// with the original command: the client repeats it, never starts
+				// over. It wins over a non-definite error such as an outage; 503
+				// stays for an outage with no known outcome.
+				if code, retry, ok := passwordResetPending(result.Outcome, err); ok {
+					a.out.CommitOutcome = code
+					reject(w, r, failure{http.StatusAccepted, code, retry})
+					return
+				}
 			}
 			if err != nil {
 				reject(w, r, err)
@@ -451,8 +460,6 @@ func newPasswordResetHandler(c PasswordResetConfig, complete bool, middleware []
 				write(w, r, 200)
 			case identity.CommitOutcomeConflict:
 				reject(w, r, failure{409, "conflict", 0})
-			case identity.CommitOutcomeInProgress:
-				reject(w, r, failure{409, "in_progress", time.Second})
 			default:
 				reject(w, r, identityhttp.ErrUnavailable)
 			}
@@ -558,3 +565,31 @@ func (passwordResetState) Format(s fmt.State, _ rune) {
 }
 func (passwordResetState) MarshalJSON() ([]byte, error) { return nil, phone.ErrVerificationDisclosure }
 func (passwordResetState) MarshalText() ([]byte, error) { return nil, phone.ErrVerificationDisclosure }
+
+// passwordResetPending classifies an owner outcome already bound to the
+// original command: a typed unknown or in-progress error, or that outcome
+// beside a non-definite error, is pending. A definite refusal (invalid input,
+// a denial or a conflict) never is.
+func passwordResetPending(o identity.CommitOutcome, err error) (string, time.Duration, bool) {
+	var specific failure
+	if errors.As(err, &specific) || errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.ConflictError)) ||
+		errors.As(err, new(identity.InvalidInputError)) || errors.Is(err, identityhttp.ErrInvalidInput) ||
+		errors.Is(err, phone.ErrInvalidPasswordReset) || errors.Is(err, phone.ErrNumberInvalid) {
+		return "", 0, false
+	}
+	var busy identity.InProgressError
+	switch {
+	case errors.As(err, new(identity.UnknownCommitError)):
+		return "unknown", 0, true
+	case errors.As(err, &busy):
+		return "in_progress", max(busy.RetryAfter, time.Second), true
+	}
+	switch o {
+	case identity.CommitOutcomeUnknown:
+		return "unknown", 0, true
+	case identity.CommitOutcomeInProgress:
+		return "in_progress", time.Second, true
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeCommitted, identity.CommitOutcomeNotCommitted, identity.CommitOutcomeConflict:
+	}
+	return "", 0, false
+}

@@ -297,7 +297,7 @@ func TestPasswordResetCompletionDelegatesHistoricalEvidenceToNativeOwner(t *test
 }
 
 func TestPasswordResetCompletionPreservesUnknownAndRejectsKeys(t *testing.T) {
-	for _, mode := range []string{"unknown", "committed-error", "key", "risk-denied"} {
+	for _, mode := range []string{"unknown", "in-progress", "in-progress-typed", "unknown-denied", "committed-error", "key", "risk-denied"} {
 		t.Run(mode, func(t *testing.T) {
 			c, o, r := resetTransportFixture(t)
 			r = resetCompleteTransportRequest(t, r, c.Now())
@@ -305,6 +305,14 @@ func TestPasswordResetCompletionPreservesUnknownAndRejectsKeys(t *testing.T) {
 			case "unknown":
 				o.result = phone.PasswordResetCompleteResult{CommandID: "AgICAgICAgICAgICAgICAg", Outcome: identity.CommitOutcomeUnknown}
 				o.nativeErr = identity.UnavailableError{}
+			case "in-progress":
+				o.result = phone.PasswordResetCompleteResult{CommandID: "AgICAgICAgICAgICAgICAg", Outcome: identity.CommitOutcomeInProgress}
+			case "in-progress-typed":
+				o.result = phone.PasswordResetCompleteResult{CommandID: "AgICAgICAgICAgICAgICAg", Outcome: identity.CommitOutcomeUnknown}
+				o.nativeErr = identity.InProgressError{CommandID: "AgICAgICAgICAgICAgICAg", RetryAfter: 3 * time.Second}
+			case "unknown-denied":
+				o.result = phone.PasswordResetCompleteResult{CommandID: "AgICAgICAgICAgICAgICAg", Outcome: identity.CommitOutcomeUnknown}
+				o.nativeErr = identity.ForbiddenError{}
 			case "committed-error":
 				o.nativeErr = errors.New("private-provider-details")
 			case "key":
@@ -318,7 +326,25 @@ func TestPasswordResetCompletionPreservesUnknownAndRejectsKeys(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			if w.Code < 400 || strings.Contains(w.Body.String(), `"completed":true`) || strings.Contains(w.Body.String(), `"sessionsRevoked":true`) || strings.Contains(w.Body.String(), "private-provider-details") {
+			// An unknown or running completion is 202 with its command: repeat
+			// it. A definite refusal keeps its typed 4xx; anything else is 503.
+			want := map[string]int{"unknown": http.StatusAccepted, "in-progress": http.StatusAccepted, "in-progress-typed": http.StatusAccepted, "unknown-denied": http.StatusForbidden}[mode]
+			if want != 0 && w.Code != want {
+				t.Fatal("completion outcome misclassified", mode, w.Code, w.Body.String())
+			}
+			if want == http.StatusAccepted {
+				code := "in_progress"
+				if mode == "unknown" {
+					code = "unknown"
+				}
+				if !strings.Contains(w.Body.String(), `"commandID":"AgICAgICAgICAgICAgICAg"`) || !strings.Contains(w.Body.String(), `"error":"`+code+`"`) || !strings.Contains(w.Body.String(), `"commitOutcome":"`+code+`"`) {
+					t.Fatal("a pending completion lost its command or outcome", w.Body.String())
+				}
+			}
+			if retry := map[string]string{"in-progress": "1", "in-progress-typed": "3"}[mode]; retry != "" && w.Header().Get("Retry-After") != retry {
+				t.Fatal("a running completion lost its retry hint", w.Header().Get("Retry-After"))
+			}
+			if want != http.StatusAccepted && w.Code < 400 || strings.Contains(w.Body.String(), `"completed":true`) || strings.Contains(w.Body.String(), `"sessionsRevoked":true`) || strings.Contains(w.Body.String(), "private-provider-details") {
 				t.Fatal("failure claimed success or exposed native error", w.Code)
 			}
 			if mode == "key" && len(o.events) != 0 {

@@ -82,6 +82,13 @@ func passwordResetWire(complete bool, operation string, deliveryLocales bool) *i
 	for _, code := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[code] = response(failure)
 	}
+	if complete {
+		pending := response(failure)
+		pending["description"] = "The completion's outcome is not known yet (unknown) or its command is still running (in_progress): repeat the same command. Credential-free, no-store and nosniff."
+		pending["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded whole seconds for in_progress.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+		responses["202"] = pending
+		responses["503"].(map[string]any)["description"] = "An outage with no known outcome; credential-free, no-store and nosniff."
+	}
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
 	definition, _ := json.Marshal(map[string]any{"operationId": operation, "description": description, "security": []any{map[string]any{"IdentityPhoneRecoveryFlow": []any{}, "IdentityPhoneRecoveryDevice": []any{}}}, "parameters": parameters, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object(required, fields)}}}, "responses": responses})
 	flow, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_flow"})

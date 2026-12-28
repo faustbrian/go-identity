@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Client-visible contract change:** phone password-reset completion
+  answers an outcome that is not known yet with 202 and `commitOutcome`
+  and `error` `unknown`, instead of 503, and a command that is still
+  running with 202 `in_progress` (with `Retry-After`), instead of 409.
+  Both carry the original `commandID`; an unknown or running outcome wins
+  over an accompanying outage error. 503 means an outage with no known
+  outcome; it promises no recovery, even when its body still carries
+  `commitOutcome` `unknown`. Definite refusals keep their typed 4xx.
+
 - Add the optional `KeyedPasswordResetRequestReplayer` probe. When the
   `PasswordResetService` implements it, a phone reset request whose key
   already holds this exact request's committed original skips only the
