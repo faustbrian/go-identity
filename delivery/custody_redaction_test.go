@@ -12,7 +12,8 @@ import (
 
 // Every custody type that carries content, scopes, provider evidence or
 // queue transfer values redacts all fmt verbs and structured logs, and
-// refuses implicit JSON and text serialization.
+// refuses implicit JSON serialization, and text serialization where it
+// implements encoding.TextMarshaler.
 func TestCustodyTypesRedactAndRefuseSerialization(t *testing.T) {
 	const marker = "custody-marker-7f3a"
 	values := map[string]any{

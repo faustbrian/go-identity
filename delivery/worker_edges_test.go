@@ -132,6 +132,9 @@ func (c *flipContext) Err() error {
 
 // Cancellation observed after the work but before the answer wins over the
 // answer, so a cancelled caller never acts on a result it gave up on.
+// after: 2 cancels at each call's second ctx.Err check: AvailableLocales'
+// check after collecting the sorted locales, and Decide's check after
+// planning. Both calls check once on entry first.
 func TestLateCancellationWinsOverTheAnswer(t *testing.T) {
 	renderer, err := NewTemplateRenderer([]Template{plainTemplate()})
 	if err != nil {
