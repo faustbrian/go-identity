@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `EmailDeliveryMetadataPurposes`, the closed table of email intent
+  purposes the email history export selects, with the command purposes that
+  may produce each and its user binding (`EmailDeliveryMetadataDirect`,
+  `EmailDeliveryMetadataSignupBirth`). The selection SQL is unchanged; a test
+  proves it matches the table.
+
 - Breaking: `UserAnonymizeSignupInputMigrationSource` now installs
   `identity_signup_input_disposition_composing`. It keeps every original
   statement but appends the signup route exclusion to
