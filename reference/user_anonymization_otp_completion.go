@@ -21,10 +21,11 @@ type UserAnonymizationOTPCompletionConfig struct {
 // userAnonymizationOTPState is the composed identity/otp consumer: the
 // erasure completion plus one recoverer per composed OTP consuming operation.
 type userAnonymizationOTPState struct {
-	completion *otppg.AnonymizedOTPCompletion
-	schema     string
-	selection  kernel.UserAnonymizeConsumerSelection
-	routes     map[otppg.UserAnonymizeOTPConsumerRoute]otppg.UserAnonymizeOTPConsumerRecoverer
+	completion  *otppg.AnonymizedOTPCompletion
+	application *kernel.UserAnonymizeOTPApplication
+	schema      string
+	selection   kernel.UserAnonymizeConsumerSelection
+	routes      map[otppg.UserAnonymizeOTPConsumerRoute]otppg.UserAnonymizeOTPConsumerRecoverer
 }
 
 // composeUserAnonymizationOTP selects the identity/otp consumer only when every
@@ -63,7 +64,15 @@ func composeUserAnonymizationOTP(c StoreConfiguration, d ReferenceDependencies, 
 	if err != nil {
 		return nil, err
 	}
-	return &userAnonymizationOTPState{completion: completion, schema: c.OTP.Store.Schema, routes: routes,
+	// The owner application borrows the same native completion as its
+	// trusted source, under the same contract and retention.
+	application, err := kernel.NewUserAnonymizeOTPApplication(d.PostgreSQL, kernel.UserAnonymizeOTPApplicationConfig{
+		ConsumerContract: contract, RetentionPolicyVersion: n.RetentionPolicyVersion, MaximumDuration: min(c.OTP.Timeout, 5*time.Second), Completion: completion,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &userAnonymizationOTPState{completion: completion, application: application, schema: c.OTP.Store.Schema, routes: routes,
 		selection: kernel.UserAnonymizeConsumerSelection{ID: "identity/otp", Contract: contract, RetentionPolicyVersion: n.RetentionPolicyVersion}}, nil
 }
 
@@ -164,6 +173,45 @@ func (w *UserAnonymizationOTPCompletionWorker) Complete(ctx context.Context, sco
 		return zero, err
 	}
 	return n.completion.Complete(ctx, scope)
+}
+
+// ApplyToOwner records the original signed identity/otp acknowledgement for
+// this exact scope in the identity owner's applications. Before any
+// acknowledgement it reports the retryable postgres.ErrUserAnonymizeCompletionPending
+// class; run Complete and retry. It does not finalize the account.
+func (w *UserAnonymizationOTPCompletionWorker) ApplyToOwner(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeOTP, error) {
+	n, ctx, done, err := w.enterApplication(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeOTP{}, err
+	}
+	defer done()
+	return userAnonymizationOwnerApplication(n.application.Apply(ctx, scope))
+}
+
+// ApplicationStatus reads the retained owner record without reapplying it.
+func (w *UserAnonymizationOTPCompletionWorker) ApplicationStatus(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeOTP, error) {
+	n, ctx, done, err := w.enterApplication(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeOTP{}, err
+	}
+	defer done()
+	return userAnonymizationOwnerApplication(n.application.Status(ctx, scope))
+}
+
+func (w *UserAnonymizationOTPCompletionWorker) enterApplication(ctx context.Context, tenant identity.TenantID) (*userAnonymizationOTPState, context.Context, func(), error) {
+	if w == nil {
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	call, done, _, err := w.service.enter(ctx, tenant)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	n := w.otpState()
+	if n == nil || n.application == nil {
+		done()
+		return nil, nil, nil, identity.UnavailableError{}
+	}
+	return n, call, done, nil
 }
 
 func (w *UserAnonymizationOTPCompletionWorker) otpState() *userAnonymizationOTPState {

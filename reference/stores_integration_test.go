@@ -55,6 +55,9 @@ type liveStores struct {
 	// the erasers: in the expired-delivery proof, or before the settlement
 	// sweep.
 	deliveryCompletionProof bool
+	// otpCompletionProof completes identity/otp and applies its owner record
+	// before the settlement sweep.
+	otpCompletionProof bool
 	// deliveryCompletionReceipt records the provider receipt that settles the
 	// target's in-flight signup message before the completion.
 	deliveryCompletionReceipt             *referenceDeliveryReceiptProof

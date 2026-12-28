@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 	"time"
 
@@ -25,7 +26,33 @@ func otpCompletionTestConfig(t *testing.T) (StoreConfiguration, ReferenceDepende
 			ConsumerContracts: map[string]kernel.StatusConsumerContract{"identity/otp": {Version: 1, Fingerprint: [32]byte{9}}},
 			OTPCompletion:     &UserAnonymizationOTPCompletionConfig{CurrentKeyVersion: 1, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{1: key}}},
 	}
-	return c, ReferenceDependencies{PostgreSQL: &database.Pool{}}
+	return c, ReferenceDependencies{PostgreSQL: lazyOTPCompletionPool(t)}
+}
+
+// lazyOTPCompletionPool is a typed pool that never dials, so composition of
+// the completion and its owner application runs without database I/O.
+func lazyOTPCompletionPool(t *testing.T) *database.Pool {
+	t.Helper()
+	pool, err := database.Connect(context.Background(), database.Config{
+		DSN: "postgres://synthetic@127.0.0.1:1/synthetic?sslmode=disable", StartupPolicy: database.StartupLazy, MaxConns: 1,
+		Configure: func(c *database.PoolConfig) error {
+			c.ConnConfig.DialFunc = func(context.Context, string, string) (net.Conn, error) {
+				return nil, errors.New("synthetic fixture forbids database I/O")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal("construct lazy typed pool", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := pool.Close(ctx); err != nil {
+			t.Error("close fixture-owned lazy pool", err)
+		}
+	})
+	return pool
 }
 
 // Startup refuses the OTP consumer while any registered OTP consuming owner

@@ -469,7 +469,10 @@ type signupGraphExtensions struct {
 	anonymizeExpiredDelivery                bool
 	// anonymizeDeliveryCompletion selects the identity/delivery completion
 	// beside the expired cleaner and every flow's eraser.
-	anonymizeDeliveryCompletion     bool
+	anonymizeDeliveryCompletion bool
+	// anonymizeOTPCompletion selects the identity/otp completion and its
+	// owner application, applied before the settlement sweep.
+	anonymizeOTPCompletion          bool
 	anonymizeAbsentLocalePreference bool
 
 	anonymizeNativeTOTPFactorErasure                bool
@@ -1203,6 +1206,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.anonymizeGenuineMFAEstate = extensions.anonymizeGenuineMFAEstate
 	f.expiredDeliveryProof = extensions.anonymizeExpiredDelivery
 	f.deliveryCompletionProof = extensions.anonymizeDeliveryCompletion
+	f.otpCompletionProof = extensions.anonymizeOTPCompletion
 	if extensions.anonymizeDeliveryCompletion {
 		f.deliveryCompletionReceipt = &referenceDeliveryReceiptProof{permit: new(bool)}
 	}
@@ -2945,6 +2949,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.UserAnonymization.QueuedDelivery.EnableMagicLink = true
 		} else if extensions.anonymizeQueuedDelivery {
 			configureReferenceQueuedDeliveryAnonymization(&c)
+		}
+		if extensions.anonymizeOTPCompletion {
+			configureReferenceOTPCompletion(t, &c)
 		}
 		if extensions.userAnonymizationPayloads {
 			c.UserAnonymization.EnableSessionPayloadSweep = true

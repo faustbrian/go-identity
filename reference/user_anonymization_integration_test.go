@@ -88,12 +88,14 @@ func TestReferencePostgresUserAnonymizationSettlementNeverComposed(t *testing.T)
 		userAnonymization: true, userAnonymizationHTTP: true, anonymizeWebAuthn: true, anonymizePasskey: true, anonymizeDeliveryCompletion: true,
 		anonymizePasswordCompletion: true, anonymizeRisk: true,
 		anonymizeSessionCompletion: true,
+		anonymizeOTPCompletion:     true,
 	}, true)
 }
 
 // TestReferencePostgresUserAnonymizationSettlement admits over HTTPS and
 // applies the composed consumers whose Reference owners compose in one graph
-// (passkey, WebAuthn, delivery, password, session, risk, authorization and audit) before the
+// (passkey, WebAuthn, delivery, password, session, risk, otp, authorization
+// and audit) before the
 // settlement sweep.
 func TestReferencePostgresUserAnonymizationSettlement(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
@@ -101,6 +103,7 @@ func TestReferencePostgresUserAnonymizationSettlement(t *testing.T) {
 		userAnonymization: true, userAnonymizationHTTP: true, anonymizeWebAuthn: true, anonymizePasskey: true, anonymizeDeliveryCompletion: true,
 		anonymizePasswordCompletion: true, anonymizeRisk: true,
 		anonymizeSessionCompletion: true,
+		anonymizeOTPCompletion:     true,
 	}, true)
 }
 
@@ -1046,6 +1049,9 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 	if _, err := capability.ApplyToOwner(ctx, scope); err != nil {
 		t.Fatal("capability owner application", err)
 	}
+	if f.otpCompletionProof {
+		proveReferenceOTPOwnerApplication(t, ctx, features, scope)
+	}
 	first := sweep()
 	var blocked []string
 	pending := false
@@ -1074,13 +1080,12 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 		}
 	}
 	// missingOwners is an explicit, sorted allowlist of composed consumers
-	// still open in this graph: no Reference owner wired here yet
-	// (otp), or an owner whose proof does not yet compose
+	// still open in this graph: an owner whose proof does not yet compose
 	// with this graph's (email, mfa). It must equal the composed
 	// but unapplied set exactly, so it can only shrink: a pinned consumer
 	// that its real worker now applies, or that this graph stops composing,
 	// fails here until its commit removes it. An empty list asserts settled.
-	missingOwners := []string{"identity/email", "identity/mfa", "identity/otp"}
+	missingOwners := []string{"identity/email", "identity/mfa"}
 	if !pending || len(first.Settled) != 0 || len(first.Failed) != 0 {
 		t.Fatal("an open closure did not stay pending in the sweep", composed, blocked, first.Failed)
 	}
