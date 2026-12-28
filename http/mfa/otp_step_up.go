@@ -40,9 +40,9 @@ type OTPActiveStepUpService interface {
 // revision and Now are trusted startup policy. MaximumDuration is 1ms..30s.
 type OTPActiveStepUpConfig struct {
 	// Purposes selects exact native targets: factor update, disable,
-	// recovery regeneration and the organization archive, restore and owner
-	// transfer. A body purpose outside it is refused, never defaulted.
-	// Organization deletion stays TOTP-only.
+	// recovery regeneration and the organization archive, restore, delete
+	// and owner transfer. A body purpose outside it is refused, never
+	// defaulted.
 	Purposes        []auth.Purpose
 	Network         identityhttp.NetworkConfig
 	Sessions        *session.SessionService
