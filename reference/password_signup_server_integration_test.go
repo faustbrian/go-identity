@@ -3284,11 +3284,21 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	var emailUpgrade *reference.StoreConfiguration
+	var passkeyGuardBase *reference.StoreConfiguration
 	managedEmailLinkLocale := extensions.emailChangeCase == managedEmailLinkLocaleMode
 	if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || strings.HasPrefix(extensions.emailChangeCase, emailCurrentAddressHTTPMode) || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
 		var retainedTargets []passwordpg.ReauthenticationTarget
 		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) || extensions.emailLifecycleDeletion != nil || extensions.emailHistoryPrivacyExport != nil || extensions.emailDeliveryMetadataExport != nil {
 			retainedTargets = append(retainedTargets, c.PasswordVerification.Native.Targets...)
+		}
+		if settlementGraph(t) {
+			// The settlement graph's passkey self-check below guards the
+			// graph's own composition. configureReferenceEmailGraph swaps in
+			// the email graph's own PasswordVerification, which the check's
+			// isolations (it removes user anonymization) do not reach, so
+			// the check runs on the configuration as it was before.
+			beforeEmailGraph := c
+			passkeyGuardBase = &beforeEmailGraph
 		}
 		calls = configureReferenceEmailGraph(t, &c, origin, extensions.emailManagementChange)
 		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) || extensions.emailLifecycleDeletion != nil || extensions.emailHistoryPrivacyExport != nil || extensions.emailDeliveryMetadataExport != nil {
@@ -3524,6 +3534,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passkeySessionHTTP {
 		invalid := c
+		if passkeyGuardBase != nil {
+			invalid = *passkeyGuardBase
+		}
 		if passkeyUpgrade != nil {
 			invalid = *passkeyUpgrade
 		}

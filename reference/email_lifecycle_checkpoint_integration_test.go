@@ -28,7 +28,8 @@ import (
 const referenceEmailLifecycleCheckpointTest = "TestReferencePostgresEmailAnonymizationLifecycleCheckpoint"
 
 func selectedReferenceEmailLifecycleCheckpoint(t *testing.T) bool {
-	return t.Name() == referenceEmailLifecycleCheckpointTest
+	return t.Name() == referenceEmailLifecycleCheckpointTest || t.Name() == referenceUserAnonymizationSettlementTest ||
+		t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
 }
 
 func TestReferencePostgresEmailAnonymizationLifecycleCheckpoint(t *testing.T) {

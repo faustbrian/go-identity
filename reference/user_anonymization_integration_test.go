@@ -71,6 +71,11 @@ func TestReferencePostgresUserAnonymizationMFAGeneratedOutputPages(t *testing.T)
 	}, true)
 }
 
+// settlementGraph reports whether t is one of the settlement rows.
+func settlementGraph(t *testing.T) bool {
+	return t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+}
+
 const (
 	referenceUserAnonymizationSettlementTest              = "TestReferencePostgresUserAnonymizationSettlement"
 	referenceUserAnonymizationSettlementNeverComposedTest = "TestReferencePostgresUserAnonymizationSettlementNeverComposed"
@@ -89,6 +94,7 @@ func TestReferencePostgresUserAnonymizationSettlementNeverComposed(t *testing.T)
 		anonymizePasswordCompletion: true, anonymizeRisk: true,
 		anonymizeSessionCompletion: true,
 		anonymizeOTPCompletion:     true,
+		emailManagementResend:      true, emailChangeCase: "graph",
 	}, true)
 }
 
@@ -104,6 +110,7 @@ func TestReferencePostgresUserAnonymizationSettlement(t *testing.T) {
 		anonymizePasswordCompletion: true, anonymizeRisk: true,
 		anonymizeSessionCompletion: true,
 		anonymizeOTPCompletion:     true,
+		emailManagementResend:      true, emailChangeCase: "graph",
 	}, true)
 }
 
@@ -687,6 +694,15 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if selectedReferenceEmailLifecycleCheckpoint(t) {
 		proveReferenceEmailLifecycleCheckpoint(t, ctx, f, features, c, result)
 		proveReferencePhoneLifecycleCheckpoint(t, ctx, f, features, c, result)
+		if settlementJourney {
+			// The email proof lifts the admission's hold; the passkey and
+			// webauthn proofs that follow need it held, so place it again
+			// as the native hold writer does (privacy advances on placement).
+			if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+1
+ WHERE tenant_id=$1 AND user_id=$2 AND NOT legal_hold`, string(result.Binding.TenantID), string(result.Binding.UserID)); err != nil {
+				t.Fatal("place the hold again after the email proof", err)
+			}
+		}
 	}
 	if c.UserAnonymization.LocalePreferences != nil {
 		locale.prove(t, ctx, f, features, result, c.UserAnonymization.LocalePreferences.RetainedKeys[referenceLocaleAnonymizationKeyVersion], localeAbsent)
@@ -1081,11 +1097,11 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 	}
 	// missingOwners is an explicit, sorted allowlist of composed consumers
 	// still open in this graph: an owner whose proof does not yet compose
-	// with this graph's (email, mfa). It must equal the composed
+	// with this graph's (mfa). It must equal the composed
 	// but unapplied set exactly, so it can only shrink: a pinned consumer
 	// that its real worker now applies, or that this graph stops composing,
 	// fails here until its commit removes it. An empty list asserts settled.
-	missingOwners := []string{"identity/email", "identity/mfa"}
+	missingOwners := []string{"identity/mfa"}
 	if !pending || len(first.Settled) != 0 || len(first.Failed) != 0 {
 		t.Fatal("an open closure did not stay pending in the sweep", composed, blocked, first.Failed)
 	}
