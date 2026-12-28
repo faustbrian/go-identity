@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RetireAssertionOneTapPreAuth also retires a Google redirect-mode One Tap
+  original, beside a direct-assertion one, so a redirect start that selects a
+  provider epoch can be retired after a provider disable.
 - Add OrganizationMFAPasswordFactorRecordMigrationSource: storage admits
   password/OTP (schema 19) and password/security-key (schema 23) bearer
   session records that carry a selected organization. Install it right

@@ -14,7 +14,8 @@ import (
 )
 
 // RetireAssertionOneTapPreAuth consumes an exact original issued or reserved
-// neutral One Tap flow inside its registered native retirement Apply. The native
+// neutral One Tap flow, a direct assertion or a redirect-mode start, inside its
+// registered native retirement Apply. The native
 // owner must first authenticate the committed provider-disable source, original
 // sealed configuration/epoch and terminal callback capability, and propagate
 // every error so the sole Work rolls back. Scalar correlations are not authority.
@@ -63,7 +64,7 @@ func retireOneTapPreAuth[R SessionRows](ctx context.Context, w PreAuthWriter[R],
 
 func validateOneTapRetirementPreAuth(scope kernel.OneTapOriginRetirementScope, original identity.CommandBinding, record session.PreAuthTransaction, selected session.PreAuthProviderBinding) error {
 	bound, err := record.ProviderBindings()
-	if err != nil || bound.Provider != selected || !assertionOneTapProvider(selected) ||
+	if err != nil || bound.Provider != selected || !retirableOneTapProvider(selected) ||
 		original.CommandID != scope.OriginCommandID || original.CorrelationID != string(original.CommandID) || original.TenantID != scope.TenantID ||
 		original.RecordID != string(scope.FlowID) || scope.Source.ProviderID != selected.ProviderID || scope.Source.ProviderVersion != selected.ProviderVersion {
 		return identity.ForbiddenError{}
@@ -89,6 +90,12 @@ func validateOneTapRetirementPreAuth(scope kernel.OneTapOriginRetirementScope, o
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// retirableOneTapProvider admits the two start profiles that select a provider
+// epoch: a direct assertion and a Google redirect-mode start.
+func retirableOneTapProvider(selected session.PreAuthProviderBinding) bool {
+	return assertionOneTapProvider(selected) || oneTapPreAuthProvider(selected) && selected.Mode == session.PreAuthProviderRedirect
 }
 
 // The existing flow PK and issuance PK bound both sides of this single-row CAS.

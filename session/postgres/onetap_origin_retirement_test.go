@@ -123,3 +123,24 @@ func TestOneTapLinkOriginRetirementPreAuthKeepsTheUsersScope(t *testing.T) {
 		})
 	}
 }
+
+// Retirement admits a direct assertion flow of any registered provider and a
+// Google redirect-mode flow; a redirect flow of another provider or another
+// mode is refused.
+func TestOneTapRetirementAdmitsAssertionAndGoogleRedirectProviders(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		provider session.PreAuthProviderBinding
+		ok       bool
+	}{
+		{"assertion", session.PreAuthProviderBinding{ProviderID: "test-issuer", ProviderVersion: 2, ClientID: "client", Mode: session.PreAuthProviderCallback}, true},
+		{"google redirect", session.PreAuthProviderBinding{ProviderID: "google", ProviderVersion: 2, ClientID: "client", Mode: session.PreAuthProviderRedirect}, true},
+		{"other redirect", session.PreAuthProviderBinding{ProviderID: "test-issuer", ProviderVersion: 2, ClientID: "client", Mode: session.PreAuthProviderRedirect}, false},
+		{"no mode", session.PreAuthProviderBinding{ProviderID: "google", ProviderVersion: 2, ClientID: "client"}, false},
+		{"no version", session.PreAuthProviderBinding{ProviderID: "test-issuer", ClientID: "client", Mode: session.PreAuthProviderCallback}, false},
+	} {
+		if retirableOneTapProvider(tc.provider) != tc.ok {
+			t.Fatal(tc.name)
+		}
+	}
+}
