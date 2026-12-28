@@ -4,11 +4,12 @@ The opt-in `OneTap.Start.ProviderAuthority` selection borrows the existing
 `oauth/postgres.ProviderAuthority` on the same PostgreSQL pool as native One Tap.
 Install `ProviderAuthorityMigrationSource` and then
 `ProviderAuthorityOneTapProfileMigrationSource` after the OAuth schema, and
-explicitly register the exact tenant/provider with `ProviderAuthorityOperator.Apply`
-before serving this selection. Without the profile-claim column every selecting
-start and callback fails closed with Unavailable. Reference's migration catalog does not install this
-external provider-primary history. There is no registration backfill or named-
-provider driver. Keep the borrowed pool alive through Reference shutdown.
+explicitly register the exact tenant/provider with
+`ProviderAuthorityOperator.Apply` before serving this selection. Without the
+profile-claim column every selecting start and callback fails closed with
+Unavailable. Reference's migration catalog does not install this external
+provider-primary history. There is no registration backfill or named-provider
+driver. Keep the borrowed pool alive through Reference shutdown.
 
 Construct the selection with `NewOneTapProviderAuthority(authority, key, epoch)`.
 The key must match the configured One Tap tenant/provider, and the positive epoch
@@ -18,9 +19,11 @@ a direct assertion, a Google popup or a redirect. Nil leaves the existing
 profile unchanged. The first popup start (direct assertion or Google popup)
 claims the authority for its credential profile; the other popup profile is
 then refused, because both store indistinguishable flows. To move a provider
-client to the other popup profile, drain the old profile's originals and reset
-the claim as an operator step. Selecting an epoch changes the start profile,
-so select it before or with the One Tap rollout.
+client to the other popup profile, drain the old profile's originals, then set
+`provider_authorities.onetap_popup_profile` back to NULL for that
+tenant/provider as an operator step before the new profile serves. Selecting
+an epoch changes the start profile, so select it before or with the One Tap
+rollout.
 
 Start and callback require the exact enabled connection epoch and matching
 protocol profile version. Native Work holds a shared lock on that authoritative
