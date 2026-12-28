@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"reflect"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -87,6 +88,16 @@ func TestOrganizationDeletionSCIMAcknowledgementHistoryIsSSOsRetirementThenAbsen
 	}
 	if history.namespace != organizationDeletionSCIMAcknowledgementHistory || len(history.history) != 2 || len(history.guards) != 2 {
 		t.Fatal("the history is not the two SSO steps", history.namespace, len(history.history))
+	}
+	// The guards name exactly the objects each step creates, so a database
+	// holding any of them outside this history is refused, never adopted.
+	want := []migrationGuard{
+		{version: 1, schema: "sso_providers", tables: []string{"directory_sync_source_retirements"}, functions: []string{"require_directory_sync_source_not_retired"}},
+		{version: 2, schema: "sso_providers", tables: []string{"directory_sync_absent_source_acknowledgements"},
+			functions: []string{"directory_source_lock_key", "require_directory_source_not_absent"}},
+	}
+	if !reflect.DeepEqual(history.guards, want) {
+		t.Fatal("the history's guards do not name exactly its objects", history.guards)
 	}
 	for i, step := range history.history {
 		if uint64(step.Version()) != uint64(i+1) || history.owners[step.Version()] != "sso/postgres" {

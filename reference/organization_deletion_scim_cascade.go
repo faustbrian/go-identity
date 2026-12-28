@@ -15,6 +15,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	organization "github.com/faustbrian/go-organization"
+	database "github.com/faustbrian/go-postgres"
 	scim "github.com/faustbrian/go-scim"
 	scimpg "github.com/faustbrian/go-scim/postgres"
 	"github.com/faustbrian/go-sso"
@@ -54,6 +55,8 @@ type OrganizationDeletionSCIMCascadeConfiguration struct {
 type organizationDeletionSCIMCascade struct {
 	cascade *scimpg.OrganizationDeletionConnectionCascade
 	sso     *ssopg.OrganizationDeletionSCIMAcknowledgement
+	close   *ssopg.OrganizationDeletionDirectoryClose
+	pool    *database.Pool
 	limit   int
 }
 
@@ -107,7 +110,14 @@ func composeOrganizationDeletionSCIMCascade(c StoreConfiguration, d ReferenceDep
 	if err != nil {
 		return invalid
 	}
-	deletion.scimCascade = &organizationDeletionSCIMCascade{cascade: cascade, sso: acknowledger, limit: n.BatchLimit}
+	closer, err := ssopg.NewOrganizationDeletionDirectoryClose(d.PostgreSQL, ssopg.OrganizationDeletionDirectoryCloseConfig{
+		ActorID: deletion.keys.ActorID, Authorization: n.Authorization, Clock: clock.System{}, MaximumDuration: 5 * time.Second,
+		PolicyID: n.PolicyID, PolicyVersion: n.PolicyVersion, Coordinator: n.Coordinator,
+	})
+	if err != nil {
+		return invalid
+	}
+	deletion.scimCascade = &organizationDeletionSCIMCascade{cascade: cascade, sso: acknowledger, close: closer, pool: d.PostgreSQL, limit: n.BatchLimit}
 	return nil
 }
 
@@ -226,6 +236,54 @@ func organizationDeletionSCIMCascadeWaits(err error) bool {
 
 var errOrganizationDeletionSCIMBlocked = errors.New("reference: SCIM connection deletion is blocked on a Bulk child")
 
+// errOrganizationDeletionSCIMGenerationOpen reports a generation still open
+// after the two transitions a close can take: a defect, not a wait.
+var errOrganizationDeletionSCIMGenerationOpen = errors.New("reference: directory sync generation still open after its close")
+
+// organizationDeletionSCIMOpenGenerationsSQL lists the connection's open
+// directory sync generations; at most one is open at a time.
+const organizationDeletionSCIMOpenGenerationsSQL = `SELECT generation_id FROM sso_providers.directory_sync_generations
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3 AND connection_id=$4 AND state IN ('running','reconciling','canceling')`
+
+// closeGenerations closes each open generation of the connection, in at
+// most two transitions each.
+func (s *organizationDeletionSCIMCascade) closeGenerations(ctx context.Context, deletion scimpg.OrganizationDeletion, scope scimpg.ConnectionDeletionBulkScope) error {
+	c := scope.Connection
+	rows, err := s.pool.Raw().Query(ctx, organizationDeletionSCIMOpenGenerationsSQL, string(c.TenantID), string(c.OrganizationID), string(c.ProviderID), string(c.ProviderConnectionID))
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	var ids []identity.CommandID
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return identity.UnavailableError{}
+		}
+		ids = append(ids, identity.CommandID(id))
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return identity.UnavailableError{}
+	}
+	for _, id := range ids {
+		request := ssopg.OrganizationDeletionDirectoryCloseRequest{TenantID: c.TenantID, OrganizationID: c.OrganizationID,
+			CascadeID: deletion.CascadeID, Generation: deletion.Generation, GenerationID: id}
+		closed := false
+		for transition := 0; transition < 2 && !closed; transition++ {
+			got, err := s.close.Close(ctx, request)
+			if err != nil {
+				return err
+			}
+			closed = got.Closed
+		}
+		if !closed {
+			return errOrganizationDeletionSCIMGenerationOpen
+		}
+	}
+	return nil
+}
+
 // maximumSCIMCascadePages bounds one connection's paged steps per pass.
 const maximumSCIMCascadePages = 64
 
@@ -248,6 +306,14 @@ func (s *organizationDeletionSCIMCascade) settle(ctx context.Context, deletion s
 	hold, err := s.cascade.RecordHoldClear(ctx, deletion, scimpg.ConnectionDeletionHoldRequest{Scope: scope, State: scimpg.ConnectionDeletionHoldClear,
 		AuthorityRef: "organization-deletion", ReasonCode: "organization-deleted"}, k)
 	if err != nil {
+		return err
+	}
+	// SSO's acknowledgement waits on open directory sync work, which no
+	// administrator remains to cancel: close the connection's open
+	// generations first. A generation left canceling by an interrupted close
+	// is still open work, so the acknowledgement waits until a pass finishes
+	// it.
+	if err := s.closeGenerations(ctx, deletion, scope); err != nil {
 		return err
 	}
 	proof, err := s.sso.Acknowledge(ctx, deletion, scope)

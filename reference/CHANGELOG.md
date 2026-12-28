@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The organization deletion SCIM cascade closes a deleted connection's open
+  directory sync generations, through SSO's organization deletion close,
+  before SSO's acknowledgement, so a generation left open at archive no
+  longer keeps the deletion pending. A generation still open after the two
+  transitions a close can take fails the reconcile.
+
 - The self revoke-other and revoke-all routes admit enterprise-signed-in
   callers (OIDC, OAuth2, SAML) when those enterprise sign-ins are
   selected, with the same enterprise admission revoke-one uses. The
