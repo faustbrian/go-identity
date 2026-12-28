@@ -21,6 +21,11 @@ var (
 	ErrDisclosure      = errors.New("apikey: disclosure forbidden")
 	ErrAlreadyRevealed = errors.New("apikey: already revealed")
 	ErrNoReduction     = errors.New("apikey: no permission reduction")
+	// ErrRetryHorizonExpired is the definite final answer to an exact retry or
+	// recovery of a command whose retained evidence was purged after its
+	// retry horizon: the original committed, its result is no longer held,
+	// and the command never runs again. It is not a retryable outage.
+	ErrRetryHorizonExpired = errors.New("apikey: retry horizon expired")
 )
 
 // KeyID is a bounded durable identity, not a credential or generator policy.

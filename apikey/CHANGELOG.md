@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `ErrRetryHorizonExpired`, the definite final answer to an exact retry
+  or recovery of a command whose retained evidence was purged after its
+  retry horizon.
+
 - Select current modern issuance and one compatible retained verify-only or
   deprecated revision under an immutable absolute migration deadline. Existing
   scope/result/source guards enforce actual-time expiry; non-active revisions
