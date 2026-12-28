@@ -93,7 +93,7 @@ func proveReferenceNativeTOTPStepUpOutputErasure(t *testing.T, ctx context.Conte
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("install step-up disposition after genuine production of the original", err)
 	}
-	assertReferenceLateStepUpPreparationReplacementDenied(t, ctx, f)
+	assertReferenceLateSignupOutputComposesWithStepUp(t, ctx, f)
 	observeReferenceNativeTOTPStepUpOutput(t, ctx, f.pool.Raw(), original).requireUnchanged(t, before)
 	if tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
  WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID)); err != nil || tag.RowsAffected() != 1 {
@@ -122,7 +122,13 @@ func proveReferenceNativeTOTPStepUpOutputErasure(t *testing.T, ctx context.Conte
 	assertReferenceNativeTOTPPending(t, ctx, f.pool.Raw(), scope)
 }
 
-func assertReferenceLateStepUpPreparationReplacementDenied(t *testing.T, ctx context.Context, f liveStores) {
+// The signup output disposition installs a composing step: it appends its own
+// exemption to the command preparation guard instead of replacing the whole
+// predicate. Selected after native step-up history, it must therefore apply,
+// and the step-up exemption must survive it; the erasures this test commits
+// afterwards are refused by the guard if that exemption were gone. A genuine
+// legacy replacement is still detected (assertReferenceTOTPProvisioningRolloutOrder).
+func assertReferenceLateSignupOutputComposesWithStepUp(t *testing.T, ctx context.Context, f liveStores) {
 	t.Helper()
 	if f.recomposeLegacySignupOutputMigration == nil {
 		t.Fatal("the late signup-output migration fixture is missing")
@@ -130,18 +136,18 @@ func assertReferenceLateStepUpPreparationReplacementDenied(t *testing.T, ctx con
 	late := f.recomposeLegacySignupOutputMigration()
 	request := applyRequest(t, ctx, late, []reference.ModuleID{"identity/postgres"})
 	request.CommandID = "migration_totp_stepup_order_01"
-	key, err := identity.NewIdempotencyKey([]byte("totp-stepup-output-reject-late-signup"))
+	key, err := identity.NewIdempotencyKey([]byte("totp-stepup-output-compose-late-signup"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.IdempotencyKey = key
 	result, err := late.ReferenceMigrationApply(ctx, request)
-	if err == nil || result.Result.State() != reference.MigrationApplyIncompatible {
-		t.Fatalf("Reference did not reject the late guard replacement: state=%d err=%v", result.Result.State(), err)
+	if err != nil || result.Result.State() != reference.MigrationApplied {
+		t.Fatalf("Reference did not apply the composing late signup output: state=%d err=%v", result.Result.State(), err)
 	}
 	var signupMarker bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
- WHERE attrelid='identity.commands'::regclass AND attname='signup_output_erased_cascade_id' AND NOT attisdropped)`).Scan(&signupMarker); err != nil || signupMarker {
-		t.Fatal("rejected migration changed installed command storage", err)
+ WHERE attrelid='identity.commands'::regclass AND attname='signup_output_erased_cascade_id' AND NOT attisdropped)`).Scan(&signupMarker); err != nil || !signupMarker {
+		t.Fatal("the late signup output did not install its command storage", err)
 	}
 }

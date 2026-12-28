@@ -303,33 +303,25 @@ func proveReferenceTOTPProvisioningOutputPages(t *testing.T, ctx context.Context
 	assertReferenceTOTPProvisioningRolloutOrder(t, ctx, f)
 }
 
+// The signup output disposition now composes with the URI exemption
+// (assertReferenceLateSignupOutputComposesWithStepUp proves a late Reference
+// apply). An older external native runner can still apply the original
+// signup output history, which replaced the whole preparation predicate; a
+// fresh Reference graph must detect that installed drift.
 func assertReferenceTOTPProvisioningRolloutOrder(t *testing.T, ctx context.Context, f liveStores) {
 	t.Helper()
 	selection := reference.TOTPProvisioningOutputCleanupConfiguration{Enable: true}
-	lateStores, _ := f.recomposeTOTPProvisioningOutputs(selection, true)
-	request := applyRequest(t, ctx, lateStores, []reference.ModuleID{"identity/postgres"})
-	request.CommandID = "migration_totp_provisioning_order_01"
-	var err error
-	request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("totp-provisioning-output-reject-late-signup"))
+	_, intact := f.recomposeTOTPProvisioningOutputs(selection, false)
+	if err := intact.Initialize(ctx); err != nil {
+		t.Fatal("the installed URI predicate is not ready before the drift", err)
+	}
+	legacy, err := kernel.UserAnonymizePasswordOutputLegacyLedger(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := lateStores.ReferenceMigrationApply(ctx, request)
-	if err == nil || result.Result.State() != reference.MigrationApplyIncompatible {
-		t.Fatal("Reference applied a legacy guard replacement after URI history", err)
+	if legacy[0].Name() != "identity_signup_output_disposition" {
+		t.Fatal("the legacy ledger does not start with the original signup output step", legacy[0].Name())
 	}
-	var signupMarker bool
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
- WHERE attrelid='identity.commands'::regclass AND attname='signup_output_erased_cascade_id' AND NOT attisdropped)`).Scan(&signupMarker); err != nil || signupMarker {
-		t.Fatal("rejected rollout changed native command storage", err)
-	}
-	_, intact := f.recomposeTOTPProvisioningOutputs(selection, false)
-	if err := intact.Initialize(ctx); err != nil {
-		t.Fatal("rejected rollout changed the installed URI predicate", err)
-	}
-
-	// An older external native runner can still replace the predicate directly.
-	// A fresh Reference graph must detect that installed drift.
 	db := stdlib.OpenDBFromPool(f.pool.Raw())
 	defer db.Close()
 	backend, err := migrationdb.New(db)
@@ -340,7 +332,7 @@ func assertReferenceTOTPProvisioningRolloutOrder(t *testing.T, ctx context.Conte
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, err := migrations.NewRunner(kernel.UserAnonymizeSignupOutputMigrationSource{Version: 1, ValidationVersion: 2}, ledger)
+	runner, err := migrations.NewRunner(migrationCheckPrefix(legacy[:2]), ledger)
 	if err != nil {
 		t.Fatal(err)
 	}
