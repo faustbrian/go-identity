@@ -90,7 +90,10 @@ absence through `ObserveCommandAdmission`, so this needs the proof source's
 prepares again from the retry's own proof, bearer and token, which the
 intent digest binds, at the retained command and candidate. Re-prepared input
 that differs is refused with nothing attached, and a spent proof or token
-denies. A journaled original, whether committed, denied or pending, is only
+denies. Preparation only reads and plans: counter charges are planned into
+the command (`PrepareCommandCounters`) and protected providers are evaluated
+in `PrepareFeatureAdmission` during execution, so a refused or abandoned
+re-preparation charges nothing. A journaled original, whether committed, denied or pending, is only
 observed. Keyed `VerificationSend`,
 `ChangeRequest` and `RequestRateSource` deny this selection.
 
