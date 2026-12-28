@@ -211,7 +211,7 @@ JOIN identity.identity_command_id_claims k ON k.command_id=j.command_id AND k.te
 WHERE c.tenant_id=$1 AND c.user_id=$2 AND c.continuation_id=$3 AND c.state=3 AND c.version=$4::numeric AND c.attempts_remaining=$5 AND c.scope_digest=$6
 AND c.otp_send_command_id=$7 AND f.factor_id=$8 AND f.state=2 AND f.confirmed_at IS NOT NULL AND f.enrollment_version=$9::numeric AND f.row_version=$10::numeric
 AND a.version=$11::numeric AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'
-AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
+AND `+continuationOriginLiveSQL+` AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
 AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectID), string(s.ID), strconv.FormatUint(s.Version+1, 10), int32(s.AttemptsRemaining - 1), p.metadata.ScopeDigest[:], decodeOTPCompletionID(p.otp.Plan.ChallengeID), p.metadata.FactorID, strconv.FormatUint(p.metadata.EnrollmentVersion, 10), strconv.FormatUint(p.metadata.RowVersion, 10), strconv.FormatUint(p.metadata.FactorAuthorityVersion, 10)}, &primary, &now)
 	if err != nil {
 		return bad(attemptStoreError(ctx, err))

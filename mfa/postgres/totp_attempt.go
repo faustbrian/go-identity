@@ -244,7 +244,7 @@ FROM identity_mfa.continuations c
 JOIN identity.commands j ON j.tenant_id=c.tenant_id AND j.purpose=c.origin_purpose AND j.command_id=c.origin_command_id
 JOIN identity.identity_command_id_claims k ON k.command_id=j.command_id AND k.tenant_id=j.tenant_id AND k.purpose=j.purpose
 WHERE c.tenant_id=$1 AND c.user_id=$2 AND c.continuation_id=$3
-AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation FOR UPDATE OF c`, []any{string(b.Command.TenantID), string(p.UserID), string(p.ID)}, &wire, &digest, &state, &version, &maximum, &remaining, &source, &issued, &expires, &now)
+AND `+continuationOriginLiveSQL+` AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation FOR UPDATE OF c`, []any{string(b.Command.TenantID), string(p.UserID), string(p.ID)}, &wire, &digest, &state, &version, &maximum, &remaining, &source, &issued, &expires, &now)
 	defer clear(wire)
 	if err != nil {
 		return mfa.PartialAuthContinuation{}, time.Time{}, attemptStoreError(ctx, err)

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The TOTP, OTP, recovery-code and security-key completion fences and
+  `ContinuationReader` now admit an identity.oauth.callback origin that ended
+  through the refusal terminal (aborted, class denied) with its sealed
+  preparation output retained at its generation, exactly the origin
+  `PersistOAuthContinuation` records. Before, they required every origin to
+  be committed, so no OAuth MFA continuation could be read or completed. A
+  committed OAuth signin is now refused, since it already issued its
+  session; every other origin must still have committed.
 - Add `SecurityKeyActiveStepUpService`, the security-key step-up for
   organization owner actions (archive, restore, delete, owner transfer),
   with `SecurityKeyStepUpPrimarySource` for the caller's current session.
@@ -257,7 +265,9 @@
 
 - Add `PersistOAuthContinuation`, `RequireOAuthChallengeFactors` and
   `RecoverOAuthContinuation` for the identity.oauth.mfa-challenge owner. The
-  continuation's origin is the committed identity.oauth.callback signin, it
+  continuation's origin is the identity.oauth.callback signin that ended
+  through the refusal terminal (aborted, class denied) with its sealed output
+  retained, it
   admits every supported factor (a recovery code alone is not enrollment) and
   it stores no provider token. Account erasure accepts it under its signin
   only; password, magic-link and trusted-device paths refuse it.

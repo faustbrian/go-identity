@@ -74,7 +74,7 @@ JOIN identity.identity_command_id_claims k ON k.command_id=j.command_id AND k.te
 JOIN identity_mfa.factor_authorities f ON f.tenant_id=c.tenant_id AND f.user_id=c.user_id
 JOIN identity.users u ON u.tenant_id=c.tenant_id AND u.user_id=c.user_id
 WHERE c.tenant_id=$1 AND c.continuation_id=$2 AND c.user_id=$3
-AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
+AND `+continuationOriginLiveSQL+` AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
 AND u.status='active'`, p.Tenant, p.ID, p.Subject).Scan(&wire, &digestBytes, &state, &version, &maximum, &remaining, &source, &issued, &expires, &factorVersion, &active, &now)
 	defer clear(wire)
 	if err != nil {

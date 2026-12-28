@@ -251,7 +251,7 @@ WHERE c.tenant_id=$1 AND c.user_id=$2 AND c.continuation_id=$3 AND c.state=3 AND
 AND f.factor_id=$7 AND f.credential_id=$8 AND f.row_version=2
 AND EXISTS(SELECT 1 FROM webauthn.effects e WHERE e.command_id=$10 AND e.tenant_id=c.tenant_id AND e.purpose='identity.mfa.security-key-assert-verify' AND e.after_credential->>'ID'=$11 AND e.before_credential->>'ID'=$11)
 AND a.version=$9::numeric AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'
-AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
+AND `+continuationOriginLiveSQL+` AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
 AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectID), string(s.ID), strconv.FormatUint(s.Version+1, 10), int32(s.AttemptsRemaining), p.plan.ScopeDigest[:], p.factor.FactorID, p.factor.CredentialID, strconv.FormatUint(p.factor.FactorAuthorityVersion, 10), string(p.binding.Command.CommandID), base64.StdEncoding.EncodeToString(p.factor.CredentialID)}, &primary, &now)
 	if err != nil {
 		return bad(attemptStoreError(ctx, err))

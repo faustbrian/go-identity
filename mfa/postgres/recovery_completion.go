@@ -207,7 +207,7 @@ AND r.state=2 AND r.set_version=$8::numeric AND r.row_version=$9::numeric AND r.
 AND k.code_index=$13 AND k.digest=$14 AND k.consumed_command_id=$15 AND k.consumed_purpose='identity.mfa.recovery-use' AND k.consumed_at IS NOT NULL
 AND t.state=2 AND t.confirmed_at IS NOT NULL AND t.encrypted_secret IS NOT NULL AND t.enrollment_version=$17::numeric
 AND f.version=$16::numeric AND f.active_factors BETWEEN 1 AND 64 AND u.status='active'
-AND j.state='committed' AND NOT q.retired AND q.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
+AND `+continuationOriginLiveSQL+` AND NOT q.retired AND q.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
 AND c.expires_at>clock_timestamp()`, []any{string(m.TenantID), string(m.UserID), string(original.ID), m.SetID, strconv.FormatUint(original.Version+1, 10), int32(original.AttemptsRemaining - 1), p.ScopeDigest[:], strconv.FormatUint(m.SetVersion, 10), strconv.FormatUint(m.RowVersion+1, 10), m.FactorID, int64(m.KeyVersion), int32(m.CodeCount), int32(s.row.index), s.row.digest[:], id, strconv.FormatUint(original.FactorVersion, 10), strconv.FormatUint(m.FactorEnrollmentVersion, 10)}, &primary, &now)
 	if err != nil {
 		return deny(attemptStoreError(ctx, err))

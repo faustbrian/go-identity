@@ -189,7 +189,7 @@ WHERE c.tenant_id=$1 AND c.user_id=$2 AND c.continuation_id=$3 AND t.factor_id=$
 AND c.state=3 AND c.version=$5::numeric AND c.attempts_remaining=$6 AND c.scope_digest=$7
 AND t.state=2 AND t.enrollment_version=$8::numeric AND t.row_version=$9::numeric AND t.last_step=$10::numeric
 AND f.version=$11::numeric AND f.active_factors BETWEEN 1 AND 64 AND u.status='active'
-AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
+AND `+continuationOriginLiveSQL+` AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
 AND c.expires_at>clock_timestamp()`, []any{string(m.TenantID), string(m.UserID), string(m.ContinuationID), m.FactorID, strconv.FormatUint(original.Version+1, 10), int32(original.AttemptsRemaining - 1), m.ScopeDigest[:], strconv.FormatUint(m.EnrollmentVersion, 10), strconv.FormatUint(m.RowVersion+1, 10), strconv.FormatUint(s.step, 10), strconv.FormatUint(m.FactorAuthorityVersion, 10)}, &primary, &now)
 	if err != nil {
 		return deny(attemptStoreError(ctx, err))
