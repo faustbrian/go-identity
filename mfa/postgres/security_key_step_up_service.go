@@ -363,7 +363,9 @@ func (s *SecurityKeyActiveStepUpService) StepUpOptions(ctx context.Context, r mf
 // proof in the same Work that advances the key's counter and consumes the
 // ceremony. A ceremony issued for another scope is refused before any
 // reservation. A retry of a committed command returns its outcome only,
-// never the proof.
+// never the proof. The retry reads the confirmed key first, so once the key
+// is removed a retry of a committed verify is refused with 403;
+// RecoverStepUpVerify still reports the committed outcome.
 func (s *SecurityKeyActiveStepUpService) StepUpVerify(ctx context.Context, r mfa.SecurityKeyStepUpVerifyRequest) (out mfa.SecurityKeyStepUpVerifyResult, err error) {
 	if ctx == nil || s == nil || s.state == nil || r.Validate() != nil {
 		return out, invalidAuthority()
