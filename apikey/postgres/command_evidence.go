@@ -14,8 +14,9 @@ import (
 // ErrRetryHorizonExpired reports an exact retry of a command or verification
 // attempt whose evidence PurgeCommandEvidence removed after its retry horizon.
 // The original outcome is final and is never re-executed; only its disclosure
-// expired.
-var ErrRetryHorizonExpired = errors.New("apikey/postgres: retry horizon expired")
+// expired. It is the domain apikey.ErrRetryHorizonExpired itself, so
+// transports that import only the domain recognise it.
+var ErrRetryHorizonExpired = apikey.ErrRetryHorizonExpired
 
 // MinimumRetryHorizon is the shortest retry horizon PurgeCommandEvidence
 // accepts.

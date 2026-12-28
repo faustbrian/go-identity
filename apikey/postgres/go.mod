@@ -14,7 +14,7 @@ require (
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261226023519-d5604bb749d3
-	github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5
+	github.com/faustbrian/go-identity/apikey v0.0.0-20261228045123-d55d01ff0775
 	github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261114073828-edc2a6e33a3e
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758

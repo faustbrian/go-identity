@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ErrRetryHorizonExpired` is now the domain `apikey.ErrRetryHorizonExpired`
+  itself, so transports importing only the domain recognise a purged
+  command's exact retry. Its text is now "apikey: retry horizon expired".
+
 - Add `RetireConfigurationRevision`, which retires the installed retained
   revision after its cutoff so a later revision can be adopted: it pages the
   retained tombstones to the current revision, then removes the retained row
