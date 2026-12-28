@@ -52,6 +52,11 @@ type TOTPVerifyConfig struct {
 	// the issued session must retain phone OTP provenance. It is exclusive
 	// with the other primaries and permits no trusted device, recovery or OTP.
 	PhoneOTPPrimary bool
+	// OAuthPrimary selects an original identity/oauth signin primary plus
+	// TOTP: the issued session must retain OAuth MFA primary provenance. It is
+	// exclusive with the other primaries and permits no trusted device,
+	// recovery or OTP.
+	OAuthPrimary bool
 	// TrustedDevice permits the existing trustDevice input only for explicitly
 	// selected password-primary TOTP completion. False denies that input; true
 	// still requires fresh committed native custody and never enables its use.
@@ -158,6 +163,9 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 	keyService := c.securityKey
 	key := keyService != nil
 	if c.PasskeyPrimary && (c.PasswordPrimary || recovery || otp) || c.PhoneOTPPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.TrustedDevice || recovery || otp) {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	if c.OAuthPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.PhoneOTPPrimary || c.TrustedDevice || recovery || otp || key) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if c.TrustedDevice && (!c.PasswordPrimary || c.PasskeyPrimary || recovery || otp) {

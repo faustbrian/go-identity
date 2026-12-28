@@ -11,8 +11,8 @@ import (
 // value selects authenticated factor confirmation. Do not inspect/reparse body
 // or infer a variant from ambient cookies, proof shape or failed authentication.
 type verifyDispatch struct {
-	login, password, verification, username, passkey, phoneOTP, phonePassword, enrollment, stepup http.Handler
-	passwordDefault                                                                               bool
+	login, password, verification, username, passkey, phoneOTP, phonePassword, oauth, enrollment, stepup http.Handler
+	passwordDefault                                                                                      bool
 }
 
 func (h *verifyDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +51,8 @@ func (h *verifyDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				selected = h.phoneOTP
 			} else if len(values) == 1 && values[0] == "phone-password" {
 				selected = h.phonePassword
+			} else if len(values) == 1 && values[0] == "oauth" {
+				selected = h.oauth
 			} else if len(values) == 1 && values[0] == "step-up" {
 				selected = h.stepup
 			} else {
@@ -76,7 +78,7 @@ func (h *verifyDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *verifyDispatch) WithOperationMiddleware(m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	if h == nil || h.login == nil && h.enrollment == nil && h.password == nil && h.verification == nil && h.username == nil && h.passkey == nil && h.phoneOTP == nil && h.phonePassword == nil && h.stepup == nil {
+	if h == nil || h.login == nil && h.enrollment == nil && h.password == nil && h.verification == nil && h.username == nil && h.passkey == nil && h.phoneOTP == nil && h.phonePassword == nil && h.oauth == nil && h.stepup == nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	out := &verifyDispatch{passwordDefault: h.passwordDefault}
@@ -95,6 +97,12 @@ func (h *verifyDispatch) WithOperationMiddleware(m []identityhttp.MiddlewareDesc
 	}
 	if h.phonePassword != nil {
 		out.phonePassword, err = identityhttp.WithOperationMiddleware(h.phonePassword, m)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if h.oauth != nil {
+		out.oauth, err = identityhttp.WithOperationMiddleware(h.oauth, m)
 		if err != nil {
 			return nil, err
 		}

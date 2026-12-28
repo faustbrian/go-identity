@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add FeatureConfig.OAuthTOTPVerify and TOTPVerifyConfig.OAuthPrimary: TOTP
+  completion of an OAuth signin that required MFA, selected only by
+  singleton X-MFA-Variant: oauth. The delivered session must carry the
+  OAuth MFA primary provenance. It is never a default or a fallback, and
+  it refuses trusted devices, recovery codes, OTP and security keys.
+
 - MFA sign-in completion (TOTP, OTP, recovery code and security key)
   never claims a sign-in it did not deliver. A flush by operation
   middleware before any status no longer commits a 200, so the fresh

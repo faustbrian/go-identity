@@ -62,7 +62,7 @@ func selectedVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 		return selectedBaseVerifyWire(c)
 	}
 	active := stepUpWire(*c.ActiveStepUp)
-	if c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.PhonePasswordTOTPVerify == nil && c.EnrollmentConfirmation == nil {
+	if c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.PhonePasswordTOTPVerify == nil && c.OAuthTOTPVerify == nil && c.EnrollmentConfirmation == nil {
 		return active
 	}
 	base := selectedBaseVerifyWire(c)
@@ -114,6 +114,9 @@ func selectedVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 			if c.PhonePasswordTOTPVerify != nil {
 				values = append(values, "phone-password")
 			}
+			if c.OAuthTOTPVerify != nil {
+				values = append(values, "oauth")
+			}
 			p["schema"] = map[string]any{"type": "string", "enum": values}
 			p["required"] = c.TOTPVerify == nil && c.PasswordTOTPVerify == nil
 		case "X-CSRF-Token":
@@ -127,7 +130,7 @@ func selectedVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 					}
 				}
 			}
-			for _, login := range []*TOTPVerifyConfig{c.TOTPVerify, c.PasswordTOTPVerify, c.VerificationTOTPVerify, c.UsernameTOTPVerify, c.PasskeyTOTPVerify, c.PhoneOTPTOTPVerify, c.PhonePasswordTOTPVerify} {
+			for _, login := range []*TOTPVerifyConfig{c.TOTPVerify, c.PasswordTOTPVerify, c.VerificationTOTPVerify, c.UsernameTOTPVerify, c.PasskeyTOTPVerify, c.PhoneOTPTOTPVerify, c.PhonePasswordTOTPVerify, c.OAuthTOTPVerify} {
 				if login != nil && !slices.Contains(values, login.Origin) {
 					values = append(values, login.Origin)
 				}

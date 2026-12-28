@@ -14,14 +14,14 @@ import (
 )
 
 func TestTOTPDeliveryNeverSubstitutesPasskeyPasswordOrMagicPrimary(t *testing.T) {
-	for _, selected := range []string{"passkey", "password", "magic", "phone-otp"} {
-		for _, returned := range []string{"passkey", "password", "magic", "phone-otp"} {
+	for _, selected := range []string{"passkey", "password", "magic", "phone-otp", "oauth"} {
+		for _, returned := range []string{"passkey", "password", "magic", "phone-otp", "oauth"} {
 			t.Run(selected+"/"+returned, func(t *testing.T) {
 				c, owner, body, device := handlerFixture(t)
-				c.PasskeyPrimary, c.PasswordPrimary, c.PhoneOTPPrimary = selected == "passkey", selected == "password", selected == "phone-otp"
+				c.PasskeyPrimary, c.PasswordPrimary, c.PhoneOTPPrimary, c.OAuthPrimary = selected == "passkey", selected == "password", selected == "phone-otp", selected == "oauth"
 				owner.result = func(r mfa.TotpVerifyRequest) (mfa.TotpVerifyResult, error) {
 					profile := c
-					profile.PasskeyPrimary, profile.PasswordPrimary, profile.PhoneOTPPrimary = returned == "passkey", returned == "password", returned == "phone-otp"
+					profile.PasskeyPrimary, profile.PasswordPrimary, profile.PhoneOTPPrimary, profile.OAuthPrimary = returned == "passkey", returned == "password", returned == "phone-otp", returned == "oauth"
 					return issuance(t, profile, r), nil
 				}
 				h, err := NewTOTPVerifyHandler(c)
@@ -66,6 +66,79 @@ func TestTOTPDeliveryNeverSubstitutesPasskeyPasswordOrMagicPrimary(t *testing.T)
 		if h, err := NewTOTPVerifyHandler(c); err == nil || h != nil {
 			t.Fatal("phone SMS-code primary combined with", name)
 		}
+	}
+}
+
+func TestOAuthPrimaryRefusesEveryOtherSelection(t *testing.T) {
+	for name, mutate := range map[string]func(*TOTPVerifyConfig){
+		"password":       func(c *TOTPVerifyConfig) { c.PasswordPrimary = true },
+		"passkey":        func(c *TOTPVerifyConfig) { c.PasskeyPrimary = true },
+		"phone-otp":      func(c *TOTPVerifyConfig) { c.PhoneOTPPrimary = true },
+		"trusted-device": func(c *TOTPVerifyConfig) { c.TrustedDevice = true },
+	} {
+		c, _, _, _ := handlerFixture(t)
+		c.OAuthPrimary = true
+		mutate(&c)
+		if h, err := NewTOTPVerifyHandler(c); err == nil || h != nil {
+			t.Fatal("OAuth primary combined with", name)
+		}
+	}
+	c, _, _, _ := handlerFixture(t)
+	c.OAuthPrimary = true
+	for name, selected := range map[string]FeatureConfig{
+		"magic-link":     {TOTPVerify: &c},
+		"password":       {PasswordTOTPVerify: &c},
+		"verification":   {VerificationTOTPVerify: &c},
+		"username":       {UsernameTOTPVerify: &c},
+		"passkey":        {PasskeyTOTPVerify: &c},
+		"phone-otp":      {PhoneOTPTOTPVerify: &c},
+		"phone-password": {PhonePasswordTOTPVerify: &c},
+	} {
+		if _, err := NewFeature(selected); err == nil {
+			t.Fatal("an OAuth primary selection was accepted by the", name, "variant")
+		}
+	}
+}
+
+func TestOAuthTOTPFeatureRequiresExactExplicitVariant(t *testing.T) {
+	for _, variant := range []string{"oauth", "", "password", "passkey", "phone-otp", "duplicate"} {
+		t.Run(variant, func(t *testing.T) {
+			c, owner, body, device := handlerFixture(t)
+			f, err := NewFeature(FeatureConfig{OAuthTOTPVerify: &c})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{f}})
+			if err != nil || len(ops) != 1 {
+				t.Fatal("selected OAuth completion operation missing", err)
+			}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
+			r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "127.0.0.1:4242"
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", string(c.Origin))
+			if variant != "" {
+				r.Header.Set("X-MFA-Variant", variant)
+			}
+			if variant == "duplicate" {
+				r.Header["X-MFA-Variant"] = []string{"oauth", "oauth"}
+			}
+			r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+			r.AddCookie(device)
+			w := httptest.NewRecorder()
+			ops[0].Handler.ServeHTTP(w, r)
+			if variant == "oauth" {
+				if w.Code != http.StatusConflict || owner.calls != 1 {
+					t.Fatal("explicit oauth variant did not reach its native replay observation", w.Code)
+				}
+			} else if w.Code != http.StatusBadRequest || owner.calls != 0 || owner.reads != 0 || owner.rate.calls != 0 {
+				t.Fatal("unselected primary or ambiguous variant reached native authority", w.Code)
+			}
+		})
+	}
+	c, _, _, _ := handlerFixture(t)
+	c.PasskeyPrimary = true
+	if _, err := NewFeature(FeatureConfig{OAuthTOTPVerify: &c}); err == nil {
+		t.Fatal("OAuth completion accepted another primary's selection")
 	}
 }
 

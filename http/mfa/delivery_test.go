@@ -69,6 +69,11 @@ func issuance(t *testing.T, c TOTPVerifyConfig, r mfa.TotpVerifyRequest) mfa.Tot
 		}
 		record, err = session.NewSessionWithPasskeyMFAAndCSRF(spec, factor, state)
 	}
+	if c.OAuthPrimary {
+		spec, _ := record.Bindings()
+		spec.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: auth.Proof{ID: auth.ProofID(parent), Tenant: string(r.TenantID), Subject: "user-a", Method: "oauth", Assurance: auth.AssuranceSingleFactor, Purpose: session.OAuthMFAPrimaryPurpose, Audience: c.Audience, IssuedAt: now.Add(-5 * time.Second), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "credential-a", CredentialVersion: 1}
+		record, err = session.NewSessionWithOAuthMFAAndCSRF(spec, factor, state)
+	}
 	if c.PhoneOTPPrimary {
 		spec, _ := record.Bindings()
 		spec.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationOTP}
