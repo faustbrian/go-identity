@@ -1,9 +1,10 @@
 -- Read-only server facts; not primary health or whole-counter continuity.
 -- A multi-shard 'cluster' shard passes its frozen slot ownership and the
 -- frozen shard count; every other mode takes no further arguments.
-local sharded = ARGV[1] == 'cluster'
+local followed = ARGV[1] == 'cluster-replicated'
+local sharded = ARGV[1] == 'cluster' or followed
 if #KEYS ~= 0 or (sharded and #ARGV ~= 3) or (not sharded and #ARGV > 1) or (#ARGV >= 1 and ARGV[1] ~= 'replicated-primary' and ARGV[1] ~= 'cluster-single-shard' and not sharded) then return {'unavailable',''} end
-local replicated = ARGV[1] == 'replicated-primary'
+local replicated = ARGV[1] == 'replicated-primary' or followed
 local cluster = ARGV[1] == 'cluster-single-shard' or sharded
 local shards = 1
 if sharded then
@@ -41,9 +42,10 @@ if replicated then
   -- actual causal write acknowledgement, not offset proximity or this sample.
   if replica.state ~= 'online' or replica.type ~= 'replica' or (replica.lag ~= '0' and replica.lag ~= '1') or not offset(replica.offset) or not offset(fields.master_repl_offset) then return {'unavailable',''} end
   if #replica.offset > #fields.master_repl_offset or (#replica.offset == #fields.master_repl_offset and replica.offset > fields.master_repl_offset) then return {'unavailable',''} end
-  return {boot,evictions,lineage}
+  if not followed then return {boot,evictions,lineage} end
 end
-if fields.connected_slaves ~= '0' then return {'unavailable',''} end
+local lineage = fields.master_replid
+if not followed and fields.connected_slaves ~= '0' then return {'unavailable',''} end
 if cluster then
   local info = redis.call('CLUSTER','INFO')
   if type(info) ~= 'string' or #info > 2048 then return {'unavailable',''} end
@@ -57,7 +59,9 @@ if cluster then
     end
   end
   if facts.cluster_state ~= 'ok' or facts.cluster_slots_assigned ~= '16384' or facts.cluster_slots_ok ~= '16384' or facts.cluster_slots_pfail ~= '0' or facts.cluster_slots_fail ~= '0' or facts.cluster_size ~= tostring(shards) then return {'unavailable',''} end
-  if sharded and facts.cluster_known_nodes ~= tostring(shards) then return {'unavailable',''} end
+  local members = shards
+  if followed then members = 2*shards end
+  if sharded and facts.cluster_known_nodes ~= tostring(members) then return {'unavailable',''} end
   if not sharded and facts.cluster_known_nodes ~= '1' and facts.cluster_known_nodes ~= '2' then return {'unavailable',''} end
   local function epoch(v)
     return v and #v >= 1 and #v <= 20 and string.match(v,'^%d+$') and not (#v > 1 and string.sub(v,1,1) == '0') and (#v < 20 or v <= '18446744073709551615')
@@ -70,9 +74,9 @@ if cluster then
   -- Membership is bounded before requesting the at-most-two-node view.
   local nodes = redis.call('CLUSTER','NODES')
   local bound,limit,expected = 2048,2,'0-16383'
-  if sharded then bound,limit,expected = 65536,shards,ARGV[2] end
+  if sharded then bound,limit,expected = 65536,members,ARGV[2] end
   if type(nodes) ~= 'string' or #nodes > bound then return {'unavailable',''} end
-  local count,found = 0,false
+  local count,found,follower = 0,false,0
   for line in string.gmatch(nodes,'[^\r\n]+') do
     count = count+1
     if count > limit then return {'unavailable',''} end
@@ -85,11 +89,16 @@ if cluster then
     if words[1] == id then
       if found or #words < 9 or (words[3] ~= 'myself,master' and words[3] ~= 'master,myself') or words[4] ~= '-' or words[7] ~= own or words[8] ~= 'connected' or owned ~= expected then return {'unavailable',''} end
       found = true
+    elseif followed and words[3] == 'slave' then
+      -- A replica owns no slots and follows exactly one primary of this map.
+      if #words ~= 8 or not string.match(words[4] or '','^[0-9a-f]+$') or #words[4] ~= 40 or words[8] ~= 'connected' then return {'unavailable',''} end
+      if words[4] == id then follower = follower+1 end
     elseif words[3] ~= 'master' or words[4] ~= '-' or words[8] ~= 'connected' or (not sharded and #words ~= 8) or (sharded and (#words < 9 or string.find(owned,'[',1,true))) then
       return {'unavailable',''}
     end
   end
-  if not found or tostring(count) ~= facts.cluster_known_nodes then return {'unavailable',''} end
+  if not found or tostring(count) ~= facts.cluster_known_nodes or (followed and follower ~= 1) then return {'unavailable',''} end
+  if followed then return {boot,evictions,lineage,id,current,own} end
   return {boot,evictions,id,current,own}
 end
 return {boot,evictions}

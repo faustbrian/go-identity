@@ -5,7 +5,7 @@
 -- flags, master, config epoch, link state and slots, never the gossip ping
 -- and pong times), so the owner can refuse a map assembled from pages of
 -- different snapshots without failing on routine gossip.
-if #KEYS ~= 0 or #ARGV ~= 2 or not string.match(ARGV[1],'^[1-9]%d?$') or tonumber(ARGV[1]) > 64 or not string.match(ARGV[2],'^%d$') then return {'unavailable',''} end
+if #KEYS ~= 0 or #ARGV ~= 2 or not string.match(ARGV[1],'^[1-9]%d?%d?$') or tonumber(ARGV[1]) > 128 or not string.match(ARGV[2],'^%d$') then return {'unavailable',''} end
 local index,page = tonumber(ARGV[1]),tonumber(ARGV[2])
 local info = redis.call('CLUSTER','INFO')
 if type(info) ~= 'string' or #info > 2048 then return {'unavailable',''} end
@@ -25,7 +25,7 @@ local nodes = redis.call('CLUSTER','NODES')
 if type(nodes) ~= 'string' or #nodes > 65536 then return {'unavailable',''} end
 local lines = {}
 for line in string.gmatch(nodes,'[^\r\n]+') do
-  if #lines == 64 then return {'unavailable',''} end
+  if #lines == 128 then return {'unavailable',''} end
   local words = {}
   for word in string.gmatch(line,'%S+') do
     if #words == 1024 then return {'unavailable',''} end

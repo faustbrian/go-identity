@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `TopologyClusterReplicated`: `TopologyCluster` with exactly one
+  online replica per primary. Each shard keeps the replicated-primary
+  contract on its own connections: the replica's lineage, offset and lag
+  are profiled with the shard's frozen slot ownership, every write waits
+  for `WAIT 1` on the exact connection, and a role or lineage change, such
+  as a failover, retires only that shard. The next `CheckTopology` rebuilds
+  the map onto the promoted primary once the epochs moved forward. A
+  primary without exactly one connected replica refuses the map.
 - Add `TopologyCluster`: a multi-shard cluster of primaries without replicas.
   `CheckTopology` reads a frozen slot map from the configured seed: every
   slot owned by exactly one connected primary, each announcing a DNS

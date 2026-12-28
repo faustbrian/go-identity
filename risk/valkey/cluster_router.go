@@ -204,7 +204,7 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 				return clusterMap{}, ErrUnavailable
 			}
 			n, err := strconv.Atoi(values[2])
-			if err != nil || n < 1 || n > clusterMaximumShards || strconv.Itoa(n) != values[2] {
+			if err != nil || n < 1 || n > 2*clusterMaximumShards || strconv.Itoa(n) != values[2] {
 				return clusterMap{}, ErrUnavailable
 			}
 			total, err := strconv.Atoi(values[9])
@@ -236,7 +236,7 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 	if err != nil || strconv.FormatUint(epoch, 10) != current {
 		return clusterMap{}, ErrUnavailable
 	}
-	m, ok := parseClusterMap(strings.Join(lines, "\n")+"\n", epoch)
+	m, ok := parseClusterMap(strings.Join(lines, "\n")+"\n", epoch, r.seed.config.topology == TopologyClusterReplicated)
 	for _, shard := range m.shards {
 		// The credential reaches only configured hosts, never a hostname a
 		// cluster member merely announces.
@@ -245,7 +245,7 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 		}
 	}
 	if !ok {
-		return clusterMap{}, fmt.Errorf("risk/valkey: cluster does not match the %s profile: %w", TopologyCluster, ErrUnavailable)
+		return clusterMap{}, fmt.Errorf("risk/valkey: cluster does not match the %s profile: %w", r.seed.config.topology, ErrUnavailable)
 	}
 	return m, nil
 }
@@ -256,7 +256,7 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 func newClusterShardTransport(seed nativeTransportConfig, s clusterShard, count int) (*nativeTransport, error) {
 	tls := seed.tls.Clone()
 	tls.ServerName = s.host
-	return newNativeTransport(nativeTransportConfig{endpoint: "rediss://" + s.host + ":" + s.port, tls: tls, credential: seed.credential, timeout: seed.timeout, poolSize: seed.poolSize, topology: TopologyCluster, shardSlots: s.slotsText(), shardCount: count})
+	return newNativeTransport(nativeTransportConfig{endpoint: "rediss://" + s.host + ":" + s.port, tls: tls, credential: seed.credential, timeout: seed.timeout, poolSize: seed.poolSize, topology: seed.topology, shardSlots: s.slotsText(), shardCount: count})
 }
 
 // close closes every shard transport. The seed closes separately.

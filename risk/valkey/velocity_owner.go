@@ -43,12 +43,15 @@ func NewCredential(username string, password []byte) (Credential, error) {
 // admission requires valid certificate syntax; TLS enforces chain/name validity.
 // Timeout must
 // be 100ms–10s, PoolSize 1–200, and Topology selects TopologyStandalone,
-// TopologyReplicatedPrimary, TopologyClusterSingleShard or TopologyCluster.
+// TopologyReplicatedPrimary, TopologyClusterSingleShard, TopologyCluster or
+// TopologyClusterReplicated.
 // Other profiles fail rather than silently degrade. The single-shard cluster
 // selection is one all-slot owner. TopologyCluster treats Endpoint as the seed
 // a frozen slot map of primaries is read from at CheckTopology; it routes each
-// decision to its slot's primary and never follows a redirect. ClusterHosts
-// is required for TopologyCluster and empty otherwise: 1–64 canonical DNS
+// decision to its slot's primary and never follows a redirect.
+// TopologyClusterReplicated does the same with exactly one online replica per
+// primary and WAIT 1 per write. ClusterHosts is required for both cluster
+// routing topologies and empty otherwise: 1–64 canonical DNS
 // hostnames, and a shard is admitted only if it announces one of them, so the
 // credential is never sent to a host a cluster member merely announces.
 // Neither selection grants health or transparent failover. Zero is invalid. Treat all inputs as

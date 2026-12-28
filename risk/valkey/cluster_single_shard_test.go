@@ -44,7 +44,7 @@ func TestClusterSingleShardPublicSelection(t *testing.T) {
 	if _, _, err := owner.PrimaryAuthorities(); err != nil {
 		t.Fatal("cluster selection did not preserve original authority graph", err)
 	}
-	for _, topology := range []string{"cluster-auto", "cluster-replicated", "sentinel", ""} {
+	for _, topology := range []string{"cluster-auto", "cluster-sentinel", "sentinel", ""} {
 		config.Topology = topology
 		if _, err := NewVelocityRecovery(config); !errors.Is(err, risk.ErrInvalidPolicy) {
 			t.Fatal("unsupported cluster routing silently selected", topology, err)

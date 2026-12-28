@@ -1,7 +1,6 @@
 package valkey
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -13,6 +12,18 @@ import (
 // CLUSTERDOWN deny as unknown and retire that shard; only the next full
 // CheckTopology may build a new map.
 const TopologyCluster = "cluster"
+
+// TopologyClusterReplicated is TopologyCluster with exactly one online replica
+// per primary. Each shard keeps the replicated-primary contract on its own
+// connections: the replica's lineage, offset and lag are profiled, a write
+// waits for WAIT 1 on the exact connection, and a role or lineage change
+// retires only that shard.
+const TopologyClusterReplicated = "cluster-replicated"
+
+// routedClusterTopology reports a topology whose transport routes by slot.
+func routedClusterTopology(topology string) bool {
+	return topology == TopologyCluster || topology == TopologyClusterReplicated
+}
 
 // clusterMaximumShards bounds the frozen slot map and its owner connections.
 const clusterMaximumShards = 64
@@ -53,29 +64,51 @@ func (s clusterShard) slotsText() string {
 // map of primaries. It refuses replicas, failing, handshaking or address-less
 // nodes, migrating or importing slots, IP-only or non-canonical hostnames,
 // overlapping or missing slots and more than clusterMaximumShards shards.
-func parseClusterMap(nodes string, currentEpoch uint64) (clusterMap, bool) {
+// With replicas, every primary must have exactly one connected replica, which
+// owns no slots; without them any replica refuses the map.
+func parseClusterMap(nodes string, currentEpoch uint64, replicas bool) (clusterMap, bool) {
 	var m clusterMap
 	if len(nodes) == 0 || len(nodes) > 65536 {
 		return m, false
 	}
 	var covered [clusterSlotCount]bool
 	seen := map[string]bool{}
+	followers := map[string]int{}
 	for line := range strings.SplitSeq(strings.TrimRight(nodes, "\n"), "\n") {
 		words := strings.Fields(line)
-		if len(words) < 9 || len(m.shards) == clusterMaximumShards {
+		if len(words) < 8 || len(seen) == 2*clusterMaximumShards {
 			return clusterMap{}, false
 		}
 		id, address, flags, master, epoch, link := words[0], words[1], words[2], words[3], words[6], words[7]
-		if !lowerHex(id, 40) || id == strings.Repeat("0", 40) || seen[id] || master != "-" || link != "connected" {
+		if !lowerHex(id, 40) || id == strings.Repeat("0", 40) || seen[id] || link != "connected" {
 			return clusterMap{}, false
 		}
 		seen[id] = true
+		role := ""
 		for flag := range strings.SplitSeq(flags, ",") {
-			if flag != "master" && flag != "myself" {
+			switch flag {
+			case "myself":
+			case "master", "slave":
+				if role != "" {
+					return clusterMap{}, false
+				}
+				role = flag
+			default:
 				return clusterMap{}, false
 			}
 		}
-		if !slices.Contains(strings.Split(flags, ","), "master") {
+		if role == "slave" {
+			// A replica follows one primary, owns no slots and is never a shard.
+			if !replicas || len(words) != 8 || !lowerHex(master, 40) || master == id {
+				return clusterMap{}, false
+			}
+			if _, _, ok := clusterAnnouncedEndpoint(address); !ok {
+				return clusterMap{}, false
+			}
+			followers[master]++
+			continue
+		}
+		if role != "master" || master != "-" || len(words) < 9 || len(m.shards) == clusterMaximumShards {
 			return clusterMap{}, false
 		}
 		host, port, ok := clusterAnnouncedEndpoint(address)
@@ -104,6 +137,16 @@ func parseClusterMap(nodes string, currentEpoch uint64) (clusterMap, bool) {
 		if !ok {
 			return clusterMap{}, false
 		}
+	}
+	for _, shard := range m.shards {
+		if replicas && followers[shard.nodeID] != 1 {
+			return clusterMap{}, false
+		}
+		delete(followers, shard.nodeID)
+	}
+	if len(followers) != 0 {
+		// A replica of a node that is not a primary of this map.
+		return clusterMap{}, false
 	}
 	m.currentEpoch = currentEpoch
 	return m, len(m.shards) > 0

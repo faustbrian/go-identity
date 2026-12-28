@@ -19,7 +19,7 @@ func clusterThreeShardNodes() string {
 }
 
 func TestParseClusterMapBuildsCompleteOwnership(t *testing.T) {
-	m, ok := parseClusterMap(clusterThreeShardNodes(), 3)
+	m, ok := parseClusterMap(clusterThreeShardNodes(), 3, false)
 	if !ok || len(m.shards) != 3 || m.currentEpoch != 3 {
 		t.Fatal("a complete three-primary map was refused", ok)
 	}
@@ -32,7 +32,7 @@ func TestParseClusterMapBuildsCompleteOwnership(t *testing.T) {
 		t.Fatal("shard endpoint or ownership misread", s)
 	}
 	split := strings.Replace(clusterThreeShardNodes(), "connected 0-5460", "connected 0-100 101 102-5460", 1)
-	if m, ok := parseClusterMap(split, 3); !ok || m.shards[0].slotsText() != "0-100 101 102-5460" {
+	if m, ok := parseClusterMap(split, 3, false); !ok || m.shards[0].slotsText() != "0-100 101 102-5460" {
 		t.Fatal("split ownership was refused or reordered")
 	}
 }
@@ -61,27 +61,27 @@ func TestParseClusterMapRefusesUnsafeMaps(t *testing.T) {
 		"short line":     base + "x y z\n",
 		"zero port":      strings.Replace(base, "127.0.0.1:7002@", "127.0.0.1:0@", 1),
 	} {
-		if _, ok := parseClusterMap(nodes, 3); ok {
+		if _, ok := parseClusterMap(nodes, 3, false); ok {
 			t.Fatal("an unsafe cluster map was admitted", name)
 		}
 	}
 }
 
 func TestClusterMapRebuildMustMoveForward(t *testing.T) {
-	old, ok := parseClusterMap(clusterThreeShardNodes(), 3)
+	old, ok := parseClusterMap(clusterThreeShardNodes(), 3, false)
 	if !ok {
 		t.Fatal("baseline map refused")
 	}
 	moved := strings.Replace(clusterThreeShardNodes(), "0 0 2 connected 5461-10922", "0 0 4 connected 5461-10922", 1)
-	next, ok := parseClusterMap(moved, 4)
+	next, ok := parseClusterMap(moved, 4, false)
 	if !ok || !old.forwardOf(next) {
 		t.Fatal("a forward-consistent rebuild was refused")
 	}
-	if back, ok := parseClusterMap(clusterThreeShardNodes(), 3); !ok || next.forwardOf(back) {
+	if back, ok := parseClusterMap(clusterThreeShardNodes(), 3, false); !ok || next.forwardOf(back) {
 		t.Fatal("a rebuild moved a node's config epoch backwards")
 	}
 	older := strings.Replace(clusterThreeShardNodes(), "0 0 3 connected", "0 0 2 connected", 1)
-	if back, ok := parseClusterMap(older, 2); !ok || old.forwardOf(back) {
+	if back, ok := parseClusterMap(older, 2, false); !ok || old.forwardOf(back) {
 		t.Fatal("a rebuild moved the cluster epoch backwards")
 	}
 }
@@ -202,7 +202,7 @@ func TestClusterMapPagesIgnoreGossipAndCarryFragmentedOwnership(t *testing.T) {
 	text, ok := pageClusterMap(t, db, func(index, page int) {
 		db.clusterNodes = strings.ReplaceAll(clusterThreeShardNodes(), " - 0 0 ", " - "+strconv.Itoa(index)+" "+strconv.Itoa(index*7)+" ")
 	})
-	if m, parsed := parseClusterMap(text, 3); !ok || !parsed || len(m.shards) != 3 {
+	if m, parsed := parseClusterMap(text, 3, false); !ok || !parsed || len(m.shards) != 3 {
 		t.Fatal("routine gossip between pages refused the map", ok, parsed)
 	}
 	// A real ownership change between pages still refuses.
@@ -235,7 +235,7 @@ func TestClusterMapPagesIgnoreGossipAndCarryFragmentedOwnership(t *testing.T) {
 	}
 	db.clusterNodes = fragmented
 	text, ok = pageClusterMap(t, db, nil)
-	m, parsed := parseClusterMap(text, 3)
+	m, parsed := parseClusterMap(text, 3, false)
 	if !ok || !parsed || m.shards[0].slotsText() != strings.Join(ranges, " ") {
 		t.Fatal("a fragmented owner was refused or reassembled wrongly", ok, parsed)
 	}
@@ -271,7 +271,7 @@ func clusterSeedFixture(t *testing.T) (*nativeTransport, func(clusterShard) *nat
 
 func TestClusterRebuildAfterCloseInstallsNothing(t *testing.T) {
 	seed, shard := clusterSeedFixture(t)
-	m, ok := parseClusterMap(strings.ReplaceAll(clusterThreeShardNodes(), ",valkey-a.test", ",valkey.test"), 3)
+	m, ok := parseClusterMap(strings.ReplaceAll(clusterThreeShardNodes(), ",valkey-a.test", ",valkey.test"), 3, false)
 	if !ok {
 		t.Fatal("fixture map refused")
 	}
@@ -292,7 +292,7 @@ func TestClusterRebuildAfterCloseInstallsNothing(t *testing.T) {
 
 func TestClusterSeedClosesEvenWhenAShardCloseFails(t *testing.T) {
 	seed, shard := clusterSeedFixture(t)
-	m, ok := parseClusterMap(strings.ReplaceAll(clusterThreeShardNodes(), ",valkey-a.test", ",valkey.test"), 3)
+	m, ok := parseClusterMap(strings.ReplaceAll(clusterThreeShardNodes(), ",valkey-a.test", ",valkey.test"), 3, false)
 	if !ok || !seed.router.install(t.Context(), nil, m, []*nativeTransport{shard(m.shards[0]), shard(m.shards[1]), shard(m.shards[2])}) {
 		t.Fatal("fixture map was not installed")
 	}
@@ -309,5 +309,77 @@ func TestClusterSeedClosesEvenWhenAShardCloseFails(t *testing.T) {
 	}
 	if err := seed.checkTopology(t.Context(), time.Now); !errors.Is(err, risk.ErrInvalidVelocityRecovery) {
 		t.Fatal("a closed owner could still rebuild", err)
+	}
+}
+
+func clusterReplicatedNodes() string {
+	nodes := clusterThreeShardNodes()
+	for i, master := range []string{"a", "b", "c"} {
+		replica := strings.Repeat(string(rune('d'+i)), 40)
+		nodes += replica + " 127.0.0.1:700" + string(rune('4'+i)) + "@1700" + string(rune('4'+i)) + ",valkey-r" + master + ".test slave " + strings.Repeat(master, 40) + " 0 0 " + string(rune('1'+i)) + " connected\n"
+	}
+	return nodes
+}
+
+func TestParseClusterMapReplicas(t *testing.T) {
+	m, ok := parseClusterMap(clusterReplicatedNodes(), 3, true)
+	if !ok || len(m.shards) != 3 {
+		t.Fatal("three primaries with one replica each were refused", ok)
+	}
+	if _, ok := parseClusterMap(clusterReplicatedNodes(), 3, false); ok {
+		t.Fatal("the replica-free profile admitted replicas")
+	}
+	if _, ok := parseClusterMap(clusterThreeShardNodes(), 3, true); ok {
+		t.Fatal("the replicated profile admitted primaries without replicas")
+	}
+	base := clusterReplicatedNodes()
+	d := strings.Repeat("d", 40)
+	for name, nodes := range map[string]string{
+		"second replica":   base + strings.Repeat("9", 40) + " 127.0.0.1:7010@17010,valkey-x.test slave " + strings.Repeat("a", 40) + " 0 0 1 connected\n",
+		"orphan replica":   strings.Replace(base, "slave "+strings.Repeat("a", 40), "slave "+strings.Repeat("8", 40), 1),
+		"replica slots":    strings.Replace(base, "0 0 1 connected\n"+strings.Repeat("e", 40), "0 0 1 connected 0\n"+strings.Repeat("e", 40), 1),
+		"failing replica":  strings.Replace(base, d+" 127.0.0.1:7004@17004,valkey-ra.test slave", d+" 127.0.0.1:7004@17004,valkey-ra.test slave,fail", 1),
+		"replica ip only":  strings.Replace(base, "@17004,valkey-ra.test", "@17004", 1),
+		"replica of self":  strings.Replace(base, d+" 127.0.0.1:7004@17004,valkey-ra.test slave "+strings.Repeat("a", 40), d+" 127.0.0.1:7004@17004,valkey-ra.test slave "+d, 1),
+		"replica unlinked": strings.Replace(base, "0 0 1 connected\n"+strings.Repeat("e", 40), "0 0 1 disconnected\n"+strings.Repeat("e", 40), 1),
+	} {
+		if _, ok := parseClusterMap(nodes, 3, true); ok {
+			t.Fatal("an unsafe replicated map was admitted", name)
+		}
+	}
+}
+
+func TestClusterReplicatedShardProfile(t *testing.T) {
+	a := strings.Repeat("a", 40)
+	info := strings.Replace(clusterThreeShardInfo(), "known_nodes:3", "known_nodes:6", 1)
+	run := func(info, nodes, replication string, args []string) []string {
+		t.Helper()
+		db := newScriptDB()
+		db.info = replication
+		db.clusterInfo, db.clusterID, db.clusterNodes = info, a, nodes
+		reply := runRecoveryScript(t, db, nativeProfileScript, nil, args)
+		if db.writes != 0 {
+			t.Fatal("the shard profile mutated state")
+		}
+		return reply
+	}
+	args := []string{TopologyClusterReplicated, "0-5460", "3"}
+	healthy := run(info, clusterReplicatedNodes(), replicatedPrimaryInfo(), args)
+	if len(healthy) != 6 || healthy[3] != a || healthy[4] != "3" || healthy[5] != "1" {
+		t.Fatal("a healthy replicated shard was refused or lost its lineage or identity", healthy)
+	}
+	if facts, ok := parseProfile(TopologyClusterReplicated, healthy); !ok || facts.replicationID != healthy[2] || facts.clusterNodeID != a {
+		t.Fatal("the replicated shard profile reply did not parse", ok)
+	}
+	noReplica := strings.Replace(replicatedPrimaryInfo(), "connected_slaves:1", "connected_slaves:0", 1)
+	for name, tc := range map[string]struct{ info, nodes, replication string }{
+		"no replica connected": {info, clusterReplicatedNodes(), noReplica},
+		"replica-free cluster": {clusterThreeShardInfo(), clusterThreeShardNodes(), replicatedPrimaryInfo()},
+		"own replica missing":  {strings.Replace(info, "known_nodes:6", "known_nodes:5", 1), strings.Join(strings.Split(clusterReplicatedNodes(), "\n")[:3], "\n") + "\n" + strings.Join(strings.Split(clusterReplicatedNodes(), "\n")[4:], "\n"), replicatedPrimaryInfo()},
+		"failing replica":      {info, strings.Replace(clusterReplicatedNodes(), "slave "+a, "slave,fail "+a, 1), replicatedPrimaryInfo()},
+	} {
+		if reply := run(tc.info, tc.nodes, tc.replication, args); reply[0] != "unavailable" {
+			t.Fatal("an unsafe replicated shard profile was admitted", name)
+		}
 	}
 }

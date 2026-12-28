@@ -16,6 +16,12 @@ const (
 	TopologyReplicatedPrimary = "replicated-primary"
 )
 
+// waitsForReplica reports a topology whose writes require WAIT 1 on the exact
+// connection: the replicated primary and each replicated cluster shard.
+func waitsForReplica(topology string) bool {
+	return topology == TopologyReplicatedPrimary || topology == TopologyClusterReplicated
+}
+
 // Valkey WAIT acknowledges writes preceding it on this exact connection. Its
 // timeout of zero means unbounded, so a sub-millisecond remainder must deny.
 // https://valkey.io/commands/wait/ explicitly does not guarantee safe failover.

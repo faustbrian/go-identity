@@ -41,7 +41,7 @@ func topologyOwner(t *testing.T, endpoint, caEnv, passwordEnv, topology string, 
 	}
 	policy, keys, _ := commandFixture(t, 9, 8)
 	var hosts []string
-	if topology == TopologyCluster {
+	if routedClusterTopology(topology) {
 		hosts = clusterHosts
 	}
 	owner, err := NewVelocityRecovery(VelocityRecoveryConfig{Namespace: "topology-" + hex.EncodeToString(unique[:]), ReplaySecret: bytes.Repeat([]byte{7}, 32), Policy: policy, Keys: keys, Endpoint: endpoint, TLS: &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, TrustPEM: read(caEnv), Credential: credential, Timeout: 2 * time.Second, PoolSize: 2, Topology: topology, ClusterHosts: hosts})

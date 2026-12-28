@@ -99,11 +99,11 @@ func (*nativeTransport) MarshalJSON() ([]byte, error) { return nil, risk.ErrSens
 func (*nativeTransport) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
 
 func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
-	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary || c.topology == TopologyClusterSingleShard || c.topology == TopologyCluster
-	if c.topology == TopologyCluster && c.shardSlots != "" && (c.shardCount < 1 || c.shardCount > clusterMaximumShards || len(c.shardSlots) > 4096) || c.topology != TopologyCluster && (c.shardSlots != "" || c.shardCount != 0) {
+	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary || c.topology == TopologyClusterSingleShard || routedClusterTopology(c.topology)
+	if routedClusterTopology(c.topology) && c.shardSlots != "" && (c.shardCount < 1 || c.shardCount > clusterMaximumShards || len(c.shardSlots) > 4096) || !routedClusterTopology(c.topology) && (c.shardSlots != "" || c.shardCount != 0) {
 		return nil, risk.ErrInvalidPolicy
 	}
-	seed := c.topology == TopologyCluster && c.shardSlots == ""
+	seed := routedClusterTopology(c.topology) && c.shardSlots == ""
 	if seed != (len(c.clusterHosts) > 0) || len(c.clusterHosts) > clusterMaximumShards {
 		return nil, risk.ErrInvalidPolicy
 	}
@@ -139,7 +139,7 @@ func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
 	for range c.poolSize {
 		owner.slots <- nil
 	}
-	if c.topology == TopologyCluster && c.shardSlots == "" {
+	if routedClusterTopology(c.topology) && c.shardSlots == "" {
 		owner.router = &clusterRouter{seed: owner}
 	}
 	owner.dial = func(ctx context.Context, address string) (net.Conn, error) {
@@ -309,7 +309,7 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 		// and caller cancellation stay per-operation unknown outcomes, as in
 		// standalone; the frozen epochs catch real moves at the next profile.
 		if errors.Is(evalErr, errNativeClusterRouting) {
-			if t.config.topology == TopologyClusterSingleShard || t.config.topology == TopologyCluster {
+			if t.config.topology == TopologyClusterSingleShard || routedClusterTopology(t.config.topology) {
 				_ = t.loseContinuity()
 			}
 			return nil, ErrOutcomeUnknown
@@ -317,7 +317,7 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 		// A write-capable EVAL whose reply is lost or cancelled may have
 		// committed with no replica acknowledgement. Retire the replicated
 		// owner so no later read can admit that attempt. Reads are unchanged.
-		if t.config.topology == TopologyReplicatedPrimary && !readOnly {
+		if waitsForReplica(t.config.topology) && !readOnly {
 			_ = t.loseContinuity()
 		}
 		return nil, evalErr
@@ -325,7 +325,7 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 	// WAIT acknowledges this connection's preceding write, not a second debit.
 	// It does not make failover safe. A complete effect reply remains historical
 	// truth even if replication acknowledgement is lost or misses the deadline.
-	if t.config.topology == TopologyReplicatedPrimary && !cell.awaitReplica(deadline) {
+	if waitsForReplica(t.config.topology) && !cell.awaitReplica(deadline) {
 		// Only a read-only script may treat the caller's own cancellation or
 		// deadline as that caller's outcome. After a possible write, a missed
 		// acknowledgement retires the owner whatever ended the wait.
@@ -453,7 +453,7 @@ func (t *nativeTransport) open(ctx context.Context) (*nativeConnection, error) {
 	}
 	hello, helloErr := readNativeFrame(cell.reader)
 	mode := "standalone"
-	if t.config.topology == TopologyClusterSingleShard || t.config.topology == TopologyCluster {
+	if t.config.topology == TopologyClusterSingleShard || routedClusterTopology(t.config.topology) {
 		mode = "cluster"
 	}
 	validHello := helloErr == nil && nativeHello(hello, mode)

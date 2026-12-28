@@ -60,8 +60,8 @@ type profileFacts struct {
 // shard also passes its frozen slot ownership and the frozen shard count.
 func profileArgs(c nativeTransportConfig) []string {
 	switch c.topology {
-	case TopologyCluster:
-		return []string{TopologyCluster, c.shardSlots, strconv.Itoa(c.shardCount)}
+	case TopologyCluster, TopologyClusterReplicated:
+		return []string{c.topology, c.shardSlots, strconv.Itoa(c.shardCount)}
 	case TopologyReplicatedPrimary:
 		return []string{TopologyReplicatedPrimary}
 	case TopologyClusterSingleShard:
@@ -80,20 +80,22 @@ func parseProfile(topology string, values []string) (profileFacts, bool) {
 		fields = 3
 	case TopologyClusterSingleShard, TopologyCluster:
 		fields = 5
+	case TopologyClusterReplicated:
+		fields = 6
 	}
 	zero := strings.Repeat("0", 40)
 	if len(values) != fields || !lowerHex(values[0], 40) || values[0] == zero {
 		return profileFacts{}, false
 	}
 	facts := profileFacts{boot: values[0]}
-	if fields == 3 {
+	if fields == 3 || fields == 6 {
 		facts.replicationID = values[2]
 		if !lowerHex(facts.replicationID, 40) || facts.replicationID == zero {
 			return profileFacts{}, false
 		}
 	}
-	if fields == 5 {
-		facts.clusterNodeID, facts.currentEpoch, facts.configEpoch = values[2], values[3], values[4]
+	if fields >= 5 {
+		facts.clusterNodeID, facts.currentEpoch, facts.configEpoch = values[fields-3], values[fields-2], values[fields-1]
 		current, currentErr := strconv.ParseUint(facts.currentEpoch, 10, 64)
 		own, ownErr := strconv.ParseUint(facts.configEpoch, 10, 64)
 		if !lowerHex(facts.clusterNodeID, 40) || facts.clusterNodeID == zero || currentErr != nil || ownErr != nil || strconv.FormatUint(current, 10) != facts.currentEpoch || strconv.FormatUint(own, 10) != facts.configEpoch || current < own {

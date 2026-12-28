@@ -47,7 +47,8 @@ credentials are redacted, immutable after copying and non-serializable. No
 network IO or native health is established by construction. Alternatively select
 `Topology: "replicated-primary"` for the fixed primary plus one online replica,
 or `Topology: "cluster-single-shard"` for the fixed all-slot cluster profile below,
-or `Topology: "cluster"` for the multi-shard profile below.
+or `Topology: "cluster"` for the multi-shard profile below, or
+`Topology: "cluster-replicated"` for the same profile with one replica per primary.
 Sentinel, automatic failover and other cluster profiles are rejected, not
 approximated; an empty topology remains invalid.
 Call `CheckTopology(ctx)` at startup and from readiness. It runs the same
@@ -534,3 +535,16 @@ during a maintenance window. A node's slot list may be up to 4096 bytes of
 `CLUSTER NODES` text, read in pages; the map digest covers only node IDs,
 addresses, flags, masters, config epochs, link states and slots, so
 routine gossip between pages does not refuse a rebuild.
+
+### Replicated multi-shard cluster profile
+
+`TopologyClusterReplicated` is the multi-shard profile with exactly one
+connected replica per primary; a primary with none or several, a replica of
+a node outside the map, a replica that owns slots or is failing refuses the
+map. Each shard's profile adds the replicated-primary checks (one online
+replica, its lineage, offset and at most one second of lag) to its frozen
+slot ownership, with a cluster of twice as many members as shards. Every
+write waits for `WAIT 1` on the exact connection under the original
+deadline, exactly as the replicated-primary profile. A failover changes the
+old primary's role and retires only that shard; the next `CheckTopology`
+rebuilds the map onto the promoted primary when the epochs moved forward.
