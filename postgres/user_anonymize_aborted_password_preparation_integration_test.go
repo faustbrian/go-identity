@@ -91,6 +91,9 @@ INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,atte
 			t.Fatal("the preparation guard has no WHEN predicate", definition)
 		}
 		inner := definition[at+7 : end]
+		// PostgreSQL prints an AND chain as one parenthesized group, so the
+		// outer parentheses wrap the whole chain. A body such as "(a) AND (b)"
+		// would be mis-stripped, which fails this row rather than passing it.
 		if strings.HasPrefix(inner, "(") && strings.HasSuffix(inner, ")") {
 			inner = inner[1 : len(inner)-1]
 		}
