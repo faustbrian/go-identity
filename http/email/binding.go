@@ -51,10 +51,32 @@ func (p *confirmationPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	// A response committed before the result, by an early middleware write,
+	// delivered no credential: a later sign-in or challenge is demoted like a
+	// failed commit, so the body never claims what the browser did not
+	// receive.
+	var committed, delivered bool
+	late := func() {
+		if a := attemptFor(r); committed && !delivered && a.out.Signin != nil && (a.out.Signin.SignedIn || a.out.Signin.ChallengeRequired) {
+			a.cookie, a.csrf, a.challenge = "", "", ""
+			a.out.Signin.SignedIn, a.out.Signin.SessionID = false, ""
+			a.out.Signin.ChallengeRequired = false
+			a.out.Signin.ChallengeID, a.out.Signin.ChallengeMethod = "", ""
+			a.out.Signin.ChallengeExpiresAt = time.Time{}
+			a.out.Error = "unavailable"
+		}
+	}
+	mark := func() {
+		if !committed {
+			committed = true
+			delivered = w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-MFA-Token") != ""
+		}
+	}
 	protect()
 	defer protect()
 	writer := httpsnoop.Wrap(w, httpsnoop.Hooks{WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 		return func(status int) {
+			late()
 			a := attemptFor(r)
 			if a.out.Signin != nil && a.out.Signin.ChallengeRequired && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
 				a.challenge = ""
@@ -68,12 +90,36 @@ func (p *confirmationPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request)
 				}
 			}
 			protect()
+			if status >= 200 {
+				mark()
+			}
 			next(status)
 		}
 	}, Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
-		return func(body []byte) (int, error) { protect(); return next(body) }
-	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { protect(); next() } }, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
-		return func(body io.Reader) (int64, error) { protect(); return next(body) }
+		return func(body []byte) (int, error) { late(); protect(); mark(); return next(body) }
+	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
+		// A flush before any status carries no bytes and must not commit a
+		// 200 ahead of the result.
+		return func() {
+			if committed {
+				late()
+				protect()
+				next()
+			}
+		}
+	}, FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+		// The error-returning flush follows the same rule, whatever the
+		// writer chain below resolves it to.
+		return func() error {
+			if !committed {
+				return nil
+			}
+			late()
+			protect()
+			return next()
+		}
+	}, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+		return func(body io.Reader) (int64, error) { late(); protect(); mark(); return next(body) }
 	}})
 	p.pipeline.ServeHTTP(writer, r)
 }

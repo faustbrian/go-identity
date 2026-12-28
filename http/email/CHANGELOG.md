@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Email verification sign-in never claims a sign-in or MFA challenge it
+  did not deliver. A flush by operation middleware before any status no
+  longer commits a 200, so the fresh result is delivered in full. After
+  a real early write the status is already sent, so a later sign-in or
+  challenge is demoted in the body to `unavailable`, with no
+  `signin.signedIn`, session ID, cookie, synchronizer or challenge, and
+  the verification outcome kept. The owner has no revoke hook, so an
+  issued session holds a token nobody received; it is unusable and
+  expires on its own.
+
 - Select the keyed old-address-confirmed change profile of
   `POST /v1/email/change-request` with
   `FeatureConfig.CurrentAddressChangeRequest`. Start returns
