@@ -44,6 +44,17 @@ func TestReferencePostgresEmailOTPPasswordResetDeniedByPendingSecurityKey(t *tes
 	}
 }
 
+// An abandoned security-key enrollment that expired can never activate, so
+// it does not hold back email-OTP password reset: the genuine journey
+// completes.
+func TestReferencePostgresEmailOTPPasswordResetAfterExpiredPendingSecurityKey(t *testing.T) {
+	p := &referenceEmailOTPResetFixture{expiredPendingSecurityKey: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, emailOTPReset: p}, true)
+	if !p.proven {
+		t.Fatal("selected reset journey after an expired pending security key was not reached")
+	}
+}
+
 // A security key that goes pending between the reset request and its
 // completion denies the completion.
 func TestReferencePostgresEmailOTPPasswordResetCompletionDeniedByPendingSecurityKey(t *testing.T) {

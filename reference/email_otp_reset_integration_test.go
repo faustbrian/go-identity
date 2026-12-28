@@ -37,6 +37,10 @@ type referenceEmailOTPResetFixture struct {
 	// pendingSecurityKeyAtCompletion lets a security key go pending after the
 	// code is delivered and before the reset completes.
 	pendingSecurityKeyAtCompletion bool
+	// expiredPendingSecurityKey seeds an abandoned security-key enrollment
+	// that expired before the request; it can never activate, so the reset
+	// completes.
+	expiredPendingSecurityKey bool
 	// denial selects one W2 denial journey; see email_otp_reset_denials.
 	denial string
 }
@@ -220,6 +224,10 @@ func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context,
 		return
 	}
 	request := map[string]any{"flowID": string(flow.FlowID), "email": "registered@example.invalid"}
+	if p.expiredPendingSecurityKey {
+		seedReferencePendingSecurityKeys(t, ctx, f, user, 1)
+		expireReferencePendingSecurityKeys(t, ctx, f, user, 1)
+	}
 	if p.pendingSecurityKey {
 		// A pending security key is an unconfirmed factor: the reset request is
 		// accepted without disclosure, but suppressed before any code is issued.
