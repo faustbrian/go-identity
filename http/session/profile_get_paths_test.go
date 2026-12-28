@@ -20,12 +20,12 @@ func (f profileFunc) ProfileGet(ctx context.Context, req identity.ProfileGetRequ
 	return f(ctx, req)
 }
 
-// steppedNow returns start for the first n reads and a minute later after.
-func steppedNow(start time.Time, n int) func() time.Time {
-	calls := 0
+// steppedNow returns start for the first n reads and a minute later after,
+// counting every read in calls.
+func steppedNow(start time.Time, n int, calls *int) func() time.Time {
 	return func() time.Time {
-		calls++
-		if calls > n {
+		*calls++
+		if *calls > n {
 			return start.Add(time.Minute)
 		}
 		return start
@@ -36,6 +36,7 @@ type profileGetPaths struct {
 	f      *fixture
 	config sessionhttp.ProfileGetConfig
 	calls  int
+	clock  int
 	result identity.ProfileGetResult
 	err    error
 }
@@ -83,21 +84,25 @@ func profileString(s string) identity.AttributeValue {
 	return identity.AttributeValue{Kind: identity.AttributeString, Scalar: identity.AttributeScalar{Kind: identity.AttributeString, String: s}}
 }
 
-// Each scalar kind is projected losslessly: integers as decimal strings and
-// times in UTC.
-func TestProfileGetProjectsEveryScalarKind(t *testing.T) {
+// Every field kind is projected losslessly and in order: integers as decimal
+// strings, times in UTC and lists as given.
+func TestProfileGetProjectsEveryFieldKind(t *testing.T) {
 	p := newProfileGetPaths(t)
 	at := time.Date(2026, 3, 4, 5, 6, 7, 800, time.FixedZone("x", 3600))
 	p.result.User.AdditionalFields = []identity.AttributeUpdate{
 		profileField("nickname", profileString("ada")),
 		profileField("score", identity.AttributeValue{Kind: identity.AttributeInt64, Scalar: identity.AttributeScalar{Kind: identity.AttributeInt64, Int64: -9007199254740993}}),
 		profileField("joined", identity.AttributeValue{Kind: identity.AttributeTime, Scalar: identity.AttributeScalar{Kind: identity.AttributeTime, Time: at}}),
+		profileField("verified", identity.AttributeValue{Kind: identity.AttributeBool, Scalar: identity.AttributeScalar{Kind: identity.AttributeBool, Bool: true}}),
+		profileField("tags", identity.AttributeValue{Kind: identity.AttributeStringList, List: []identity.AttributeScalar{{Kind: identity.AttributeString, String: "b"}, {Kind: identity.AttributeString, String: "a"}}}),
 	}
 	w, body := serveProfile(t, p.handler(t), p.request())
 	want := `{"user":{"id":"user-a","name":"Ada","image":"","version":"7","additionalFields":[` +
 		`{"name":"nickname","kind":"string","value":"ada"},` +
 		`{"name":"score","kind":"int64","value":"-9007199254740993"},` +
-		`{"name":"joined","kind":"time","value":"2026-03-04T04:06:07.0000008Z"}]},"version":"7"}`
+		`{"name":"joined","kind":"time","value":"2026-03-04T04:06:07.0000008Z"},` +
+		`{"name":"verified","kind":"bool","value":true},` +
+		`{"name":"tags","kind":"string-list","value":["b","a"]}]},"version":"7"}`
 	if w.Code != http.StatusOK || body != want || p.calls != 1 {
 		t.Fatalf("status=%d calls=%d body=%s", w.Code, p.calls, body)
 	}
@@ -148,21 +153,22 @@ func TestProfileGetRefusesEachStageWithItsOwnStatus(t *testing.T) {
 		status        int
 		body, allow   string
 		session, prof int
+		clock         int
 	}{
-		{"other path", func(_ *profileGetPaths, r *http.Request) { r.URL.Path = "/v1/profile/gets" }, 404, `{"error":"not_found"}`, "", 0, 0},
-		{"other method", func(_ *profileGetPaths, r *http.Request) { r.Method = http.MethodPost }, 405, `{"error":"method_not_allowed"}`, http.MethodGet, 0, 0},
+		{"other path", func(_ *profileGetPaths, r *http.Request) { r.URL.Path = "/v1/profile/gets" }, 404, `{"error":"not_found"}`, "", 0, 0, -1},
+		{"other method", func(_ *profileGetPaths, r *http.Request) { r.Method = http.MethodPost }, 405, `{"error":"method_not_allowed"}`, http.MethodGet, 0, 0, -1},
 		{"malformed session token", func(p *profileGetPaths, r *http.Request) {
 			r.Header.Del("Cookie")
 			r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: "not-a-token"})
-		}, 400, `{"error":"invalid_request"}`, "", 0, 0},
-		{"session read fails", func(p *profileGetPaths, _ *http.Request) { p.f.fail.Store(true) }, 503, `{"error":"unavailable"}`, "", 1, 0},
-		{"session elapsed at read", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 0) }, 403, `{"error":"denied"}`, "", 1, 0},
-		{"session elapsed at admission", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 1) }, 503, `{"error":"unavailable"}`, "", 1, 0},
-		{"session elapsed before profile read", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 2) }, 503, `{"error":"unavailable"}`, "", 1, 0},
-		{"session elapsed before response", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 3) }, 503, `{"error":"unavailable"}`, "", 1, 1},
-		{"profile denied", func(p *profileGetPaths, _ *http.Request) { p.err = identity.ForbiddenError{} }, 403, `{"error":"denied"}`, "", 1, 1},
-		{"profile unavailable", func(p *profileGetPaths, _ *http.Request) { p.err = errors.New("private profile diagnostic") }, 503, `{"error":"unavailable"}`, "", 1, 1},
-		{"profile of another user", func(p *profileGetPaths, _ *http.Request) { p.result.User.ID = "user-b" }, 503, `{"error":"unavailable"}`, "", 1, 1},
+		}, 400, `{"error":"invalid_request"}`, "", 0, 0, -1},
+		{"session read fails", func(p *profileGetPaths, _ *http.Request) { p.f.fail.Store(true) }, 503, `{"error":"unavailable"}`, "", 1, 0, -1},
+		{"session elapsed at read", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 0, &p.clock) }, 403, `{"error":"denied"}`, "", 1, 0, 1},
+		{"session elapsed at admission", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 1, &p.clock) }, 503, `{"error":"unavailable"}`, "", 1, 0, 2},
+		{"session elapsed before profile read", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 2, &p.clock) }, 503, `{"error":"unavailable"}`, "", 1, 0, 3},
+		{"session elapsed before response", func(p *profileGetPaths, _ *http.Request) { p.config.Now = steppedNow(p.config.Now(), 3, &p.clock) }, 503, `{"error":"unavailable"}`, "", 1, 1, 4},
+		{"profile denied", func(p *profileGetPaths, _ *http.Request) { p.err = identity.ForbiddenError{} }, 403, `{"error":"denied"}`, "", 1, 1, -1},
+		{"profile unavailable", func(p *profileGetPaths, _ *http.Request) { p.err = errors.New("private profile diagnostic") }, 503, `{"error":"unavailable"}`, "", 1, 1, -1},
+		{"profile of another user", func(p *profileGetPaths, _ *http.Request) { p.result.User.ID = "user-b" }, 503, `{"error":"unavailable"}`, "", 1, 1, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newProfileGetPaths(t)
@@ -170,8 +176,8 @@ func TestProfileGetRefusesEachStageWithItsOwnStatus(t *testing.T) {
 			tc.mutate(p, r)
 			r.RequestURI = r.URL.RequestURI()
 			w, body := serveProfile(t, p.handler(t), r)
-			if w.Code != tc.status || body != tc.body || w.Header().Get("Allow") != tc.allow || int(p.f.calls.Load()) != tc.session || p.calls != tc.prof {
-				t.Fatalf("status=%d allow=%q session=%d profile=%d body=%s", w.Code, w.Header().Get("Allow"), p.f.calls.Load(), p.calls, body)
+			if w.Code != tc.status || body != tc.body || w.Header().Get("Allow") != tc.allow || int(p.f.calls.Load()) != tc.session || p.calls != tc.prof || tc.clock >= 0 && p.clock != tc.clock {
+				t.Fatalf("status=%d allow=%q session=%d profile=%d clock=%d body=%s", w.Code, w.Header().Get("Allow"), p.f.calls.Load(), p.calls, p.clock, body)
 			}
 		})
 	}
@@ -195,7 +201,7 @@ func TestProfileGetLimiterFailures(t *testing.T) {
 			if w.Code == http.StatusOK {
 				continue
 			}
-			if w.Code != http.StatusTooManyRequests || body != `{"error":"rate_limited"}` || w.Header().Get("Retry-After") == "" || p.calls != i || i == 0 {
+			if w.Code != http.StatusTooManyRequests || body != `{"error":"rate_limited"}` || !wholeSecondRetry(w.Header().Get("Retry-After")) || p.calls != i || i == 0 {
 				t.Fatalf("request %d: status=%d retry=%q calls=%d body=%s", i, w.Code, w.Header().Get("Retry-After"), p.calls, body)
 			}
 			return
@@ -205,6 +211,10 @@ func TestProfileGetLimiterFailures(t *testing.T) {
 }
 
 func TestProfileGetConstructionRefusesMissingOwners(t *testing.T) {
+	valid := newProfileGetPaths(t)
+	if w, _ := serveProfile(t, valid.handler(t), valid.request()); w.Code != http.StatusOK {
+		t.Fatal("unmutated profile configuration did not serve", w.Code)
+	}
 	for name, mutate := range map[string]func(*sessionhttp.ProfileGetConfig){
 		"no profile reader":   func(c *sessionhttp.ProfileGetConfig) { c.Profile = nil },
 		"no policy revision":  func(c *sessionhttp.ProfileGetConfig) { c.PolicyRevision = 0 },

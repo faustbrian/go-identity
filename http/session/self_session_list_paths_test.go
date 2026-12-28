@@ -10,7 +10,6 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
-	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -158,13 +157,17 @@ func TestSelfSessionListWithholdsInconsistentNativePage(t *testing.T) {
 }
 
 func TestSelfSessionListConstructionRefusesInvalidOwners(t *testing.T) {
+	f, _, valid := m38SelfListConfig(t)
+	if w := m38SelfListServe(t, f, m38SelfListHandler(t, valid), m38SelfListRequest(f, "limit=1")); w.Code != http.StatusOK {
+		t.Fatal("unmutated self list configuration did not serve", w.Code)
+	}
 	for name, mutate := range map[string]func(*sessionhttp.SelfSessionListConfig){
 		"no owner":       func(c *sessionhttp.SelfSessionListConfig) { c.Native = nil },
 		"invalid cookie": func(c *sessionhttp.SelfSessionListConfig) { c.OriginalCookieName = "bad name" },
 		"no limiter":     func(c *sessionhttp.SelfSessionListConfig) { c.Rate = nil },
 		"no clock":       func(c *sessionhttp.SelfSessionListConfig) { c.Now = nil },
 		"no tenant": func(c *sessionhttp.SelfSessionListConfig) {
-			c.Network = identityhttp.NetworkConfig{Limits: c.Network.Limits}
+			c.Network.TenantHosts = nil
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

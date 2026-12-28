@@ -184,13 +184,17 @@ func TestAccountSetRebindRefusesEachStageWithoutDelivery(t *testing.T) {
 }
 
 func TestAccountSetRebindConstructionRefusesInvalidProfile(t *testing.T) {
+	valid := newRebindPaths(t)
+	if w := valid.serve(t, valid.request()); w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
+		t.Fatal("unmutated rebind profile did not serve", w.Code)
+	}
 	for name, mutate := range map[string]func(*sessionhttp.AccountSetRebindConfig){
 		"no member reader": func(c *sessionhttp.AccountSetRebindConfig) { c.ReadMember = nil },
 		"no clock":         func(c *sessionhttp.AccountSetRebindConfig) { c.Now = nil },
 		"no limiter":       func(c *sessionhttp.AccountSetRebindConfig) { c.Rate = nil },
 		"no cookie":        func(c *sessionhttp.AccountSetRebindConfig) { c.SessionCookie = session.CookiePolicy{} },
 		"no tenant": func(c *sessionhttp.AccountSetRebindConfig) {
-			c.Network = identityhttp.NetworkConfig{Limits: c.Network.Limits}
+			c.Network.TenantHosts = nil
 		},
 		"insecure origin":  func(c *sessionhttp.AccountSetRebindConfig) { c.Origin = "http://tenant.example" },
 		"no bootstrap key": func(c *sessionhttp.AccountSetRebindConfig) { c.BootstrapKey = session.DigestKey{} },

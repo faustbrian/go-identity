@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 type transferredGetFixture struct {
 	*fixture
 	child     string
+	clock     int
 	built     func()
 	reads     int
 	readErr   error
@@ -111,13 +113,12 @@ func TestTransferredGetProjectsAuthenticatedChild(t *testing.T) {
 }
 
 // elapseAfter moves the handler clock a minute ahead after its first n reads,
-// past the child's original acceptance window.
+// past the child's original acceptance window, counting reads in f.clock.
 func elapseAfter(f *transferredGetFixture, n int) {
 	start := f.config.Now()
-	calls := 0
 	f.config.Now = func() time.Time {
-		calls++
-		if calls > n {
+		f.clock++
+		if f.clock > n {
 			return start.Add(time.Minute)
 		}
 		return start
@@ -137,7 +138,7 @@ func TestTransferredGetRateLimitIsReportedWithRetryAfter(t *testing.T) {
 		if w.Code == http.StatusOK {
 			continue
 		}
-		if w.Code != http.StatusTooManyRequests || strings.TrimSuffix(w.Body.String(), "\n") != `{"error":"rate_limited"}` || w.Header().Get("Retry-After") == "" || f.reads != i+1 || i == 0 {
+		if w.Code != http.StatusTooManyRequests || strings.TrimSuffix(w.Body.String(), "\n") != `{"error":"rate_limited"}` || !wholeSecondRetry(w.Header().Get("Retry-After")) || f.reads != i+1 || i == 0 {
 			t.Fatalf("request %d: status=%d retry=%q reads=%d body=%s", i, w.Code, w.Header().Get("Retry-After"), f.reads, w.Body.String())
 		}
 		return
@@ -153,19 +154,20 @@ func TestTransferredGetRefusesEveryFailureWithoutFallback(t *testing.T) {
 		body   string
 		allow  string
 		reads  int
+		clock  int
 	}{
-		{"wrong method", func(_ *testing.T, _ *transferredGetFixture, r *http.Request) { r.Method = http.MethodPost }, 405, `{"error":"method_not_allowed"}`, http.MethodGet, 0},
-		{"query", func(_ *testing.T, _ *transferredGetFixture, r *http.Request) { r.URL.RawQuery = "a=b" }, 400, `{"error":"invalid_request"}`, "", 0},
+		{"wrong method", func(_ *testing.T, _ *transferredGetFixture, r *http.Request) { r.Method = http.MethodPost }, 405, `{"error":"method_not_allowed"}`, http.MethodGet, 0, -1},
+		{"query", func(_ *testing.T, _ *transferredGetFixture, r *http.Request) { r.URL.RawQuery = "a=b" }, 400, `{"error":"invalid_request"}`, "", 0, -1},
 		{"reader unavailable", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) {
 			f.readErr = errors.New("private transfer diagnostic")
-		}, 503, `{"error":"unavailable"}`, "", 1},
-		{"no credential", func(_ *testing.T, _ *transferredGetFixture, r *http.Request) { r.Header.Del("Authorization") }, 200, `{"authenticated":false,"needsRefresh":false}`, "", 0},
-		{"acceptance elapsed at read", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) { elapseAfter(f, 0) }, 503, `{"error":"unavailable"}`, "", 1},
-		{"acceptance elapsed before projection", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) { elapseAfter(f, 1) }, 503, `{"error":"unavailable"}`, "", 1},
-		{"acceptance elapsed before delivery", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) { elapseAfter(f, 2) }, 503, `{"error":"unavailable"}`, "", 1},
+		}, 503, `{"error":"unavailable"}`, "", 1, -1},
+		{"no credential", func(_ *testing.T, _ *transferredGetFixture, r *http.Request) { r.Header.Del("Authorization") }, 200, `{"authenticated":false,"needsRefresh":false}`, "", 0, -1},
+		{"acceptance elapsed at read", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) { elapseAfter(f, 0) }, 503, `{"error":"unavailable"}`, "", 1, 1},
+		{"acceptance elapsed before projection", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) { elapseAfter(f, 1) }, 503, `{"error":"unavailable"}`, "", 1, 2},
+		{"acceptance elapsed before delivery", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) { elapseAfter(f, 2) }, 503, `{"error":"unavailable"}`, "", 1, 3},
 		{"limiter closed", func(_ *testing.T, f *transferredGetFixture, _ *http.Request) {
 			f.built = func() { f.config.Rate.Close() }
-		}, 503, `{"error":"unavailable"}`, "", 1},
+		}, 503, `{"error":"unavailable"}`, "", 1, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTransferredGetFixture(t)
@@ -173,14 +175,18 @@ func TestTransferredGetRefusesEveryFailureWithoutFallback(t *testing.T) {
 			tc.mutate(t, f, r)
 			r.RequestURI = r.URL.RequestURI()
 			w := f.serve(t, r)
-			if w.Code != tc.status || strings.TrimSuffix(w.Body.String(), "\n") != tc.body || w.Header().Get("Allow") != tc.allow || f.reads != tc.reads || f.calls.Load() != 0 {
-				t.Fatalf("status=%d allow=%q reads=%d source=%d body=%s", w.Code, w.Header().Get("Allow"), f.reads, f.calls.Load(), w.Body.String())
+			if w.Code != tc.status || strings.TrimSuffix(w.Body.String(), "\n") != tc.body || w.Header().Get("Allow") != tc.allow || f.reads != tc.reads || f.calls.Load() != 0 || tc.clock >= 0 && f.clock != tc.clock {
+				t.Fatalf("status=%d allow=%q reads=%d source=%d clock=%d body=%s", w.Code, w.Header().Get("Allow"), f.reads, f.calls.Load(), f.clock, w.Body.String())
 			}
 		})
 	}
 }
 
 func TestTransferredGetConstructionRefusesInvalidSelection(t *testing.T) {
+	valid := newTransferredGetFixture(t)
+	if w := valid.serve(t, valid.request()); w.Code != http.StatusOK {
+		t.Fatal("unmutated transferred selection did not serve", w.Code)
+	}
 	for name, selection := range map[string]func(*transferredGetFixture) sessionhttp.TransferredGetSelection{
 		"no reader": func(f *transferredGetFixture) sessionhttp.TransferredGetSelection {
 			return sessionhttp.TransferredGetSelection{Origin: "https://target.example"}
@@ -200,4 +206,11 @@ func TestTransferredGetConstructionRefusesInvalidSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+// wholeSecondRetry reports whether a Retry-After value is a whole number of
+// seconds within the one-minute admission contract.
+func wholeSecondRetry(value string) bool {
+	seconds, err := strconv.Atoi(value)
+	return err == nil && seconds >= 1 && seconds <= 60 && strconv.Itoa(seconds) == value
 }

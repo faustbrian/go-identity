@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
-	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -129,6 +128,12 @@ func TestDeletionConfirmMapsOwnerRefusals(t *testing.T) {
 }
 
 func TestDeletionConstructionRefusesInvalidConfiguration(t *testing.T) {
+	valid := newDeletionFixture(t)
+	w := httptest.NewRecorder()
+	deletionOperation(t, valid, "identity.deletion.request").ServeHTTP(w, deletionRequestMessage(valid, deletionProofBody))
+	if w.Code != http.StatusOK {
+		t.Fatal("unmutated deletion configuration did not serve", w.Code)
+	}
 	for name, mutate := range map[string]func(*sessionhttp.DeletionConfig){
 		"no request owner": func(c *sessionhttp.DeletionConfig) { c.Request = nil },
 		"no confirm owner": func(c *sessionhttp.DeletionConfig) { c.Confirm = nil },
@@ -137,8 +142,8 @@ func TestDeletionConstructionRefusesInvalidConfiguration(t *testing.T) {
 		"insecure origin":  func(c *sessionhttp.DeletionConfig) { c.Origin = "http://tenant.example" },
 		"no duration":      func(c *sessionhttp.DeletionConfig) { c.MaximumDuration = 0 },
 		"no cookie":        func(c *sessionhttp.DeletionConfig) { c.Cookie = session.CookiePolicy{} },
-		"no tenant":        func(c *sessionhttp.DeletionConfig) { c.Network = identityhttp.NetworkConfig{Limits: c.Network.Limits} },
-		"untrusted origin": func(c *sessionhttp.DeletionConfig) { c.Origin = "https://other.example:bad" },
+		"no tenant":        func(c *sessionhttp.DeletionConfig) { c.Network.TenantHosts = nil },
+		"malformed origin": func(c *sessionhttp.DeletionConfig) { c.Origin = "https://other.example:bad" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newDeletionFixture(t)

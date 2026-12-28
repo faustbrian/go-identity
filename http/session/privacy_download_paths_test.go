@@ -172,6 +172,9 @@ func TestPrivacyDownloadRoutesRefuseEachStage(t *testing.T) {
 }
 
 func TestPrivacyDownloadConstructionRefusesInvalidConfiguration(t *testing.T) {
+	if ops, err := sessionhttp.NewPrivacyDownloadOperations(newPrivacyDownloadPaths(t).config); err != nil || len(ops) != 2 {
+		t.Fatal("unmutated privacy download configuration did not construct", err)
+	}
 	for name, mutate := range map[string]func(*sessionhttp.PrivacyDownloadConfig){
 		"no issue owner":    func(c *sessionhttp.PrivacyDownloadConfig) { c.Issue = nil },
 		"no download owner": func(c *sessionhttp.PrivacyDownloadConfig) { c.Download = nil },
@@ -181,7 +184,7 @@ func TestPrivacyDownloadConstructionRefusesInvalidConfiguration(t *testing.T) {
 		"no audience":       func(c *sessionhttp.PrivacyDownloadConfig) { c.Audience = "" },
 		"no cookie":         func(c *sessionhttp.PrivacyDownloadConfig) { c.Cookie = session.CookiePolicy{} },
 		"no tenant": func(c *sessionhttp.PrivacyDownloadConfig) {
-			c.Network = identityhttp.NetworkConfig{Limits: c.Network.Limits}
+			c.Network.TenantHosts = nil
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -231,6 +231,11 @@ func TestSelfRevokeAllDeletesConfiguredSynchronizerCookie(t *testing.T) {
 }
 
 func TestSelfRevokeSetConstructionRefusesInvalidOwners(t *testing.T) {
+	w := httptest.NewRecorder()
+	revokeSetHandler(t, revokeSetConfig(t, newRevokeSetScript()), false).ServeHTTP(w, selfRevokeSetRequest(false, false))
+	if w.Code != http.StatusOK {
+		t.Fatal("unmutated revoke set configuration did not serve", w.Code)
+	}
 	for name, mutate := range map[string]func(*sessionhttp.SelfRevokeSetConfig){
 		"no owner":      func(c *sessionhttp.SelfRevokeSetConfig) { c.Native = nil },
 		"no limiter":    func(c *sessionhttp.SelfRevokeSetConfig) { c.Rate = nil },
@@ -238,9 +243,9 @@ func TestSelfRevokeSetConstructionRefusesInvalidOwners(t *testing.T) {
 		"long duration": func(c *sessionhttp.SelfRevokeSetConfig) { c.MaximumDuration = time.Minute },
 		"no cookie":     func(c *sessionhttp.SelfRevokeSetConfig) { c.Cookie = session.CookiePolicy{} },
 		"no tenant": func(c *sessionhttp.SelfRevokeSetConfig) {
-			c.Network = identityhttp.NetworkConfig{Limits: c.Network.Limits}
+			c.Network.TenantHosts = nil
 		},
-		"untrusted origin": func(c *sessionhttp.SelfRevokeSetConfig) {
+		"insecure trusted origin": func(c *sessionhttp.SelfRevokeSetConfig) {
 			c.TrustedOrigins = []identityhttp.Origin{"http://tenant.example"}
 		},
 	} {
