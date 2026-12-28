@@ -370,6 +370,22 @@ func TestSecurityKeyStepUpProofAnonymizationErasurePostgres(t *testing.T) {
 	if !residual() {
 		t.Fatal("the residual check missed a retained step-up proof")
 	}
+	// The security-key source reads the proof from its own storage and a
+	// TOTP source cannot, so the constructor is tied to that storage.
+	source, err := NewSecurityKeyFactorVerificationSource(f.pool, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := source.Reauthentication(f.ctx, auth.ProofID(id)); err != nil || got.Proof != verified.StepUpProof.Bindings() || len(got.Signature) == 0 {
+		t.Fatal("the security-key source did not read the retained proof", err)
+	}
+	totp, err := NewFactorVerificationSource(f.pool, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := totp.Reauthentication(f.ctx, auth.ProofID(id)); err == nil || got.Proof != (auth.ReauthenticationProof{}) {
+		t.Fatal("a TOTP source read a security-key proof")
+	}
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: "tenant-a", UserID: "user-a"}
 	tx, err := f.pool.Raw().Begin(f.ctx)
 	if err != nil {
@@ -385,10 +401,6 @@ func TestSecurityKeyStepUpProofAnonymizationErasurePostgres(t *testing.T) {
 	}
 	if residual() {
 		t.Fatal("the residual check still reports an erased proof")
-	}
-	source, err := NewSecurityKeyFactorVerificationSource(f.pool, time.Second)
-	if err != nil {
-		t.Fatal(err)
 	}
 	if _, err := source.Reauthentication(f.ctx, auth.ProofID(id)); !errors.Is(err, auth.ErrInvalidProof) {
 		t.Fatal("an erased proof was still readable", err)
