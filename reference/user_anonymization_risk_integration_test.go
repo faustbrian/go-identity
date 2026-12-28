@@ -89,7 +89,7 @@ func proveReferenceRiskAnonymization(t *testing.T, ctx context.Context, f liveSt
 	// lead. The offsets come from those constants, so changing either one
 	// cannot silently prune the attempt, and both updates run right before
 	// Contribute so journey length cannot spend the margin.
-	window := time.Hour
+	window := riskpg.MaximumUserAnonymizeVelocityWindow
 	gap := riskpg.DurableCounterPruneAge - window
 	if gap != identity.MaximumStampLead || waiting.RetryAfter > window {
 		t.Fatal("the durable prune age no longer exceeds the velocity window by the stamp lead", riskpg.DurableCounterPruneAge, window, waiting.RetryAfter)
