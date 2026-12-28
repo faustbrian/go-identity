@@ -28,12 +28,26 @@ type signupRefusalOutput struct {
 	User          identity.UserID `json:",omitempty"`
 	FactorVersion uint64          `json:",omitempty"`
 	PolicyVersion uint64          `json:",omitempty"`
+	// Credential is the verified provider credential and its authority
+	// epochs, which the MFA continuation binds for completion to fence.
+	Credential oauthMFACredential `json:",omitzero"`
+}
+
+// oauthMFACredential is the mfa-required signin's provider credential.
+type oauthMFACredential struct {
+	ID                                                                           identity.CredentialID
+	Version                                                                      uint64
+	UserAuthorityVersion, IdentifierAuthorityVersion, CredentialAuthorityVersion uint64
+}
+
+func (c oauthMFACredential) valid() bool {
+	return c.ID != "" && c.Version != 0 && c.UserAuthorityVersion != 0 && c.IdentifierAuthorityVersion != 0 && c.CredentialAuthorityVersion != 0
 }
 
 // valid reports whether the reason and its user-bearing fields agree.
 func (o signupRefusalOutput) valid() bool {
 	mfa := o.Reason == preparationRefusalMFA
-	return mfa == (o.User != "") && mfa == (o.FactorVersion != 0) && mfa == (o.PolicyVersion != 0)
+	return mfa == (o.User != "") && mfa == (o.FactorVersion != 0) && mfa == (o.PolicyVersion != 0) && mfa == o.Credential.valid() && (mfa || o.Credential == oauthMFACredential{})
 }
 
 // The definite refusals this phase seals: an unverified signup mailbox, a
@@ -76,8 +90,13 @@ func (p *signinCallbackPhase) sealPreparationRefusal(ctx context.Context, genera
 }
 
 // sealMFARequired ends the signin of a verified user with enrolled factors.
-func (p *signinCallbackPhase) sealMFARequired(ctx context.Context, generation uint64, user identity.UserID, factorVersion, policyVersion uint64) ([]byte, error) {
-	return p.sealRefusalOutput(ctx, signupRefusalOutput{Schema: 1, Generation: generation, Reason: preparationRefusalMFA, User: user, FactorVersion: factorVersion, PolicyVersion: policyVersion})
+func (p *signinCallbackPhase) sealMFARequired(ctx context.Context, generation uint64, account kernel.ProviderAccountAdmission, factorVersion, policyVersion uint64) ([]byte, error) {
+	c := account.Credential
+	if c.Credential.UserID != account.Account.UserID || c.Credential.Kind != identity.CredentialProvider {
+		return nil, identity.ForbiddenError{}
+	}
+	credential := oauthMFACredential{ID: c.Credential.ID, Version: c.Credential.Version, UserAuthorityVersion: c.UserAuthorityVersion, IdentifierAuthorityVersion: c.IdentifierAuthorityVersion, CredentialAuthorityVersion: c.CredentialAuthorityVersion}
+	return p.sealRefusalOutput(ctx, signupRefusalOutput{Schema: 1, Generation: generation, Reason: preparationRefusalMFA, User: account.Account.UserID, FactorVersion: factorVersion, PolicyVersion: policyVersion, Credential: credential})
 }
 
 func (p *signinCallbackPhase) sealRefusalOutput(ctx context.Context, output signupRefusalOutput) ([]byte, error) {

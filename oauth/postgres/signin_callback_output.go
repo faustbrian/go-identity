@@ -188,7 +188,7 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 		// enclosing provider exchange deadline.
 		factors, err := mfapg.ReadOAuthSigninFactors(ctx, s.pool, b.TenantID, account.Account.UserID, min(s.config.MaximumDuration, 5*time.Second))
 		if err != nil {
-			if wire, handled, mfaErr := p.mfaRequired(ctx, generation, account.Account.UserID, err); handled {
+			if wire, handled, mfaErr := p.mfaRequired(ctx, generation, account, err); handled {
 				return wire, mfaErr
 			}
 			return p.refuseAccount(ctx, generation, err)

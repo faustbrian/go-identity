@@ -36,7 +36,7 @@ func signinMFAFixture(t *testing.T) (*signinCallbackPhase, *oauthMFAChallengePha
 	service := &SigninCompletionService{start: start.service, profile: [32]byte{17}, mfa: &signinMFAComposition{methods: []string{"security-key", "totp"}, lifetime: time.Minute, maxAttempts: 3}}
 	service.config.Audience = "https://identity.example"
 	owner := &signinCallbackPhase{service: service, original: command, flow: flow, request: request}
-	wire, err := owner.sealMFARequired(context.Background(), 1, "CQkJCQkJCQkJCQkJCQkJCQ", 7, 4)
+	wire, err := owner.sealMFARequired(context.Background(), 1, signinMFAAccount(), 7, 4)
 	if err != nil {
 		t.Fatal("seal mfa-required output", err)
 	}
@@ -55,7 +55,8 @@ func signinMFAFixture(t *testing.T) (*signinCallbackPhase, *oauthMFAChallengePha
 	}
 	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: "BQUFBQUFBQUFBQUFBQUFBQ", PrimaryProofID: auth.ProofID(signin.CommandID), PrimaryProofDigest: digest, PrimaryProofExpiresAt: at.Add(time.Minute), OAuthCommandID: signin.CommandID,
 		TenantID: signin.TenantID, SubjectID: "CQkJCQkJCQkJCQkJCQkJCQ", SourcePreAuthID: identity.PreAuthTransactionID(signin.AnonymousFlowID), Origin: request.Origin, AllowedMethods: []string{"security-key", "totp"},
-		PolicyVersion: b.PolicyVersion, FactorVersion: 7, RememberPolicy: flowSpec.Binding.Intent.Remember, Purpose: "identity.mfa.complete", Audience: "https://identity.example", IssuedAt: at, ExpiresAt: at.Add(time.Minute), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1})
+		PolicyVersion: b.PolicyVersion, FactorVersion: 7, RememberPolicy: flowSpec.Binding.Intent.Remember, Purpose: "identity.mfa.complete", Audience: "https://identity.example", IssuedAt: at, ExpiresAt: at.Add(time.Minute), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1,
+		OAuthCredential: mfa.OAuthCredentialBinding{CredentialID: "BAQEBAQEBAQEBAQEBAQEBA", CredentialVersion: 2, UserAuthorityVersion: 3, IdentifierAuthorityVersion: 4, CredentialAuthorityVersion: 5, GlobalAuthorityVersion: 1, TenantAuthorityVersion: 1}})
 	if err != nil {
 		t.Fatal("continuation", err)
 	}
@@ -66,10 +67,24 @@ func signinMFAFixture(t *testing.T) (*signinCallbackPhase, *oauthMFAChallengePha
 	return owner, &oauthMFAChallengePhase{service: service, signin: owner, output: output, generation: 1, wire: wire, command: challenge, continuation: continuation}
 }
 
+// signinMFAAccount is the verified provider account of the fixture's user.
+func signinMFAAccount() kernel.ProviderAccountAdmission {
+	const user identity.UserID = "CQkJCQkJCQkJCQkJCQkJCQ"
+	return kernel.ProviderAccountAdmission{Account: identity.Account{UserID: user}, Credential: kernel.CredentialAdmission{Credential: identity.CredentialRef{ID: "BAQEBAQEBAQEBAQEBAQEBA", UserID: user, Kind: identity.CredentialProvider, Version: 2}, UserAuthorityVersion: 3, IdentifierAuthorityVersion: 4, CredentialAuthorityVersion: 5}}
+}
+
 func TestSigninMFARequiredSealsOnlyTheVerifiedUserAndGenerations(t *testing.T) {
 	owner, phase := signinMFAFixture(t)
 	if phase.output.Reason != preparationRefusalMFA || phase.output.User != "CQkJCQkJCQkJCQkJCQkJCQ" || phase.output.FactorVersion != 7 || phase.output.PolicyVersion != 4 {
 		t.Fatal("mfa-required output lost its user or generations", phase.output)
+	}
+	if phase.output.Credential != (oauthMFACredential{ID: "BAQEBAQEBAQEBAQEBAQEBA", Version: 2, UserAuthorityVersion: 3, IdentifierAuthorityVersion: 4, CredentialAuthorityVersion: 5}) {
+		t.Fatal("mfa-required output lost its verified provider credential")
+	}
+	foreign := signinMFAAccount()
+	foreign.Credential.Credential.UserID = "CgoKCgoKCgoKCgoKCgoKCg"
+	if _, err := owner.sealMFARequired(context.Background(), 1, foreign, 7, 4); err == nil {
+		t.Fatal("another user's credential was sealed as the signin's")
 	}
 	if refused, err := owner.RestoreOAuthSignupPreparationRefusal(context.Background(), owner.original, 1, phase.wire); err != nil || !refused {
 		t.Fatal("the kernel's refusal terminal does not recognize mfa-required", err)
@@ -78,10 +93,12 @@ func TestSigninMFARequiredSealsOnlyTheVerifiedUserAndGenerations(t *testing.T) {
 		t.Fatal("another generation opened the sealed output")
 	}
 	for name, output := range map[string]signupRefusalOutput{
-		"no user":         {Schema: 1, Generation: 1, Reason: preparationRefusalMFA, FactorVersion: 7, PolicyVersion: 4},
-		"no factor epoch": {Schema: 1, Generation: 1, Reason: preparationRefusalMFA, User: "CQkJCQkJCQkJCQkJCQkJCQ", PolicyVersion: 4},
-		"no policy epoch": {Schema: 1, Generation: 1, Reason: preparationRefusalMFA, User: "CQkJCQkJCQkJCQkJCQkJCQ", FactorVersion: 7},
-		"user on refusal": {Schema: 1, Generation: 1, Reason: preparationRefusalAccount, User: "CQkJCQkJCQkJCQkJCQkJCQ"},
+		"no user":               {Schema: 1, Generation: 1, Reason: preparationRefusalMFA, FactorVersion: 7, PolicyVersion: 4, Credential: oauthMFACredential{ID: "BAQEBAQEBAQEBAQEBAQEBA", Version: 2, UserAuthorityVersion: 3, IdentifierAuthorityVersion: 4, CredentialAuthorityVersion: 5}},
+		"no credential":         {Schema: 1, Generation: 1, Reason: preparationRefusalMFA, User: "CQkJCQkJCQkJCQkJCQkJCQ", FactorVersion: 7, PolicyVersion: 4},
+		"credential on refusal": {Schema: 1, Generation: 1, Reason: preparationRefusalAccount, Credential: oauthMFACredential{ID: "BAQEBAQEBAQEBAQEBAQEBA", Version: 2, UserAuthorityVersion: 3, IdentifierAuthorityVersion: 4, CredentialAuthorityVersion: 5}},
+		"no factor epoch":       {Schema: 1, Generation: 1, Reason: preparationRefusalMFA, User: "CQkJCQkJCQkJCQkJCQkJCQ", PolicyVersion: 4},
+		"no policy epoch":       {Schema: 1, Generation: 1, Reason: preparationRefusalMFA, User: "CQkJCQkJCQkJCQkJCQkJCQ", FactorVersion: 7},
+		"user on refusal":       {Schema: 1, Generation: 1, Reason: preparationRefusalAccount, User: "CQkJCQkJCQkJCQkJCQkJCQ"},
 	} {
 		if _, err := owner.sealRefusalOutput(context.Background(), output); err == nil {
 			t.Fatal(name, "sealed")
@@ -89,16 +106,16 @@ func TestSigninMFARequiredSealsOnlyTheVerifiedUserAndGenerations(t *testing.T) {
 	}
 	plain := *owner
 	plain.service = &SigninCompletionService{start: owner.service.start, profile: owner.service.profile}
-	if _, err := plain.sealMFARequired(context.Background(), 1, "CQkJCQkJCQkJCQkJCQkJCQ", 7, 4); err == nil {
+	if _, err := plain.sealMFARequired(context.Background(), 1, signinMFAAccount(), 7, 4); err == nil {
 		t.Fatal("a service without MFA sealed mfa-required")
 	}
 	if refused, err := plain.RestoreOAuthSignupPreparationRefusal(context.Background(), owner.original, 1, phase.wire); err == nil || refused {
 		t.Fatal("a service without MFA adopted mfa-required")
 	}
-	if _, handled, err := plain.mfaRequired(context.Background(), 1, "CQkJCQkJCQkJCQkJCQkJCQ", identity.ForbiddenError{}); handled || err != nil {
+	if _, handled, err := plain.mfaRequired(context.Background(), 1, signinMFAAccount(), identity.ForbiddenError{}); handled || err != nil {
 		t.Fatal("a service without MFA continued an enrolled user")
 	}
-	if _, handled, err := owner.mfaRequired(context.Background(), 1, "CQkJCQkJCQkJCQkJCQkJCQ", identity.UnavailableError{}); handled || err != nil {
+	if _, handled, err := owner.mfaRequired(context.Background(), 1, signinMFAAccount(), identity.UnavailableError{}); handled || err != nil {
 		t.Fatal("a read outage became an MFA continuation")
 	}
 }

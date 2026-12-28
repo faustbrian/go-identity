@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- An OAuth signin of a user with enrolled factors offers only the methods
+  that have an OAuth completion (TOTP today) and for which the user has a
+  confirmed factor. A user with none is refused like any other account
+  before anything is sealed, so no continuation is committed that nothing
+  can complete. The sealed mfa-required output now carries the verified
+  provider credential, and the challenge binds it with the directory
+  epochs into the continuation (mfa OAuthCredential). The module pins mfa,
+  mfa/postgres and otp/postgres at 1125d04b5.
+
 - Breaking: `ProviderAuthorityOneTapProfileMigrationSource` adds the One Tap
   popup credential-profile claim to `provider_authorities` (a nullable column
   and a CHECK added NOT VALID, then validated in a second step; no backfill).

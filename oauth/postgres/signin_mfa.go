@@ -129,7 +129,8 @@ func freezeSigninMFAMethods(input []string) ([]string, error) {
 // mfaRequired seals the mfa-required output when the known-empty factor read
 // refused because the verified user has enrolled factors. It reports false
 // for every other refusal, which keeps its ordinary account refusal.
-func (p *signinCallbackPhase) mfaRequired(ctx context.Context, generation uint64, user identity.UserID, cause error) ([]byte, bool, error) {
+func (p *signinCallbackPhase) mfaRequired(ctx context.Context, generation uint64, account kernel.ProviderAccountAdmission, cause error) ([]byte, bool, error) {
+	user := account.Account.UserID
 	var forbidden identity.ForbiddenError
 	if !p.refusalSelected(preparationRefusalMFA) || identity.CallerCause(ctx) != nil || !errors.As(cause, &forbidden) {
 		return nil, false, nil
@@ -144,11 +145,20 @@ func (p *signinCallbackPhase) mfaRequired(ctx context.Context, generation uint64
 		}
 		return nil, true, err
 	}
+	// A user with no confirmed factor this deployment can complete is refused
+	// like any other account, before a continuation could be handed out.
+	methods, err := p.service.completableMethods(ctx, tenant, user)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(methods) == 0 {
+		return nil, false, nil
+	}
 	policy, err := p.service.policy.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(tenant), SubjectID: authorization.SubjectID(user), PolicyNamespace: p.service.config.PolicyNamespace})
 	if err != nil {
 		return nil, true, err
 	}
-	wire, err := p.sealMFARequired(ctx, generation, user, factors.Version(), policy.Version)
+	wire, err := p.sealMFARequired(ctx, generation, account, factors.Version(), policy.Version)
 	return wire, true, err
 }
 
@@ -257,15 +267,23 @@ func (s *SigninCompletionService) challenge(ctx context.Context, p *signinCallba
 	if !until.After(at) {
 		return oauth.SigninCallbackResult{}, identity.ForbiddenError{}
 	}
+	methods, err := s.completableMethods(ctx, signin.TenantID, output.User)
+	if err != nil {
+		return oauth.SigninCallbackResult{}, err
+	}
+	if len(methods) == 0 {
+		return oauth.SigninCallbackResult{}, identity.ForbiddenError{}
+	}
 	id, err := identity.NewCommandID()
 	if err != nil {
 		return oauth.SigninCallbackResult{}, err
 	}
 	digest := sha256.Sum256(wire)
 	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: mfa.ContinuationID(id), PrimaryProofID: auth.ProofID(signin.CommandID), PrimaryProofDigest: digest, PrimaryProofExpiresAt: until, OAuthCommandID: signin.CommandID,
-		TenantID: signin.TenantID, SubjectID: identity.SubjectID(output.User), SourcePreAuthID: identity.PreAuthTransactionID(signin.AnonymousFlowID), Origin: p.request.Origin, AllowedMethods: s.mfa.methods,
+		TenantID: signin.TenantID, SubjectID: identity.SubjectID(output.User), SourcePreAuthID: identity.PreAuthTransactionID(signin.AnonymousFlowID), Origin: p.request.Origin, AllowedMethods: methods,
 		PolicyVersion: b.PolicyVersion, FactorVersion: output.FactorVersion, RememberPolicy: flow.Binding.Intent.Remember, Purpose: "identity.mfa.complete", Audience: s.config.Audience,
-		IssuedAt: at, ExpiresAt: until, MaxAttempts: s.mfa.maxAttempts, AttemptsRemaining: s.mfa.maxAttempts, State: mfa.Pending, Version: 1})
+		IssuedAt: at, ExpiresAt: until, MaxAttempts: s.mfa.maxAttempts, AttemptsRemaining: s.mfa.maxAttempts, State: mfa.Pending, Version: 1,
+		OAuthCredential: mfa.OAuthCredentialBinding{CredentialID: output.Credential.ID, CredentialVersion: output.Credential.Version, UserAuthorityVersion: output.Credential.UserAuthorityVersion, IdentifierAuthorityVersion: output.Credential.IdentifierAuthorityVersion, CredentialAuthorityVersion: output.Credential.CredentialAuthorityVersion, GlobalAuthorityVersion: p.flow.binding.Input.GlobalVersion, TenantAuthorityVersion: p.flow.binding.Input.TenantVersion}})
 	if err != nil {
 		return oauth.SigninCallbackResult{}, err
 	}
@@ -342,7 +360,7 @@ func (s *SigninCompletionService) challenge(ctx context.Context, p *signinCallba
 	if receipt.Outcome != identity.CommitOutcomeCommitted {
 		return oauth.SigninCallbackResult{}, identity.UnknownCommitError{CommandID: b.CommandID}
 	}
-	result := oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: id, Methods: s.mfa.methods, ExpiresAt: until, Proof: proof, Callback: callback}
+	result := oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: id, Methods: methods, ExpiresAt: until, Proof: proof, Callback: callback}
 	challenge, err := oauth.NewSigninMFAChallenge(result, true)
 	if err != nil {
 		return oauth.SigninCallbackResult{}, err
@@ -380,9 +398,35 @@ func (s *SigninCompletionService) existingChallenge(ctx context.Context, signin,
 	if err != nil {
 		return oauth.SigninCallbackResult{}, true, identity.UnavailableError{}
 	}
-	challenge, err := oauth.NewSigninMFAChallenge(oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: identity.CommandID(id), Methods: s.mfa.methods, ExpiresAt: expires.UTC(), Replayed: true, Callback: callback}, false)
+	challenge, err := oauth.NewSigninMFAChallenge(oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: identity.CommandID(id), Methods: s.offeredMethods(), ExpiresAt: expires.UTC(), Replayed: true, Callback: callback}, false)
 	if err != nil {
 		return oauth.SigninCallbackResult{}, true, err
 	}
 	return oauth.SigninCallbackResult{MFA: &challenge}, true, nil
+}
+
+// oauthMFACompletableMethods are the factors an OAuth MFA continuation can be
+// completed with today. Offering any other would hand out a continuation no
+// route completes.
+var oauthMFACompletableMethods = []string{"totp"}
+
+// completableMethods returns the selected methods that have an OAuth
+// completion and for which the user has a confirmed factor, in order.
+func (s *SigninCompletionService) completableMethods(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]string, error) {
+	offered := s.offeredMethods()
+	if len(offered) == 0 {
+		return nil, nil
+	}
+	return mfapg.ReadOAuthSigninCompletableMethods(ctx, s.start.pool, tenant, user, offered, min(s.start.config.MaximumDuration, 5*time.Second))
+}
+
+// offeredMethods are the selected methods that have an OAuth completion.
+func (s *SigninCompletionService) offeredMethods() []string {
+	var offered []string
+	for _, method := range s.mfa.methods {
+		if slices.Contains(oauthMFACompletableMethods, method) {
+			offered = append(offered, method)
+		}
+	}
+	return offered
 }
