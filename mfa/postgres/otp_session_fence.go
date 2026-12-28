@@ -13,7 +13,7 @@ import (
 // verified recipient and account-wide factor epoch inside native session-revoke-
 // one, explicitly selected active-OTP MFA, audit-only Audit Export Work, or the
 // session-owned last-login preference, organization selection, OAuth logout
-// start or OIDC end-session Work.
+// start, OIDC end-session or native security-key step-up Work.
 // It grants no OTP comparison, TOTP fallback or factor-mutation authority.
 // Directory, primary credential and policy must already be fenced by that owner.
 // Locks follow account, factor authority, then factor/recipient and remain owned
@@ -93,7 +93,8 @@ func nativeOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureR
 // otpSessionOwnedFactorConsumer is the OTP fence's allowlist apart from the
 // owner-bound replacement and regeneration phases: native session revoke and
 // the selected OTP MFA actions, OAuth logout start, the last-login
-// preference, organization selection and OIDC end-session.
+// preference, organization selection, OIDC end-session and the native
+// security-key step-up.
 func otpSessionOwnedFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	return nativeOTPSessionFactorConsumer(b, f) || sessionOwnedFactorConsumer(b, f, life)
+	return nativeOTPSessionFactorConsumer(b, f) || sessionOwnedFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life)
 }

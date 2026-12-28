@@ -12,8 +12,8 @@ import (
 // RequireTOTPSessionFactor fences the original confirmed TOTP enrollment and
 // account-wide factor generation inside exact native session-revoke-one,
 // session-refresh, current-session last-method preference, authenticated
-// MFA-action, audit-only Audit Export or self-session organization selection
-// Work.
+// MFA-action, audit-only Audit Export, self-session organization selection
+// or native security-key step-up Work.
 // Directory, primary and policy must already be fenced.
 // Locks are account, factor authority, then selected factor; the coordinator
 // owns their lifetime and rollback. No secret, child or replay counter is read
@@ -27,16 +27,20 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 		return err
 	}
 	b, f, life, err := w.FeatureScope(owner)
-	sessionOwner := nativeTOTPSessionFactorConsumer(b, f, life)
-	mfaOwner := nativeTOTPMFAFactorConsumer(b, f)
-	auditExportOwner := auditExportSessionFactorConsumer(b, f, life)
-	if err != nil || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) || !sessionOwner && !mfaOwner && !auditExportOwner {
+	if err != nil || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) || !totpSessionFactorAllowed(b, f, life) {
 		return invalidAuthority()
 	}
 	if _, err := identity.ParseCommandID(factorID); err != nil {
 		return invalidAuthority()
 	}
 	return requireTOTPSessionFactor(ctx, w, b, user, factorID, expected)
+}
+
+// totpSessionFactorAllowed is the TOTP fence's whole allowlist: native
+// session revoke and rotation, the session-owned consumers, the selected TOTP
+// MFA actions, audit export and the native security-key step-up.
+func totpSessionFactorAllowed(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	return nativeTOTPSessionFactorConsumer(b, f, life) || nativeTOTPMFAFactorConsumer(b, f) || auditExportSessionFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life)
 }
 
 func nativeTOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {

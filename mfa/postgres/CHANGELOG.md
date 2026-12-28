@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The security-key step-up now runs from any completed TOTP, OTP or
+  security-key session. The session guard re-checks the session's own
+  completion factor inside the step-up Work, and the TOTP, OTP and
+  security-key session-factor fences each admit exactly the step-up's
+  options (no record moved) and verify (credential version +1). Before,
+  each fence refused the step-up and the options call failed.
+
 - Add `NewSecurityKeyFactorVerificationSource`, the read-only source of
   committed security-key step-up proofs, for composing an organization
   action proof resolver beside the TOTP and OTP sources.

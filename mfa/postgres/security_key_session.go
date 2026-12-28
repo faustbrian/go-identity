@@ -96,9 +96,9 @@ func (*SecurityKeySessionFactorReader) MarshalText() ([]byte, error) { return ni
 // factor at its recorded row version and the exact account factor generation
 // inside the protected Work of an allowed consumer: native session revoke-one,
 // revoke-other and revoke-all, native session rotation of the self-owned
-// record, the session owner's own audit export, and the session-owned
+// record, the session owner's own audit export, the session-owned
 // last-login preference, organization selection, OAuth logout start and OIDC
-// end-session. Other consumers,
+// end-session, and the native security-key step-up. Other consumers,
 // including MFA management actions, are refused. Locks follow account,
 // factor authority, then factor
 // and stay with the coordinator. Missing, stale or unavailable state denies;
@@ -189,8 +189,31 @@ func nativeSessionRevokeOperation(operation string) bool {
 }
 
 // securityKeySessionFactorAllowed is the security-key fence's whole
-// allowlist: native session revoke and rotation, audit export and the
-// session-owned consumers. MFA management actions are not on it.
+// allowlist: native session revoke and rotation, audit export, the
+// session-owned consumers and this package's security-key step-up. MFA
+// management actions are not on it.
 func securityKeySessionFactorAllowed(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	return nativeSecurityKeySessionFactorConsumer(b, f, life) || auditExportSessionFactorConsumer(b, f, life) || sessionOwnedFactorConsumer(b, f, life)
+	return nativeSecurityKeySessionFactorConsumer(b, f, life) || auditExportSessionFactorConsumer(b, f, life) || sessionOwnedFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life)
+}
+
+// securityKeyStepUpSessionFactorConsumer is the native security-key
+// step-up on the caller's own session: options, which moves no record, and
+// verify, which advances the asserted credential by one version. Its session
+// guard fences the session's completion factor here; the step-up's own fence
+// separately holds the key it asserts.
+func securityKeyStepUpSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
+		return false
+	}
+	verify := f.Operation == securityKeyStepUpOperation(true)
+	if !verify && f.Operation != securityKeyStepUpOperation(false) || b.ValidateFor(f.Operation) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) {
+		return false
+	}
+	if !verify {
+		return life == kernel.LifecyclePlan{EventType: "mfa.security-key.step-up-challenge-created.v1"}
+	}
+	if life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) {
+		return false
+	}
+	return life == kernel.LifecyclePlan{EventType: "factor.verified.v1", BeforeVersion: life.BeforeVersion, AfterVersion: life.BeforeVersion + 1}
 }

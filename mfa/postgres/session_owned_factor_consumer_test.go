@@ -39,13 +39,10 @@ func TestSecurityKeyFenceAdmitsSessionOwnedConsumersOnly(t *testing.T) {
 	}
 	disable := identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.disable", SchemaID: "mfa-disable", SchemaVersion: 1}
 	management := kernel.FeatureRegistration{Operation: disable, Contributor: kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}}
-	totp := func(b identity.CommandBinding, f kernel.FeatureRegistration, l kernel.LifecyclePlan) bool {
-		return nativeTOTPSessionFactorConsumer(b, f, l) || nativeTOTPMFAFactorConsumer(b, f) || auditExportSessionFactorConsumer(b, f, l)
-	}
 	fences := []struct {
 		name    string
 		allowed func(identity.CommandBinding, kernel.FeatureRegistration, kernel.LifecyclePlan) bool
-	}{{"TOTP", totp}, {"OTP", otpSessionOwnedFactorConsumer}, {"security key", securityKeySessionFactorAllowed}}
+	}{{"TOTP", totpSessionFactorAllowed}, {"OTP", otpSessionOwnedFactorConsumer}, {"security key", securityKeySessionFactorAllowed}}
 	for _, c := range admitted {
 		if err := c.b.ValidateFor(c.f.Operation); err != nil {
 			t.Fatal(c.name, "invalid fixture", err)
@@ -63,5 +60,47 @@ func TestSecurityKeyFenceAdmitsSessionOwnedConsumersOnly(t *testing.T) {
 	}
 	if securityKeySessionFactorAllowed(binding(disable, ""), management, kernel.LifecyclePlan{}) || sessionOwnedFactorConsumer(binding(disable, ""), management, kernel.LifecyclePlan{}) {
 		t.Fatal("an MFA management action reached the security-key fence")
+	}
+}
+
+// Any completed TOTP, OTP or security-key session may take a security-key
+// step-up, so every session-factor fence admits exactly its two native
+// operations at their own lifecycles and nothing near them.
+func TestSessionFactorFencesAdmitSecurityKeyStepUp(t *testing.T) {
+	binding := func(op identity.FeatureOperation, record string, actor identity.ActorID) identity.CommandBinding {
+		return identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: "tenant-a", UserID: "user-a", ActorID: actor, ActorKind: authorization.SubjectUser,
+			OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, RecordID: record, PolicyID: "policy", PolicyVersion: 1, CorrelationID: "correlation"}
+	}
+	owner := kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}
+	options, verify := securityKeyStepUpOperation(false), securityKeyStepUpOperation(true)
+	challenge := kernel.LifecyclePlan{EventType: "mfa.security-key.step-up-challenge-created.v1"}
+	verified := kernel.LifecyclePlan{EventType: "factor.verified.v1", BeforeVersion: 3, AfterVersion: 4}
+	fences := []struct {
+		name    string
+		allowed func(identity.CommandBinding, kernel.FeatureRegistration, kernel.LifecyclePlan) bool
+	}{{"TOTP", totpSessionFactorAllowed}, {"OTP", otpSessionOwnedFactorConsumer}, {"security key", securityKeySessionFactorAllowed}}
+	rows := []struct {
+		name  string
+		b     identity.CommandBinding
+		f     kernel.FeatureRegistration
+		life  kernel.LifecyclePlan
+		admit bool
+	}{
+		{"options", binding(options, "", "user-a"), kernel.FeatureRegistration{Operation: options, Contributor: owner}, challenge, true},
+		{"verify", binding(verify, "factor-a", "user-a"), kernel.FeatureRegistration{Operation: verify, Contributor: owner}, verified, true},
+		{"options moving a record", binding(options, "", "user-a"), kernel.FeatureRegistration{Operation: options, Contributor: owner}, kernel.LifecyclePlan{EventType: challenge.EventType, BeforeVersion: 1, AfterVersion: 2}, false},
+		{"verify moving no record", binding(verify, "factor-a", "user-a"), kernel.FeatureRegistration{Operation: verify, Contributor: owner}, kernel.LifecyclePlan{EventType: verified.EventType}, false},
+		{"verify skipping a version", binding(verify, "factor-a", "user-a"), kernel.FeatureRegistration{Operation: verify, Contributor: owner}, kernel.LifecyclePlan{EventType: verified.EventType, BeforeVersion: 3, AfterVersion: 5}, false},
+		{"verify under the options event", binding(verify, "factor-a", "user-a"), kernel.FeatureRegistration{Operation: verify, Contributor: owner}, kernel.LifecyclePlan{EventType: challenge.EventType, BeforeVersion: 3, AfterVersion: 4}, false},
+		{"another contributor", binding(options, "", "user-a"), kernel.FeatureRegistration{Operation: options, Contributor: kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}}, challenge, false},
+		{"another actor", binding(options, "", "user-b"), kernel.FeatureRegistration{Operation: options, Contributor: owner}, challenge, false},
+		{"binding of the other phase", binding(verify, "factor-a", "user-a"), kernel.FeatureRegistration{Operation: options, Contributor: owner}, challenge, false},
+	}
+	for _, row := range rows {
+		for _, fence := range fences {
+			if fence.allowed(row.b, row.f, row.life) != row.admit {
+				t.Fatal(row.name, "admission at the", fence.name, "fence is not", row.admit)
+			}
+		}
 	}
 }
