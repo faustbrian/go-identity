@@ -30,17 +30,22 @@ func (p FactorProfiles) livePendingCountSQL(now string) string {
 	return sql
 }
 
-// pendingFactorsExistSQL reports whether any selected method has a pending,
-// unconfirmed enrollment for $1 tenant and $2 user, regardless of expiry.
-func (p FactorProfiles) pendingFactorsExistSQL() string {
-	sql := `SELECT EXISTS(SELECT 1 FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1)`
+// livePendingFactorsExistSQL reports whether any selected method has a live
+// pending, unconfirmed enrollment for $1 tenant and $2 user at the database
+// clock. An expired pending enrollment can never activate: TOTP activation
+// requires enrollment_expires_at>clock_timestamp() (activation.go), OTP
+// confirmation refuses at or past ExpiresAt (otp_confirmation_execution.go)
+// and security-key activation refuses at or past the enrollment's expires_at
+// (security_key_activation.go), so it does not hold back a factor reset.
+func (p FactorProfiles) livePendingFactorsExistSQL() string {
+	sql := `SELECT EXISTS(SELECT 1 FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1 AND enrollment_expires_at>clock_timestamp())`
 	if p.OTP {
 		sql += `
-OR EXISTS(SELECT 1 FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1)`
+OR EXISTS(SELECT 1 FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1 AND enrollment_expires_at>clock_timestamp())`
 	}
 	if p.SecurityKeys {
 		sql += `
-OR EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id))`
+OR EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND e.expires_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id))`
 	}
 	return sql
 }

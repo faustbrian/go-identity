@@ -611,7 +611,23 @@ func TestSecurityKeyFactorProfilesPostgres(t *testing.T) {
 				t.Fatal("pending security key did not deny the selected email-OTP reset", err)
 			}
 		})
+	}	// An abandoned security-key enrollment that expired can never activate
+	// (security-key activation refuses at or past expires_at), so it no
+	// longer holds back the selected email-OTP reset.
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.security_key_enrollments SET created_at=clock_timestamp()-interval '20 minutes',expires_at=clock_timestamp()-interval '10 minutes' WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
+		t.Fatal(err)
 	}
+	t.Run("email-otp-reset/selected-expired", func(t *testing.T) {
+		coordinator, w, _ := emailOTPResetReaderWork(t, f.ctx, f.pool)
+		defer func() { _, _ = coordinator.Abort(w, identity.ForbiddenError{}) }()
+		binding, err := w.Scope()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := requireEmailOTPResetFactors(f.ctx, w, binding, "user-a", 0, selected); err != nil {
+			t.Fatal("expired pending security keys denied the selected email-OTP reset", err)
+		}
+	})
 }
 
 // Sibling fences for pending security keys: the admin MFA reset authority read

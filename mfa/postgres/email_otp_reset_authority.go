@@ -80,7 +80,7 @@ func requireEmailOTPResetFactors(ctx context.Context, w kernel.Work, b identity.
 	if err != nil {
 		return mfa.FactorAuthority{}, err
 	}
-	rows, err := w.Query(ctx, profiles.pendingFactorsExistSQL(), string(b.TenantID), string(user))
+	rows, err := w.Query(ctx, profiles.livePendingFactorsExistSQL(), string(b.TenantID), string(user))
 	if err != nil {
 		return mfa.FactorAuthority{}, identity.UnavailableError{}
 	}
@@ -95,7 +95,7 @@ func requireEmailOTPResetFactors(ctx context.Context, w kernel.Work, b identity.
 	return state, nil
 }
 
-var emailOTPResetPendingFactorsSQL = FactorProfiles{OTP: true}.pendingFactorsExistSQL()
+var emailOTPResetPendingFactorsSQL = FactorProfiles{OTP: true}.livePendingFactorsExistSQL()
 
 func emailOTPRecoveryAuthorityScope(b identity.CommandBinding, f kernel.FeatureRegistration, user identity.UserID, expectedVersion uint64) bool {
 	if _, err := identity.ParseIdentifierID(string(user)); err != nil {

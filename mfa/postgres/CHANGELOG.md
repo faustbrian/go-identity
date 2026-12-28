@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The email-OTP password-reset fence counts only live pending enrollments
+  at the database clock. An abandoned TOTP, OTP or security-key enrollment
+  that expired, and so can never activate, no longer blocks the reset; a
+  live pending enrollment still does.
+
 - `RequireOAuthIssuerSessionFactors` also admits the issuer's managed-client
   registration, update, deletion and secret-rotation Work, so a password/MFA
   session can manage OIDC clients while its original factor holds.

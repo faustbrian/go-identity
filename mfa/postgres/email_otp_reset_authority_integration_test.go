@@ -81,7 +81,7 @@ func TestEmailOTPResetAuthorityReaderNativePostgres(t *testing.T) {
 		name    string
 		version uint64
 	}{{"request-current", 0}, {"completion-original", 1}} {
-		for _, mode := range []string{"known-empty", "missing", "active", "advanced", "pending-totp", "pending-otp", "expired-pending-totp"} {
+		for _, mode := range []string{"known-empty", "missing", "active", "advanced", "pending-totp", "pending-otp", "expired-pending-totp", "expired-pending-otp"} {
 			t.Run(profile.name+"/"+mode, func(t *testing.T) {
 				coordinator, w, owner := emailOTPResetReaderWork(t, f.ctx, f.pool)
 				binding, err := w.Scope()
@@ -109,13 +109,20 @@ func TestEmailOTPResetAuthorityReaderNativePostgres(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-				case "pending-otp":
+				case "pending-otp", "expired-pending-otp":
 					if _, err := w.Exec(f.ctx, `UPDATE identity_mfa.otp_factors SET state=1,identifier_id='reader-email',identifier_version=1,verification_version=1 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
 						t.Fatal(err)
 					}
+					if mode == "pending-otp" {
+						if _, err := w.Exec(f.ctx, `UPDATE identity_mfa.otp_factors SET created_at=clock_timestamp(),enrollment_expires_at=clock_timestamp()+interval '5 minutes' WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
+							t.Fatal(err)
+						}
+					}
 				}
 				state, readErr := requireEmailOTPResetFactors(f.ctx, w, binding, user, profile.version, FactorProfiles{})
-				allowed := mode == "known-empty" || mode == "advanced" && profile.version == 0
+				// An expired pending enrollment can never activate, so it does not
+				// hold back the reset; the fixture's enrollments expired in 2026-01.
+				allowed := mode == "known-empty" || mode == "expired-pending-totp" || mode == "expired-pending-otp" || mode == "advanced" && profile.version == 0
 				if allowed {
 					wantVersion := uint64(1)
 					if mode == "advanced" {
@@ -133,7 +140,7 @@ func TestEmailOTPResetAuthorityReaderNativePostgres(t *testing.T) {
 						t.Fatal("selected reader did not retain the authoritative row lock", locked, err)
 					}
 				}
-				if mode == "pending-totp" || mode == "pending-otp" || mode == "expired-pending-totp" {
+				if mode == "pending-totp" || mode == "pending-otp" || mode == "expired-pending-totp" || mode == "expired-pending-otp" {
 					if _, err := readKnownEmptyFactors(f.ctx, w, binding, user, profile.version); err != nil {
 						t.Fatal("selected pending denial changed ordinary email-link recovery policy", err)
 					}
@@ -163,8 +170,10 @@ func TestEmailOTPResetPendingFactorNativePointPlanPostgres(t *testing.T) {
 	const densePendingOTP = `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at)
  SELECT tenant_id,user_id,'reader-otp-'||user_id,'email',user_id||'@reader.invalid',true,true,1,2,1,'2026-01-01T00:00:00Z'
  FROM identity.users WHERE user_id<>'user-a';
-UPDATE identity_mfa.otp_factors SET state=1,identifier_id='reader-otp-'||user_id,identifier_version=1,verification_version=1
+UPDATE identity_mfa.otp_factors SET state=1,identifier_id='reader-otp-'||user_id,identifier_version=1,verification_version=1,created_at=clock_timestamp(),enrollment_expires_at=clock_timestamp()+interval '10 minutes'
  WHERE user_id<>'user-a';
+UPDATE identity_mfa.totp_factors SET created_at=clock_timestamp(),enrollment_expires_at=clock_timestamp()+interval '10 minutes'
+ WHERE state=1;
 ANALYZE identity_mfa.otp_factors; ANALYZE identity.identifiers;`
 	if _, err := f.pool.Raw().Exec(f.ctx, densePendingOTP); err != nil {
 		t.Fatal("populate dense native pending OTP tenants", err)
@@ -202,7 +211,7 @@ ANALYZE identity_mfa.otp_factors; ANALYZE identity.identifiers;`
 				if _, err := tx.Exec(f.ctx, `UPDATE identity_mfa.totp_factors SET state=3,encrypted_secret=NULL WHERE tenant_id=$1 AND user_id=$2`, target.tenant, target.user); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := tx.Exec(f.ctx, `UPDATE identity_mfa.otp_factors SET state=1,identifier_id=$3,identifier_version=1,verification_version=1 WHERE tenant_id=$1 AND user_id=$2`, target.tenant, target.user, identifier); err != nil {
+				if _, err := tx.Exec(f.ctx, `UPDATE identity_mfa.otp_factors SET state=1,identifier_id=$3,identifier_version=1,verification_version=1,created_at=clock_timestamp(),enrollment_expires_at=clock_timestamp()+interval '10 minutes' WHERE tenant_id=$1 AND user_id=$2`, target.tenant, target.user, identifier); err != nil {
 					t.Fatal(err)
 				}
 			}
