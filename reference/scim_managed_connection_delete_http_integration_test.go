@@ -54,6 +54,9 @@ type referenceSCIMFinalizationJourney struct {
 	// organizationDeleted reports that finish deleted the organization and
 	// with it every connection.
 	organizationDeleted bool
+	// organizationHeld reports that finish closed the deletion as
+	// archived-held, every connection admitted but none deleted.
+	organizationHeld bool
 }
 
 type referenceSCIMFinalizationTransport struct {
@@ -573,10 +576,11 @@ func proveReferenceSCIMManagedConnectionDeleteHTTPS(t *testing.T, ctx context.Co
 			return call(http.MethodPost, route, "", input, http.StatusOK, browser)
 		})
 		readUser(0, users[0], http.StatusUnauthorized)
-		// Deleting the organization deleted the sibling too: its original
+		// Deleting the organization deleted the sibling too, and a held
+		// deletion leaves it deletion-pending: either way its original
 		// bearer no longer reads its User.
 		sibling := http.StatusOK
-		if finalization.organizationDeleted {
+		if finalization.organizationDeleted || finalization.organizationHeld {
 			sibling = http.StatusUnauthorized
 		}
 		readUser(1, users[1], sibling)

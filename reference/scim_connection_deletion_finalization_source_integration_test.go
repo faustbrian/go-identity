@@ -94,7 +94,21 @@ const (
 	// referenceSCIMFinalizationUnmanagedRetirement selects the cascade over
 	// SSO retirement storage installed outside the Reference history.
 	referenceSCIMFinalizationUnmanagedRetirement
+	// referenceSCIMFinalizationOrganizationDeletionInterrupted deletes the
+	// organization, losing the reply to the first SSO retirement commit in
+	// a first reconcile pass that the next pass resumes.
+	referenceSCIMFinalizationOrganizationDeletionInterrupted
+	// referenceSCIMFinalizationOrganizationDeletionHeld places the legal
+	// hold on the organization after its deletion is admitted.
+	referenceSCIMFinalizationOrganizationDeletionHeld
 )
+
+// deletesOrganization reports whether the follow-up deletes the
+// organization over HTTPS.
+func (f referenceSCIMFinalizationFollowUp) deletesOrganization() bool {
+	return f == referenceSCIMFinalizationOrganizationDeletion || f == referenceSCIMFinalizationOrganizationDeletionInterrupted ||
+		f == referenceSCIMFinalizationOrganizationDeletionHeld
+}
 
 func newReferenceSCIMFinalizationJourney(t *testing.T, followUp referenceSCIMFinalizationFollowUp) *referenceSCIMFinalizationJourney {
 	t.Helper()
@@ -173,7 +187,7 @@ func newReferenceSCIMFinalizationJourney(t *testing.T, followUp referenceSCIMFin
 		policy.scope = scope
 		// Retirement belongs to SSO independently of the SCIM receiver history.
 		namespace := "identity_sso_directory_sync_source_retirement"
-		if followUp == referenceSCIMFinalizationOrganizationDeletion {
+		if followUp.deletesOrganization() {
 			// The cascade's Reference history owns this storage: install its
 			// first step under that history, which the terminal apply then
 			// finds recorded.
@@ -261,8 +275,8 @@ func finishReferenceSCIMFinalizationJourney(t *testing.T, ctx context.Context, j
 	features := journey.bind(ctx, terminal)
 	proveReferenceSCIMConnectionDeletionFinalization(t, ctx, features, source, human,
 		scimpg.ConnectionDeletionStandalonePreparationInventoryScope{Inventory: scope, HoldRevision: hold}, scimKey, original, replay)
-	if followUp == referenceSCIMFinalizationOrganizationDeletion {
-		proveReferenceOrganizationDeletionSCIMCascade(t, ctx, journey, features, source, human)
+	if followUp.deletesOrganization() {
+		proveReferenceOrganizationDeletionSCIMCascade(t, ctx, journey, followUp, terminal, features, source, human)
 	}
 }
 
@@ -373,6 +387,18 @@ func referenceSCIMFinalizationBearer(t *testing.T, ctx context.Context, c refere
 		c.Organization, c.HTTPOrganization, c.HTTPManagedSCIMCreate = &selected, nil, &create
 		c.PasswordVerification, c.HTTPPasswordVerification = nil, nil
 	}
+	features := composeReferenceSCIMFinalizationBearerGraph(t, ctx, c, deps, referenceSCIMFinalizationWorkerConfigs(c))
+	if err := features.Initialize(ctx); err != nil {
+		t.Fatal("initialize the existing native password-bearer graph for the actual SSO administrator", err)
+	}
+	caller := referenceAPIKeyBearer(t, ctx, features, c, c.PasswordSignin.PreAuth.Origin, user)
+	return organization.Authentication{TenantID: caller.TenantID, Bearer: caller.Bearer}
+}
+
+// referenceSCIMFinalizationWorkerConfigs is the delivery worker scope every
+// graph the journey composes runs, with the invitation provider's when it
+// differs.
+func referenceSCIMFinalizationWorkerConfigs(c reference.StoreConfiguration) []deliverypg.WorkerConfig {
 	worker := deliverypg.WorkerConfig{ProviderConfigVersion: c.OTP.ProviderVersion, Scope: authorization.DecisionContext{
 		PolicyRevision: 9, CorrelationID: "worker-correlation", Request: authorization.Request{
 			Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "worker"},
@@ -385,12 +411,7 @@ func referenceSCIMFinalizationBearer(t *testing.T, ctx context.Context, c refere
 		invitationWorker.ProviderConfigVersion = c.Organization.Invitations.ProviderVersion
 		workerConfigs = append(workerConfigs, invitationWorker)
 	}
-	features := composeReferenceSCIMFinalizationBearerGraph(t, ctx, c, deps, workerConfigs)
-	if err := features.Initialize(ctx); err != nil {
-		t.Fatal("initialize the existing native password-bearer graph for the actual SSO administrator", err)
-	}
-	caller := referenceAPIKeyBearer(t, ctx, features, c, c.PasswordSignin.PreAuth.Origin, user)
-	return organization.Authentication{TenantID: caller.TenantID, Bearer: caller.Bearer}
+	return workerConfigs
 }
 
 func composeReferenceSCIMFinalizationBearerGraph(t *testing.T, ctx context.Context, c reference.StoreConfiguration,

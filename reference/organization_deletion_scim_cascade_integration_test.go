@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -23,8 +25,11 @@ import (
 	"github.com/faustbrian/go-identity/reference"
 	organization "github.com/faustbrian/go-organization"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
+	database "github.com/faustbrian/go-postgres"
 	scimpg "github.com/faustbrian/go-scim/postgres"
 	ssopg "github.com/faustbrian/go-sso/postgres"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // An archived organization holds the finalized managed connection's live
@@ -36,6 +41,20 @@ import (
 // source proofs, and closes the deletion as deleted.
 func TestReferencePostgresOrganizationDeletionSCIMCascadeHTTPS(t *testing.T) {
 	proveReferenceOrganizationDeletionSCIMCascadeGraph(t, referenceSCIMFinalizationOrganizationDeletion)
+}
+
+// A first reconcile pass loses the reply to the first SSO retirement
+// commit; the next pass resumes every connection under the same keys and
+// closes the deletion, each step committed once.
+func TestReferencePostgresOrganizationDeletionSCIMCascadeResumesInterruptedPassHTTPS(t *testing.T) {
+	proveReferenceOrganizationDeletionSCIMCascadeGraph(t, referenceSCIMFinalizationOrganizationDeletionInterrupted)
+}
+
+// A legal hold placed on the admitted deletion closes it as archived-held
+// with every connection and generation kept; releasing the hold reopens
+// nothing.
+func TestReferencePostgresOrganizationDeletionSCIMCascadeHeldHTTPS(t *testing.T) {
+	proveReferenceOrganizationDeletionSCIMCascadeGraph(t, referenceSCIMFinalizationOrganizationDeletionHeld)
 }
 
 // SSO retirement storage installed outside the Reference history is
@@ -237,7 +256,8 @@ func proveReferenceOrganizationDeletionSCIMCascadeRefusesUnmanagedRetirement(t *
 type referenceSCIMCascadeConnection struct{ provider, connection string }
 
 func proveReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Context, journey *referenceSCIMFinalizationJourney,
-	features reference.FeatureSet, source referenceDirectorySCIMSource, owner organizationTestHuman,
+	followUp referenceSCIMFinalizationFollowUp, terminal reference.StoreConfiguration, features reference.FeatureSet,
+	source referenceDirectorySCIMSource, owner organizationTestHuman,
 ) {
 	t.Helper()
 	tr := journey.transport
@@ -415,6 +435,29 @@ func proveReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Con
 	}
 	request := reference.OrganizationDeletionReconcileRequest{OrganizationID: org, CascadeID: plan.CascadeID, Generation: plan.Generation, CorrelationID: "scim-cascade-close"}
 	unwired := slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return slices.Contains(reconciled, consumer) })
+	// observe is the cascade's settling footprint: the deleted connections,
+	// each generation and every SSO proof of the organization.
+	observe := func() string {
+		t.Helper()
+		var state string
+		if err := pool.QueryRow(ctx, `SELECT jsonb_build_object(
+ 'deleted',(SELECT jsonb_agg(jsonb_build_array(provider_id,connection_id) ORDER BY provider_id,connection_id) FROM scim.connections WHERE tenant_id=$1 AND organization_id=$2 AND state='deleted'),
+ 'generations',(SELECT jsonb_agg(jsonb_build_array(generation_id,state,version) ORDER BY generation_id) FROM sso_providers.directory_sync_generations WHERE tenant_id=$1 AND organization_id=$2),
+ 'retired',(SELECT jsonb_agg(jsonb_build_array(connection_id,applied_command_id) ORDER BY connection_id) FROM sso_providers.directory_sync_source_retirements WHERE tenant_id=$1 AND organization_id=$2),
+ 'absent',(SELECT jsonb_agg(jsonb_build_array(connection_id,applied_command_id) ORDER BY connection_id) FROM sso_providers.directory_sync_absent_source_acknowledgements WHERE tenant_id=$1 AND organization_id=$2))::text`,
+			otpTenant, string(org)).Scan(&state); err != nil {
+			t.Fatal("observe the cascade footprint", err)
+		}
+		return state
+	}
+	switch followUp {
+	case referenceSCIMFinalizationOrganizationDeletionHeld:
+		proveReferenceOrganizationDeletionSCIMCascadeHeld(t, ctx, features, holds, admin, request, pool, observe)
+		journey.organizationHeld = true
+		return
+	case referenceSCIMFinalizationOrganizationDeletionInterrupted:
+		interruptReferenceOrganizationDeletionSCIMCascade(t, ctx, terminal, journey.deps, request, pool, org, sibling, directory)
+	}
 	// One reconcile drives every page of connections, closes both
 	// generations and settles both SCIM consumers; only consumers no
 	// reconciler runs keep it pending.
@@ -499,6 +542,146 @@ func proveReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Con
 	if err := pool.QueryRow(ctx, `SELECT state FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2`, otpTenant, string(org)).Scan(&state); err != nil || state != "deleted" {
 		t.Fatal("the closed organization is not deleted", state, err)
 	}
+	// Every cascade step committed exactly once per connection, whether or
+	// not a pass lost a commit reply and the next one resumed it.
+	var commands map[string]int
+	var counted []byte
+	if err := pool.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(purpose,n),'{}')::text FROM (SELECT purpose,count(*)::int n FROM identity.commands
+ WHERE state='committed' AND (purpose LIKE 'identity.scim.connection-delete.organization-deletion.%' OR purpose LIKE 'identity.sso.%organization-deletion') GROUP BY purpose) c`).Scan(&counted); err != nil ||
+		json.Unmarshal(counted, &commands) != nil {
+		t.Fatal("count the cascade's committed commands", err)
+	}
+	steps := map[string]int{"identity.sso.directory-sync-scim-deletion-acknowledge.organization-deletion": 3,
+		// Two generations, each closed in one transition.
+		"identity.sso.directory-sync-generation-close.organization-deletion": 2}
+	for _, step := range []string{"admit", "hold-decision", "sso-ack", "bulk-progress", "organization-ack", "audit-ack", "dispose-verifier",
+		"dispose-mappings", "dispose-bulk-preparations", "scim-ack", "settle"} {
+		steps["identity.scim.connection-delete.organization-deletion."+step] = 3
+	}
+	// External IDs take a second, exhausting page per connection.
+	steps["identity.scim.connection-delete.organization-deletion.dispose-external-ids"] = 6
+	if !maps.Equal(commands, steps) {
+		t.Fatal("a cascade step committed other than once per connection", commands)
+	}
 	journey.organizationDeleted = true
 	t.Log("organization deletion SCIM cascade proof complete")
+}
+
+// proveReferenceOrganizationDeletionSCIMCascadeHeld places the legal hold
+// on the admitted deletion. go-organization's hold contract
+// (organization_hold.md) permits a held record only retained archived state,
+// never deletion, and "release never grants a fresh deletion permission";
+// one deletion is admitted per organization. So the held deletion closes as
+// archived-held: the cascade deletes no connection, closes no generation and
+// records no SSO proof, and after the release the organization stays
+// archived with nothing settled.
+func proveReferenceOrganizationDeletionSCIMCascadeHeld(t *testing.T, ctx context.Context, features reference.FeatureSet, holds *organizationpg.OrganizationHoldService,
+	admin organizationTestHuman, request reference.OrganizationDeletionReconcileRequest, pool *pgxpool.Pool, observe func() string,
+) {
+	t.Helper()
+	change := func(want organization.OrganizationHoldState, to organization.OrganizationHoldChange, key string) {
+		t.Helper()
+		current, err := holds.Get(ctx, organization.OrganizationHoldReadRequest{Authentication: admin.auth, OrganizationID: request.OrganizationID, CorrelationID: "scim-cascade-hold"})
+		if err != nil || current.Record.State != want {
+			t.Fatal("read the legal hold", current.Record.State, err)
+		}
+		idempotency, err := identity.NewIdempotencyKey([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := holds.Change(ctx, organizationpg.OrganizationHoldOperationRequest{Authentication: admin.auth, IdempotencyKey: idempotency, Expected: current.Record,
+			Change: to, Reason: "legal-retention", CorrelationID: "scim-cascade-hold"}, "127.0.0.1"); err != nil {
+			t.Fatal("change the legal hold", to, err)
+		}
+	}
+	before := observe()
+	change(organization.OrganizationHoldUnheld, organization.OrganizationHoldPlace, "scim-cascade-hold-place")
+	// The pass still admits each connection's deletion, which disables its
+	// provisioning; the hold then stops every step that settles one.
+	if got, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || got != organization.CascadeArchivedHeld {
+		t.Fatal("a held deletion did not close as archived-held", got, err)
+	}
+	// A closed deletion answers its closure on every repeat, before and
+	// after the release, running no consumer again.
+	repeat := func(when string) {
+		t.Helper()
+		if again, err := features.ReconcileOrganizationDeletion(ctx, request); err != nil || again != organization.CascadeArchivedHeld {
+			t.Fatal("a repeat reconcile did not answer the archived-held closure", when, again, err)
+		}
+		if after := observe(); after != before {
+			t.Fatal("the archived-held deletion changed connections, generations or SSO proofs", when, before, after)
+		}
+	}
+	repeat("held")
+	change(organization.OrganizationHoldHeld, organization.OrganizationHoldRelease, "scim-cascade-hold-release")
+	repeat("released")
+	var state string
+	if err := pool.QueryRow(ctx, `SELECT state FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2`, otpTenant, string(request.OrganizationID)).Scan(&state); err != nil || state != "archived" {
+		t.Fatal("the archived-held organization did not stay archived", state, err)
+	}
+}
+
+// interruptReferenceOrganizationDeletionSCIMCascade runs one reconcile pass
+// through a graph whose pool loses the reply to the first SSO retirement
+// commit: that retirement is durable, yet its connection is not deleted and
+// the deletion stays open for the next pass to resume.
+func interruptReferenceOrganizationDeletionSCIMCascade(t *testing.T, ctx context.Context, terminal reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	request reference.OrganizationDeletionReconcileRequest, pool *pgxpool.Pool, org organization.ID, sibling, directory referenceSCIMCascadeConnection,
+) {
+	t.Helper()
+	fault := &completionCommitFault{}
+	lossy, err := database.Connect(ctx, database.Config{DSN: deps.PostgreSQL.Raw().Config().ConnConfig.ConnString(), MaxConns: 4, Configure: func(config *database.PoolConfig) error {
+		config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+		config.ConnConfig.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := fault.dial(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			return &referenceSCIMCascadeCommitConn{completionCommitConn: conn.(*completionCommitConn)}, nil
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal("owned cascade commit-loss connection unavailable", err)
+	}
+	t.Cleanup(func() {
+		bounded, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		if err := lossy.Close(bounded); err != nil {
+			t.Error("close owned cascade commit-loss connection", err)
+		}
+	})
+	selected := deps
+	selected.PostgreSQL = lossy
+	interrupted := composeReferenceSCIMFinalizationBearerGraph(t, ctx, terminal, selected, referenceSCIMFinalizationWorkerConfigs(terminal))
+	if err := interrupted.Initialize(ctx); err != nil {
+		t.Fatal("initialize the commit-loss graph", err)
+	}
+	fault.armed.Store(true)
+	got, err := interrupted.ReconcileOrganizationDeletion(ctx, request)
+	fault.armed.Store(false)
+	if !fault.hit.Load() || err == nil && got != organization.CascadeDeletionPending {
+		t.Fatal("the interrupted pass did not lose a retirement commit and stay open", fault.hit.Load(), got, err)
+	}
+	var retired []string
+	var live int
+	if err := pool.QueryRow(ctx, `SELECT coalesce(array_agg(r.connection_id),'{}'),(SELECT count(*)::int FROM scim.connections c WHERE c.tenant_id=$1 AND c.organization_id=$2 AND c.state<>'deleted')
+ FROM sso_providers.directory_sync_source_retirements r WHERE r.tenant_id=$1 AND r.organization_id=$2 AND r.connection_id IN ($3,$4)`,
+		otpTenant, string(org), sibling.connection, directory.connection).Scan(&retired, &live); err != nil {
+		t.Fatal("observe the interrupted pass", err)
+	}
+	if len(retired) == 0 || live == 0 {
+		t.Fatal("the lost reply did not leave a committed retirement and an undeleted connection", retired, live)
+	}
+}
+
+// referenceSCIMCascadeCommitConn loses the reply to the first armed commit
+// that writes an SSO directory source retirement.
+type referenceSCIMCascadeCommitConn struct{ *completionCommitConn }
+
+func (c *referenceSCIMCascadeCommitConn) Write(p []byte) (int, error) {
+	if c.fault.armed.Load() && bytes.Contains(p, []byte("INSERT INTO sso_providers.directory_sync_source_retirements")) {
+		c.mutation.Store(true)
+	}
+	return c.completionCommitConn.Write(p)
 }

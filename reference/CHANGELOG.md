@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A repeat ReconcileOrganizationDeletion of a deletion closed as
+  archived-held answers archived-held. It failed with a conflict, because
+  the consumers a held deletion closes without ran again; the Reference
+  pins organization/postgres 5e6b0ff8a, whose AdmissionEvent ends at the
+  closure.
+
 - The organization deletion SCIM cascade closes a deleted connection's open
   directory sync generations, through SSO's organization deletion close,
   before SSO's acknowledgement, so a generation left open at archive no
