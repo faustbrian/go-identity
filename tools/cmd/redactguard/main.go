@@ -26,6 +26,7 @@ import (
 	"go/types"
 	"io"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -53,24 +54,20 @@ func run(allowlistPath, baselinePath string, patterns []string) ([]string, error
 	if len(patterns) == 0 {
 		return nil, fmt.Errorf("no package patterns")
 	}
-	allowed, baseline := map[string]bool{}, map[string]bool{}
+	list := newAllowlist()
 	if allowlistPath != "" {
 		var err error
-		if allowed, baseline, err = readAllowlistFile(allowlistPath); err != nil {
+		if list, err = readAllowlistFile(allowlistPath); err != nil {
 			return nil, err
 		}
 	}
 	var grown []string
 	if baselinePath != "" {
-		_, previous, err := readAllowlistFile(baselinePath)
+		previous, err := readAllowlistFile(baselinePath)
 		if err != nil {
 			return nil, fmt.Errorf("base allowlist: %w", err)
 		}
-		for name := range baseline {
-			if !previous[name] {
-				grown = append(grown, "baseline entry "+name+" is new; the baseline only shrinks, so list it under [reviewed]")
-			}
-		}
+		grown = list.grownFrom(previous)
 	}
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo}, patterns...)
 	if err != nil {
@@ -88,7 +85,7 @@ func run(allowlistPath, baselinePath string, patterns []string) ([]string, error
 	if len(pkgs) == 0 {
 		return nil, fmt.Errorf("patterns matched no packages")
 	}
-	var named []*types.Named
+	var named, all []*types.Named
 	bodies := map[*types.Func]bool{}
 	delegates := map[*types.Func]*types.Func{}
 	for _, p := range pkgs {
@@ -107,27 +104,30 @@ func run(allowlistPath, baselinePath string, patterns []string) ([]string, error
 		scope := p.Types.Scope()
 		for _, name := range scope.Names() {
 			tn, ok := scope.Lookup(name).(*types.TypeName)
-			if !ok || !tn.Exported() || tn.IsAlias() {
+			if !ok || tn.IsAlias() {
 				continue
 			}
 			if n, ok := tn.Type().(*types.Named); ok {
-				named = append(named, n)
+				all = append(all, n)
+				if tn.Exported() {
+					named = append(named, n)
+				}
 			}
 		}
 	}
 	for fn, target := range delegates {
 		bodies[fn] = bodies[target]
 	}
-	findings, err := check(named, allowed, bodies)
+	findings, err := check(named, all, list, bodies)
 	findings = append(findings, grown...)
 	sort.Strings(findings)
 	return findings, err
 }
 
-func readAllowlistFile(path string) (allowed, baseline map[string]bool, err error) {
+func readAllowlistFile(path string) (*allowlist, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer file.Close()
 	return readAllowlist(file)
@@ -160,10 +160,90 @@ func delegate(fn *ast.FuncDecl, info *types.Info) *types.Func {
 	return target
 }
 
-// readAllowlist returns every listed type and, separately, those under
-// [baseline].
-func readAllowlist(r io.Reader) (allowed, baseline map[string]bool, err error) {
-	allowed, baseline = map[string]bool{}, map[string]bool{}
+// Allowlist sections. [reviewed] exemptions were decided in review and
+// cover every rule. [baseline] and [key-baseline] are the shrink-only gaps
+// a rule started from: [baseline] for the redaction rules and
+// [key-baseline] for the key-material rule's gaps. No section but
+// [reviewed] exempts a key that a type prints or encodes.
+const (
+	sectionReviewed    = "[reviewed]"
+	sectionBaseline    = "[baseline]"
+	sectionKeyBaseline = "[key-baseline]"
+)
+
+type allowlist struct {
+	entries  map[string]map[string]bool // section -> type names
+	sections map[string]bool            // sections whose header appears
+	used     map[string]map[string]bool
+}
+
+func newAllowlist() *allowlist {
+	list := &allowlist{entries: map[string]map[string]bool{}, sections: map[string]bool{}, used: map[string]map[string]bool{}}
+	for _, section := range []string{sectionReviewed, sectionBaseline, sectionKeyBaseline} {
+		list.entries[section] = map[string]bool{}
+		list.used[section] = map[string]bool{}
+	}
+	return list
+}
+
+// exempt reports whether one of sections lists name, and marks the first
+// such entry used.
+func (l *allowlist) exempt(name string, sections ...string) bool {
+	for _, section := range sections {
+		if l.entries[section][name] {
+			l.used[section][name] = true
+			return true
+		}
+	}
+	return false
+}
+
+// lookThrough lists the types the holder rule does not look through.
+func (l *allowlist) lookThrough() map[string]bool {
+	names := map[string]bool{}
+	for _, section := range []string{sectionReviewed, sectionBaseline} {
+		for name := range l.entries[section] {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// stale lists every entry no finding used.
+func (l *allowlist) stale() []string {
+	var findings []string
+	for section, names := range l.entries {
+		for name := range names {
+			if !l.used[section][name] {
+				findings = append(findings, "allowlist entry "+name+" in "+section+" exempts nothing")
+			}
+		}
+	}
+	return findings
+}
+
+// grownFrom lists the entries a shrink-only section gained over the base's.
+// A section the base does not have is new and has nothing to compare.
+func (l *allowlist) grownFrom(base *allowlist) []string {
+	var findings []string
+	for _, section := range []string{sectionBaseline, sectionKeyBaseline} {
+		if !base.sections[section] {
+			continue
+		}
+		for name := range l.entries[section] {
+			if !base.entries[section][name] {
+				findings = append(findings, "baseline entry "+name+" in "+section+" is new; a baseline only shrinks, so list it under [reviewed]")
+			}
+		}
+	}
+	return findings
+}
+
+// readAllowlist reads "importpath.Type reason" lines under section headers.
+// A name may appear in [baseline] and [key-baseline], which serve
+// different rules, but [reviewed] holds a name alone.
+func readAllowlist(r io.Reader) (*allowlist, error) {
+	list := newAllowlist()
 	section := ""
 	scanner := bufio.NewScanner(r)
 	for line := 1; scanner.Scan(); line++ {
@@ -172,57 +252,65 @@ func readAllowlist(r io.Reader) (allowed, baseline map[string]bool, err error) {
 			continue
 		}
 		if strings.HasPrefix(text, "[") {
-			if text != "[reviewed]" && text != "[baseline]" {
-				return nil, nil, fmt.Errorf("allowlist line %d names unknown section %s", line, text)
+			if _, known := list.entries[text]; !known {
+				return nil, fmt.Errorf("allowlist line %d names unknown section %s", line, text)
 			}
 			section = text
+			list.sections[text] = true
 			continue
 		}
 		name, reason, _ := strings.Cut(text, " ")
 		if section == "" {
-			return nil, nil, fmt.Errorf("allowlist line %d lists %s outside a section", line, name)
+			return nil, fmt.Errorf("allowlist line %d lists %s outside a section", line, name)
 		}
 		if strings.TrimSpace(reason) == "" {
-			return nil, nil, fmt.Errorf("allowlist line %d names %s without a reason", line, name)
+			return nil, fmt.Errorf("allowlist line %d names %s without a reason", line, name)
 		}
-		if allowed[name] {
-			return nil, nil, fmt.Errorf("allowlist line %d repeats %s", line, name)
+		if list.entries[section][name] || (section == sectionReviewed && (list.entries[sectionBaseline][name] || list.entries[sectionKeyBaseline][name])) || (section != sectionReviewed && list.entries[sectionReviewed][name]) {
+			return nil, fmt.Errorf("allowlist line %d repeats %s", line, name)
 		}
-		allowed[name] = true
-		if section == "[baseline]" {
-			baseline[name] = true
-		}
+		list.entries[section][name] = true
 	}
-	return allowed, baseline, scanner.Err()
+	return list, scanner.Err()
 }
 
 // check applies the rules. bodies records, for each method declared in the
 // loaded packages, whether its body only refuses.
-func check(named []*types.Named, allowed map[string]bool, bodies map[*types.Func]bool) ([]string, error) {
-	used := map[string]bool{}
+func check(named, all []*types.Named, list *allowlist, bodies map[*types.Func]bool) ([]string, error) {
 	var findings []string
+	lookThrough := list.lookThrough()
+	holderUsed := map[string]bool{}
 	for _, n := range named {
 		name := qualified(n)
 		var own []string
 		if formatPointer, redacted := formatter(n); redacted {
 			own = redactionGaps(n, name, formatPointer, bodies)
-		} else if path := holds(n, allowed, used); path != "" {
+		} else if path := holds(n, lookThrough, holderUsed); path != "" {
 			own = []string{fmt.Sprintf("%s holds a redacted value at %s but does not redact Format", name, path)}
 		}
-		if len(own) == 0 {
-			continue
-		}
-		if allowed[name] {
-			used[name] = true
-			continue
-		}
-		findings = append(findings, own...)
-	}
-	for name := range allowed {
-		if !used[name] {
-			findings = append(findings, "allowlist entry "+name+" exempts nothing")
+		if len(own) > 0 && !list.exempt(name, sectionReviewed, sectionBaseline) {
+			findings = append(findings, own...)
 		}
 	}
+	// An allowlisted type that hid a redacted value from a holder is in use.
+	for name := range holderUsed {
+		list.exempt(name, sectionReviewed, sectionBaseline)
+	}
+	for _, n := range all {
+		name := qualified(n)
+		gaps, leak := keyGaps(n)
+		if len(gaps) == 0 {
+			continue
+		}
+		sections := []string{sectionReviewed, sectionKeyBaseline}
+		if leak {
+			sections = sections[:1]
+		}
+		if !list.exempt(name, sections...) {
+			findings = append(findings, gaps...)
+		}
+	}
+	findings = append(findings, list.stale()...)
 	sort.Strings(findings)
 	return findings, nil
 }
@@ -491,4 +579,134 @@ func identOf(expr ast.Expr) *ast.Ident {
 		return e.Sel
 	}
 	return nil
+}
+
+// keyName matches a field name that holds key material.
+var keyName = regexp.MustCompile(`(?i)(key|keys|secret|secrets|pepper|peppers|hmac|salt|token|tokens|material)$`)
+
+// keyGaps reports a struct, exported or not, that keeps key material in
+// a field fmt or JSON would write, without redacting every output itself.
+// Key material is a field named as a key whose type is bytes, an array or
+// slice of them, or a map to them; a public key is not. leak is true when
+// an output writes the key today: fmt, when the type has no Format and
+// fmt reaches the key, or JSON, when it has no MarshalJSON and its
+// exported fields reach the key. A [baseline] entry cannot exempt a leak.
+func keyGaps(n *types.Named) (gaps []string, leak bool) {
+	printed := keyPath(n.Underlying(), false, false, map[keyVisit]bool{})
+	encoded := keyPath(n.Underlying(), false, true, map[keyVisit]bool{})
+	path := printed
+	if path == "" {
+		path = encoded
+	}
+	if path == "" {
+		return nil, false
+	}
+	var missing []string
+	_, redacted := formatter(n)
+	if !redacted {
+		missing = append(missing, "Format")
+	}
+	for _, method := range []string{"LogValue", "MarshalJSON", "MarshalText"} {
+		if _, ok := encoder(n, method); !ok {
+			missing = append(missing, method)
+		}
+	}
+	_, refuses := encoder(n, "MarshalJSON")
+	leak = (!redacted && printed != "") || (!refuses && encoded != "")
+	if len(missing) == 0 {
+		return nil, false
+	}
+	kind := "but lacks"
+	if leak {
+		kind = "and writes it: it lacks"
+	}
+	return []string{fmt.Sprintf("%s holds key material at %s %s %s", qualified(n), path[1:], kind, strings.Join(missing, ", "))}, leak
+}
+
+type keyVisit struct {
+	t         types.Type
+	raw, json bool
+}
+
+// keyPath finds key material that printing t (json false) or encoding it
+// (json true) would reach. fmt follows value fields, arrays, slices and
+// map values but not pointers or interfaces; a type that redacts Format
+// answers for itself, except under an unexported field (raw), where fmt
+// prints it field by field. JSON follows exported fields and pointers and
+// stops at a type with its own MarshalJSON or MarshalText.
+func keyPath(t types.Type, raw, json bool, seen map[keyVisit]bool) string {
+	t = types.Unalias(t)
+	if seen[keyVisit{t, raw, json}] {
+		return ""
+	}
+	seen[keyVisit{t, raw, json}] = true
+	if n, ok := t.(*types.Named); ok && opaqueTo(n, raw, json) {
+		return ""
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		if json {
+			return keyPath(u.Elem(), raw, json, seen)
+		}
+	case *types.Array:
+		return keyPath(u.Elem(), raw, json, seen)
+	case *types.Slice:
+		return keyPath(u.Elem(), raw, json, seen)
+	case *types.Map:
+		return keyPath(u.Elem(), raw, json, seen)
+	case *types.Struct:
+		for i := range u.NumFields() {
+			field := u.Field(i)
+			if json && !field.Exported() {
+				continue
+			}
+			fieldRaw := raw || !field.Exported()
+			if keyName.MatchString(field.Name()) && !strings.Contains(strings.ToLower(field.Name()), "public") && keyBytes(field.Type(), fieldRaw, json) {
+				return "." + field.Name()
+			}
+			if path := keyPath(field.Type(), fieldRaw, json, seen); path != "" {
+				return "." + field.Name() + path
+			}
+		}
+	}
+	return ""
+}
+
+// opaqueTo reports whether n writes itself for the output in question.
+func opaqueTo(n *types.Named, raw, json bool) bool {
+	if json {
+		_, jsonOK := encoder(n, "MarshalJSON")
+		_, textOK := encoder(n, "MarshalText")
+		return jsonOK || textOK
+	}
+	_, redacted := formatter(n)
+	return redacted && !raw
+}
+
+// keyBytes reports whether t is bytes, an array or slice of bytes, or a
+// map, array or slice of those, written without its own method. A named
+// public key type is not key material.
+func keyBytes(t types.Type, raw, json bool) bool {
+	t = types.Unalias(t)
+	if n, ok := t.(*types.Named); ok {
+		if opaqueTo(n, raw, json) || strings.Contains(n.Obj().Name(), "Public") {
+			return false
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return json && keyBytes(u.Elem(), raw, json)
+	case *types.Array:
+		return isByte(u.Elem()) || keyBytes(u.Elem(), raw, json)
+	case *types.Slice:
+		return isByte(u.Elem()) || keyBytes(u.Elem(), raw, json)
+	case *types.Map:
+		return keyBytes(u.Elem(), raw, json)
+	}
+	return false
+}
+
+func isByte(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.Byte
 }

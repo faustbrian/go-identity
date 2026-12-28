@@ -1,16 +1,26 @@
 # Types exempt from tools/cmd/redactguard, one "importpath.Type reason"
-# per line, under one of two sections.
+# per line, under one of three sections.
 #
 # [reviewed] holds exemptions decided in review. A new exemption goes
 # here, with a reason that says why the type may print, log or encode
 # what it holds.
 #
-# [baseline] is the gap the guard started from on 2026-12-29. It only
-# shrinks: CI fails when a change adds an entry its base did not list,
-# and when an entry exempts nothing. Remove an entry once its type
-# passes.
+# [baseline] is the gap the redaction rules started from on 2026-12-29,
+# and [key-baseline] the gap the key-material rule started from: types
+# that hold key material and lack a method, though no output writes the
+# key. Both only shrink: CI fails when a change adds an entry its base
+# did not list, and when an entry exempts nothing. Remove an entry once
+# its type passes. Only [reviewed] can exempt a key that a type prints or
+# encodes.
 
 [reviewed]
+github.com/faustbrian/go-identity/delivery/postgres.storedUserAnonymizeDeliveryCompletion commandKey is the stored command row key, not a secret
+github.com/faustbrian/go-identity/i18n/postgres.storedPreferenceAnonymization commandKey is the stored command row key, not a secret
+github.com/faustbrian/go-identity/i18n/postgres.storedPreferenceDeletion commandKey is the stored command row key, not a secret
+github.com/faustbrian/go-identity/mfa/postgres.storedUserAnonymizeMFACompletion commandKey is the stored command row key, not a secret
+github.com/faustbrian/go-identity/postgres.adminMFARecoveryIssueResetCascade commandKey is the stored command row key, not a secret
+github.com/faustbrian/go-identity/reference/cmd/identity-baseline.credentials the command writes it as its private 0600 credentials file; it redacts Format and LogValue
+github.com/faustbrian/go-identity/reference/cmd/identity-baseline.registrationInputs the command writes it as its private 0600 inputs file; it redacts Format and LogValue
 
 [baseline]
 github.com/faustbrian/go-identity.Account baseline: redacts Format but lacks a JSON or text refusal
@@ -806,3 +816,272 @@ github.com/faustbrian/go-identity/session/postgres.UserAnonymizeMFAOTPInputPageR
 github.com/faustbrian/go-identity/session/valkey.Config baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/session/valkey.OrganizationDeletionCacheScope baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/username.Record baseline: redacts Format but lacks a JSON or text refusal
+
+[key-baseline]
+github.com/faustbrian/go-identity.LifecycleAcknowledgementEvidenceKey key-baseline: lacks LogValue
+github.com/faustbrian/go-identity.PrivacyExportEvidenceKey key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity.PrivacyExportService key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/anonymous/postgres.CleanupConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/anonymous/postgres.DeletionConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/anonymous/postgres.SigninConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/anonymous/postgres.UpgradeConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/apikey/postgres.DeletionContributor key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/apikey/postgres.ServiceConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/apikey/postgres.UserAnonymization key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/delivery/postgres.EnqueueConfig key-baseline: lacks MarshalText
+github.com/faustbrian/go-identity/delivery/postgres.ReceiptKeyProfile key-baseline: lacks MarshalText
+github.com/faustbrian/go-identity/delivery/postgres.keyedAdmission key-baseline: lacks MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/delivery/postgres.payloadCodec key-baseline: lacks MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/email/postgres.DeletionCheckpointContributor key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/email/postgres.LifecycleCheckpointContributor key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/http/oauth.linkTokenState key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/http/oauth.popupCompleteState key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/http/oauth.signinTokenState key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/impersonation/postgres.GrantInventoryConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/impersonation/postgres.GrantInventoryService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/impersonation/postgres.KeyedApprovalCustody key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/impersonation/postgres.KeyedRequestCustody key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/impersonation/postgres.KeyedStartCustody key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/impersonation/postgres.Service key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/mfa/postgres.TOTPActiveStepUpConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/mfa/postgres.TOTPConfirmationConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.AppleCredential key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.GoogleCredential key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.OAuth2UserInfoConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.OAuth2UserInfoProvider key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/oauth.OIDCConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.OIDCProvider key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/oauth.PopupAcknowledgement key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.SignedAssertion key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.TokenBytes key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth.TokenCredential key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.LinkServiceConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.LogoutServiceConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.OneTapStartConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/oauth/postgres.ProxyForwardConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.ProxyForwardService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.ReauthenticationConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.ReauthenticationService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.SigninMFAConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.SigninService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.SigninServiceConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.rpVerifierCustody key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/postgres.rpVerifierKeyConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.AppleClientSecretSigner key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/oauth/providers.AppleSigningKeyEnvelope key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/oauth/providers.Auth0Config key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.CatalogConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.CatalogImpl key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.DiscordConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.GitHubConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.GitLabConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.GoogleConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/oauth/providers.KeycloakConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp.AttemptIssuer key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp.Verifier key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.AttemptCodec key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.AttemptCodecConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.Contributor key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.ContributorConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.FirstPasswordSessionConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.PhoneMFAChallengeConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.SessionAdmissionConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.SigninService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.lockoutProfile key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/otp/postgres.sendInitiationConfig key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/otp/postgres.sendInitiationProfile key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/password/postgres.AdminPasswordSetService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.EmailChangeNotificationConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.EmailManagementConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.EmailOTPResetConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.EmailOTPResetService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.MFAChallengeConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.PasswordChangeService key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/password/postgres.PasswordCompromiseService key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/password/postgres.PhoneChangeConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.PhonePasswordResetRequestConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.PhoneRemovalConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.PhoneVerificationConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.ReauthenticationConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.ReauthenticationService key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/password/postgres.SigninConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.SigninService key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/password/postgres.SignupConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/password/postgres.SignupDeliveryConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/password/postgres.UsernameRenameConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.CoordinatorConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.EmailAnonymizationRetirementConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/postgres.EmailAnonymizationRetirementDomain key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/postgres.EmailAttachmentDomain key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.EmailAttachmentDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.EmailDeletionRetirementConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/postgres.EmailDeletionRetirementDomain key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/postgres.EmailDeliveryMetadataIntentRead key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/postgres.MagicLinkRegistrationDomain key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.MagicLinkRegistrationDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.OAuthSignupDomain key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.OAuthSignupDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.PasswordRegistrationDomain key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.PasswordRegistrationDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.PhoneEnrollmentDomain key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.PhoneEnrollmentDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.PhoneLifecycleConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/postgres.PhoneLifecycleContributor key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/postgres.PrivacyExportUnitOfWork key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.PrivacyExportUnitOfWorkConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.PrivacyExportWorkerFragmentReaderConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.SSOOAuth2JITDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.SSOOIDCJITDomain key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.SSOOIDCJITDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.SSOSAMLJITDomainConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/postgres.UserAnonymizeAuthorization key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/postgres.UsernameRenameDomain key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.UsernameRenameDomainConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/postgres.identifierMutationPolicy key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/reference.APIKeyConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.AdminPasswordSetConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.AnonymousSigninCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.AnonymousUpgradeConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.AuditInvestigationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.AuditLegalHoldAdministrationConfiguration key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/reference.DirectorySyncHTTPRateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.DurableAdmissionConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.EmailOTPChangeConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.EmailOTPResetConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.EmailOTPVerificationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.EnterpriseSAMLIDPConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.EnterpriseSAMLLogoutConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.EnterpriseSAMLMetadataRefresh key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.FirstPasswordConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAPIKeyConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAPIKeyDeleteExpiredConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAdminPasswordSetConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAdminSessionListConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAdminSessionRevokeAllConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAdminSessionRevokeConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAnonymousConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAuditExportConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAuditGetConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAuditLegalHoldConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAuditListConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAuditRetentionPolicyUpdateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPAuditSearchConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPFirstPasswordConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPImpersonationApprovalConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPImpersonationConfiguration key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/reference.HTTPImpersonationDenialConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPImpersonationDirectConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPImpersonationQuorumConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPImpersonationRequestConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPImpersonationRevocationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPMagicLinkConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMCreateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMGroupsCreateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMGroupsDeleteConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMGroupsPatchConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMGroupsReadConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMGroupsReplaceConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMGroupsSearchConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMReadConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMRootSearchConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMUsersCreateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMUsersDeleteConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMUsersGetConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMUsersListConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMUsersPatchConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMUsersReplaceConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPManagedSCIMUsersSearchConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPOAuthFirstPasswordConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPOrganizationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPPasswordProtectionConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPPasswordResetConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPPrivacyArchiveHoldConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPRateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPRegistrationVerificationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOBreakGlassConsumeConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOBreakGlassIssueConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSODomainVerificationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOEnforcementUpdateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderCredentialsConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderDeletionConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderDisableConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderEnableConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderRegisterOAuthConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderRegisterOIDCConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderRegisterSAMLConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSSOProviderUpdateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSessionBearerIssuanceConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPSessionTransferConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPUserAnonymizationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.HTTPUserStatusAdministrationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.ImpersonationInventoryConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.MFAEnrollmentConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.MagicLinkRequestCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.ManagedSCIMConnectionConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.ManagedSCIMCreateAdminConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.MigrationApplyPolicy key-baseline: lacks MarshalText
+github.com/faustbrian/go-identity/reference.OAuthConfidentialOIDCConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OAuthDeviceConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OAuthOIDCClientCreateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OAuthOrganizationAPIKeyExchangeConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OAuthPublicOIDCConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OAuthSessionAccessConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OAuthUserAPIKeyExchangeConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OAuthWorkloadConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OTPSendCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OTPSendConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OTPSigninCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OrganizationDeletionConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.OrganizationInvitationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PasskeyConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PasskeySigninCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PasswordOTPLoginSendConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PasswordResetCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PasswordSigninCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PasswordSignupCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PasswordSignupConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PhoneIssuanceConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PhoneOTPSigninCaptchaConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.PhonePasswordResetConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SCIMBulkConfiguration key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/reference.SSOBreakGlassConsumeConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SSOBreakGlassIssueConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SSODomainVerificationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SSOEnforcementUpdateConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SSOProviderDeletionSCIMConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SSOProviderDeletionSCIMOrganizationConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SelfDeletionConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/reference.SocialOAuthConfiguration key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk.CaptchaReplayKey key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk.CaptchaVerificationRequest key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk.CounterDigestKey key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/captcha/captchafox.Config key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/captcha/hcaptcha.Config key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/captcha/recaptcha.Config key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/captcha/turnstile.Config key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/postgres.Config key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/postgres.DurableCounterConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/postgres.LockoutMutationConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/postgres.VelocityJournalConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/valkey.VelocityRecoveryConfig key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/valkey.commandLayout key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/valkey.mutationDispatcher key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/risk/valkey.ownedRecovery key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/session.StatelessSessionCodec key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/session.StatelessSessionConfig key-baseline: lacks MarshalText
+github.com/faustbrian/go-identity/session.StatelessSessionKey key-baseline: lacks MarshalText
+github.com/faustbrian/go-identity/session/postgres.AccountSetExecutor key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/session/postgres.AdminMFAResetApprovalCapture key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/session/postgres.AdminRevokeExecutor key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/session/postgres.AuditLegalHoldAdministrator key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/session/postgres.AuditLegalHoldAdministratorConfig key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/session/postgres.AuditRetentionPolicyAdministrator key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/session/postgres.BearerAuthorizer key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/session/postgres.CookieRevokeOneExecutor key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/session/postgres.CookieRevokeSetExecutor key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/session/postgres.LastLoginMethodPreferenceExecutor key-baseline: lacks LogValue, MarshalText
+github.com/faustbrian/go-identity/session/postgres.OAuthAccountSelectionContext key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/session/postgres.PrivacyArchiveHoldAdministrator key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/session/postgres.PrivacyExportCanceller key-baseline: lacks LogValue, MarshalJSON, MarshalText
+github.com/faustbrian/go-identity/session/postgres.ProfileUpdateService key-baseline: lacks LogValue
+github.com/faustbrian/go-identity/session/postgres.TransferGenerator key-baseline: lacks LogValue, MarshalJSON, MarshalText

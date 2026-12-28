@@ -34,7 +34,7 @@ func TestRunReportsEveryRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"allowlist entry " + fixture + ".Plain exempts nothing",
+		"allowlist entry " + fixture + ".Plain in [baseline] exempts nothing",
 		fixture + ".Aliased holds a redacted value at Leaf (" + fixture + "/inner.Secret) but does not redact Format",
 		fixture + ".DelegatedEncoder.MarshalJSON does more than refuse with an error that reads nothing of the value",
 		fixture + ".DelegatedEncoder.MarshalText does more than refuse with an error that reads nothing of the value",
@@ -101,7 +101,7 @@ func TestRunKeepsTheBaselineShrinkOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grown := "baseline entry " + fixture + ".Nested is new; the baseline only shrinks, so list it under [reviewed]"
+	grown := "baseline entry " + fixture + ".Nested in [baseline] is new; a baseline only shrinks, so list it under [reviewed]"
 	var baselineFindings []string
 	for _, finding := range findings {
 		if strings.HasPrefix(finding, "baseline entry ") {
@@ -113,5 +113,87 @@ func TestRunKeepsTheBaselineShrinkOnly(t *testing.T) {
 	}
 	if _, err := run(current, filepath.Join(t.TempDir(), "absent"), []string{"./testdata/fixture"}); err == nil || !strings.Contains(err.Error(), "base allowlist") {
 		t.Fatalf("missing base allowlist error = %v", err)
+	}
+}
+
+func TestRunFlagsUnredactedKeyMaterial(t *testing.T) {
+	const keys = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/keys"
+	findings, err := run("", "", []string{"./testdata/keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := "Format, LogValue, MarshalJSON, MarshalText"
+	want := []string{
+		keys + ".KeyBehindComplete holds a redacted value at Config (" + keys + ".KeyComplete) but does not redact Format",
+		keys + ".KeyByPointer holds key material at Ring.Keys and writes it: it lacks " + all,
+		keys + ".KeyHolder holds key material at key and writes it: it lacks " + all,
+		keys + ".KeyLogged holds key material at SigningKey but lacks LogValue",
+		keys + ".KeyNested holds key material at Inner.secret and writes it: it lacks " + all,
+		keys + ".KeyRing holds key material at Keys and writes it: it lacks " + all,
+		keys + ".RawHolder holds a redacted value at config (" + keys + ".KeyComplete) printed raw by fmt but does not redact Format",
+		keys + ".RawHolder holds key material at config.SigningKey and writes it: it lacks " + all,
+		keys + ".KeyService holds key material at key but lacks MarshalJSON, MarshalText",
+		keys + ".keyState holds key material at secret and writes it: it lacks " + all,
+	}
+	slices.Sort(want)
+	if !slices.Equal(findings, want) {
+		t.Fatalf("findings:\n%s\nwant:\n%s", strings.Join(findings, "\n"), strings.Join(want, "\n"))
+	}
+	allow := allowlistFile(t, "[reviewed]", keys+".keyState row identifier, not a secret", keys+".KeyNested reviewed")
+	findings, err = run(allow, "", []string{"./testdata/keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "keyState") || strings.Contains(f, "KeyNested") }) {
+		t.Fatalf("allowlisted key holders still reported:\n%s", strings.Join(findings, "\n"))
+	}
+}
+
+func TestRunNeverBaselinesAPrintedKey(t *testing.T) {
+	const keys = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/keys"
+	allow := allowlistFile(t,
+		"[baseline]", keys+".KeyService serves the redaction rules only",
+		"[key-baseline]", keys+".KeyHolder prints its key", keys+".KeyLogged lacks only LogValue")
+	findings, err := run(allow, "", []string{"./testdata/keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		keys + ".KeyHolder holds key material at key and writes it: it lacks Format, LogValue, MarshalJSON, MarshalText",
+		"allowlist entry " + keys + ".KeyHolder in [key-baseline] exempts nothing",
+		keys + ".KeyService holds key material at key but lacks MarshalJSON, MarshalText",
+		"allowlist entry " + keys + ".KeyService in [baseline] exempts nothing",
+	} {
+		if !slices.Contains(findings, want) {
+			t.Errorf("findings lack %q:\n%s", want, strings.Join(findings, "\n"))
+		}
+	}
+	if slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "KeyLogged") }) {
+		t.Fatalf("key-baselined gap still reported:\n%s", strings.Join(findings, "\n"))
+	}
+}
+
+func TestRunKeepsTheKeyBaselineShrinkOnly(t *testing.T) {
+	const keys = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/keys"
+	current := allowlistFile(t, "[key-baseline]", keys+".KeyLogged gap", keys+".KeyService gap")
+	introduced := allowlistFile(t, "[baseline]")
+	shrunk := allowlistFile(t, "[key-baseline]", keys+".KeyLogged gap")
+	grown := "baseline entry " + keys + ".KeyService in [key-baseline] is new; a baseline only shrinks, so list it under [reviewed]"
+	for name, tc := range map[string]struct {
+		base string
+		want bool
+	}{
+		"base without the section": {introduced, false},
+		"base with a smaller one":  {shrunk, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			findings, err := run(current, tc.base, []string{"./testdata/keys"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(findings, grown) != tc.want {
+				t.Fatalf("grown finding present = %t, want %t:\n%s", !tc.want, tc.want, strings.Join(findings, "\n"))
+			}
+		})
 	}
 }
