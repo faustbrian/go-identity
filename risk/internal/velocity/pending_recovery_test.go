@@ -3,6 +3,9 @@ package velocity
 import (
 	"context"
 	"errors"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,5 +122,148 @@ func TestPendingRecoveryRetainsOnlyOwnedOriginalCommit(t *testing.T) {
 				t.Fatal("recovery resent native effect")
 			}
 		})
+	}
+}
+
+// A row journaled under a different fingerprint, such as before a policy
+// change altered its dimension set, resolves from the journal's recorded
+// binding. The caller's differing command still gets no result.
+func TestPendingRecoveryResolvesTheRecordedBinding(t *testing.T) {
+	shapes := map[string]func([]risk.Counter){
+		"foreign_kind":   func(s []risk.Counter) { s[0].Kind = "subject" },
+		"duplicate_kind": func(s []risk.Counter) { s[1].Kind = s[0].Kind },
+		"zero_times": func(s []risk.Counter) {
+			s[0].ObservedAt, s[0].WindowStartedAt, s[0].WindowExpiresAt = time.Time{}, time.Time{}, time.Time{}
+		},
+		"zero_count":       func(s []risk.Counter) { s[0].Value = 0 },
+		"short_window":     func(s []risk.Counter) { s[0].WindowExpiresAt = s[0].WindowExpiresAt.Add(-time.Second) },
+		"observed_outside": func(s []risk.Counter) { s[0].ObservedAt = s[0].WindowExpiresAt },
+		"split_observed":   func(s []risk.Counter) { s[1].ObservedAt = s[1].ObservedAt.Add(time.Microsecond) },
+		"sub_microsecond":  func(s []risk.Counter) { s[0].ObservedAt = s[0].ObservedAt.Add(time.Nanosecond) },
+	}
+	for shape, corrupt := range shapes {
+		t.Run("malformed_"+shape, func(t *testing.T) { recordedPendingRow(t, "receipt_malformed", corrupt) })
+	}
+	for _, mode := range []string{"commit", "without_recorded_reader", "receipt_missing", "receipt_incomplete", "retain_failure", "invalidated", "invalidated_at_attempt", "invalidated_after_read", "nil_recorded_reader", "same_fingerprint", "foreign_tenant", "zero_binding", "uppercase_fingerprint", "five_targets"} {
+		t.Run(mode, func(t *testing.T) { recordedPendingRow(t, mode, nil) })
+	}
+}
+
+func recordedPendingRow(t *testing.T, mode string, corrupt func([]risk.Counter)) {
+	t.Helper()
+	f, old := newFixture(t, "result_rollback", false)
+	chain, reader, issuer, lost, _ := currentFixture(t, [32]byte{1})
+	v, _ := issuer.Verifier()
+	recorded := f.command.Bindings()
+	recorded.Fingerprint = strings.Repeat("b", 64)
+	switch mode {
+	case "same_fingerprint":
+		recorded.Fingerprint = f.command.Bindings().Fingerprint
+	case "foreign_tenant":
+		recorded.Tenant = "other"
+	case "zero_binding":
+		recorded = risk.CounterBinding{}
+	case "uppercase_fingerprint":
+		recorded.Fingerprint = strings.Repeat("B", 64)
+	case "five_targets":
+		recorded.Targets = append(recorded.Targets, recorded.Targets...)[:5]
+	}
+	observed := time.Date(2026, 10, 7, 12, 0, 1, 0, time.UTC)
+	snapshot := make([]risk.Counter, len(recorded.Targets))
+	for i, target := range recorded.Targets {
+		snapshot[i] = risk.Counter{Kind: string(target.Dimension), Value: 1, ObservedAt: observed, WindowStartedAt: observed.Add(-time.Second), WindowExpiresAt: observed.Add(recorded.Window - time.Second)}
+	}
+	malformed := slices.Clone(snapshot)
+	if corrupt != nil {
+		corrupt(malformed)
+	}
+	var retained [][]risk.Counter
+	j, err := BindPendingRecovery(old.state.journal, func(context.Context, risk.CounterCommand) (Attempt, error) {
+		if mode == "invalidated_at_attempt" {
+			lost.Store(true)
+		}
+		return BindRecordedAttempt(recorded, func(_ context.Context, s []risk.Counter) error {
+			retained = append(retained, s)
+			if mode == "retain_failure" {
+				return risk.ErrVelocityRecoveryUnavailable
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err = BindCurrentJournal(context.Background(), j, reader, v, chain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, err := BindCurrentNative(context.Background(), j, issuer, old.state.native.state.validate, old.state.native.state.check, old.state.native.state.mutate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == "invalidated" {
+		lost.Store(true)
+	}
+	reads, recordedReads := 0, 0
+	read := func(context.Context, risk.CounterCommand) (risk.CounterResult, error) {
+		reads++
+		return risk.CounterResult{}, risk.ErrVelocityRecoveryUnavailable
+	}
+	readRecorded := func(_ context.Context, b risk.CounterBinding) ([]risk.Counter, error) {
+		recordedReads++
+		if b.Fingerprint != recorded.Fingerprint {
+			t.Fatal("the receipt was not addressed by the recorded binding")
+		}
+		switch mode {
+		case "receipt_missing":
+			return nil, risk.ErrVelocityRecoveryUnavailable
+		case "receipt_incomplete":
+			return snapshot[:1], nil
+		case "receipt_malformed":
+			return malformed, nil
+		case "invalidated_after_read":
+			lost.Store(true)
+		}
+		return snapshot, nil
+	}
+	var result risk.CounterResult
+	if mode == "without_recorded_reader" {
+		result, err = RecoverPending(context.Background(), j, issuer, f.command, time.Second, native.state.check, read)
+	} else if mode == "nil_recorded_reader" {
+		result, err = RecoverRecordedPending(context.Background(), j, issuer, f.command, time.Second, native.state.check, read, nil)
+	} else {
+		result, err = RecoverRecordedPending(context.Background(), j, issuer, f.command, time.Second, native.state.check, read, readRecorded)
+	}
+	if _, _, declared := result.Declaration(f.command); declared == nil {
+		t.Fatal("a result was returned for a command the journal does not hold", mode)
+	}
+	if reads != 0 || f.writes != 0 {
+		t.Fatal("the caller's command was read or sent", reads, f.writes)
+	}
+	switch mode {
+	case "commit":
+		if !errors.Is(err, risk.ErrInvalidCounterCommand) || errors.Is(err, risk.ErrVelocityRecoveryUnavailable) || len(retained) != 1 || !reflect.DeepEqual(retained[0], snapshot) {
+			t.Fatal("the recorded row was not resolved with its complete receipt", err, len(retained))
+		}
+	case "retain_failure":
+		if !errors.Is(err, risk.ErrInvalidCounterCommand) || !errors.Is(err, risk.ErrVelocityRecoveryUnavailable) || len(retained) != 1 {
+			t.Fatal("a failed retention was not reported", err)
+		}
+	case "receipt_missing", "receipt_incomplete", "receipt_malformed":
+		if !errors.Is(err, risk.ErrVelocityRecoveryUnavailable) || len(retained) != 0 || recordedReads != 1 {
+			t.Fatal("a missing or incomplete receipt resolved the row", err, len(retained))
+		}
+	case "invalidated_after_read":
+		if err == nil || errors.Is(err, risk.ErrInvalidCounterCommand) || len(retained) != 0 || recordedReads != 1 {
+			t.Fatal("a receipt read after authority was lost resolved the row", err)
+		}
+	case "zero_binding", "uppercase_fingerprint", "five_targets", "nil_recorded_reader":
+		if !errors.Is(err, risk.ErrInvalidVelocityRecovery) || recordedReads != 0 {
+			t.Fatal("a malformed recorded binding was bound", mode, err)
+		}
+	default:
+		if err == nil || errors.Is(err, risk.ErrInvalidCounterCommand) || len(retained) != 0 || recordedReads != 0 {
+			t.Fatal("a refused recorded row reached the native receipt", mode, err, recordedReads)
+		}
 	}
 }

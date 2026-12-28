@@ -48,6 +48,10 @@ type Attempt struct{ state *attempt }
 type attempt struct {
 	command risk.CounterCommand
 	retain  func(context.Context, risk.CounterResult) error
+	// recorded and retainRecorded are set only by BindRecordedAttempt: the
+	// journal's original binding when the caller's rebuilt command differs.
+	recorded       risk.CounterBinding
+	retainRecorded func(context.Context, []risk.Counter) error
 }
 
 // BindJournal is restricted to owned adapters by Go internal visibility. Scope
@@ -77,7 +81,7 @@ func BindAttempt(command risk.CounterCommand, retain func(context.Context, risk.
 	if _, err := risk.NewCounterResult(command, risk.CounterUnknown, nil); err != nil || retain == nil {
 		return Attempt{}, risk.ErrInvalidVelocityRecovery
 	}
-	return Attempt{&attempt{command, retain}}, nil
+	return Attempt{&attempt{command: command, retain: retain}}, nil
 }
 
 // Store is the owned composite CounterStore. Configuration is immutable;
@@ -148,7 +152,7 @@ func (s Store) Mutate(ctx context.Context, c risk.CounterCommand) (risk.CounterR
 		}
 		return result, b.current(bounded, c)
 	}
-	if a.state == nil || a.state.command.Bindings().Fingerprint != c.Bindings().Fingerprint {
+	if a.state == nil || a.state.retain == nil || a.state.command.Bindings().Fingerprint != c.Bindings().Fingerprint {
 		return risk.CounterResult{}, risk.ErrInvalidVelocityRecovery
 	}
 	if err := b.current(bounded, c); err != nil {
