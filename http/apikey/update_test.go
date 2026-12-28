@@ -162,6 +162,22 @@ func TestUpdateUnknownPreservesOriginalRecoveryWithoutSnapshot(t *testing.T) {
 	}
 }
 
+// A purged update's exact retry is a final committed 410: the receipt and
+// recovery binding stay, and no snapshot is disclosed.
+func TestUpdateRetryHorizonIsFinal(t *testing.T) {
+	f, o := updateFixture(t)
+	o.result = committedUpdate(t, f, false)
+	o.result.Record, o.result.ConfigurationAuthority, o.result.Quota = nil, nil, nil
+	o.err = apikey.ErrRetryHorizonExpired
+	w := httptest.NewRecorder()
+	fixtureHandler(t, f).ServeHTTP(w, f.request("update", updateJSON))
+	var out commandResponse
+	if w.Code != http.StatusGone || json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Committed || out.CommitOutcome != "committed" || out.Error != "retry_horizon_expired" ||
+		out.Recovery == nil || out.Recovery.CommandID != o.result.Receipt.Binding.CommandID || out.Key != nil {
+		t.Fatal("a purged update's retry was not a final committed 410", w.Code, w.Body.String())
+	}
+}
+
 func TestUpdateRejectsContradictoryCommittedOwnerAndVersion(t *testing.T) {
 	for _, mutate := range []func(*apikey.UpdateResult){
 		func(r *apikey.UpdateResult) {

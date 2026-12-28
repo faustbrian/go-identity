@@ -48,7 +48,7 @@ func selectedOperationWire(action string, first, organizations, organizationMeta
 		}
 		request = object([]string{"keyID", "expectedVersion", "name", "permissions"}, fields)
 	}
-	errorCode := map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "conflict", "in_progress", "unavailable", "rate_limited", "not_found", "method_not_allowed", "misdirected_request"}}
+	errorCode := map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "conflict", "in_progress", "unavailable", "rate_limited", "not_found", "method_not_allowed", "misdirected_request", "retry_horizon_expired"}}
 	errorSchema := object([]string{"error"}, map[string]any{"error": errorCode})
 	command := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
 	scope := object([]string{"commandID", "tenantID", "userID", "actorID", "actorKind", "operationID", "recordID"}, map[string]any{"commandID": command, "tenantID": id, "userID": id, "actorID": id, "actorKind": map[string]any{"const": "user"}, "operationID": map[string]any{"const": "identity.apikey." + action}, "recordID": id})
@@ -64,7 +64,7 @@ func selectedOperationWire(action string, first, organizations, organizationMeta
 	}
 	response := object([]string{"committed", "commitOutcome"}, fields)
 	responses := map[string]any{}
-	for _, status := range []string{"200", "400", "403", "404", "405", "409", "421", "429", "503"} {
+	for _, status := range []string{"200", "400", "403", "404", "405", "409", "410", "421", "429", "503"} {
 		var schema any = map[string]any{"oneOf": []any{errorSchema, response}}
 		if status == "200" {
 			schema = map[string]any{"allOf": []any{response, map[string]any{

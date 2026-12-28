@@ -25,7 +25,7 @@ func verificationWire() *identityhttp.WireOperation {
 	timestamp := map[string]any{"type": "string", "format": "date-time"}
 	principal := object([]string{"keyID", "tenantID", "owner", "permissions", "verifiedAt", "validUntil"}, map[string]any{"keyID": text(128), "tenantID": text(128), "owner": owner, "permissions": grant, "verifiedAt": timestamp, "validUntil": timestamp})
 	response := object([]string{"valid", "principal", "quota"}, map[string]any{"valid": map[string]any{"const": true}, "principal": principal, "quota": map[string]any{"type": "null", "description": "The selected unlimited profile performs zero quota debit; no finite balance is inferred."}})
-	errors := map[string]string{"400": "invalid_request", "401": "invalid_key", "404": "not_found", "405": "method_not_allowed", "421": "misdirected_request", "429": "rate_limited", "503": "unavailable"}
+	errors := map[string]string{"400": "invalid_request", "401": "invalid_key", "404": "not_found", "405": "method_not_allowed", "421": "misdirected_request", "410": "retry_horizon_expired", "429": "rate_limited", "503": "unavailable"}
 	responses := map[string]any{"200": map[string]any{"description": "Copied original native verification observation; never a bearer, human login, durable session, recovery scope or quota debit.", "content": map[string]any{"application/json": map[string]any{"schema": response}}}}
 	for status, code := range errors {
 		schema := object([]string{"valid", "error"}, map[string]any{"valid": map[string]any{"const": false}, "error": map[string]any{"const": code}})

@@ -16,12 +16,12 @@ func deleteExpiredWire(cookie string) *identityhttp.WireOperation {
 		"deleted":    map[string]any{"type": "integer", "minimum": 0, "maximum": 500, "description": "Original confirmed committed tombstone count, at most the requested limit. Zero is valid."},
 		"nextCursor": cursor,
 	})
-	failure := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "misdirected_request", "rate_limited", "unavailable", "conflict", "not_found", "method_not_allowed"}}})
+	failure := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "misdirected_request", "rate_limited", "unavailable", "conflict", "not_found", "method_not_allowed", "retry_horizon_expired"}}})
 	content := func(schema any) map[string]any {
 		return map[string]any{"application/json": map[string]any{"schema": schema}}
 	}
 	responses := map[string]any{"200": map[string]any{"description": "Confirmed native committed page, including exact keyed replay; zero deleted is valid. nextCursor is omitted at the end of the scan. No cookies or credentials are returned.", "content": content(success)}}
-	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+	for _, status := range []string{"400", "403", "404", "405", "409", "410", "421", "429", "503"} {
 		responses[status] = map[string]any{"description": "Redacted non-success without count, cursor, cookie mutation or credential disclosure. Unknown native outcome never becomes success; no automatic replay is authorized.", "content": content(failure)}
 	}
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}

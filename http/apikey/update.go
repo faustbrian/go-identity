@@ -1,6 +1,7 @@
 package apikeyhttp
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -45,6 +46,12 @@ func writeUpdate(w http.ResponseWriter, r *http.Request, in *input, result apike
 	status, receipt := projectReceipt(in, result.Receipt, err)
 	out := updateResponse{Committed: receipt.Committed, CommitOutcome: receipt.CommitOutcome, CommandID: receipt.CommandID, Recovery: receipt.Recovery, Error: receipt.Error}
 	invalid := func() { writeJSON(w, 503, updateResponse{CommitOutcome: "unknown", Error: "unavailable"}) }
+	if receipt.Committed && errors.Is(err, apikey.ErrRetryHorizonExpired) && result.Record == nil && result.ConfigurationAuthority == nil && result.Quota == nil {
+		// A purged update's exact retry: committed and final, its result no
+		// longer held. Keep the recovery binding, disclose no snapshot.
+		writeJSON(w, http.StatusGone, out)
+		return
+	}
 	if !receipt.Committed {
 		if result.Record != nil || result.ConfigurationAuthority != nil || result.Quota != nil {
 			invalid()

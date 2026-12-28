@@ -5,7 +5,9 @@
 - Every route, verification included, answers an exact retry of a command
   whose evidence was purged after its retry horizon
   (`apikey.ErrRetryHorizonExpired`) with a final `410`
-  `retry_horizon_expired` instead of a retryable `503`.
+  `retry_horizon_expired` instead of a retryable `503`. The update route
+  keeps the committed receipt and recovery binding on it, and the published
+  OpenAPI documents of every such route declare it.
 
 - Explicitly select USER creation metadata on the existing keyed create route.
   Preserve omitted versus empty metadata, current native owner authority and
