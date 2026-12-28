@@ -112,19 +112,27 @@ func proveReferenceSessionAnonymizationCompletion(t *testing.T, ctx context.Cont
 	if err != nil {
 		t.Fatal("the explicitly initialized graph must expose completion", err)
 	}
-	if got, err := worker.Complete(ctx, scope); err != nil || got.State != sessionpg.SessionAnonymizationHeld || got.Acknowledgement.Valid() {
-		t.Fatal("a real admitted hold must prevent acknowledgement", err)
-	}
-	if got, err := worker.Status(ctx, scope); !errors.Is(err, sessionpg.ErrRecordAbsent) || got.Valid() {
-		t.Fatal("held session data must not produce status evidence", err)
+	// The settlement journey reaches this proof after an earlier owner proof
+	// released the admission's hold; every other journey still holds it.
+	var held bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&held); err != nil {
+		t.Fatal(err)
 	}
 	if got, err := worker.ApplyToOwner(ctx, scope); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
 		t.Fatal("owner application must refuse a generation without the native checkpoint", err)
 	}
-	tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
+	if held {
+		if got, err := worker.Complete(ctx, scope); err != nil || got.State != sessionpg.SessionAnonymizationHeld || got.Acknowledgement.Valid() {
+			t.Fatal("a real admitted hold must prevent acknowledgement", err)
+		}
+		if got, err := worker.Status(ctx, scope); !errors.Is(err, sessionpg.ErrRecordAbsent) || got.Valid() {
+			t.Fatal("held session data must not produce status evidence", err)
+		}
+		tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1
  WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(scope.TenantID), string(scope.UserID))
-	if err != nil || tag.RowsAffected() != 1 {
-		t.Fatal("release only the disposable target's current fixture hold", err)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("release only the disposable target's current fixture hold", err)
+		}
 	}
 	if got, err := worker.Complete(ctx, scope); err != nil || got.State != sessionpg.SessionAnonymizationRemaining || got.Acknowledgement.Valid() {
 		t.Fatal("real session data must prevent completion after release", err)
