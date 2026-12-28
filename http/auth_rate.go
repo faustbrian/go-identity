@@ -284,6 +284,46 @@ func (l *AuthRateLimiter) AdmitSecurityKeyAssertOptionsIP(ctx context.Context, f
 	return l.admitAuthDimension(ctx, facts, "identity.mfa.security-key-assert-options", "", false, "rate.auth")
 }
 
+// AdmitSecurityKeyStepUpOptions debits the authenticated security-key
+// step-up options buckets after the session is authenticated: tenant/IP and
+// tenant/subject, each 20 per 10 minutes, under the step-up arm's own
+// "auth-step-up" dimension. It never touches the login arm's pre-auth
+// continuation buckets. UserID must be the authenticated session's user.
+// This is rate admission, not authentication or permission; outages and
+// ambiguity deny, and an earlier debit survives a later denial.
+func (l *AuthRateLimiter) AdmitSecurityKeyStepUpOptions(ctx context.Context, facts NetworkFacts, user string) (out AuthRateResult, err error) {
+	defer func() {
+		if recover() != nil {
+			out, err = AuthRateResult{}, ErrRateUnavailable
+		}
+	}()
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != RealmTenant || l.operations["identity.mfa.security-key-assert-options"] != "rate.auth" || !rateIdentifier(user) {
+		return out, ErrInvalidInput
+	}
+	ctx, cancel := context.WithTimeout(ctx, l.config.MaximumDuration)
+	defer cancel()
+	if ctx.Err() != nil {
+		return out, ErrRateUnavailable
+	}
+	now := l.config.Now()
+	if now.IsZero() {
+		return out, ErrRateUnavailable
+	}
+	requests := make([]ratelimit.Request, 0, 2)
+	for _, bucket := range []struct{ kind, value string }{
+		{"auth-step-up-ip", facts.ClientIP().String()},
+		{"auth-step-up-subject", l.digest("auth-step-up", "subject", string(facts.TenantID()), user)},
+	} {
+		key, keyErr := rateKey(l.config.Namespace, bucket.kind, bucket.value)
+		policy, policyErr := ratelimit.NewPolicy(ratelimit.PolicySpec{ID: "identity-http-" + bucket.kind, Revision: "identity-http-auth-1", Algorithm: ratelimit.TokenBucket, Capacity: 20, Period: 10 * time.Minute, Consistency: ratelimit.ConsistencyStrong})
+		if keyErr != nil || policyErr != nil {
+			return out, ErrInvalidInput
+		}
+		requests = append(requests, ratelimit.Request{Policy: policy, Key: key, Cost: 1, Now: now})
+	}
+	return l.admitRequests(ctx, requests)
+}
+
 // AdmitPasskeyOptionsIdentifier debits only rate.auth's tenant/identifier10/10m
 // after successful AdmitPasskeyOptionsIP for this same identified signin-options
 // attempt. Identifier must be owner-canonical; UserID must be absent. Neither

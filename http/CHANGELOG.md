@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `AuthRateLimiter.AdmitSecurityKeyStepUpOptions`: the authenticated
+  security-key step-up options arm's own tenant/IP and tenant/subject
+  buckets (20 per 10 minutes each), separate from the login arm's pre-auth
+  budget.
+
 - The security-key assertion options and verify routes admit the stored
   session synchronizer profile (`CSRFSessionState`, or
   `CSRFVariantOriginSessionState` beside the login arm) for their

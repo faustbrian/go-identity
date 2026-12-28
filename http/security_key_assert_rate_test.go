@@ -27,3 +27,34 @@ func TestSecurityKeyAssertOptionsRateSharesOriginalIPBudget(t *testing.T) {
 		t.Fatal("assertion options changed the generic signin rate policy")
 	}
 }
+
+// The authenticated step-up options arm has its own tenant/IP and
+// tenant/subject buckets: it never spends the login arm's pre-auth budget,
+// and one subject's exhaustion leaves another subject admitted.
+func TestSecurityKeyStepUpOptionsRateIsItsOwnDimension(t *testing.T) {
+	now := func() time.Time { return time.Unix(1800000000, 0) }
+	l, _ := authLimiter(t, now)
+	facts := safeFacts(t, "198.51.100.2")
+	for i := range 20 {
+		if out, err := l.AdmitSecurityKeyStepUpOptions(context.Background(), facts, "user-a"); err != nil || !out.Allowed {
+			t.Fatal("step-up options denied early", i, err)
+		}
+	}
+	if out, err := l.AdmitSecurityKeyStepUpOptions(context.Background(), facts, "user-a"); !errors.Is(err, identityhttp.ErrRateLimited) || out.Allowed || out.RetryAfter <= 0 {
+		t.Fatal("step-up options escaped their own budget", out, err)
+	}
+	if out, err := l.AdmitSecurityKeyAssertOptionsIP(context.Background(), facts); err != nil || !out.Allowed {
+		t.Fatal("step-up options spent the login arm's pre-auth budget", err)
+	}
+	other := safeFacts(t, "198.51.100.3")
+	for i := range 20 {
+		if out, err := l.AdmitSecurityKeyStepUpOptions(context.Background(), other, "user-b"); err != nil || !out.Allowed {
+			t.Fatal("another subject and address shared the exhausted buckets", i, err)
+		}
+	}
+	for _, user := range []string{"", "user a", "user\n"} {
+		if _, err := l.AdmitSecurityKeyStepUpOptions(context.Background(), facts, user); !errors.Is(err, identityhttp.ErrInvalidInput) {
+			t.Fatal("an invalid subject was admitted", user)
+		}
+	}
+}
