@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -52,9 +51,12 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const breached = "synthetic-breached-screening"
-	digest := sha1.Sum([]byte(breached)) // #nosec G401 -- HIBP range protocol.
-	full := strings.ToUpper(hex.EncodeToString(digest[:]))
+	const breached, breachedSignup = "synthetic-breached-screening", "synthetic-breached-signup"
+	hash := func(password string) string {
+		digest := sha1.Sum([]byte(password)) // #nosec G401 -- HIBP range protocol.
+		return strings.ToUpper(hex.EncodeToString(digest[:]))
+	}
+	full, fullSignup := hash(breached), hash(breachedSignup)
 	prefixShape := regexp.MustCompile(`^/range/[0-9A-F]{5}$`)
 	var mu sync.Mutex
 	unavailable := false
@@ -74,8 +76,10 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 			return
 		}
 		body := strings.Repeat("0", 35) + ":0\r\n"
-		if strings.TrimPrefix(r.URL.Path, "/range/") == full[:5] {
-			body += full[5:] + ":42\r\n"
+		for _, breach := range []string{full, fullSignup} {
+			if strings.TrimPrefix(r.URL.Path, "/range/") == breach[:5] {
+				body += breach[5:] + ":42\r\n"
+			}
 		}
 		_, _ = io.WriteString(w, body)
 	}))
@@ -196,30 +200,50 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 		}
 		return users, sessions
 	}
-	if status, committed := signup(breached); status == http.StatusOK || committed {
-		t.Fatal("a breached password was accepted at HTTP signup", status)
+	evidence := func() (queries, audited int) {
+		t.Helper()
+		mu.Lock()
+		queries = len(paths)
+		mu.Unlock()
+		return queries, len(baselineHIBPAuditRecords(t, ctx, pool))
+	}
+	// A breached password, distinct from the one screened above so the
+	// private range cache cannot answer it, is screened, audited and then
+	// refused as a not-committed signup: the policy consuming the breach.
+	queries, audited := evidence()
+	if status, code, committed := signup(breachedSignup); status != http.StatusForbidden || code != "denied" || committed {
+		t.Fatal("a breached password was not refused as denied at HTTP signup", status, code)
+	}
+	if q, a := evidence(); q != queries+1 || a != audited+1 {
+		t.Fatal("the breached signup was not screened and audited exactly once", q-queries, a-audited)
 	}
 	if users, sessions := accounts(); users != 0 || sessions != 0 {
 		t.Fatal("a refused breached signup left an account or session", users, sessions)
 	}
-	// Audit custody refuses to retain: the observed composition must fail
-	// closed, so no clean signal reaches signup.
-	spool := filepath.Join(directory, "audit-custody")
-	if err := os.Chmod(spool, 0500); err != nil {
-		t.Fatal(err)
+	// Fault the primary audit store for HIBP records only, independent of
+	// filesystem permissions: the provider is still queried, no record
+	// lands, and fail-closed delivery makes signup unavailable, so no clean
+	// signal reaches it.
+	if _, err := connection.Exec(ctx, `CREATE FUNCTION public.baseline_hibp_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'synthetic HIBP audit fault'; END$$;
+CREATE TRIGGER baseline_hibp_audit_fault BEFORE INSERT ON audit.records FOR EACH ROW WHEN (NEW.action = 'identity.hibp.query_range') EXECUTE FUNCTION public.baseline_hibp_audit_fault()`); err != nil {
+		t.Fatal("install the HIBP audit fault", err)
 	}
-	defer func() { _ = os.Chmod(spool, 0700) }()
-	if status, committed := signup("synthetic-clean-unaudited"); status == http.StatusOK || committed {
-		t.Fatal("signup accepted a password whose screening audit failed", status)
+	queries, audited = evidence()
+	status, code, committed := signup("synthetic-clean-unaudited")
+	if _, err := connection.Exec(ctx, `DROP TRIGGER baseline_hibp_audit_fault ON audit.records; DROP FUNCTION public.baseline_hibp_audit_fault()`); err != nil {
+		t.Fatal("remove the HIBP audit fault", err)
+	}
+	if status != http.StatusServiceUnavailable || code != "unavailable" || committed {
+		t.Fatal("signup was not unavailable when its screening audit failed", status, code)
+	}
+	if q, a := evidence(); q != queries+1 || a != audited {
+		t.Fatal("the unaudited signup was not screened without an audit record", q-queries, a-audited)
 	}
 	if users, sessions := accounts(); users != 0 || sessions != 0 {
 		t.Fatal("an unaudited signup left an account or session", users, sessions)
 	}
-	if err := os.Chmod(spool, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if status, committed := signup("synthetic-clean-audited"); status != http.StatusOK || !committed {
-		t.Fatal("a clean, audited signup was refused", status)
+	if status, code, committed := signup("synthetic-clean-audited"); status != http.StatusOK || !committed {
+		t.Fatal("a clean, audited signup was refused", status, code)
 	}
 	if users, _ := accounts(); users != 1 {
 		t.Fatal("the clean signup did not create exactly one account", users)
@@ -228,8 +252,8 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 }
 
 // baselineHTTPSignup returns a signup call against the served baseline that
-// reports the HTTP status and whether the signup committed.
-func baselineHTTPSignup(t *testing.T, ctx context.Context, origin, certificate string) func(password string) (int, bool) {
+// reports the HTTP status, the error code and whether the signup committed.
+func baselineHTTPSignup(t *testing.T, ctx context.Context, origin, certificate string) func(password string) (int, string, bool) {
 	t.Helper()
 	trust := x509.NewCertPool()
 	if !trust.AppendCertsFromPEM([]byte(certificate)) {
@@ -265,7 +289,7 @@ func baselineHTTPSignup(t *testing.T, ctx context.Context, origin, certificate s
 		return response.StatusCode, payload
 	}
 	attempt := 0
-	return func(password string) (int, bool) {
+	return func(password string) (int, string, bool) {
 		t.Helper()
 		attempt++
 		status, body := post("/v1/session/preauth-issue", map[string]string{"method": "signup"}, "")
@@ -277,9 +301,10 @@ func baselineHTTPSignup(t *testing.T, ctx context.Context, origin, certificate s
 		status, body = post("/v1/password/signup", map[string]any{"flowID": string(flow.FlowID), "email": address, "password": password, "callbackURL": origin + "/confirm"}, fmt.Sprintf("screening-signup-%04d-idempotency", attempt))
 		var out struct {
 			CommitOutcome string `json:"commitOutcome"`
+			Error         string `json:"error"`
 		}
 		_ = json.Unmarshal(body, &out)
-		return status, out.CommitOutcome == "committed"
+		return status, out.Error, out.CommitOutcome == "committed"
 	}
 }
 
