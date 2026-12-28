@@ -46,3 +46,9 @@ func (preferenceStoreState) LogValue() slog.Value {
 }
 func (preferenceStoreState) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
 func (preferenceStoreState) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
+
+// PreferenceStore redacts its own output but would otherwise promote
+// LogValue from its embedded state.
+func (PreferenceStore) LogValue() slog.Value {
+	return slog.StringValue("postgres.PreferenceStore(redacted)")
+}

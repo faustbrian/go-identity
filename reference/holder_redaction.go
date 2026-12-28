@@ -638,3 +638,18 @@ func (usernameState) LogValue() slog.Value {
 }
 func (usernameState) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
 func (usernameState) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
+
+// ssoProviderRegisterSAMLState would otherwise promote these methods from
+// its embedded OIDC state, naming that type and dereferencing a nil one.
+func (ssoProviderRegisterSAMLState) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.ssoProviderRegisterSAMLState(redacted)")
+}
+func (ssoProviderRegisterSAMLState) LogValue() slog.Value {
+	return slog.StringValue("reference.ssoProviderRegisterSAMLState(redacted)")
+}
+func (ssoProviderRegisterSAMLState) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (ssoProviderRegisterSAMLState) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

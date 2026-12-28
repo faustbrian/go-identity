@@ -24,6 +24,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{DeletionPreferenceContributor{}, "postgres.DeletionPreferenceContributor(redacted)"},
 		{UserAnonymizePreferenceContributor{}, "postgres.UserAnonymizePreferenceContributor(redacted)"},
 		{preferenceStoreState{}, "postgres.preferenceStoreState(redacted)"},
+		{PreferenceStore{}, "postgres.PreferenceStore(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

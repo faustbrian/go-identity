@@ -70,6 +70,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{ssoProviderEnableState{}, "reference.ssoProviderEnableState(redacted)"},
 		{ssoProviderInventoryState{}, "reference.ssoProviderInventoryState(redacted)"},
 		{ssoProviderRegisterOIDCState{}, "reference.ssoProviderRegisterOIDCState(redacted)"},
+		{ssoProviderRegisterSAMLState{}, "reference.ssoProviderRegisterSAMLState(redacted)"},
 		{ssoProviderUpdateState{}, "reference.ssoProviderUpdateState(redacted)"},
 		{&storeState{}, "reference.storeState(redacted)"},
 		{userStatusAdministrationState{}, "reference.userStatusAdministrationState(redacted)"},
