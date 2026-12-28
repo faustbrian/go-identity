@@ -127,8 +127,24 @@ func (p *privacyEmailDeliveryExportContributor) CapturePrivacyExportFragment(ctx
 		return zero, identity.UnavailableError{}
 	}
 	defer clear(wire)
-	if err := w.Stage(ctx, p, wire); err != nil {
-		return zero, err
+	// The fragment digest covers the concatenation, so a wire within one
+	// chunk stages exactly as before and a larger one in ordered chunks.
+	for _, chunk := range privacyFragmentChunks(wire, privacyFragmentChunkBytes) {
+		if err := w.Stage(ctx, p, chunk); err != nil {
+			return zero, err
+		}
 	}
 	return PrivacyExportFragmentCapture{Position: position, Classification: identity.PrivacyExportFragmentData}, nil
+}
+
+// privacyFragmentChunks splits wire into ordered slices of at most size bytes,
+// each a view of wire. Empty input yields no chunks.
+func privacyFragmentChunks(wire []byte, size int) [][]byte {
+	var chunks [][]byte
+	for len(wire) > 0 {
+		n := min(size, len(wire))
+		chunks = append(chunks, wire[:n:n])
+		wire = wire[n:]
+	}
+	return chunks
 }

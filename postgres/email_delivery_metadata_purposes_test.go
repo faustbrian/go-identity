@@ -27,7 +27,7 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 	// carrying one reaches the validator and fails closed instead of vanishing.
 	directPurposes = append(directPurposes, birthPurposes...)
 	directCommands = append(directCommands, birthCommands...)
-	direct, birth, _ := strings.Cut(emailDeliveryMetadataIntentsSQL, "), birth AS")
+	direct, birth := emailDeliveryMetadataDirectSQL, emailDeliveryMetadataBirthSQL
 	for _, c := range []struct {
 		sql, column string
 		want        []string

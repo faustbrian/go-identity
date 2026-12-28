@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -105,23 +107,31 @@ const emailDeliveryMetadataIndexReadySQL = `SELECT EXISTS(
 // disappears. The immutable intent keys/purposes/subjects and no-delete trigger
 // keep the selected retained set nondecreasing. No state/ciphertext filter can
 // make terminal, expired or anonymization-erased payloads silently disappear.
-const emailDeliveryMetadataIntentsSQL = `WITH direct AS MATERIALIZED (
+// Direct candidates are read in effect_id keyset pages inside the one export
+// transaction; every page's SHARE locks are held until it ends, so the set
+// stays fixed across pages.
+const emailDeliveryMetadataIntentColumnsSQL = `SELECT i.effect_id,i.command_purpose,i.purpose,i.subject_id,i.state,i.command_id,i.binding_aad,i.effect_index,i.status_version::text,i.created_at,i.expires_at,r.user_id,r.accepted_only::text,c.state
+ FROM candidates x JOIN identity.delivery_intents i ON i.deployment=$1 AND i.tenant_id=$2 AND i.effect_id=x.effect_id
+ LEFT JOIN identity.registration_bindings r ON r.tenant_id=i.tenant_id AND r.purpose=i.command_purpose AND r.command_id=i.command_id
+ LEFT JOIN identity.commands c ON c.tenant_id=i.tenant_id AND c.purpose=i.command_purpose AND c.command_id=i.command_id
+ ORDER BY i.effect_id FOR SHARE OF i`
+
+const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
  SELECT effect_id FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND subject_id=$3 AND NOT no_op
  AND purpose IN ('identity.email.verification-request','identity.email.change-notification')
  AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')
- ORDER BY effect_id LIMIT 129
- ), birth AS MATERIALIZED (
+ AND effect_id>$4
+ ORDER BY effect_id LIMIT $5
+ ) ` + emailDeliveryMetadataIntentColumnsSQL
+
+const emailDeliveryMetadataBirthSQL = `WITH candidates AS MATERIALIZED (
  SELECT effect_id FROM identity.delivery_intents
- WHERE deployment=$1 AND tenant_id=$2 AND command_id=$4 AND effect_index=0 AND NOT no_op
+ WHERE deployment=$1 AND tenant_id=$2 AND command_id=$3 AND effect_index=0 AND NOT no_op
  AND purpose='identity.email.verification-request'
  AND command_purpose IN ('identity.password.signup','identity.username.signup')
- ), candidates AS (SELECT effect_id FROM direct UNION SELECT effect_id FROM birth)
- SELECT i.effect_id,i.command_purpose,i.purpose,i.subject_id,i.state,i.command_id,i.binding_aad,i.effect_index,i.status_version::text,i.created_at,i.expires_at,r.user_id,r.accepted_only::text,c.state
- FROM candidates x JOIN identity.delivery_intents i ON i.deployment=$1 AND i.tenant_id=$2 AND i.effect_id=x.effect_id
- LEFT JOIN identity.registration_bindings r ON r.tenant_id=i.tenant_id AND r.purpose=i.command_purpose AND r.command_id=i.command_id
- LEFT JOIN identity.commands c ON c.tenant_id=i.tenant_id AND c.purpose=i.command_purpose AND c.command_id=i.command_id
- ORDER BY i.effect_id LIMIT 129 FOR SHARE OF i`
+ ORDER BY effect_id LIMIT 2
+ ) ` + emailDeliveryMetadataIntentColumnsSQL
 
 // ReadIntents locks at most one overflow sentinel beyond the closed profile.
 // These row locks are an explicit capability of this typed wrapper, never
@@ -155,17 +165,60 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 	if !ok || parse != nil || len(key) != 16 || base64.RawURLEncoding.EncodeToString(key) != birth {
 		return nil, work.fail(ctx, identity.UnavailableError{})
 	}
-	rows, err = work.Query(ctx, emailDeliveryMetadataIntentsSQL, deployment, string(t), string(u), key)
+	limits := emailDeliveryMetadataLimits
+	allowed := make(map[string]struct{})
+	result := make([]EmailDeliveryMetadataIntentRead, 0)
+	add := func(rows []EmailDeliveryMetadataIntentRead) error {
+		for _, row := range rows {
+			if _, seen := allowed[row.IntentID]; seen {
+				continue
+			}
+			if len(result) == limits.intents {
+				return identity.UnavailableError{}
+			}
+			result = append(result, row)
+			allowed[row.IntentID] = struct{}{}
+		}
+		return nil
+	}
+	birthRows, err := readEmailDeliveryMetadataIntents(ctx, work, birth, emailDeliveryMetadataBirthSQL, deployment, string(t), key)
+	if err != nil {
+		return nil, err
+	}
+	// Each page reads at most one row beyond the bound, so an overflowing set
+	// locks one sentinel, never the whole remainder.
+	for cursor := ""; ; {
+		size := min(limits.page, limits.intents+1-len(result))
+		page, err := readEmailDeliveryMetadataIntents(ctx, work, birth, emailDeliveryMetadataDirectSQL, deployment, string(t), string(u), cursor, size)
+		if err != nil {
+			return nil, err
+		}
+		if err := add(page); err != nil {
+			return nil, work.fail(ctx, err)
+		}
+		if len(page) < size {
+			break
+		}
+		cursor = page[len(page)-1].IntentID
+	}
+	if err := add(birthRows); err != nil {
+		return nil, work.fail(ctx, err)
+	}
+	slices.SortFunc(result, func(a, b EmailDeliveryMetadataIntentRead) int { return strings.Compare(a.IntentID, b.IntentID) })
+	w.state.deployment, w.state.intents = deployment, allowed
+	return result, nil
+}
+
+// readEmailDeliveryMetadataIntents runs one bounded candidate statement and
+// decodes its rows; the caller owns the bound and ordering.
+func readEmailDeliveryMetadataIntents(ctx context.Context, work Work, birth, sql string, args ...any) ([]EmailDeliveryMetadataIntentRead, error) {
+	rows, err := work.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	result := make([]EmailDeliveryMetadataIntentRead, 0)
-	allowed := make(map[string]struct{})
+	var out []EmailDeliveryMetadataIntentRead
 	for rows.Next() {
-		if len(result) == MaximumEmailDeliveryMetadataIntents {
-			return nil, work.fail(ctx, identity.UnavailableError{})
-		}
 		var row EmailDeliveryMetadataIntentRead
 		var version string
 		var accepted *string
@@ -187,14 +240,12 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 		row.BirthCommand = identity.CommandID(birth)
 		row.CreatedAt = row.CreatedAt.UTC()
 		row.ExpiresAt = row.ExpiresAt.UTC()
-		result = append(result, row)
-		allowed[row.IntentID] = struct{}{}
+		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	w.state.deployment, w.state.intents = deployment, allowed
-	return result, nil
+	return out, nil
 }
 
 const emailDeliveryMetadataAttemptsSQL = `SELECT generation,attempt_number,started_at,completed_at,outcome::bigint

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The email history export now reads its delivery intents in keyset pages of
+  128 inside the export transaction and stages its fragment in chunks.
+  `MaximumEmailDeliveryMetadataIntents` rises from 128 to 4096 and
+  `MaximumEmailDeliveryMetadataAttempts` from 256 to 8192. Above either bound
+  the export is still refused as unavailable with nothing staged, and an
+  export within one chunk stages exactly the bytes it did before.
+
 - Add `EmailDeliveryMetadataPurposes`, the closed table of email intent
   purposes the email history export selects, with the command purposes that
   may produce each and its user binding (`EmailDeliveryMetadataDirect`,

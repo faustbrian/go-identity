@@ -55,12 +55,21 @@ type EmailDeliveryAttemptMetadata struct {
 	Outcome     string     `json:"outcome"`
 }
 
-// These profile bounds fit the existing serial Work read/chunk budgets. A
-// sentinel detects overflow; neither native reader nor consumer may truncate.
+// These profile bounds are read in pages and staged in chunks within the
+// serial Work read/chunk budgets. A sentinel detects overflow; neither native
+// reader nor consumer may truncate.
 const (
-	MaximumEmailDeliveryMetadataIntents  = 128
-	MaximumEmailDeliveryMetadataAttempts = 256
+	MaximumEmailDeliveryMetadataIntents  = 4096
+	MaximumEmailDeliveryMetadataAttempts = 8192
 )
+
+// emailDeliveryMetadataPage is the direct candidate page size; each page stays
+// within one Work.Query result (256 rows, 1 MiB).
+const emailDeliveryMetadataPage = 128
+
+// emailDeliveryMetadataLimits is what the reader enforces. It always equals
+// the constants above; only in-package tests lower it, and they restore it.
+var emailDeliveryMetadataLimits = struct{ page, intents, attempts int }{emailDeliveryMetadataPage, MaximumEmailDeliveryMetadataIntents, MaximumEmailDeliveryMetadataAttempts}
 
 func (EmailDeliveryMetadata) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.EmailDeliveryMetadata(redacted)"))
@@ -82,7 +91,7 @@ func emailDeliveryCombinedPosition(lifecycle, delivery uint64) (uint64, error) {
 
 func emailDeliveryMetadataPosition(tenant identity.TenantID, user identity.UserID, m EmailDeliveryMetadata) (uint64, error) {
 	invalid := identity.UnavailableError{}
-	if m.TenantID != tenant || m.SubjectID != user || len(m.Intents) > MaximumEmailDeliveryMetadataIntents {
+	if m.TenantID != tenant || m.SubjectID != user || len(m.Intents) > emailDeliveryMetadataLimits.intents {
 		return 0, invalid
 	}
 	var position uint64
@@ -112,7 +121,7 @@ func emailDeliveryMetadataPosition(tenant identity.TenantID, user identity.UserI
 		}
 		for j, attempt := range intent.Attempts {
 			attempts++
-			if attempts > MaximumEmailDeliveryMetadataAttempts || attempt.Generation == 0 || attempt.Number == 0 || attempt.Number > 10 || !postgresExactTime(attempt.StartedAt) || j > 0 && attempt.Generation <= intent.Attempts[j-1].Generation {
+			if attempts > emailDeliveryMetadataLimits.attempts || attempt.Generation == 0 || attempt.Number == 0 || attempt.Number > 10 || !postgresExactTime(attempt.StartedAt) || j > 0 && attempt.Generation <= intent.Attempts[j-1].Generation {
 				return 0, invalid
 			}
 			if attempt.CompletedAt == nil {
