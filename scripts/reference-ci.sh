@@ -117,6 +117,15 @@ if [[ -n "${VALKEY_TLS_ENDPOINT:-}" ]]; then
   [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$(cat "$VALKEY_TLS_PASSWORD_FILE")"
 fi
 
+# The three-shard cluster fixtures the cluster topology tests read directly.
+for cluster in CLUSTER3 CLUSTER3R; do
+  endpoint="VALKEY_TLS_${cluster}_ENDPOINT" secret="VALKEY_TLS_${cluster}_PASSWORD_FILE"
+  [[ -n "${!endpoint:-}" ]] || continue
+  [[ "${!endpoint}" == rediss://localhost:* && "$(basename "$(dirname "${!secret}")")" == valkey-tls-* ]] ||
+    { echo "VALKEY_TLS_${cluster}_* must name a disposable testenv TLS Valkey cluster on loopback" >&2; exit 1; }
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$(cat "${!secret}")"
+done
+
 # The standalone velocity profile refuses a primary with replicas, so it uses
 # the replica-free testenv primary, reached as user default with the
 # PostgreSQL password; add that as a second password for that user. The
@@ -185,11 +194,15 @@ fi
 cd "$root/$module"
 listing="$work/tests"
 GOWORK=off go test -tags=integration -list '.*' ./... >"$work/list.out"
-# Tests this job cannot host, each with its reason:
+# Tests the hashed shards cannot host, each with its reason. The
+# reference-topology CI job runs them by name through REFERENCE_REQUIRED:
 # - TestReferenceVelocityClusterSingleShardTopology needs a valkey-tls-cluster
 #   lease, and testenv cannot lease it beside the valkey-tls primary that
 #   every other Valkey test reads.
-skipped='^(TestReferenceVelocityClusterSingleShardTopology)$'
+# - TestReferenceVelocityClusterTopology and
+#   TestReferenceVelocityClusterReplicatedTopology need the three-shard
+#   cluster fixtures, which only that job starts.
+skipped='^(TestReferenceVelocityClusterSingleShardTopology|TestReferenceVelocityClusterTopology|TestReferenceVelocityClusterReplicatedTopology)$'
 grep -E '^(Test|Example|Fuzz)' "$work/list.out" | grep -Ev "$skipped" | sort -u >"$listing" || true
 total=$(( $(wc -l <"$listing") ))
 (( total > 0 )) || { echo "test discovery found no tests" >&2; exit 1; }
@@ -210,7 +223,24 @@ echo "shard $shard of $count: ${#selected[@]} of $total tests"
 pattern="^($(IFS='|'; echo "${selected[*]}"))\$"
 # REFERENCE_RUN narrows a local check to one named test.
 [[ -n "${REFERENCE_RUN:-}" ]] && pattern="^(${REFERENCE_RUN})\$"
+# REFERENCE_REQUIRED runs exactly these space-separated tests, skipped ones
+# included, and fails unless each passed: a skip or a name matching nothing
+# is a failure, not an empty pass.
+required=()
+if [[ -n "${REFERENCE_REQUIRED:-}" ]]; then
+  read -r -a required <<<"$REFERENCE_REQUIRED"
+  pattern="^($(IFS='|'; echo "${required[*]}"))\$"
+fi
 # COVER_DIR collects this shard's statement coverage of the module's packages.
 cover=()
 [[ -n "${COVER_DIR:-}" ]] && mkdir -p "$COVER_DIR" && cover=(-coverpkg=./... -covermode=atomic -coverprofile="$COVER_DIR/integration-${module//\//_}-$shard.out")
-GOWORK=off go test -tags=integration -count=1 -p=1 -timeout=30m ${cover[@]+"${cover[@]}"} -run "$pattern" ./...
+if (( ${#required[@]} == 0 )); then
+  GOWORK=off go test -tags=integration -count=1 -p=1 -timeout=30m ${cover[@]+"${cover[@]}"} -run "$pattern" ./...
+  exit
+fi
+log="$work/required.log"
+GOWORK=off go test -tags=integration -count=1 -p=1 -timeout=30m -v ${cover[@]+"${cover[@]}"} -run "$pattern" ./... | tee "$log"
+! grep -q -- '--- SKIP' "$log" || { echo "a required reference test skipped" >&2; exit 1; }
+for name in "${required[@]}"; do
+  grep -q -- "--- PASS: $name " "$log" || { echo "$name did not pass" >&2; exit 1; }
+done
