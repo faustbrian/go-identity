@@ -52,6 +52,12 @@ func TestOneTapRedirectRetirementProviderDisableConsumesRedirectFlows(t *testing
 	// after the disable.
 	_, pendingBrowser, pendingCallback := oneTapRedirectCallbackRequest(t, ctx, redirect, signing, "redirect-retire-late-callback")
 	flows = append(flows, identity.PreAuthTransactionID(pendingBrowser.Projection.State))
+	// Control: the same fixture's callback commits while the provider is
+	// enabled, so the later refusal comes from the epoch fence alone.
+	_, _, control := oneTapRedirectCallbackRequest(t, ctx, redirect, signing, "redirect-retire-control-callback")
+	if result, err := completion.RedirectCallback(ctx, control); err != nil || result.Session.CommitOutcome != identity.CommitOutcomeCommitted {
+		t.Fatal("the control redirect callback did not commit before the disable", result.Session.CommitOutcome, err)
+	}
 	_, popupRequest := oneTapStartIntegrationRequest(t, "redirect-retire-popup-sibling")
 	popupResult, err := popup.Start(ctx, popupRequest)
 	popupFlow, ok := popupResult.Browser()
