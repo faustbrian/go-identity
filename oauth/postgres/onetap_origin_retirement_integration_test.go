@@ -69,7 +69,7 @@ func newOneTapRetirementFixture(t *testing.T) oneTapRetirementFixture {
 // selects it, and admits the retirement operation in the fixture policy.
 func withOneTapRetirementAuthority(t *testing.T, ctx context.Context, pool *database.Pool, config OneTapStartConfig) (OneTapStartConfig, *ProviderAuthorityOperator, ProviderAuthorityKey, ProviderAuthorityChange) {
 	t.Helper()
-	for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: config.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: config.Schema, Version: 91}} {
+	for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: config.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: config.Schema, Version: 91}, ProviderAuthorityOneTapProfileMigrationSource{Schema: config.Schema, Version: 92, ValidationVersion: 93}} {
 		history, err := source.Load(ctx)
 		if err != nil {
 			t.Fatal(err)

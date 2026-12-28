@@ -372,6 +372,9 @@ func (s *OneTapStartService) start(ctx context.Context, spec onetap.BrowserStart
 			err = identity.UnavailableError{}
 		}
 	}()
+	if err := s.refuseClaimedProviderProfile(ctx); err != nil {
+		return out, err
+	}
 	p := &oneTapStartPhase{service: s, request: spec, link: link}
 	if (link != nil) != (s.link != nil) {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}

@@ -153,6 +153,9 @@ func (s *OneTapLinkCompletionService) Link(ctx context.Context, r OneTapLinkCall
 			out, err = OneTapLinkCallbackResult{CommandID: out.CommandID, Outcome: out.Outcome}, identity.UnavailableError{}
 		}
 	}()
+	if err := s.start.refuseClaimedProviderProfile(ctx); err != nil {
+		return out, err
+	}
 	readStarted := c.Issuance.Clock.Now().UTC().Truncate(time.Microsecond)
 	p, err := s.authenticate(ctx, r, x, readStarted)
 	if err != nil {

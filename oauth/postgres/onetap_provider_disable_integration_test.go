@@ -19,8 +19,14 @@ func TestOneTapProviderDisableFencesOriginalConnectionEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Raw().Exec(ctx, history[0].UpSQL()); err != nil {
+	claim, err := (ProviderAuthorityOneTapProfileMigrationSource{Schema: config.Schema, Version: 92, ValidationVersion: 93}).Load(ctx)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, m := range append(history, claim...) {
+		if _, err := pool.Raw().Exec(ctx, m.UpSQL()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	authority, err := NewProviderAuthority(pool, config.Schema, time.Second)
 	if err != nil {

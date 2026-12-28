@@ -233,7 +233,7 @@ func oneTapLinkRetirementFixture(t *testing.T) (oneTapLinkSignedIn, *ProviderAut
 	var key ProviderAuthorityKey
 	var register ProviderAuthorityChange
 	f := oneTapLinkSignedInFixtureWith(t, func(ctx context.Context, pool *database.Pool, c *OneTapStartConfig) {
-		for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: c.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: c.Schema, Version: 91}} {
+		for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: c.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: c.Schema, Version: 91}, ProviderAuthorityOneTapProfileMigrationSource{Schema: c.Schema, Version: 92, ValidationVersion: 93}} {
 			history, err := source.Load(ctx)
 			if err != nil {
 				t.Fatal(err)

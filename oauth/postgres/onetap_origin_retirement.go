@@ -44,7 +44,7 @@ type OneTapOriginRetirementRequest struct {
 // committed retry returns the original receipt without reopening erased custody.
 func (s *OneTapStartService) RetireDisabledProviderOrigin(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapOriginRetirementRequest) (identity.CommandResult, error) {
 	if ctx == nil || s == nil || s.config == nil || s.pool == nil || s.pool.Raw() == nil || s.directory == nil || s.envelopes == nil ||
-		!s.providerEpochSelectable() || operator == nil {
+		operator == nil {
 		return identity.CommandResult{}, identity.ForbiddenError{}
 	}
 	c := s.config()

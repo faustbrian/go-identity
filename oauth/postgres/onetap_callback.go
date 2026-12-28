@@ -247,6 +247,9 @@ func (s *OneTapCompletionService) callback(ctx context.Context, r oneTapCallback
 			err = identity.UnavailableError{}
 		}
 	}()
+	if err := s.start.refuseClaimedProviderProfile(ctx); err != nil {
+		return out, err
+	}
 	// PostgreSQL keeps microseconds. Deadlines derived from this instant are
 	// persisted, so drop any sub-microsecond clock remainder here; rounding
 	// down only shortens the 20-second read window.

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Breaking: `ProviderAuthorityOneTapProfileMigrationSource` adds the One Tap
+  popup credential-profile claim to `provider_authorities` (a nullable column
+  and a CHECK added NOT VALID, then validated in a second step; no backfill).
+  Install it before a One Tap start that selects `ProviderAuthority` serves:
+  without it the epoch fence fails closed with Unavailable. A popup Google
+  start (`NewOneTapStartService`) can now select the provider epoch like a
+  direct assertion or redirect start. The first popup start claims an
+  unclaimed authority for its credential profile; the other popup profile is
+  then refused with `OneTapProviderProfileClaimedError` (a ForbiddenError)
+  before any command is reserved, since both store indistinguishable flows. A
+  racing first claim that loses inside Work answers Unavailable with nothing
+  committed, and its retry meets the typed refusal. In a schema that already
+  holds both profiles' flows, a drain holds (`OneTapRetirementHeldError`) the
+  other profile's originals, whose custody it cannot open. Select the epoch
+  before or with the popup rollout: selecting it changes the start profile,
+  so popup flows issued in the preceding five minutes can no longer complete
+  or be retired.
 - A redirect-mode One Tap start (`NewOneTapRedirectStartService`) can now
   select `OneTapStartConfig.ProviderAuthority`: a provider disable fences its
   starts and callbacks, and `RetireDisabledProviderOrigin`,

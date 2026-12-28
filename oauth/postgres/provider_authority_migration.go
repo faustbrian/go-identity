@@ -48,3 +48,47 @@ CREATE TABLE @schema@.provider_authorities (
  command_actor identity.directory_id NOT NULL,
  PRIMARY KEY(tenant_id,provider_id)
 );`
+
+// ProviderAuthorityOneTapProfileMigrationSource adds the One Tap popup
+// credential-profile claim to provider_authorities, in two forward steps: a
+// nullable column with its CHECK added NOT VALID, then a separate validation.
+// Existing rows stay unclaimed; the first selecting popup start claims its
+// row. Install it after ProviderAuthorityMigrationSource and before any One
+// Tap start selecting a ProviderAuthority serves traffic. There is no backfill,
+// rewrite or destructive downgrade.
+type ProviderAuthorityOneTapProfileMigrationSource struct {
+	Schema                     string
+	Version, ValidationVersion migrations.Version
+}
+
+// Load returns the two transactional steps without I/O.
+func (s ProviderAuthorityOneTapProfileMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	if ctx == nil || !providerAuthoritySchema(s.Schema) || s.Version == 0 || s.ValidationVersion <= s.Version || s.ValidationVersion > migrations.Version(math.MaxInt64) {
+		return nil, providerAuthorityInvalid()
+	}
+	if err := identity.CallerCause(ctx); err != nil {
+		return nil, err
+	}
+	schema := rpQuotedSchema(s.Schema)
+	add, err := migrations.NewMigration(s.Version, "identity_oauth_provider_authority_onetap_profile", migrations.TransactionModeDefault,
+		strings.ReplaceAll(providerAuthorityOneTapProfileSQL, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	validate, err := migrations.NewMigration(s.ValidationVersion, "identity_oauth_provider_authority_onetap_profile_valid", migrations.TransactionModeDefault,
+		strings.ReplaceAll(providerAuthorityOneTapProfileValidateSQL, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{add, validate}, nil
+}
+
+// A nullable column without a default is a metadata change, and a NOT VALID
+// CHECK skips the scan; both hold the brief lock under the bounded timeout.
+const providerAuthorityOneTapProfileSQL = `SET LOCAL lock_timeout = '5s';
+ALTER TABLE @schema@.provider_authorities ADD COLUMN onetap_popup_profile text COLLATE "C";
+ALTER TABLE @schema@.provider_authorities ADD CONSTRAINT provider_authorities_onetap_popup_profile
+ CHECK(onetap_popup_profile IN ('google','signed-assertion')) NOT VALID;`
+
+const providerAuthorityOneTapProfileValidateSQL = `SET LOCAL lock_timeout = '5s';
+ALTER TABLE @schema@.provider_authorities VALIDATE CONSTRAINT provider_authorities_onetap_popup_profile;`

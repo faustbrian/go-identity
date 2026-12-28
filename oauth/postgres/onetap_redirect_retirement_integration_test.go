@@ -23,8 +23,8 @@ func TestOneTapRedirectRetirementProviderDisableConsumesRedirectFlows(t *testing
 	if err != nil {
 		t.Fatal("a redirect start could not select the provider epoch", err)
 	}
-	if !redirect.providerEpochSelectable() {
-		t.Fatal("the redirect profile did not report a selectable provider epoch")
+	if redirect.oneTapPopupProfile() != "" {
+		t.Fatal("a redirect start claimed a popup credential profile")
 	}
 	completionConfig.HostedDomain = "workspace.example"
 	completion, err := NewOneTapRedirectCompletionService(redirect, completionConfig)
@@ -35,8 +35,8 @@ func TestOneTapRedirectRetirementProviderDisableConsumesRedirectFlows(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if popup.providerEpochSelectable() {
-		t.Fatal("the popup Google profile reported a selectable provider epoch")
+	if popup.oneTapPopupProfile() != "google" {
+		t.Fatal("the popup Google start did not name its credential profile")
 	}
 	var flows []identity.PreAuthTransactionID
 	for _, name := range []string{"redirect-retire-first", "redirect-retire-second"} {
