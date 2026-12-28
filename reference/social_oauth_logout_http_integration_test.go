@@ -69,7 +69,11 @@ func referenceSocialBrowserSignin(t *testing.T, ctx context.Context, base *http.
 	}
 	start.Body.Close()
 	authorization := referenceLogoutGet(t, &client, started.RedirectURI)
+	authorization.Body.Close()
 	callback := referenceLogoutGet(t, &client, authorization.Header.Get("Location"))
+	// An unread body keeps its connection active, which no idle-connection
+	// close can release.
+	defer callback.Body.Close()
 	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != origin+"/social/complete" {
 		t.Fatal("OAuth sign-in did not complete", callback.StatusCode)
 	}

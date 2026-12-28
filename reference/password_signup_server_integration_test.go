@@ -5799,6 +5799,10 @@ END $$`); err != nil {
 	}
 	network.StartTLS()
 	client := network.Client()
+	// network.Close closes idle connections only through this client's own
+	// transport, and fixtures below replace it with wrappers that hide it,
+	// so close the original transport's idle connections directly.
+	t.Cleanup(client.Transport.(*http.Transport).CloseIdleConnections)
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		client.Transport = fixture.transport(client.Transport)
 	}
