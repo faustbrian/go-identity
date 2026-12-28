@@ -261,10 +261,31 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # risk/valkey's live rows on testenv's TLS fixtures, in two leases because
+  # valkey-tls and valkey-tls-cluster share the VALKEY_TLS_* names. Every
+  # named row must pass; scripts/risk-valkey-ci.sh fails on a skip.
+  risk-valkey-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - name: risk/valkey live rows
+        run: |
+          (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
+          (cd risk/valkey && GOWORK=off go test -tags integration -c -o "$RUNNER_TEMP/riskvalkey.test" .)
+          export RISK_VALKEY_TEST="$RUNNER_TEMP/riskvalkey.test"
+          "$RUNNER_TEMP/testenv" -services=valkey-tls,valkey-tls-standalone,valkey-tls-cluster3,valkey-tls-cluster3-replicas -- scripts/risk-valkey-ci.sh topology
+          "$RUNNER_TEMP/testenv" -services=valkey-tls-cluster -- scripts/risk-valkey-ci.sh single-shard
+
   # Every other module's native integration tests on the same task-owned
   # PostgreSQL and TLS Valkey fixtures, sharded per module by test-name hash,
-  # each required once it passed on main. risk/valkey stays out; it needs
-  # replica and cluster topologies testenv cannot lease beside these.
+  # each required once it passed on main. risk/valkey's live rows run in
+  # risk-valkey-integration instead.
   integration-required:
     name: integration-required (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-24.04
