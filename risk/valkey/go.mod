@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/faustbrian/go-identity v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/risk v0.0.0-20261228131907-8041ecc8142b
+	github.com/faustbrian/go-identity/risk v0.0.0-20261228173923-3f12b18d4f8f
 	// Test-only Lua 5.1 execution; native Valkey remains the production runtime.
 	github.com/yuin/gopher-lua v1.1.2
 	go.uber.org/goleak v1.3.0

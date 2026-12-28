@@ -26,6 +26,8 @@ github.com/faustbrian/go-identity/risk v0.0.0-20261228130924-93f5afe6b3d6 h1:H0m
 github.com/faustbrian/go-identity/risk v0.0.0-20261228130924-93f5afe6b3d6/go.mod h1:H6lXwZ2D3dqfwKPFcq07KXJUkuLwWwW5UU8+BZnbIcs=
 github.com/faustbrian/go-identity/risk v0.0.0-20261228131907-8041ecc8142b h1:wtrgSmxVha9A7KnfF5y0BxQWFD2358PqvXrxGwdV/5A=
 github.com/faustbrian/go-identity/risk v0.0.0-20261228131907-8041ecc8142b/go.mod h1:H6lXwZ2D3dqfwKPFcq07KXJUkuLwWwW5UU8+BZnbIcs=
+github.com/faustbrian/go-identity/risk v0.0.0-20261228173923-3f12b18d4f8f h1:9SizM8r7AxROepUJnQVwoHFUPE/1vedYsPRo/lklv2E=
+github.com/faustbrian/go-identity/risk v0.0.0-20261228173923-3f12b18d4f8f/go.mod h1:H6lXwZ2D3dqfwKPFcq07KXJUkuLwWwW5UU8+BZnbIcs=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=
 github.com/faustbrian/go-jsonrpc v1.1.1/go.mod h1:thOSBE3KGGNbPHY/OcreIcDPwusQ273v61n6TlmJdxE=
 github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff h1:8BIB469appqyn79T6j/sJQAS3dN6+budadfpPLwtqIg=
