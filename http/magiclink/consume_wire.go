@@ -11,7 +11,7 @@ func consumeWire(c ConsumeConfig) *identityhttp.WireOperation {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
-	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "replay", "superseded"}}
+	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "unknown", "replay", "superseded", "expired", "risk_denied", "signup_disabled"}}
 	success := object([]string{"signedIn", "commitOutcome", "commandID", "sessionID"}, map[string]any{"signedIn": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "sessionID": text(128)})
 	failed := object([]string{"signedIn", "commitOutcome", "error"}, map[string]any{"signedIn": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "error": codes})
 	simpleFailure := object([]string{"error"}, map[string]any{"error": codes})
@@ -27,13 +27,15 @@ func consumeWire(c ConsumeConfig) *identityhttp.WireOperation {
 		responses["200"].(map[string]any)["description"] = "A fresh exact commit delivers either a session cookie/synchronizer OR a challenge-only X-MFA-Token. Challenge metadata is not authentication; JSON contains no credential or subject."
 		responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"schema": text(4096)}, "X-CSRF-Token": map[string]any{"schema": text(256)}, "X-MFA-Token": map[string]any{"description": "Reveal-once original MFA continuation proof. No session cookie/synchronizer accompanies it; never exposed on retry, recovery, error or expired response commitment.", "schema": text(4096)}}
 	}
-	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+	for _, status := range []string{"202", "400", "403", "404", "405", "409", "410", "421", "429", "503"} {
 		responses[status] = response(failure)
 	}
+	responses["202"].(map[string]any)["description"] = "The sign-in's outcome is not known yet (unknown) or its command is still running (in_progress): repeat the same command with the same flow. No credential; no-store."
+	responses["503"].(map[string]any)["description"] = "An outage with no known outcome; no credential, no-store."
 	plain := map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = plain
 	responses["408"] = map[string]any{"description": "Canceled before consuming native work during shared origin admission.", "content": map[string]any{"text/plain": plain}}
-	for _, status := range []string{"409", "429"} {
+	for _, status := range []string{"202", "409", "429"} {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded whole seconds when available; not permission to replace an uncertain command.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}
 	body := object([]string{"commandID", "preAuthID", "token", "callbackURL"}, map[string]any{"commandID": id, "preAuthID": id, "token": map[string]any{"type": "string", "minLength": 32, "maxLength": 4096, "writeOnly": true}, "callbackURL": map[string]any{"const": c.CallbackURL}})
@@ -47,7 +49,7 @@ func consumeWire(c ConsumeConfig) *identityhttp.WireOperation {
 		for _, shape := range []any{simpleFailure, failed} {
 			shape.(map[string]any)["properties"].(map[string]any)["message"] = text(8192)
 		}
-		for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+		for _, status := range []string{"202", "400", "403", "404", "405", "409", "410", "421", "429", "503"} {
 			reply := responses[status].(map[string]any)
 			headers, _ := reply["headers"].(map[string]any)
 			if headers == nil {

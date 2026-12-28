@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Client-visible contract change:** magic-link consumption
+  (`/v1/magic-link/consume`) answers an outcome that is not known yet with
+  202 and `commitOutcome` and `error` `unknown`, instead of 503, and a
+  command that is still running with 202 `in_progress` (with
+  `Retry-After`), instead of 409. Both carry the original `commandID`; an
+  unknown or running outcome wins over an accompanying outage error. 503
+  means an outage with no known outcome; it promises no recovery, even
+  when its body still carries `commitOutcome` `unknown`. The consume
+  wire now also declares the 410 `expired` and 403 `risk_denied` and
+  `signup_disabled` answers it already sent. Localized consume
+  catalogs must now also hold `identity.magic-link.consume.unknown`.
+
 - A TOTP continuation challenge may expire up to five minutes plus
   `identity.MaximumStampLead` after the host clock, so a database clock
   slightly ahead of the host no longer answers 503 for a five-minute

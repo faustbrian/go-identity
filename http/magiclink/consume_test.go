@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -656,5 +657,76 @@ func TestConsumeExpiryAtResponseCommitWithholdsCredentials(t *testing.T) {
 	var response magiclinkhttp.ConsumeResponse
 	if json.Unmarshal(out.Body.Bytes(), &response) != nil || out.Code != 503 || response.SignedIn || response.CommitOutcome != "committed" || response.SessionID != "" || len(out.Result().Cookies()) != 0 || out.Header().Get("X-CSRF-Token") != "" || owner.calls != 1 {
 		t.Fatal("expired response commitment delivered credentials or lost known commit", out.Code)
+	}
+}
+
+// The published consume wire declares every answer the handler sends: the
+// authenticated expiry 410, the risk and disabled-signup 403s and the
+// pending 202 validate against it.
+func TestConsumeExpiredAndPendingAnswersMatchTheWire(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		result func(*testing.T, magiclinkhttp.ConsumeConfig) func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error)
+	}{
+		{"expired", http.StatusGone, func(*testing.T, magiclinkhttp.ConsumeConfig) func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+			return func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+				return magiclink.ConsumeResult{}, magiclink.ExpiredError{}
+			}
+		}},
+		{"risk_denied", http.StatusForbidden, func(*testing.T, magiclinkhttp.ConsumeConfig) func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+			return func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+				return magiclink.ConsumeResult{}, magiclink.RiskDeniedError{}
+			}
+		}},
+		{"signup_disabled", http.StatusForbidden, func(*testing.T, magiclinkhttp.ConsumeConfig) func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+			return func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+				return magiclink.ConsumeResult{}, magiclink.SignupDisabledError{}
+			}
+		}},
+		{"unknown", http.StatusAccepted, func(t *testing.T, c magiclinkhttp.ConsumeConfig) func(magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+			return func(r magiclink.ConsumeRequest) (magiclink.ConsumeResult, error) {
+				out := consumingIssuance(t, c, r)
+				out.Outcome = identity.CommitOutcomeUnknown
+				out.Session.CommitOutcome = out.Outcome
+				return out, nil
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, w, body := consumeFixture(t)
+			w.result = tc.result(t, c)
+			feature, e := magiclinkhttp.NewFeature(magiclinkhttp.FeatureConfig{Consume: &c})
+			if e != nil {
+				t.Fatal(e)
+			}
+			h, doc, e := identityhttp.NewDocumentedHandler(context.Background(), identityhttp.DocumentConfig{Title: "Consume", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+			if e != nil {
+				t.Fatal(e)
+			}
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, consumeRequest(body))
+			if out.Code != tc.status || !strings.Contains(out.Body.String(), `"error":"`+map[string]string{"expired": "expired", "risk_denied": "risk_denied", "signup_disabled": "signup_disabled", "unknown": "unknown"}[tc.name]+`"`) {
+				t.Fatal("unexpected consume status or code", out.Code, out.Body.String())
+			}
+			parsed, e := openapi.ParseJSON(context.Background(), bytes.NewReader(doc.JSON()), parse.DefaultLimits())
+			if e != nil {
+				t.Fatal(e)
+			}
+			schema := parsed.Raw()
+			for _, key := range []string{"paths", "/v1/magic-link/consume", "post", "responses", strconv.Itoa(tc.status), "content", "application/json", "schema"} {
+				var ok bool
+				if schema, ok = schema.Lookup(key); !ok {
+					t.Fatal("the wire does not declare the answer", tc.status, key)
+				}
+			}
+			instance, e := parse.JSON(context.Background(), bytes.NewReader(out.Body.Bytes()), parse.DefaultLimits())
+			if e != nil {
+				t.Fatal(e)
+			}
+			if report, e := validate.SchemaInstance(context.Background(), parsed, schema, instance, validate.InstanceOptions{Direction: validate.DirectionResponse}); e != nil || !report.Valid() {
+				t.Fatal("actual consume answer contradicts the wire schema", tc.status, out.Body.String(), e)
+			}
+		})
 	}
 }

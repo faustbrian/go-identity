@@ -24,7 +24,7 @@ func consumeErrorLocalization(t *testing.T) *magiclinkhttp.ConsumeLocalizationCo
 	config := &magiclinkhttp.ConsumeLocalizationConfig{DefaultLocale: "en"}
 	for _, locale := range []string{"en", "fi"} {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "replay", "superseded", "expired"} {
+		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "replay", "superseded", "expired", "unknown"} {
 			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.magic-link.consume." + code), Template: locale + ": " + code})
 		}
 		catalog, err := i18n.NewCatalog(locale, messages)
@@ -116,8 +116,12 @@ func TestConsumeErrorLocalizationPreservesNativeMachineSemantics(t *testing.T) {
 		{"source-outage", 503, "unavailable", "none", "", 1, 0, 1},
 		{"denied", 403, "denied", "not_committed", "", 1, 1, 2},
 		{"conflict", 409, "conflict", "conflict", "", 1, 1, 2},
-		{"in-progress", 409, "in_progress", "in_progress", "2", 1, 1, 2},
-		{"unknown", 503, "unavailable", "unknown", "", 1, 1, 2},
+		{"in-progress", http.StatusAccepted, "in_progress", "in_progress", "2", 1, 1, 2},
+		{"unknown", http.StatusAccepted, "unknown", "unknown", "", 1, 1, 2},
+		{"unknown-outage", http.StatusAccepted, "unknown", "unknown", "", 1, 1, 2},
+		{"unknown-typed", http.StatusAccepted, "unknown", "unknown", "", 1, 1, 2},
+		{"in-progress-typed", http.StatusAccepted, "in_progress", "in_progress", "3", 1, 1, 2},
+		{"unknown-superseded", 409, "superseded", "unknown", "", 1, 1, 2},
 		{"replay", 409, "replay", "committed", "", 1, 1, 2},
 		{"superseded", 409, "superseded", "committed", "", 1, 1, 2},
 		{"committed-error", 503, "unavailable", "committed", "", 1, 1, 2},
@@ -146,6 +150,18 @@ func TestConsumeErrorLocalizationPreservesNativeMachineSemantics(t *testing.T) {
 					case "replay":
 						out.Session.Replayed = true
 					case "superseded":
+						return out, magiclink.SupersededError{}
+					case "unknown-outage", "unknown-typed", "unknown-superseded", "in-progress-typed":
+						out.Outcome = identity.CommitOutcomeUnknown
+						out.Session.CommitOutcome = out.Outcome
+						switch scenario.name {
+						case "unknown-outage":
+							return out, identity.UnavailableError{}
+						case "unknown-typed":
+							return out, identity.UnknownCommitError{CommandID: r.CommandID}
+						case "in-progress-typed":
+							return out, identity.InProgressError{CommandID: r.CommandID, RetryAfter: 2500 * time.Millisecond}
+						}
 						return out, magiclink.SupersededError{}
 					case "committed-error":
 						return out, errors.New("private native account diagnostic")
