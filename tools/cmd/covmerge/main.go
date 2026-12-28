@@ -16,7 +16,8 @@
 // lines is dropped before coverage is computed. An entry without a reason, an
 // entry that matches no block (stale), a block that only partly overlaps an
 // entry, a covered block inside an entry, or a block matched by two entries
-// is an error, so the list cannot silently drift from the code it names.
+// fails the run with -enforce and is reported as a warning without it, so
+// the list cannot silently drift from the code it names.
 package main
 
 import (
@@ -66,8 +67,8 @@ func run(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce bool
 		}
 	}
 	// An exclusion error still yields the unexcluded report and merged
-	// profiles, so a report-only run keeps its artifacts; the error then
-	// fails the run.
+	// profiles. It fails the run only with -enforce; a report-only run warns,
+	// so a stale entry never blanks a scheduled report.
 	var exclusionErr error
 	if exclusionsFile != "" {
 		entries, err := readExclusions(exclusionsFile)
@@ -89,6 +90,10 @@ func run(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce bool
 	}
 	if err := report(w, modules, blocks, floors, out, enforce); err != nil {
 		return errors.Join(err, exclusionErr)
+	}
+	if exclusionErr != nil && !enforce {
+		fmt.Fprintf(w, "\nExclusions not applied: %v\n", exclusionErr)
+		return nil
 	}
 	return exclusionErr
 }

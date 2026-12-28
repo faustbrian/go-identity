@@ -131,13 +131,19 @@ func TestExclusionsRefuseStaleUnreasonedOverlappingOrDuplicateEntries(t *testing
 		exclusions := filepath.Join(root, "exclusions")
 		writeFile(t, exclusions, test.entries)
 		var b strings.Builder
-		err := run(&b, root, "", exclusions, "", false, []string{profile})
+		err := run(&b, root, "", exclusions, "", true, []string{profile})
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Fatal(name, "exclusion not refused by its own guard", err)
 		}
-		// The unexcluded report is still written for report-only runs.
+		// The unexcluded report is still written.
 		if !strings.Contains(b.String(), "| . | 3 |") {
 			t.Fatal(name, "refused exclusions suppressed the report", b.String())
+		}
+		// Without -enforce a report-only run warns instead of failing.
+		b.Reset()
+		if err := run(&b, root, "", exclusions, "", false, []string{profile}); err != nil ||
+			!strings.Contains(b.String(), "Exclusions not applied:") || !strings.Contains(b.String(), test.want) {
+			t.Fatal(name, "report-only run did not warn", err, b.String())
 		}
 	}
 }
