@@ -365,9 +365,7 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 }
 
 // proveReferenceOrganizationMFADeletion deletes an organization of a
-// TOTP-enrolled owner: the plan and the admission each spend a delete-bound
-// step-up, a password proof is refused for that owner, and the reconciler
-// closes the deletion.
+// TOTP-enrolled owner through proveReferenceOrganizationFactorDeletion.
 func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, c reference.StoreConfiguration) {
 	t.Helper()
 	// A TOTP-enrolled owner within the velocity budget: enrollment, sign-in
@@ -382,7 +380,7 @@ func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f 
 		func(human organizationTestHuman, id mfa.FactorID, _ string) { signedIn, factor = human, id })
 	owner := organizationHumanFromSession(t, ctx, sessions, ownerCookies, ownerCSRF)
 	next := signedIn.totpNextAt
-	stepUp := func(purpose organization.Operation) proofauth.ReauthenticationProof {
+	stepUp := func(purpose organization.Operation) string {
 		t.Helper()
 		select {
 		case <-time.After(time.Until(next)):
@@ -391,8 +389,19 @@ func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f 
 		}
 		next = next.Add(30 * time.Second)
 		_, proof := prepareReferenceNativeTOTPProofOriginForPurpose(t, ctx, f, features, signedIn, factor, passwordMFAFixtureCode(signedIn.totpSecret, next), origin, proofauth.Purpose(purpose))
-		return proof
+		return string(proof.Proof.ID)
 	}
+	proveReferenceOrganizationFactorDeletion(t, ctx, f, features, workers, client, base, origin, messages, c, owner, stepUp, "TOTP", true)
+}
+
+// proveReferenceOrganizationFactorDeletion deletes an organization of an
+// MFA-enrolled owner whose kind step-up (TOTP or OTP) stepUp returns: the
+// plan and the admission each spend a delete-bound step-up, a password proof
+// is refused for that owner, and the reconciler closes the deletion. With
+// plain, a non-enrolled owner in the same graph then deletes with password
+// proofs.
+func proveReferenceOrganizationFactorDeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, c reference.StoreConfiguration, owner organizationTestHuman, stepUp func(organization.Operation) string, kind string, plain bool) {
+	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	client = &transport
@@ -500,7 +509,7 @@ func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f 
 	}
 	code, created := mutate("/v1/organization/create", map[string]any{"name": "MFA Deletion Organization", "slug": "reference-deletion"}, "org-mfa-deletion-create")
 	if code != http.StatusOK || !created.Committed {
-		t.Fatal("a TOTP-enrolled owner could not create the organization", code, created.Error)
+		t.Fatal("an MFA-enrolled owner could not create the organization", kind, code, created.Error)
 	}
 	org := organization.ID(created.OrganizationID)
 	// When the delivery consumer is composed, the owner invites the privacy
@@ -526,7 +535,7 @@ func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f 
 	}
 	// The journey's lifecycle helper targets its own organization; this one
 	// archives through mutate with the delete organization's ID.
-	code, archived := mutate("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "reason": "operator-request", "proofID": string(stepUp(organization.Archive).Proof.ID)}, "org-mfa-deletion-archive")
+	code, archived := mutate("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "reason": "operator-request", "proofID": stepUp(organization.Archive)}, "org-mfa-deletion-archive")
 	if code != http.StatusOK || !archived.Committed {
 		t.Fatal("archive before deletion", code, archived.Error)
 	}
@@ -552,25 +561,28 @@ func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f 
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT version FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$2`, otpTenant, string(org)).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	// A password/TOTP owner never holds a password proof for delete: native
+	// A password/MFA owner never holds a password proof for delete: native
 	// password verification denies factor sessions by design (see
 	// sessionpg.OriginalSessionAdmission), so it refuses issuance with 403.
 	// The plan's refusal of a password proof from such a session is proven
 	// by go-organization's deletion preparation tests.
 	if status, proof := passwordProof(owner, organization.Delete); status != http.StatusForbidden || proof != "" {
-		t.Fatal("password verification did not deny the TOTP-enrolled owner's session", status, proof != "")
+		t.Fatal("password verification did not deny the MFA-enrolled owner's session", kind, status, proof != "")
 	}
-	code, wire := post("/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": version, "proofID": string(stepUp(organization.Delete).Proof.ID)}, "org-mfa-deletion-plan")
+	code, wire := post("/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": version, "proofID": stepUp(organization.Delete)}, "org-mfa-deletion-plan")
 	var plan organizationhttp.DeletionPlanResponse
 	if code != http.StatusOK || json.Unmarshal(wire, &plan) != nil || plan.OrganizationID != org {
-		t.Fatal("a TOTP-enrolled owner could not retain the deletion plan with a delete step-up", code, string(wire))
+		t.Fatal("an MFA-enrolled owner could not retain the deletion plan with a delete step-up", kind, code, string(wire))
 	}
-	code, wire = post("/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": string(stepUp(organization.Delete).Proof.ID)}, "org-mfa-deletion-delete")
+	code, wire = post("/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": stepUp(organization.Delete)}, "org-mfa-deletion-delete")
 	var admitted organizationhttp.MutationResponse
 	if code != http.StatusOK || json.Unmarshal(wire, &admitted) != nil || !admitted.Committed || admitted.Cascade == nil || admitted.Cascade.Status != "deletion-pending" {
-		t.Fatal("a TOTP-enrolled owner could not admit the deletion with a delete step-up", code, string(wire))
+		t.Fatal("an MFA-enrolled owner could not admit the deletion with a delete step-up", kind, code, string(wire))
 	}
 	proveReferenceOrganizationDeletionClosure(t, ctx, f, features, org, plan, invitations, admin)
+	if !plain {
+		return
+	}
 	proveReferenceOrganizationMFAGraphPasswordDeletion(t, ctx, f, client, base, origin, features, workers, messages, admin, passwordProof, postAs)
 }
 

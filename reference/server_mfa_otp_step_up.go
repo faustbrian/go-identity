@@ -18,7 +18,7 @@ import (
 // authenticated X-MFA-Variant: step-up arms of the OTP send and verify
 // routes. MFAOTPEnrollment.ActiveStepUp, sessions and the shared strict
 // rate owner are required. Purposes must be ones the native OTP step-up
-// issues; organization deletion stays TOTP-only. Origins must be exact
+// issues, deletion included where it is composed. Origins must be exact
 // native allowed origins; namespace/key retain stable shared quota identity.
 type HTTPMFAOTPActiveStepUpConfiguration struct {
 	Purposes              []auth.Purpose
@@ -76,7 +76,7 @@ func composeMFAOTPActiveStepUpHTTP(c StoreConfiguration, owner *mfaOTPEnrollment
 		issued := slices.Contains(native.AllowedPurposes, purpose) || len(native.AllowedPurposes) == 0 && purpose == "identity.mfa.factor-update"
 		switch purpose {
 		case "identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate":
-		case "identity.organization.archive", "identity.organization.restore", "identity.organization.owner-transfer":
+		case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
 			issued = slices.Contains(native.OrganizationActions, purpose)
 		default:
 			return nil, invalid

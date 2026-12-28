@@ -73,9 +73,9 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 	if c.MFAOTPEnrollment == nil {
 		return nil, nil
 	}
-	// Organization deletion stays TOTP-only until its OTP profile exists; an
-	// OTP step-up that selects it is refused before any other check.
-	if active := c.MFAOTPEnrollment.ActiveStepUp; active != nil && slices.Contains(active.Native.OrganizationActions, auth.Purpose("identity.organization.delete")) {
+	// Only organization deletion spends a delete proof, so the OTP step-up
+	// issues one only beside it.
+	if active := c.MFAOTPEnrollment.ActiveStepUp; active != nil && slices.Contains(active.Native.OrganizationActions, auth.Purpose("identity.organization.delete")) && (c.Organization == nil || c.Organization.Deletion == nil) {
 		return nil, identity.InvalidInputError{Field: "reference_mfa_otp_organization_delete"}
 	}
 	// The graph supplies the one shared FactorProfiles selection.

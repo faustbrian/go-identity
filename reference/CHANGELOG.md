@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An OTP-enrolled organization owner can delete organizations. With
+  organization deletion composed, the OTP step-up may select
+  `identity.organization.delete`, and the deletion plan and admission use
+  its OTP profile (`DeletionPlanConfig.OTPPrimary`). The HTTP OTP step-up
+  arms may select delete. Without deletion composed, a delete selection is
+  still refused as `reference_mfa_otp_organization_delete`.
+
 - The signup, password change, password reset and phone reset output
   dispositions can now be enabled in any order relative to the MFA and other
   preparation dispositions: selecting signup output after MFA completion no
@@ -38,7 +45,7 @@
 - `StoreConfiguration.HTTPMFAOTPActiveStepUp` selects the authenticated
   `X-MFA-Variant: step-up` arms of `POST /v1/mfa/otp-send` and
   `POST /v1/mfa/otp-verify` over the graph's OTP step-up. Its purposes must
-  be ones the native OTP step-up issues (never organization deletion) and
+  be ones the native OTP step-up issues and
   its origins native allowed origins. The verify arm keeps its own
   challenge quota (`VerificationNamespace`, `VerificationKey`); sends use
   the shared HTTP rate.

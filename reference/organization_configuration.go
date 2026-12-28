@@ -450,17 +450,28 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if state.teams {
 		state.teamsNative, state.teamLifecycle = service, n.Core.Teams.LifecycleVersion == 1
 	}
+	// In a password/MFA graph an MFA-enrolled owner deletes with the
+	// delete-bound TOTP or OTP step-up, as for archive and restore.
+	var deletionTOTP, deletionOTP *passwordpg.ActionPrimarySource
+	if n.Deletion != nil {
+		if deletionTOTP, err = totpPrimary(n.Deletion.Primary); err != nil {
+			return nil, err
+		}
+		if deletionOTP, err = otpPrimary(n.Deletion.Primary); err != nil {
+			return nil, err
+		}
+	}
 	if n.Lifecycle != nil || n.OwnerTransfer != nil {
 		state.actionProofs = proofs.proofs
 		if mfa {
 			resolver := organizationActionProofs{password: proofs.proofs}
-			if admission.ArchiveTOTPPrimary != nil || admission.RestoreTOTPPrimary != nil || admission.OwnerTransferTOTPPrimary != nil {
+			if admission.ArchiveTOTPPrimary != nil || admission.RestoreTOTPPrimary != nil || admission.OwnerTransferTOTPPrimary != nil || deletionTOTP != nil {
 				resolver.factors, err = mfapg.NewFactorVerificationSource(d.PostgreSQL, min(n.Core.MaximumDuration, 5*time.Second))
 				if err != nil {
 					return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
 				}
 			}
-			if admission.ArchiveOTPPrimary != nil || admission.RestoreOTPPrimary != nil || admission.OwnerTransferOTPPrimary != nil {
+			if admission.ArchiveOTPPrimary != nil || admission.RestoreOTPPrimary != nil || admission.OwnerTransferOTPPrimary != nil || deletionOTP != nil {
 				resolver.otpFactors, err = mfapg.NewOTPFactorVerificationSource(d.PostgreSQL, min(n.Core.MaximumDuration, 5*time.Second))
 				if err != nil {
 					return nil, identity.InvalidInputError{Field: "reference_organization_otp_primary"}
@@ -476,13 +487,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		state.transferAudience, state.transferProofs = n.Core.OwnerTransferAudience, proofs.proofs
 	}
 	if n.Deletion != nil {
-		// In a password/TOTP graph a TOTP-enrolled owner deletes with the
-		// delete-bound TOTP step-up, as for archive and restore.
-		deletionTOTP, err := totpPrimary(n.Deletion.Primary)
-		if err != nil {
-			return nil, err
-		}
-		if state.deletion, err = composeOrganizationDeletion(c, profiles, d.PostgreSQL, d.EnvelopeKeys, sessions, n, proofs, operations, deletionTOTP); err != nil {
+		if state.deletion, err = composeOrganizationDeletion(c, profiles, d.PostgreSQL, d.EnvelopeKeys, sessions, n, proofs, operations, deletionTOTP, deletionOTP); err != nil {
 			return nil, err
 		}
 	}

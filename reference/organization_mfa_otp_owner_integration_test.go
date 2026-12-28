@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -42,6 +43,21 @@ func TestReferencePostgresOrganizationMFAOTPOwnerHTTPS(t *testing.T) {
 	}
 }
 
+// TestReferencePostgresOrganizationMFAOTPDeletionHTTPS proves organization
+// deletion in an OTP-only graph: an OTP-enrolled owner archives, retains the
+// plan and admits the deletion with delete-bound OTP step-ups over HTTPS, a
+// password proof is refused for that owner, and the deletion closes.
+func TestReferencePostgresOrganizationMFAOTPDeletionHTTPS(t *testing.T) {
+	called := false
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, mfaOTPEnrollment: true, mfaOTPActive: true,
+		organizationMFAOTPOwner: true, organizationOTPOwnerCalled: &called, organizationDeletion: true,
+	}, true)
+	if !called {
+		t.Fatal("the OTP deletion journey never received an OTP-completed session")
+	}
+}
+
 // configureReferenceOrganizationMFAOTPOwner selects the OTP owner profiles:
 // the OTP step-up issues the owner actions' proofs, and the action audiences
 // are the step-up's own, which its proofs carry. Single-factor owners keep
@@ -72,6 +88,18 @@ func configureReferenceOrganizationMFAOTPOwner(c *reference.StoreConfiguration) 
 		targets = append(targets, passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: string(action), Audience: audience})
 	}
 	c.PasswordVerification.Native.Targets = targets
+	if d := c.Organization.Deletion; d != nil {
+		// Deletion joins the owner actions: an OTP-enrolled owner deletes
+		// with a delete-bound OTP step-up under the same audience.
+		deletion := *d
+		deletion.Primary.Audience, deletion.Profile.ProofAudience = audience, audience
+		c.Organization.Deletion = &deletion
+		stepUp.Native.OrganizationActions = append(stepUp.Native.OrganizationActions, proofauth.Purpose(organization.Delete))
+		c.HTTPMFAOTPActiveStepUp.Purposes = append(c.HTTPMFAOTPActiveStepUp.Purposes, proofauth.Purpose(organization.Delete))
+		c.PasswordVerification.Native.Targets = append(slices.DeleteFunc(c.PasswordVerification.Native.Targets, func(target passwordpg.ReauthenticationTarget) bool {
+			return target.Action == string(organization.Delete)
+		}), passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: string(organization.Delete), Audience: audience})
+	}
 }
 
 func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrfWire string, factor mfa.FactorID, user identity.UserID, messages <-chan string) {
@@ -79,9 +107,11 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 	if f.organizationOTPOwnerCalled != nil {
 		*f.organizationOTPOwnerCalled = true
 	}
-	// Deletion stays TOTP-only: an OTP step-up that would issue delete proofs
-	// is refused at composition, so no OTP delete proof can exist.
-	if f.organizationOTPOwnerDeps != nil {
+	// Only organization deletion spends a delete proof: without it, an OTP
+	// step-up that would issue delete proofs is refused at composition.
+	if f.config.Organization.Deletion != nil {
+		// The deletion graph selects delete proofs beside deletion.
+	} else if f.organizationOTPOwnerDeps != nil {
 		candidate := f.config
 		stepUp := *candidate.MFAOTPEnrollment.ActiveStepUp
 		stepUp.Native.OrganizationActions = append(slices.Clone(stepUp.Native.OrganizationActions), proofauth.Purpose(organization.Delete))
@@ -110,7 +140,6 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 	if owner.user != user {
 		t.Fatal("the OTP-completed session belongs to another user")
 	}
-	member := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "org-otp-owner-member")
 	sends := 0
 	var lastSend time.Time
 	// stepUpPost posts one OTP step-up request through the real HTTP route
@@ -159,6 +188,10 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		"unselected purpose":   {"step-up", csrfWire, "identity.mfa.disable", http.StatusBadRequest},
 		"foreign synchronizer": {"step-up", strings.Repeat("A", 43), string(organization.Archive), http.StatusForbidden},
 	} {
+		if name == "organization delete" && f.config.Organization.Deletion != nil {
+			// Beside deletion the step-up sends delete challenges.
+			continue
+		}
 		if code, out := stepUpPost("/v1/mfa/otp-send", c.variant, c.csrf, map[string]any{"factorID": string(factor), "channel": "email", "purpose": c.purpose}, "reference-org-otp-owner-refused-"+strings.ReplaceAll(name, " ", "-")); code != c.status || out["challengeID"] != nil {
 			t.Fatal("an OTP step-up refusal answered otherwise", name, code, out)
 		}
@@ -178,7 +211,7 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		}
 		sends++
 		lastSend = time.Now()
-		key := "reference-org-otp-owner-send-" + string(purpose)
+		key := fmt.Sprintf("reference-org-otp-owner-send-%d-%s", sends, purpose)
 		sendBody := map[string]any{"factorID": string(factor), "channel": "email", "purpose": string(purpose)}
 		code, sent := stepUpPost("/v1/mfa/otp-send", "step-up", csrfWire, sendBody, key)
 		if code != http.StatusOK || sent["commandID"] == nil || sent["challengeID"] != sent["commandID"] || sent["deliveryState"] != "queued" {
@@ -218,6 +251,26 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		}
 		return proofauth.ReauthenticationProof{Proof: proofauth.Proof{ID: proofauth.ProofID(command)}}
 	}
+	if f.config.Organization.Deletion != nil {
+		// The deletion graph proves deletion alone, with three OTP step-ups:
+		// archive, the plan and the admission. Its OTP enrollment journey
+		// and the privacy administrator spend the five signups per network
+		// and hour (rate.signup), so the non-enrolled owner's password
+		// deletion, the same password profile, is proven by the TOTP
+		// deletion graph (TestReferencePostgresOrganizationMFADeletionHTTPS,
+		// proveReferenceOrganizationMFAGraphPasswordDeletion) instead.
+		proveReferenceOrganizationFactorDeletion(t, ctx, f, features, workers, client, base, origin, messages, f.config, owner, func(op organization.Operation) string {
+			return string(otpProof(op).Proof.ID)
+		}, "OTP", false)
+		if sends != 3 {
+			t.Fatal("unexpected OTP deletion step-up sends", sends)
+		}
+		return
+	}
+	// The member joins only the owner action journey: with it, the deletion
+	// graph's privacy administrator would be a sixth signup from this
+	// network within the hour, over rate.signup.
+	member := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "org-otp-owner-member")
 	mutateAs := func(h organizationTestHuman, path string, body map[string]any, key string) (int, organizationhttp.MutationResponse) {
 		t.Helper()
 		wire, err := json.Marshal(body)

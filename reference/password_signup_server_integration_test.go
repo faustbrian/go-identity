@@ -2397,8 +2397,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceOrganizationDeletion(t, &c)
 		}
 	}
-	if extensions.organizationDeletion && extensions.organizationMFAOwner {
-		// The TOTP owner profiles select the lifecycle and its proofs.
+	if extensions.organizationDeletion && (extensions.organizationMFAOwner || extensions.organizationMFAOTPOwner) {
+		// The TOTP or OTP owner profiles select the lifecycle and its proofs.
 		configureReferenceOrganizationDeletion(t, &c)
 	}
 	if extensions.anonymizeOneTap {
@@ -3635,7 +3635,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationDeletion {
 		proveReferenceOrganizationDeletionSelection(t, c, deps)
-		if !extensions.organizationMFAOwner {
+		if !extensions.organizationMFAOwner && !extensions.organizationMFAOTPOwner {
 			proveReferenceOrganizationDeletionEntryPointManifest(t, c, deps, origin)
 		}
 	}
