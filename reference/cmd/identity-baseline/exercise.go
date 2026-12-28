@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -81,7 +82,7 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 		}
 		result, err := requestClient.Do(request) // #nosec G704 -- the request built above for the operator-configured origin.
 		if err != nil {
-			return response{}, errLocalProfile
+			return response{}, exerciseTransportError(err)
 		}
 		payload, readErr := io.ReadAll(io.LimitReader(result.Body, 16385))
 		closeErr := result.Body.Close()
@@ -93,7 +94,10 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 	issue := func(method string) (sessionhttp.PreAuthResponse, error) {
 		result, err := call(http.MethodPost, "/v1/session/preauth-issue", map[string]string{"method": method}, "", "", nil)
 		var flow sessionhttp.PreAuthResponse
-		if err != nil || result.status != 200 || json.Unmarshal(result.body, &flow) != nil || !flow.Issued {
+		if err != nil {
+			return flow, err
+		}
+		if result.status != 200 || json.Unmarshal(result.body, &flow) != nil || !flow.Issued {
 			return flow, errLocalProfile
 		}
 		return flow, nil
@@ -125,7 +129,10 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 		}
 		result, err := call(http.MethodPost, "/v1/password/signin", map[string]any{"flowID": string(flow.FlowID), "identifier": address, "password": candidate, "callbackURL": callback}, "", "", nil)
 		var signed passwordhttp.SigninResponse
-		if err != nil || json.Unmarshal(result.body, &signed) != nil {
+		if err != nil {
+			return response{}, signed, err
+		}
+		if json.Unmarshal(result.body, &signed) != nil {
 			return response{}, signed, errLocalProfile
 		}
 		return result, signed, nil
@@ -169,7 +176,7 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 		originalSessionID := signed.SessionID
 		additional, additionalSignin, err := login(password)
 		if err != nil || additional.status != 200 || !additionalSignin.SignedIn || additionalSignin.SessionID == originalSessionID || len(additional.cookie) != 1 {
-			return fmt.Errorf("additional original signin status %d: %w", additional.status, errLocalProfile)
+			return fmt.Errorf("additional original signin status %d: %w", additional.status, exerciseFailure(err))
 		}
 		// Confirm the exact saved original bearer is usable before reset, then
 		// prove denial after the committed native mutation, independently of jars.
@@ -288,7 +295,7 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 		first := retained
 		additional, second, err := login(password)
 		if err != nil || additional.status != 200 || !second.SignedIn || second.SessionID == signed.SessionID || len(additional.cookie) != 1 {
-			return fmt.Errorf("change second-session signin status %d: %w", additional.status, errLocalProfile)
+			return fmt.Errorf("change second-session signin status %d: %w", additional.status, exerciseFailure(err))
 		}
 		csrf = additional.header.Get("X-CSRF-Token")
 		verify := func(candidate, purpose string, token string) (passwordhttp.VerificationResponse, response, error) {
@@ -457,4 +464,29 @@ func waitForBaselineLink(ctx context.Context, o options, recipient, expectedPath
 		case <-timer.C:
 		}
 	}
+}
+
+// errExerciseTimeout and errExerciseTransport classify a request that got no
+// response, so a failed walkthrough says whether it timed out. Neither carries
+// request data; both keep errLocalProfile in the chain.
+var (
+	errExerciseTimeout   = errors.New("baseline: exercise request timed out")
+	errExerciseTransport = errors.New("baseline: exercise request failed before a response")
+)
+
+func exerciseTransportError(err error) error {
+	var timeout interface{ Timeout() bool }
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout() {
+		return errors.Join(errLocalProfile, errExerciseTimeout)
+	}
+	return errors.Join(errLocalProfile, errExerciseTransport)
+}
+
+// exerciseFailure keeps a classified transport error and otherwise reports
+// the generic local profile failure.
+func exerciseFailure(err error) error {
+	if errors.Is(err, errExerciseTimeout) || errors.Is(err, errExerciseTransport) {
+		return err
+	}
+	return errLocalProfile
 }
