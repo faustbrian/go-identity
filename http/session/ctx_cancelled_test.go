@@ -293,7 +293,9 @@ func TestCommittedResultSurvivesTheHandlerDeadline(t *testing.T) {
 		}, `{"holdID":"hold-1","holdVersion":1,"auditID":"AAAAAAAAAAAAAAAAAAAAAQ"}`, http.StatusOK},
 		{"admin user anonymize unknown outcome", func(t *testing.T) (http.Handler, *http.Request, func() int) {
 			n, _, c := anonymizeFixture(t)
-			n.change = func(r *identity.CommandResult) { r.Outcome, r.UserAnonymize, r.AuditEventID = identity.CommitOutcomeUnknown, nil, "" }
+			n.change = func(r *identity.CommandResult) {
+				r.Outcome, r.UserAnonymize, r.AuditEventID = identity.CommitOutcomeUnknown, nil, ""
+			}
 			n.err = identity.UnknownCommitError{CommandID: adminStatusCommand}
 			c.Native, c.MaximumDuration = waitAfterAnonymize{n}, bound
 			f, err := sessionhttp.NewAdminUserAnonymizeFeature(c)
