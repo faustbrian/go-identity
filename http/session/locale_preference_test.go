@@ -283,6 +283,7 @@ func TestLocalePreferencePreservesDistinctNativeFailureIntent(t *testing.T) {
 		code    int
 		machine string
 	}{
+		{"input", sessionhttp.LocalePreferenceInputError{}, 400, "invalid_request"},
 		{"absent", sessionhttp.LocalePreferenceNotFoundError{}, 404, "preference_absent"},
 		{"denied", sessionhttp.LocalePreferenceDeniedError{}, 403, "denied"},
 		{"conflict", sessionhttp.LocalePreferenceConflictError{}, 409, "conflict"},
@@ -298,6 +299,26 @@ func TestLocalePreferencePreservesDistinctNativeFailureIntent(t *testing.T) {
 				t.Fatalf("status=%d calls=%d body=%s", w.Code, n.calls, w.Body.String())
 			}
 		})
+	}
+}
+
+// Each native category carries a stable, provider-free diagnostic.
+func TestLocalePreferenceErrorsCarryStableDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{sessionhttp.LocalePreferenceInputError{}, "identity.http.i18n.invalid_request"},
+		{sessionhttp.LocalePreferenceNotFoundError{}, "identity.http.i18n.preference_absent"},
+		{sessionhttp.LocalePreferenceDeniedError{}, "identity.http.i18n.denied"},
+		{sessionhttp.LocalePreferenceConflictError{}, "identity.http.i18n.conflict"},
+		{sessionhttp.LocalePreferenceUnavailableError{}, "identity.http.i18n.unavailable"},
+		{sessionhttp.LocalePreferenceOutcomeUnknownError{}, "identity.http.i18n.outcome_unknown"},
+		{sessionhttp.LocalePreferenceRateLimitedError{RetryAfter: time.Second}, "identity.http.i18n.rate_limited"},
+	} {
+		if got := tc.err.Error(); got != tc.want {
+			t.Fatalf("%T diagnostic %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }
 
