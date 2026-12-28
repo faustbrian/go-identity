@@ -62,6 +62,14 @@ func TestReferencePostgresOrganizationDeletionWithSCIMHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, organizationDeletionSCIM: true, postgresBaseline: true})
 }
 
+// With enterprise OIDC sign-in composed, the reconciler runs the sso
+// consumer itself: it erases the organization's enterprise credential and
+// token custody, acknowledges, and the deletion moves from pending to
+// deleted.
+func TestReferencePostgresOrganizationDeletionWithEnterpriseSSOHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, enterpriseOIDC: true, postgresBaseline: true})
+}
+
 func TestReferencePostgresOrganizationDeletionWithPasskeyPasswordHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organization: true, organizationLifecycle: true, organizationDeletion: true, passkey: true, postgresBaseline: true})
 }
@@ -167,6 +175,7 @@ func configureReferenceOrganizationDeletion(t *testing.T, c *reference.StoreConf
 			DeliveryAuditPolicyID: "reference-organization-deletion", DeliveryAuditPolicyVersion: 1,
 			SCIMEvidenceKey: referenceDeletionKey(55), SCIMOrganizationEvidenceKey: referenceDeletionKey(56), SCIMBatchLimit: 50,
 			AuditEvidenceKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: referenceDeletionAuditKey}, AuditEvidenceKeyVersion: 7, ImpersonationEvidenceKey: referenceDeletionKey(53),
+			SSOEvidenceKey: referenceDeletionKey(58), SSOEvidenceKeyVersion: 1,
 			ExternalConsumerKeys: referenceExternalConsumerKeys(*c)},
 	}
 	selectUser := c.PasswordSignup.Native.SelectUser

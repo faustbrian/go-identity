@@ -29,6 +29,7 @@ import (
 	organization "github.com/faustbrian/go-organization"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
 // OrganizationDeletionConfiguration selects native organization deletion up
@@ -130,6 +131,18 @@ type OrganizationDeletionClosureConfiguration struct {
 	// ImpersonationEvidenceKey seals the identity/impersonation consumer,
 	// required when Impersonation is composed.
 	ImpersonationEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	// SSOEvidenceKey seals the sso consumer, required when enterprise SSO is
+	// composed.
+	SSOEvidenceKey identity.LifecycleAcknowledgementEvidenceKey
+	// SSOEvidenceKeyVersion is SSOEvidenceKey's version.
+	SSOEvidenceKeyVersion uint32
+	// SSORevocation is the service actor that revokes a deleted
+	// organization's enterprise OAuth2 grants, required exactly when
+	// EnterpriseOAuth2.GrantRevocation is composed; there is no fallback to
+	// the grant owner's browser session. Provision it for
+	// identity.sso.organization-deletion.revoke-grant on resource
+	// identity.user.
+	SSORevocation *OrganizationDeletionSSORevocationConfiguration
 	// ExternalConsumerKeys holds the evidence keys, current and retained,
 	// of each composed consumer the reconciler does not run; such a consumer
 	// acknowledges through OrganizationDeletionClosure. Every one needs its
@@ -152,6 +165,7 @@ func organizationDeletionConsumerKeys(composed, reconciled []string, k Organizat
 		"authorization": k.AuthorizationEvidenceKey, "authorization/valkey": k.AuthorizationCacheEvidenceKey,
 		"oauth-server": k.OAuthServerEvidenceKey, "oauth-server/oidc": k.OIDCEvidenceKey, "identity/delivery": k.DeliveryEvidenceKey,
 		"scim": k.SCIMEvidenceKey, "scim/organization": k.SCIMOrganizationEvidenceKey, "identity/impersonation": k.ImpersonationEvidenceKey,
+		"sso": k.SSOEvidenceKey,
 	}
 	keys := make(map[string][]identity.LifecycleAcknowledgementEvidenceKey, len(composed))
 	for _, consumer := range reconciled {
@@ -239,8 +253,11 @@ type organizationDeletionState struct {
 	// scimCascade deletes the organization's SCIM connections; nil when
 	// Closure.SCIMCascade is not selected.
 	scimCascade *organizationDeletionSCIMCascade
-	mu          sync.Mutex
-	plans       *organizationpg.DeletionPlanService
+	// ssoRevocationEndpoints is the composed grant revocation's endpoint,
+	// where the sso consumer's service actor revokes.
+	ssoRevocationEndpoints []ssopg.ProviderGrantRevocationEndpoint
+	mu                     sync.Mutex
+	plans                  *organizationpg.DeletionPlanService
 }
 
 func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, envelopeKeys envelope.KeyProvider, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService, totp, otp *passwordpg.ActionPrimarySource) (*organizationDeletionState, error) {
@@ -272,9 +289,14 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 		d.Closure.AuthorizationEvidenceKey == zero || d.Closure.AuthorizationBatchLimit < 1 || d.Closure.AuthorizationBatchLimit > 1000 ||
 		slices.Contains(composed, "authorization/valkey") && d.Closure.AuthorizationCacheEvidenceKey == zero ||
 		slices.Contains(composed, "identity/impersonation") && d.Closure.ImpersonationEvidenceKey == zero ||
+		slices.Contains(composed, "sso") && (d.Closure.SSOEvidenceKey == zero || d.Closure.SSOEvidenceKeyVersion == 0) ||
 		slices.Contains(composed, "scim") && (d.Closure.SCIMEvidenceKey == zero || d.Closure.SCIMOrganizationEvidenceKey == zero || d.Closure.SCIMBatchLimit < 1 || d.Closure.SCIMBatchLimit > 1000) ||
 		d.Closure.AuditEvidenceKeyVersion == 0 || len(d.Closure.AuditEvidenceKeys) > 64 || d.Closure.AuditEvidenceKeys[d.Closure.AuditEvidenceKeyVersion] == zero {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
+	}
+	revocation := slices.Contains(composed, "sso") && c.EnterpriseOAuth2 != nil && c.EnterpriseOAuth2.GrantRevocation != nil
+	if revocation != (d.Closure.SSORevocation != nil) || d.Closure.SSORevocation != nil && d.Closure.SSORevocation.ActorID == "" {
+		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_sso_revocation"}
 	}
 	organizationKeys := c.APIKey != nil && c.APIKey.OrganizationOwned
 	if (organizationKeys && c.APIKey.OrganizationArchive == nil) != (d.Closure.APIKeyRevoker != nil) {
@@ -339,7 +361,7 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_organization_deletion_closure"}
 	}
-	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: reconciled, key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, oauth: oauth, delivery: deliveries, waivers: waivers, cascadeKey: d.CascadeKey}, nil
+	return &organizationDeletionState{operations: operations, config: config, holds: holds, closure: closure, composed: composed, reconciled: reconciled, key: d.Closure.EvidenceKey, tenant: d.Hold.Profile.TenantID, pool: pool, sessions: sessions, cache: cache, keys: d.Closure, sessionSchema: c.Session.Native.Execution.Repository.Schema, oauth: oauth, delivery: deliveries, waivers: waivers, cascadeKey: d.CascadeKey, ssoRevocationEndpoints: ssoOrganizationDeletionRevocationEndpoints(c)}, nil
 }
 
 func (s *organizationDeletionState) service(ctx context.Context) (*organizationpg.DeletionPlanService, error) {
@@ -637,7 +659,7 @@ var organizationDeletionModuleFields = map[string][]string{
 // composed; the rest stay pending until their consumer is wired.
 func organizationDeletionReconciledConsumers(composed []string, c StoreConfiguration) []string {
 	wired := map[string]bool{"organization": true, "identity/session": true, "identity/session/valkey": true, "identity/apikey": true, "identity/apikey/valkey": true,
-		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true, "identity/delivery": true, "identity/impersonation": true, "scim": true, "scim/organization": true}
+		"authorization": true, "authorization/valkey": true, "audit": true, "oauth-server": true, "oauth-server/oidc": true, "identity/delivery": true, "identity/impersonation": true, "scim": true, "scim/organization": true, "sso": true}
 	return slices.DeleteFunc(slices.Clone(composed), func(consumer string) bool { return !wired[consumer] })
 }
 
@@ -775,6 +797,9 @@ func (d *organizationDeletionState) reconcileConsumers(ctx context.Context, f Fe
 		if err = d.acknowledgeImpersonation(ctx, r, profile, event); err != nil {
 			return err
 		}
+	}
+	if err = d.reconcileSSO(ctx, f, r, profile, event, acknowledged); err != nil {
+		return err
 	}
 	if err = d.reconcileSCIM(ctx, f, r, profile, event, acknowledged); err != nil {
 		return err
