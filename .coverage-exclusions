@@ -2,16 +2,20 @@
 #   dir/file.go:Func@function+L#block[.N]  reason
 # Func is the enclosing function (Type.Method for a method), function a
 # fingerprint of its whole text, L the excluded line count and block their
-# fingerprint; .N numbers a repeated block. Any edit to Func drifts the entry,
-# so confirm the reason still holds and re-anchor it with
-# covmerge -print-anchors dir/file.go:start-end. Line-numbered entries are
-# refused. Each entry must match a whole uncovered profile block and carry a
-# reason.
+# fingerprint; .N numbers a repeated block. Any edit to Func drifts the entry.
+# To re-anchor it: find the block's lines in the edited file, confirm the
+# reason still holds, run
+#   (cd tools && GOWORK=off go run ./cmd/covmerge -root .. -print-anchors dir/file.go:START-END)
+# and paste the printed anchor over the old one, keeping the reason. Check
+# the whole file with
+#   (cd tools && GOWORK=off go run ./cmd/covmerge -root .. -check-anchors -exclusions ../.coverage-exclusions)
+# Line-numbered entries are refused. Each entry must match a whole uncovered
+# profile block and carry a reason.
 # Every change runs covmerge -check-anchors, which fails on a drifted,
 # ambiguous or line-numbered entry. Scheduled coverage runs also fail on a
 # stale, partial, covered or duplicate entry (-enforce-exclusions); floors
-# stay report-only. An entry for a module
-# with no profile in the run is skipped with a note. List only dead
+# stay report-only. An entry for a module with no profile in the run is
+# skipped with a note. List only dead
 # defensive checks no test can reach, never race guards reachable by chance.
 username/name.go:Policy.Restore@00d27b20+2#1b92a707.3  defensive re-validation: RestoreCanonical of a value Normalize just produced under the same profile cannot fail
 username/policy.go:newPolicy@88aeb5ff+2#42873674.2  NewNormalizationProfile with the package's fixed constant spec cannot fail
