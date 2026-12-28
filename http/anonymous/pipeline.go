@@ -51,7 +51,7 @@ func (p *browserPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	committed := false
 	protect := func(deliver bool) {
 		for name := range w.Header() {
-			if strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "X-Content-Type-Options") {
+			if strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Location") {
 				delete(w.Header(), name)
 			}
 		}
@@ -76,6 +76,14 @@ func (p *browserPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return status
 		}
 		if committed {
+			// A fresh result armed after an early middleware write was never
+			// delivered: withdraw its credentials and demote its body.
+			if a.fresh != nil {
+				a.cookies, a.csrf, a.fresh = nil, "", nil
+				if a.revoke != nil {
+					a.revoke()
+				}
+			}
 			return status
 		}
 		if a.fresh != nil && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || !a.fresh()) {
@@ -89,6 +97,9 @@ func (p *browserPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		protect(true)
 		committed = true
+		// The first commit decided delivery; only a result armed later is
+		// undelivered.
+		a.fresh = nil
 		return status
 	}
 	protect(true)
@@ -105,13 +116,28 @@ func (p *browserPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return next(b)
 			}
 		},
+		// A plain flush before any status carries no bytes and must not
+		// commit a 200 ahead of the result.
 		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
 			return func() {
+				if committed {
+					commit(http.StatusOK)
+					protect(true)
+					next()
+				}
+			}
+		},
+		// The error-returning flush still commits, so its writer's error
+		// reaches the caller; a result armed after it is withdrawn.
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
 				if !committed {
 					w.WriteHeader(commit(http.StatusOK))
+				} else {
+					commit(http.StatusOK)
 				}
 				protect(true)
-				next()
+				return next()
 			}
 		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {

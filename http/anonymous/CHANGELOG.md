@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Guest sign-in, upgrade and deletion never claim a result they did not
+  deliver. After operation middleware commits the response early (an
+  explicit flush still commits, so its writer's flush error propagates),
+  a later fresh result has its cookie and synchronizer withdrawn and its
+  body demoted to `unavailable`, with `commitOutcome` kept. The owner's
+  hook only demotes the body, so an issued guest session holds a token
+  nobody received; it is unusable and expires on its own.
+
 - Fix: guest sign-in and upgrade delivery judge the database-stamped
   session and its cookie at `Session.DeadlineInstant`, so a session stamped
   up to `identity.MaximumStampLead` ahead of this host is delivered instead
