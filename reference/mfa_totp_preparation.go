@@ -49,7 +49,7 @@ func (p *magicTOTPPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.W
 	if err != nil {
 		return err
 	}
-	if p.input.passkeyPrimary != nil || p.input.oauthPrimary != nil {
+	if p.input.passkeyPrimary != nil {
 		// Native passkey/factor writers lock the account before its browser.
 		// Preparation is read-only, so retain shared credential admission in
 		// that order without borrowing consumed-child Apply authority.
@@ -93,9 +93,6 @@ func (*magicTOTPPhase) GenerateFeaturePreparation(context.Context, identity.Comm
 func (p *magicTOTPPhase) sessionAuthority(id, family string) (session.AuthoritySnapshot, error) {
 	if p.input.passkeyPrimary != nil {
 		return p.passkeySessionAuthority(id, family)
-	}
-	if p.input.oauthPrimary != nil {
-		return p.oauthSessionAuthority(id, family)
 	}
 	q := p.directoryAdmission().Query
 	r := p.input.recipient
@@ -178,9 +175,6 @@ func (a *magicTOTPAdmission) Generate(ctx context.Context, generation uint64) ([
 	if p.input.passkeyPrimary != nil {
 		spec.Authentication = p.input.passkeyPrimary.Primary.Authentication
 		p.prepared, err = p.issuer.PrepareMFAPasskey(f.Binding, spec, mfa)
-	} else if p.input.oauthPrimary != nil {
-		spec.Authentication = p.input.oauthPrimary.Authentication
-		p.prepared, err = p.issuer.PrepareMFAOAuth(f.Binding, spec, mfa)
 	} else if p.input.passwordPrimary != nil {
 		spec.Authentication = p.input.passwordPrimary.Authentication
 		p.prepared, err = p.issuer.PrepareMFAPassword(f.Binding, spec, mfa)

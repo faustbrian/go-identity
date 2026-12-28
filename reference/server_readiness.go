@@ -10,7 +10,6 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
@@ -152,13 +151,6 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	}
 	if err := stores.requireOAuthFirstPasswordPreparationGuard(bounded); err != nil {
 		return deny("schema_unavailable")
-	}
-	// OAuth MFA continues signins into continuations and sessions that only
-	// the installed OAuth origin and session record branches admit.
-	if social := state.features.socialOAuth; social != nil && social.signin != nil && social.signin.totp != nil {
-		if social.signin.complete.CheckMFAReadiness(bounded) != nil || sessionpg.RequireOAuthMFASessionSchema(bounded, state.pool, social.signin.sessionSchema) != nil {
-			return deny("schema_unavailable")
-		}
 	}
 	if state.features.ssoProviderDeletionSession != nil {
 		if err := stores.requireSSOProviderDeletionSessionIndex(bounded); err != nil {

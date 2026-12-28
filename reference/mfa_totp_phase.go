@@ -348,11 +348,6 @@ func (p *magicTOTPPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, 
 			return err
 		}
 	}
-	if p.input.oauthPrimary != nil {
-		if err := p.state.effect.Check(ctx, w, p, command); err != nil {
-			return err
-		}
-	}
 	if err := p.verificationParent(ctx, w, command); err != nil {
 		return err
 	}

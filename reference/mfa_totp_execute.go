@@ -40,8 +40,6 @@ func (p *magicTOTPPhase) compose() error {
 	// composed owner selects the profile without requiring secret custody.
 	if p.state.passkey != nil {
 		p.issuer, err = session.NewMFAPasskeySessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
-	} else if p.state.oauth != nil {
-		p.issuer, err = session.NewMFAOAuthSessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
 	} else if p.state.password != nil && p.state.config.BearerSessions {
 		p.issuer, err = session.NewMFAPasswordBearerSessionIssuer(p.delivery, p.state.config.SessionIssuer)
 	} else if p.state.password != nil {
