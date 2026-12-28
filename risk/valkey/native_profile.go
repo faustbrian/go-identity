@@ -43,7 +43,7 @@ func (t *nativeTransport) checkProfile(cell *nativeConnection) error {
 		t.boot, t.evictions, t.replicationID = facts.boot, facts.evictions, facts.replicationID
 		t.clusterNodeID, t.clusterCurrentEpoch, t.clusterConfigEpoch = facts.clusterNodeID, facts.currentEpoch, facts.configEpoch
 	}
-	if t.boot != facts.boot || t.evictions != facts.evictions || t.replicationID != facts.replicationID || t.clusterNodeID != facts.clusterNodeID || t.clusterCurrentEpoch != facts.currentEpoch || t.clusterConfigEpoch != facts.configEpoch {
+	if t.boot != facts.boot || t.evictions != facts.evictions || t.replicationID != facts.replicationID || t.clusterNodeID != facts.clusterNodeID || !t.currentEpochContinuous(facts.currentEpoch) || t.clusterConfigEpoch != facts.configEpoch {
 		t.continuityLost = true
 		return errNativeContinuity
 	}
@@ -108,6 +108,20 @@ func parseProfile(topology string, values []string) (profileFacts, bool) {
 	}
 	facts.evictions = evictions
 	return facts, true
+}
+
+// currentEpochContinuous reports whether the cluster's current epoch keeps
+// this connection's continuity. A single-shard node binds it exactly. A routed
+// shard binds only its own node, config epoch and frozen slots: the current
+// epoch is cluster-global, so another shard's failover or migration raises it
+// without touching this shard, and only a decrease breaks continuity.
+func (t *nativeTransport) currentEpochContinuous(current string) bool {
+	if !routedClusterTopology(t.config.topology) {
+		return t.clusterCurrentEpoch == current
+	}
+	baseline, baselineErr := strconv.ParseUint(t.clusterCurrentEpoch, 10, 64)
+	next, nextErr := strconv.ParseUint(current, 10, 64)
+	return baselineErr == nil && nextErr == nil && next >= baseline
 }
 
 // An uncertain profile after baseline acquisition cannot be healed merely by

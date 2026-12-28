@@ -162,6 +162,7 @@ func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Le
 		}
 	}
 	if replicas {
+		var primaries []string
 		for i, replica := range nodes[3:] {
 			var output boundedWriter
 			if err := manager.Process(ctx, "docker", []string{
@@ -174,13 +175,27 @@ func startValkeyTLSClusterShards(ctx context.Context, manager Manager, lease *Le
 			if len(id) != 40 {
 				return errors.New("TLS Valkey cluster primary identity is malformed")
 			}
+			primaries = append(primaries, id)
 			if err := manager.waitValkeyTLSPort(ctx, replica, password, ports[i+3], []string{"CLUSTER", "REPLICATE", id}, "OK"); err != nil {
 				return fmt.Errorf("attach TLS Valkey cluster replica: %w", err)
 			}
 		}
 		for n, primary := range nodes[:3] {
-			if err := manager.waitValkeyTLSPort(ctx, primary, password, ports[n], []string{"INFO", "replication"}, "connected_slaves:1"); err != nil {
-				return fmt.Errorf("TLS Valkey cluster replica did not follow: %w", err)
+			// connected_slaves counts a replica still syncing; online means
+			// the initial sync finished and the replica acknowledges offsets.
+			for _, want := range []string{"connected_slaves:1", "state=online"} {
+				if err := manager.waitValkeyTLSPort(ctx, primary, password, ports[n], []string{"INFO", "replication"}, want); err != nil {
+					return fmt.Errorf("TLS Valkey cluster replica did not follow: %w", err)
+				}
+			}
+		}
+		// Every node must see every replica's role before a profile reads
+		// CLUSTER NODES; gossip spreads it after REPLICATE.
+		for n, node := range nodes {
+			for _, id := range primaries {
+				if err := manager.waitValkeyTLSPort(ctx, node, password, ports[n], []string{"CLUSTER", "NODES"}, "slave "+id); err != nil {
+					return fmt.Errorf("TLS Valkey cluster replica role did not converge: %w", err)
+				}
 			}
 		}
 	}

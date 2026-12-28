@@ -432,3 +432,22 @@ func TestClusterReplicatedShardProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutedShardContinuityIgnoresForwardCurrentEpoch(t *testing.T) {
+	for _, tc := range []struct {
+		topology, current string
+		continuous        bool
+	}{
+		{TopologyCluster, "3", true},
+		{TopologyCluster, "4", true},
+		{TopologyClusterReplicated, "9", true},
+		{TopologyClusterReplicated, "2", false},
+		{TopologyClusterSingleShard, "4", false},
+		{TopologyClusterSingleShard, "3", true},
+	} {
+		transport := &nativeTransport{config: nativeTransportConfig{topology: tc.topology}, clusterCurrentEpoch: "3"}
+		if transport.currentEpochContinuous(tc.current) != tc.continuous {
+			t.Fatal("the current-epoch continuity is wrong", tc.topology, tc.current)
+		}
+	}
+}

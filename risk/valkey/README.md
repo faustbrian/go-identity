@@ -551,3 +551,8 @@ rebuilds the map onto the promoted primary when the epochs moved forward.
 `ClusterHosts` must list every replica's hostname as well as every primary's,
 up to 128 hosts: a map whose replica announces an unlisted host is refused at
 `CheckTopology`, so a missing entry fails at startup, not at the first failover.
+
+In both routed cluster profiles a shard's continuity binds its own node ID,
+config epoch, slots and boot. The cluster's current epoch is global and rises
+when another shard fails over or migrates, so it only has to stay at or above
+the shard's baseline; a single-shard cluster still binds it exactly.

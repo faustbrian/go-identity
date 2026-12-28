@@ -13,6 +13,10 @@
   `ClusterHosts` must list every replica's hostname as well as every
   primary's (up to 128 hosts), so the rebuild can admit a promoted
   replica; a map whose replica announces an unlisted host is refused.
+- Bind a routed cluster shard's continuity to its own node, config epoch
+  and frozen slots. The cluster's current epoch is global, so another
+  shard's failover or migration raises it; only a decrease now retires
+  the shard, where an increase used to retire every shard.
 - Add `TopologyCluster`: a multi-shard cluster of primaries without replicas.
   `CheckTopology` reads a frozen slot map from the configured seed: every
   slot owned by exactly one connected primary, each announcing a DNS
