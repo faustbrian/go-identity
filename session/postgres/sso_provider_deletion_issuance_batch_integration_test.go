@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"os"
 	"reflect"
 	"strings"
@@ -75,6 +76,9 @@ VALUES('guest-tenant','issuer-original-user','active',1)`); err != nil {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, observedPool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"io"
 	"net"
 	"net/netip"
@@ -53,6 +54,9 @@ func newSessionMutationAckFaultPool(t *testing.T, ctx context.Context, pool *dat
 	}})
 	if err != nil {
 		t.Fatal("transfer acknowledgement fault pool unavailable")
+	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, faultPool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)

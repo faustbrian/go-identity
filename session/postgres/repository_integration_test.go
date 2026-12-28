@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"math"
 	"os"
 	"testing"
@@ -118,6 +119,9 @@ func TestSessionPostgresIntegration(t *testing.T) {
 	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 2, Configure: func(c *database.PoolConfig) error { c.ConnConfig.Database = name; return nil }})
 	if err != nil {
 		t.Fatal("pool failed")
+	}
+	if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
+		t.Fatal("resolve issuance privacy", err)
 	}
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
