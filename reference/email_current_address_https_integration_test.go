@@ -207,6 +207,14 @@ func proveReferenceEmailCurrentAddressHTTPS(t *testing.T, ctx context.Context, f
 	if status, out := browser.post("current-start", start, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }); status != 403 || out.Queued {
 		t.Fatal("missing CSRF admitted current-address request", status)
 	}
+	// Lost acknowledgement: the mapping commits but the original's command
+	// claim cannot reach the journal. The matching retry must run it once.
+	loseCurrentAddressAcknowledgement(t, ctx, f, user, "current-start", func() {
+		if status, out := browser.post("current-start", start, nil); status == 202 || out.Queued || out.CandidateID != "" {
+			t.Fatal("abandoned current-address request reported success", status)
+		}
+	})
+	candidateAbsent()
 	status, challenge := browser.post("current-start", start, nil)
 	if status != 202 || !challenge.Queued || challenge.ProofRequired != "current_address" || challenge.CandidateID == "" || challenge.CommandID == "" {
 		t.Fatal("old-address challenge not committed", status, challenge.Error)
@@ -279,6 +287,12 @@ func proveReferenceEmailCurrentAddressHTTPS(t *testing.T, ctx context.Context, f
 	if status, out := browser.post("current-continue", continuation, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }); status != 403 || out.Queued {
 		t.Fatal("missing CSRF continued current-address challenge", status)
 	}
+	loseCurrentAddressAcknowledgement(t, ctx, f, user, "current-continue", func() {
+		if status, out := browser.post("current-continue", continuation, nil); status == 202 || out.Queued {
+			t.Fatal("abandoned current-address continuation reported success", status)
+		}
+	})
+	candidateAbsent()
 	status, pending := browser.post("current-continue", continuation, nil)
 	if status != 202 || !pending.Queued || pending.ProofRequired != "new_address" || pending.CandidateID != "" || pending.CommandID == "" || pending.CommandID == challenge.CommandID {
 		t.Fatal("old-address confirmation did not queue new-address possession", status, pending.Error)
@@ -477,4 +491,31 @@ func registerCurrentAddressHuman(t *testing.T, ctx context.Context, client *http
 		t.Fatal("other-principal signin", name)
 	}
 	return currentAddressHuman{user: confirmed.Address.UserID, cookies: response.Cookies(), csrf: response.Header.Get("X-CSRF-Token")}
+}
+
+// loseCurrentAddressAcknowledgement runs call while every new command claim is
+// refused, so the keyed mapping commits but the original never reaches the
+// journal. It proves that exactly one new mapping for user was committed and
+// that no command claim was written.
+func loseCurrentAddressAcknowledgement(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, name string, call func()) {
+	t.Helper()
+	count := func() (mappings, claims int) {
+		t.Helper()
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.request_key_mappings WHERE tenant_id=$1 AND actor_id=$2),(SELECT count(*) FROM identity.identity_command_id_claims WHERE tenant_id=$1)`, otpTenant, string(user)).Scan(&mappings, &claims); err != nil {
+			t.Fatal(name, err)
+		}
+		return mappings, claims
+	}
+	mappings, claims := count()
+	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION public.lose_current_address_ack() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost acknowledgement'; END $$; CREATE TRIGGER lose_current_address_ack BEFORE INSERT ON identity.identity_command_id_claims FOR EACH ROW EXECUTE FUNCTION public.lose_current_address_ack()`); err != nil {
+		t.Fatal(name, err)
+	}
+	call()
+	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER lose_current_address_ack ON identity.identity_command_id_claims; DROP FUNCTION public.lose_current_address_ack()`); err != nil {
+		t.Fatal(name, err)
+	}
+	afterMappings, afterClaims := count()
+	if afterMappings != mappings+1 || afterClaims != claims {
+		t.Fatal(name, "did not leave a mapping without a journal claim", mappings, afterMappings, claims, afterClaims)
+	}
 }
