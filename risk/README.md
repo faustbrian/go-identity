@@ -1225,6 +1225,12 @@ result. Missing/unavailable signals, absent policy, foreign or expired counter
 intent and aliases deny. Assert-options is not selected by this registration
 prerequisite. No primary-passkey, factor, verifier or session owner is changed.
 
+The exact `identity.mfa.security-key-step-up-options` and
+`identity.mfa.security-key-step-up-verify` commands use the same
+CredentialMutation admission and counter profile, each reserved with its own
+command. Classification grants no factor proof or organization action;
+aliases and the login assertion options are not selected by it.
+
 Stored OAuth refresh (`identity.account.refresh-token`) uses the existing
 protected credential-mutation profile. Native refresh reserves the original
 tenant, user, session and network counters before contacting the provider.

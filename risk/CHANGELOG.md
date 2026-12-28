@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Classify exact security-key step-up options and verify
+  (`identity.mfa.security-key-step-up-options`, `-verify`) as protected
+  CredentialMutation with the original tenant/user/session/network counters,
+  required provider signals and closed denial for aliases or missing policy.
+
 - Add `Policy.MaximumVelocityWindow`, the policy's bound on every counter
   window (at most one hour). Valkey replay keys outlive it by
   `risk/valkey.ReplayHorizon`.

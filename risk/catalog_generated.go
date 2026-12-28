@@ -2,7 +2,7 @@
 // Owned Golib planning sources (MIT); regenerate and review all classifications.
 // PUBLIC_CONTRACTS.json SHA-256: 3364b210cb3b5753ff7dd85f11763691519c546bdd6b4220e5e544ae2bf01e05
 // REFERENCE_CONFIGURATION.md SHA-256: ade2158a47bc577d4722d0674d8f79e510f9bffd829bc8b443ef8831c2bf5674
-// risk/native_operations.json SHA-256: 6c16d1d5315ad258c56a1c1e75e2f5afcc9183367c93c7a97fc30f3d35b2c7c3
+// risk/native_operations.json SHA-256: 8a59ad9bc19d42a10085bf94a49086e81821da4337cb55bcaa631ea01b50fc7d
 package risk
 
 import "time"
@@ -107,6 +107,8 @@ var canonicalOperations = map[Action]ProfileClass{
 	"identity.mfa.security-key-assert-verify":               CredentialMutation,
 	"identity.mfa.security-key-register-options":            CredentialMutation,
 	"identity.mfa.security-key-register-verify":             CredentialMutation,
+	"identity.mfa.security-key-step-up-options":             CredentialMutation,
+	"identity.mfa.security-key-step-up-verify":              CredentialMutation,
 	"identity.mfa.totp-uri":                                 CredentialMutation,
 	"identity.mfa.totp-verify":                              CredentialMutation,
 	"identity.mfa.trusted-device-revoke":                    CredentialMutation,
