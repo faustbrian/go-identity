@@ -20,6 +20,7 @@ import (
 	migrationpg "github.com/faustbrian/go-migrations/v3/postgres"
 	organization "github.com/faustbrian/go-organization"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
+	"github.com/faustbrian/go-organization/postgres/credentialauthority"
 )
 
 const archiveActor = "organization-archive-worker"
@@ -63,12 +64,15 @@ type archiveFixture struct {
 	native  nativeConsumerFixture
 	org     *organizationpg.Service
 	primary *apikeypg.Service
-	revoker *apikeypg.OrganizationArchiveRevoker
-	id      organization.ID
-	allowed *sync.Map
-	members *sync.Map
-	denied  *atomic.Bool
-	observe *atomic.Pointer[func(string)]
+	// config and credentials rebuild the primary under another configuration.
+	config      apikeypg.ServiceConfig
+	credentials *credentialauthority.Repository
+	revoker     *apikeypg.OrganizationArchiveRevoker
+	id          organization.ID
+	allowed     *sync.Map
+	members     *sync.Map
+	denied      *atomic.Bool
+	observe     *atomic.Pointer[func(string)]
 }
 
 func setupOrganizationArchive(t *testing.T) archiveFixture {
@@ -144,7 +148,7 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 	if err := revoker.CheckSchema(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	return archiveFixture{native: f, org: org, primary: primary, revoker: revoker, id: id, allowed: allowed, members: members, denied: &denied, observe: observe}
+	return archiveFixture{native: f, org: org, primary: primary, config: config, credentials: repository.CredentialAuthority(), revoker: revoker, id: id, allowed: allowed, members: members, denied: &denied, observe: observe}
 }
 
 func (x archiveFixture) issue(t *testing.T, label string) apikey.Record {
