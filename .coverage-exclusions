@@ -1,17 +1,14 @@
 # Coverage exclusions read by tools/cmd/covmerge: dir/file.go:start-end  reason.
-# Each entry must match a whole profile block and carry a reason; stale,
-# partial or duplicate entries fail the coverage job. Prefer deleting dead
-# code; list only defensive checks no test can reach.
+# Each entry must match a whole uncovered profile block and carry a reason.
+# A stale, partial, covered or duplicate entry fails covmerge -enforce; CI
+# runs report-only, so there it warns in the summary. List only dead
+# defensive checks no test can reach, never race guards reachable by chance.
 username/name.go:78-79  defensive re-validation: RestoreCanonical of a value Normalize just produced under the same profile cannot fail
 username/policy.go:149-150  NewNormalizationProfile with the package's fixed constant spec cannot fail
 risk/captcha/turnstile/client.go:89-90  httpclient.New with the transport already validated and a bounded profile timeout cannot fail
 risk/captcha/turnstile/client.go:169-170  http.NewRequestWithContext with a fixed POST method and an already parsed endpoint cannot fail
 delivery/processor.go:137-138  newAttemptProcessor nil queue: every constructor caller passes a non-nil queue it built
 delivery/processor.go:158-159  processOne on a nil processor or queue: only reachable through constructors that reject both
-delivery/processor.go:181-182  context re-check right after taking a processing slot; a race guard a test cannot reliably reach
-delivery/sender.go:233-234  context re-check right after taking a sender slot; a race guard a test cannot reliably reach
-delivery/outcome_query.go:113-114  context re-check right after taking a query slot; a race guard a test cannot reliably reach
-delivery/service.go:325-326  context re-check right after taking a slot; a race guard a test cannot reliably reach
 risk/captcha/hcaptcha/client.go:87-88  httpclient.New after captcha.New has already validated the timeout cannot fail
 risk/captcha/hcaptcha/client.go:165-166  http.NewRequestWithContext with a constant endpoint and a non-nil context cannot fail
 risk/captcha/captchafox/client.go:89-90  httpclient.New after captcha.New has already validated the timeout cannot fail
