@@ -97,3 +97,8 @@ http/session/admin_user_status.go:524-526  json.Marshal of a fixed response stru
 http/session/admin_user_update.go:69-70  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
 http/session/refresh.go:341-343  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
 http/session/self_revoke.go:146-148  json.Marshal of a fixed response struct whose fields are only strings, integers, booleans and pointers to such structs cannot fail
+apikey/valkey/cache.go:32-33  json.Marshal of a struct holding a string, a uint64 and a lookup of plain value fields cannot fail
+apikey/valkey/cache.go:96-98  admissionEntry fails only through the Lookup, OrganizationLookup and json.Marshal failures listed here, none reachable
+apikey/valkey/cache.go:130-131  OrganizationLookup fails only on a USER admission, which an organization cache's codec never produces
+apikey/valkey/cache.go:136-137  Lookup fails only on an organization admission, which a USER cache's codec never produces
+apikey/valkey/organization_deletion.go:43-44  SealLifecycleAcknowledgementV1 of fields copied from an already sealed applied record, a valid constant consumer and a nonzero contract version cannot fail
