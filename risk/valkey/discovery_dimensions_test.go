@@ -1,0 +1,149 @@
+package valkey
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-identity/risk"
+)
+
+// discoveryFixture is a passkey-discovery policy, its one digest key and an
+// identifier-free discovery command its coordinator prepared.
+func discoveryFixture(t *testing.T) (risk.Policy, risk.CounterDigestKey, risk.CounterCommand) {
+	t.Helper()
+	p, err := risk.NewPolicy(risk.PolicyConfig{Version: 3, PasskeyDiscovery: true, Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour}, Profiles: []risk.Profile{
+		{Class: risk.Authentication, Phase: risk.BeforeCredential, Dimensions: []risk.Dimension{risk.TenantDimension, risk.NetworkDimension, risk.DeviceDimension, risk.IdentifierDimension}, Window: 5 * time.Minute, Limit: 10, ThresholdAction: risk.Throttle, EvidenceTTL: 5 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
+		{Class: risk.CredentialMutation, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.SubjectDimension, risk.SessionDimension, risk.NetworkDimension}, Window: 15 * time.Minute, Limit: 5, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
+		{Class: risk.Privileged, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.ActorDimension, risk.ResourceDimension, risk.NetworkDimension}, Window: time.Hour, Limit: 20, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"velocity"}},
+		{Class: risk.StateNeutralRead, Phase: risk.BeforeReturn, Dimensions: []risk.Dimension{risk.TenantDimension, risk.SubjectOrNetworkDimension}, Window: time.Minute, Limit: 120, ThresholdAction: risk.Throttle, EvidenceTTL: time.Minute, Unknown: risk.StepUpWithIndependentFactor, MaxCounters: 2, RequiredSignals: []string{"velocity"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := risk.NewCounterDigestKey(9, bytes.Repeat([]byte{9}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: p, Keys: []risk.CounterDigestKey{key}, Store: unusedStore{}, Clock: func() time.Time { return time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC) }, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := c.Prepare(risk.Context{Tenant: "tenant", Operation: "identity.passkey.signin-options", Attempt: "discovery-attempt"}, risk.Subject{Network: "192.0.2.1", Device: "device"}, risk.BeforeCredential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets := command.Bindings().Targets; len(targets) != 3 {
+		t.Fatal("the discovery fixture did not freeze three dimensions", len(targets))
+	}
+	return p, key, command
+}
+
+// Identifier-free discovery commands carry three dimensions: risk freezes
+// tenant, network and device before any account is resolved. The valkey
+// owner must address exactly the command it was handed, not re-admit the
+// operation's four-dimension Authentication profile and refuse it.
+func TestDiscoveryCommandsWithThreeDimensionsArePlanned(t *testing.T) {
+	p, key, command := discoveryFixture(t)
+	layout, err := newCommandLayout("discovery", bytes.Repeat([]byte{1}, 32), p, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := layout.prepare(command, [16]byte{1})
+	if err != nil {
+		t.Fatal("the valkey owner refused an identifier-free discovery command", err)
+	}
+	if len(plan.targets) != 3 || !strings.Contains(plan.keys[len(plan.keys)-1], ":counter:") {
+		t.Fatal("the discovery plan did not address the command's three counters", len(plan.targets))
+	}
+}
+
+// Recovery rebuilds a plan from authenticated journal history, where no
+// command exists. A discovery attempt's history carries the same three
+// dimensions and must reconstruct the same plan the live command had.
+func TestDiscoveryHistoryReconstructsTheDiscoveryPlan(t *testing.T) {
+	p, key, command := discoveryFixture(t)
+	secret := bytes.Repeat([]byte{1}, 32)
+	layout, err := newCommandLayout("discovery", secret, p, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := risk.NewVelocityReplayIdentity("discovery", secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := replay.Attempt(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := command.Bindings()
+	issuer, reader, _, _ := risk.NewVelocityRecoveryAuthorities()
+	lease, err := issuer.Lease(risk.VelocityLeaseBinding{Tenant: b.Tenant, Namespace: replay.Namespace(), Epoch: [16]byte{1}, Generation: 1, Owner: [16]byte{2}, ExpiresAt: b.PreparedAt.Add(time.Minute)}, func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := risk.VelocityHistoryBinding{ID: strings.Repeat("A", 43), Position: 1, Tenant: b.Tenant, Namespace: replay.Namespace(), Attempt: digest, Fingerprint: b.Fingerprint, Operation: b.Operation, Phase: b.Phase, PolicyVersion: b.PolicyVersion, PreparedAt: b.PreparedAt, RecordedAt: b.PreparedAt, Window: b.Window, Limit: b.Limit, Outcome: risk.VelocityHistoryCommitted}
+	for _, target := range b.Targets {
+		facts.Targets = append(facts.Targets, risk.CounterTarget{Dimension: target.Dimension, Keys: slices.Clone(target.Keys)})
+		facts.Snapshot = append(facts.Snapshot, risk.Counter{Kind: string(target.Dimension), Value: 1, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt, WindowExpiresAt: b.PreparedAt.Add(b.Window)})
+	}
+	history, err := issuer.History(lease, facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := layout.prepare(command, [16]byte{1})
+	if err != nil {
+		t.Fatal("the live discovery command was refused", err)
+	}
+	plan, snapshots, err := layout.history(context.Background(), reader, lease, history)
+	if err != nil {
+		t.Fatal("authenticated discovery history was refused", err)
+	}
+	if !reflect.DeepEqual(plan, live) || len(snapshots) != 3 {
+		t.Fatal("discovery history did not rebuild the live command's plan", len(snapshots))
+	}
+}
+
+// Authenticated history whose dimensions are not ones the policy prepares,
+// here the discovery set out of order, is still refused.
+func TestHistoryWithReorderedDimensionsIsRefused(t *testing.T) {
+	p, key, command := discoveryFixture(t)
+	secret := bytes.Repeat([]byte{1}, 32)
+	layout, err := newCommandLayout("discovery", secret, p, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := risk.NewVelocityReplayIdentity("discovery", secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := replay.Attempt(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := command.Bindings()
+	issuer, reader, _, _ := risk.NewVelocityRecoveryAuthorities()
+	lease, err := issuer.Lease(risk.VelocityLeaseBinding{Tenant: b.Tenant, Namespace: replay.Namespace(), Epoch: [16]byte{1}, Generation: 1, Owner: [16]byte{2}, ExpiresAt: b.PreparedAt.Add(time.Minute)}, func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := risk.VelocityHistoryBinding{ID: strings.Repeat("A", 43), Position: 1, Tenant: b.Tenant, Namespace: replay.Namespace(), Attempt: digest, Fingerprint: b.Fingerprint, Operation: b.Operation, Phase: b.Phase, PolicyVersion: b.PolicyVersion, PreparedAt: b.PreparedAt, RecordedAt: b.PreparedAt, Window: b.Window, Limit: b.Limit, Outcome: risk.VelocityHistoryCommitted}
+	targets := slices.Clone(b.Targets)
+	targets[1], targets[2] = targets[2], targets[1]
+	for _, target := range targets {
+		facts.Targets = append(facts.Targets, risk.CounterTarget{Dimension: target.Dimension, Keys: slices.Clone(target.Keys)})
+		facts.Snapshot = append(facts.Snapshot, risk.Counter{Kind: string(target.Dimension), Value: 1, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt, WindowExpiresAt: b.PreparedAt.Add(b.Window)})
+	}
+	history, err := issuer.History(lease, facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := layout.history(context.Background(), reader, lease, history); !errors.Is(err, risk.ErrInvalidCounterCommand) {
+		t.Fatal("history with dimensions the policy never prepares was planned", err)
+	}
+}

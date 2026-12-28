@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: identifier-free discovery commands are planned. risk freezes SSO
+  discovery, and passkey or OAuth discovery without an identifier digest,
+  to tenant, network and device; the owner re-admitted the operation's
+  four-dimension profile and refused them with ErrInvalidCounterCommand,
+  both for live commands and for their journal history at restore. Both
+  checks now use `risk.Policy.AdmitsCounterDimensions`, which still
+  refuses any dimension list the policy never prepares.
 - Add `TopologyClusterReplicated`: `TopologyCluster` with exactly one
   online replica per primary. Each shard keeps the replicated-primary
   contract on its own connections: the replica's lineage, offset and lag

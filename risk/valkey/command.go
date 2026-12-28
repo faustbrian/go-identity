@@ -78,11 +78,13 @@ func (l commandLayout) prepare(command risk.CounterCommand, epoch [16]byte) (com
 		return commandPlan{}, risk.ErrInvalidCounterCommand
 	}
 	a, err := l.policy.Admit(b.Operation)
-	if err != nil || a.PolicyVersion != b.PolicyVersion || b.Phase != a.Profile.Phase || b.Phase == risk.ReserveWithCommand || b.Window != a.Profile.Window || b.Limit != a.Profile.Limit || len(b.Targets) != len(a.Profile.Dimensions) || len(b.Targets) > 4 {
+	// The command's targets are its frozen profile dimensions, which discovery
+	// may have narrowed; the policy confirms they are ones it prepares.
+	if err != nil || a.PolicyVersion != b.PolicyVersion || b.Phase != a.Profile.Phase || b.Phase == risk.ReserveWithCommand || b.Window != a.Profile.Window || b.Limit != a.Profile.Limit || len(b.Targets) > 4 || !l.policy.AdmitsCounterDimensions(b.Operation, b.Phase, targetDimensions(b.Targets)) {
 		return commandPlan{}, risk.ErrInvalidCounterCommand
 	}
-	for i, target := range b.Targets {
-		if target.Dimension != a.Profile.Dimensions[i] || len(target.Keys) != len(l.keys) {
+	for _, target := range b.Targets {
+		if len(target.Keys) != len(l.keys) {
 			return commandPlan{}, risk.ErrInvalidCounterCommand
 		}
 		for rank, key := range target.Keys {
@@ -156,6 +158,15 @@ func validCounterKey(key risk.CounterKey) bool {
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(tail)
 	return err == nil && len(decoded) == 32 && base64.RawURLEncoding.EncodeToString(decoded) == tail
+}
+
+// targetDimensions lists the targets' dimensions in order.
+func targetDimensions(targets []risk.CounterTarget) []risk.Dimension {
+	dims := make([]risk.Dimension, len(targets))
+	for i, target := range targets {
+		dims[i] = target.Dimension
+	}
+	return dims
 }
 
 func boundedScope(value string) bool {
