@@ -69,7 +69,7 @@ func signupWireProfileLocalized(c SignupConfig, usernameProfile, localized bool)
 		return map[string]any{"description": "No-store/nosniff original metadata only; no account, address, key, password or credentials. Recovery is not permission or retry.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	responses := map[string]any{"200": response(success)}
-	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+	for _, status := range []string{"400", "403", "404", "405", "409", "421", "422", "429", "503"} {
 		responses[status] = response(failure)
 	}
 	plain := map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}

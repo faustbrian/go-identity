@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Breaking: a breached password at signup answers 422 with error
+  `password_breached` and commit outcome `not_committed`, instead of 503
+  `unavailable`. Signup localization catalogs must add a fallback message
+  for `identity.password.signup.password_breached`; the OpenAPI document
+  lists the 422 response.
+
 - Password sign-in never claims a sign-in, MFA challenge or required
   password change it did not deliver. A flush by operation middleware
   before any status no longer commits a 200, so the fresh result is

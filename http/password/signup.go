@@ -359,6 +359,13 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 			a.attempted = true
 			a.out.CommitOutcome = "unknown"
 			result, err := c.Service.Signup(r.Context(), s.request)
+			// A breached password is a definite refusal of this input, never
+			// an outage: the client must choose another password.
+			if errors.Is(err, password.ErrPasswordBreached) && r.Context().Err() == nil {
+				a.out.CommitOutcome = "not_committed"
+				reject(w, r, failure{status: 422, code: "password_breached"})
+				return
+			}
 			if result.Validate() != nil {
 				// Key correlation can reject changed intent before an original
 				// recovery receipt is authorized. Classify the native conflict,

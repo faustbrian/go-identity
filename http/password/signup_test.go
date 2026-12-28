@@ -493,6 +493,19 @@ func TestSignupHookRejectionIsForbiddenWithoutReasons(t *testing.T) {
 	}
 }
 
+// A breached password is a definite refusal of this input: a 422 with its
+// own code and nothing committed, never a retryable outage.
+func TestSignupBreachedPasswordIsADefiniteRefusal(t *testing.T) {
+	f, c, work, device := newSignup(t)
+	work.result = password.SignupResult{}
+	work.err = errors.Join(password.ErrPasswordBreached, identity.ConflictError{})
+	w := serveSignup(t, c, signupRequest(f, device))
+	var out passwordhttp.SignupResponse
+	if w.Code != http.StatusUnprocessableEntity || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "password_breached" || out.Recovery != nil || out.CommandID != "" || out.CommitOutcome != "not_committed" || work.calls != 1 {
+		t.Fatal("a breached password was not a definite 422 refusal", w.Code, w.Body.String())
+	}
+}
+
 func TestSignupBothRateOutagesPreserveClassification(t *testing.T) {
 	for _, identifier := range []bool{false, true} {
 		t.Run(map[bool]string{false: "IP", true: "identifier"}[identifier], func(t *testing.T) {
