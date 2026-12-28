@@ -10,7 +10,7 @@ require (
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
 	github.com/faustbrian/go-identity v0.0.0-20261204223147-3e23f60d3308
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
-	github.com/faustbrian/go-identity/http v0.0.0-20261024025153-0fb1aaad3cb8
+	github.com/faustbrian/go-identity/http v0.0.0-20261228064905-62b3d2ca5dc1
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
@@ -24,7 +24,7 @@ require (
 	github.com/dlclark/regexp2/v2 v2.8.2 // indirect
 	github.com/faustbrian/go-audit v1.0.0 // indirect
 	github.com/faustbrian/go-clock v1.2.0 // indirect
-	github.com/faustbrian/go-http-middleware/v2 v2.0.2-0.20261014105810-969bbbf00668 // indirect
+	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 // indirect
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.0 // indirect
@@ -32,8 +32,8 @@ require (
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )
