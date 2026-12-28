@@ -197,7 +197,6 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var attempted, finished bool
-	var admittedUntil time.Time
 	var retry time.Duration
 	var admissionErr error
 	admit := func(bounded context.Context, actor identity.UserID) error {
@@ -212,7 +211,6 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			return admissionErr
 		}
 		attempted = true
-		admittedUntil = deadline
 		retry, admissionErr = h.rate.AdmitAuditLegalHold(bounded, facts, string(h.op), actor)
 		if bounded.Err() != nil || ctx.Err() != nil {
 			retry, admissionErr = 0, identity.UnavailableError{}
@@ -256,12 +254,8 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// An error-free, exactly bound result is a definite commit even when the
-	// admitted deadline, which never outlives the caller's, has since passed.
+	// caller's deadline has since passed.
 	if result.HoldID != input.HoldID || result.HoldVersion != input.ExpectedVersion+1 || !auditRetentionPolicyAuditID(result.AuditID) {
-		writeAuditRetentionPolicyError(w, 503, "unavailable")
-		return
-	}
-	if admittedUntil.IsZero() {
 		writeAuditRetentionPolicyError(w, 503, "unavailable")
 		return
 	}

@@ -251,10 +251,11 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	}
 	boundResult := result.Validate() == nil && result.Binding.OperationID == identity.UserAnonymizeOperation &&
 		result.Binding.TenantID == input.TenantID && result.Binding.UserID == input.UserID && result.Binding.ActorID == identity.ActorID(actor)
-	// A bound committed result is definite even when the admitted deadline,
-	// which never outlives the caller's, has passed since the owner returned.
-	committed := err == nil && boundResult && result.Outcome == identity.CommitOutcomeCommitted
-	if !committed && (admittedUntil.IsZero() || !time.Now().Before(admittedUntil)) {
+	// A bound result, alone or with its matching typed failure, is definite
+	// even when the admitted deadline, which never outlives the caller's, has
+	// passed since the owner returned, so it keeps its command and outcome.
+	definite := boundResult && (err == nil || adminUserAnonymizeOutcomeError(result, err))
+	if !definite && (admittedUntil.IsZero() || !time.Now().Before(admittedUntil)) {
 		deny(503, "unavailable")
 		return
 	}

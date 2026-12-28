@@ -24,6 +24,10 @@
   Cookie label update answers 503 with `commitOutcome` `committed` and the
   command ID, without a fresh synchronizer. They answered 503 with no
   outcome.
+- Administrator anonymization keeps the command ID and outcome of a bound
+  unknown, conflicting, in-progress or uncommitted result whose matching
+  typed failure arrives after its deadline passed; it answered 503
+  `{"commitOutcome":"none"}`.
 
 - `AuditLegalHoldRate.AdmitAuditLegalHold` now takes the exact
   `operationID` of the route it admits; `organizationhttp.AdminRateLimiter`
