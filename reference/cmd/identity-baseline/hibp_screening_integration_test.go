@@ -228,6 +228,9 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 CREATE TRIGGER baseline_hibp_audit_fault BEFORE INSERT ON audit.records FOR EACH ROW WHEN (NEW.action = 'identity.hibp.query_range') EXECUTE FUNCTION public.baseline_hibp_audit_fault()`); err != nil {
 		t.Fatal("install the HIBP audit fault", err)
 	}
+	if pending, err := graph.audits.Pending(ctx); err != nil || pending != 0 {
+		t.Fatal("audit custody held a batch before the fault", pending, err)
+	}
 	queries, audited = evidence()
 	status, code, committed := signup("synthetic-clean-unaudited")
 	if _, err := connection.Exec(ctx, `DROP TRIGGER baseline_hibp_audit_fault ON audit.records; DROP FUNCTION public.baseline_hibp_audit_fault()`); err != nil {
@@ -241,6 +244,31 @@ CREATE TRIGGER baseline_hibp_audit_fault BEFORE INSERT ON audit.records FOR EACH
 	}
 	if users, sessions := accounts(); users != 0 || sessions != 0 {
 		t.Fatal("an unaudited signup left an account or session", users, sessions)
+	}
+	// The failed primary append was refused synchronously, not reported as
+	// a deferred success: custody kept the record, and replaying it after
+	// the fault delivers the audit of the real provider query, attributed
+	// to signup, while the signup stays refused.
+	if pending, err := graph.audits.Pending(ctx); err != nil || pending != 1 {
+		t.Fatal("audit custody did not retain the refused HIBP record", pending, err)
+	}
+	if err := graph.audits.Reconcile(ctx); err != nil {
+		t.Fatal("replay the retained HIBP record", err)
+	}
+	if pending, err := graph.audits.Pending(ctx); err != nil || pending != 0 {
+		t.Fatal("audit custody kept the replayed HIBP record", pending, err)
+	}
+	records := baselineHIBPAuditRecords(t, ctx, pool)
+	if len(records) != audited+1 {
+		t.Fatal("the replay did not deliver exactly the refused signup's HIBP record", len(records)-audited)
+	}
+	for _, record := range records {
+		if record.Policy().PolicyID != baselineSignupPolicy {
+			t.Fatal("a replayed HIBP record lost its signup attribution", record.Policy().PolicyID)
+		}
+	}
+	if users, sessions := accounts(); users != 0 || sessions != 0 {
+		t.Fatal("replaying the HIBP record completed the refused signup", users, sessions)
 	}
 	if status, code, committed := signup("synthetic-clean-audited"); status != http.StatusOK || !committed {
 		t.Fatal("a clean, audited signup was refused", status, code)
