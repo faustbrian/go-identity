@@ -228,3 +228,71 @@ func TestAuditLegalHoldRoutesBoundAdmissionAndResult(t *testing.T) {
 		})
 	}
 }
+
+// Construction refuses incomplete configuration and every reserved or
+// non-host session cookie name; each hold route serves only its exact path
+// and POST, and a rate store failure or a fractional rate hint is
+// unavailable rather than a partial admission.
+func TestAuditLegalHoldConstructionRoutesAndRateFailures(t *testing.T) {
+	_, _, policy := auditPolicyFixture(t)
+	valid := sessionhttp.AuditLegalHoldConfig{Network: policy.Network, TrustedOrigins: policy.TrustedOrigins, OriginalCookieName: policy.OriginalCookieName,
+		Native: &legalHoldNative{admissions: 1}, Rate: &legalHoldRate{}, MaximumDuration: time.Second}
+	for name, mutate := range map[string]func(*sessionhttp.AuditLegalHoldConfig){
+		"no native":            func(c *sessionhttp.AuditLegalHoldConfig) { c.Native = nil },
+		"no rate":              func(c *sessionhttp.AuditLegalHoldConfig) { c.Rate = nil },
+		"sub-millisecond":      func(c *sessionhttp.AuditLegalHoldConfig) { c.MaximumDuration = time.Microsecond },
+		"over 30s":             func(c *sessionhttp.AuditLegalHoldConfig) { c.MaximumDuration = time.Minute },
+		"non-host cookie":      func(c *sessionhttp.AuditLegalHoldConfig) { c.OriginalCookieName = "identity_session" },
+		"bare host prefix":     func(c *sessionhttp.AuditLegalHoldConfig) { c.OriginalCookieName = "__Host-" },
+		"account-set cookie":   func(c *sessionhttp.AuditLegalHoldConfig) { c.OriginalCookieName = "__Host-identity-account-slot-1" },
+		"impersonation cookie": func(c *sessionhttp.AuditLegalHoldConfig) { c.OriginalCookieName = "__Host-identity_impersonation" },
+		"invalid cookie name":  func(c *sessionhttp.AuditLegalHoldConfig) { c.OriginalCookieName = "__Host-bad name" },
+		"zero network":         func(c *sessionhttp.AuditLegalHoldConfig) { c.Network = identityhttp.NetworkConfig{} },
+		"no trusted origin":    func(c *sessionhttp.AuditLegalHoldConfig) { c.TrustedOrigins = nil },
+	} {
+		c := valid
+		mutate(&c)
+		if ops, err := sessionhttp.NewAuditLegalHoldOperations(c); err == nil || len(ops) != 0 {
+			t.Errorf("%s: construction accepted", name)
+		}
+	}
+	ops, err := sessionhttp.NewAuditLegalHoldOperations(valid)
+	if err != nil || len(ops) != 3 {
+		t.Fatal(err)
+	}
+	release := ops[2].Handler
+	for _, tc := range []struct {
+		name   string
+		mutate func(*http.Request)
+		status int
+		allow  string
+	}{
+		{"other path", func(r *http.Request) { r.URL.Path = "/v1/audit-retention/legal-hold/releases" }, 404, ""},
+		{"other method", func(r *http.Request) { r.Method = http.MethodPut }, 405, "POST"},
+	} {
+		r := legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, false)
+		tc.mutate(r)
+		w := serveAuditPolicy(t, release, r)
+		if w.Code != tc.status || w.Header().Get("Allow") != tc.allow {
+			t.Errorf("%s: status=%d allow=%q", tc.name, w.Code, w.Header().Get("Allow"))
+		}
+	}
+	for name, setup := range map[string]func(*legalHoldRate){
+		"rate store failure":  func(r *legalHoldRate) { r.err = context.DeadlineExceeded },
+		"fractional hint":     func(r *legalHoldRate) { r.retry, r.err = 1500*time.Millisecond, identityhttp.ErrRateLimited },
+		"over a minute hint":  func(r *legalHoldRate) { r.retry, r.err = 2*time.Minute, identityhttp.ErrRateLimited },
+		"allowed with a hint": func(r *legalHoldRate) { r.retry = time.Second },
+	} {
+		h, _, n, r := legalHoldHandler(t)
+		setup(r)
+		w := serveAuditPolicy(t, h, legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, false))
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "" || n.calls != 1 || strings.Contains(w.Body.String(), "holdVersion") {
+			t.Errorf("%s: status=%d retry=%q body=%s", name, w.Code, w.Header().Get("Retry-After"), w.Body.String())
+		}
+	}
+	h, _, n, _ := legalHoldHandler(t)
+	n.admissions, n.err = 0, identity.ForbiddenError{}
+	if w := serveAuditPolicy(t, h, legalHoldRequest(t, "/v1/audit-retention/legal-hold/release", legalHoldReleaseBody, false)); w.Code != http.StatusForbidden {
+		t.Fatalf("a refusal before admission lost its category: %d", w.Code)
+	}
+}
