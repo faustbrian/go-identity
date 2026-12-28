@@ -17,7 +17,10 @@
 // entry that matches no block (stale), a block that only partly overlaps an
 // entry, a covered block inside an entry, or a block matched by two entries
 // fails the run with -enforce and is reported as a warning without it, so
-// the list cannot silently drift from the code it names.
+// the list cannot silently drift from the code it names. An entry whose
+// module has no block in any input profile is skipped with a note instead of
+// being called stale, so a run over some modules' profiles does not judge
+// entries for the others.
 package main
 
 import (
@@ -73,8 +76,12 @@ func run(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce bool
 	if exclusionsFile != "" {
 		entries, err := readExclusions(exclusionsFile)
 		dropped := 0
+		var skipped []string
 		if err == nil {
-			dropped, err = exclude(blocks, modules, entries)
+			dropped, skipped, err = exclude(blocks, modules, entries)
+		}
+		if len(skipped) > 0 {
+			defer fmt.Fprintf(w, "\nSkipped %d exclusions for modules with no profile in this run: %s.\n", len(skipped), strings.Join(skipped, ", "))
 		}
 		if err != nil {
 			exclusionErr = err
@@ -338,9 +345,17 @@ func readExclusions(name string) ([]exclusion, error) {
 }
 
 // exclude drops every block lying wholly within an entry and returns the
-// statements dropped. Stale entries, partial overlaps, covered blocks and
-// blocks matched twice are errors.
-func exclude(blocks map[string]block, modules map[string]string, entries []exclusion) (int, error) {
+// statements dropped and the sources of entries it skipped because their
+// module has no block in the input. Stale entries, partial overlaps, covered
+// blocks and blocks matched twice are errors.
+func exclude(blocks map[string]block, modules map[string]string, entries []exclusion) (int, []string, error) {
+	profiled := map[string]bool{}
+	for key := range blocks {
+		file, _, _ := strings.Cut(key, ":")
+		if module := owner(file, modules); module != "" {
+			profiled[modules[module]] = true
+		}
+	}
 	matched := make([]int, len(entries))
 	drop := map[string]bool{}
 	dropped := 0
@@ -352,35 +367,55 @@ func exclude(blocks map[string]block, modules map[string]string, entries []exclu
 		}
 		start, end, err := blockLines(position)
 		if err != nil {
-			return 0, fmt.Errorf("block %s: %w", key, err)
+			return 0, nil, fmt.Errorf("block %s: %w", key, err)
 		}
 		for i, e := range entries {
 			if e.file != rel || end < e.start || start > e.end {
 				continue
 			}
 			if start < e.start || end > e.end {
-				return 0, fmt.Errorf("%s: block %s only partly overlaps the excluded lines", e.source, key)
+				return 0, nil, fmt.Errorf("%s: block %s only partly overlaps the excluded lines", e.source, key)
 			}
 			if drop[key] {
-				return 0, fmt.Errorf("%s: block %s is already excluded by another entry", e.source, key)
+				return 0, nil, fmt.Errorf("%s: block %s is already excluded by another entry", e.source, key)
 			}
 			if b.covered {
-				return 0, fmt.Errorf("%s: block %s is covered, so it needs no exclusion", e.source, key)
+				return 0, nil, fmt.Errorf("%s: block %s is covered, so it needs no exclusion", e.source, key)
 			}
 			drop[key] = true
 			matched[i]++
 			dropped += b.statements
 		}
 	}
+	var skipped []string
 	for i, e := range entries {
-		if matched[i] == 0 {
-			return 0, fmt.Errorf("%s: stale exclusion matches no block", e.source)
+		if matched[i] > 0 {
+			continue
 		}
+		if !profiled[entryModule(e.file, modules)] {
+			skipped = append(skipped, e.source)
+			continue
+		}
+		return 0, nil, fmt.Errorf("%s: stale exclusion matches no block", e.source)
 	}
 	for key := range drop {
 		delete(blocks, key)
 	}
-	return dropped, nil
+	return dropped, skipped, nil
+}
+
+// entryModule names the directory of the module owning a root-relative file:
+// the longest module directory containing it, "." for the root module.
+func entryModule(file string, modules map[string]string) string {
+	best := ""
+	for _, dir := range modules {
+		if dir == "." && best == "" {
+			best = dir
+		} else if dir != "." && strings.HasPrefix(file, dir+"/") && len(dir) > len(best) {
+			best = dir
+		}
+	}
+	return best
 }
 
 // relativeFile maps a profile's import path to its path relative to the root.

@@ -1,7 +1,8 @@
 # Coverage exclusions read by tools/cmd/covmerge: dir/file.go:start-end  reason.
 # Each entry must match a whole uncovered profile block and carry a reason.
 # A stale, partial, covered or duplicate entry fails covmerge -enforce; CI
-# runs report-only, so there it warns in the summary. List only dead
+# runs report-only, so there it warns in the summary. An entry for a module
+# with no profile in the run is skipped with a note. List only dead
 # defensive checks no test can reach, never race guards reachable by chance.
 username/name.go:78-79  defensive re-validation: RestoreCanonical of a value Normalize just produced under the same profile cannot fail
 username/policy.go:149-150  NewNormalizationProfile with the package's fixed constant spec cannot fail

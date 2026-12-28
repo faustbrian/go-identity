@@ -160,3 +160,31 @@ func TestExclusionsAcceptATabSeparatedReason(t *testing.T) {
 		t.Fatal("tab-separated reason refused", err)
 	}
 }
+
+// A per-module run lacks other modules' profiles: an entry for such a module
+// is skipped with a note, not called stale, while a module present in the
+// input still has its stale entries refused.
+func TestExclusionsSkipEntriesForModulesWithoutAProfile(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	writeFile(t, filepath.Join(root, "sub", "go.mod"), "module example.com/root/sub\n")
+	writeFile(t, filepath.Join(root, "sub", "deep", "go.mod"), "module example.com/root/sub/deep\n")
+	profile := filepath.Join(root, "sub.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/sub/b.go:10.3,11.1 1 0\n")
+	exclusions := filepath.Join(root, "exclusions")
+	writeFile(t, exclusions, "sub/b.go:10-11  defensive\na.go:5-6  root module absent\nsub/deep/c.go:1-2  nested module absent\n")
+	var b strings.Builder
+	if err := run(&b, root, "", exclusions, "", true, []string{profile}); err != nil {
+		t.Fatal("an entry for a module without a profile was refused", err, b.String())
+	}
+	for _, want := range []string{"Excluded 1 statements", "Skipped 2 exclusions for modules with no profile in this run:", "exclusions:2", "exclusions:3"} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("report lacks %q:\n%s", want, b.String())
+		}
+	}
+	writeFile(t, exclusions, "sub/b.go:10-11  defensive\nsub/b.go:40-41  stale in a profiled module\n")
+	b.Reset()
+	if err := run(&b, root, "", exclusions, "", true, []string{profile}); err == nil || !strings.Contains(err.Error(), "stale exclusion") {
+		t.Fatal("a stale entry in a profiled module was not refused", err)
+	}
+}
