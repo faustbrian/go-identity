@@ -102,3 +102,4 @@ apikey/valkey/cache.go:96-98  admissionEntry fails only through the Lookup, Orga
 apikey/valkey/cache.go:130-131  OrganizationLookup fails only on a USER admission, which an organization cache's codec never produces
 apikey/valkey/cache.go:136-137  Lookup fails only on an organization admission, which a USER cache's codec never produces
 apikey/valkey/organization_deletion.go:43-44  SealLifecycleAcknowledgementV1 of fields copied from an already sealed applied record, a valid constant consumer and a nonzero contract version cannot fail
+risk/valkey/cluster_router.go:131-133  newClusterShardTransport of a shard parseClusterMap admitted, with the seed's validated config, cannot fail
