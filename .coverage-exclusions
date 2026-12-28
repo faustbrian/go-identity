@@ -17,3 +17,5 @@ delivery/html.go:78-79  splitting a reserialized token cannot fail: every marker
 delivery/html.go:114-115  splitting an attribute value cannot fail: every marker in it was minted by compileHTML, which refuses sources containing the prefix
 delivery/html.go:147-148  a marker without its X terminator: compileHTML mints every marker with one and refuses sources containing the prefix
 delivery/html.go:152-153  an unknown marker: compileHTML mints every marker it maps and refuses sources containing the prefix
+anonymous/delete.go:55-56  identity.NewIdempotencyKey of a command ID that ParseCommandID just accepted cannot fail
+anonymous/delete.go:111-112  a non-zero session.Credential only holds the cookie or bearer kind, which NewCredential enforces

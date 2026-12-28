@@ -3,7 +3,7 @@
 # each rounded down to the whole percent. Report-only until the coverage job
 # enforces them; a floor only rises. W3 is 100 with named exclusions.
 . = 90
-anonymous = 72
+anonymous = 100
 anonymous/postgres = 76
 apikey = 84
 apikey/postgres = 71
