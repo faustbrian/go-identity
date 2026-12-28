@@ -83,6 +83,10 @@ func failureOf(err error) failure {
 		return failure{status: 403, code: "forbidden"}
 	case errors.As(err, &conflict):
 		return failure{status: 409, code: "conflict"}
+	case errors.Is(err, apikey.ErrRetryHorizonExpired):
+		// A purged command's exact retry is final, not an outage: its
+		// original committed and will not run again.
+		return failure{status: 410, code: "retry_horizon_expired"}
 	}
 	return f
 }

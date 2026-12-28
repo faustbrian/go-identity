@@ -156,6 +156,21 @@ func TestVerificationNativeInvalidIsUniformAndUnavailableIsNotAuthority(t *testi
 	}
 }
 
+// The exact retry of a purged attempt is a final 410 that names no principal.
+func TestVerificationRetryHorizonIsFinal(t *testing.T) {
+	c, n, _, request := verificationFixture(t)
+	n.err = apikey.ErrRetryHorizonExpired
+	h, err := NewVerificationHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request(`{"requiredPermissions":[]}`))
+	if w.Code != 410 || !strings.Contains(w.Body.String(), "retry_horizon_expired") || strings.Contains(w.Body.String(), "principal") || n.calls != 1 {
+		t.Fatal("a purged attempt's retry was not a final 410", w.Code, w.Body.String())
+	}
+}
+
 func TestVerificationUnknownPreservesOnlyMatchingOriginalAttempt(t *testing.T) {
 	for _, name := range []string{"matching", "matching possible debit", "wrong tenant", "wrong operation", "wrong attempt", "wrong error identity"} {
 		t.Run(name, func(t *testing.T) {

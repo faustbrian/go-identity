@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Every route, verification included, answers an exact retry of a command
+  whose evidence was purged after its retry horizon
+  (`apikey.ErrRetryHorizonExpired`) with a final `410`
+  `retry_horizon_expired` instead of a retryable `503`.
+
 - Explicitly select USER creation metadata on the existing keyed create route.
   Preserve omitted versus empty metadata, current native owner authority and
   original reveal-once custody. Organization metadata keeps its independent

@@ -219,6 +219,10 @@ func NewVerificationHandler(c VerificationConfig) (http.Handler, error) {
 			if err != nil {
 				if errors.Is(err, apikey.ErrInvalid) || errors.Is(err, apikey.ErrDenied) {
 					verificationReject(w, r, failure{status: 401, code: "invalid_key"})
+				} else if errors.Is(err, apikey.ErrRetryHorizonExpired) {
+					// The exact retry of a purged attempt is final, not an
+					// outage, and grants nothing.
+					verificationReject(w, r, failure{status: 410, code: "retry_horizon_expired"})
 				} else {
 					verificationReject(w, r, failure{status: 503, code: "unavailable"})
 				}
