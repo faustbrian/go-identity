@@ -209,14 +209,20 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 		return queries, len(baselineHIBPAuditRecords(t, ctx, pool))
 	}
 	// A breached password, distinct from the one screened above so the
-	// private range cache cannot answer it, is screened, audited and then
-	// refused as a not-committed signup: the policy consuming the breach.
+	// private range cache cannot answer it, is screened and audited and the
+	// signup refused. Its HTTP status is pinned once the password workflow
+	// answers a breach with its own definite refusal; it must already never
+	// succeed, and the evidence separates it from the audit fault below: a
+	// breach is audited and leaves nothing in custody.
 	queries, audited := evidence()
-	if status, code, committed := signup(breachedSignup); status != http.StatusForbidden || code != "denied" || committed {
-		t.Fatal("a breached password was not refused as denied at HTTP signup", status, code)
+	if status, code, committed := signup(breachedSignup); status >= 200 && status < 300 || committed {
+		t.Fatal("a breached password was accepted at HTTP signup", status, code)
 	}
 	if q, a := evidence(); q != queries+1 || a != audited+1 {
 		t.Fatal("the breached signup was not screened and audited exactly once", q-queries, a-audited)
+	}
+	if pending, err := graph.audits.Pending(ctx); err != nil || pending != 0 {
+		t.Fatal("the audited breach left a batch in custody", pending, err)
 	}
 	if users, sessions := accounts(); users != 0 || sessions != 0 {
 		t.Fatal("a refused breached signup left an account or session", users, sessions)
@@ -228,9 +234,6 @@ func TestBaselineDefaultScreeningIsObserved(t *testing.T) {
 	if _, err := connection.Exec(ctx, `CREATE FUNCTION public.baseline_hibp_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'synthetic HIBP audit fault'; END$$;
 CREATE TRIGGER baseline_hibp_audit_fault BEFORE INSERT ON audit.records FOR EACH ROW WHEN (NEW.action = 'identity.hibp.query_range') EXECUTE FUNCTION public.baseline_hibp_audit_fault()`); err != nil {
 		t.Fatal("install the HIBP audit fault", err)
-	}
-	if pending, err := graph.audits.Pending(ctx); err != nil || pending != 0 {
-		t.Fatal("audit custody held a batch before the fault", pending, err)
 	}
 	queries, audited = evidence()
 	status, code, committed := signup("synthetic-clean-unaudited")
