@@ -1,10 +1,12 @@
-# W1+: 67/67 · W2: reconciled gaps being worked down (11 owned at 14:50, more taken since) · W3: harnesses landing · slots busy: 12 (2026-12-27 18:45 EET)
+# W1+: 67/67 · W2: settlement owners and 503-to-202 families closing · W3: harnesses landing · slots busy: 12 (2026-12-28 06:10 EET)
 
-Overall launch-scope estimate: W2 about two-thirds (judgment); W3 qualification not started. Rulings since 14:50: recovery-code sessions at OAuth authorize must get login_required (C pins today's 400 invalid_grant; fix 0b74574 is the next slice); OIDC issuer and EndSession readers admit completed password MFA only; SSO org-deletion revoke keeps its dedicated purpose via a forward fence migration; go-sso service-actor SCIM SSO proof uses option 1 (race-free absent-source fact, pre-read stored proof, admin path untouched); API-key retire (S7) re-encodes terminal retained rows in pages and refuses while live rows or per-key effects remain; issuance refusal must not default missing privacy schema (readiness decides); no amend or rebuild of commits, no edits during runs. Superseded CI runs cancelled to clear the runner backlog (decisions.log 15:52Z).
+Overall launch-scope estimate: W2 about three-quarters (judgment); W3 qualification not started. Rulings since 18:45: issuance privacy is resolved per primary pool by kernel.ResolveIssuancePrivacy at Reference startup, with no runtime default; duplicate user.create is 409 Conflict; long settlement journeys anchor test aging to clock_timestamp() with offsets derived from package constants; consumer order in settlement must be production-independent (reorders are evidence-only); deterministic command keys stay retryable: definite refusals before reservation, and a terminal in-Work refusal advances a journal-derived attempt chain (max 32) instead of retaining a permanent conflict; the OTP deletion journey's 429 is fixed by dropping a duplicate password-deletion row (covered by the TOTP graph), with no test rate knob in http/auth_rate.go.
 
-Landed since 14:50 (go-identity unless noted): password/postgres CI fix 346a0cc9; L473 glippy fix 27621667; OIDC MFA D 595654a9..37182aef + go-oauth-server B 7a3d263/cf65757 + EndSession MFA reader 6ccdc28; L253 audit reason kernel 0db1f363, 0730f206, 929e76e5; One Tap seed fix 06224c40; capability anonymization Reference #27 63da8d0c..06393091; L17 status revocation for every grant family fe10a80e/42413ac1/f3bc738e; API-key S5a 6fd0496c and S5b 5fdc9ab0; Reference repins + 202 flips + commandID asserts 612d33fb..e9541df5; go-scim P2b-2 service admission 6e2e987. Main CI green on f3bc738e (run 52132437362); go-scim CI green on 6e2e987.
+New W2 defects: (1) the fixed-version optional migration suffix in identity_request_preparation_disposition (5203 below 5210-5212) makes signup input erasure uninstallable once MFA completion is applied; owner impersonation_status after the MFA settlement slice; forward fix only, never renumber landed migrations. (2) the go-sso SCIM deletion proof producer on main retains aborted/conflict under its deterministic command; fix in review (oauth_signin_token). W3: intermittent signout-without-CSRF 503 (ValidateAt freshness or rate Admit); missing Reference rows for OTP recovery 202 and in-progress 202.
 
-Running: C Reference (OIDC MFA), a3 SSO revoke, P3 go-scim bootstrap, go-sso SCIM proof producer, S7 API-key retire, L56 status-revoked decoding, kernel issuance refusal, HTTP OTP step-up route, settlement sweep, Valkey cluster S1, L81 One Tap retirement, 503-to-202 route families.
+Landed since 18:45 (go-identity unless noted): settlement owners session 1f32bc72e, risk d1e132427, otp 326fad285 (missingOwners now email, mfa); 202 route families http/otp ba40fa40d, http/phone fa05fadfe, http/oauth 6997ca96d, http/magiclink f4306d3a4, Reference pins/flips e3ce00cf6 (PG rows pass on the exact tree); generation close root operation 58002a3ef and kernel registration d42385d98; OTP org deletion slice D mfa b7b4ea70d, otp/postgres 89c339a0b, go-organization 57df98f/cf1d828/8602855. go-oauth-server 4da824d/8f7dced (MFA managed clients, reviewed).
+
+Running: SSO stale-epoch revocation fix (sso_registry); go-sso producer and directory-sync generation close attempt chain (oauth_signin_token); issuance refusal kernel 38b65ead9/0598521b6 plus 47 fixture sites, push wave kernel then Reference then modules (onetap_link_c); MFA settlement owner (impersonation_status); email settlement owner (email_current_address); slice D mfa/postgres, http/mfa and Reference (mfa_security_key); OIDC MFA client management Reference 8a79e368 (linear_deferrals); slice 5 routes then L408 (phone_signin_ref); Valkey cluster slice 2 (session_valkey_family); L447/L48/L179 (ci_lint_sweep); Reference command-evidence purge (password_change).
 
 ## Unit table
 
@@ -82,20 +84,20 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 ## Running
 
-Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in ~/.cache/golib-identity-claude/decisions.log.
+Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in ~/.cache/golib-identity-claude/decisions.log; deferred findings in deferred-findings.md.
 
-- email_current_address → settlement sweep (MFA completion + HTTPS + passkey + webauthn graph), review_hibp, push
-- mfa_security_key → HTTP OTP step-up route, then slice D (OTP deletion), then security-key org step-up
-- phone_signin_ref → row 57 A2 Reference pin, W2 mfa half push, MFA completion routes 202 for unknown, then identity/otp settlement worker
-- onetap_retirement → L81 One Tap older-policy retirement
-- onetap_link_c → capability #27 Reference wiring (re-pick, 87 rows), issuance-owner sweep
-- impersonation_status → L17 status revocation for quorum/direct grants; audit settlement slice after sweep
-- sso_registry → go-sso a3 revoke-then-erase (service actor), Reference slice b
-- session_valkey_family → S1 trusted-device control diagnosis, then Valkey cluster profiles (L6-L7)
-- oauth_signin_token → go-scim P2b-2 service admission (review_totp_http), P3 Reference
-- password_change → API-key retained revision S6, S2..S5, S7; Reference delivery worker after sweep
-- ci_lint_sweep → L473 deletion manifest for OAuth entry points, L475 MFA definite 403s, then S-list from reconciliation
-- linear_deferrals → Reference OIDC issuer with password MFA (A/B/C)
+- email_current_address → identity/email settlement owner
+- impersonation_status → identity/mfa settlement owner (co-selects signup input erasure as a labelled workaround), then the migration-gap W2 fix
+- mfa_security_key → slice D mfa/postgres push, http/mfa, Reference (429 fixed), then security-key org step-up
+- phone_signin_ref → slice 5 (provider access token, OIDC logout start, account unlink, magic-link request 409), then L408
+- onetap_link_c → issuance refusal kernel review and push wave
+- sso_registry → go-sso stale-epoch revocation (disabled/updated/rotated), readiness join check, then Reference slice b
+- oauth_signin_token → go-sso producer and generation close attempt chain, then SCIM cascade journey B
+- session_valkey_family → Valkey cluster slice 2 exact-head run, then the hosted risk-valkey job into Required
+- password_change → Reference command-evidence purge
+- ci_lint_sweep → L447, L48, L179 slices 1-2
+- linear_deferrals → OIDC MFA client management Reference 8a79e368 push
+- onetap_retirement → idle after L81/L59
 
 ## Ready
 
