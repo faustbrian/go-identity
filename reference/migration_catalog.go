@@ -48,6 +48,9 @@ type migrationHistory struct {
 type migrationVariant struct {
 	steps []migrations.Migration
 	held  int
+	// remap moves owners and guards of history versions that this variant
+	// installs at another version.
+	remap map[migrations.Version]migrations.Version
 }
 
 // resolve returns the history a ledger is evaluated against: history itself
@@ -58,20 +61,37 @@ func (h migrationHistory) resolve(records []migrations.Record) migrationHistory 
 	if len(h.variants) == 0 || recordsFit(h.history, records) {
 		return h
 	}
-	var matched []migrations.Migration
-	for _, variant := range h.variants {
+	var matched *migrationVariant
+	for i := range h.variants {
+		variant := &h.variants[i]
 		if len(records) < variant.held || !recordsFit(variant.steps, records) {
 			continue
 		}
 		if matched != nil {
 			return h
 		}
-		matched = variant.steps
+		matched = variant
 	}
 	if matched == nil {
 		return h
 	}
-	h.history, h.variants = matched, nil
+	h.history, h.variants = matched.steps, nil
+	if len(matched.remap) != 0 {
+		owners := make(map[migrations.Version]ModuleID, len(h.owners))
+		for version, owner := range h.owners {
+			if moved, ok := matched.remap[version]; ok {
+				version = moved
+			}
+			owners[version] = owner
+		}
+		guards := slices.Clone(h.guards)
+		for i := range guards {
+			if moved, ok := matched.remap[guards[i].version]; ok {
+				guards[i].version = moved
+			}
+		}
+		h.owners, h.guards = owners, guards
+	}
 	return h
 }
 

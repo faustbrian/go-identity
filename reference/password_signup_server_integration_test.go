@@ -449,6 +449,7 @@ type signupGraphExtensions struct {
 	anonymizeSessionCompletion              bool
 	migrationCatalogSweep                   bool
 	migrationApplyOrder                     bool
+	migrationLostExclusions                 bool
 	anonymizeSessionCache                   bool
 	anonymizeLocalePreferences              bool
 	anonymizeImpersonationReasons           bool
@@ -8655,6 +8656,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if extensions.migrationApplyOrder {
 			proveReferenceSignupOutputAfterMFAOutputs(t, ctx, c, deps, workerConfigs)
+			return
+		}
+		if extensions.migrationLostExclusions {
+			proveReferenceOriginalSignupInputLostExclusionsRefused(t, ctx, c, deps, workerConfigs)
 			return
 		}
 		if extensions.migrationCatalogSweep {

@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"slices"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -65,6 +66,7 @@ func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx conte
 		return nil, err
 	}
 	history := full[len(full)-size:]
+	changeOnly := history[:3]
 	if n.mfaCompletion != nil {
 		// MFA keyed inputs extend the split guard at a fixed version, whether
 		// or not signup input history is selected.
@@ -86,12 +88,48 @@ func (s StoreSet) userAnonymizationPasswordChangeInputMigrationCatalog(ctx conte
 			functions:   []string{"guard_mfa_request_input_disposition", "guard_mfa_preparation_retirement", "mfa_unclaimed_preparation_admitted", "require_mfa_unclaimed_preparation_erased"}})
 		guards = append(guards, migrationGuard{version: mfaInput + 2, schema: "identity", functions: []string{"mfa_retired_preparation_admitted"}})
 	}
-	return append(catalog, migrationHistory{
+	disposition := migrationHistory{
 		namespace: requestPreparationDispositionNamespace,
 		history:   history,
 		owners:    owners,
 		guards:    guards,
-	}), nil
+	}
+	if n.signupInputHistory {
+		if disposition.variants, err = signupInputVariants(ctx, history, changeOnly, n.mfaCompletion != nil); err != nil {
+			return nil, err
+		}
+	}
+	return append(catalog, disposition), nil
+}
+
+// signupInputVariants accepts the two shared ledgers that hold signup input
+// other than at its canonical place: the original signup input step at 5203,
+// recorded by databases that installed it before the composing form, and a
+// ledger that installed MFA input first, after which signup input is
+// installed at 5213. Every other shared ledger is still refused.
+func signupInputVariants(ctx context.Context, canonical, changeOnly []migrations.Migration, mfa bool) ([]migrationVariant, error) {
+	const signup, late migrations.Version = 5203, 5213
+	at := slices.IndexFunc(canonical, func(m migrations.Migration) bool { return m.Version() == signup })
+	if at != len(changeOnly) {
+		return nil, identity.UnavailableError{}
+	}
+	legacy, err := kernel.UserAnonymizeSignupInputLegacyStep(ctx, signup)
+	if err != nil {
+		return nil, err
+	}
+	original := slices.Clone(canonical)
+	original[at] = legacy
+	variants := []migrationVariant{{steps: original, held: at + 1}}
+	if !mfa {
+		return variants, nil
+	}
+	steps, err := (kernel.UserAnonymizeSignupInputMigrationSource{Base: fixedMigrationSource(changeOnly), Version: late}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mfaFirst := append(slices.Concat(changeOnly, canonical[at+1:]), steps[len(steps)-1])
+	return append(variants, migrationVariant{steps: mfaFirst, held: at + 1,
+		remap: map[migrations.Version]migrations.Version{signup: late}}), nil
 }
 
 func (s StoreSet) requireUserAnonymizationSignupInputStorage(ctx context.Context) error {
@@ -111,7 +149,10 @@ func (s StoreSet) requireUserAnonymizationSignupInputStorage(ctx context.Context
 	if !ready {
 		return identity.UnavailableError{}
 	}
-	return nil
+	// A database adopted with the original signup input step may have lost
+	// the route exclusions of input dispositions installed before it; such a
+	// database is refused, naming the routes, rather than served.
+	return kernel.RequireRequestPreparationExclusions(ctx, s.state.pool)
 }
 
 func (s StoreSet) requireUserAnonymizationPasswordChangeInputStorage(ctx context.Context) error {

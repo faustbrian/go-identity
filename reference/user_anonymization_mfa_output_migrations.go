@@ -254,6 +254,11 @@ func (s StoreSet) requireUserAnonymizationTOTPUnattachedEnrollmentOutputStorage(
 // Native TOTP URI, step-up and enrollment disposition histories require these
 // migrations first. Match immutable source names rather than changing SQL.
 // Attributed phases are harmless on replay of an already applied command.
+// Unreachable from Reference Apply since the composing password output steps
+// (W2-MIGGAP class B): canonical histories install only *_composing steps,
+// and every legacy expansion an accepted variant holds lies inside the prefix
+// its ledger must already record, so none is ever planned. Kept as a
+// fail-closed guard; W3 lists it in .coverage-exclusions with this reason.
 func rewritesInstalledPreparationGuard(command migrationdb.CommandRequest, progress migrationdb.CommandProgress) bool {
 	receipts := progress.Receipts()
 	for _, batch := range command.Batches {

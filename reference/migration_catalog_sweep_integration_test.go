@@ -95,9 +95,9 @@ var referenceCatalogSkipped = map[string]string{
 
 func proveReferenceMigrationCatalogSelectionOrder(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers []deliverypg.WorkerConfig) {
 	t.Helper()
-	shapes := map[string]map[string][]string{}
+	shapes := map[string]map[string]reference.MigrationHistoryShapeForTest{}
 	refused := map[string]string{}
-	shape := func(selected ...referenceCatalogSelection) (map[string][]string, bool) {
+	shape := func(selected ...referenceCatalogSelection) (map[string]reference.MigrationHistoryShapeForTest, bool) {
 		names := make([]string, 0, len(selected))
 		for _, s := range selected {
 			names = append(names, s.name)
@@ -142,10 +142,12 @@ func proveReferenceMigrationCatalogSelectionOrder(t *testing.T, ctx context.Cont
 	}
 	selections := referenceCatalogSelections()
 	var violations []string
-	prefix := func(small, big map[string][]string, from, to string) {
-		for namespace, steps := range small {
-			grown := big[namespace]
-			if len(grown) < len(steps) || !slices.Equal(grown[:len(steps)], steps) {
+	prefix := func(small, big map[string]reference.MigrationHistoryShapeForTest, from, to string) {
+		// A database that installed the smaller selection must continue in
+		// the larger one: its ledger is the smaller canonical history, which
+		// must resolve, as Reference resolves ledgers, to a history it begins.
+		for namespace, history := range small {
+			if !big[namespace].Continues(history.Steps) {
 				violations = append(violations, from+" -> "+to+": "+namespace)
 			}
 		}
@@ -185,16 +187,9 @@ func proveReferenceMigrationCatalogSelectionOrder(t *testing.T, ctx context.Cont
 		}
 		t.Logf("refused selection %s: %s", key, reason)
 	}
-	// W2-MIGGAP class A: the signup input step (5203) and the MFA request
-	// input steps (5210-5212) share identity_request_preparation_disposition
-	// at fixed versions, so enabling either after MFA completion cannot
-	// install. These are today's exact refusals; class A's fix flips them to
-	// converge and empties this list.
-	expected := []string{
-		"MFACompletion -> EnableSignupInputErasure+MFACompletion: identity_request_preparation_disposition",
-		"MFACompletion -> MFACompletion+PasswordCompletion: identity_request_preparation_disposition",
-	}
-	if !slices.Equal(violations, expected) {
-		t.Fatalf("selection orders that cannot both install differ from the known W2-MIGGAP class A refusals:\n%s", strings.Join(violations, "\n"))
+	// Every covered selection order installs. Signup input after MFA
+	// completion uses the shared history's MFA-first variant (W2-MIGGAP A).
+	if len(violations) != 0 {
+		t.Fatalf("selection orders that cannot both install:\n%s", strings.Join(violations, "\n"))
 	}
 }

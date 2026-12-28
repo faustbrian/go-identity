@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Signup input erasure, and password completion, which selects it, can now
+  be enabled after MFA completion. A database whose shared request
+  preparation disposition history already installed MFA request input
+  installs signup input at version 5213 instead of 5203; a database that
+  installed the original signup input step is adopted through an exact-match
+  accepted history (version, name and checksum). Any other ledger is still
+  refused.
+  With signup input selected, readiness also fails when the shared request
+  preparation guard lacks an installed input disposition's route exclusion,
+  which the original signup input step drops when it runs after one; the
+  error names the routes and the repair to run.
+
 - A repeat ReconcileOrganizationDeletion of a deletion closed as
   archived-held answers archived-held. It failed with a conflict, because
   the consumers a held deletion closes without ran again; the Reference
@@ -50,10 +62,7 @@
   longer fails with an incompatible migration apply. A database that already
   installed the original output steps is adopted through an exact-match
   accepted history (version, name and checksum) and never re-plans them; any
-  other ledger is still refused. Enabling signup input erasure or password
-  completion after MFA completion still cannot install (the shared request
-  preparation disposition history uses fixed versions); that is the next
-  fix.
+  other ledger is still refused.
 
 - `APIKeyConfiguration.CommandEvidenceRetention` ages API-key command and
   verification-attempt evidence, and `FeatureSet.PurgeAPIKeyCommandEvidence`
