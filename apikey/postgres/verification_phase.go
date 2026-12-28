@@ -210,12 +210,16 @@ func (p *verificationPhase) GenerateFeaturePreparation(ctx context.Context, comm
 			x.AuthorizationVersion = policy.Version
 		}
 		for _, permission := range record.Grant {
-			if x.OrganizationWithdrawn {
-				break // No owner observation can authenticate this key.
-			}
+			// A withdrawn organization's key still makes every decision, so an
+			// authorization outage answers as it does for an active
+			// organization's key; its outcomes are discarded, since no owner
+			// observation can authenticate it.
 			decision, err := s.config().Authorization.Decide(ctx, p.permissionDecision(record, x, permission))
 			if err != nil || decision.Revision != authorization.Revision(x.PolicyVersion) || decision.Outcome != authorization.Allow && decision.Outcome != authorization.Deny || ctx.Err() != nil {
 				return nil, identity.UnavailableError{}
+			}
+			if x.OrganizationWithdrawn {
+				continue
 			}
 			if decision.Outcome == authorization.Allow {
 				x.Permissions = append(x.Permissions, permission)
@@ -309,11 +313,17 @@ func (p *verificationPhase) restore(ctx context.Context, generation uint64, wire
 func (p *verificationPhase) permissionDecision(record apikey.Record, x verificationSnapshot, permission string) authorization.DecisionContext {
 	s := p.service
 	dc := s.decision(p.binding.TenantID, p.binding.UserID, permission, "api-key", s.config().Configuration.Spec().ID, string(p.binding.CommandID))
-	if record.Owner.Spec().Kind == apikey.OwnerOrganization && x.Organization != nil {
+	if record.Owner.Spec().Kind == apikey.OwnerOrganization && (x.Organization != nil || x.OrganizationWithdrawn) {
+		// A withdrawn organization has no current versions; its decisions are
+		// made in the same shape and then discarded.
+		var version, credential uint64
+		if x.Organization != nil {
+			version, credential = x.Organization.Version, x.Organization.CredentialVersion
+		}
 		dc.Request.Subject = authorization.Subject{Kind: authorization.SubjectAPIKey, ID: authorization.SubjectID(record.ID)}
 		dc.Request.Resource = authorization.Resource{Type: "organization-api-key", ID: authorization.ResourceID(record.Owner.Spec().OrganizationID), Attributes: authorization.Attributes{
-			"organization.version":                    authorization.StringValue(strconv.FormatUint(x.Organization.Version, 10)),
-			"organization.credential-version":         authorization.StringValue(strconv.FormatUint(x.Organization.CredentialVersion, 10)),
+			"organization.version":                    authorization.StringValue(strconv.FormatUint(version, 10)),
+			"organization.credential-version":         authorization.StringValue(strconv.FormatUint(credential, 10)),
 			"api-key.configuration-id":                authorization.StringValue(record.ConfigurationID),
 			"api-key.configuration-revision":          authorization.StringValue(strconv.FormatUint(record.ConfigurationRevision, 10)),
 			"api-key.configuration-authority-version": authorization.StringValue(strconv.FormatUint(x.ConfigurationVersion, 10)),

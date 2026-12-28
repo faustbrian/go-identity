@@ -248,3 +248,37 @@ func TestOrganizationArchivePrecheckRechecksADuplicateAttempt(t *testing.T) {
 		t.Fatalf("the duplicate did not replay the committed original: %T %v outcome %v", err, err, out.Outcome)
 	}
 }
+
+// During an authorization outage a wrong secret answers the same for an
+// archived organization's key as for an active one's: both are unavailable.
+func TestOrganizationArchiveWrongSecretDuringAuthorizationOutage(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	_, archivedKey := x.issueUsable(t, "outage-archived")
+	active := x.createOrganization(t, "outage-active")
+	activeKey := organizationKeyRequest(t, x, active, "outage-active")
+	x.setState(t, "archived")
+	x.outage.Store(true)
+	defer x.outage.Store(false)
+	wrong := func(r apikey.AtomicVerificationRequest) (verificationShape, error) {
+		t.Helper()
+		r.AttemptID = apikey.VerificationAttemptID(commandID(t))
+		var err error
+		if r.Secret, err = apikey.GenerateSecret(); err != nil {
+			t.Fatal(err)
+		}
+		out, err := x.primary.VerifyAndConsume(x.native.ctx, r)
+		if out.Result != nil {
+			t.Fatal("a wrong secret verified")
+		}
+		return shapeOf(out, err), err
+	}
+	archived, archivedErr := wrong(archivedKey)
+	live, liveErr := wrong(activeKey)
+	if archived != live {
+		t.Fatalf("an authorization outage discloses the archive: archived %+v, active %+v", archived, live)
+	}
+	var unknown identity.UnknownCommitError
+	if !errors.Is(liveErr, identity.UnavailableError{}) && !errors.As(liveErr, &unknown) || errors.Is(archivedErr, apikey.ErrDenied) {
+		t.Fatalf("an authorization outage answered %T %v, want an outage answer", liveErr, liveErr)
+	}
+}

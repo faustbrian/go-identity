@@ -37,11 +37,16 @@ type archivePolicy struct {
 	// permission, when set, runs on each API-key permission decision, which
 	// verification makes while preparing its attempt, after its pre-checks.
 	permission *atomic.Pointer[func()]
+	// outage, when set, fails every API-key permission decision.
+	outage *atomic.Bool
 }
 
 func (p archivePolicy) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
 	if hook := p.permission.Load(); hook != nil && r.Subject.Kind == authorization.SubjectAPIKey && r.Resource.Type == "organization-api-key" {
 		(*hook)()
+	}
+	if p.outage.Load() && r.Subject.Kind == authorization.SubjectAPIKey && r.Resource.Type == "organization-api-key" {
+		return authorization.Decision{}, errors.New("authorization policy outage")
 	}
 	if r.Subject.Kind != authorization.SubjectServiceAccount || r.Subject.ID != archiveActor {
 		return p.base.Decide(ctx, authorization.DecisionContext{PolicyRevision: 9, Request: r})
@@ -81,6 +86,7 @@ type archiveFixture struct {
 	observe     *atomic.Pointer[func(string)]
 	// permission runs inside verification preparation; see archivePolicy.
 	permission *atomic.Pointer[func()]
+	outage     *atomic.Bool
 }
 
 func setupOrganizationArchive(t *testing.T) archiveFixture {
@@ -124,8 +130,9 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 	allowed := &sync.Map{}
 	observe := &atomic.Pointer[func(string)]{}
 	permission := &atomic.Pointer[func()]{}
+	outage := &atomic.Bool{}
 	allowed.Store(string(id), true)
-	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-archive", Revision: 9, Evaluator: archivePolicy{base: config.Authorization, allowed: allowed, denied: &denied, observe: observe, permission: permission}})
+	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-archive", Revision: 9, Evaluator: archivePolicy{base: config.Authorization, allowed: allowed, denied: &denied, observe: observe, permission: permission, outage: outage}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +164,7 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 	if err := revoker.CheckSchema(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	return archiveFixture{native: f, org: org, primary: primary, config: config, credentials: repository.CredentialAuthority(), revoker: revoker, id: id, allowed: allowed, members: members, denied: &denied, observe: observe, permission: permission}
+	return archiveFixture{native: f, org: org, primary: primary, config: config, credentials: repository.CredentialAuthority(), revoker: revoker, id: id, allowed: allowed, members: members, denied: &denied, observe: observe, permission: permission, outage: outage}
 }
 
 func (x archiveFixture) issue(t *testing.T, label string) apikey.Record {
