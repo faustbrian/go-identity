@@ -32,7 +32,7 @@ func TestOAuthSigninCompletableMethodsPostgres(t *testing.T) {
 			t.Fatal("a method without an OAuth completion was read", offered, got)
 		}
 	}
-	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.totp_factors SET state=1,confirmed_at=NULL WHERE tenant_id='tenant-a' AND user_id=$1`, user); err != nil {
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.totp_factors SET state=1,confirmed_at=NULL,last_step=NULL WHERE tenant_id='tenant-a' AND user_id=$1`, user); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := read(user, "totp"); err != nil || len(got) != 0 {
