@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"net"
 	"sync"
+	"sync/atomic"
 
 	valkey "github.com/valkey-io/valkey-go"
 )
@@ -12,6 +13,14 @@ import (
 // The pinned driver opens HELLO and blocking-pool connections. Permit one
 // replacement of each, not an unbounded reconnect/socket population.
 const maximumClientSockets = 4
+
+// dialHooks lets tests run code at two points of a dial that no real network
+// can time: after the TCP dial, given the abort set, and after the socket is
+// registered, given the raw socket. Both are nil outside tests.
+var dialHooks atomic.Pointer[struct {
+	afterDial  func(*socketSet)
+	registered func(net.Conn)
+}]
 
 type socketSet struct {
 	mu          sync.Mutex
@@ -74,9 +83,16 @@ func (c *Cache) client(ctx context.Context) (valkey.Client, error) {
 			if err != nil {
 				return nil, err
 			}
+			hooks := dialHooks.Load()
+			if hooks != nil && hooks.afterDial != nil {
+				hooks.afterDial(sockets)
+			}
 			if !sockets.add(raw) {
 				_ = raw.Close()
 				return nil, ErrUnavailable
+			}
+			if hooks != nil && hooks.registered != nil {
+				hooks.registered(raw)
 			}
 			if deadline, ok := ctx.Deadline(); ok {
 				if err := raw.SetDeadline(deadline); err != nil {

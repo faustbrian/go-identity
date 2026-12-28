@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 )
 
@@ -81,7 +82,7 @@ func TestConfigValidateRefusesEachField(t *testing.T) {
 		"long namespace key":     func(c *Config) { c.NamespaceKey = constructionSecret(t, 33) },
 		"short duration":         func(c *Config) { c.MaximumDuration = time.Millisecond - 1 },
 		"long duration":          func(c *Config) { c.MaximumDuration = 5*time.Second + 1 },
-		"long cache timeout":     func(c *Config) { c.CacheTimeout = time.Second + 1 },
+		"long cache timeout":     func(c *Config) { c.MaximumDuration, c.CacheTimeout = 5*time.Second, time.Second+1 },
 		"cache timeout too wide": func(c *Config) { c.CacheTimeout = c.MaximumDuration },
 		"no concurrency":         func(c *Config) { c.MaximumConcurrent = 0 },
 		"wide concurrency":       func(c *Config) { c.MaximumConcurrent = 129 },
@@ -116,6 +117,25 @@ func verifyOnlyConfiguration(t *testing.T) apikey.Configuration {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	return configuration
+}
+
+// legacyConfiguration is a legacy SHA-256 verify-only profile with the given
+// ID and the projection fixture's issuer, environment and audience, so only
+// the ID decides whether it clashes.
+func legacyConfiguration(t *testing.T, id string) apikey.Configuration {
+	t.Helper()
+	configuration, err := apikey.NewConfiguration(apikey.ConfigurationSpec{
+		ID: id, Revision: 1, State: apikey.ConfigurationVerifyOnly, Algorithm: apikey.AlgorithmLegacySHA256V1,
+		Issuer: "https://issuer.example", Environment: "test", Audience: "resource-api",
+		PermissionReduction: apikey.PermissionReductionNarrow,
+		MaximumLifetime:     90 * 24 * time.Hour, MaximumRead: time.Second,
+		ClockUncertainty: time.Second, DecisionRaceBudget: time.Second,
+		Quota: apikey.QuotaUnlimited, Cache: apikey.CacheDisabled,
+	})
+	if err != nil {
+		t.Fatal("legacy fixture configuration is invalid", err)
 	}
 	return configuration
 }
@@ -193,7 +213,7 @@ func TestConstructionRefusesBeforeAnyIO(t *testing.T) {
 		"payload bound":  {context.Background, func(c *Config, _ *apikey.PositiveProjectionConfig) { c.MaximumPayloadBytes = 4096 }, ErrInvalidInput},
 		"duration bound": {context.Background, func(c *Config, _ *apikey.PositiveProjectionConfig) { c.MaximumDuration = 2 * time.Second }, ErrInvalidInput},
 		"legacy ID clash": {context.Background, func(c *Config, p *apikey.PositiveProjectionConfig) {
-			c.LegacyConfiguration = p.Configuration
+			c.LegacyConfiguration = legacyConfiguration(t, p.Configuration.Spec().ID)
 		}, ErrInvalidInput},
 		"zero clock": {context.Background, func(_ *Config, p *apikey.PositiveProjectionConfig) {
 			p.Clock = fixedClock{}
@@ -224,5 +244,38 @@ func TestConstructionRefusesBeforeAnyIO(t *testing.T) {
 				t.Fatal("construction was not refused before dialling", err)
 			}
 		})
+	}
+}
+
+func TestSourcePanicBeforeReturnIsAPossibleDebit(t *testing.T) {
+	cache, source, request := admissionFixture(t)
+	source.afterDispatch = func(context.Context) { panic("synthetic verifier failure") }
+	out, err := cache.VerifyAndConsume(context.Background(), request)
+	if !errors.Is(err, ErrUnavailable) || out.Result != nil || out.AttemptID != request.AttemptID || out.State != apikey.VerificationAttemptPossibleDebit || out.Outcome != identity.CommitOutcomeUnknown {
+		t.Fatal("a verifier panic was not reported as a possible debit", out.State, out.Outcome, err)
+	}
+}
+
+func TestPermissionMaintenanceValidatesBeforeDelegating(t *testing.T) {
+	cache, _, _ := admissionFixture(t)
+	if out, err := cache.ApplyPermissionReduction(context.Background(), apikey.PermissionReductionDecision{}); !errors.Is(err, ErrInvalidInput) || out.Record != nil {
+		t.Fatal("an invalid permission reduction was delegated", err)
+	}
+	id, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := apikey.PermissionReductionReconcileQuery{CommandID: id, TenantID: "tenant-a", Fingerprint: [32]byte{1}}
+	// The fixture Store answers apikey.ErrInvalid, so that error proves the
+	// valid same-tenant query reached it.
+	if _, err := cache.ReconcilePermissionReduction(context.Background(), query); !errors.Is(err, apikey.ErrInvalid) || errors.Is(err, ErrInvalidInput) {
+		t.Fatal("a valid reconcile query was not delegated to the native store", err)
+	}
+	query.TenantID = "tenant-b"
+	if _, err := cache.ReconcilePermissionReduction(context.Background(), query); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("a reconcile query for another tenant was delegated", err)
+	}
+	if _, err := cache.ReconcilePermissionReduction(context.Background(), apikey.PermissionReductionReconcileQuery{}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("a malformed reconcile query was delegated", err)
 	}
 }
