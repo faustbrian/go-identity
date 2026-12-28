@@ -43,6 +43,73 @@ func (w Work) RequireMFAOAuthCredential(ctx context.Context, owner MFACompletion
 	if err != nil {
 		return time.Time{}, w.fail(ctx, err)
 	}
+	return w.requireLinkedProviderCredential(ctx, now, expected)
+}
+
+// RequireMFAOAuthPreparationCredential checks the original OAuth provider
+// credential's current eligibility only during the exact native owner's
+// input-admission callback, before any factor is compared or child consumed.
+// command must retain the coordinator's original opaque custody and its
+// frozen anonymous completion plan; the subject comes from that plan, never a
+// caller. Lock order, expiry and poisoning match RequireMFAOAuthCredential,
+// which Apply and final checks still require.
+func (w Work) RequireMFAOAuthPreparationCredential(ctx context.Context, owner MFACompletionContributor, command identity.Command, expected CredentialAdmission) (time.Time, error) {
+	if err := w.usable(); err != nil {
+		return time.Time{}, err
+	}
+	if ctx == nil {
+		return time.Time{}, w.fail(w.state.ctx, invalidWork())
+	}
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, w.fail(ctx, err)
+	}
+	b, _, _, err := w.FeatureScope(owner)
+	p := w.state.featurePreparationPlan
+	if err != nil || p == nil || w.state.featurePreparationCommand == nil || *w.state.featurePreparationCommand != command || p.binding != b || p.registry != w.state.registry || w.state.featureApplying || w.state.mfaConsumed || w.state.mfaFinalized || p.mfaCompletion == nil || p.capability == nil || p.capability.Purpose != "identity.mfa.complete" || p.capability.MaxUses != 1 || p.capability.CapabilityID != string(p.mfaCompletion.ID) {
+		return time.Time{}, w.fail(ctx, invalidWork())
+	}
+	selected, err := mfaOAuthCredentialBinding(b, *p.mfaCompletion, expected)
+	if err != nil {
+		return time.Time{}, w.fail(ctx, err)
+	}
+	now, err := w.requireActiveCredential(ctx, selected, expected)
+	if err != nil {
+		return time.Time{}, w.fail(ctx, err)
+	}
+	return w.requireLinkedProviderCredential(ctx, now, expected)
+}
+
+// RequireOAuthCredential applies the identical exact-subject OAuth provider
+// credential check before counted TOTP comparison or denial. It borrows only
+// this native callback's scope, SQL budget and cancellation; nothing is
+// consumed, compared, charged or granted, and failures poison Work.
+func (w MFATOTPAttemptWork) RequireOAuthCredential(ctx context.Context, owner MFATOTPAttemptContributor, expected CredentialAdmission) (time.Time, error) {
+	if err := w.usable(); err != nil {
+		return time.Time{}, err
+	}
+	b, err := w.Binding(owner)
+	native, original, err := otpAuthorityScope(ctx, w.state.work, b.Command, err)
+	if err != nil {
+		return time.Time{}, err
+	}
+	selected, err := mfaOAuthCredentialBinding(original, b.Plan, expected)
+	if err != nil {
+		return time.Time{}, otpAuthorityFailure(ctx, native, err)
+	}
+	now, err := native.requireActiveCredential(ctx, selected, expected)
+	if err != nil {
+		return time.Time{}, otpAuthorityFailure(ctx, native, err)
+	}
+	now, err = native.requireLinkedProviderCredential(ctx, now, expected)
+	if err != nil {
+		return time.Time{}, otpAuthorityFailure(ctx, native, err)
+	}
+	return now, nil
+}
+
+// requireLinkedProviderCredential shares the live linked account row of an
+// active provider credential and refuses an expired link at database time.
+func (w Work) requireLinkedProviderCredential(ctx context.Context, now time.Time, expected CredentialAdmission) (time.Time, error) {
 	rows, err := w.Query(ctx, linkedProviderCredentialSelect+` FOR SHARE OF a,m`, providerSessionCredentialArgs(expected)...)
 	if err != nil {
 		return time.Time{}, err
