@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New test-support package `deliverytest`: `EarlyWrite` middleware that
+  commits a response (flush, error-returning flush or stream) before the
+  operation handler, a streaming `Recorder`, `Undelivered`, which reports
+  a committed response that claims a success (`signedIn`, a session ID, a
+  challenge, a required password change) without the delivered cookie,
+  synchronizer or token, and `Redirected`, which reports the planted
+  redirect a JSON credential binding must scrub. Every credential-issuing
+  binding uses it for the same regression row.
+
 - The MFA OTP Send and Verify operations also admit the stored-session
   CSRF profiles (`X-CSRF-Token`, alone or beside the origin-only login
   arm), for their authenticated `X-MFA-Variant: step-up` arms, as TOTP
