@@ -2,19 +2,20 @@
 
 ## Unreleased
 
-- Capability issuance now refuses, with `identity.ForbiddenError`, any grant
-  whose user subject is absent, not active, or has a privacy operation
-  pending (anonymization or deletion), read under a share lock in the
-  issuing Work. Subjects that are not users are exempt: anonymous OAuth,
+- Breaking: capability issuance now refuses, with `identity.ForbiddenError`,
+  any grant whose user subject is absent, not active, or has a privacy
+  operation pending (anonymization or deletion), read under a share lock in
+  the issuing Work. Subjects that are not users are exempt: anonymous OAuth,
   One Tap and OAuth proxy starts, a magic link's prospective recipient
   (gated by its own creation intent) and the SAML logout relay, which must
   still reach a departing user's sessions. Every other subject path counts
-  as a user, so a new one fails closed. Call
-  `ResolveIssuancePrivacy(ctx, pool)` (or `Coordinator.ResolveIssuancePrivacy`)
-  once at startup for each primary: it fixes, for the process's lifetime and
-  for every coordinator on that primary, whether the privacy disposition is
-  also checked (when `identity.users.privacy_disposition` exists). Until it
-  is called, every user-subject issuance on that primary is refused.
+  as a user, so a new one fails closed. Call `ResolveIssuancePrivacy(ctx,
+  pool)` (or `Coordinator.ResolveIssuancePrivacy`) once at startup for each
+  primary: it fixes, for the process's lifetime and for every coordinator on
+  that primary, whether the privacy disposition is also checked (when
+  `identity.users.privacy_disposition` exists). Until it is called, every
+  user-subject issuance on that primary is refused, so a host must make this
+  call in the same change that adopts this version.
 
 - Breaking: `UserAnonymizeSignupOutputMigrationSource`,
   `UserAnonymizePasswordChangeOutputMigrationSource`,

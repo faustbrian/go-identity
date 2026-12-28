@@ -444,6 +444,10 @@ const (
 )
 
 // issuancePrivacy holds, per primary, the mode ResolveIssuancePrivacy fixed.
+// Entries are never removed: the mode is fixed for the process's lifetime,
+// and holding the pool keeps a closed pool's address from being reused by a
+// new pool that would inherit its mode. A process opens few primaries, so
+// the retained entries stay bounded.
 var issuancePrivacy sync.Map // *pgxpool.Pool -> int32
 
 // ResolveIssuancePrivacy fixes, once at startup and for the process's
