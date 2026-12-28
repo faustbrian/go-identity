@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add the security-key step-up arms (`FeatureConfig.SecurityKeyStepUp`,
+  `NewSecurityKeyStepUpOptionsHandler`, `NewSecurityKeyStepUpVerifyHandler`):
+  the singleton `X-MFA-Variant: step-up` arms of
+  `POST /v1/mfa/security-key-assert-options` and `-assert-verify`, alone or
+  beside the login arms. They take the original cookie, exact Origin and
+  X-CSRF-Token, a selected organization owner action and the organization.
+  Options are delivered only to the invocation that committed them; verify
+  reveals the action- and organization-bound proofID only on a fresh known
+  commit, and a replay never redelivers it.
+
 - Add FeatureConfig.OAuthTOTPVerify and TOTPVerifyConfig.OAuthPrimary: TOTP
   completion of an OAuth signin that required MFA, selected only by
   singleton X-MFA-Variant: oauth. The delivered session must carry the
