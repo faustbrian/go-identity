@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Redact every holder of key material or of a redacted value. fmt
+  prints a struct's unexported fields raw, without calling their own
+  Format, so a service, phase or config that kept a key, a redacted
+  config or an evidence key in an unexported field printed the key
+  bytes. Each such type now redacts Format and LogValue and refuses JSON
+  and text. `UserListConfig`, the reference
+  `HTTPAdminAuthorizationConfiguration` and
+  `UserStatusAdministrationConfiguration`, and password/postgres
+  `SecurityKeyContinuationLane` and `SecurityKeyContinuationsConfig` no
+  longer encode to JSON, which wrote their keys.
+
 - Add `SSODirectoryGenerationCloseOrganizationDeletionOperation`, the exact
   record operation a deployment's organization deletion service actor runs
   to close a deleted organization's open directory sync generation, one
