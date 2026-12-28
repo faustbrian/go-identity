@@ -8,19 +8,10 @@ import (
 	"testing"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/http/deliverytest"
 	magiclinkhttp "github.com/faustbrian/go-identity/http/magiclink"
 	"github.com/faustbrian/go-identity/magiclink"
 )
-
-// readFromRecorder exposes io.ReaderFrom, so the response hooks see ReadFrom.
-type readFromRecorder struct{ *httptest.ResponseRecorder }
-
-// ReadFrom commits the response first, as a real streaming writer does, so
-// the committed header snapshot shows what the hook let through.
-func (r readFromRecorder) ReadFrom(src io.Reader) (int64, error) {
-	r.WriteHeader(http.StatusOK)
-	return io.Copy(r.ResponseRecorder, src)
-}
 
 // hostileFlush is middleware that plants credential and redirect headers and
 // then flushes or streams before the operation answers.
@@ -63,9 +54,9 @@ func TestRequestBindingProtectsFlushAndStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		w := httptest.NewRecorder()
-		bound.ServeHTTP(readFromRecorder{w}, request(body))
-		assertProtectedHeaders(t, w)
+		w := deliverytest.NewRecorder()
+		bound.ServeHTTP(w, request(body))
+		assertProtectedHeaders(t, w.ResponseRecorder)
 		if _, err := identityhttp.WithOperationMiddleware(h, []identityhttp.MiddlewareDescriptor{{Owner: "identity/magiclink"}}); err == nil {
 			t.Fatal("a malformed middleware descriptor bound")
 		}
@@ -90,9 +81,9 @@ func TestConsumeBindingProtectsFlushAndStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		w := httptest.NewRecorder()
-		bound.ServeHTTP(readFromRecorder{w}, consumeRequest(raw))
-		assertProtectedHeaders(t, w)
+		w := deliverytest.NewRecorder()
+		bound.ServeHTTP(w, consumeRequest(raw))
+		assertProtectedHeaders(t, w.ResponseRecorder)
 		if w.Header().Get("X-CSRF-Token") != "" || w.Header().Get("X-MFA-Token") != "" || !strings.Contains(w.Body.String(), `"error":"expired"`) {
 			t.Fatal("an early commit changed the answer or delivered a credential", w.Header(), w.Body.String())
 		}

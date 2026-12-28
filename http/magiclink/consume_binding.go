@@ -61,7 +61,12 @@ func (p *consumePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	commit := func(status int) {
-		if !committed && (a.out.SignedIn || a.out.ChallengeRequired) && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
+		// A response committed before the result, by an early middleware
+		// write, delivered no credential: a later success is demoted exactly
+		// like a failed commit, so the body never claims what the browser did
+		// not receive.
+		late := committed && deliveredCookie == "" && deliveredChallenge == ""
+		if (a.out.SignedIn || a.out.ChallengeRequired) && (late || !committed && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh())) {
 			a.cookie, a.csrf = "", ""
 			a.challenge = ""
 			a.out.ChallengeRequired = false
@@ -85,6 +90,8 @@ func (p *consumePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writer := httpsnoop.Wrap(w, httpsnoop.Hooks{WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 		return func(status int) {
 			if status >= 200 {
+				// Every final status, including one after an early commit,
+				// passes the delivery decision before the body is encoded.
 				commit(status)
 				if status == http.StatusOK && !a.out.SignedIn && a.out.Error == "unavailable" {
 					status = http.StatusServiceUnavailable
@@ -96,7 +103,24 @@ func (p *consumePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}, Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 		return func(body []byte) (int, error) { commit(http.StatusOK); return next(body) }
-	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { commit(http.StatusOK); next() } }, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
+		// A flush before any status carries no bytes and must not commit a
+		// 200 ahead of the result.
+		return func() {
+			if committed {
+				next()
+			}
+		}
+	}, FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+		// The error-returning flush follows the same rule, whatever the
+		// writer chain below resolves it to.
+		return func() error {
+			if !committed {
+				return nil
+			}
+			return next()
+		}
+	}, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 		return func(body io.Reader) (int64, error) { commit(http.StatusOK); return next(body) }
 	}})
 	p.pipeline.ServeHTTP(writer, r)
