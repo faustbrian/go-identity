@@ -49,7 +49,7 @@ func (s *OneTapStartService) bindProviderAuthority() error {
 		return identity.InvalidInputError{Field: "oauth_onetap_provider_authority"}
 	}
 	a := selection.original()
-	if s.credentialProfile != oneTapSignedAssertion || a.authority == nil || a.authority.pool == nil ||
+	if !s.providerEpochSelectable() || a.authority == nil || a.authority.pool == nil ||
 		a.authority.pool.Raw() != s.pool.Raw() || a.epoch == 0 || a.key.TenantID != c.TenantID || a.key.ProviderID != s.selected.ProviderID {
 		return identity.InvalidInputError{Field: "oauth_onetap_provider_authority"}
 	}
@@ -124,4 +124,12 @@ func (*OneTapProviderAuthority) MarshalJSON() ([]byte, error) {
 // MarshalText refuses accidental private configuration export.
 func (*OneTapProviderAuthority) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
+}
+
+// providerEpochSelectable reports whether this start profile can be fenced by,
+// and retired under, one registered provider epoch: a direct assertion, or a
+// redirect-mode start, whose sealed custody retirement can open. The popup
+// Google-credential profile cannot select one.
+func (s *OneTapStartService) providerEpochSelectable() bool {
+	return s.credentialProfile == oneTapSignedAssertion || s.selected.Mode == session.PreAuthProviderRedirect
 }

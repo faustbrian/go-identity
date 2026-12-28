@@ -52,7 +52,10 @@ func (s *OneTapStartService) openOneTapRetirementGrant(ctx context.Context, orig
 	if s.link != nil {
 		purpose = oneTapLinkCallbackPurpose
 	}
-	if identity.CommandBinding(stored.Original) != original || stored.Device != "" || grant.Purpose != purpose || grant.MaxUses != 1 || !grant.ExpiresAt.Equal(expires) {
+	// A redirect start records the initiating device beside its grant; a popup
+	// start records none.
+	redirect := s.selected.Mode == session.PreAuthProviderRedirect
+	if identity.CommandBinding(stored.Original) != original || (stored.Device != "") != redirect || grant.Purpose != purpose || grant.MaxUses != 1 || !grant.ExpiresAt.Equal(expires) {
 		return kernel.CapabilityPlan{}, identity.ForbiddenError{}
 	}
 	return grant, nil
@@ -157,7 +160,7 @@ func (s *OneTapStartService) oneTapRetirementPolicy(bound session.ProviderPreAut
 		return oneTapRetirementPolicyForeign
 	}
 	if bound.Provider != s.selected || flow.ExpiresAt.Sub(flow.IssuedAt) != 5*time.Minute || flow.IssuedAt.Nanosecond() != 0 ||
-		intent.Action != oneTapStartOperationID || intent.Origin != c.Issuance.Origin || intent.CallbackURL != "" ||
+		intent.Action != oneTapStartOperationID || intent.Origin != c.Issuance.Origin || intent.CallbackURL != c.Issuance.CallbackURL ||
 		intent.PolicyID != c.Issuance.PolicyID || intent.PolicyVersion == 0 {
 		return oneTapRetirementPolicyForeign
 	}

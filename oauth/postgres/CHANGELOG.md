@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A redirect-mode One Tap start (`NewOneTapRedirectStartService`) can now
+  select `OneTapStartConfig.ProviderAuthority`: a provider disable fences its
+  starts and callbacks, and `RetireDisabledProviderOrigin`,
+  `ListDisabledProviderOrigins` and `DrainDisabledProviderOrigins` retire its
+  open originals and erase their sealed custody. Requires the session/postgres
+  redirect retirement. The popup Google-credential profile still cannot
+  select a provider epoch. Select the epoch before or with the redirect
+  rollout: selecting it on a running redirect deployment changes the start
+  profile, so redirect flows issued in the preceding five minutes can no
+  longer complete or be opened by retirement, and a later disable reports
+  them in `Refused` and keeps their sealed custody.
 - One Tap provider-disable retirement, discovery and drain now admit this
   service's flows issued under an earlier version of its issuance policy
   (same policy ID), so their sealed custody is erased instead of retained.

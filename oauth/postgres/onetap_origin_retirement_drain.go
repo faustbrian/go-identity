@@ -54,7 +54,7 @@ type OneTapRetirementDiscoveryPage struct {
 // selected provider after authenticating the committed disable cascade. It
 // makes no provider calls or writes and opens no sealed custody.
 func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest) (OneTapRetirementDiscoveryPage, error) {
-	if ctx == nil || s == nil || s.config == nil || s.pool == nil || s.pool.Raw() == nil || s.credentialProfile != oneTapSignedAssertion || operator == nil {
+	if ctx == nil || s == nil || s.config == nil || s.pool == nil || s.pool.Raw() == nil || !s.providerEpochSelectable() || operator == nil {
 		return OneTapRetirementDiscoveryPage{}, identity.ForbiddenError{}
 	}
 	if r.ScanLimit == 0 || r.ScanLimit > oneTapRetirementDiscoveryMaxScan {

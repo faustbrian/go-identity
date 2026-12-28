@@ -56,6 +56,19 @@ type oneTapRetirementFixture struct {
 func newOneTapRetirementFixture(t *testing.T) oneTapRetirementFixture {
 	t.Helper()
 	ctx, pool, _, _, _, _, config := oneTapNativeCallbackFixtureWithStart(t, true)
+	config, operator, key, register := withOneTapRetirementAuthority(t, ctx, pool, config)
+	start, err := NewAssertionOneTapStartService(pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return oneTapRetirementFixture{ctx: ctx, pool: pool, config: config, start: start, operator: operator, key: key, register: register}
+}
+
+// withOneTapRetirementAuthority installs the provider-authority and
+// disable-cascade history, registers the configured provider at epoch 11 and
+// selects it, and admits the retirement operation in the fixture policy.
+func withOneTapRetirementAuthority(t *testing.T, ctx context.Context, pool *database.Pool, config OneTapStartConfig) (OneTapStartConfig, *ProviderAuthorityOperator, ProviderAuthorityKey, ProviderAuthorityChange) {
+	t.Helper()
 	for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: config.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: config.Schema, Version: 91}} {
 		history, err := source.Load(ctx)
 		if err != nil {
@@ -99,11 +112,7 @@ func newOneTapRetirementFixture(t *testing.T) oneTapRetirementFixture {
 	query, admission := *config.Coordinator.QueryPolicy, *config.Coordinator.AdmissionPolicy
 	query.Authorization, admission.Authorization = service, service
 	config.Coordinator.QueryPolicy, config.Coordinator.AdmissionPolicy = &query, &admission
-	start, err := NewAssertionOneTapStartService(pool, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return oneTapRetirementFixture{ctx: ctx, pool: pool, config: config, start: start, operator: operator, key: key, register: register}
+	return config, operator, key, register
 }
 
 // startOneTapRetirementOriginal issues one original flow through real Start.
