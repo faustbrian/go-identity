@@ -317,9 +317,10 @@ func (h adminStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAdminStatus(w, status, adminStatusResponse{CommitOutcome: "none", Error: code})
 		return
 	}
-	if ctx.Err() != nil {
-		h.writeResult(w, input, result, ctx.Err())
-		return
+	// A request that ended after the owner returned an error-free committed
+	// result keeps that commit; anything else is answered as unavailable.
+	if ctx.Err() != nil && (err != nil || result.CommitOutcome != identity.CommitOutcomeCommitted) {
+		err = ctx.Err()
 	}
 	h.writeResult(w, input, result, err)
 }

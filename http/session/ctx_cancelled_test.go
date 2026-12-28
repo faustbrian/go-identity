@@ -189,7 +189,7 @@ func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 			c.Native = cancelAfterStatus{adminStatusPort: p, cancel: cancel}
 			f, err := sessionhttp.NewAdminUserStatusFeature(c)
 			return featureHandler(t, f, err), adminStatusRequest(true, `{"userID":"target-user","reason":"policy-reason","expiresAt":"2026-12-01T00:00:00.123456Z"}`), func() int { return p.calls }
-		}, http.StatusServiceUnavailable, `{"commandID":"AAAAAAAAAAAAAAAAAAAAAQ","commitOutcome":"committed","error":"unavailable"}`},
+		}, http.StatusOK, `{"commandID":"AAAAAAAAAAAAAAAAAAAAAQ","commitOutcome":"committed","user":{"id":"target-user","tenantID":"tenant-a","status":"banned","version":3},"revocation":{"cascadeID":"AAAAAAAAAAAAAAAAAAAAAQ","generation":1,"authorityVersion":2,"status":"pending","owners":[{"owner":"identity/session","status":"pending"},{"owner":"identity/session/valkey","status":"pending"},{"owner":"identity/impersonation","status":"pending"},{"owner":"identity/apikey","status":"pending"},{"owner":"identity/apikey/valkey","status":"pending"},{"owner":"oauth-server","status":"pending"},{"owner":"oauth-server/device","status":"pending"},{"owner":"oauth-server/oidc","status":"pending"},{"owner":"authorization","status":"pending"},{"owner":"authorization/valkey","status":"pending"},{"owner":"identity/risk","status":"pending"},{"owner":"audit","status":"pending"}],"externalLimitations":[]}}`},
 		{"admin user ban without admission", func(t *testing.T, cancel func()) (http.Handler, *http.Request, func() int) {
 			p, _, c := adminStatusFixture(t)
 			c.Native = cancelAfterStatus{adminStatusPort: p, cancel: cancel, skip: true}
@@ -291,6 +291,23 @@ func TestCommittedResultSurvivesTheHandlerDeadline(t *testing.T) {
 			ops, err := sessionhttp.NewAuditLegalHoldOperations(sessionhttp.AuditLegalHoldConfig{Network: policy.Network, TrustedOrigins: policy.TrustedOrigins, OriginalCookieName: policy.OriginalCookieName, Native: waitAfterLegalHold{n}, Rate: &legalHoldRate{}, MaximumDuration: bound})
 			return firstOperation(t, ops, err), legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", legalHoldCreateBody, true), func() int { return n.calls }
 		}, `{"holdID":"hold-1","holdVersion":1,"auditID":"AAAAAAAAAAAAAAAAAAAAAQ"}`, http.StatusOK},
+		{"audit retention policy update", func(t *testing.T) (http.Handler, *http.Request, func() int) {
+			n, _, c := auditPolicyFixture(t)
+			c.Native, c.MaximumDuration = waitAfterPolicy{n}, bound
+			op, err := sessionhttp.NewAuditRetentionPolicyUpdateOperation(c)
+			return descriptorHandler(t, op, err), auditPolicyRequest(auditPolicyBody), func() int { return n.calls }
+		}, `{"policyVersion":9007199254740994,"auditID":"AAAAAAAAAAAAAAAAAAAAAQ"}`, http.StatusOK},
+		{"privacy archive hold", func(t *testing.T) (http.Handler, *http.Request, func() int) {
+			n, _, c := archiveHoldFixture(t)
+			c.Native, c.MaximumDuration = waitAfterArchiveHold{n}, bound
+			return archiveHoldOperation(t, c, true).Handler, archiveHoldRequest(archiveHoldBody, true), func() int { return n.calls }
+		}, `{"commandID":"AAAAAAAAAAAAAAAAAAAAAQ","holdVersion":9007199254740994,"auditID":"AAAAAAAAAAAAAAAAAAAAAQ"}`, http.StatusOK},
+		{"admin user ban", func(t *testing.T) (http.Handler, *http.Request, func() int) {
+			p, _, c := adminStatusFixture(t)
+			c.Native, c.MaximumDuration = waitAfterStatus{p}, bound
+			f, err := sessionhttp.NewAdminUserStatusFeature(c)
+			return featureHandler(t, f, err), adminStatusRequest(true, `{"userID":"target-user","reason":"policy-reason","expiresAt":"2026-12-01T00:00:00.123456Z"}`), func() int { return p.calls }
+		}, `{"commandID":"AAAAAAAAAAAAAAAAAAAAAQ","commitOutcome":"committed","user":{"id":"target-user","tenantID":"tenant-a","status":"banned","version":3},"revocation":{"cascadeID":"AAAAAAAAAAAAAAAAAAAAAQ","generation":1,"authorityVersion":2,"status":"pending","owners":[{"owner":"identity/session","status":"pending"},{"owner":"identity/session/valkey","status":"pending"},{"owner":"identity/impersonation","status":"pending"},{"owner":"identity/apikey","status":"pending"},{"owner":"identity/apikey/valkey","status":"pending"},{"owner":"oauth-server","status":"pending"},{"owner":"oauth-server/device","status":"pending"},{"owner":"oauth-server/oidc","status":"pending"},{"owner":"authorization","status":"pending"},{"owner":"authorization/valkey","status":"pending"},{"owner":"identity/risk","status":"pending"},{"owner":"audit","status":"pending"}],"externalLimitations":[]}}`, http.StatusOK},
 		{"admin user anonymize unknown outcome", func(t *testing.T) (http.Handler, *http.Request, func() int) {
 			n, _, c := anonymizeFixture(t)
 			n.change = func(r *identity.CommandResult) {
@@ -311,4 +328,28 @@ func TestCommittedResultSurvivesTheHandlerDeadline(t *testing.T) {
 			}
 		})
 	}
+}
+
+type waitAfterPolicy struct{ *auditPolicyNative }
+
+func (n waitAfterPolicy) UpdateAuditRetentionPolicyWithAdmission(ctx context.Context, in sessionhttp.AuditRetentionPolicyUpdateInput, admit func(context.Context, identity.UserID) error) (sessionhttp.AuditRetentionPolicyUpdateResult, error) {
+	result, err := n.auditPolicyNative.UpdateAuditRetentionPolicyWithAdmission(ctx, in, admit)
+	<-ctx.Done()
+	return result, err
+}
+
+type waitAfterArchiveHold struct{ *archiveHoldNative }
+
+func (n waitAfterArchiveHold) ChangePrivacyArchiveHoldWithAdmission(ctx context.Context, in sessionhttp.PrivacyArchiveHoldInput, held bool, admit func(context.Context, identity.UserID) error) (sessionhttp.PrivacyArchiveHoldResult, error) {
+	result, err := n.archiveHoldNative.ChangePrivacyArchiveHoldWithAdmission(ctx, in, held, admit)
+	<-ctx.Done()
+	return result, err
+}
+
+type waitAfterStatus struct{ *adminStatusPort }
+
+func (p waitAfterStatus) BanUserWithAdmission(ctx context.Context, in sessionhttp.AdminUserStatusInput, admit func(context.Context, identity.UserID) error) (identity.UserStatusResult, error) {
+	result, err := p.adminStatusPort.BanUserWithAdmission(ctx, in, admit)
+	<-ctx.Done()
+	return result, err
 }

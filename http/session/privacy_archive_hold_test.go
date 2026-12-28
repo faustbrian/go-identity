@@ -359,8 +359,9 @@ func TestPrivacyArchiveHoldConfigurationCancellationAndRedaction(t *testing.T) {
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 	n.beforeReturn = cancel
-	if w := serveArchiveHold(t, op.Handler, archiveHoldRequest(archiveHoldBody, true).WithContext(ctx)); w.Code != 503 {
-		t.Fatal("cancelled native result became success")
+	// The owner committed before the request ended: the commit is answered.
+	if w := serveArchiveHold(t, op.Handler, archiveHoldRequest(archiveHoldBody, true).WithContext(ctx)); w.Code != 200 || !strings.Contains(w.Body.String(), `"holdVersion"`) {
+		t.Fatal("cancelled request hid the committed hold", w.Code)
 	}
 	in := sessionhttp.PrivacyArchiveHoldInput{Reason: "private backend diagnostic"}
 	if data, err := json.Marshal(in); err == nil || len(data) != 0 {

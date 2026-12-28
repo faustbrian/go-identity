@@ -195,7 +195,6 @@ func (h privacyArchiveHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var attempted, finished bool
-	var admittedUntil time.Time
 	var retry time.Duration
 	var admissionErr error
 	admit := func(bounded context.Context, actor identity.UserID) error {
@@ -210,7 +209,6 @@ func (h privacyArchiveHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 			return admissionErr
 		}
 		attempted = true
-		admittedUntil = deadline
 		retry, admissionErr = h.rate.AdmitPrivacyArchiveHold(bounded, facts, h.operation, actor)
 		if bounded.Err() != nil || ctx.Err() != nil {
 			retry, admissionErr = 0, identity.UnavailableError{}
@@ -226,13 +224,11 @@ func (h privacyArchiveHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	}
 	result, err := h.native.ChangePrivacyArchiveHoldWithAdmission(ctx, input, h.held, admit)
 	finished = true
-	if ctx.Err() != nil {
-		writePrivacyArchiveHoldError(w, 503, "unavailable")
-		return
-	}
+	// Cancellation after the owner returned does not undo its commit.
+	cancelled := ctx.Err() != nil
 	if !attempted {
 		status, code := 503, "unavailable"
-		if err != nil {
+		if err != nil && !cancelled {
 			status, code = privacyArchiveHoldNativeError(err)
 		}
 		writePrivacyArchiveHoldError(w, status, code)
@@ -240,7 +236,7 @@ func (h privacyArchiveHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	}
 	if admissionErr != nil {
 		status, code := 503, "unavailable"
-		if errors.Is(admissionErr, identityhttp.ErrRateLimited) {
+		if errors.Is(admissionErr, identityhttp.ErrRateLimited) && !cancelled {
 			status, code = 429, "rate_limited"
 			w.Header().Set("Retry-After", strconv.FormatInt(int64(retry/time.Second), 10))
 		}
@@ -248,23 +244,22 @@ func (h privacyArchiveHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err != nil {
-		status, code := privacyArchiveHoldNativeError(err)
+		status, code := 503, "unavailable"
+		if !cancelled {
+			status, code = privacyArchiveHoldNativeError(err)
+		}
 		writePrivacyArchiveHoldError(w, status, code)
 		return
 	}
-	// Retain the admitted deadline, not a native child context that the owner
-	// may cancel after committing the original hold receipt.
-	if admittedUntil.IsZero() || !time.Now().Before(admittedUntil) {
-		writePrivacyArchiveHoldError(w, 503, "unavailable")
-		return
-	}
+	// An error-free, exactly bound result is a definite commit even when the
+	// caller's deadline, which the admitted deadline never outlives, passed.
 	_, commandErr := identity.ParseCommandID(string(result.CommandID))
 	if commandErr != nil || result.HoldVersion != input.ExpectedVersion+1 || !auditRetentionPolicyAuditID(result.AuditID) {
 		writePrivacyArchiveHoldError(w, 503, "unavailable")
 		return
 	}
 	body, err := json.Marshal(result)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		writePrivacyArchiveHoldError(w, 503, "unavailable")
 		return
 	}

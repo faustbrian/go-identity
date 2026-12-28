@@ -427,8 +427,9 @@ func TestAuditRetentionPolicyUpdateConfigurationCancellationAndRedaction(t *test
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 	n.beforeReturn = cancel
-	if w := serveAuditPolicy(t, h, auditPolicyRequest(auditPolicyBody).WithContext(ctx)); w.Code != 503 {
-		t.Fatal("post-admission cancellation became success")
+	// The owner committed before the request ended: the commit is answered.
+	if w := serveAuditPolicy(t, h, auditPolicyRequest(auditPolicyBody).WithContext(ctx)); w.Code != 200 || !strings.Contains(w.Body.String(), `"policyVersion"`) {
+		t.Fatal("post-admission cancellation hid the committed policy", w.Code)
 	}
 	key, _ := identity.NewIdempotencyKey([]byte(auditPolicyKey))
 	in := sessionhttp.AuditRetentionPolicyUpdateInput{Key: key, Reason: "private backend diagnostic"}

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Audit retention policy update, privacy archive hold and the ban, unban,
+  suspend and restore routes answer an error-free committed result with
+  200 when the request was cancelled or its deadline passed after the
+  owner returned. They answered 503, which hid the commit (ban and the
+  status routes with `commitOutcome` `committed`).
+
 - `ProfileGetConfig` refuses implicit JSON and text serialization with
   `session.ErrSecretSerialization`, like every other redacting value in the
   package, instead of `identityhttp.ErrInvalidInput`.

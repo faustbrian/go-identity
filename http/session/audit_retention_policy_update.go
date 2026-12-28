@@ -178,7 +178,6 @@ func (h auditRetentionPolicyUpdateHandler) ServeHTTP(w http.ResponseWriter, r *h
 		return
 	}
 	var attempted, finished bool
-	var admittedUntil time.Time
 	var retry time.Duration
 	var admissionErr error
 	admit := func(bounded context.Context, actor identity.UserID) error {
@@ -193,7 +192,6 @@ func (h auditRetentionPolicyUpdateHandler) ServeHTTP(w http.ResponseWriter, r *h
 			return admissionErr
 		}
 		attempted = true
-		admittedUntil = deadline
 		retry, admissionErr = h.rate.AdmitAuditRetentionPolicyUpdate(bounded, facts, actor)
 		if bounded.Err() != nil || ctx.Err() != nil {
 			retry, admissionErr = 0, identity.UnavailableError{}
@@ -209,13 +207,11 @@ func (h auditRetentionPolicyUpdateHandler) ServeHTTP(w http.ResponseWriter, r *h
 	}
 	result, err := h.native.UpdateAuditRetentionPolicyWithAdmission(ctx, input, admit)
 	finished = true
-	if ctx.Err() != nil {
-		writeAuditRetentionPolicyError(w, 503, "unavailable")
-		return
-	}
+	// Cancellation after the owner returned does not undo its commit.
+	cancelled := ctx.Err() != nil
 	if !attempted {
 		status, code := 503, "unavailable"
-		if err != nil {
+		if err != nil && !cancelled {
 			status, code = auditRetentionPolicyNativeError(err)
 		}
 		writeAuditRetentionPolicyError(w, status, code)
@@ -223,7 +219,7 @@ func (h auditRetentionPolicyUpdateHandler) ServeHTTP(w http.ResponseWriter, r *h
 	}
 	if admissionErr != nil {
 		status, code := 503, "unavailable"
-		if errors.Is(admissionErr, identityhttp.ErrRateLimited) {
+		if errors.Is(admissionErr, identityhttp.ErrRateLimited) && !cancelled {
 			status, code = 429, "rate_limited"
 			w.Header().Set("Retry-After", strconv.FormatInt(int64(retry/time.Second), 10))
 		}
@@ -231,22 +227,21 @@ func (h auditRetentionPolicyUpdateHandler) ServeHTTP(w http.ResponseWriter, r *h
 		return
 	}
 	if err != nil {
-		status, code := auditRetentionPolicyNativeError(err)
+		status, code := 503, "unavailable"
+		if !cancelled {
+			status, code = auditRetentionPolicyNativeError(err)
+		}
 		writeAuditRetentionPolicyError(w, status, code)
 		return
 	}
-	// Like the native last-login-method profile, retain the admitted deadline,
-	// not a child context the native owner may cancel when its call returns.
-	if admittedUntil.IsZero() || !time.Now().Before(admittedUntil) {
-		writeAuditRetentionPolicyError(w, 503, "unavailable")
-		return
-	}
+	// An error-free, exactly bound result is a definite commit even when the
+	// caller's deadline, which the admitted deadline never outlives, passed.
 	if result.PolicyVersion != input.ExpectedPolicyVersion+1 || !auditRetentionPolicyAuditID(result.AuditID) {
 		writeAuditRetentionPolicyError(w, 503, "unavailable")
 		return
 	}
 	body, err := json.Marshal(result)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		writeAuditRetentionPolicyError(w, 503, "unavailable")
 		return
 	}
