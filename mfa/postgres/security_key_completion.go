@@ -265,6 +265,9 @@ AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectI
 	}
 	factor := p.factor
 	factor.CredentialID = bytes.Clone(factor.CredentialID)
+	if !completableOAuthSpec(s) {
+		return mfa.ContinuationSpec{}, SecurityKeyCompletionFactor{}, "", identity.ForbiddenError{}
+	}
 	return s, factor, id, identity.CallerCause(ctx)
 }
 

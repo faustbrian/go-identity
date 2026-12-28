@@ -25,6 +25,7 @@ func oauthContinuationTestFixture(t *testing.T, change func(*mfa.ContinuationSpe
 	s.OAuthCommandID = oauthTestSigninID
 	s.PrimaryProofID = auth.ProofID(oauthTestSigninID)
 	s.AllowedMethods = []string{"otp", "recovery-code", "totp"}
+	s.OAuthCredential = mfa.OAuthCredentialBinding{CredentialID: "BAQEBAQEBAQEBAQEBAQEBA", CredentialVersion: 1, UserAuthorityVersion: 1, IdentifierAuthorityVersion: 1, CredentialAuthorityVersion: 1, GlobalAuthorityVersion: 1, TenantAuthorityVersion: 1}
 	b := identity.CommandBinding{CommandID: "BQUFBQUFBQUFBQUFBQUFBQ", TenantID: s.TenantID, AnonymousFlowID: string(s.SourcePreAuthID), RecordID: string(oauthTestSigninID)}
 	c, err := mfa.NewPartialAuthContinuation(s)
 	if err != nil {
@@ -67,7 +68,9 @@ func TestOAuthContinuationRetainsTheOriginalSignin(t *testing.T) {
 
 func TestOAuthContinuationRefusesSubstitution(t *testing.T) {
 	for name, change := range map[string]func(*mfa.ContinuationSpec){
-		"no origin": func(s *mfa.ContinuationSpec) { s.OAuthCommandID = "" },
+		"no origin": func(s *mfa.ContinuationSpec) {
+			s.OAuthCommandID, s.OAuthCredential = "", mfa.OAuthCredentialBinding{}
+		},
 		"another signin": func(s *mfa.ContinuationSpec) {
 			s.OAuthCommandID, s.PrimaryProofID = "AgICAgICAgICAgICAgICAg", "AgICAgICAgICAgICAgICAg"
 		},
@@ -260,5 +263,26 @@ func TestOAuthContinuationRecoveryReadsOnlyTheOAuthOrigin(t *testing.T) {
 	}
 	if !strings.Contains(sql, "c.origin_purpose='identity.oauth.callback'") {
 		t.Fatal("recovery could read a continuation of another origin by its ID")
+	}
+}
+
+// A continuation stored before the OAuth credential binding still decodes for
+// erasure but never completes, and nothing persists a new unbound one.
+func TestOAuthContinuationWithoutBindingNeverCompletes(t *testing.T) {
+	bound, _, _ := oauthContinuationTestFixture(t, nil)
+	if requireCompletableOAuthScope(bound) != nil {
+		t.Fatal("a bound OAuth continuation was refused")
+	}
+	legacy, _, _ := oauthContinuationTestFixture(t, func(s *mfa.ContinuationSpec) { s.OAuthCredential = mfa.OAuthCredentialBinding{} })
+	if requireCompletableOAuthScope(legacy) == nil {
+		t.Fatal("an unbound OAuth continuation could complete")
+	}
+	s, _ := legacy.Bindings()
+	if completableOAuthSpec(s) {
+		t.Fatal("an unbound OAuth spec reported completable")
+	}
+	plain, _ := continuationFixture(t).Bindings()
+	if !completableOAuthSpec(plain) {
+		t.Fatal("a non-OAuth continuation was refused")
 	}
 }

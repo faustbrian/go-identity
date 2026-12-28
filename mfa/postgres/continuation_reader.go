@@ -96,7 +96,7 @@ AND u.status='active'`, p.Tenant, p.ID, p.Subject).Scan(&wire, &digestBytes, &st
 	var digest [32]byte
 	copy(digest[:], digestBytes)
 	c, err := decodeContinuationScope(wire, digest, mfa.ContinuationState(state), v, uint32(remaining))
-	if err != nil {
+	if err != nil || requireCompletableOAuthScope(c) != nil {
 		return deny()
 	}
 	s, err := c.Bindings()

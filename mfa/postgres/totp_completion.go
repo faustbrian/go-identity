@@ -201,6 +201,9 @@ AND c.expires_at>clock_timestamp()`, []any{string(m.TenantID), string(m.UserID),
 	if err != nil {
 		return deny(identity.ForbiddenError{})
 	}
+	if !completableOAuthSpec(original) {
+		return deny(identity.ForbiddenError{})
+	}
 	return original, m, id, nil
 }
 

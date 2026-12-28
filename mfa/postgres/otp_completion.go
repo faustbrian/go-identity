@@ -223,5 +223,8 @@ AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectI
 	if err != nil {
 		return bad(identity.ForbiddenError{})
 	}
+	if !completableOAuthSpec(s) {
+		return mfa.ContinuationSpec{}, OTPFactorMetadata{}, "", identity.ForbiddenError{}
+	}
 	return s, p.metadata, id, identity.CallerCause(ctx)
 }

@@ -48,6 +48,10 @@ func PersistOAuthContinuation(ctx context.Context, w kernel.Work, owner kernel.O
 		return identity.ForbiddenError{}
 	}
 	s, _ := c.Bindings()
+	// A new OAuth continuation must bind the exact original credential.
+	if !s.OAuthCredential.Valid() {
+		return identity.ForbiddenError{}
+	}
 	if err := RequireOAuthChallengeFactors(ctx, w, owner, command, challenge.UserID, challenge.FactorVersion, s.AllowedMethods); err != nil {
 		return err
 	}
@@ -248,4 +252,20 @@ WHERE c.tenant_id=$1 AND c.continuation_id=$2 AND c.origin_purpose='identity.oau
 		return kernel.RecoveryUnknown, err
 	}
 	return kernel.RecoveryCommitted, nil
+}
+
+// completableOAuthSpec reports whether a continuation can complete: an OAuth
+// origin must bind the exact original provider credential. A continuation
+// stored before the binding still decodes (and is erased by anonymization)
+// but never completes.
+func completableOAuthSpec(s mfa.ContinuationSpec) bool {
+	return s.OAuthCommandID == "" || s.OAuthCredential.Valid()
+}
+
+func requireCompletableOAuthScope(c mfa.PartialAuthContinuation) error {
+	s, err := c.Bindings()
+	if err != nil || !completableOAuthSpec(s) {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }

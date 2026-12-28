@@ -77,6 +77,9 @@ func RequireOTPLoginSendFactor(ctx context.Context, w kernel.Work, owner kernel.
 	if err != nil {
 		return err
 	}
+	if err := requireCompletableOAuthScope(c); err != nil {
+		return err
+	}
 	original, err := c.Bindings()
 	if err != nil || original.SubjectID != identity.SubjectID(expected.UserID) || original.FactorVersion != expected.FactorAuthorityVersion || original.PolicyVersion != b.PolicyVersion || !slices.Contains(original.AllowedMethods, "otp") {
 		return identity.ForbiddenError{}

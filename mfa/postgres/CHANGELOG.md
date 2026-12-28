@@ -6,6 +6,14 @@
   committed security-key step-up proofs, for composing an organization
   action proof resolver beside the TOTP and OTP sources.
 ||||||| parent of cb1d60bd8 (feat(mfa/postgres): read OAuth-completable MFA methods)
+||||||| parent of e41e5ea8b (feat(mfa/postgres): require the OAuth credential binding)
+- PersistOAuthContinuation requires the continuation's OAuth credential
+  binding, and every completion path (continuation read, TOTP attempt, OTP
+  send fence, TOTP, OTP, recovery and security-key completion) refuses an
+  OAuth continuation without it. Continuations stored before the binding
+  still decode, so anonymization still erases them, but never complete.
+  The module pins mfa with the binding.
+
 - Add ReadOAuthSigninCompletableMethods: the offered methods (TOTP only, the
   one factor with an OAuth completion today) for which the user has a
   confirmed factor, so an OAuth signin never hands out a continuation that

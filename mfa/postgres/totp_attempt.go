@@ -253,7 +253,7 @@ AND `+continuationOriginLiveSQL+` AND NOT k.retired AND k.fingerprint=c.origin_f
 		return deny()
 	}
 	c, err := decodeContinuationScope(wire, p.ScopeDigest, mfa.ContinuationState(state), p.ContinuationVersion, uint32(remaining))
-	if err != nil {
+	if err != nil || requireCompletableOAuthScope(c) != nil {
 		return deny()
 	}
 	s, err := c.Bindings()
