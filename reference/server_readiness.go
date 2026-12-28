@@ -98,6 +98,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	if err != nil {
 		return deny("schema_unavailable")
 	}
+	// A selected evidence purge names its missing age index before the
+	// generic ledger and catalog checks would report it anonymously.
+	if reason, ok := apiKeyCommandEvidenceReadiness(bounded, state); !ok {
+		return deny(reason)
+	}
 	unique := make(map[ModuleID]bool)
 	for _, history := range catalog {
 		for _, owner := range history.owners {

@@ -84,6 +84,13 @@ type APIKeyConfiguration struct {
 	// Valkey its keys pass through to the primary and are never cached; it
 	// cannot be combined with organization Valkey projections.
 	RetainedRevision *apikeypg.RetainedRevisionConfig
+	// CommandEvidenceRetention selects aging of command and
+	// verification-attempt evidence, purged by
+	// FeatureSet.PurgeAPIKeyCommandEvidence. It adds the native-only
+	// APIKeyCommandEvidenceMigrationNamespace history; apply it with the
+	// native runner after Reference's plan, before Initialize. False keeps
+	// every evidence row.
+	CommandEvidenceRetention bool
 	// LegacyConfiguration independently selects one verify-only SHA-256 profile.
 	// Zero preserves modern-only storage, startup and operation selection.
 	LegacyConfiguration apikey.Configuration
@@ -117,6 +124,7 @@ type apiKeyState struct {
 	quotaReduction      bool
 	usage               bool
 	retained            bool
+	commandEvidence     bool
 	archive             *apikeypg.OrganizationArchiveRevoker
 	narrowing           *apikeypg.PermissionNarrowingSweeper
 	native              *apikeypg.Service
@@ -292,7 +300,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, retained: n.RetainedRevision != nil, archive: archive, narrowing: narrowing, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, retained: n.RetainedRevision != nil, commandEvidence: n.CommandEvidenceRetention, archive: archive, narrowing: narrowing, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {

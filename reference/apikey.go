@@ -59,10 +59,10 @@ func (f FeatureSet) AdoptAPIKeyConfigurationRevision(ctx context.Context, tenant
 // configuration row's current authority version; it pages the retained
 // tombstones to the current revision, then removes the retained row. It
 // refuses while a live retained key or a retained key's command effect
-// remains. Reference does not yet compose command-evidence purge, so those
-// effects never age out here and retire keeps refusing; retire through the
-// native apikey/postgres steps in revision.md. When it reports done, drop
-// RetainedRevision before adopting again.
+// remains: revoke or expire those keys, then select
+// CommandEvidenceRetention and run PurgeAPIKeyCommandEvidence past their
+// effects first. When it reports done, drop RetainedRevision before adopting
+// again.
 func (f FeatureSet) RetireAPIKeyConfigurationRevision(ctx context.Context, tenant identity.TenantID, expectedVersion uint64, limit int) (bool, error) {
 	w, done, err := f.state.enterFeature(ctx, false)
 	if err != nil {

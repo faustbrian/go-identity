@@ -38,6 +38,17 @@
   preparation disposition history uses fixed versions); that is the next
   fix.
 
+- `APIKeyConfiguration.CommandEvidenceRetention` ages API-key command and
+  verification-attempt evidence, and `FeatureSet.PurgeAPIKeyCommandEvidence`
+  purges it past a retry horizon, pool-wide. Apply the native-only
+  `APIKeyCommandEvidenceMigrationSource` (namespace
+  `identity_api_key_command_evidence`) with the native runner before
+  Initialize. Readiness reports `api_key_command_evidence_missing` while
+  its age index is missing. An exact retry of a purged command gets 410
+  `retry_horizon_expired`. With it, a retained API-key revision can be
+  fully retired. The Reference pins apikey, apikey/postgres and
+  http/apikey 262742a2.
+
 - With admin authorization selected, the Reference installs and guards
   `PlatformDeletionCancelMigrationSource` (version 10600, namespace
   `identity_platform_deletion_cancels`) after the platform bootstrap step.

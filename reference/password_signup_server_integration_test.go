@@ -7093,7 +7093,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.apiKeyRetainedRetire {
-				proveReferenceAPIKeyRetainedRetire(t, ctx, f, c, deps, workerConfigs, origin, user)
+				proveReferenceAPIKeyRetainedRetire(t, ctx, f, c, deps, workerConfigs, config, origin, user)
 				return
 			}
 			if extensions.apiKeyAdministrativeRevocation {
