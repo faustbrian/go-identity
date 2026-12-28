@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -73,7 +72,7 @@ var redactionCases = []redactionCase{
 	{"PrivacyExportRequestInput", sessionhttp.PrivacyExportRequestInput{}, true, true, true, true, session.ErrSecretSerialization},
 	{"PrivacyExportStatusInput", sessionhttp.PrivacyExportStatusInput{}, false, true, false, false, session.ErrSecretSerialization},
 	{"ProfileFieldView", sessionhttp.ProfileFieldView{}, true, false, false, false, session.ErrSecretSerialization},
-	{"ProfileGetConfig", sessionhttp.ProfileGetConfig{}, true, true, true, false, identityhttp.ErrInvalidInput},
+	{"ProfileGetConfig", sessionhttp.ProfileGetConfig{}, true, true, true, false, session.ErrSecretSerialization},
 	{"ProfileView", sessionhttp.ProfileView{}, true, false, false, false, session.ErrSecretSerialization},
 	{"SelfRevokeInput", sessionhttp.SelfRevokeInput{}, true, true, true, false, session.ErrSecretSerialization},
 	{"SelfRevokeSetInput", sessionhttp.SelfRevokeSetInput{}, true, true, true, false, session.ErrSecretSerialization},
@@ -93,6 +92,9 @@ var redactingMethods = []string{"Format", "String", "GoString", "LogValue", "Mar
 
 // The table covers every package type that defines a redacting hook, so a new
 // type with one cannot escape the redaction test.
+// Only methods declared on a named receiver are collected: a type that
+// inherits a hook through an embedded field, or a generic receiver, is not
+// seen here, and http/session declares neither.
 func TestSessionHTTPRedactionTableIsComplete(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

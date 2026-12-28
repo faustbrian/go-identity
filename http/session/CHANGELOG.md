@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ProfileGetConfig` refuses implicit JSON and text serialization with
+  `session.ErrSecretSerialization`, like every other redacting value in the
+  package, instead of `identityhttp.ErrInvalidInput`.
+
 - Cookie signout from an authenticated session that sends no CSRF token is
   now refused with 403 before rate admission, read freshness and the domain
   owner, so a transient in those steps can no longer turn that definite

@@ -51,10 +51,10 @@ func (ProfileGetConfig) Format(w fmt.State, _ rune) {
 }
 
 // MarshalJSON refuses implicit runtime configuration export.
-func (ProfileGetConfig) MarshalJSON() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
+func (ProfileGetConfig) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
 
 // MarshalText refuses implicit runtime configuration export.
-func (ProfileGetConfig) MarshalText() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
+func (ProfileGetConfig) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
 
 type profileGetInput struct {
 	facts      identityhttp.NetworkFacts
