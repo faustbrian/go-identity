@@ -264,6 +264,7 @@ jobs:
   # risk/valkey's live rows on testenv's TLS fixtures, in two leases because
   # valkey-tls and valkey-tls-cluster share the VALKEY_TLS_* names. Every
   # named row must pass; scripts/risk-valkey-ci.sh fails on a skip.
+  # Required since it first passed on main (run 52229618394).
   risk-valkey-integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -497,7 +498,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required, reference]
+    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required, reference, risk-valkey-integration]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
