@@ -11,12 +11,12 @@ require (
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261222034754-8f51b5da9135
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220064427-add80efc27d3
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity v0.0.0-20261228022248-58002a3efcff
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261226023320-1f88cafedd07
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261228050522-e1c9fb177270
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261228050522-e1c9fb177270
 	github.com/faustbrian/go-identity/risk v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/session v0.0.0-20261226062455-528f6ed3fbc6
@@ -34,13 +34,14 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/faustbrian/go-authorization/v5 v5.1.0 // indirect
+	github.com/faustbrian/go-authorization/v5 v5.2.0 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.0.1 // indirect
 	github.com/faustbrian/go-http-client/v2 v2.1.0 // indirect
-	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
+	github.com/faustbrian/go-identifier/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d // indirect
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
+	github.com/faustbrian/go-migrations/v5 v5.0.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.4 // indirect

@@ -26,8 +26,9 @@ func (r *Repository) validateRevokeSetPlan(command identity.Command, p kernel.Co
 	set, _ := native.RevokeSet()
 	spec, _ := set.Caller.Bindings()
 	op, _ := command.Feature()
-	if set.Caller.MFAAuthentication() != (session.MFAAuthentication{}) {
-		// An MFA caller is admitted by its own record and factor in Work.
+	if revokeSetCallerOwnsRecordAdmission(set.Caller) {
+		// An MFA or enterprise caller is admitted by its own record, factor
+		// and selected sign-in profile in Work, as revoke-one admits it.
 		if _, err = r.revokeRecordAdmission(set.Caller, set.Binding); err != nil {
 			return err
 		}
@@ -66,11 +67,22 @@ func (r *Repository) applyRevokeSet(ctx context.Context, w kernel.Work, set sess
 	}
 	bounded, stop := context.WithTimeout(ctx, r.maximumDuration)
 	defer stop()
-	if set.Caller.MFAAuthentication() != (session.MFAAuthentication{}) {
-		// The caller's directory, credential, policy and recorded factor,
-		// exactly as revoke-one fences an MFA record.
+	// An org-bound caller's selected organization is fenced as revoke-one
+	// fences it: the family under the organization before the session locks,
+	// then the organization's current session authority after them.
+	organizationBound := false
+	if revokeSetCallerOwnsRecordAdmission(set.Caller) {
+		// The caller's directory, credential, policy and recorded factor or
+		// enterprise authority, as revoke-one fences that record.
 		if err = r.requireRevokeRecordAuthority(bounded, w, set.Caller, b); err != nil {
 			return identity.FeatureReceipt{}, err
+		}
+		vector, _ := spec.Authority.Bindings()
+		organizationBound = vector.Organization.Present
+		if organizationBound {
+			if err = r.requireIssueFamily(bounded, w, spec, true); err != nil {
+				return identity.FeatureReceipt{}, err
+			}
 		}
 	} else {
 		directory, credential, policy, admitErr := sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), set.Caller, b, spec.SessionID, spec.Version)
@@ -168,6 +180,11 @@ func (r *Repository) applyRevokeSet(ctx context.Context, w kernel.Work, set sess
 	}
 	if err = checkSetDeadline(bounded, w, set.Caller, until); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if organizationBound {
+		if err = r.requireRevokeOrganization(bounded, w, r, b, set.Caller); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if targetCount > 0 {
 		var n int64
@@ -332,4 +349,16 @@ func (r *Repository) recoverRevokeSet(ctx context.Context, w kernel.RecoveryWork
 		return kernel.RecoveryUnknown, nil
 	}
 	return kernel.RecoveryCommitted, nil
+}
+
+// revokeSetCallerOwnsRecordAdmission reports whether a set revocation's
+// caller is admitted through its own record, as revoke-one admits it: an MFA
+// session, or a verified session from an enterprise sign-in profile. Every
+// other caller is admitted by the execution profile.
+func revokeSetCallerOwnsRecordAdmission(caller session.Session) bool {
+	if caller.MFAAuthentication() != (session.MFAAuthentication{}) {
+		return true
+	}
+	s, err := caller.Bindings()
+	return err == nil && s.Authentication.Kind == session.AuthenticationVerified && isEnterpriseSessionMethod(s.Authentication.Proof.Method)
 }

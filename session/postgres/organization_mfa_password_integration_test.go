@@ -127,6 +127,84 @@ func testOrganizationMFAPasswordSession(t *testing.T, ctx context.Context, pool 
 	t.Run("revoke fences the factor generation", func(t *testing.T) {
 		testOrganizationMFAPasswordRevocation(t, ctx, pool, repository, validation, profile, reader, &organization, got, selectedSpec, factor, moveFactor)
 	})
+	t.Run("revoke-other fences the organization", func(t *testing.T) {
+		testOrganizationMFAPasswordRevokeOther(t, ctx, pool, repository, validation, profile, reader, owner, &organization, request)
+	})
+}
+
+// testOrganizationMFAPasswordRevokeOther runs the selected password/MFA
+// session's revoke-other in real coordinator Work with the organization's
+// current session authority withdrawn after the read. The set is admitted up
+// to the in-Work organization fence, which refuses it, and nothing is revoked.
+// It never commits: the shared fixture's later steps need every session, and
+// the committing set is proven by the enterprise rows.
+func testOrganizationMFAPasswordRevokeOther(t *testing.T, ctx context.Context, pool *database.Pool, repository Config, validation session.ServiceConfig, profile IdentifierAdmissionConfig, reader *session.SessionService, owner *organizationReaderOwner, organization *OrganizationPasswordSessionAdmission, request session.GetRequest) {
+	t.Helper()
+	var installed bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT to_regclass('session_store.set_revocations') IS NOT NULL`).Scan(&installed); err != nil {
+		t.Fatal(err)
+	}
+	if !installed {
+		history, err := (RevokeSetMigrationSource{Schema: repository.Schema, Version: 40}).Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, history[0].UpSQL()); err != nil {
+			t.Fatal("set revocation storage", err)
+		}
+	}
+	execution := IssueExecutorConfig{Repository: repository, Profile: IssueAdmissionConfig(profile), Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, Authorization: revokeQueryPolicy{}, Clock: validation.Clock, PolicyID: revokeBinding().PolicyID, PolicyVersion: 1, AuditRetentionVersion: 1}
+	if _, err := NewRevokeSetExecutor(pool, RevokeSetExecutorConfig{Execution: execution, Sessions: reader, OrganizationPassword: organization, OrganizationMFAPassword: true}); err == nil {
+		t.Fatal("organization MFA set selected without MFAPassword")
+	}
+	executor, err := NewRevokeSetExecutor(pool, RevokeSetExecutorConfig{Execution: execution, Sessions: reader, MFAPassword: &profile, OrganizationPassword: organization, OrganizationMFAPassword: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepare := func() session.RevokeSetRequest {
+		t.Helper()
+		caller, err := reader.Get(ctx, request)
+		if err != nil || !caller.Authenticated {
+			t.Fatal("selected password/MFA caller cannot authenticate", err)
+		}
+		spec, _ := caller.Session.Bindings()
+		op := session.RevokeOtherOperation()
+		b := revokeBinding()
+		b.CommandID, _ = identity.NewCommandID()
+		b.TenantID, b.UserID, b.ActorID, b.RecordID = spec.TenantID, spec.UserID, identity.ActorID(spec.UserID), spec.SessionID
+		b.OperationID, b.SchemaID, b.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
+		command, err := session.NewRevokeOtherCommand(b, caller.Session, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := reader.PrepareRevokeSet(caller, command)
+		if err != nil {
+			t.Fatal("selected password/MFA set preparation", err)
+		}
+		return prepared
+	}
+	active := func() (sessions, sets int) {
+		t.Helper()
+		if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM session_store.sessions WHERE state='active'),(SELECT count(*) FROM session_store.set_revocations)`).Scan(&sessions, &sets); err != nil {
+			t.Fatal(err)
+		}
+		return sessions, sets
+	}
+	beforeSessions, beforeSets := active()
+	pending := prepare()
+	owner.requireErr, owner.requires = identity.ForbiddenError{}, 0
+	denied, err := executor.ExecuteRevokeSet(ctx, pending)
+	reached := owner.requires
+	owner.requireErr = nil
+	if err == nil || denied.Receipt.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("the set reused a withdrawn organization authority", err)
+	}
+	if reached == 0 {
+		t.Fatal("the set was refused before its in-Work organization fence", err)
+	}
+	if sessions, sets := active(); sessions != beforeSessions || sets != beforeSets {
+		t.Fatal("the refused set revoked sessions or kept history", sessions, sets)
+	}
 }
 
 // A password/MFA record is too large to retain separately as caller and

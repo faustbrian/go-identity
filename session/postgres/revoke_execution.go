@@ -192,31 +192,39 @@ func newRevokeOneExecutor(pool *database.Pool, c RevokeOneExecutorConfig, peers 
 		}
 		owned.native.revokeOrganizationMFAPassword = true
 	}
-	if p := c.SSOOIDC; p != nil {
-		base := c.Execution.Profile
-		if !p.valid() || p.Profile.GlobalAuthorityID != base.GlobalAuthorityID || p.Profile.PolicyNamespace != base.PolicyNamespace || p.Profile.Audience != base.Audience {
-			return nil, session.ErrInvalidInput
-		}
-		copied := *p
-		owned.native.revokeSSOOIDC = &copied
-	}
-	if p := peers.oauth2; p != nil {
-		base := c.Execution.Profile
-		if !p.valid() || p.Profile.GlobalAuthorityID != base.GlobalAuthorityID || p.Profile.PolicyNamespace != base.PolicyNamespace || p.Profile.Audience != base.Audience {
-			return nil, session.ErrInvalidInput
-		}
-		copied := *p
-		owned.native.revokeSSOOAuth2 = &copied
-	}
-	if p := peers.saml; p != nil {
-		base := c.Execution.Profile
-		if !p.valid() || p.Profile.GlobalAuthorityID != base.GlobalAuthorityID || p.Profile.PolicyNamespace != base.PolicyNamespace || p.Profile.Audience != base.Audience {
-			return nil, session.ErrInvalidInput
-		}
-		copied := *p
-		owned.native.revokeSSOSAML = &copied
+	if err := installEnterpriseRevokeAdmission(owned.native, c.Execution.Profile, c.SSOOIDC, peers); err != nil {
+		return nil, err
 	}
 	return &RevokeOneExecutor{owned, c.Sessions}, nil
+}
+
+// installEnterpriseRevokeAdmission admits each selected enterprise sign-in
+// profile as a revoking caller, after checking it shares the execution
+// profile's global authority, policy namespace and audience. Revoke-one and
+// set revocation share this one rule.
+func installEnterpriseRevokeAdmission(native *Repository, base IssueAdmissionConfig, oidc *SSOOIDCSessionAdmission, peers enterpriseCookiePeers) error {
+	if p := oidc; p != nil {
+		if !p.valid() || p.Profile.GlobalAuthorityID != base.GlobalAuthorityID || p.Profile.PolicyNamespace != base.PolicyNamespace || p.Profile.Audience != base.Audience {
+			return session.ErrInvalidInput
+		}
+		copied := *p
+		native.revokeSSOOIDC = &copied
+	}
+	if p := peers.oauth2; p != nil {
+		if !p.valid() || p.Profile.GlobalAuthorityID != base.GlobalAuthorityID || p.Profile.PolicyNamespace != base.PolicyNamespace || p.Profile.Audience != base.Audience {
+			return session.ErrInvalidInput
+		}
+		copied := *p
+		native.revokeSSOOAuth2 = &copied
+	}
+	if p := peers.saml; p != nil {
+		if !p.valid() || p.Profile.GlobalAuthorityID != base.GlobalAuthorityID || p.Profile.PolicyNamespace != base.PolicyNamespace || p.Profile.Audience != base.Audience {
+			return session.ErrInvalidInput
+		}
+		copied := *p
+		native.revokeSSOSAML = &copied
+	}
+	return nil
 }
 
 // ExecuteRevokeOne binds original source and target into one existing command.

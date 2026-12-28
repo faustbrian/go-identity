@@ -25,6 +25,21 @@ type RevokeSetExecutorConfig struct {
 	// MFAPassword admits password MFA callers (TOTP, OTP, recovery-code and
 	// security-key). Their recorded factor is fenced in the set's Work.
 	MFAPassword *IdentifierAdmissionConfig
+	// SSOOIDC admits callers signed in with this exact enterprise OIDC
+	// profile, as RevokeOneExecutorConfig.SSOOIDC does for revoke-one. The
+	// OAuth2 and SAML profiles are selected with
+	// NewCookieRevokeSetExecutorWithSSOOAuth2 and
+	// NewCookieRevokeSetExecutorWithSSOSAML.
+	SSOOIDC *SSOOIDCSessionAdmission
+	// OrganizationPassword selects the current organization session
+	// authority of organization-bound callers, as
+	// RevokeOneExecutorConfig.OrganizationPassword does. Every org-bound
+	// caller's selected organization is fenced in the set's Work.
+	OrganizationPassword *OrganizationPasswordSessionAdmission
+	// OrganizationMFAPassword additionally admits organization-selected
+	// password/MFA callers. It requires OrganizationPassword and MFAPassword
+	// with the same profile.
+	OrganizationMFAPassword bool
 }
 
 // RevokeSetExecutor owns native bulk execution and scoped historical result
@@ -42,6 +57,10 @@ var _ session.RevokeSetExecutor = (*RevokeSetExecutor)(nil)
 // pool and dependencies must outlive calls. Missing migrations fail closed at
 // execution; construction never installs them or grants authority.
 func NewRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig) (*RevokeSetExecutor, error) {
+	return newRevokeSetExecutor(pool, c, enterpriseCookiePeers{})
+}
+
+func newRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig, peers enterpriseCookiePeers) (*RevokeSetExecutor, error) {
 	if c.Sessions == nil {
 		return nil, session.ErrInvalidInput
 	}
@@ -56,6 +75,22 @@ func NewRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig) (*Revo
 		}
 		copied := *p
 		owned.native.revokeMFAPassword = &copied
+	}
+	if p := c.OrganizationPassword; p != nil {
+		if !p.valid() || p.Profile != IdentifierAdmissionConfig(c.Execution.Profile) {
+			return nil, session.ErrInvalidInput
+		}
+		copied := *p
+		owned.native.revokeOrganizationPassword = &copied
+	}
+	if c.OrganizationMFAPassword {
+		if c.OrganizationPassword == nil || c.MFAPassword == nil || *c.MFAPassword != c.OrganizationPassword.Profile {
+			return nil, session.ErrInvalidInput
+		}
+		owned.native.revokeOrganizationMFAPassword = true
+	}
+	if err := installEnterpriseRevokeAdmission(owned.native, c.Execution.Profile, c.SSOOIDC, peers); err != nil {
+		return nil, err
 	}
 	return &RevokeSetExecutor{owned, c.Sessions}, nil
 }

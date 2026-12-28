@@ -21,6 +21,9 @@ type organizationReaderOwner struct {
 	err         error
 	calls       int
 	requireErr  error
+	// requires counts the in-Work organization fences that reached the
+	// owner seam.
+	requires int
 }
 
 func (a *organizationReaderOwner) ObserveOrganizationSession(context.Context, session.Session) (OrganizationSessionAuthorityObservation, error) {
@@ -28,6 +31,7 @@ func (a *organizationReaderOwner) ObserveOrganizationSession(context.Context, se
 	return a.observation, a.err
 }
 func (a *organizationReaderOwner) RequireOrganizationSession(context.Context, kernel.Work, kernel.FeatureExecutionContributor, session.Session) error {
+	a.requires++
 	return a.requireErr
 }
 

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Enterprise-signed-in callers (SAML, OAuth2, OIDC) can revoke their other
+  sessions and all their sessions. `RevokeSetExecutorConfig.SSOOIDC` selects
+  OIDC callers, and `NewCookieRevokeSetExecutorWithSSOSAML` and
+  `NewCookieRevokeSetExecutorWithSSOOAuth2` build the cookie set executor
+  for SAML and OAuth2 callers, as the revoke-one constructors do. An MFA or
+  enterprise caller's set is admitted through its recorded original
+  authority, as revoke-one fences that record, and an organization-bound
+  caller's selected organization is fenced in the set's Work as revoke-one
+  fences it: the family lock before the session locks, then the
+  organization's current session authority.
+  `RevokeSetExecutorConfig.OrganizationPassword` and
+  `OrganizationMFAPassword` select organization-bound password/MFA callers,
+  as they do for revoke-one. The module pins postgres and mfa/postgres
+  e1c9fb177.
+
 - RetireAssertionOneTapPreAuth also retires a Google redirect-mode One Tap
   original, beside a direct-assertion one, so a redirect start that selects a
   provider epoch can be retired after a provider disable.

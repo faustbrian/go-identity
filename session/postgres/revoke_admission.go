@@ -41,7 +41,9 @@ func (r *Repository) ssoRevokeProfile(method, operationID string) (IdentifierAdm
 	// Audit Export borrows the configured cookie owner's original authority
 	// fences, not its ephemeral revocation input. Its caller validates the exact
 	// registered Work before reaching this selection; no revoke is authorized.
-	if r.cookieRevoke != nil || operationID == kernel.AuditExportRegistration().Operation.OperationID {
+	// A cookie set revocation admits the same enterprise callers as a cookie
+	// revoke-one: its exact synchronizer is fenced in the set's Work.
+	if r.cookieRevoke != nil || r.cookieRevokeSet != nil || operationID == kernel.AuditExportRegistration().Operation.OperationID {
 		if method == "sso-oidc" && r.revokeSSOOIDC != nil {
 			return r.revokeSSOOIDC.Profile, r.revokeSSOOIDC.Authority
 		}

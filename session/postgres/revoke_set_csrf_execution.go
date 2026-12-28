@@ -21,6 +21,7 @@ type CookieRevokeSetExecutor struct {
 	config RevokeSetExecutorConfig
 	keys   []session.CSRFKey
 	base   *RevokeSetExecutor
+	peers  enterpriseCookiePeers
 }
 
 var _ session.RevokeSetExecutor = (*CookieRevokeSetExecutor)(nil)
@@ -33,6 +34,29 @@ var _ session.CSRFRevokeSetExecutor = (*CookieRevokeSetExecutor)(nil)
 // must remain bounded/concurrency-safe and outlive all calls. Caller-owned
 // coordinator maps/policies and the key slice are copied during construction.
 func NewCookieRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig, keys []session.CSRFKey) (*CookieRevokeSetExecutor, error) {
+	return newCookieRevokeSetExecutor(pool, c, keys, enterpriseCookiePeers{})
+}
+
+// NewCookieRevokeSetExecutorWithSSOSAML also admits callers signed in with
+// the exact SAML profile, and with the optional OAuth2 profile, to revoke
+// their other or all sessions. Use the same selections as c.Sessions and
+// revoke-one. The optional OAuth2 config is copied.
+func NewCookieRevokeSetExecutorWithSSOSAML(pool *database.Pool, c RevokeSetExecutorConfig, keys []session.CSRFKey, selection SSOSAMLSessionAdmission, oauth2 *SSOOAuth2SessionAdmission) (*CookieRevokeSetExecutor, error) {
+	peers := enterpriseCookiePeers{saml: &selection}
+	if oauth2 != nil {
+		peer := *oauth2
+		peers.oauth2 = &peer
+	}
+	return newCookieRevokeSetExecutor(pool, c, keys, peers)
+}
+
+// NewCookieRevokeSetExecutorWithSSOOAuth2 also admits callers signed in with
+// the exact OAuth2 profile to revoke their other or all sessions.
+func NewCookieRevokeSetExecutorWithSSOOAuth2(pool *database.Pool, c RevokeSetExecutorConfig, keys []session.CSRFKey, selection SSOOAuth2SessionAdmission) (*CookieRevokeSetExecutor, error) {
+	return newCookieRevokeSetExecutor(pool, c, keys, enterpriseCookiePeers{oauth2: &selection})
+}
+
+func newCookieRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig, keys []session.CSRFKey, peers enterpriseCookiePeers) (*CookieRevokeSetExecutor, error) {
 	if len(keys) < 1 || len(keys) > 4 {
 		return nil, session.ErrInvalidCSRF
 	}
@@ -47,11 +71,15 @@ func NewCookieRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig, 
 		}
 	}
 	c.Execution.Coordinator = copyRevokeCoordinatorConfig(c.Execution.Coordinator)
-	base, err := NewRevokeSetExecutor(pool, c)
+	if c.SSOOIDC != nil {
+		selected := *c.SSOOIDC
+		c.SSOOIDC = &selected
+	}
+	base, err := newRevokeSetExecutor(pool, c, peers)
 	if err != nil {
 		return nil, err
 	}
-	return &CookieRevokeSetExecutor{pool: pool, config: c, keys: append([]session.CSRFKey(nil), keys...), base: base}, nil
+	return &CookieRevokeSetExecutor{pool: pool, config: c, peers: peers, keys: append([]session.CSRFKey(nil), keys...), base: base}, nil
 }
 
 // ExecuteRevokeSet rejects direct/legacy dispatch without IO or reservation.
@@ -71,7 +99,7 @@ func (e *CookieRevokeSetExecutor) ExecuteRevokeSetWithCSRF(ctx context.Context, 
 	if ctx == nil || e == nil || e.base == nil || len(e.keys) == 0 {
 		return session.RevokeSetExecutionResult{}, session.ErrInvalidInput
 	}
-	invocation, err := NewRevokeSetExecutor(e.pool, e.config)
+	invocation, err := newRevokeSetExecutor(e.pool, e.config, e.peers)
 	if err != nil {
 		return session.RevokeSetExecutionResult{}, session.ErrUnavailable
 	}
