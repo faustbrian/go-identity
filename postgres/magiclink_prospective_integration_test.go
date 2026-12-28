@@ -101,6 +101,7 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 					// An address held by a suspended user pending anonymization is
 					// still occupied: a prospective signup never bypasses its owner.
 					if mode == "suspended-owner-email" {
+						installProspectivePrivacyHistory(t, ctx, pool)
 						if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET status='suspended',privacy_disposition='anonymization-pending' WHERE tenant_id=$1 AND user_id=$2`, string(b.TenantID), old); err != nil {
 							t.Fatal(err)
 						}
@@ -209,6 +210,33 @@ func testMagicLinkProspectiveRequest(t *testing.T, ctx context.Context, pool *da
 					t.Fatal("request created or verified an account")
 				}
 			})
+		}
+	}
+}
+
+// installProspectivePrivacyHistory installs, once, the status and privacy
+// history an anonymization-pending owner needs on this kernel-only database.
+func installProspectivePrivacyHistory(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	var installed bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute
+ WHERE attrelid='identity.users'::regclass AND attname='privacy_disposition' AND NOT attisdropped)`).Scan(&installed); err != nil {
+		t.Fatal(err)
+	}
+	if installed {
+		return
+	}
+	base, err := (MigrationSource{}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := (PrivacyExportMigrationSource{Base: StatusMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 150}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range history[len(base):] {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("privacy history", step.Version(), err)
 		}
 	}
 }
