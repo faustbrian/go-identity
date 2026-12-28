@@ -273,6 +273,9 @@ func requireMFAConsumedPreAuthOrigin[R SessionRows](ctx context.Context, q Sessi
 	primaryPurpose := s.Binding.Intent.Action
 	validPurpose := primaryPurpose == "identity.magic-link.consume" || primaryPurpose == "identity.password.signin" || primaryPurpose == "identity.username.signin" || primaryPurpose == "identity.phone.password-signin" || primaryPurpose == "identity.phone.signin"
 	switch origin {
+	case consumedPreAuthPrimary:
+		// The password, username, phone and magic-link primaries above keep
+		// their own signin as the consumer.
 	case consumedPreAuthVerification:
 		validPurpose = primaryPurpose == "identity.password.signup"
 	case consumedPreAuthPasskey:
