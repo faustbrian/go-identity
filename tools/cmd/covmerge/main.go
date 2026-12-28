@@ -338,8 +338,8 @@ func readExclusions(name string) ([]exclusion, error) {
 }
 
 // exclude drops every block lying wholly within an entry and returns the
-// statements dropped. Stale entries, partial overlaps and blocks matched
-// twice are errors.
+// statements dropped. Stale entries, partial overlaps, covered blocks and
+// blocks matched twice are errors.
 func exclude(blocks map[string]block, modules map[string]string, entries []exclusion) (int, error) {
 	matched := make([]int, len(entries))
 	drop := map[string]bool{}

@@ -8,9 +8,9 @@ risk/captcha/turnstile/client.go:89-90  httpclient.New with the transport alread
 risk/captcha/turnstile/client.go:169-170  http.NewRequestWithContext with a fixed POST method and an already parsed endpoint cannot fail
 delivery/processor.go:137-138  newAttemptProcessor nil queue: every constructor caller passes a non-nil queue it built
 delivery/processor.go:158-159  processOne on a nil processor or queue: only reachable through constructors that reject both
-delivery/processor.go:181-182  context re-check right after taking a processing slot; a test cannot cancel at exactly that point
-delivery/sender.go:233-234  context re-check right after rendering; a test cannot cancel at exactly that point
-delivery/outcome_query.go:113-114  context re-check right after taking a query slot; a test cannot cancel at exactly that point
-delivery/service.go:325-326  context re-check right after taking a slot; a test cannot cancel at exactly that point
+delivery/processor.go:181-182  context re-check right after taking a processing slot; a race guard a test cannot reliably reach
+delivery/sender.go:233-234  context re-check right after taking a sender slot; a race guard a test cannot reliably reach
+delivery/outcome_query.go:113-114  context re-check right after taking a query slot; a race guard a test cannot reliably reach
+delivery/service.go:325-326  context re-check right after taking a slot; a race guard a test cannot reliably reach
 risk/captcha/hcaptcha/client.go:87-88  httpclient.New after captcha.New has already validated the timeout cannot fail
 risk/captcha/hcaptcha/client.go:165-166  http.NewRequestWithContext with a constant endpoint and a non-nil context cannot fail
