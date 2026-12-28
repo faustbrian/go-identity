@@ -28,7 +28,9 @@ type mfaCompletionAtomicPhase struct {
 	openCredentialCursor  bool
 	sawCredentialError    bool
 	preparationCredential bool
-	preparationGenerated  bool
+	// oauth selects the OAuth provider credential fences instead of passkey.
+	oauth                bool
+	preparationGenerated bool
 	// generating and release hold the original inside generation, after its
 	// preparation start committed and before its plan is attached.
 	generating, release chan struct{}
@@ -61,7 +63,11 @@ func (p *sqlMFATOTPAttempt) RecordMFATOTPAttemptDenial(ctx context.Context, w MF
 		return 0, err
 	}
 	if p.credential != nil {
-		if _, err := w.RequirePasskeyCredential(ctx, p, *p.credential); err != nil {
+		require := w.RequirePasskeyCredential
+		if p.oauth {
+			require = w.RequireOAuthCredential
+		}
+		if _, err := require(ctx, p, *p.credential); err != nil {
 			return 0, err
 		}
 	}
@@ -111,7 +117,11 @@ func (p *mfaCompletionAtomicPhase) AdmitFeaturePreparation(ctx context.Context, 
 		return err
 	}
 	if p.preparationCredential {
-		_, err := w.RequireMFAPasskeyPreparationCredential(ctx, p, c, *p.credential)
+		require := w.RequireMFAPasskeyPreparationCredential
+		if p.oauth {
+			require = w.RequireMFAOAuthPreparationCredential
+		}
+		_, err := require(ctx, p, c, *p.credential)
 		if err != nil && !p.ignoreCredentialError {
 			return err
 		}
@@ -165,7 +175,7 @@ func (p *mfaCompletionAtomicPhase) ApplyFeature(ctx context.Context, w Work, c i
 				return identity.FeatureReceipt{}, err
 			}
 		}
-		_, err := w.RequireMFAPasskeyCredential(ctx, p, *p.credential)
+		_, err := p.requireCredential(ctx, w)
 		p.sawCredentialError = err != nil
 		if rows != nil {
 			// Closing the caller's cursor must not erase a rejected guard.
@@ -196,7 +206,7 @@ func (p *mfaCompletionAtomicPhase) CheckFeatureCommit(ctx context.Context, w Wor
 				return err
 			}
 		}
-		if _, err := w.RequireMFAPasskeyCredential(ctx, p, *p.credential); err != nil {
+		if _, err := p.requireCredential(ctx, w); err != nil {
 			return err
 		}
 	}
@@ -238,10 +248,10 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE IF NOT EXISTS public.otp_reservation_fixture(tenant_id text PRIMARY KEY,challenge_id text NOT NULL,state text NOT NULL,command_id text,fingerprint bytea,attempt_id text,generation numeric,version numeric NOT NULL,expiry timestamptz NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"commit", "apply-denied", "commit-denied", "audit-failure", "outbox-failure", "finalize-failure", "competing-command", "prepared-otp", "prepared-otp-denied", "prepared-otp-wrong", "prepared-totp", "prepared-totp-denied", "counted-denied", "counted-pending-preparation", "counted-unchanged", "counted-error", "counted-panic", "counted-zero", "counted-rows", "counted-audit-failure", "passkey-current", "passkey-disabled", "passkey-foreign", "passkey-stale", "passkey-ignored", "passkey-open-ignored", "passkey-final-disabled", "counted-passkey-current", "counted-passkey-disabled", "counted-passkey-foreign", "passkey-preparation-current", "passkey-preparation-disabled", "passkey-preparation-foreign", "passkey-preparation-stale", "passkey-preparation-ignored"} {
+	for _, mode := range []string{"commit", "apply-denied", "commit-denied", "audit-failure", "outbox-failure", "finalize-failure", "competing-command", "prepared-otp", "prepared-otp-denied", "prepared-otp-wrong", "prepared-totp", "prepared-totp-denied", "counted-denied", "counted-pending-preparation", "counted-unchanged", "counted-error", "counted-panic", "counted-zero", "counted-rows", "counted-audit-failure", "passkey-current", "passkey-disabled", "passkey-foreign", "passkey-stale", "passkey-ignored", "passkey-open-ignored", "passkey-final-disabled", "counted-passkey-current", "counted-passkey-disabled", "counted-passkey-foreign", "passkey-preparation-current", "passkey-preparation-disabled", "passkey-preparation-foreign", "passkey-preparation-stale", "passkey-preparation-ignored", "counted-oauth-current", "counted-oauth-unlinked", "counted-oauth-expired", "oauth-preparation-current", "oauth-preparation-unlinked"} {
 		t.Run(mode, func(t *testing.T) {
 			preparedOTP := strings.HasPrefix(mode, "prepared-otp")
-			preparedTOTP := mode == "prepared-totp" || mode == "prepared-totp-denied" || strings.HasPrefix(mode, "passkey-")
+			preparedTOTP := mode == "prepared-totp" || mode == "prepared-totp-denied" || strings.HasPrefix(mode, "passkey-") || strings.HasPrefix(mode, "oauth-")
 			prepared := preparedOTP || preparedTOTP
 			counted := strings.HasPrefix(mode, "counted-")
 			method := "totp-verify"
@@ -298,6 +308,38 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 				}
 				native.openCredentialCursor = mode == "passkey-open-ignored"
 				native.finalCredentialDenial = mode == "passkey-final-disabled"
+			}
+			if strings.Contains(mode, "oauth-") {
+				// The original provider credential and its linked account. An
+				// unlinked or expired account must refuse before any charge.
+				user := string(p.MFACompletion.UserID)
+				// Focused selection may omit the provider-link history.
+				var accounts bool
+				if err := pool.Raw().QueryRow(ctx, `SELECT to_regclass('identity.accounts') IS NOT NULL`).Scan(&accounts); err != nil {
+					t.Fatal(err)
+				}
+				if !accounts {
+					if _, err := pool.Raw().Exec(ctx, accountSchemaSQL); err != nil {
+						t.Fatal("owned provider-link fixture history", err)
+					}
+				}
+				for _, seed := range []struct {
+					sql  string
+					args []any
+				}{
+					{`INSERT INTO identity.users(tenant_id,user_id,status,version,authority_version,identifier_version,credential_version) VALUES($1,$2,'active',1,1,1,1)`, []any{string(b.TenantID), user}},
+					{`INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled,expires_at) VALUES($1,$2,'provider-a',3,'identity/oauth',1,true,CASE WHEN $3 THEN clock_timestamp()-interval '1 second' END)`, []any{string(b.TenantID), user, strings.HasSuffix(mode, "expired")}},
+					{`INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked) VALUES($1,$2,'account-a','reference-oidc','https://idp.example','subject-a',sha256(convert_to('14:reference-oidc19:https://idp.example9:subject-a','UTF8')),1,1,$3)`, []any{string(b.TenantID), user, !strings.HasSuffix(mode, "unlinked")}},
+					{`INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account_id) VALUES($1,$2,'provider-a','account-a')`, []any{string(b.TenantID), user}},
+				} {
+					if _, err := pool.Raw().Exec(ctx, seed.sql, seed.args...); err != nil {
+						t.Fatal("seed the OAuth provider credential", err)
+					}
+				}
+				// #nosec G101 -- credential kind and owner labels, not credentials.
+				native.credential = &CredentialAdmission{Credential: identity.CredentialRef{ID: "provider-a", TenantID: b.TenantID, UserID: p.MFACompletion.UserID, Kind: identity.CredentialProvider, Owner: "identity/oauth", Version: 1}, UserAuthorityVersion: 1, IdentifierAuthorityVersion: 1, CredentialAuthorityVersion: 1}
+				native.oauth = true
+				native.preparationCredential = strings.HasPrefix(mode, "oauth-preparation-")
 			}
 			if mode == "prepared-otp-denied" || mode == "prepared-totp-denied" {
 				native.failCommit = true
@@ -395,7 +437,7 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 				if err == nil || state != "issued" || effects != 0 || events != 0 || attempt.calls.Load() != 1 {
 					t.Fatal("counted attempt granted completion or discarded error", err)
 				}
-				if mode == "counted-denied" || mode == "counted-passkey-current" {
+				if mode == "counted-denied" || mode == "counted-passkey-current" || mode == "counted-oauth-current" {
 					if result.Outcome != identity.CommitOutcomeNotCommitted || charges != 1 || audits != 1 {
 						t.Fatal("counted denial not atomic", charges, audits, err)
 					}
@@ -433,7 +475,7 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 				if e := pool.Raw().QueryRow(ctx, `SELECT state,(SELECT count(*) FROM public.identity_test_mfa_completion WHERE command_id=$2),(SELECT count(*) FROM public.identity_test_audits WHERE command_id=$2),(SELECT count(*) FROM public.identity_test_lifecycle WHERE command_id=$2) FROM identity.capability_recovery_fixture WHERE capability_id=$1`, p.Capability.CapabilityID, string(b.CommandID)).Scan(&state, &effects, &audits, &events); e != nil {
 					t.Fatal(e)
 				}
-				if mode == "prepared-totp" || mode == "passkey-current" || mode == "passkey-preparation-current" {
+				if mode == "prepared-totp" || mode == "passkey-current" || mode == "passkey-preparation-current" || mode == "oauth-preparation-current" {
 					if err != nil || result.Outcome != identity.CommitOutcomeCommitted || state != "finalized" || effects != 1 || audits != 1 || events != 1 {
 						t.Fatal("prepared TOTP completion not atomic", state, effects, audits, events, err)
 					}
@@ -455,7 +497,7 @@ CREATE TABLE IF NOT EXISTS identity.capability_recovery_fixture(tenant_id text N
 					t.Fatal("prepared TOTP late denial retained effects", state, effects, audits, events, err)
 				}
 				if native.credential != nil {
-					if _, err := native.retained.RequireMFAPasskeyCredential(ctx, native, *native.credential); err == nil {
+					if _, err := native.requireCredential(ctx, native.retained); err == nil {
 						t.Fatal("returned completion retained selected credential permission")
 					}
 				}
@@ -587,4 +629,12 @@ func testCountedAttemptWaitsForPendingPlan(t *testing.T, ctx context.Context, wi
 	if original.err != nil || original.result.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("original did not commit after the duplicate waited", original.result.Outcome, original.err)
 	}
+}
+
+// requireCredential dispatches to the selected primary's Apply/commit fence.
+func (p *mfaCompletionAtomicPhase) requireCredential(ctx context.Context, w Work) (time.Time, error) {
+	if p.oauth {
+		return w.RequireMFAOAuthCredential(ctx, p, *p.credential)
+	}
+	return w.RequireMFAPasskeyCredential(ctx, p, *p.credential)
 }

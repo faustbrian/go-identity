@@ -29,11 +29,12 @@
   step after another input disposition lost that disposition's exclusion;
   `RequestPreparationExclusionRepairSQL` returns the one self-contained script that
   appends exactly the named exclusions back, without touching any ledger.
-- Add Work.RequireMFAOAuthPreparationCredential and
-  MFATOTPAttemptWork.RequireOAuthCredential: an OAuth-primary MFA
-  completion fences the original provider credential, still linked and
-  unexpired, during input admission and before a counted TOTP comparison,
-  as RequireMFAOAuthCredential already does at apply and commit.
+- Add Work.RequireMFAOAuthPreparationCredential and RequireOAuthCredential
+  on MFATOTPAttemptWork, MFAOTPAttemptWork and MFARecoveryAttemptWork: an
+  OAuth-primary MFA completion fences the original provider credential,
+  still linked and unexpired, during input admission and before a counted
+  TOTP, OTP or recovery-code comparison, as RequireMFAOAuthCredential
+  already does at apply and commit.
 
 - Breaking: every host that composes kernel coordinators must now call
   `ResolveIssuancePrivacy(ctx, pool)` once per pool before serving; two

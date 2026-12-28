@@ -88,11 +88,37 @@ func (w MFATOTPAttemptWork) RequireOAuthCredential(ctx context.Context, owner MF
 		return time.Time{}, err
 	}
 	b, err := w.Binding(owner)
-	native, original, err := otpAuthorityScope(ctx, w.state.work, b.Command, err)
+	return requireMFAAttemptOAuthCredential(ctx, w.state, b.Command, b.Plan, err, expected)
+}
+
+// RequireOAuthCredential applies the OAuth provider credential check before
+// a counted secondary-OTP comparison or denial, as the TOTP twin does.
+func (w MFAOTPAttemptWork) RequireOAuthCredential(ctx context.Context, owner MFAOTPAttemptContributor, expected CredentialAdmission) (time.Time, error) {
+	if err := w.usable(); err != nil {
+		return time.Time{}, err
+	}
+	b, err := w.Binding(owner)
+	return requireMFAAttemptOAuthCredential(ctx, w.state, b.Command, b.Plan, err, expected)
+}
+
+// RequireOAuthCredential applies the OAuth provider credential check before a
+// counted recovery-code comparison or burn, as the TOTP twin does.
+func (w MFARecoveryAttemptWork) RequireOAuthCredential(ctx context.Context, owner MFARecoveryAttemptContributor, expected CredentialAdmission) (time.Time, error) {
+	if err := w.usable(); err != nil {
+		return time.Time{}, err
+	}
+	b, err := w.Binding(owner)
+	return requireMFAAttemptOAuthCredential(ctx, w.recoveryState, b.Command, b.Plan, err, expected)
+}
+
+// requireMFAAttemptOAuthCredential selects the plan's frozen subject, fences
+// its active provider credential and the live, unexpired linked account.
+func requireMFAAttemptOAuthCredential(ctx context.Context, state *mfaAttemptState, binding identity.CommandBinding, plan MFACompletionPlan, bindingErr error, expected CredentialAdmission) (time.Time, error) {
+	native, original, err := otpAuthorityScope(ctx, state.work, binding, bindingErr)
 	if err != nil {
 		return time.Time{}, err
 	}
-	selected, err := mfaOAuthCredentialBinding(original, b.Plan, expected)
+	selected, err := mfaOAuthCredentialBinding(original, plan, expected)
 	if err != nil {
 		return time.Time{}, otpAuthorityFailure(ctx, native, err)
 	}

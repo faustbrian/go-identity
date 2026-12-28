@@ -18,6 +18,12 @@ func TestMFAOAuthCredentialRequiresProtectedNativeScope(t *testing.T) {
 		if now, err := (MFATOTPAttemptWork{}).RequireOAuthCredential(ctx, nil, CredentialAdmission{}); err == nil || !now.IsZero() {
 			t.Fatal("unowned attempt exposed provider credential authority")
 		}
+		if now, err := (MFAOTPAttemptWork{}).RequireOAuthCredential(ctx, nil, CredentialAdmission{}); err == nil || !now.IsZero() {
+			t.Fatal("unowned OTP attempt exposed provider credential authority")
+		}
+		if now, err := (MFARecoveryAttemptWork{}).RequireOAuthCredential(ctx, nil, CredentialAdmission{}); err == nil || !now.IsZero() {
+			t.Fatal("unowned recovery attempt exposed provider credential authority")
+		}
 	}
 }
 
