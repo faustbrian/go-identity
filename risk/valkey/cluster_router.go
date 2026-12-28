@@ -131,6 +131,9 @@ func (r *clusterRouter) check(ctx context.Context) error {
 			discard()
 			return ErrUnavailable
 		}
+		// A shard dials the way its seed does, so the whole cluster shares
+		// one connection path.
+		shard.dial = r.seed.dial
 		replacement = append(replacement, shard)
 		if err := shard.probeTopology(ctx); err != nil {
 			discard()
