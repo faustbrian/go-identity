@@ -496,6 +496,10 @@ func (p *passwordActiveTOTPPrimary) Command(b identity.CommandBinding, fields []
 	}
 	original = append(original, identity.FeatureField{Name: "mfa.session-valid-until", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: p.until.UTC().Format(storedTimeLayout)}})
 	op := identity.FeatureOperation{Owner: "identity/mfa", OperationID: b.OperationID, SchemaID: b.SchemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	if b.OperationID == "identity.mfa.security-key-step-up-options" {
+		// Issuing a security-key step-up challenge moves no record.
+		op.RecordRequirement = identity.FeatureRecordOmitted
+	}
 	c, err := identity.NewFeatureSessionCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: original}, p.request.Session)
 	if err == nil {
 		p.expected = c

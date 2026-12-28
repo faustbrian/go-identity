@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `PasswordActiveTOTPPrimarySource` implements
+  `mfapostgres.SecurityKeyStepUpPrimarySource`: step-up options and verify
+  authenticate the caller's current cookie and synchronizer (options as a
+  definite proof denial), and the action session guard admits the exact
+  `mfa-security-key-step-up-options` and `-verify` schemas. The options
+  command is record-free.
+
 - Enterprise-signed-in callers (SAML, OAuth2, OIDC) can revoke their other
   sessions and all their sessions. `RevokeSetExecutorConfig.SSOOIDC` selects
   OIDC callers, and `NewCookieRevokeSetExecutorWithSSOSAML` and
