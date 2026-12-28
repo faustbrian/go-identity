@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add the security-key step-up contract for organization owner actions:
+  `SecurityKeyStepUpOptionsRequest`, `SecurityKeyStepUpVerifyRequest`,
+  their results and the `SecurityKeyStepUpService` port. A step-up is
+  bound to the current session, one of the archive, restore, delete or
+  owner-transfer purposes and one organization. The caller selects no
+  factor, credential, user or user-verification level. Requests and
+  results are redacted and refuse JSON and text encoding.
+
 - OTP step-up accepts `identity.organization.delete`: an OTP-enrolled
   organization owner can step up for deletion like archive and restore.
 

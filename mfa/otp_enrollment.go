@@ -62,6 +62,19 @@ type OTPEnrollmentContext struct {
 func validOTPEnrollmentInput(tenant identity.TenantID, command identity.CommandID,
 	factor FactorID, caller authorization.DecisionContext, origin, network string,
 	custody OTPEnrollmentContext, action authorization.Action, keyed bool) bool {
+	if _, err := identity.ParseCommandID(string(factor)); err != nil || command == identity.CommandID(factor) {
+		return false
+	}
+	return validAuthenticatedFactorInput(tenant, command, caller, origin, network, custody.Session, custody.CSRFToken, action, keyed)
+}
+
+// validAuthenticatedFactorInput checks the intrinsic bounds every
+// authenticated factor request shares: tenant, command or keyed shape,
+// genuine session and synchronizer, the self-scoped caller and trusted
+// origin and network. It authenticates nothing.
+func validAuthenticatedFactorInput(tenant identity.TenantID, command identity.CommandID,
+	caller authorization.DecisionContext, origin, network string,
+	credential auth.BearerCredential, csrf session.CSRFToken, action authorization.Action, keyed bool) bool {
 	if _, err := identity.ParseIdentifierID(string(tenant)); err != nil {
 		return false
 	}
@@ -74,10 +87,7 @@ func validOTPEnrollmentInput(tenant identity.TenantID, command identity.CommandI
 			return false
 		}
 	}
-	if _, err := identity.ParseCommandID(string(factor)); err != nil || command == identity.CommandID(factor) {
-		return false
-	}
-	if _, err := session.ParseToken(custody.Session.Token()); err != nil || custody.CSRFToken == (session.CSRFToken{}) {
+	if _, err := session.ParseToken(credential.Token()); err != nil || csrf == (session.CSRFToken{}) {
 		return false
 	}
 	r := caller.Request
