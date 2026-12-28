@@ -96,6 +96,63 @@ func testVelocityPrune(t *testing.T, ctx context.Context, journal VelocityJourna
 		}
 	}
 
+	// Without the retirement audit history an unresolved attempt is never
+	// retired unrecorded: the prune fails and keeps it.
+	if len(steps) != 2 {
+		t.Fatal("the prune history lacks its retirement audit step", len(steps))
+	}
+	if _, err := journal.RecordAttempt(ctx, prepare(now, "unaudited-tenant", "abandoned")); err != nil {
+		t.Fatal(err)
+	}
+	age("unaudited-tenant")
+	if retired, err := journal.Prune(ctx, "unaudited-tenant", 8); err == nil {
+		t.Fatal("an unresolved attempt was retired without an audit record", retired)
+	}
+	if _, retained, err := journal.RetainedThrough(ctx, "unaudited-tenant", now); err != nil || !retained {
+		t.Fatal("a failed prune dropped the unresolved attempt", err)
+	}
+	if _, err := cfg.Pool.Raw().Exec(ctx, steps[1].UpSQL()); err != nil {
+		t.Fatal("retirement audit history", err)
+	}
+	if retired, err := journal.Prune(ctx, "unaudited-tenant", 8); err != nil || retired.Pruned != 1 {
+		t.Fatal("the audited prune did not retire the unresolved attempt", retired, err)
+	}
+	retirements := func(tenant string) []string {
+		t.Helper()
+		rows, err := cfg.Pool.Raw().Query(ctx, `SELECT outcome||':'||operation||':'||(retired_at>recorded_at)::text FROM risk_store.velocity_retirements WHERE tenant_id=$1 AND namespace_digest=$2 ORDER BY sequence`, tenant, journal.state.namespace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+	if got := retirements("unaudited-tenant"); len(got) != 1 || got[0] != "pending:identity.profile.get:true" {
+		t.Fatal("the retirement was not audited", got)
+	}
+	// An unknown outcome is unresolved too: retiring it is audited as unknown.
+	ambiguous, err := journal.RecordAttempt(ctx, prepare(now, "unknown-tenant", "ambiguous"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.RecordResult(ctx, ambiguous, risk.CounterUnknown, nil); err != nil {
+		t.Fatal(err)
+	}
+	age("unknown-tenant")
+	if retired, err := journal.Prune(ctx, "unknown-tenant", 8); err != nil || retired.Pruned != 1 {
+		t.Fatal("the unknown attempt was not retired", retired, err)
+	}
+	if got := retirements("unknown-tenant"); len(got) != 1 || got[0] != "unknown:identity.profile.get:true" {
+		t.Fatal("the unknown retirement was not audited as unknown", got)
+	}
+
 	// A pruned applied head closes through the sealed watermark.
 	pruned := applyOne("prune-tenant", 91)
 	age("prune-tenant")
@@ -190,6 +247,12 @@ func testVelocityPrune(t *testing.T, ctx context.Context, journal VelocityJourna
 	}
 	if _, retained, err := journal.RetainedThrough(ctx, "busy-tenant", now); err != nil || retained {
 		t.Fatal("retained history remains after the prune", err)
+	}
+	if got := retirements("busy-tenant"); len(got) != 1 || got[0] != "pending:identity.profile.get:true" {
+		t.Fatal("only the abandoned attempt's retirement is audited, not resolved ones", got)
+	}
+	if got := retirements("prune-tenant"); len(got) != 0 {
+		t.Fatal("a resolved attempt's prune was audited as a retirement", got)
 	}
 
 	// An abandoned pending attempt blocks recovery closure until the prune

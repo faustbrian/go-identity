@@ -459,6 +459,16 @@ var riskSchemaAllowlist = map[string]map[string]string{
 		"seal":             "bytea",
 		"tenant_id":        "text",
 	},
+	"velocity_retirements": {
+		"namespace_digest": "bytea",
+		"operation":        "text",
+		"outcome":          "text",
+		"phase":            "text",
+		"recorded_at":      "timestamp with time zone",
+		"retired_at":       "timestamp with time zone",
+		"sequence":         "bigint",
+		"tenant_id":        "text",
+	},
 	"durable_counter_retention": {
 		"legacy_through": "timestamp with time zone",
 		"singleton":      "boolean",

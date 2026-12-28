@@ -89,18 +89,19 @@ func (j VelocityJournal) Prune(ctx context.Context, tenant string, limit int) (V
 	if err := tx.QueryRow(bounded, `SELECT pg_catalog.clock_timestamp()-($1::bigint*interval '1 microsecond')`, VelocityPruneAge.Microseconds()).Scan(&cutoff); err != nil {
 		return zero, velocityPruneFailure(bounded)
 	}
-	rows, err := tx.Query(bounded, `SELECT sequence,replay_position FROM `+s.schema+`.velocity_attempts
+	rows, err := tx.Query(bounded, `SELECT sequence,replay_position,outcome IN('pending','unknown') FROM `+s.schema+`.velocity_attempts
  WHERE tenant_id=$1 AND namespace_digest=$2 AND recorded_at<=$3
  AND replay_position IS NOT NULL
  ORDER BY recorded_at,sequence LIMIT $4 FOR UPDATE SKIP LOCKED`, tenant, s.namespace, cutoff, limit+1)
 	if err != nil {
 		return zero, velocityPruneFailure(bounded)
 	}
-	var sequences []int64
+	var sequences, unresolved []int64
 	var through int64
 	for rows.Next() {
 		var sequence, position int64
-		if err := rows.Scan(&sequence, &position); err != nil {
+		var open bool
+		if err := rows.Scan(&sequence, &position, &open); err != nil {
 			rows.Close()
 			return zero, velocityPruneFailure(bounded)
 		}
@@ -109,6 +110,9 @@ func (j VelocityJournal) Prune(ctx context.Context, tenant string, limit int) (V
 			continue
 		}
 		sequences = append(sequences, sequence)
+		if open {
+			unresolved = append(unresolved, sequence)
+		}
 		through = max(through, position)
 	}
 	err = rows.Err()
@@ -118,6 +122,17 @@ func (j VelocityJournal) Prune(ctx context.Context, tenant string, limit int) (V
 	}
 	if len(sequences) == 0 {
 		return VelocityPruneResult{Remaining: zero.Remaining}, nil
+	}
+	// An attempt retired while still pending or unknown was never resolved.
+	// Record that it was abandoned, without its attempt digest, fingerprint or
+	// keys, so the retirement stays attributable after its facts are gone.
+	// A graph without the retirement audit history cannot retire one, so its
+	// prune fails rather than drop an unresolved attempt unrecorded.
+	if len(unresolved) > 0 {
+		if _, err := tx.Exec(bounded, `INSERT INTO `+s.schema+`.velocity_retirements(tenant_id,namespace_digest,sequence,operation,phase,outcome,recorded_at,retired_at)
+ SELECT tenant_id,namespace_digest,sequence,operation,phase,outcome,recorded_at,pg_catalog.clock_timestamp() FROM `+s.schema+`.velocity_attempts WHERE sequence=ANY($1)`, unresolved); err != nil {
+			return zero, velocityPruneFailure(bounded)
+		}
 	}
 	for _, table := range []string{"velocity_aliases", "velocity_snapshots", "velocity_targets", "velocity_attempts"} {
 		if _, err := tx.Exec(bounded, `DELETE FROM `+s.schema+`.`+table+` WHERE sequence=ANY($1)`, sequences); err != nil {
@@ -201,8 +216,9 @@ func velocityPruneFailure(ctx context.Context) error {
 }
 
 // VelocityPruneMigrationSource adds the sealed per-namespace pruned_through
-// watermark the velocity prune writes and recovery closure reads. Install it
-// after the velocity page history.
+// watermark the velocity prune writes and recovery closure reads (Version),
+// then the retirement audit of attempts pruned while unresolved (Version+1).
+// Install it after the velocity page history.
 type VelocityPruneMigrationSource struct {
 	Schema  string
 	Version migrations.Version
@@ -210,21 +226,40 @@ type VelocityPruneMigrationSource struct {
 
 var _ migrations.Source = VelocityPruneMigrationSource{}
 
-// Load returns the single step without I/O.
+// Load returns both steps without I/O.
 func (s VelocityPruneMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || !validSchema(s.Schema) || s.Version < 1 || s.Version > migrations.Version(math.MaxInt64) {
+	if ctx == nil || !validSchema(s.Schema) || s.Version < 1 || s.Version >= migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "risk_velocity_prune_migration"}
 	}
 	if err := identity.CallerCause(ctx); err != nil {
 		return nil, err
 	}
-	sql := strings.ReplaceAll(velocityPruneSQL, "@schema@", pgx.Identifier{s.Schema}.Sanitize())
-	m, err := migrations.NewMigration(s.Version, "identity_risk_velocity_prune_watermark", migrations.TransactionModeDefault, sql, "")
+	schema := pgx.Identifier{s.Schema}.Sanitize()
+	m, err := migrations.NewMigration(s.Version, "identity_risk_velocity_prune_watermark", migrations.TransactionModeDefault, strings.ReplaceAll(velocityPruneSQL, "@schema@", schema), "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
-	return []migrations.Migration{m}, nil
+	audit, err := migrations.NewMigration(s.Version+1, "identity_risk_velocity_retirement_audit", migrations.TransactionModeDefault, strings.ReplaceAll(velocityRetirementSQL, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{m, audit}, nil
 }
+
+// velocityRetirementSQL records each attempt the prune retired while still
+// pending or unknown. It holds no attempt digest, fingerprint or key, so it
+// keeps none of the identifiers the prune removes. Additive: a new table.
+const velocityRetirementSQL = `SET LOCAL lock_timeout='2s';
+CREATE TABLE @schema@.velocity_retirements(
+ tenant_id text COLLATE "C" NOT NULL CHECK(tenant_id ~ '^[!-~]{1,128}$'),
+ namespace_digest bytea NOT NULL CHECK(octet_length(namespace_digest)=32 AND namespace_digest<>decode(repeat('00',32),'hex')),
+ sequence bigint NOT NULL PRIMARY KEY,
+ operation text COLLATE "C" NOT NULL CHECK(operation ~ '^[a-z][a-z0-9._-]{0,127}$'),
+ phase text COLLATE "C" NOT NULL CHECK(phase IN('before_credential_or_provider_work','before_return')),
+ outcome text COLLATE "C" NOT NULL CHECK(outcome IN('pending','unknown')),
+ recorded_at timestamptz NOT NULL CHECK(isfinite(recorded_at)),
+ retired_at timestamptz NOT NULL CHECK(isfinite(retired_at) AND retired_at>recorded_at)
+);`
 
 const velocityPruneSQL = `CREATE TABLE @schema@.velocity_prune_watermarks(
  tenant_id text COLLATE "C" NOT NULL CHECK(tenant_id ~ '^[!-~]{1,128}$'),

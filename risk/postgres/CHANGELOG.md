@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- `VelocityPruneMigrationSource` now returns two steps: the watermark at
+  `Version`, then an additive `velocity_retirements` table at `Version+1`.
+  `VelocityJournal.Prune` records one row there, without the attempt
+  digest, fingerprint or keys, for every pending or unknown attempt it
+  retires, in the same transaction. Behavior change: until the second step
+  is applied, a prune batch that would retire an unresolved attempt fails
+  instead of dropping it unrecorded, and so does the identity/risk
+  anonymization wait that runs the prune: apply the second step
+  immediately before switching traffic to the new code. Applied earlier,
+  while older code still runs, the table fails that code's closed risk
+  schema vetting, so global compromise and global logout cascades
+  reconcile as pending until the new code runs, and attempts the older
+  prune retires in that gap are not audited. Audit rows are never pruned;
+  they hold no identifiers. After a native store expiry, a tenant with an
+  unresolved pending attempt fails closed in recovery until that attempt
+  reaches `VelocityPruneAge` (about two hours plus the stamp lead) and the
+  prune retires it.
+
 - The journal's pending recovery finds an attempt by its identity alone and,
   when the row holds a different fingerprint than the caller's rebuilt
   command (for example after a policy flag change), binds the row's own
