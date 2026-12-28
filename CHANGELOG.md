@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `SSODirectoryGenerationCloseOrganizationDeletionOperation`, the exact
+  record operation a deployment's organization deletion service actor runs
+  to close a deleted organization's open directory sync generation, one
+  version per transition. Only this descriptor is native.
+
 - Add `SSOSCIMDeletionOrganizationDeletionOperation`, the exact record
   operation a deployment's organization deletion service actor runs for
   SSO's acknowledgement of a deleted organization's SCIM connection
