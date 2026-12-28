@@ -18,6 +18,12 @@
   deadline passed after commit or the user projection was withheld; the
   user is then omitted. They answered 503 with no outcome, or a deadline
   error.
+- Administrator anonymization and the audit legal hold routes answer a
+  bound committed result as committed (200, with its body) when the
+  request was cancelled or its deadline passed after the owner returned.
+  Cookie label update answers 503 with `commitOutcome` `committed` and the
+  command ID, without a fresh synchronizer. They answered 503 with no
+  outcome.
 
 - `AuditLegalHoldRate.AdmitAuditLegalHold` now takes the exact
   `operationID` of the route it admits; `organizationhttp.AdminRateLimiter`

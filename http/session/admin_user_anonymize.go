@@ -230,8 +230,7 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	result, err := h.native.AnonymizeUserWithAdmission(ctx, input, admit)
 	input.Password.Destroy()
 	finished = true
-	// A cancellation after the owner returned does not undo its commit: only
-	// a bound, error-free committed result is answered, with its outcome.
+	// Cancellation after the owner returned does not undo its commit.
 	cancelled := ctx.Err() != nil
 	if !attempted {
 		status, code := 503, "unavailable"
@@ -250,12 +249,15 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		deny(status, code)
 		return
 	}
-	if admittedUntil.IsZero() || !time.Now().Before(admittedUntil) {
+	boundResult := result.Validate() == nil && result.Binding.OperationID == identity.UserAnonymizeOperation &&
+		result.Binding.TenantID == input.TenantID && result.Binding.UserID == input.UserID && result.Binding.ActorID == identity.ActorID(actor)
+	// A bound committed result is definite even when the admitted deadline,
+	// which never outlives the caller's, has passed since the owner returned.
+	committed := err == nil && boundResult && result.Outcome == identity.CommitOutcomeCommitted
+	if !committed && (admittedUntil.IsZero() || !time.Now().Before(admittedUntil)) {
 		deny(503, "unavailable")
 		return
 	}
-	boundResult := result.Validate() == nil && result.Binding.OperationID == identity.UserAnonymizeOperation &&
-		result.Binding.TenantID == input.TenantID && result.Binding.UserID == input.UserID && result.Binding.ActorID == identity.ActorID(actor)
 	if err != nil && (!boundResult || !adminUserAnonymizeOutcomeError(result, err)) {
 		status, code := 503, "unavailable"
 		if !cancelled {

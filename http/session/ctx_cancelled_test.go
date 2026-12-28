@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/faustbrian/go-identity"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
@@ -175,8 +176,7 @@ func (s cancelAfterSelfRevoke) RevokeWithAdmission(ctx context.Context, in sessi
 }
 
 // A request cancelled while its owner runs never hides a commit: a bound
-// committed result keeps its outcome, as 200 where the failure contract has
-// no committed outcome, and anything else answers 503 unavailable.
+// committed result keeps its outcome, and anything else answers 503.
 func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -247,6 +247,55 @@ func TestOperationHandlersRefuseContextCancelledDuringOwner(t *testing.T) {
 			}
 			if w.Code != tc.status || body != tc.body+"\n" || owners() != 1 || len(w.Header().Values("Set-Cookie")) != 0 {
 				t.Fatalf("status=%d owners=%d cookies=%d body=%q", w.Code, owners(), len(w.Header().Values("Set-Cookie")), w.Body.String())
+			}
+		})
+	}
+}
+
+type waitAfterAnonymize struct{ *anonymizeNative }
+
+func (n waitAfterAnonymize) AnonymizeUserWithAdmission(ctx context.Context, in sessionhttp.AdminUserAnonymizeInput, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
+	result, err := n.anonymizeNative.AnonymizeUserWithAdmission(ctx, in, admit)
+	<-ctx.Done()
+	return result, err
+}
+
+type waitAfterLegalHold struct{ *legalHoldNative }
+
+func (n waitAfterLegalHold) ChangeAuditLegalHoldWithAdmission(ctx context.Context, in sessionhttp.AuditLegalHoldInput, admit func(context.Context, identity.UserID) error) (sessionhttp.AuditLegalHoldResult, error) {
+	result, err := n.legalHoldNative.ChangeAuditLegalHoldWithAdmission(ctx, in, admit)
+	<-ctx.Done()
+	return result, err
+}
+
+// The handler's own deadline passing after the owner committed, which also
+// ends the admitted deadline, still answers the committed result.
+func TestCommittedResultSurvivesTheHandlerDeadline(t *testing.T) {
+	const bound = 20 * time.Millisecond
+	for _, tc := range []struct {
+		name    string
+		handler func(*testing.T) (http.Handler, *http.Request, func() int)
+		body    string
+	}{
+		{"admin user anonymize", func(t *testing.T) (http.Handler, *http.Request, func() int) {
+			n, _, c := anonymizeFixture(t)
+			c.Native, c.MaximumDuration = waitAfterAnonymize{n}, bound
+			f, err := sessionhttp.NewAdminUserAnonymizeFeature(c)
+			return featureHandler(t, f, err), anonymizeRequest(anonymizeBody), func() int { return n.calls }
+		}, `{"commandID":"AAAAAAAAAAAAAAAAAAAAAQ","commitOutcome":"committed","status":"pending","cascadeID":"AAAAAAAAAAAAAAAAAAAAAQ","generation":"1","userVersion":"9007199254740993","legalHold":true,"legalHoldVersion":"7","retentionPolicyVersion":"18446744073709551615"}`},
+		{"audit legal hold create", func(t *testing.T) (http.Handler, *http.Request, func() int) {
+			_, _, policy := auditPolicyFixture(t)
+			n := &legalHoldNative{admissions: 1}
+			ops, err := sessionhttp.NewAuditLegalHoldOperations(sessionhttp.AuditLegalHoldConfig{Network: policy.Network, TrustedOrigins: policy.TrustedOrigins, OriginalCookieName: policy.OriginalCookieName, Native: waitAfterLegalHold{n}, Rate: &legalHoldRate{}, MaximumDuration: bound})
+			return firstOperation(t, ops, err), legalHoldRequest(t, "/v1/audit-retention/legal-hold/create", legalHoldCreateBody, true), func() int { return n.calls }
+		}, `{"holdID":"hold-1","holdVersion":1,"auditID":"AAAAAAAAAAAAAAAAAAAAAQ"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, r, owners := tc.handler(t)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusOK || w.Body.String() != tc.body+"\n" || owners() != 1 || len(w.Header().Values("Set-Cookie")) != 0 {
+				t.Fatalf("status=%d owners=%d body=%q", w.Code, owners(), w.Body.String())
 			}
 		})
 	}

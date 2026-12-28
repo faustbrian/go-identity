@@ -228,8 +228,7 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 	result, err := h.native.ChangeAuditLegalHoldWithAdmission(ctx, input, admit)
 	finished = true
-	// A cancellation after the owner returned does not undo its commit: only
-	// an admitted, error-free and exactly bound result is answered.
+	// Cancellation after the owner returned does not undo its commit.
 	cancelled := ctx.Err() != nil
 	if !attempted {
 		status, code := 503, "unavailable"
@@ -256,11 +255,13 @@ func (h auditLegalHoldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		writeAuditRetentionPolicyError(w, status, code)
 		return
 	}
-	if admittedUntil.IsZero() || !time.Now().Before(admittedUntil) {
+	// An error-free, exactly bound result is a definite commit even when the
+	// admitted deadline, which never outlives the caller's, has since passed.
+	if result.HoldID != input.HoldID || result.HoldVersion != input.ExpectedVersion+1 || !auditRetentionPolicyAuditID(result.AuditID) {
 		writeAuditRetentionPolicyError(w, 503, "unavailable")
 		return
 	}
-	if result.HoldID != input.HoldID || result.HoldVersion != input.ExpectedVersion+1 || !auditRetentionPolicyAuditID(result.AuditID) {
+	if admittedUntil.IsZero() {
 		writeAuditRetentionPolicyError(w, 503, "unavailable")
 		return
 	}
