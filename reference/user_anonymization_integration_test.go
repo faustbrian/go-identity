@@ -697,11 +697,10 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		if settlementJourney {
 			// The email proof lifts the admission's hold; the passkey and
 			// webauthn proofs that follow need it held, so place it again
-			// as the native hold writer does (privacy advances on placement).
-			if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+1
- WHERE tenant_id=$1 AND user_id=$2 AND NOT legal_hold`, string(result.Binding.TenantID), string(result.Binding.UserID)); err != nil {
-				t.Fatal("place the hold again after the email proof", err)
-			}
+			// through the shared hold helper, which advances the hold version
+			// and, on placement, the privacy epoch as the native writer does.
+			setReferenceUserLegalHold(t, ctx, f, kernel.UserAnonymizeCascadeScope{TenantID: result.Binding.TenantID, UserID: result.Binding.UserID,
+				CascadeID: result.UserAnonymize.CascadeID, Generation: result.UserAnonymize.Generation}, true)
 		}
 	}
 	if c.UserAnonymization.LocalePreferences != nil {
