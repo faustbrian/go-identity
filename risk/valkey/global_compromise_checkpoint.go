@@ -113,10 +113,7 @@ func (r VelocityRecovery) CheckpointGlobalCompromise(ctx context.Context, journa
 	if err != nil {
 		return GlobalCompromiseCheckpoint{}, err
 	}
-	verifier, err := s.issuer.Verifier()
-	if err != nil {
-		return GlobalCompromiseCheckpoint{}, err
-	}
+	verifier := s.verifier
 	binding, err := verifier.GlobalObservation(observation)
 	if err != nil || binding.Epoch == ([16]byte{}) || binding.Tenant == "" || binding.ObservedAt.IsZero() {
 		return GlobalCompromiseCheckpoint{}, ErrUnavailable

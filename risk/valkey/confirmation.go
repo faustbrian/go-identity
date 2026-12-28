@@ -45,10 +45,7 @@ func (r ownedRecovery) confirmMarker(ctx context.Context, lease risk.VelocityLea
 	if ctx == nil || r.transport == nil {
 		return risk.ErrInvalidVelocityRecovery
 	}
-	verifier, err := r.issuer.Verifier()
-	if err != nil {
-		return err
-	}
+	verifier := r.verifier
 	bounded, cancel := context.WithTimeout(ctx, r.transport.config.timeout)
 	defer cancel()
 	b, err := verifier.Confirmation(bounded, lease, closure, publication, confirmation)

@@ -20,6 +20,9 @@ type ownedRecovery struct {
 	issuer    risk.VelocityNativeIssuer
 	reader    risk.VelocityJournalVerifier
 	primary   risk.VelocityJournalIssuer
+	// verifier is issuer's own native verifier, returned with it by
+	// NewVelocityRecoveryAuthorities. A zero verifier refuses in its methods.
+	verifier risk.VelocityNativeVerifier
 }
 
 func (ownedRecovery) Format(s fmt.State, _ rune) {
@@ -27,14 +30,6 @@ func (ownedRecovery) Format(s fmt.State, _ rune) {
 }
 func (ownedRecovery) MarshalJSON() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
 func (ownedRecovery) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
-
-func newOwnedRecovery(layout commandLayout, transport *nativeTransport, issuer risk.VelocityNativeIssuer) (ownedRecovery, error) {
-	reader, err := issuer.JournalVerifier()
-	if err != nil || transport == nil || !boundedScope(layout.namespace) || len(layout.secret) < 32 {
-		return ownedRecovery{}, risk.ErrInvalidPolicy
-	}
-	return ownedRecovery{layout: layout, transport: transport, issuer: issuer, reader: reader}, nil
-}
 
 // fence explicitly initializes or renews the recovery fence before traversal.
 // The composition owner must start from zero when native continuity is lost;

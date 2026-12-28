@@ -34,10 +34,7 @@ func (r ownedRecovery) checkCurrent(ctx context.Context, command risk.CounterCom
 	if err := bounded.Err(); err != nil {
 		return err
 	}
-	verifier, err := r.issuer.Verifier()
-	if err != nil {
-		return err
-	}
+	verifier := r.verifier
 	lb, err := r.reader.Lease(lease)
 	if err != nil || lb.Namespace != r.layout.replay.Namespace() || lb.Tenant != command.Bindings().Tenant {
 		return risk.ErrInvalidVelocityRecovery

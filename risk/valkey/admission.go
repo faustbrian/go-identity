@@ -21,10 +21,7 @@ func (r ownedRecovery) mutateCurrent(ctx context.Context, command risk.CounterCo
 	if err := bounded.Err(); err != nil {
 		return risk.CounterResult{}, err
 	}
-	verifier, err := r.issuer.Verifier()
-	if err != nil {
-		return risk.CounterResult{}, err
-	}
+	verifier := r.verifier
 	lb, err := r.reader.Lease(lease)
 	if err != nil || lb.Namespace != r.layout.replay.Namespace() || lb.Tenant != command.Bindings().Tenant {
 		return risk.CounterResult{}, risk.ErrInvalidVelocityRecovery

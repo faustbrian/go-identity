@@ -51,10 +51,7 @@ func (r VelocityRecovery) RecoverPendingCounter(ctx context.Context, journal vel
 	if err != nil {
 		return risk.CounterResult{}, err
 	}
-	verifier, err := s.issuer.Verifier()
-	if err != nil {
-		return risk.CounterResult{}, err
-	}
+	verifier := s.verifier
 	closure, err := verifier.Eligibility(bounded, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
 	if err != nil {
 		return risk.CounterResult{}, err

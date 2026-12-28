@@ -67,29 +67,6 @@ func recoveryArguments(p commandPlan, marker string, snapshots []risk.Counter) (
 	return args, nil
 }
 
-func (t *nativeTransport) recoverFence(ctx context.Context, p commandPlan, previous, current string) error {
-	if _, err := commandArguments(p); err != nil {
-		return err
-	}
-	if _, ok := recoveryFenceFields(current, p.epoch); !ok {
-		return risk.ErrInvalidCounterCommand
-	}
-	if previous != "" {
-		if len(previous) > 128 {
-			return risk.ErrInvalidCounterCommand
-		}
-		fields := strings.Split(previous, "|")
-		if len(fields) != 5 {
-			return risk.ErrInvalidCounterCommand
-		}
-		if _, ok := recoveryFenceFields(previous, fields[1]); !ok {
-			return risk.ErrInvalidCounterCommand
-		}
-	}
-	reply, err := t.executeScript(ctx, recoveryFenceScript, p.keys[:1], []string{previous, current})
-	return recoveryAcknowledgement(reply, err, "fenced", current)
-}
-
 func (t *nativeTransport) restore(ctx context.Context, p commandPlan, marker string, snapshots []risk.Counter) error {
 	args, err := recoveryArguments(p, marker, snapshots)
 	if err != nil {

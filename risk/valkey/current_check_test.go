@@ -103,7 +103,7 @@ func TestOwnedNativeCurrentCheckDoesNotMutate(t *testing.T) {
 			}
 			switch mode {
 			case "zero_issuer":
-				owner.issuer = risk.VelocityNativeIssuer{}
+				owner.issuer, owner.verifier = risk.VelocityNativeIssuer{}, risk.VelocityNativeVerifier{}
 			case "foreign_graph":
 				_, _, foreign, _ := risk.NewVelocityRecoveryAuthorities()
 				owner, err = newOwnedRecovery(owner.layout, owner.transport, foreign)

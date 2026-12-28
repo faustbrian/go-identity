@@ -99,8 +99,8 @@ func NewVelocityRecovery(c VelocityRecoveryConfig) (VelocityRecovery, error) {
 	if err != nil {
 		return VelocityRecovery{}, err
 	}
-	primary, reader, issuer, _ := risk.NewVelocityRecoveryAuthorities()
-	return VelocityRecovery{state: &ownedRecovery{layout: layout, transport: transport, issuer: issuer, reader: reader, primary: primary}}, nil
+	primary, reader, issuer, verifier := risk.NewVelocityRecoveryAuthorities()
+	return VelocityRecovery{state: &ownedRecovery{layout: layout, transport: transport, issuer: issuer, reader: reader, primary: primary, verifier: verifier}}, nil
 }
 
 // A serialized trust boundary excludes opaque CertPool constraint callbacks,
@@ -164,10 +164,7 @@ func (r VelocityRecovery) PrimaryAuthorities() (risk.VelocityJournalIssuer, risk
 	if closed {
 		return risk.VelocityJournalIssuer{}, risk.VelocityNativeVerifier{}, risk.ErrInvalidVelocityRecovery
 	}
-	v, err := r.state.issuer.Verifier()
-	if err != nil {
-		return risk.VelocityJournalIssuer{}, risk.VelocityNativeVerifier{}, err
-	}
+	v := r.state.verifier
 	return r.state.primary, v, nil
 }
 
@@ -312,10 +309,7 @@ func (s *ownedRecovery) currentBindingAt(ctx context.Context, journal velocity.J
 	if err != nil {
 		return risk.VelocityLeaseBinding{}, risk.VelocityGlobalObservation{}, err
 	}
-	verifier, err := s.issuer.Verifier()
-	if err != nil {
-		return risk.VelocityLeaseBinding{}, risk.VelocityGlobalObservation{}, err
-	}
+	verifier := s.verifier
 	lb, err := s.reader.Lease(chain.Lease)
 	if err != nil || lb.Namespace != s.layout.replay.Namespace() {
 		return risk.VelocityLeaseBinding{}, risk.VelocityGlobalObservation{}, risk.ErrInvalidVelocityRecovery

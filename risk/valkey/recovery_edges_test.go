@@ -31,28 +31,16 @@ func TestRecoveryFenceFieldsRequireACanonicalMarker(t *testing.T) {
 	}
 }
 
-func TestRecoverFenceRefusesMalformedMarkersBeforeIO(t *testing.T) {
+func TestConfirmNoncommitRefusesAMalformedMarkerBeforeIO(t *testing.T) {
 	transport, fixture := nativeFixture(t, func([]string) string { return "-ERR unused\r\n" })
-	plan := scriptPlan(t, "fence-refusal", 9)
-	current := recoveryMarker(plan, "2", strings.Repeat("b", 32), 2234567)
-	previous := recoveryMarker(plan, "1", strings.Repeat("a", 32), 1234567)
-	for name, tc := range map[string][2]string{
-		"malformed current":  {previous, "replaying|bad"},
-		"oversized previous": {previous + strings.Repeat("x", 128), current},
-		"short previous":     {"replaying|x|1", current},
-		"malformed previous": {strings.Replace(previous, "|1|", "|0|", 1), current},
-	} {
-		if err := transport.recoverFence(context.Background(), plan, tc[0], tc[1]); !errors.Is(err, risk.ErrInvalidCounterCommand) {
-			t.Fatal("a malformed fence was sent", name, err)
-		}
-	}
+	plan := scriptPlan(t, "noncommit-refusal", 9)
 	if err := transport.confirmNoncommit(context.Background(), plan, "replaying|bad"); !errors.Is(err, risk.ErrInvalidCounterCommand) {
 		t.Fatal("a malformed noncommit marker was sent", err)
 	}
 	fixture.mu.Lock()
 	defer fixture.mu.Unlock()
 	if fixture.dials != 0 {
-		t.Fatal("a refused fence dialled the endpoint", fixture.dials)
+		t.Fatal("a refused noncommit dialled the endpoint", fixture.dials)
 	}
 }
 

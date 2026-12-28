@@ -217,3 +217,34 @@ func TestDiscoveryHistoryRestoresAfterDiscoveryIsTurnedOff(t *testing.T) {
 		t.Fatal("a live discovery command's dimensions were admitted with discovery off")
 	}
 }
+
+// A profile window that is not a whole number of microseconds passes risk's
+// policy validation, but the native wire carries microseconds, so the owner
+// refuses such a command rather than round its window.
+func TestPrepareRefusesAWindowThatIsNotWholeMicroseconds(t *testing.T) {
+	config := discoveryPolicyConfig(false)
+	config.Profiles[0].Window, config.Profiles[0].EvidenceTTL = time.Minute+time.Nanosecond, time.Minute
+	p, err := risk.NewPolicy(config)
+	if err != nil {
+		t.Fatal("the fixture policy was refused", err)
+	}
+	key, err := risk.NewCounterDigestKey(9, bytes.Repeat([]byte{9}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: p, Keys: []risk.CounterDigestKey{key}, Store: unusedStore{}, Clock: func() time.Time { return time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC) }, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := c.Prepare(risk.Context{Tenant: "tenant", Operation: "identity.password.signin", Attempt: "window-attempt"}, risk.Subject{Network: "192.0.2.1", Device: "device", IdentifierDigest: strings.Repeat("a", 64)}, risk.BeforeCredential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := newCommandLayout("window", bytes.Repeat([]byte{1}, 32), p, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := layout.prepare(command, [16]byte{1}); !errors.Is(err, risk.ErrInvalidCounterCommand) {
+		t.Fatal("a command whose window is not whole microseconds was planned", err)
+	}
+}
