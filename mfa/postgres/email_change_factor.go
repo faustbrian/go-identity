@@ -148,11 +148,10 @@ func NewOrganizationActionSecurityKeyFactorSource(stepup *SecurityKeyActiveStepU
 	if !slices.Contains(state.config.OrganizationActions, action) || len(state.config.VerificationKeys) > 32 {
 		return nil, invalidAuthority()
 	}
-	source, err := NewFactorVerificationSource(state.pool, min(state.config.MaximumDuration, 5*time.Second))
+	source, err := NewSecurityKeyFactorVerificationSource(state.pool, min(state.config.MaximumDuration, 5*time.Second))
 	if err != nil {
 		return nil, err
 	}
-	source.kind = factorProofSecurityKey
 	trust := actionFactorTrust{issuer: state.config.Issuer, environment: state.config.Environment, audience: state.config.Audience, keys: state.config.VerificationKeys}
 	validator, err := newActionFactorValidator(trust, source, state.config.Coordinator.QueryPolicy.Clock, state.config.MaximumDuration)
 	if err != nil {

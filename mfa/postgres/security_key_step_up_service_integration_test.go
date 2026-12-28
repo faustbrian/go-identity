@@ -386,11 +386,10 @@ func TestSecurityKeyStepUpProofAnonymizationErasurePostgres(t *testing.T) {
 	if residual() {
 		t.Fatal("the residual check still reports an erased proof")
 	}
-	source, err := NewFactorVerificationSource(f.pool, time.Second)
+	source, err := NewSecurityKeyFactorVerificationSource(f.pool, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	source.kind = factorProofSecurityKey
 	if _, err := source.Reauthentication(f.ctx, auth.ProofID(id)); !errors.Is(err, auth.ErrInvalidProof) {
 		t.Fatal("an erased proof was still readable", err)
 	}

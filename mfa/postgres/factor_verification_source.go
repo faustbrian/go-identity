@@ -55,6 +55,22 @@ func NewOTPFactorVerificationSource(pool *database.Pool, maximumDuration time.Du
 	return source, nil
 }
 
+// NewSecurityKeyFactorVerificationSource selects only committed native
+// security-key step-up evidence (organization owner action proofs, each
+// bound to one organization) in its distinct method-owned storage. Install
+// SecurityKeyStepUpMigrationSource first. It otherwise retains the existing
+// source's bounded reads, errors, immutable signed history and borrowed pool
+// lifetime. It grants no current authentication, permission or one-time use,
+// and it cannot read TOTP or OTP evidence as security-key evidence.
+func NewSecurityKeyFactorVerificationSource(pool *database.Pool, maximumDuration time.Duration) (*FactorVerificationSource, error) {
+	source, err := NewFactorVerificationSource(pool, maximumDuration)
+	if err != nil {
+		return nil, err
+	}
+	source.kind = factorProofSecurityKey
+	return source, nil
+}
+
 // Reauthentication selects the immutable original proof by its globally unique
 // random128 ID, which is also the native issuance command ID. Pending, aborted,
 // absent, disposed and retired commands return ErrInvalidProof without data.

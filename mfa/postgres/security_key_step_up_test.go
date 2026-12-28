@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"strings"
 	"testing"
+	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -176,5 +177,15 @@ func TestSecurityKeyStepUpMigrationSourceRequiresConfirmedKeys(t *testing.T) {
 	cancel()
 	if history, err := (SecurityKeyStepUpMigrationSource{Base: confirmed, Version: 9}).Load(ctx); err != context.Canceled || history != nil {
 		t.Fatal("cancellation lost", err)
+	}
+}
+
+// The public security-key proof source reads only its own kind's storage.
+func TestSecurityKeyFactorVerificationSourceSelectsItsKind(t *testing.T) {
+	if source, err := NewSecurityKeyFactorVerificationSource(nil, time.Second); err == nil || source != nil {
+		t.Fatal("a source without a pool was constructed")
+	}
+	if (&FactorVerificationSource{kind: factorProofSecurityKey}).kind.table() != "identity_mfa.security_key_factor_verifications" {
+		t.Fatal("the security-key source does not read its own storage")
 	}
 }

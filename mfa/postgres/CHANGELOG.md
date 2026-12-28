@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `NewSecurityKeyFactorVerificationSource`, the read-only source of
+  committed security-key step-up proofs, for composing an organization
+  action proof resolver beside the TOTP and OTP sources.
+
 - User anonymization's continuation-scope erasure now admits an OAuth MFA
   continuation, whose origin is the identity.oauth.callback signin that ended
   through the refusal terminal. Before, the erasure page required a committed
