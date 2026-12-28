@@ -104,7 +104,7 @@ func proveReferenceSessionCompletionRequiresPhysicalStorage(t *testing.T, ctx co
 	}
 }
 
-func proveReferenceSessionAnonymizationCompletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult, schema string) {
+func proveReferenceSessionAnonymizationCompletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, admitted identity.CommandResult, schema string, expectHeld bool) {
 	t.Helper()
 	r := admitted.UserAnonymize
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
@@ -113,10 +113,11 @@ func proveReferenceSessionAnonymizationCompletion(t *testing.T, ctx context.Cont
 		t.Fatal("the explicitly initialized graph must expose completion", err)
 	}
 	// The settlement journey reaches this proof after an earlier owner proof
-	// released the admission's hold; every other journey still holds it.
+	// released the admission's hold; every other journey must still hold it,
+	// so the caller states which and the hold proof cannot be skipped.
 	var held bool
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&held); err != nil {
-		t.Fatal(err)
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&held); err != nil || held != expectHeld {
+		t.Fatal("the target's admission hold is not in the journey's expected state", held, expectHeld, err)
 	}
 	if got, err := worker.ApplyToOwner(ctx, scope); err == nil || got != (kernel.AppliedUserAnonymizeSession{}) {
 		t.Fatal("owner application must refuse a generation without the native checkpoint", err)

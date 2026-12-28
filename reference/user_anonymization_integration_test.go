@@ -755,7 +755,7 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	if c.UserAnonymization.SessionCompletion != nil {
 		// Session completion needs the admission's live hold, so the
 		// settlement journey runs it here and carries on.
-		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema)
+		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema, !settlementJourney)
 		if !settlementJourney {
 			return
 		}
