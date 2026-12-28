@@ -17,10 +17,10 @@ func deletionWireParts() (func(map[string]any, ...string) map[string]any, func(m
 }
 
 func deletionResponses(success map[string]any, successDescription, retry, unknownDescription string) map[string]any {
-	object, content, id := deletionWireParts()
+	object, content, _ := deletionWireParts()
 	refusal := object(map[string]any{"error": map[string]any{"type": "string"}}, "error")
 	failure := content(refusal)
-	unknown := object(map[string]any{"commitOutcome": map[string]any{"const": "unknown"}, "error": map[string]any{"const": "unavailable"}, "commandID": id}, "commitOutcome", "error")
+	unknown := object(map[string]any{"commitOutcome": map[string]any{"const": "unknown"}, "error": map[string]any{"const": "unavailable"}}, "commitOutcome", "error")
 	responses := map[string]any{
 		"200": map[string]any{"description": successDescription, "content": content(success)},
 	}
@@ -28,7 +28,7 @@ func deletionResponses(success map[string]any, successDescription, retry, unknow
 		responses[status] = map[string]any{"description": "Redacted no-store refusal.", "content": failure}
 	}
 	responses["503"] = map[string]any{
-		"description": "Without commitOutcome, nothing was committed. " + retry + " With commitOutcome unknown: " + unknownDescription + " commandID appears only when it is the command bound to this request.",
+		"description": "Without commitOutcome, nothing was committed. " + retry + " With commitOutcome unknown: " + unknownDescription + " No commandID is returned: neither route has a command it can bind.",
 		"content":     content(map[string]any{"oneOf": []any{refusal, unknown}}),
 	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}

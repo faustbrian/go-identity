@@ -442,12 +442,12 @@ func handleDeletionRequest(w http.ResponseWriter, ctx context.Context, c Deletio
 	if err != nil {
 		// No command is bound to a request before it commits, so an unknown
 		// outcome names none.
-		writeDeletionOwnerFailure(w, err, "")
+		writeDeletionOwnerFailure(w, err)
 		return
 	}
 	if _, idErr := identity.ParseCommandID(string(out.CommandID)); idErr != nil || calls != 1 || out.ExpiresAt.IsZero() || len(out.ConfirmationToken) > deletionTokenMaximum {
 		// The owner answered after its command may have run.
-		writeDeletionUnknown(w, "")
+		writeDeletionUnknown(w)
 		return
 	}
 	writeDeletionJSON(w, http.StatusOK, deletionRequestResponse{CommandID: out.CommandID, CommitOutcome: "committed", ConfirmationToken: out.ConfirmationToken, ExpiresAt: out.ExpiresAt.UTC().Format(time.RFC3339)})
@@ -461,12 +461,8 @@ func handleDeletionConfirm(w http.ResponseWriter, ctx context.Context, c Deletio
 	}
 	calls := 0
 	var admissionErr error
-	var admitted identity.CommandID
 	out, err := c.Confirm(ctx, in.input, func(ctx context.Context, tenant identity.TenantID, user identity.UserID, command identity.CommandID) error {
 		calls++
-		if calls == 1 {
-			admitted = command
-		}
 		if calls != 1 || tenant != in.facts.TenantID() {
 			admissionErr = identityhttp.ErrUnavailable
 			return admissionErr
@@ -479,17 +475,18 @@ func handleDeletionConfirm(w http.ResponseWriter, ctx context.Context, c Deletio
 		writeDeletionFailure(w, admissionErr)
 		return
 	}
-	// Only the command the owner admitted is bound to this confirmation; an
-	// unknown outcome names it only when the owner's answer names the same.
+	// Admission carries the request command that issued the confirmation,
+	// not the confirmation's own command, so nothing binds a command an
+	// unknown outcome could name.
 	if err != nil {
 		clearDeletionCookieOn401(ctx, err)
-		writeDeletionOwnerFailure(w, err, admitted)
+		writeDeletionOwnerFailure(w, err)
 		return
 	}
 	_, idErr := identity.ParseCommandID(string(out.CommandID))
 	_, cascadeErr := identity.ParseCascadeID(string(out.CascadeID))
 	if idErr != nil || cascadeErr != nil || out.Generation != 1 || calls != 1 {
-		writeDeletionUnknown(w, boundDeletionCommand(out.CommandID, admitted))
+		writeDeletionUnknown(w)
 		return
 	}
 	// The identity is deletion-pending and its session refused: clear the
@@ -509,39 +506,22 @@ func writeDeletionJSON(w http.ResponseWriter, status int, body any) {
 }
 
 // writeDeletionUnknown answers an outcome that may have committed: 503 with
-// commitOutcome unknown, naming command only when it is bound to the request.
-// A 503 without commitOutcome means nothing was committed.
-func writeDeletionUnknown(w http.ResponseWriter, command identity.CommandID) {
-	body := map[string]string{"commitOutcome": "unknown", "error": "unavailable"}
-	if _, err := identity.ParseCommandID(string(command)); err == nil {
-		body["commandID"] = string(command)
-	}
-	writeDeletionJSON(w, http.StatusServiceUnavailable, body)
-}
-
-// boundDeletionCommand returns named when it is the bound command, otherwise
-// nothing: an owner's answer alone never supplies a command to disclose.
-func boundDeletionCommand(named, bound identity.CommandID) identity.CommandID {
-	if bound == "" || named != bound {
-		return ""
-	}
-	return bound
+// commitOutcome unknown. Neither route has a command the transport can bind,
+// and an owner's answer alone never supplies one, so it names none. A 503
+// without commitOutcome means nothing was committed.
+func writeDeletionUnknown(w http.ResponseWriter) {
+	writeDeletionJSON(w, http.StatusServiceUnavailable, map[string]string{"commitOutcome": "unknown", "error": "unavailable"})
 }
 
 // writeDeletionOwnerFailure maps an owner's answer. Its closed refusals and
 // definite not-committed outcomes keep their status; anything else came after
-// the owner may have committed and answers 503 unknown, naming bound only
-// when the owner's unknown outcome names the same command.
-func writeDeletionOwnerFailure(w http.ResponseWriter, err error, bound identity.CommandID) {
-	if unknown, ok := errors.AsType[identity.UnknownCommitError](err); ok {
-		writeDeletionUnknown(w, boundDeletionCommand(unknown.CommandID, bound))
-		return
-	}
+// the owner may have committed and answers 503 unknown.
+func writeDeletionOwnerFailure(w http.ResponseWriter, err error) {
 	known := errors.As(err, new(identity.UnknownCommitError)) || errors.As(err, new(identity.SoleOrganizationOwnerError)) || errors.As(err, new(identity.OrganizationOwnershipUnboundedError)) || errors.As(err, new(identity.ConflictError)) || errors.As(err, new(identity.ForbiddenError)) ||
 		errors.Is(err, session.ErrUnauthenticated) || errors.As(err, new(identity.UnauthenticatedError)) || errors.As(err, new(identity.InvalidInputError)) ||
 		errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.CancelledError)) || errors.As(err, new(identity.DeadlineExceededError)) || errors.Is(err, identityhttp.ErrUnavailable)
 	if !known {
-		writeDeletionUnknown(w, "")
+		writeDeletionUnknown(w)
 		return
 	}
 	writeDeletionFailure(w, err)
@@ -553,7 +533,7 @@ func writeDeletionFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &failure):
 	case errors.As(err, &unknown):
-		writeDeletionUnknown(w, "")
+		writeDeletionUnknown(w)
 		return
 	case errors.As(err, new(identity.SoleOrganizationOwnerError)):
 		failure = getFailure{status: http.StatusConflict, code: "sole_owner"}

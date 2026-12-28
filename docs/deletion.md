@@ -88,9 +88,8 @@ with a new Idempotency-Key, or retry the same confirmation, which was not
 reserved. A 503 with `commitOutcome` `unknown` means the outcome may have
 committed: repeat the same request with the same Idempotency-Key, or repeat
 the same confirmation, which stays reserved and completes once the original
-attempt's lease has passed. It carries `commandID` only on confirm, and only
-when the owner's unknown outcome names the command the owner admitted; a
-request has no bound command yet. Only a refusal after reservation (403)
+attempt's lease has passed. It carries no `commandID`: neither route has a
+command the transport can bind to the attempt. Only a refusal after reservation (403)
 spends it, and a 409 means it is already spent; either way the user requests
 deletion again.
 

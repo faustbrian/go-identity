@@ -298,21 +298,20 @@ func TestDeletionMapsOwnerFailures(t *testing.T) {
 	}
 }
 
-// An unknown outcome answers 503 with commitOutcome unknown. It names a
-// command only on confirm, and only when the owner's error names the command
-// the owner admitted; a request has no bound command, and an error naming
-// any other command discloses nothing.
-func TestDeletionUnknownOutcomeNamesOnlyTheBoundCommand(t *testing.T) {
+// An unknown outcome answers 503 with commitOutcome unknown and never names
+// a command: admission carries the request command that issued the
+// confirmation, not the confirmation's own, so neither route has a command it
+// can bind, and an owner's error alone never supplies one.
+func TestDeletionUnknownOutcomeNamesNoCommand(t *testing.T) {
 	const foreign = identity.CommandID("AQEBAQEBAQEBAQEBAQEBAQ")
 	for _, tc := range []struct {
 		name, route string
 		command     func(*deletionFixture) identity.CommandID
-		named       bool
 	}{
-		{"request naming a command", "request", func(*deletionFixture) identity.CommandID { return foreign }, false},
-		{"confirm naming the admitted command", "confirm", func(f *deletionFixture) identity.CommandID { return f.confirmCommand }, true},
-		{"confirm naming a foreign command", "confirm", func(*deletionFixture) identity.CommandID { return foreign }, false},
-		{"confirm naming no command", "confirm", func(*deletionFixture) identity.CommandID { return "" }, false},
+		{"request naming a command", "request", func(*deletionFixture) identity.CommandID { return foreign }},
+		{"confirm naming the admitted request command", "confirm", func(f *deletionFixture) identity.CommandID { return f.confirmCommand }},
+		{"confirm naming a foreign command", "confirm", func(*deletionFixture) identity.CommandID { return foreign }},
+		{"confirm naming no command", "confirm", func(*deletionFixture) identity.CommandID { return "" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newDeletionFixture(t)
@@ -324,17 +323,8 @@ func TestDeletionUnknownOutcomeNamesOnlyTheBoundCommand(t *testing.T) {
 				r = deletionConfirmMessage(f, `{"confirmationToken":"`+deletionTestToken+`"}`)
 			}
 			w, body := serveDeletion(t, h, r)
-			want := map[string]any{"commitOutcome": "unknown", "error": "unavailable"}
-			if tc.named {
-				want["commandID"] = string(command)
-			}
-			if w.Code != http.StatusServiceUnavailable || len(body) != len(want) || len(w.Header().Values("Set-Cookie")) != 0 {
+			if w.Code != http.StatusServiceUnavailable || len(body) != 2 || body["commitOutcome"] != "unknown" || body["error"] != "unavailable" || len(w.Header().Values("Set-Cookie")) != 0 {
 				t.Fatal("unknown outcome", w.Code, body)
-			}
-			for key, value := range want {
-				if body[key] != value {
-					t.Fatal("unknown outcome", w.Code, body)
-				}
 			}
 		})
 	}
