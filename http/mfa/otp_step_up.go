@@ -109,7 +109,7 @@ func NewOTPActiveStepUpVerifyHandlerWithMiddleware(c OTPActiveStepUpConfig, m []
 func otpStepUpPurpose(p auth.Purpose) bool {
 	switch p {
 	case "identity.mfa.factor-update", "identity.mfa.disable", "identity.mfa.recovery-regenerate",
-		"identity.organization.archive", "identity.organization.restore", "identity.organization.owner-transfer":
+		"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
 		return true
 	default:
 		return false

@@ -54,7 +54,7 @@ func TestOTPActiveStepUpHTTPRequiresNativeComposition(t *testing.T) {
 			t.Fatal("unconfigured OTP step-up acquired authority", verify)
 		}
 	}
-	if otpStepUpPurpose("identity.organization.delete") || otpStepUpPurpose("identity.email.change-request") || !otpStepUpPurpose("identity.organization.archive") {
+	if !otpStepUpPurpose("identity.organization.delete") || otpStepUpPurpose("identity.email.change-request") || !otpStepUpPurpose("identity.organization.archive") {
 		t.Fatal("OTP step-up purposes are not the closed set")
 	}
 }

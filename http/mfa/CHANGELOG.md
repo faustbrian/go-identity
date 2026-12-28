@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The OTP step-up arms accept `identity.organization.delete` where it is
+  selected, so an OTP-enrolled owner can step up for organization deletion
+  over HTTP.
+
 - `FeatureConfig.OTPActiveStepUp` selects the authenticated
   `X-MFA-Variant: step-up` arms of `POST /v1/mfa/otp-send` and
   `POST /v1/mfa/otp-verify` (`NewOTPActiveStepUpSendHandler`,
