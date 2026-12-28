@@ -89,12 +89,13 @@ func actionPrimaryRecord(fields []identity.FeatureField) (auth.SignedReauthentic
 	return record, nil
 }
 
-// validActionPrimaryRecord accepts a password-owned record, or a TOTP owner
-// profile's factor-owned record (method totp, multi-factor). Which profile a
+// validActionPrimaryRecord accepts a password-owned record, or a factor owner
+// profile's factor-owned record (method totp, otp or security-key,
+// multi-factor). Which profile a
 // command may use, and the record's signature and current state, are checked
 // by its source when it restores and consumes the record.
 func validActionPrimaryRecord(record auth.SignedReauthenticationRecord) error {
-	if record.Proof.Proof.Method != "totp" && record.Proof.Proof.Method != "otp" {
+	if record.Proof.Proof.Method != "totp" && record.Proof.Proof.Method != "otp" && record.Proof.Proof.Method != "security-key" {
 		wire, err := encodeReauthenticationRecord(record)
 		clear(wire)
 		return err

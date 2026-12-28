@@ -105,8 +105,9 @@ func (s *ActionPrimarySource) TOTP() bool {
 	return s != nil && s.primary != nil && s.primary.factor != nil
 }
 
-// FactorMethod is the proof method of a factor-backed profile ("totp" or
-// "otp"), or "" for a password profile. Startup selection only.
+// FactorMethod is the proof method of a factor-backed profile ("totp",
+// "otp" or "security-key"), or "" for a password profile. Startup
+// selection only.
 func (s *ActionPrimarySource) FactorMethod() string {
 	if !s.TOTP() {
 		return ""

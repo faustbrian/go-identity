@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An organization action primary built on a security-key factor source
+  (`mfapostgres.NewOrganizationActionSecurityKeyFactorSource`) retains and
+  authorizes its security-key step-up proof like a TOTP or OTP profile;
+  `FactorMethod` and `ActionPrimaryCommandProofMethod` report
+  "security-key".
+
 - Breaking: keyed current-address stages (`CurrentAddressRequest`,
   `CurrentAddressConfirm`) now run a matching retry whose original call
   never reached the command journal, such as a lost acknowledgement. Such a
