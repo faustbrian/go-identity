@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"slices"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -81,8 +82,9 @@ func (s *emailDeliveryMetadataSource) CaptureEmailDeliveryMetadata(ctx context.C
 // Like the native public metadata/status reader, this validates retained
 // immutable binding metadata without reopening an erased payload. The original
 // command FK/commit and row-immutability rules remain the durable authority.
-// Exact owned operations below hard-code Email channel at original production;
-// arbitrary delivery.enqueue purposes are not treated as email-unit workflows.
+// Exact owned operations follow kernel.EmailDeliveryMetadataPurposes and use
+// the Email channel at original production; the classification guard test
+// names every producer still outside that table.
 func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, user identity.UserID, row kernel.EmailDeliveryMetadataIntentRead) (payloadBinding, error) {
 	var zero payloadBinding
 	b, err := decodeBinding(row.BindingAAD)
@@ -94,10 +96,7 @@ func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, us
 		return zero, delivery.ErrUnavailable
 	}
 	if b.Command.AnonymousFlowID != "" {
-		if b.Command.UserID != "" || b.Intent.SubjectID != b.Command.AnonymousFlowID || b.Intent.EffectIndex != 0 || b.Intent.Purpose != "identity.email.verification-request" || b.Command.CommandID != row.BirthCommand || row.RegistrationUserID == nil || *row.RegistrationUserID != string(user) || row.RegistrationAcceptedOnly == nil || *row.RegistrationAcceptedOnly {
-			return zero, delivery.ErrUnavailable
-		}
-		if b.Command.OperationID != "identity.password.signup" && b.Command.OperationID != "identity.username.signup" {
+		if b.Command.UserID != "" || b.Intent.SubjectID != b.Command.AnonymousFlowID || b.Intent.EffectIndex != 0 || !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataSignupBirth) || b.Command.CommandID != row.BirthCommand || row.RegistrationUserID == nil || *row.RegistrationUserID != string(user) || row.RegistrationAcceptedOnly == nil || *row.RegistrationAcceptedOnly {
 			return zero, delivery.ErrUnavailable
 		}
 		return b, nil
@@ -105,19 +104,24 @@ func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, us
 	if b.Command.UserID != user || b.Intent.SubjectID != string(user) {
 		return zero, delivery.ErrNotFound
 	}
-	switch b.Intent.Purpose {
-	case "identity.email.verification-request":
-		if b.Command.OperationID != "identity.email.verification-send" && b.Command.OperationID != "identity.email.change-request" {
-			return zero, delivery.ErrUnavailable
-		}
-	case "identity.email.change-notification":
-		if b.Command.OperationID != "identity.email.change-confirm" {
-			return zero, delivery.ErrUnavailable
-		}
-	default:
+	if !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataDirect) {
 		return zero, delivery.ErrUnavailable
 	}
 	return b, nil
+}
+
+// exportedEmailPurposes is the kernel's closed export table, read once.
+var exportedEmailPurposes = kernel.EmailDeliveryMetadataPurposes()
+
+// exportedEmailPurpose reports whether the export selects intent purpose from
+// command purpose under binding.
+func exportedEmailPurpose(purpose, command string, binding kernel.EmailDeliveryMetadataBinding) bool {
+	for _, p := range exportedEmailPurposes {
+		if p.Binding == binding && p.Purpose == purpose && slices.Contains(p.CommandPurposes, command) {
+			return true
+		}
+	}
+	return false
 }
 
 func emailMetadataAttemptOutcome(value int16) (string, error) {
