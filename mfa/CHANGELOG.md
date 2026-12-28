@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- OTP step-up accepts `identity.organization.delete`: an OTP-enrolled
+  organization owner can step up for deletion like archive and restore.
+
 - `OTPAuthenticatedStepUp` accepts the organization owner action purposes
   (archive, restore, delete, owner transfer) beside the MFA purposes, so an
   OTP step-up can issue their proofs where its owner selects them.
