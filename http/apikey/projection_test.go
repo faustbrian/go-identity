@@ -15,6 +15,16 @@ import (
 
 func wireFixtureResult(t *testing.T, f fixture, action string, outcome identity.CommitOutcome, empty bool, owners ...apikey.Owner) (apikey.IssuanceResult, identity.CommandResult) {
 	t.Helper()
+	secret, err := apikey.GenerateSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wireFixtureResultWithSecret(t, f, action, outcome, empty, secret, owners...)
+}
+
+// wireFixtureResultWithSecret is wireFixtureResult issuing the given secret.
+func wireFixtureResultWithSecret(t *testing.T, f fixture, action string, outcome identity.CommitOutcome, empty bool, secret apikey.Secret, owners ...apikey.Owner) (apikey.IssuanceResult, identity.CommandResult) {
+	t.Helper()
 	c, err := apikey.NewConfiguration(apikey.ConfigurationSpec{ID: "automation", Revision: 1, State: apikey.ConfigurationActive, Issuer: "https://issuer.example", Environment: "test", Audience: "resource-api", PermissionReduction: apikey.PermissionReductionNarrow, MaximumLifetime: 90 * 24 * time.Hour, MaximumRead: time.Second, ClockUncertainty: time.Second, DecisionRaceBudget: time.Second, Quota: apikey.QuotaUnlimited, Cache: apikey.CacheDisabled})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +70,6 @@ func wireFixtureResult(t *testing.T, f fixture, action string, outcome identity.
 			record.PreviousID = "key-a"
 		}
 	}
-	secret, _ := apikey.GenerateSecret()
 	out, err := apikey.NewIssuanceResult(c, r, record, secret)
 	if err != nil {
 		t.Fatal("wire test issuance projection malformed", err)
