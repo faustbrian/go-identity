@@ -19,3 +19,5 @@ delivery/html.go:147-148  a marker without its X terminator: compileHTML mints e
 delivery/html.go:152-153  an unknown marker: compileHTML mints every marker it maps and refuses sources containing the prefix
 anonymous/delete.go:55-56  identity.NewIdempotencyKey of a command ID that ParseCommandID just accepted cannot fail
 anonymous/delete.go:111-112  a non-zero session.Credential only holds the cookie or bearer kind, which NewCredential enforces
+risk/captcha/recaptcha/client.go:87-88  httpclient.New after captcha.New has already validated the timeout cannot fail
+risk/captcha/recaptcha/client.go:165-166  http.NewRequestWithContext with a constant endpoint and a non-nil context cannot fail

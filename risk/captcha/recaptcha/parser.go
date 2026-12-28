@@ -75,7 +75,7 @@ func parseBody(body []byte, p captcha.Config) (captcha.ProviderEvidence, error) 
 			e.Hostname = captcha.OptionalString{Available: true, Value: v}
 		case "action":
 			v, err := stringField(d, 64, true)
-			if err != nil || !action(v, true) {
+			if err != nil || !action(v) {
 				return base, captcha.ErrMalformedResponse
 			}
 			e.Action = captcha.OptionalString{Available: true, Value: v}
@@ -122,10 +122,8 @@ func stringField(d *json.Decoder, maximum int, empty bool) (string, error) {
 // v3 action names are non-user-specific alphanumeric/slash/underscore labels.
 // The 64-byte selected-profile budget is the reference configuration bound.
 // https://developers.google.com/recaptcha/docs/v3#actions
-func action(s string, empty bool) bool {
-	if len(s) > 64 || !empty && s == "" {
-		return false
-	}
+// stringField has already bounded the length.
+func action(s string) bool {
 	for _, b := range []byte(s) {
 		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '/') {
 			return false
