@@ -3,9 +3,11 @@ package reference
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 )
 
@@ -42,5 +44,18 @@ func TestReferencePostgresAdmissionConstructionAndOwnership(t *testing.T) {
 	c.Velocity.Schema = "duplicate_owner"
 	if _, err := ComposeStores(c, deps); err == nil {
 		t.Fatal("overlapping counter authority accepted")
+	}
+	// A partial velocity configuration beside durable admission is refused,
+	// never ignored, whichever single field it sets.
+	for name, partial := range map[string]func(*VelocityStoreConfiguration){
+		"cluster hosts only":    func(v *VelocityStoreConfiguration) { v.Native.ClusterHosts = []string{"valkey.example"} },
+		"cluster topology only": func(v *VelocityStoreConfiguration) { v.Native.Topology = "cluster-replicated" },
+	} {
+		c.Velocity = VelocityStoreConfiguration{}
+		partial(&c.Velocity)
+		var invalid identity.InvalidInputError
+		if stores, err := ComposeStores(c, deps); !errors.As(err, &invalid) || invalid.Field != "reference_counter_ownership" || stores != (StoreSet{}) {
+			t.Fatal("a partial velocity configuration was ignored beside durable admission", name, err)
+		}
 	}
 }

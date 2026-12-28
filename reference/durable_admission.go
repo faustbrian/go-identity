@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"reflect"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
-	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
 )
 
 // DurableAdmissionConfiguration selects the PostgreSQL-only deployment's
@@ -74,7 +74,10 @@ func composeDurableAdmission(c StoreConfiguration, d ReferenceDependencies, migr
 	return StoreSet{state: state}, nil
 }
 
+// emptyVelocity reports a velocity configuration with every field, native
+// fields included, at its zero value. Any set field, such as ClusterHosts
+// alone, is a second counter owner beside durable admission and is refused,
+// never ignored; a field added later is covered without listing it here.
 func emptyVelocity(v VelocityStoreConfiguration) bool {
-	n := v.Native
-	return v.Schema == "" && len(v.Tenants) == 0 && v.PrimaryTimeout == 0 && v.LeaseDuration == 0 && v.RecoveryTimeout == 0 && v.Batch == 0 && v.MaxRecords == 0 && n.Namespace == "" && len(n.ReplaySecret) == 0 && n.Policy == (risk.Policy{}) && len(n.Keys) == 0 && n.Endpoint == "" && n.TLS == nil && len(n.TrustPEM) == 0 && n.Credential == (riskvalkey.Credential{}) && n.Timeout == 0 && n.PoolSize == 0 && n.Topology == ""
+	return reflect.ValueOf(v).IsZero()
 }

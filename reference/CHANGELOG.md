@@ -9,6 +9,12 @@
   arms may select delete. Without deletion composed, a delete selection is
   still refused as `reference_mfa_otp_organization_delete`.
 
+- Durable admission refuses any velocity field left set beside it, such as
+  `Velocity.Native.ClusterHosts` or `Topology` alone, with
+  `reference_counter_ownership`, instead of ignoring the fields that the
+  previous field-by-field check did not list. An empty but non-nil slice,
+  such as `Tenants: []string{}`, also counts as set.
+
 - The signup, password change, password reset and phone reset output
   dispositions can now be enabled in any order relative to the MFA and other
   preparation dispositions: selecting signup output after MFA completion no
