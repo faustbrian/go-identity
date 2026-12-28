@@ -365,14 +365,12 @@ func (c CounterCoordinator) prepareAdmitted(scope Context, subject Subject, phas
 			return CounterCommand{}, ErrInvalidCounterCommand
 		}
 	}
-	passkey := c.state.policy.state.passkeyDiscovery && (scope.Operation == "identity.passkey.signin-options" || scope.Operation == "identity.passkey.signin-verify")
-	oauth := c.state.policy.state.oauthDiscovery && (scope.Operation == "identity.oauth.signin-start" || scope.Operation == "identity.oauth.callback")
-	sso := scope.Operation == ssoDiscoveryAction
-	if (sso || (passkey || oauth) && subject.IdentifierDigest == "") && phase == BeforeCredential && a.Profile.Class == Authentication {
+	discovery := c.state.policy.state.discovery(scope.Operation)
+	if (discovery == discoveryAlways || discovery == discoveryWithoutIdentifier && subject.IdentifierDigest == "") && phase == BeforeCredential && a.Profile.Class == Authentication {
 		// Discovery precedes verified account resolution. In SSO, even a supplied
 		// identifier must not create an account-specific bucket: the owner only
 		// routes by domain. counterDimensions rejects dimensions omitted here.
-		a.Profile.Dimensions = []Dimension{TenantDimension, NetworkDimension, DeviceDimension}
+		a.Profile.Dimensions = slices.Clone(discoveryDimensions)
 		a.Profile.MaxCounters = len(a.Profile.Dimensions)
 	}
 	command, err := prepareCounter(scope, subject, phase, a, now, c.state.keys, false)
@@ -381,6 +379,60 @@ func (c CounterCoordinator) prepareAdmitted(scope Context, subject Subject, phas
 	}
 	command.state.owner = c.state
 	return command, nil
+}
+
+// discoveryDimensions are the identifier-free dimensions of a discovery
+// command, frozen before any account is resolved.
+var discoveryDimensions = []Dimension{TenantDimension, NetworkDimension, DeviceDimension}
+
+// discoveryMode says when an operation's counter command carries only the
+// discovery dimensions.
+type discoveryMode int
+
+const (
+	discoveryNever discoveryMode = iota
+	discoveryAlways
+	discoveryWithoutIdentifier
+)
+
+func (p *policyState) discovery(op Action) discoveryMode {
+	switch {
+	case op == ssoDiscoveryAction:
+		return discoveryAlways
+	case p.passkeyDiscovery && (op == "identity.passkey.signin-options" || op == "identity.passkey.signin-verify"),
+		p.oauthDiscovery && (op == "identity.oauth.signin-start" || op == "identity.oauth.callback"):
+		return discoveryWithoutIdentifier
+	}
+	return discoveryNever
+}
+
+// AdmitsCounterDimensions reports whether dims, in order, are the dimensions a
+// counter command this policy prepares for op at phase carries: the admitted
+// profile's, or the discovery set for a discovery operation this policy
+// enables. A storage owner checking a command or its journal history uses it
+// instead of comparing with the admitted profile, which discovery narrows.
+func (p Policy) AdmitsCounterDimensions(op Action, phase Phase, dims []Dimension) bool {
+	if p.state == nil {
+		return false
+	}
+	a, err := p.Admit(op)
+	// No coordinator prepares a ReserveWithCommand counter command.
+	if err != nil || a.Preflight != "" || phase != a.Profile.Phase || phase == ReserveWithCommand {
+		return false
+	}
+	mode := discoveryNever
+	if phase == BeforeCredential && a.Profile.Class == Authentication {
+		mode = p.state.discovery(op)
+	}
+	switch mode {
+	case discoveryAlways:
+		return slices.Equal(dims, discoveryDimensions)
+	case discoveryWithoutIdentifier:
+		return slices.Equal(dims, discoveryDimensions) || slices.Equal(dims, a.Profile.Dimensions)
+	case discoveryNever:
+		return slices.Equal(dims, a.Profile.Dimensions)
+	}
+	return false
 }
 
 func prepareCounter(scope Context, subject Subject, phase Phase, a Admission, now time.Time, keys []CounterDigestKey, protected bool) (CounterCommand, error) {

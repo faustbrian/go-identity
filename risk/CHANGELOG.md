@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `Policy.AdmitsCounterDimensions`: whether a dimension list is one a
+  counter command this policy prepares carries for an operation and phase,
+  either the admitted profile's or the identifier-free discovery set
+  (tenant, network, device) for SSO, passkey and OAuth discovery. Storage
+  owners checking a command or its journal history use it instead of the
+  admitted profile, which discovery narrows.
 - Classify exact security-key step-up options and verify
   (`identity.mfa.security-key-step-up-options`, `-verify`) as protected
   CredentialMutation with the original tenant/user/session/network counters,
