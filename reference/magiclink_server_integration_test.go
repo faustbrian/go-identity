@@ -497,7 +497,7 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	if f.completionFault != nil {
 		// The existing loopback-driver fault drops only the final COMMIT ack.
 		// Actual identity/capability/session writes still reach PostgreSQL.
-		if r.StatusCode != http.StatusServiceUnavailable || json.Unmarshal(payload, &result) != nil || result.CommitOutcome != "unknown" || result.SignedIn || result.SessionID != "" || result.ChallengeRequired || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || !f.completionFault.hit.Load() {
+		if r.StatusCode != http.StatusAccepted || json.Unmarshal(payload, &result) != nil || result.Error != "unknown" || result.CommandID == "" || result.CommitOutcome != "unknown" || result.SignedIn || result.SessionID != "" || result.ChallengeRequired || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || !f.completionFault.hit.Load() {
 			t.Fatal("ambiguous magic-link commit redelivered credentials or hid outcome", r.StatusCode)
 		}
 		if count, left := before(); count != sessions+1 || left != 0 {

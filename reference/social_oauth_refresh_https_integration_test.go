@@ -102,7 +102,7 @@ func (e referenceProviderRefreshEndpoint) prove(t *testing.T, ctx context.Contex
 	if fixture.mode == "ambiguous" {
 		status, body := call(1, cookies, csrf)
 		var original identity.CommandID
-		if status != http.StatusServiceUnavailable || len(body) != 2 || string(body["error"]) != `"unknown"` ||
+		if status != http.StatusAccepted || len(body) != 2 || string(body["error"]) != `"unknown"` ||
 			json.Unmarshal(body["commandID"], &original) != nil || original == "" {
 			t.Fatalf("uncertain provider response did not preserve the original command: status=%d", status)
 		}
@@ -110,7 +110,7 @@ func (e referenceProviderRefreshEndpoint) prove(t *testing.T, ctx context.Contex
 		// session; a later session can recover only committed receipts.
 		status, body = call(1, cookies, csrf)
 		var repeated identity.CommandID
-		if status != http.StatusServiceUnavailable || len(body) != 2 || string(body["error"]) != `"unknown"` ||
+		if status != http.StatusAccepted || len(body) != 2 || string(body["error"]) != `"unknown"` ||
 			json.Unmarshal(body["commandID"], &repeated) != nil || repeated != original || fixture.sends.Load() != 1 {
 			t.Fatalf("uncertain retry changed command or re-exchanged: status=%d sends=%d", status, fixture.sends.Load())
 		}

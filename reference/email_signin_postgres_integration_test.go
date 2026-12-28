@@ -236,7 +236,7 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 		t.Fatal("OTP completion lost original recovery correlation", r.StatusCode)
 	}
 	if mode == "unknown" {
-		if r.StatusCode != http.StatusServiceUnavailable || signed.CommitOutcome != "unknown" || signed.SignedIn || signed.SessionID != "" || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || !f.completionFault.hit.Load() {
+		if r.StatusCode != http.StatusAccepted || signed.Error != "unknown" || signed.CommandID == "" || signed.CommitOutcome != "unknown" || signed.SignedIn || signed.SessionID != "" || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || !f.completionFault.hit.Load() {
 			t.Fatal("ambiguous OTP commit exposed credentials or hid commitment", r.StatusCode)
 		}
 	} else {

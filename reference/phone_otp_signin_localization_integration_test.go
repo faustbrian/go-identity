@@ -60,7 +60,7 @@ func (f *referencePhoneOTPSigninLocalizationFixture) configure(t *testing.T, c *
 	}
 	if f.selected {
 		var english []i18n.Message
-		for _, code := range []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
+		for _, code := range []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "unknown", "in_progress"} {
 			english = append(english, i18n.Message{ID: i18n.MessageID("identity.otp.signin." + code), Template: "Public phone signin error: " + code})
 		}
 		en, err := i18n.NewCatalog("en", english)

@@ -400,7 +400,7 @@ ALTER TABLE audit.records ADD CONSTRAINT reference_phone_reset_stop CHECK(action
 		f.completionFault.armed.Store(false)
 		var uncertain phonehttp.PasswordResetResponse
 		decoded := json.Unmarshal(wire, &uncertain)
-		if !f.completionFault.hit.Load() || r.StatusCode != 503 || decoded != nil || uncertain.CommitOutcome != "unknown" || uncertain.Completed || uncertain.SessionsRevoked || uncertain.CredentialVersion != 0 || len(r.Cookies()) != 0 {
+		if !f.completionFault.hit.Load() || r.StatusCode != http.StatusAccepted || decoded != nil || uncertain.Error != "unknown" || uncertain.CommandID == "" || uncertain.CommitOutcome != "unknown" || uncertain.Completed || uncertain.SessionsRevoked || uncertain.CredentialVersion != 0 || len(r.Cookies()) != 0 {
 			t.Fatal("lost reset COMMIT acknowledgment was not conserved", r.StatusCode, uncertain.Error, uncertain.CommitOutcome, f.completionFault.hit.Load())
 		}
 		v, step, active, resets := readProtected()
