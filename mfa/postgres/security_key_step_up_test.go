@@ -254,6 +254,19 @@ func TestSecurityKeyFactorVerificationBindsExactlyItsRecord(t *testing.T) {
 	if got, err := decodeSecurityKeyFactorVerificationRecord(good.Original.Proof.Proof.ID, "tenant-a", "user-a", wire); err != nil || got.TargetFactorID != target || got.OrganizationID != "" {
 		t.Fatal("a factor-management proof changed its target", err)
 	}
+	disable := func(organization, target string) factorVerificationRecord {
+		r := securityKeyFactorVerificationFixture(t)
+		r.OrganizationID, r.TargetFactorID = organization, target
+		r.Original.Proof.Proof.Purpose = mfa.SecurityKeyDisablePurpose
+		r.Original.Proof.Action = string(mfa.SecurityKeyDisablePurpose)
+		return sign(r)
+	}
+	gooddisable := disable("", target)
+	if wire, err := encodeSecurityKeyFactorVerificationRecord(gooddisable); err != nil {
+		t.Fatal("a disable proof cannot be retained", err)
+	} else if got, err := decodeSecurityKeyFactorVerificationRecord(gooddisable.Original.Proof.Proof.ID, "tenant-a", "user-a", wire); err != nil || got.TargetFactorID != target || got.OrganizationID != "" {
+		t.Fatal("a disable proof changed its target", err)
+	}
 	owner := securityKeyFactorVerificationFixture(t)
 	owner.TargetFactorID = target
 	otp := otpFactorVerificationFixture(t)
@@ -264,6 +277,8 @@ func TestSecurityKeyFactorVerificationBindsExactlyItsRecord(t *testing.T) {
 		"factor update on a bad target":    factorUpdate("", "short"),
 		"factor update on nothing":         factorUpdate("", ""),
 		"owner action with a target":       owner,
+		"disable on an organization":       disable("organization-a", ""),
+		"disable on nothing":               disable("", ""),
 	} {
 		if _, err := encodeSecurityKeyFactorVerificationRecord(r); err == nil {
 			t.Fatal("a security-key proof bound the wrong record", name)

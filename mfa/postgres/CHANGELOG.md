@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Security-key step-up can issue disable proofs:
+  `SecurityKeyActiveStepUpConfig.Disable` selects purpose identity.mfa.disable,
+  each proof bound to the one key it disables like a factor-management
+  proof. Add `SecurityKeyDisableMigrationSource`, which replaces three CHECKs
+  by expand, validate and cutover. The expand adds the wider used-purpose,
+  target-use and effect-purpose CHECKs under new names NOT VALID, beside a
+  nullable `disable_target` effect column and its CHECK. The validate step
+  validates them. The cutover refuses to run unless all four are validated,
+  then drops the old CHECKs, which until then keep refusing disable.
+
 - ReadOAuthSigninCompletableMethods also accepts "recovery-code": an active
   recovery set of a confirmed TOTP factor with an unconsumed code makes it
   completable, but only beside another completable offered method, since

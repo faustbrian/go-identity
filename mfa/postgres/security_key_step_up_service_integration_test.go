@@ -82,6 +82,12 @@ func newSecurityKeyStepUpFixture(t *testing.T) *securityKeyStepUpFixture {
 // is installed and whether factor-management proofs are selected.
 func newSecurityKeyStepUpFixtureWith(t *testing.T, targets, factorUpdate bool) *securityKeyStepUpFixture {
 	t.Helper()
+	return newSecurityKeyStepUpFixtureSelecting(t, targets, factorUpdate, false)
+}
+
+// newSecurityKeyStepUpFixtureSelecting also selects disable proofs.
+func newSecurityKeyStepUpFixtureSelecting(t *testing.T, targets, factorUpdate, disable bool) *securityKeyStepUpFixture {
+	t.Helper()
 	f, enrollment, _ := newSecurityKeyEnrollmentServiceFixture(t)
 	options, err := enrollment.BeginEnrollment(f.ctx, securityKeyServiceOptionsRequest(t, "enroll"))
 	if err != nil || options.Outcome != identity.CommitOutcomeCommitted {
@@ -118,8 +124,8 @@ func newSecurityKeyStepUpFixtureWith(t *testing.T, targets, factorUpdate bool) *
 		ConfigurationID: "security-key-step-up", PolicyID: "security-key-step-up", PolicyVersion: 1, MaximumDuration: c.MaximumDuration,
 		Coordinator: c.Coordinator, RequestKeys: c.RequestKeys, Protocol: c.Protocol, Store: c.Store, Primary: primary,
 		OrganizationActions: []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"},
-		FactorUpdate:        factorUpdate,
-		SigningKey:          signing, VerificationKeys: map[string]ed25519.PublicKey{"step-up-v1": public},
+		FactorUpdate:        factorUpdate, Disable: disable,
+		SigningKey: signing, VerificationKeys: map[string]ed25519.PublicKey{"step-up-v1": public},
 		Issuer: "reference", Environment: "test", Audience: "reference-mfa", TTL: 5 * time.Minute, Risk: c.Risk, Counters: c.Counters,
 	})
 	if err != nil {
@@ -199,8 +205,14 @@ func (f *securityKeyStepUpFixture) verify(t *testing.T, command string, options 
 // factor.
 func (f *securityKeyStepUpFixture) optionsFactor(t *testing.T, key string, factor mfa.FactorID) (mfa.SecurityKeyStepUpOptionsResult, string, error) {
 	t.Helper()
+	return f.optionsFor(t, key, mfa.SecurityKeyFactorUpdatePurpose, factor)
+}
+
+// optionsFor runs options for a factor-bound purpose.
+func (f *securityKeyStepUpFixture) optionsFor(t *testing.T, key string, purpose auth.Purpose, factor mfa.FactorID) (mfa.SecurityKeyStepUpOptionsResult, string, error) {
+	t.Helper()
 	out, err := f.service.StepUpOptions(f.ctx, mfa.SecurityKeyStepUpOptionsRequest{TenantID: "tenant-a", IdempotencyKey: securityKeyServiceKey(t, key), Session: securityKeyStepUpBearer(t), CSRFToken: securityKeyStepUpCSRF(t),
-		Purpose: mfa.SecurityKeyFactorUpdatePurpose, FactorID: factor, Caller: securityKeyStepUpCaller(false), Origin: "https://login.example.com", Network: "127.0.0.1"})
+		Purpose: purpose, FactorID: factor, Caller: securityKeyStepUpCaller(false), Origin: "https://login.example.com", Network: "127.0.0.1"})
 	if err != nil || out.Replayed {
 		return out, "", err
 	}
@@ -224,8 +236,14 @@ func (f *securityKeyStepUpFixture) optionsFactor(t *testing.T, key string, facto
 
 func (f *securityKeyStepUpFixture) verifyFactor(t *testing.T, command string, options identity.CommandID, factor mfa.FactorID, response []byte) (mfa.SecurityKeyStepUpVerifyResult, error) {
 	t.Helper()
+	return f.verifyFor(t, command, options, mfa.SecurityKeyFactorUpdatePurpose, factor, response)
+}
+
+// verifyFor runs verify for a factor-bound purpose.
+func (f *securityKeyStepUpFixture) verifyFor(t *testing.T, command string, options identity.CommandID, purpose auth.Purpose, factor mfa.FactorID, response []byte) (mfa.SecurityKeyStepUpVerifyResult, error) {
+	t.Helper()
 	return f.service.StepUpVerify(f.ctx, mfa.SecurityKeyStepUpVerifyRequest{TenantID: "tenant-a", CommandID: securityKeyServiceCommand(t, command), OptionsCommandID: options, Response: response, Session: securityKeyStepUpBearer(t), CSRFToken: securityKeyStepUpCSRF(t),
-		Purpose: mfa.SecurityKeyFactorUpdatePurpose, FactorID: factor, Caller: securityKeyStepUpCaller(true), Origin: "https://login.example.com", Network: "127.0.0.1"})
+		Purpose: purpose, FactorID: factor, Caller: securityKeyStepUpCaller(true), Origin: "https://login.example.com", Network: "127.0.0.1"})
 }
 
 // factorID reads the enrolled key's confirmed factor ID.

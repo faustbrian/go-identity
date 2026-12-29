@@ -61,9 +61,12 @@ type SecurityKeyStepUpPrimarySource interface {
 // 1s..5min; the original session may end it earlier. Risk and Counters
 // protect options and verify as credential mutations. FactorUpdate also
 // selects identity.mfa.factor-update proofs, each bound to the one factor it
-// may change; OrganizationActions may then be empty. Install
-// SecurityKeyStepUpMigrationSource first, and
-// SecurityKeyStepUpTargetMigrationSource before selecting FactorUpdate.
+// may change; OrganizationActions may then be empty. Disable likewise
+// selects identity.mfa.disable proofs, each bound to the key it disables.
+// Install SecurityKeyStepUpMigrationSource first,
+// SecurityKeyStepUpTargetMigrationSource before selecting FactorUpdate, and
+// SecurityKeyDisableMigrationSource through its cutover before selecting
+// Disable.
 // Owners are borrowed.
 type SecurityKeyActiveStepUpConfig struct {
 	ConfigurationID, PolicyID     string
@@ -76,6 +79,7 @@ type SecurityKeyActiveStepUpConfig struct {
 	Primary                       SecurityKeyStepUpPrimarySource
 	OrganizationActions           []auth.Purpose
 	FactorUpdate                  bool
+	Disable                       bool
 	SigningKey                    FactorVerificationSigningKey
 	VerificationKeys              map[string]ed25519.PublicKey
 	Issuer, Environment, Audience string
@@ -162,7 +166,7 @@ func NewSecurityKeyActiveStepUpService(pool *database.Pool, c SecurityKeyActiveS
 		}
 	}
 	actions, ok := organizationStepUpActions(c.OrganizationActions)
-	if !ok || len(actions) == 0 && !c.FactorUpdate {
+	if !ok || len(actions) == 0 && !c.FactorUpdate && !c.Disable {
 		return nil, invalidAuthority()
 	}
 	c.OrganizationActions = actions
@@ -265,7 +269,7 @@ func (s *securityKeyStepUpState) lookup(id identity.CommandID) *securityKeyStepU
 
 // admit checks a request's tenant, origin, action and caller before any IO.
 func (s *securityKeyStepUpState) admit(tenant identity.TenantID, origin string, action auth.Purpose, caller authorization.DecisionContext, verify bool) (identity.UserID, error) {
-	purpose := slices.Contains(s.config.OrganizationActions, action) || s.config.FactorUpdate && action == mfa.SecurityKeyFactorUpdatePurpose
+	purpose := slices.Contains(s.config.OrganizationActions, action) || s.config.FactorUpdate && action == mfa.SecurityKeyFactorUpdatePurpose || s.config.Disable && action == mfa.SecurityKeyDisablePurpose
 	if tenant != s.config.Protocol.TenantID || !slices.Contains(s.config.Protocol.RelyingParty.Origins, origin) || !purpose {
 		return "", identity.ForbiddenError{}
 	}

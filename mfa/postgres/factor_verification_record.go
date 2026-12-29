@@ -29,9 +29,10 @@ type factorVerificationRecord struct {
 	// (schema 4) is bound to. Every other schema leaves it empty, so their
 	// canonical encoding is unchanged.
 	OrganizationID string `json:",omitempty"`
-	// TargetFactorID is the one factor a security-key factor-management proof
-	// (schema 4, identity.mfa.factor-update) may change. Every other record
-	// leaves it empty, so their canonical encoding is unchanged.
+	// TargetFactorID is the one factor a security-key factor-management or
+	// disable proof (schema 4, identity.mfa.factor-update or
+	// identity.mfa.disable) may change. Every other record leaves it empty,
+	// so their canonical encoding is unchanged.
 	TargetFactorID string `json:",omitempty"`
 }
 
@@ -73,10 +74,11 @@ func encodeNativeFactorVerificationRecord(r factorVerificationRecord, schema uin
 		purpose = otpProofPurpose(schema, p.Proof.Purpose)
 	case "security-key":
 		// An owner action proof binds one organization and no factor; a
-		// factor-management proof binds one factor and no organization.
+		// factor-management or disable proof binds one factor and no
+		// organization.
 		_, targetErr := identity.ParseCommandID(r.TargetFactorID)
 		purpose = organizationStepUpAction(p.Proof.Purpose) && securityKeyStepUpOrganization(r.OrganizationID) && r.TargetFactorID == "" ||
-			p.Proof.Purpose == mfa.SecurityKeyFactorUpdatePurpose && r.OrganizationID == "" && targetErr == nil
+			(p.Proof.Purpose == mfa.SecurityKeyFactorUpdatePurpose || p.Proof.Purpose == mfa.SecurityKeyDisablePurpose) && r.OrganizationID == "" && targetErr == nil
 	}
 	if method != "security-key" && (r.OrganizationID != "" || r.TargetFactorID != "") {
 		return bad()
