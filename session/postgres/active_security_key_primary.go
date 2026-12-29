@@ -68,3 +68,23 @@ func (s *PasswordActiveTOTPPrimarySource) PrepareSecurityKeyFactorUpdate(ctx con
 	}
 	return p, nil
 }
+
+// PrepareSecurityKeyDisable authenticates actual current cookie and
+// synchronizer custody for the keyed security-key disable command the
+// request-key owner assigned. It verifies no factor proof and reads no
+// factor; the MFA owner authenticates the proof and checks current owners
+// again in its Work. A synchronizer that does not match the session is a
+// definite proof denial.
+func (s *PasswordActiveTOTPPrimarySource) PrepareSecurityKeyDisable(ctx context.Context, r mfa.DisableRequest, command identity.CommandID) (mfapg.SecurityKeyStepUpPrimary, error) {
+	if ctx == nil || s == nil || s.sessions == nil || r.Validate() != nil {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	if _, err := identity.ParseCommandID(string(command)); err != nil || r.CommandID != "" && r.CommandID != command {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	p, _, err := s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.disable", Session: r.Session, CSRFToken: r.CSRFToken, Definite: true})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}

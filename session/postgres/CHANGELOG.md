@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The password MFA action session guard and the disable session effect
+  admit security-key disable (disable schema `mfa-security-key-disable`),
+  the effect only under factor.removed.v1. Add
+  `PasswordActiveTOTPPrimarySource.PrepareSecurityKeyDisable`, the
+  current-session custody for that disable.
+
 - Add `NewMFAPasswordOTPCompletionEffectWithLastLoginMethod` and
   `NewMFAPasswordSecurityKeyCompletionEffectWithLastLoginMethod`. They record
   advisory `otp` or `security-key` last-login observations for the completed

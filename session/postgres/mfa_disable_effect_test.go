@@ -62,3 +62,27 @@ func TestFactorUpdateSessionEffectAdmitsOnlySecurityKeyRemoval(t *testing.T) {
 		}
 	}
 }
+
+// The disable session effect admits the security-key disable schema only as
+// a removal of the caller's own record, and the factor-management effect
+// never borrows it.
+func TestDisableSessionEffectAdmitsSecurityKeyDisable(t *testing.T) {
+	_, input := mfaActionSessionFixture(t)
+	b, _ := input.Command.Feature()
+	b.Binding.OperationID, b.Binding.SchemaID = "identity.mfa.disable", "mfa-security-key-disable"
+	b.Binding.RecordID = string(b.Binding.UserID)
+	f := kernel.FeatureRegistration{Contributor: kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}, Operation: identity.FeatureOperation{Owner: "identity/mfa", OperationID: b.Binding.OperationID, SchemaID: b.Binding.SchemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}}
+	l := kernel.LifecyclePlan{EventType: "factor.removed.v1", BeforeVersion: 4, AfterVersion: 5}
+	e := &MFARecoverySessionEffect{disable: true}
+	if !e.acceptsScope(b.Binding, f, l) {
+		t.Fatal("exact security-key disable session effect denied")
+	}
+	bad := l
+	bad.EventType = "factor.updated.v1"
+	if e.acceptsScope(b.Binding, f, bad) {
+		t.Fatal("security-key disable broadened lifecycle scope")
+	}
+	if (&MFARecoverySessionEffect{factorManagement: true}).acceptsScope(b.Binding, f, l) {
+		t.Fatal("the factor-management effect borrowed security-key disable authority")
+	}
+}
