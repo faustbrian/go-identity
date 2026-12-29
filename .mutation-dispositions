@@ -5,3 +5,9 @@
 # edit to Func makes the entry stale. kind is equivalent or invalid for a
 # LIVED mutant, or infinite-loop, with the loop shown, for a timed-out one.
 # An entry fails once it expires or names no surviving mutant.
+risk/valkey/native.go:newNativeTransport@42c04d6a:CONDITIONALS_BOUNDARY#6 equivalent review_risk_valkey 2026-12-29 2027-06-29 a one-byte endpoint fails the later rediss:// equality, so <1 and <=1 refuse the same configurations
+risk/valkey/native.go:newNativeTransport@42c04d6a:CONDITIONALS_BOUNDARY#7 equivalent review_risk_valkey 2026-12-29 2027-06-29 an accepted endpoint is rediss:// plus a host of at most 253 bytes and a port of at most 5 digits, at most 268 bytes, so the 512 bound never decides
+risk/valkey/native.go:newNativeTransport@42c04d6a:INVERT_LOGICAL#22 equivalent review_risk_valkey 2026-12-29 2027-06-29 the mutant joins the first two terms with &&, dropping both endpoint length checks, and an empty or over-long endpoint still fails the later rediss:// equality, as an accepted endpoint is at most 268 bytes
+risk/valkey/native.go:newNativeTransport@42c04d6a:INVERT_LOGICAL#35 equivalent review_risk_valkey 2026-12-29 2027-06-29 the mutant needs both errors; a SplitHostPort error empties the port so both are set, and a ParseUint error alone yields 0, refused by number == 0, or the range maximum, refused by the canonical port check
+risk/valkey/native_wire.go:readNativeFrame@b3cf3bc9:INVERT_LOGICAL#1 equivalent review_risk_valkey 2026-12-29 2027-06-29 boundedResponseReader.Read into a 4096-byte buffer returns n>0 with no error or 0 with an error, as a framed reply holds at least its type byte, so the || and && forms agree
+risk/valkey/native_wire.go:nativeHeader@ced8e11f:CONDITIONALS_BOUNDARY#1 equivalent review_risk_valkey 2026-12-29 2027-06-29 a three-byte frame cannot hold a type byte, a digit and CRLF, so it fails the Atoi check whether <3 or <=3 refuses it first

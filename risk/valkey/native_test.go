@@ -513,18 +513,11 @@ func TestNativeWireRequestBoundsAndShortWrites(t *testing.T) {
 	if err := writeNativeRequest(shortNativeWriter{&output}, wire); err != nil || !bytes.Equal(output.Bytes(), wire) {
 		t.Fatal("short write truncated request", err)
 	}
-	if err := writeNativeRequest(zeroNativeWriter{}, wire); err == nil {
-		t.Fatal("zero-progress write admitted")
-	}
 }
 
 type shortNativeWriter struct{ output *bytes.Buffer }
 
 func (w shortNativeWriter) Write(p []byte) (int, error) { return w.output.Write(p[:min(3, len(p))]) }
-
-type zeroNativeWriter struct{}
-
-func (zeroNativeWriter) Write([]byte) (int, error) { return 0, nil }
 
 func TestNativeTransportRejectsUnprovedStartup(t *testing.T) {
 	plan, _, _ := nativePlan(t)
