@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add OAuthMFAIssuanceMigrationSource: extends the sole session_issuances
+  purpose constraint, which must already admit `identity.oauth.callback`,
+  with the four MFA completion purposes under
+  `session_issuances_purpose_oauth_mfa_v1` (expand NOT VALID, validate,
+  cutover), so OAuth MFA completions can issue sessions in graphs without
+  the native MFA issuance history. RequireOAuthMFAIssuanceSchema refuses
+  startup (ForbiddenError) until the sole validated purpose constraint
+  admits the OAuth signin and all four MFA completion purposes.
 - `PasswordActiveTOTPPrimarySource` implements
   `mfapostgres.SecurityKeyStepUpPrimarySource`: step-up options and verify
   authenticate the caller's current cookie and synchronizer (options as a
