@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `NewUsernameFeatureWithSigninCSRFCookie` and
+  `NewPhoneSigninFeatureWithSigninCSRFCookie`: username and phone password
+  signin can deliver the original session synchronizer in a readable cookie
+  on a fresh committed signin, as `NewFeatureWithSigninCSRFCookie` does for
+  email signin, so those browsers can confirm RP-initiated logout.
+
 - Breaking: a breached password at signup answers 422 with error
   `password_breached` and commit outcome `not_committed`, instead of 503
   `unavailable`. Signup localization catalogs must add a fallback message

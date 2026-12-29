@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // NewPhoneSigninHandler selects only POST /v1/phone/password-signin. Closed JSON
@@ -51,6 +52,24 @@ func NewPhoneSigninFeatureWithCaptcha(c SigninConfig) (identityhttp.Feature, err
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	op, err := signinOperationProfileSelected(c, nil, phoneSigninProfile, nil, nil, signin)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/phone", Operations: []identityhttp.OperationDescriptor{op}})
+}
+
+// NewPhoneSigninFeatureWithSigninCSRFCookie additionally delivers the original
+// session synchronizer in a separate browser-readable cookie on a fresh
+// committed phone password signin, as NewFeatureWithSigninCSRFCookie does for
+// email signin. The cookie must be distinct from the signin's flow, device,
+// session and optional last-login method cookies; it keeps the original
+// Remember lifetime and never carries the session bearer. Construction
+// performs no IO.
+func NewPhoneSigninFeatureWithSigninCSRFCookie(c SigninConfig, policy session.CSRFCookiePolicy) (identityhttp.Feature, error) {
+	if _, err := policy.DeletionAttributes(); err != nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	op, err := signinOperationProfileSelected(c, nil, phoneSigninProfile, nil, &policy, nil)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}

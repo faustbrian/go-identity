@@ -7,6 +7,7 @@ import (
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // UsernameFeatureConfig explicitly selects username browser authentication.
@@ -47,16 +48,34 @@ func NewUsernameFeatureWithSigninCaptcha(c UsernameFeatureConfig) (identityhttp.
 	if !ok {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	return newUsernameFeature(c, nil, signin)
+	return newUsernameFeature(c, nil, signin, nil)
+}
+
+// NewUsernameFeatureWithSigninCSRFCookie additionally delivers the original
+// session synchronizer in a separate browser-readable cookie on a fresh
+// committed username password signin, as NewFeatureWithSigninCSRFCookie does
+// for email signin. Signin is required. The cookie must be distinct from the
+// signin's flow, device, session and optional last-login method cookies; it
+// keeps the original Remember lifetime and never carries the session bearer.
+// Other operations, response bodies and the X-CSRF-Token header are
+// unchanged. Construction performs no IO.
+func NewUsernameFeatureWithSigninCSRFCookie(c UsernameFeatureConfig, policy session.CSRFCookiePolicy) (identityhttp.Feature, error) {
+	if c.Signin == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	if _, err := policy.DeletionAttributes(); err != nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	return newUsernameFeature(c, nil, nil, &policy)
 }
 
 // NewUsernameFeatureWithMiddleware freezes the selected typed owner phases.
 // An invalid selected dependency returns no partial feature and performs no IO.
 func NewUsernameFeatureWithMiddleware(c UsernameFeatureConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	return newUsernameFeature(c, middleware, nil)
+	return newUsernameFeature(c, middleware, nil, nil)
 }
 
-func newUsernameFeature(c UsernameFeatureConfig, middleware []identityhttp.MiddlewareDescriptor, signinCaptcha captchaSigninService) (identityhttp.Feature, error) {
+func newUsernameFeature(c UsernameFeatureConfig, middleware []identityhttp.MiddlewareDescriptor, signinCaptcha captchaSigninService, signinCSRFCookie *session.CSRFCookiePolicy) (identityhttp.Feature, error) {
 	if c.Signup == nil && c.Signin == nil && c.Available == nil && c.Rename == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -83,7 +102,7 @@ func newUsernameFeature(c UsernameFeatureConfig, middleware []identityhttp.Middl
 		operations = append(operations, op)
 	}
 	if c.Signin != nil {
-		op, err := signinOperationProfileSelected(*c.Signin, middleware, usernameSigninProfile, nil, nil, signinCaptcha)
+		op, err := signinOperationProfileSelected(*c.Signin, middleware, usernameSigninProfile, nil, signinCSRFCookie, signinCaptcha)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}

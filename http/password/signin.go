@@ -217,7 +217,7 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 	}
 	if csrfCookie != nil {
 		attributes, err := csrfCookie.DeletionAttributes()
-		if profile != emailSigninProfile || err != nil || attributes.Name == flowCookie.Name || attributes.Name == cookie.Name || attributes.Name == "__Host-identity_device" || trustedDevice != nil && attributes.Name == trustedDeviceSigninCookie {
+		if err != nil || attributes.Name == flowCookie.Name || attributes.Name == cookie.Name || attributes.Name == "__Host-identity_device" || trustedDevice != nil && attributes.Name == trustedDeviceSigninCookie {
 			return nil, identityhttp.ErrInvalidInput
 		}
 		if c.LastLoginMethod != nil {
