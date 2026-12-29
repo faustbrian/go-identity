@@ -101,7 +101,10 @@ func proveReferencePasswordCompletion(t *testing.T, ctx context.Context, f liveS
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
 	// The dedicated journey still holds the target; the settlement journeys'
 	// webauthn proof has already released it. Release only the held case,
-	// never re-hold: a second hold-version bump breaks earlier proofs.
+	// never re-hold here: a second hold-version bump after the proofs that
+	// snapshotted it breaks them. The MFA settlement row does re-place the
+	// hold, but before the signup output and MFA material proofs it feeds,
+	// each of which releases it again before this proof runs.
 	var held bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&held); err != nil {
 		t.Fatal("read the target's fixture hold", err)
