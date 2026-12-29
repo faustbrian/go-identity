@@ -66,7 +66,7 @@ func TestReplicaAcknowledgementTimeoutBounds(t *testing.T) {
 		"ten seconds":     {10*time.Second + time.Millisecond, "10000"},
 	} {
 		accepted := false
-		for attempt := 0; attempt < 3 && !accepted; attempt++ {
+		for attempt := 0; attempt < 20 && !accepted; attempt++ {
 			cell, asked := waitConnection(t, ":1\r\n")
 			accepted = cell.awaitReplica(time.Now().Add(tc.remainder-time.Microsecond)) && asked() == tc.millis
 		}

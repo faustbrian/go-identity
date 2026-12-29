@@ -61,12 +61,14 @@ func startFakeValkey(t *testing.T, reply func(command []string) string) *fakeVal
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var accepted []net.Conn
+	closed := false
 	// Cleanup closes the accepted connections too, so a client that never
 	// closes its socket, such as one whose dial panicked, cannot keep a
 	// server goroutine, and with it the test, waiting.
 	t.Cleanup(func() {
 		_ = listener.Close()
 		mu.Lock()
+		closed = true
 		for _, conn := range accepted {
 			_ = conn.Close()
 		}
@@ -81,7 +83,13 @@ func startFakeValkey(t *testing.T, reply func(command []string) string) *fakeVal
 			if err != nil {
 				return
 			}
+			// A connection accepted after cleanup began is closed at once.
 			mu.Lock()
+			if closed {
+				mu.Unlock()
+				_ = conn.Close()
+				return
+			}
 			accepted = append(accepted, conn)
 			mu.Unlock()
 			wg.Add(1)
