@@ -328,27 +328,97 @@ func (w EmailDeliveryMetadataReadWork) ReadAttempts(ctx context.Context, intent 
 		if len(result) == 10 {
 			return nil, work.fail(ctx, identity.UnavailableError{})
 		}
-		var row EmailDeliveryMetadataAttemptRead
-		var gen int64
-		var number int16
-		var outcome *int64
-		if err := rows.Scan(&gen, &number, &row.StartedAt, &row.CompletedAt, &outcome); err != nil || gen < 1 || gen > 4294967295 || number < 1 || number > 10 {
-			return nil, work.fail(ctx, identity.UnavailableError{})
-		}
-		if outcome != nil {
-			if *outcome < 1 || *outcome > 12 || *outcome == 2 {
-				return nil, work.fail(ctx, identity.UnavailableError{})
-			}
-			value := int16(*outcome)
-			row.Outcome = &value
-		}
-		row.Generation, row.Number = uint32(gen), uint8(number)
-		row.StartedAt = row.StartedAt.UTC()
-		if row.CompletedAt != nil {
-			v := row.CompletedAt.UTC()
-			row.CompletedAt = &v
+		row, err := scanEmailDeliveryAttempt(rows, nil)
+		if err != nil {
+			return nil, work.fail(ctx, err)
 		}
 		result = append(result, row)
 	}
 	return result, rows.Err()
+}
+
+// MaximumEmailDeliveryMetadataAttemptBatch is the most intents one
+// ReadAttemptsFor call accepts: with each intent's ten attempts and one
+// overflow sentinel it stays within one Work.Query result of 256 rows.
+const MaximumEmailDeliveryMetadataAttemptBatch = 23
+
+const emailDeliveryMetadataAttemptBatchSQL = `SELECT effect_id,generation,attempt_number,started_at,completed_at,outcome FROM (
+ SELECT effect_id,generation,attempt_number,started_at,completed_at,outcome::bigint,row_number() OVER (PARTITION BY effect_id ORDER BY generation) AS n
+ FROM identity.delivery_attempt_history WHERE deployment=$1 AND tenant_id=$2 AND effect_id=ANY(pg_catalog.string_to_array($3,','))
+ ) x WHERE n<=11 ORDER BY effect_id,generation`
+
+// ReadAttemptsFor reads the attempts of up to
+// MaximumEmailDeliveryMetadataAttemptBatch intents in one statement. Each
+// intent must be one this invocation's read returned, and so is SHARE-locked:
+// every attempt writer locks the intent first, so the attempts are frozen from
+// that read on. The result names every requested intent.
+func (w EmailDeliveryMetadataReadWork) ReadAttemptsFor(ctx context.Context, intents []string) (map[string][]EmailDeliveryMetadataAttemptRead, error) {
+	work, t, _, err := w.access()
+	if err != nil {
+		return nil, err
+	}
+	if ctx == nil || w.state.deployment == "" || len(intents) == 0 || len(intents) > MaximumEmailDeliveryMetadataAttemptBatch {
+		return nil, work.fail(work.state.ctx, invalidWork())
+	}
+	result := make(map[string][]EmailDeliveryMetadataAttemptRead, len(intents))
+	for _, intent := range intents {
+		if _, ok := w.state.intents[intent]; !ok {
+			return nil, work.fail(ctx, identity.ForbiddenError{})
+		}
+		if _, dup := result[intent]; dup {
+			return nil, work.fail(ctx, invalidWork())
+		}
+		result[intent] = nil
+	}
+	rows, err := work.Query(ctx, emailDeliveryMetadataAttemptBatchSQL, w.state.deployment, string(t), strings.Join(intents, ","))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var effect string
+		row, err := scanEmailDeliveryAttempt(rows, &effect)
+		if err != nil {
+			return nil, work.fail(ctx, err)
+		}
+		attempts, ok := result[effect]
+		if !ok || len(attempts) == 10 {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		result[effect] = append(attempts, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// scanEmailDeliveryAttempt decodes one attempt row, after its effect ID when
+// effect is non-nil.
+func scanEmailDeliveryAttempt(rows *WorkRows, effect *string) (EmailDeliveryMetadataAttemptRead, error) {
+	var row EmailDeliveryMetadataAttemptRead
+	var gen int64
+	var number int16
+	var outcome *int64
+	dest := []any{&gen, &number, &row.StartedAt, &row.CompletedAt, &outcome}
+	if effect != nil {
+		dest = append([]any{effect}, dest...)
+	}
+	if err := rows.Scan(dest...); err != nil || gen < 1 || gen > 4294967295 || number < 1 || number > 10 {
+		return row, identity.UnavailableError{}
+	}
+	if outcome != nil {
+		if *outcome < 1 || *outcome > 12 || *outcome == 2 {
+			return row, identity.UnavailableError{}
+		}
+		value := int16(*outcome)
+		row.Outcome = &value
+	}
+	row.Generation, row.Number = uint32(gen), uint8(number)
+	row.StartedAt = row.StartedAt.UTC()
+	if row.CompletedAt != nil {
+		v := row.CompletedAt.UTC()
+		row.CompletedAt = &v
+	}
+	return row, nil
 }

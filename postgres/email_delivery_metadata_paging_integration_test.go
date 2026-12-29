@@ -209,8 +209,8 @@ func TestEmailDeliveryMetadataStandInAboveRealMaximumStagesNothing(t *testing.T)
 	}
 }
 
-// attemptsSource reads every intent's attempts, as the native delivery source
-// does, and records how long the whole read took.
+// attemptsSource reads every intent's attempts in batches, as the native
+// delivery source does, and records how long the whole read took.
 type attemptsSource struct {
 	intents, attempts *int
 	elapsed           *time.Duration
@@ -226,13 +226,19 @@ func (s attemptsSource) CaptureEmailDeliveryMetadata(ctx context.Context, w Emai
 		return EmailDeliveryMetadata{}, err
 	}
 	*s.intents = len(rows)
-	for _, row := range rows {
-		attempts, err := w.ReadAttempts(ctx, row.IntentID)
+	for start := 0; start < len(rows); start += MaximumEmailDeliveryMetadataAttemptBatch {
+		var ids []string
+		for _, row := range rows[start:min(start+MaximumEmailDeliveryMetadataAttemptBatch, len(rows))] {
+			ids = append(ids, row.IntentID)
+		}
+		attempts, err := w.ReadAttemptsFor(ctx, ids)
 		if err != nil {
 			*s.err = err
 			return EmailDeliveryMetadata{}, err
 		}
-		*s.attempts += len(attempts)
+		for _, id := range ids {
+			*s.attempts += len(attempts[id])
+		}
 	}
 	return EmailDeliveryMetadata{}, identity.UnavailableError{}
 }
@@ -301,7 +307,8 @@ func TestEmailDeliveryMetadataStandInReadPathMovingSetConflicts(t *testing.T) {
 }
 
 // The real maximum, 4096 intents with 8192 attempts, read as the native
-// source does (one attempts query per intent) within the Work deadline.
+// source does (one attempts statement per batch of intents) within the Work
+// deadline.
 // Stand-in tables, read path only.
 func TestEmailDeliveryMetadataStandInReadPathRealMaximumWithinDeadline(t *testing.T) {
 	ctx, _, open := emailDeliveryPagingPool(t)
@@ -313,8 +320,13 @@ func TestEmailDeliveryMetadataStandInReadPathRealMaximumWithinDeadline(t *testin
  SELECT 'deployment',$1,effect_id,g,1,clock_timestamp(),clock_timestamp(),4 FROM identity.delivery_intents, generate_series(1,2) g WHERE tenant_id=$1`, emailDeliveryPagingFixtureID); err != nil {
 		t.Fatal("attempt history", err)
 	}
-	deadline, _ := access.state.work.state.ctx.Deadline()
-	budget := time.Until(deadline)
+	// Measure against a fresh deadline built after setup: the Reference export
+	// request coordinator's MaximumDuration (15s, the staged export fixture's
+	// load-proof bound), not the admission fixture's 1s setup context.
+	const budget = 15 * time.Second
+	measured, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	access.state.work.state.ctx = measured
 	p := access.state.participant.(*privacyEmailDeliveryExportContributor)
 	if _, err := p.CapturePrivacyExportCut(access.state.work.state.ctx, access); err == nil {
 		t.Fatal("recording source did not stop the cut")
@@ -325,5 +337,43 @@ func TestEmailDeliveryMetadataStandInReadPathRealMaximumWithinDeadline(t *testin
 	t.Logf("read %d intents and %d attempts in %s of a %s Work budget", intents, attempts, elapsed, budget)
 	if elapsed > budget/2 {
 		t.Fatal("the real maximum used more than half the Work deadline", elapsed, budget)
+	}
+}
+
+// batchSource probes ReadAttemptsFor's refusals after a genuine read.
+type batchSource struct{ errs *map[string]error }
+
+func (s batchSource) CaptureEmailDeliveryMetadata(ctx context.Context, w EmailDeliveryMetadataReadWork) (EmailDeliveryMetadata, error) {
+	rows, err := w.ReadIntents(ctx, "deployment")
+	if err != nil || len(rows) < 2 {
+		(*s.errs)["read"] = fmt.Errorf("read %d: %w", len(rows), err)
+		return EmailDeliveryMetadata{}, identity.UnavailableError{}
+	}
+	got, err := w.ReadAttemptsFor(ctx, []string{rows[0].IntentID, rows[1].IntentID})
+	if err != nil || len(got) != 2 || len(got[rows[0].IntentID]) != 2 {
+		(*s.errs)["batch"] = fmt.Errorf("batch %v: %w", len(got), err)
+	}
+	_, (*s.errs)["foreign"] = w.ReadAttemptsFor(ctx, []string{fmt.Sprintf("%064x", 999999)})
+	return EmailDeliveryMetadata{}, identity.UnavailableError{}
+}
+
+// A batch reads only intents this read returned: an unread intent is
+// forbidden. Stand-in tables, read path only.
+func TestEmailDeliveryMetadataStandInReadPathAttemptBatchScope(t *testing.T) {
+	ctx, _, open := emailDeliveryPagingPool(t)
+	errs := map[string]error{}
+	access, _, tx := open(t, 3, 0, batchSource{&errs})
+	if _, err := tx.Exec(ctx, `INSERT INTO identity.delivery_attempt_history(deployment,tenant_id,effect_id,generation,attempt_number,started_at,completed_at,outcome)
+ SELECT 'deployment',$1,effect_id,g,1,clock_timestamp(),clock_timestamp(),4 FROM identity.delivery_intents, generate_series(1,2) g WHERE tenant_id=$1`, emailDeliveryPagingFixtureID); err != nil {
+		t.Fatal(err)
+	}
+	p := access.state.participant.(*privacyEmailDeliveryExportContributor)
+	_, _ = p.CapturePrivacyExportCut(access.state.work.state.ctx, access)
+	if errs["read"] != nil || errs["batch"] != nil {
+		t.Fatal("a batch of read intents failed", errs["read"], errs["batch"])
+	}
+	var forbidden identity.ForbiddenError
+	if !errors.As(errs["foreign"], &forbidden) {
+		t.Fatal("an unread intent's attempts were readable", errs["foreign"])
 	}
 }

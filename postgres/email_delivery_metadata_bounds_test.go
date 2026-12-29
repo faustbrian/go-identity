@@ -16,6 +16,10 @@ func TestEmailDeliveryMetadataLimitsFollowConstants(t *testing.T) {
 		t.Fatal("enforced limits drifted from the exported constants", l)
 	}
 	// One page plus the overflow sentinel stays within Query's 256-row cap.
+	// One attempts batch, ten attempts plus one sentinel per intent, fits too.
+	if MaximumEmailDeliveryMetadataAttemptBatch < 1 || MaximumEmailDeliveryMetadataAttemptBatch*11 > 256 {
+		t.Fatal("the attempts batch no longer fits one Work.Query result")
+	}
 	if l.page < 1 || l.page+1 > 256 || l.intents < l.page || l.attempts > 10*l.intents {
 		t.Fatal("bounds no longer fit the Work read budget", l)
 	}

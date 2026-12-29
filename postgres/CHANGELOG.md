@@ -6,7 +6,9 @@
   128 inside the export transaction and stages its fragment in chunks. A
   single-statement count after the last page proves the paged set is one
   snapshot; a mismatch restarts the read once and then refuses it as a
-  conflict.
+  conflict. Add `EmailDeliveryMetadataReadWork.ReadAttemptsFor`, which reads
+  the attempts of up to `MaximumEmailDeliveryMetadataAttemptBatch` (23)
+  intents in one statement.
   `MaximumEmailDeliveryMetadataIntents` rises from 128 to 4096 and
   `MaximumEmailDeliveryMetadataAttempts` from 256 to 8192. Above either bound
   the export is still refused as unavailable with nothing staged, and an
