@@ -7393,7 +7393,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveNativeSocialSignin(t, ctx, c, deps, origin, "complete", &nativeSigninCompletionFixture{provider: socialIssuer, user: user, mode: extensions.socialOIDCNativeMode})
 			}
 			if extensions.socialOIDCHTTPSigninToken && extensions.socialOIDCSigninTokenMFA {
-				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server)
+				// The user genuinely enrolls TOTP over HTTPS first; the OAuth MFA
+				// signin then completes with that factor.
+				// Earlier social proofs rotate the original session; enroll with a
+				// freshly signed-in one.
+				enrollCookies, enrollCSRF := fresh()
+				factor, secret := enrollReferenceOAuthMFATOTP(t, ctx, features, client, network.URL, origin, user, enrollCookies, enrollCSRF)
+				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server, factor, secret)
+				clear(secret)
 			} else if extensions.socialOIDCHTTPSigninToken {
 				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCSigninTokenAccountRefusals)
 			}

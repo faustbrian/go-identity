@@ -22,10 +22,10 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
-	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/mfa"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	"github.com/faustbrian/go-identity/reference"
-	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	"github.com/jackc/pgx/v5"
 )
 
 // TestReferencePostgresConfiguredOIDCSigninTokenMFAHTTP signs a linked user
@@ -94,8 +94,22 @@ func configureReferenceSocialMFA(t *testing.T, c *reference.StoreConfiguration) 
 // a signin-token for the MFA-enrolled linked user issues no session, its
 // fresh mfa_required reveals the continuation once, a wrong code is refused
 // and the right code with X-MFA-Variant: oauth issues the session.
-func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, c reference.StoreConfiguration, d reference.ReferenceDependencies, server *reference.Server) {
+func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, c reference.StoreConfiguration, d reference.ReferenceDependencies, server *reference.Server, factor mfa.FactorID, secret []byte) {
 	t.Helper()
+	// The factor and secret come from the user's genuine HTTPS enrollment
+	// earlier in this journey, charged through identity.mfa.enable against
+	// the final durable counters; the OAuth MFA signin below completes with it.
+	if c.DurableAdmission == nil {
+		t.Fatal("OAuth MFA graph without durable admission")
+	}
+	var enableCharges int
+	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier{c.DurableAdmission.Schema}.Sanitize()+`.counter_charges WHERE operation='identity.mfa.enable'`).Scan(&enableCharges); err != nil || enableCharges == 0 {
+		t.Fatal("the genuine TOTP enrollment was not charged against the durable counters", enableCharges, err)
+	}
+	var active bool
+	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT encrypted_secret IS NOT NULL AND confirmed_at IS NOT NULL FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`, otpTenant, string(user), string(factor)).Scan(&active); err != nil || !active {
+		t.Fatal("the genuinely enrolled factor is not confirmed", err)
+	}
 	// Readiness requires the single origin CHECK to admit every selected
 	// origin, not only the OAuth signin: dropping a base origin, or the OAuth
 	// origin itself, must stop readiness, and restoring it must restore it.
@@ -226,7 +240,6 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 		}
 		return n
 	}
-	seedOAuthMFATOTP(t, ctx, c, d, user)
 	preauth, wire := post("/v1/session/preauth-issue", map[string]any{"method": "oauth", "remember": false}, nil)
 	var flow struct {
 		FlowID string `json:"flowID"`
@@ -293,50 +306,6 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	if otherOut.StatusCode != 200 || json.Unmarshal(wire, &otherChallenge) != nil || otherChallenge.Status != "mfa_required" || otherProof == "" || otherChallenge.ChallengeID == challenge.ChallengeID {
 		t.Fatal("the second signin did not commit its own continuation", otherOut.StatusCode, string(wire))
 	}
-	// Install the RFC 6238 test secret under the factor's own encryption
-	// context, as the native enrollment owner would.
-	proof, err := capability.ParseProof(proofWire, capability.DefaultLimits())
-	if err != nil {
-		t.Fatal("continuation bearer malformed", err)
-	}
-	verifier, err := capability.NewService(c.SocialOAuth.Signin.MFA.Challenge.Issuer.Crypto)
-	if err != nil {
-		t.Fatal(err)
-	}
-	grant, err := verifier.Verify(ctx, proof, "identity.mfa.complete", c.SocialOAuth.Signin.MFA.Challenge.Issuer.Audience)
-	if err != nil {
-		t.Fatal("continuation signature", err)
-	}
-	factors, err := mfapg.NewTOTPFactorReader(d.PostgreSQL, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := factors.Read(ctx, grant, c.SocialOAuth.Origin, "AwMDAwMDAwMDAwMDAwMDAw")
-	if err != nil {
-		t.Fatal("owned enrollment snapshot", err)
-	}
-	binding, err := snapshot.EncryptionContext()
-	if err != nil {
-		t.Fatal(err)
-	}
-	crypto, err := envelope.NewService(d.EnvelopeKeys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret := []byte("12345678901234567890")
-	defer clear(secret)
-	sealed, err := crypto.Encrypt(ctx, envelope.EncryptRequest{KeyReference: "issue-envelope", Context: binding, Plaintext: secret})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ciphertext, err := sealed.MarshalBinary()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.totp_factors SET encrypted_secret=$1 WHERE tenant_id=$2 AND factor_id=$3`, ciphertext, otpTenant, "AwMDAwMDAwMDAwMDAwMDAw"); err != nil {
-		t.Fatal(err)
-	}
-	clear(ciphertext)
 	code := func(offset int64) string {
 		var step [8]byte
 		binary.BigEndian.PutUint64(step[:], uint64(time.Now().Unix()/30+offset))
@@ -353,7 +322,7 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 		if variant != "" {
 			headers["X-MFA-Variant"] = variant
 		}
-		return post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "preAuthID": flowID, "challengeID": challengeID, "factorID": "AwMDAwMDAwMDAwMDAwMDAw", "token": proof, "code": value, "callbackURL": callback, "trustDevice": false}, headers)
+		return post("/v1/mfa/totp-verify", map[string]any{"commandID": command, "preAuthID": flowID, "challengeID": challengeID, "factorID": string(factor), "token": proof, "code": value, "callbackURL": callback, "trustDevice": false}, headers)
 	}
 	// The browser now holds the second flow's cookie; the second signin's
 	// continuation is the one this browser can complete.
