@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `FeatureConfig.OAuthOTPSend` and `OAuthOTPVerify` select the
+  secondary-OTP completion of an OAuth signin that required MFA on
+  POST /v1/mfa/otp-send and /v1/mfa/otp-verify, under singleton
+  `X-MFA-Variant: oauth` beside any password-origin login or step-up arm.
+  The variant never falls back to another arm, and the routes document
+  it, required when no login arm answers an absent header.
+
 - The security-key step-up arms accept purpose identity.mfa.factor-update
   when `SecurityKeyStepUpConfig.Purposes` selects it. Its body names the
   one factor its proof may change in `factorID` instead of

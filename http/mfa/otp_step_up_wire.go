@@ -155,3 +155,78 @@ func withVariantRefusalWire(w *identityhttp.WireOperation) (*identityhttp.WireOp
 	out.Definition = definition
 	return &out, nil
 }
+
+// withOAuthOTPVariantWire documents the OAuth-origin login arm: its
+// description, and "oauth" in the X-MFA-Variant enum, required when no
+// password-origin login arm answers an absent header.
+func withOAuthOTPVariantWire(w *identityhttp.WireOperation, required bool) (*identityhttp.WireOperation, error) {
+	var definition map[string]any
+	if w == nil || json.Unmarshal(w.Definition, &definition) != nil || definition == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	description, _ := definition["description"].(string)
+	definition["description"] = description + " OAuth/OTP completion requires singleton X-MFA-Variant: oauth, the X-MFA-Token continuation from an OAuth signin that required MFA and its exact original browser. It never becomes a default or accepts password, email, passkey or phone provenance."
+	parameters, _ := definition["parameters"].([]any)
+	found := false
+	for _, value := range parameters {
+		p, _ := value.(map[string]any)
+		if p == nil || p["name"] != "X-MFA-Variant" {
+			continue
+		}
+		found = true
+		var variants []any
+		if schema, ok := p["schema"].(map[string]any); ok {
+			variants, _ = schema["enum"].([]any)
+		}
+		if !slices.Contains(variants, any("oauth")) {
+			variants = append(variants, "oauth")
+		}
+		p["schema"] = map[string]any{"type": "string", "enum": variants}
+		if required {
+			p["required"] = true
+		}
+	}
+	if !found {
+		parameters = append(parameters, map[string]any{"name": "X-MFA-Variant", "in": "header", "required": required, "schema": map[string]any{"type": "string", "enum": []any{"oauth"}}})
+	}
+	definition["parameters"] = parameters
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	out := *w
+	out.Definition = encoded
+	return &out, nil
+}
+
+// withOTPOriginWire adds origin to the documented Origin header values of an
+// OTP login wire whose arms share request and response shapes.
+func withOTPOriginWire(w *identityhttp.WireOperation, origin identityhttp.Origin) (*identityhttp.WireOperation, error) {
+	var definition map[string]any
+	if w == nil || json.Unmarshal(w.Definition, &definition) != nil || definition == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	parameters, _ := definition["parameters"].([]any)
+	for _, value := range parameters {
+		p, _ := value.(map[string]any)
+		if p == nil || p["name"] != "Origin" {
+			continue
+		}
+		schema, _ := p["schema"].(map[string]any)
+		values, _ := schema["enum"].([]any)
+		if values == nil {
+			continue
+		}
+		if !slices.Contains(values, any(string(origin))) {
+			values = append(values, string(origin))
+		}
+		p["schema"] = map[string]any{"type": "string", "enum": values}
+	}
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	out := *w
+	out.Definition = encoded
+	return &out, nil
+}

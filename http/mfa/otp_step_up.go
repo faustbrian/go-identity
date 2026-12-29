@@ -474,21 +474,32 @@ func deliveryStateName(state delivery.DeliveryState) string {
 // variant the route does not serve or an arm the feature did not configure, is
 // refused 400 here. Each arm still refuses a variant it does not own, so a
 // request never reaches an arm on the strength of the header alone.
-type stepUpDispatch struct{ login, stepup http.Handler }
+// stepUpDispatch routes an absent X-MFA-Variant to the login arm, singleton
+// "step-up" to the authenticated step-up arm and singleton "oauth" to the
+// OAuth-origin login arm; anything else, or an unselected arm, is refused.
+type stepUpDispatch struct{ login, stepup, oauth http.Handler }
 
 func (h *stepUpDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	present, stepUp := false, false
+	present, variant := false, ""
 	for name, values := range r.Header {
 		if strings.EqualFold(name, "X-MFA-Variant") {
-			stepUp = !present && len(values) == 1 && values[0] == "step-up"
+			if !present && len(values) == 1 {
+				variant = values[0]
+			} else {
+				variant = ""
+			}
 			present = true
 		}
 	}
 	selected := h.login
 	if present {
-		selected = nil
-		if stepUp {
+		switch variant {
+		case "step-up":
 			selected = h.stepup
+		case "oauth":
+			selected = h.oauth
+		default:
+			selected = nil
 		}
 	}
 	if selected == nil {

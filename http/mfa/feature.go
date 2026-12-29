@@ -36,6 +36,13 @@ type FeatureConfig struct {
 	OTPVerify *OTPVerifyConfig
 	// OTPSend independently selects keyed secondary-OTP login sending.
 	OTPSend *OTPSendConfig
+	// OAuthOTPVerify and OAuthOTPSend select only the secondary-OTP completion
+	// of an original identity/oauth signin that required MFA, under singleton
+	// X-MFA-Variant: oauth beside any password-origin login arm. Their services
+	// authenticate the OAuth signin's continuation and browser; they never
+	// become a default or accept password provenance.
+	OAuthOTPVerify *OTPVerifyConfig
+	OAuthOTPSend   *OTPSendConfig
 	// OTPActiveStepUp selects the authenticated X-MFA-Variant: step-up arms
 	// of the OTP send and verify routes, beside any login arm.
 	OTPActiveStepUp *OTPActiveStepUpConfig
@@ -102,7 +109,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // NewFeatureWithMiddleware binds hooks to actual owned phases without granting
 // credential output ownership or returning a partial feature on failure.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.PhonePasswordTOTPVerify == nil && c.OAuthTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.SecurityKeyVerify == nil && c.SecurityKeyAssertOptions == nil && c.SecurityKeyAssertVerify == nil && c.SecurityKeyStepUp == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil && c.OTPActiveStepUp == nil {
+	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.PhonePasswordTOTPVerify == nil && c.OAuthTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.SecurityKeyVerify == nil && c.SecurityKeyAssertOptions == nil && c.SecurityKeyAssertVerify == nil && c.SecurityKeyStepUp == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil && c.OAuthOTPVerify == nil && c.OAuthOTPSend == nil && c.OTPActiveStepUp == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -131,11 +138,11 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		operations = append(operations, op)
 	}
 	for _, verify := range []bool{false, true} {
-		login := c.OTPSend != nil
+		login, oauth := c.OTPSend != nil, c.OAuthOTPSend != nil
 		if verify {
-			login = c.OTPVerify != nil
+			login, oauth = c.OTPVerify != nil, c.OAuthOTPVerify != nil
 		}
-		if !login && c.OTPActiveStepUp == nil {
+		if !login && !oauth && c.OTPActiveStepUp == nil {
 			continue
 		}
 		h := &stepUpDispatch{}
@@ -158,6 +165,27 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 				return identityhttp.Feature{}, err
 			}
 		}
+		if oauth {
+			var oauthWire *identityhttp.WireOperation
+			var origin identityhttp.Origin
+			if verify {
+				h.oauth, err = NewOTPVerifyHandlerWithMiddleware(*c.OAuthOTPVerify, m)
+				oauthWire, origin = otpWire(*c.OAuthOTPVerify), c.OAuthOTPVerify.Origin
+			} else {
+				h.oauth, err = NewOTPSendHandlerWithMiddleware(*c.OAuthOTPSend, m)
+				oauthWire, origin = otpSendWire(*c.OAuthOTPSend), c.OAuthOTPSend.Origin
+			}
+			if err != nil {
+				return identityhttp.Feature{}, err
+			}
+			// The OAuth arm takes the login arm's request and response shapes;
+			// beside it, only its Origin joins the documented origins.
+			if wire == nil {
+				wire = oauthWire
+			} else if wire, err = withOTPOriginWire(wire, origin); err != nil {
+				return identityhttp.Feature{}, err
+			}
+		}
 		if c.OTPActiveStepUp != nil {
 			h.stepup, err = newOTPActiveStepUpHandler(*c.OTPActiveStepUp, verify, m)
 			if err != nil {
@@ -165,7 +193,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 			active := otpStepUpWire(*c.OTPActiveStepUp, verify)
 			policy = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
-			if login {
+			if login || oauth {
 				policy.Mode = identityhttp.CSRFVariantOriginSessionState
 				wire, err = mergeStepUpWire(wire, active, c.OTPActiveStepUp.TrustedOrigins)
 				if err != nil {
@@ -178,6 +206,11 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/mfa", OperationID: operation, Handler: h, CSRF: policy, MaximumSerializedBytes: 16384})
 		if err != nil {
 			return identityhttp.Feature{}, err
+		}
+		if oauth {
+			if wire, err = withOAuthOTPVariantWire(wire, !login); err != nil {
+				return identityhttp.Feature{}, err
+			}
 		}
 		op.Wire, err = withVariantRefusalWire(wire)
 		if err != nil {
