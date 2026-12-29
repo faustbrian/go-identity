@@ -10,15 +10,19 @@ import (
 // The selection SQL is kept byte-stable; this proves its IN-lists are exactly
 // the ones the closed purpose table implies, so the two cannot drift.
 func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
-	var directPurposes, directCommands, birthPurposes, birthCommands, genericCommands, capabilities, otpPurposes []string
+	var directPairs, birthPurposes, birthCommands, genericCommands, capabilities, otpPurposes []string
 	for _, p := range EmailDeliveryMetadataPurposes() {
 		switch p.Binding {
 		case EmailDeliveryMetadataDirect:
-			directPurposes = append(directPurposes, p.Purpose)
-			directCommands = append(directCommands, p.CommandPurposes...)
+			for _, command := range p.CommandPurposes {
+				directPairs = append(directPairs, p.Purpose+"|"+command)
+			}
 		case EmailDeliveryMetadataSignupBirth:
 			birthPurposes = append(birthPurposes, p.Purpose)
 			birthCommands = append(birthCommands, p.CommandPurposes...)
+			for _, command := range p.CommandPurposes {
+				directPairs = append(directPairs, p.Purpose+"|"+command)
+			}
 		case EmailDeliveryMetadataOriginCapability:
 			capabilities = append(capabilities, p.CapabilityPurpose)
 			for _, command := range p.CommandPurposes {
@@ -41,32 +45,21 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 			t.Fatal("unknown binding", p.Binding)
 		}
 	}
-	// The direct candidate set also admits birth commands, so a direct row
-	// carrying one reaches the validator and fails closed instead of vanishing.
-	directPurposes = append(directPurposes, birthPurposes...)
-	directCommands = append(directCommands, birthCommands...)
+	// The subject read selects exactly the table's (purpose, command) pairs,
+	// never a cross product, plus every signup birth pair so a subject row
+	// carrying one fails closed instead of vanishing. The count statement
+	// selects the same pairs.
 	direct, birth := emailDeliveryMetadataDirectSQL, emailDeliveryMetadataBirthSQL
-	for _, c := range []struct {
-		sql, column string
-		want        []string
-	}{
-		{direct, "purpose", directPurposes},
-		{direct, "command_purpose", directCommands},
-		{birth, "command_purpose", birthCommands},
-		{direct, "OR command_purpose", genericCommands},
-	} {
-		if got := sqlInList(t, c.sql, c.column); !slices.Equal(got, sortedUnique(c.want)) {
-			t.Fatalf("%s list %v, want %v", c.column, got, sortedUnique(c.want))
+	for _, sql := range []string{direct, emailDeliveryMetadataCountSQL} {
+		if got := sqlPairs(t, sql); !slices.Equal(got, sortedUnique(directPairs)) {
+			t.Fatalf("direct pairs %v, want %v", got, sortedUnique(directPairs))
+		}
+		if got := sqlInList(t, sql, "OR command_purpose"); !slices.Equal(got, sortedUnique(genericCommands)) {
+			t.Fatalf("generic list %v, want %v", got, sortedUnique(genericCommands))
 		}
 	}
-	// The snapshot count statement selects exactly the same candidates.
-	for _, column := range []struct {
-		name string
-		want []string
-	}{{"purpose", directPurposes}, {"command_purpose", directCommands}, {"OR command_purpose", genericCommands}} {
-		if got := sqlInList(t, emailDeliveryMetadataCountSQL, column.name); !slices.Equal(got, sortedUnique(column.want)) {
-			t.Fatalf("count statement %s list %v, want %v", column.name, got, sortedUnique(column.want))
-		}
+	if got := sqlInList(t, birth, "command_purpose"); !slices.Equal(got, sortedUnique(birthCommands)) {
+		t.Fatalf("birth list %v, want %v", got, sortedUnique(birthCommands))
 	}
 	if got := sqlInList(t, emailDeliveryMetadataOriginsSQL, "purpose"); !slices.Equal(got, sortedUnique(capabilities)) {
 		t.Fatalf("origin capability list %v, want %v", got, sortedUnique(capabilities))
@@ -140,5 +133,37 @@ func TestWithOTPDeliveryOriginsBuildsFromTheTable(t *testing.T) {
 	}
 	if _, err := NewEmailWithDeliveryHistoryPrivacyExportContributor(unavailableEmailDeliveryMetadataSource{}, nil); err == nil {
 		t.Fatal("a nil option was accepted")
+	}
+}
+
+// sqlPairs reads the (purpose,command_purpose) row-value list as sorted
+// "purpose|command" strings.
+func sqlPairs(t *testing.T, sql string) []string {
+	t.Helper()
+	m := regexp.MustCompile(`\(purpose,command_purpose\) IN \(((?:\('[^']*','[^']*'\),?)+)\)`).FindStringSubmatch(sql)
+	if m == nil {
+		t.Fatal("no direct pair list")
+	}
+	var out []string
+	for _, pair := range regexp.MustCompile(`\('([^']*)','([^']*)'\)`).FindAllStringSubmatch(m[1], -1) {
+		out = append(out, pair[1]+"|"+pair[2])
+	}
+	return sortedUnique(out)
+}
+
+// The producer pairs R1 found are exported, and a pair no producer emits
+// for a signed-in user, such as otp-mfa under identity.otp.send, is never
+// selected.
+func TestEmailDeliveryMetadataDirectPairsAreExact(t *testing.T) {
+	pairs := sqlPairs(t, emailDeliveryMetadataDirectSQL)
+	for _, want := range []string{"otp-step-up|identity.mfa.otp-send", "otp-step-up|identity.otp.send", "otp-mfa|identity.mfa.otp-send"} {
+		if !slices.Contains(pairs, want) {
+			t.Fatal("producer pair not selected", want)
+		}
+	}
+	for _, never := range []string{"otp-mfa|identity.otp.send", "identity.email.change-notification|identity.email.verification-send", "otp-signin|identity.otp.send"} {
+		if slices.Contains(pairs, never) {
+			t.Fatal("a pair no subject producer emits is selected", never)
+		}
 	}
 }

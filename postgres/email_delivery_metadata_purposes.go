@@ -47,7 +47,7 @@ var emailDeliveryMetadataPurposes = []EmailDeliveryMetadataPurpose{
 	{Purpose: "identity.email.current-address-confirmation", CommandPurposes: []string{"identity.email.change-request"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "identity.admin.mfa-recovery-issue", CommandPurposes: []string{"identity.admin.mfa-recovery-issue"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "otp-mfa", CommandPurposes: []string{"identity.mfa.otp-send"}, Binding: EmailDeliveryMetadataDirect},
-	{Purpose: "otp-step-up", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "otp-step-up", CommandPurposes: []string{"identity.otp.send", "identity.mfa.otp-send"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "otp-email-verification", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "otp-email-change", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "otp-signin", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
@@ -111,3 +111,22 @@ func emailDeliveryMetadataOTPOriginPurposes() string {
 	}
 	return strings.Join(quoted, ",")
 }
+
+// emailDeliveryMetadataDirectPairs is the exact (purpose, command purpose)
+// row-value list the subject read selects: every Direct pair and, so that a
+// subject row carrying one fails closed instead of vanishing, every signup
+// birth pair. It never selects a purpose under a command that does not
+// produce it.
+var emailDeliveryMetadataDirectPairs = func() string {
+	var pairs []string
+	for _, p := range emailDeliveryMetadataPurposes {
+		if p.Binding != EmailDeliveryMetadataDirect && p.Binding != EmailDeliveryMetadataSignupBirth {
+			continue
+		}
+		for _, command := range p.CommandPurposes {
+			pairs = append(pairs, "('"+p.Purpose+"','"+command+"')")
+		}
+	}
+	slices.Sort(pairs)
+	return strings.Join(slices.Compact(pairs), ",")
+}()

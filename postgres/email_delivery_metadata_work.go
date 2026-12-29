@@ -130,26 +130,27 @@ const emailDeliveryMetadataIntentColumnsSQL = `SELECT i.effect_id,i.command_purp
  LEFT JOIN identity.commands c ON c.tenant_id=i.tenant_id AND c.purpose=i.command_purpose AND c.command_id=i.command_id
  ORDER BY i.effect_id FOR SHARE OF i`
 
-const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
+var emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
  SELECT effect_id FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND subject_id=$3 AND NOT no_op
- AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request','otp-email-change','otp-email-verification','otp-mfa','otp-step-up')
- AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.mfa.otp-send','identity.otp.send','identity.password.signup','identity.username.signup')
+ AND ((purpose,command_purpose) IN (` + emailDeliveryMetadataDirectPairsSQL + `)
  OR command_purpose IN ('identity.delivery.enqueue'))
  AND effect_id>$4
  ORDER BY effect_id LIMIT $5
  ) ` + emailDeliveryMetadataIntentColumnsSQL
 
-const emailDeliveryMetadataCountSQL = `SELECT (SELECT count(*) FROM identity.delivery_intents
+var emailDeliveryMetadataCountSQL = `SELECT (SELECT count(*) FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND NOT no_op AND (subject_id=$3
- AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request','otp-email-change','otp-email-verification','otp-mfa','otp-step-up')
- AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.mfa.otp-send','identity.otp.send','identity.password.signup','identity.username.signup')
+ AND ((purpose,command_purpose) IN (` + emailDeliveryMetadataDirectPairsSQL + `)
  OR command_purpose IN ('identity.delivery.enqueue'))
  OR command_id=$4 AND effect_index=0 AND purpose='identity.email.verification-request'
  AND command_purpose IN ('identity.password.signup','identity.username.signup')))
  +(SELECT count(*) FROM public.capability_identity_one_use o JOIN identity.delivery_intents i ON i.deployment=$1 AND i.tenant_id=o.tenant_id
  AND i.command_id=decode(translate(o.origin_command_id,'-_','+/')||'==','base64') AND i.effect_index=0 AND NOT i.no_op
  WHERE o.tenant_id=$2 AND o.subject_id=$3 AND o.origin_command_id IS NOT NULL AND (` + emailDeliveryMetadataOriginPairsSQL + `))`
+
+// emailDeliveryMetadataDirectPairsSQL is the table's direct pair list.
+var emailDeliveryMetadataDirectPairsSQL = emailDeliveryMetadataDirectPairs
 
 // emailDeliveryMetadataOriginPairsSQL matches an origin capability to the
 // request intent its command produced; it follows the purpose table.
