@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A social signup callback presenting an occupied provider subject or an
+  already used verified email answers 403 "denied", with no cookie or
+  session, where it answered 409 and revealed that the account existed. The
+  Reference pins identity/postgres 508c3d639.
+
 - With the OTP anonymization completion composed, Reference now installs the
   native OTP delivery origins (namespace `identity_otp_delivery_origins`)
   and the origin erasure as erasure step 3, so anonymizing a user also

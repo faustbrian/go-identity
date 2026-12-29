@@ -44,6 +44,9 @@
   told the caller an account existed, where the signup contract denies.
   A taken new-user ID and an identity row lost to a concurrent signup stay
   conflicts.
+  Callers that branched on `ConflictError` for these cases now receive
+  `ForbiddenError`: the query, form_post and popup callbacks answer 403
+  "denied" where they answered 409.
 
 - The email history export also selects generic `identity.delivery.enqueue`
   intents for the user, whatever their caller-defined purpose

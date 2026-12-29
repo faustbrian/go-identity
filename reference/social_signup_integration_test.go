@@ -5,18 +5,21 @@ package reference_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-audit"
 	"github.com/faustbrian/go-identity/oauth"
 	"github.com/faustbrian/go-identity/reference"
 )
 
 func TestReferenceGenericOIDCFirstAccount(t *testing.T) {
-	for _, mode := range []string{"verified", "unverified"} {
+	for _, mode := range []string{"verified", "unverified", "existing-subject", "existing-email", "form-post-existing-subject"} {
 		t.Run(mode, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCSignup: mode}, true)
 		})
@@ -28,7 +31,7 @@ func configureReferenceSocialSignup(t *testing.T, c *reference.StoreConfiguratio
 	configureReferenceSocialSigninHTTP(t, c)
 	p.signupEmail, p.signupEmailVerified = "first-oidc@example.test", mode != "unverified"
 	redirect, responseMode := p.redirect, ""
-	if mode == "form-post" || mode == "form-post-refusals" {
+	if strings.HasPrefix(mode, "form-post") {
 		// The form_post provider returns only to its own callback route, and
 		// the query callback is not mounted for it.
 		p.formPostRedirect = strings.TrimSuffix(p.redirect, "/v1/oauth/callback") + "/v1/oauth/callback/form-post"
@@ -57,6 +60,7 @@ func proveReferenceSocialSignup(t *testing.T, ctx context.Context, base *http.Cl
 	client := *base
 	client.Jar = jar
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	key := "first-oidc-signup"
 	post := func(path, body string) *http.Response {
 		t.Helper()
 		r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+path, strings.NewReader(body))
@@ -66,7 +70,7 @@ func proveReferenceSocialSignup(t *testing.T, ctx context.Context, base *http.Cl
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Content-Type", "application/json")
 		if path == "/v1/oauth/signin-start" {
-			r.Header.Set("Idempotency-Key", "first-oidc-signup")
+			r.Header.Set("Idempotency-Key", key)
 		}
 		out, err := client.Do(r)
 		if err != nil {
@@ -74,31 +78,48 @@ func proveReferenceSocialSignup(t *testing.T, ctx context.Context, base *http.Cl
 		}
 		return out
 	}
-	preauth := post("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`)
-	var flow struct{ FlowID string }
-	err = json.NewDecoder(preauth.Body).Decode(&flow)
-	preauth.Body.Close()
-	if preauth.StatusCode != 200 || err != nil || flow.FlowID == "" {
-		t.Fatal("signup preauth", preauth.StatusCode, err)
+	run := func() (*http.Response, string) {
+		t.Helper()
+		preauth := post("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`)
+		var flow struct{ FlowID string }
+		err := json.NewDecoder(preauth.Body).Decode(&flow)
+		preauth.Body.Close()
+		if preauth.StatusCode != 200 || err != nil || flow.FlowID == "" {
+			t.Fatal("signup preauth", preauth.StatusCode, err)
+		}
+		body, _ := json.Marshal(map[string]any{"flowID": flow.FlowID, "provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
+		start := post("/v1/oauth/signin-start", string(body))
+		var initiated struct{ RedirectURI string }
+		err = json.NewDecoder(start.Body).Decode(&initiated)
+		start.Body.Close()
+		if start.StatusCode != 200 || err != nil || initiated.RedirectURI == "" {
+			t.Fatal("signup start", start.StatusCode, err)
+		}
+		authorized, err := client.Get(initiated.RedirectURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		authorized.Body.Close()
+		callbackURL := authorized.Header.Get("Location")
+		callback, err := client.Get(callbackURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return callback, callbackURL
 	}
-	body, _ := json.Marshal(map[string]any{"flowID": flow.FlowID, "provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
-	start := post("/v1/oauth/signin-start", string(body))
-	var initiated struct{ RedirectURI string }
-	err = json.NewDecoder(start.Body).Decode(&initiated)
-	start.Body.Close()
-	if start.StatusCode != 200 || err != nil || initiated.RedirectURI == "" {
-		t.Fatal("signup start", start.StatusCode, err)
+	if strings.HasPrefix(mode, "form-post-existing-") {
+		formPost := func() (*http.Response, string) {
+			t.Helper()
+			return referenceSocialSignupFormPost(t, ctx, &client, post, endpoint, origin, provider[0]), ""
+		}
+		proveReferenceSocialSignupOccupied(t, ctx, deps, strings.TrimPrefix(mode, "form-post-"), provider[0], formPost, func(next string) { key = next })
+		return
 	}
-	authorized, err := client.Get(initiated.RedirectURI)
-	if err != nil {
-		t.Fatal(err)
+	if strings.HasPrefix(mode, "existing-") {
+		proveReferenceSocialSignupOccupied(t, ctx, deps, mode, provider[0], run, func(next string) { key = next })
+		return
 	}
-	authorized.Body.Close()
-	callbackURL := authorized.Header.Get("Location")
-	callback, err := client.Get(callbackURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	callback, callbackURL := run()
 	var refusal struct{ Error string }
 	if mode == "unverified" {
 		err = json.NewDecoder(callback.Body).Decode(&refusal)
@@ -150,4 +171,124 @@ func proveReferenceSocialSignup(t *testing.T, ctx context.Context, base *http.Cl
 	if replay.StatusCode != http.StatusSeeOther || len(replay.Cookies()) != 0 {
 		t.Fatal("signup replay recreated session custody", replay.StatusCode)
 	}
+}
+
+// proveReferenceSocialSignupOccupied signs up the first account, then has a
+// second provider signin present an occupied identity: the same provider
+// subject with another email, or another subject with the same verified
+// email. Signup never selects or links an existing user, and the refusal
+// must not reveal that the account exists: it is the same 403 "denied" as
+// every other definite signup refusal, with no cookie or session, and the
+// callback's original custody settles as a definite refusal.
+func proveReferenceSocialSignupOccupied(t *testing.T, ctx context.Context, deps reference.ReferenceDependencies, mode string, p *referenceSocialOIDCIssuer,
+	run func() (*http.Response, string), key func(string),
+) {
+	t.Helper()
+	first, _ := run()
+	first.Body.Close()
+	if first.StatusCode != http.StatusSeeOther {
+		t.Fatal("the first account was not created", first.StatusCode)
+	}
+	switch mode {
+	case "existing-subject":
+		p.signupEmail = "second-oidc@example.test"
+	case "existing-email":
+		subject := "another-provider-subject"
+		p.authorizeSubject.Store(&subject)
+	default:
+		t.Fatal("unknown occupied signup row", mode)
+	}
+	type footprint struct{ users, accounts, mailboxes, sessions, aborted, released int }
+	observe := func() footprint {
+		t.Helper()
+		var f footprint
+		if err := deps.PostgreSQL.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users),(SELECT count(*) FROM identity.accounts),
+ (SELECT count(*) FROM identity.identifiers WHERE kind='email' AND verified),(SELECT count(*) FROM session_store.sessions),
+ (SELECT count(*) FROM identity.commands WHERE purpose='identity.oauth.callback' AND state='aborted'),
+ (SELECT count(*) FROM public.capability_identity_one_use WHERE purpose='identity.oauth.callback' AND state='released' AND uses=0)`).
+			Scan(&f.users, &f.accounts, &f.mailboxes, &f.sessions, &f.aborted, &f.released); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	before := observe()
+	key("occupied-oidc-signup")
+	callback, _ := run()
+	var refusal struct{ Error string }
+	err := json.NewDecoder(callback.Body).Decode(&refusal)
+	callback.Body.Close()
+	after := observe()
+	want := before
+	want.aborted, want.released = before.aborted+1, before.released+1
+	if err != nil || callback.StatusCode != http.StatusForbidden || refusal.Error != "denied" || len(callback.Cookies()) != 0 || after != want {
+		t.Fatal("an occupied signup identity was not denied without disclosure or local authority", callback.StatusCode, refusal.Error, before, after, err)
+	}
+	// The refusal is recorded as a denial, not a conflict: the callback
+	// command aborts with the denied terminal class and its audit record is
+	// a denied handle_callback.
+	var class string
+	if err := deps.PostgreSQL.Raw().QueryRow(ctx, `SELECT terminal_class FROM identity.commands WHERE purpose='identity.oauth.callback' AND state='aborted' ORDER BY created_at DESC LIMIT 1`).Scan(&class); err != nil || class != "denied" {
+		t.Fatal("the occupied signup refusal did not abort as denied", class, err)
+	}
+	var wire []byte
+	if err := deps.PostgreSQL.Raw().QueryRow(ctx, `SELECT canonical_record FROM audit.records WHERE action='identity.oauth.handle_callback' ORDER BY occurred_at DESC LIMIT 1`).Scan(&wire); err != nil {
+		t.Fatal("read the occupied signup refusal audit", err)
+	}
+	record, err := audit.ParseCanonicalJSON(wire, audit.DefaultLimits())
+	if err != nil || record.Outcome() != audit.OutcomeDenied || record.ReasonCode() != "not_authorized" {
+		t.Fatal("the occupied signup refusal was not audited as denied", err)
+	}
+}
+
+// referenceSocialSignupFormPost runs one form_post signin: start, the
+// provider page, and the provider's cross-site POST to the form_post callback
+// carrying only the frontchannel cookie.
+func referenceSocialSignupFormPost(t *testing.T, ctx context.Context, client *http.Client, post func(string, string) *http.Response,
+	endpoint, origin string, p *referenceSocialOIDCIssuer,
+) *http.Response {
+	t.Helper()
+	preauth := post("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`)
+	var flow struct{ FlowID string }
+	err := json.NewDecoder(preauth.Body).Decode(&flow)
+	preauth.Body.Close()
+	if preauth.StatusCode != 200 || err != nil || flow.FlowID == "" {
+		t.Fatal("form_post signup preauth", preauth.StatusCode, err)
+	}
+	body, _ := json.Marshal(map[string]any{"flowID": flow.FlowID, "provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true})
+	start := post("/v1/oauth/signin-start", string(body))
+	var initiated struct{ RedirectURI string }
+	err = json.NewDecoder(start.Body).Decode(&initiated)
+	start.Body.Close()
+	var frontchannel *http.Cookie
+	for _, cookie := range start.Cookies() {
+		if cookie.Path == "/v1/oauth/callback/form-post" {
+			frontchannel = cookie
+		}
+	}
+	if start.StatusCode != 200 || err != nil || initiated.RedirectURI == "" || frontchannel == nil {
+		t.Fatal("form_post signup start", start.StatusCode, err)
+	}
+	page, err := client.Get(initiated.RedirectURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(page.Body)
+	page.Body.Close()
+	form, parseErr := url.ParseQuery(string(raw))
+	if err != nil || parseErr != nil || page.StatusCode != 200 {
+		t.Fatal("provider form_post page", page.StatusCode, err, parseErr)
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/v1/oauth/callback/form-post", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Origin", p.server.URL)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(&http.Cookie{Name: frontchannel.Name, Value: frontchannel.Value})
+	bare := http.Client{Transport: client.Transport, CheckRedirect: client.CheckRedirect, Timeout: client.Timeout}
+	out, err := bare.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
