@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `FactorRemovalRecoverySource` admits security-key disable (disable schema
+  `mfa-security-key-disable`) with the same one/all target rule as TOTP and
+  OTP disable.
+
 - `FactorRemovalRecoverySource` admits the self-service security-key
   removal (factor-update schema `mfa-security-key-remove`) as a
   last-factor removal that keeps the email recovery path.
