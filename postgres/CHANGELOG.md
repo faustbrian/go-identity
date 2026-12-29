@@ -10,7 +10,9 @@
   `WithOTPDeliveryOrigins(schema)` (a new variadic
   `EmailDeliveryHistoryOption`); readiness then requires that table. Pre-auth
   OTP sends made before that history was installed, or without a resolved
-  recipient, carry no origin and are not exported.
+  recipient, carry no origin and are not exported. The pre-auth MFA login OTP
+  (otp-mfa under `identity.mfa.otp-send` without a user) has no origin yet
+  and is not exported until a follow-up records one.
 
 - The email history export also selects the current-address old-address
   challenge (`identity.email.current-address-confirmation`) and admin MFA
