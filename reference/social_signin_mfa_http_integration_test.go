@@ -174,7 +174,7 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 			t.Fatal("issuance CHECK does not list", missing, issuanceDefinition)
 		}
 		reissue(without)
-		if r := server.Readiness(ctx); r.Ready || !slices.Contains(r.Failures, reference.ReadinessCode("schema_unavailable")) {
+		if r := server.Readiness(ctx); r.Ready || !slices.Contains(r.Failures, reference.ReadinessCode("schema_incompatible")) {
 			t.Fatal("readiness accepted an issuance CHECK without", missing, r.Failures)
 		}
 		reissue(issuanceDefinition)

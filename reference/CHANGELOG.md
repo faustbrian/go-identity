@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- OAuth MFA readiness reports `schema_incompatible` when an installed
+  OAuth origin, session or issuance CHECK refuses the graph, and keeps
+  `schema_unavailable` for checks that could not read the catalog.
+
 - An OAuth signin-token signin that requires MFA now completes with TOTP:
   `HTTPMFA.OAuthTOTPVerify` composes POST /v1/mfa/totp-verify with
   `X-MFA-Variant: oauth` over `SocialOAuth.Signin.MFA`, issuing the session

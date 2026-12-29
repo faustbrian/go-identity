@@ -157,8 +157,8 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	// the installed OAuth origin and session record branches admit.
 	if social := state.features.socialOAuth; social != nil && social.signin != nil && social.signin.totp != nil {
 		for _, err := range []error{social.signin.complete.CheckMFAReadiness(bounded), sessionpg.RequireOAuthMFASessionSchema(bounded, state.pool, social.signin.sessionSchema), sessionpg.RequireOAuthMFAIssuanceSchema(bounded, state.pool, social.signin.sessionSchema)} {
-			if err != nil {
-				return deny("schema_unavailable")
+			if code := oauthMFASchemaReadiness(err); code != "" {
+				return deny(code)
 			}
 		}
 		// The successor guard proves only that the OAuth origin is admitted;
@@ -950,4 +950,19 @@ func securityKeySessionReadinessGuards(state *storeState, guards []migrationGuar
 		}
 	}
 	return guards
+}
+
+// oauthMFASchemaReadiness maps an OAuth MFA schema check's result to its
+// readiness code: a schema the checks refuse (ForbiddenError) is
+// schema_incompatible, one they could not read is schema_unavailable, and a
+// passing check has no code.
+func oauthMFASchemaReadiness(err error) ReadinessCode {
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, new(identity.ForbiddenError)):
+		return "schema_incompatible"
+	default:
+		return "schema_unavailable"
+	}
 }

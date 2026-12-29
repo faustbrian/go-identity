@@ -1,8 +1,13 @@
 package reference
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
+
+	identity "github.com/faustbrian/go-identity"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
@@ -56,5 +61,21 @@ func TestSocialMFAReadinessGuardsFollowTheReplacedPair(t *testing.T) {
 	}
 	if got := socialMFAReadinessGuards(migrationHistory{namespace: socialMFASessionHistory}, guards, "session_store", ""); !slices.Equal(got[0].constraints, guards[0].constraints) {
 		t.Fatal("remapped the OAuth MFA history's own guards")
+	}
+}
+
+// A refused OAuth MFA schema is incompatible, an unreadable one unavailable,
+// and a passing check has no readiness code.
+func TestOAuthMFASchemaReadinessCodes(t *testing.T) {
+	for err, want := range map[error]ReadinessCode{
+		nil:                       "",
+		identity.ForbiddenError{}: "schema_incompatible",
+		errors.Join(identity.ForbiddenError{}, sessionpg.ErrMFAClockLeadReplaced): "schema_incompatible",
+		identity.UnavailableError{}: "schema_unavailable",
+		context.DeadlineExceeded:    "schema_unavailable",
+	} {
+		if got := oauthMFASchemaReadiness(err); got != want {
+			t.Fatal("OAuth MFA schema readiness code", err, got, want)
+		}
 	}
 }
