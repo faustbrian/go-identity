@@ -31,16 +31,21 @@ var _ kernel.EmailDeliveryMetadataSource = (*emailDeliveryMetadataSource)(nil)
 // and the native status history first. It neither decrypts custody nor grants
 // send/status/retention authority.
 //
-// templates is the deployment's delivery template catalog. Generic enqueue
-// intents are those enqueued for the user (keyed by subject, not recipient).
-// Each retains only its template ID and version, so its channel is read from
-// the catalog: email templates are exported, SMS templates are excluded, and
-// an intent whose template version is not in the catalog makes the export
-// unavailable rather than silently omitting it. Excluded SMS intents still
-// count toward kernel.MaximumEmailDeliveryMetadataIntents, because the bound
-// applies to the candidate read before channels are known. Every template version ever
-// enqueued must therefore stay in the catalog for as long as intent metadata
-// is retained. One ID and version must name one channel across locales.
+// templates is the deployment's delivery template catalog. Four producers send
+// by email or SMS without retaining the channel: generic enqueue
+// (identity.delivery.enqueue, intents enqueued for the user, keyed by subject
+// rather than recipient), admin MFA recovery
+// (identity.admin.mfa-recovery-issue) and OTP sends (identity.otp.send and
+// identity.mfa.otp-send). Each retains only its template ID and version, so
+// its channel is read from the catalog: email templates are exported, SMS
+// templates are excluded, and an intent whose template version is not in the
+// catalog makes the export unavailable rather than silently omitting it.
+// Excluded SMS intents still count toward
+// kernel.MaximumEmailDeliveryMetadataIntents, because the bound applies to the
+// candidate read before channels are known. Every template version those four
+// producers ever used must therefore stay in the catalog for as long as intent
+// metadata is retained. One ID and version must name one channel across
+// locales.
 //
 // Reset and magic-link emails bind through the one-use capability their own
 // request issued to the user. The export holds those capability rows FOR

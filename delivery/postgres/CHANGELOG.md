@@ -11,7 +11,9 @@
 - The email history export includes the current-address old-address
   challenge and admin MFA recovery emails for the target user, never for
   the administrator who issued them. Admin recovery's channel comes from the
-  template catalog, like generic enqueues.
+  template catalog, like generic enqueues. OTP sends do too, so the catalog
+  must now also hold every admin recovery and OTP template version ever used:
+  a version missing from it makes the export unavailable.
 
 - Add `EmailExportSubjectIndexMigrationSource`, a CONCURRENTLY step creating
   `identity_delivery_export_subject` on every retained non-no-op intent by
