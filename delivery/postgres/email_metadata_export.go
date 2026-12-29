@@ -41,6 +41,12 @@ var _ kernel.EmailDeliveryMetadataSource = (*emailDeliveryMetadataSource)(nil)
 // applies to the candidate read before channels are known. Every template version ever
 // enqueued must therefore stay in the catalog for as long as intent metadata
 // is retained. One ID and version must name one channel across locales.
+//
+// Reset and magic-link emails bind through the one-use capability their own
+// request issued to the user. The export holds those capability rows FOR
+// SHARE, so the user's own consume, finalize or supersede of such a link
+// waits for a running export, at most the export coordinator's
+// MaximumDuration, or fails at its own shorter deadline.
 func NewEmailDeliveryMetadataSource(deployment string, templates []delivery.Template) (*emailDeliveryMetadataSource, error) {
 	if !safeID(deployment, false) || len(templates) == 0 {
 		return nil, delivery.ErrInvalidInput
@@ -155,6 +161,14 @@ func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, us
 	if err != nil || len(key) != 16 || !bytes.Equal(key, row.CommandKey) {
 		return zero, delivery.ErrUnavailable
 	}
+	if row.OriginCapabilityPurpose != "" {
+		// A pre-auth reset or magic link, bound by the kernel through the
+		// one-use capability of this purpose its command issued to the user.
+		if b.Command.AnonymousFlowID == "" || b.Command.UserID != "" || b.Intent.SubjectID != b.Command.AnonymousFlowID || b.Intent.EffectIndex != 0 || !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataOriginCapability) || !originCapabilityFor(b.Command.OperationID, row.OriginCapabilityPurpose) {
+			return zero, delivery.ErrUnavailable
+		}
+		return b, nil
+	}
 	if b.Command.AnonymousFlowID != "" {
 		if b.Command.UserID != "" || b.Intent.SubjectID != b.Command.AnonymousFlowID || b.Intent.EffectIndex != 0 || !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataSignupBirth) || b.Command.CommandID != row.BirthCommand || row.RegistrationUserID == nil || *row.RegistrationUserID != string(user) || row.RegistrationAcceptedOnly == nil || *row.RegistrationAcceptedOnly {
 			return zero, delivery.ErrUnavailable
@@ -168,6 +182,17 @@ func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, us
 		return zero, delivery.ErrUnavailable
 	}
 	return b, nil
+}
+
+// originCapabilityFor reports whether the closed table binds command through
+// a capability of purpose.
+func originCapabilityFor(command, purpose string) bool {
+	for _, p := range exportedEmailPurposes {
+		if p.Binding == kernel.EmailDeliveryMetadataOriginCapability && p.CapabilityPurpose == purpose && slices.Contains(p.CommandPurposes, command) {
+			return true
+		}
+	}
+	return false
 }
 
 // exportedEmailPurposes is the kernel's closed export table, read once.

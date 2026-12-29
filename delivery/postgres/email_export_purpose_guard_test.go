@@ -40,8 +40,8 @@ var emailExportSites = map[string]emailExportSite{
 	// Verification send and change request are exported; the current-address
 	// old-address challenge (identity.email.current-address-confirmation) is not yet.
 	"password/postgres/email_management_phase.go prepareDelivery":                            {channels: "email", exported: []string{"identity.email.verification-request"}, pending: "S4"},
-	"password/postgres/reset_request_delivery.go generateResetRequestDeliveryMode":           {channels: "email or sms", pending: "S2"},
-	"magiclink/postgres/request_delivery.go generateDelivery":                                {channels: "email", pending: "S2"},
+	"password/postgres/reset_request_delivery.go generateResetRequestDeliveryMode":           {channels: "email or sms", exported: []string{"identity.password.reset-request"}},
+	"magiclink/postgres/request_delivery.go generateDelivery":                                {channels: "email", exported: []string{"identity.magic-link.request"}},
 	"otp/postgres/prepared_send.go generatePreparedSendWithPreparer":                         {channels: "email or sms", pending: "S4"},
 	"mfa/postgres/admin_mfa_recovery_issue_delivery.go prepareAdminMFARecoveryIssueDelivery": {channels: "email or sms", pending: "S4"},
 	// Generic delivery.enqueue: any caller-defined purpose bound to the user,
@@ -56,11 +56,9 @@ var emailExportSites = map[string]emailExportSite{
 // purposes are not exported yet. Each L100 slice removes the sites it
 // exports; once S4 lands it is empty and the guard admits no pending site.
 var emailExportPendingSites = []string{
-	"magiclink/postgres/request_delivery.go generateDelivery",
 	"mfa/postgres/admin_mfa_recovery_issue_delivery.go prepareAdminMFARecoveryIssueDelivery",
 	"otp/postgres/prepared_send.go generatePreparedSendWithPreparer",
 	"password/postgres/email_management_phase.go prepareDelivery",
-	"password/postgres/reset_request_delivery.go generateResetRequestDeliveryMode",
 }
 
 // Every native delivery-intent producer in the repository is classified, so

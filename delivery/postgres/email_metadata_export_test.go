@@ -182,3 +182,34 @@ func TestEmailDeliveryMetadataClassifiesGenericChannelByTemplate(t *testing.T) {
 		}
 	}
 }
+
+// A pre-auth reset binds only through the kernel's origin capability of the
+// matching purpose; without it, or with another capability, it is refused.
+func TestEmailDeliveryMetadataReaderBindsResetThroughItsCapability(t *testing.T) {
+	row, tenant, user := nativeEmailMetadataReadFixture(t, true)
+	codec, b, payload := custodyFixture(t)
+	b.Deployment = "deployment-a"
+	b.Intent.EffectID = row.IntentID
+	b.Command.OperationID, b.Command.UserID, b.Command.AnonymousFlowID = "identity.password.reset-request", "", "reset-flow"
+	b.Intent.Purpose, b.Intent.SubjectID = "identity.password.reset-request", "reset-flow"
+	bound, envelope, err := codec.seal(context.Background(), b, payload, "envelope-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(envelope.Ciphertext)
+	aad, err := custodyContext(bound, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := base64.RawURLEncoding.DecodeString(string(bound.Command.CommandID))
+	row.CommandPurpose, row.Purpose, row.CommandKey, row.BindingAAD = bound.Command.OperationID, bound.Intent.Purpose, key, aad.AdditionalData()
+	row.SubjectID, row.EffectIndex, row.ExpiresAt = bound.Intent.SubjectID, int32(bound.Intent.EffectIndex), bound.Intent.ExpiresAt
+	row.RegistrationUserID, row.RegistrationAcceptedOnly = nil, nil
+	for capability, ok := range map[string]bool{"identity.password.reset-complete": true, "identity.magic-link.consume": false, "": false} {
+		changed := row
+		changed.OriginCapabilityPurpose = capability
+		if _, err := validateEmailMetadataIntent("deployment-a", tenant, user, changed); (err == nil) != ok {
+			t.Fatal("reset bound through capability", capability, "accepted:", err == nil)
+		}
+	}
+}

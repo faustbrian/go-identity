@@ -8,6 +8,13 @@
   history export requires it. The older partial
   `identity_delivery_email_metadata_scope` stays until a later contract step.
 
+- The email history export includes password reset and magic-link emails
+  requested pre-auth for the user, bound through the one-use capability their
+  own request issued to that user, whatever the capability's later state.
+  The export holds those capability rows FOR SHARE, so the user's own use of
+  such a link waits for a running export, at most its coordinator's
+  MaximumDuration, or fails at its own shorter deadline.
+
 - Breaking: `NewEmailDeliveryMetadataSource` takes the deployment's delivery
   template catalog. The email history export now includes generic enqueue
   emails enqueued for the user: a generic intent retains only its template ID
