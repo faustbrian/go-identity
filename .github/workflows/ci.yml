@@ -193,8 +193,9 @@ jobs:
   # module per job. Not required: it fails when a mutant survives without a
   # current, reviewed entry in .mutation-dispositions, and uploads the
   # gremlins report. Each module runs its tagged tests under tools/testenv
-  # with the disposable PostgreSQL service, so blocks only live rows reach
-  # are covered rather than reported NOT COVERED.
+  # with the disposable PostgreSQL service, or, with fixture: reference, on
+  # reference-ci.sh's task-owned cluster as the integration jobs do, so
+  # blocks only live rows reach are covered rather than reported NOT COVERED.
   mutation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: mutation (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
@@ -206,7 +207,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [risk/valkey, session/valkey]
+        module: [risk/valkey, session/valkey, risk/postgres]
         shard: [1, 2, 3, 4, 5, 6]
         exclude:
           - {module: session/valkey, shard: 2}
@@ -214,6 +215,8 @@ jobs:
           - {module: session/valkey, shard: 4}
           - {module: session/valkey, shard: 5}
           - {module: session/valkey, shard: 6}
+          - {module: risk/postgres, shard: 5}
+          - {module: risk/postgres, shard: 6}
         include:
           - module: risk/valkey
             shards: 6
@@ -227,6 +230,14 @@ jobs:
           - module: session/valkey
             shards: 1
             services: valkey-tls
+            tags: integration
+            env: ''
+          # On the regular integration jobs' fixture: reference-ci.sh's
+          # task-owned PostgreSQL 18 cluster and environment.
+          - module: risk/postgres
+            shards: 4
+            services: valkey-tls,valkey-tls-standalone
+            fixture: reference
             tags: integration
             env: ''
     services:
@@ -249,6 +260,16 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
+      - name: PostgreSQL 18
+        if: matrix.fixture == 'reference'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          grep -qx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' < <(gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc) \
+            || { echo "unexpected PGDG signing key" >&2; exit 1; }
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-18=18.7-1.pgdg24.04+5 >/dev/null
       - name: Mutants
         env:
           MODULE: ${{ matrix.module }}
@@ -256,12 +277,18 @@ jobs:
           MUTATION_TAGS: ${{ matrix.tags }}
           MUTATION_ENV: ${{ matrix.env }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+          FIXTURE: ${{ matrix.fixture }}
+          PG_BIN: /usr/lib/postgresql/18/bin
         run: |
           if [[ -z "$SERVICES" ]]; then
             exec scripts/mutation-ci.sh "$MODULE"
           fi
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
-          "$RUNNER_TEMP/testenv" -services="$SERVICES" -- scripts/mutation-ci.sh "$MODULE"
+          if [[ "$FIXTURE" == reference ]]; then
+            CI_MODULE="$MODULE" REFERENCE_CI_MODE=mutation "$RUNNER_TEMP/testenv" -services="$SERVICES" -- scripts/reference-ci.sh 0 1
+          else
+            "$RUNNER_TEMP/testenv" -services="$SERVICES" -- scripts/mutation-ci.sh "$MODULE"
+          fi
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -4,6 +4,9 @@
 #
 #   tools/testenv -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh SHARD COUNT
 #
+# REFERENCE_CI_MODE=mutation runs scripts/mutation-ci.sh for CI_MODULE on the
+# fixtures instead of a test shard.
+#
 # CI_MODULE selects another module whose integration tests run on the same
 # task-owned fixtures, such as password/postgres; it defaults to reference. The identitytest and baseline
 # host binaries are built only for reference.
@@ -169,6 +172,14 @@ if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
     done
   ) &
   outage=$!
+fi
+
+# The scheduled mutation job runs the module's mutants on this same fixture,
+# with the same cluster, database and roles the tests get, instead of the
+# hashed test shard; SHARD and COUNT are then unused.
+if [[ "${REFERENCE_CI_MODE:-}" == mutation ]]; then
+  "$root/scripts/mutation-ci.sh" "$module"
+  exit
 fi
 
 # Browser interoperability tests drive a local Chrome when one is installed.
