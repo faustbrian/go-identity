@@ -35,7 +35,7 @@ func TestRedactedValuesNeverDisclose(t *testing.T) {
 		{anonymous.SubjectSpec{}, "anonymous.SubjectSpec(redacted)", false},
 		{anonymous.UpgradeRequest{}, "anonymous.UpgradeRequest(redacted)", true},
 		{anonymous.UpgradeResult{}, "anonymous.UpgradeResult(redacted)", false},
-		{anonymous.UpgradeRecoveryRequest{}, "anonymous.UpgradeRecoveryRequest(redacted)", false},
+		{anonymous.UpgradeRecoveryRequest{}, "anonymous.UpgradeRecoveryRequest(redacted)", true},
 		{anonymous.UpgradeRecord{}, "anonymous.UpgradeRecord(redacted)", true},
 		{anonymous.UpgradeNotificationResult{}, "anonymous.UpgradeNotificationResult(redacted)", true},
 		{&anonymous.UpgradeNotifier{}, "anonymous.UpgradeNotifier(redacted)", false},

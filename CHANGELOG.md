@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Breaking:** key holders log only their redacted form and refuse JSON
+  where they did not. 469 types that hold key material and redact Format
+  gain a LogValue that logs that redacted form, 78 gain a text refusal
+  that answers as their JSON one does, and 22 gain a JSON refusal. Five
+  exported types no longer encode to JSON: `PrivacyExportEvidenceKey`,
+  identitytest `CapturedVerification`, and session/postgres
+  `AccountSetExecutor`, `BearerAuthorizer` and `TransferGenerator`. To
+  migrate, stop JSON- or text-encoding them: they have no supported
+  serialized form. The new text refusals also fail every encoder that
+  uses `encoding.TextMarshaler`, such as yaml, xml and toml encoders
+  and JSON map keys, for exported types that gain one. oauth/providers
+  `AppleSigningKeyEnvelope`, the encrypted form of a signing key, keeps
+  its JSON and gains LogValue.
+
 - **Breaking:** redact every holder of a bearer token, one-time code or
   recovery code. Sessions, cookies, flow bearers, OTP outputs and
   recovery codes held in strings printed raw through the states,
