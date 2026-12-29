@@ -79,40 +79,8 @@ func configureReferenceOrganizationSecurityKeyStepUp(t *testing.T, c *reference.
 	if c.Organization.Deletion != nil {
 		actions = append(actions, proofauth.Purpose(organization.Delete))
 	}
-	requestKeys, err := kernel.NewRequestKeyConfig("reference-security-key-step-up", [32]byte{201}, c.OTP.RequestKeys.Policy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	challenge, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{202}, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{203}, ed25519.SeedSize))
-	defer clear(key)
-	signing, err := mfapg.NewFactorVerificationSigningKey("reference-security-key-step-up", key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	public := map[string]ed25519.PublicKey{"reference-security-key-step-up": key.Public().(ed25519.PublicKey)}
-	counters := c.PasswordSignup.Counters
-	commands := *counters.CommandCounters
-	commands.Policy, commands.Keys = c.Velocity.Native.Policy, c.Velocity.Native.Keys
-	admitted, err := commands.Policy.Admit("identity.mfa.security-key-step-up-options")
-	if err != nil {
-		t.Fatal(err)
-	}
-	counters.PolicyVersion, counters.CommandCounters, counters.EnforceLockouts = admitted.PolicyVersion, &commands, true
 	const audience = "reference-organization-security-key"
-	c.SecurityKeys.StepUp = &reference.SecurityKeyStepUpConfiguration{CSRFKeys: c.PasswordVerification.CSRFKeys, Native: mfapg.SecurityKeyActiveStepUpConfig{
-		ConfigurationID: "reference-security-key-step-up-v1", PolicyID: "reference-security-key-step-up", PolicyVersion: 1,
-		MaximumDuration: 3 * time.Second, Coordinator: c.PasswordSignin.Native.Coordinator, RequestKeys: requestKeys,
-		Protocol:            webauthn.Config{TenantID: otpTenant, RelyingParty: webauthn.RelyingParty{ID: host.Hostname(), Name: "Example", Origins: []string{origin}, Version: 1}, ChallengeKey: challenge, MaximumDuration: 3 * time.Second},
-		OrganizationActions: slices.Clone(actions), SigningKey: signing, VerificationKeys: public,
-		Issuer: origin, Environment: "reference", Audience: audience, TTL: 2 * time.Minute,
-		Risk:     risk.ProtectedProviderAdmissionCustodyConfig{ConfigurationID: "reference-security-key-step-up-v1", Keys: c.OTP.RiskKeys},
-		Counters: counters,
-	}}
-	c.HTTPMFASecurityKeyStepUp = &reference.HTTPMFASecurityKeyStepUpConfiguration{Purposes: slices.Clone(actions), TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, VerificationNamespace: "reference-security-key-step-up-http", VerificationKey: [32]byte{204}}
+	selectReferenceSecurityKeyStepUp(t, c, host, origin, actions, audience)
 	primary := func(op organization.Operation) passwordpg.ActionPrimaryConfig {
 		return passwordpg.ActionPrimaryConfig{Action: string(op), Audience: audience, MaximumAge: 2 * time.Minute, Transport: session.CredentialBearer}
 	}
@@ -263,11 +231,6 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 		}
 		return created
 	}
-	a := create("Security Key Owner A", "security-key-owner-a")
-	b := create("Security Key Owner B", "security-key-owner-b")
-	lifecycle := func(op organization.Operation, org organization.ID, version uint64, proof, key string) (int, organizationhttp.MutationResponse) {
-		return mutate("/v1/organization/"+map[organization.Operation]string{organization.Archive: "archive", organization.Restore: "restore"}[op], map[string]any{"organizationID": org, "organizationVersion": version, "reason": "operator-request", "proofID": proof}, key)
-	}
 	used := func(proof string) int {
 		t.Helper()
 		var n int
@@ -275,6 +238,11 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 			t.Fatal(err)
 		}
 		return n
+	}
+	a := create("Security Key Owner A", "security-key-owner-a")
+	b := create("Security Key Owner B", "security-key-owner-b")
+	lifecycle := func(op organization.Operation, org organization.ID, version uint64, proof, key string) (int, organizationhttp.MutationResponse) {
+		return mutate("/v1/organization/"+map[organization.Operation]string{organization.Archive: "archive", organization.Restore: "restore"}[op], map[string]any{"organizationID": org, "organizationVersion": version, "reason": "operator-request", "proofID": proof}, key)
 	}
 	archiveProof := stepUp(organization.Archive, a.OrganizationID, "org-security-key-archive")
 	// Wrong organization: the proof is bound to A, so B's archive refuses
@@ -359,4 +327,45 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(a.OrganizationID), string(user), string(member.user)).Scan(&ownerRole, &memberRole); err != nil || ownerRole != "member" || memberRole != "owner" {
 		t.Fatal("ownership did not move", ownerRole, memberRole, err)
 	}
+}
+
+// selectReferenceSecurityKeyStepUp selects the security-key step-up for
+// actions under audience, with its HTTPS arms: fixed request, challenge,
+// signing and HTTP verification keys, and counters on the graph's velocity
+// policy.
+func selectReferenceSecurityKeyStepUp(t *testing.T, c *reference.StoreConfiguration, host *url.URL, origin string, actions []proofauth.Purpose, audience string) {
+	t.Helper()
+	requestKeys, err := kernel.NewRequestKeyConfig("reference-security-key-step-up", [32]byte{201}, c.OTP.RequestKeys.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{202}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{203}, ed25519.SeedSize))
+	defer clear(key)
+	signing, err := mfapg.NewFactorVerificationSigningKey("reference-security-key-step-up", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := map[string]ed25519.PublicKey{"reference-security-key-step-up": key.Public().(ed25519.PublicKey)}
+	counters := c.PasswordSignup.Counters
+	commands := *counters.CommandCounters
+	commands.Policy, commands.Keys = c.Velocity.Native.Policy, c.Velocity.Native.Keys
+	admitted, err := commands.Policy.Admit("identity.mfa.security-key-step-up-options")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counters.PolicyVersion, counters.CommandCounters, counters.EnforceLockouts = admitted.PolicyVersion, &commands, true
+	c.SecurityKeys.StepUp = &reference.SecurityKeyStepUpConfiguration{CSRFKeys: c.PasswordVerification.CSRFKeys, Native: mfapg.SecurityKeyActiveStepUpConfig{
+		ConfigurationID: "reference-security-key-step-up-v1", PolicyID: "reference-security-key-step-up", PolicyVersion: 1,
+		MaximumDuration: 3 * time.Second, Coordinator: c.PasswordSignin.Native.Coordinator, RequestKeys: requestKeys,
+		Protocol:            webauthn.Config{TenantID: otpTenant, RelyingParty: webauthn.RelyingParty{ID: host.Hostname(), Name: "Example", Origins: []string{origin}, Version: 1}, ChallengeKey: challenge, MaximumDuration: 3 * time.Second},
+		OrganizationActions: slices.Clone(actions), SigningKey: signing, VerificationKeys: public,
+		Issuer: origin, Environment: "reference", Audience: audience, TTL: 2 * time.Minute,
+		Risk:     risk.ProtectedProviderAdmissionCustodyConfig{ConfigurationID: "reference-security-key-step-up-v1", Keys: c.OTP.RiskKeys},
+		Counters: counters,
+	}}
+	c.HTTPMFASecurityKeyStepUp = &reference.HTTPMFASecurityKeyStepUpConfiguration{Purposes: slices.Clone(actions), TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, VerificationNamespace: "reference-security-key-step-up-http", VerificationKey: [32]byte{204}}
 }

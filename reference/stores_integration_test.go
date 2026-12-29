@@ -75,6 +75,9 @@ type liveStores struct {
 	recomposePasswordCompletion       func() (reference.StoreSet, reference.FeatureSet)
 	mfaReplacementOutputCleanupWorker *reference.UserAnonymizationMFAMaterialWorker
 	anonymizeMFAGeneratedOutputPages  bool
+	// securityKeyStepUpProof, when the anonymization step-up is selected,
+	// receives the TOTP target's step-up proof ID for the completion sweep.
+	securityKeyStepUpProof *string
 
 	anonymizeMFAContinuationScopes bool
 

@@ -128,6 +128,24 @@ func proveReferenceMFACompletion(t *testing.T, ctx context.Context, f liveStores
 		if err != nil || keys.Held || keys.More {
 			t.Fatal("security-key sweep", keys.Held, keys.More, err)
 		}
+		if f.securityKeyStepUpProof != nil {
+			// The TOTP target holds one signed step-up proof; the sweep
+			// erases it, through the composed step-up or the retained eraser.
+			want := uint16(0)
+			if i == 0 {
+				want = 1
+			}
+			proofs, err := worker.SweepSecurityKeyVerification(ctx, scope, mfapg.UserAnonymizeSecurityKeyVerificationPage{Limit: 64})
+			if err != nil || proofs.Held || proofs.More || proofs.Erased != want {
+				t.Fatal("security-key step-up proof sweep", i, proofs.Erased, err)
+			}
+			if i == 0 {
+				var remains bool
+				if err := f.pool.Raw().QueryRow(ctx, `SELECT record IS NOT NULL FROM identity_mfa.security_key_factor_verifications WHERE proof_id=$1`, *f.securityKeyStepUpProof).Scan(&remains); err != nil || remains {
+					t.Fatal("the target's step-up proof record survived the sweep", err)
+				}
+			}
+		}
 		// The material pages dispose only known originals; sweep every
 		// generated enrollment and regeneration output as dispatch would.
 		if page, err := worker.SweepTOTPEnrollmentOutputs(ctx, scope, mfapg.UserAnonymizeTOTPEnrollmentOutputPage{Limit: 64}); err != nil || page.Held || page.More {

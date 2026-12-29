@@ -517,6 +517,10 @@ type signupGraphExtensions struct {
 	// securityKeyHistoryUpgrade adds the TOTP organization owner actions to
 	// a database the security-key composition installed.
 	securityKeyHistoryUpgrade bool
+	// anonymizeSecurityKeyStepUp gives the MFA completion target a
+	// security-key step-up proof: "composed" keeps the step-up in the
+	// completion graph, "retained" deselects it and retains its history.
+	anonymizeSecurityKeyStepUp string
 
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
@@ -2818,6 +2822,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.securityKeys {
 		c.SecurityKeys = &reference.SecurityKeyConfiguration{PolicyID: "reference-security-keys", PolicyVersion: c.OTP.RequestKeys.Policy.PolicyVersion}
+	}
+	if extensions.anonymizeSecurityKeyStepUp != "" {
+		configureReferenceAnonymizationSecurityKeyStepUp(t, &c)
 	}
 	if extensions.securityKeyEnrollment != nil {
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
@@ -5406,14 +5413,17 @@ END $$`); err != nil {
 	if seen["identity.mfa.security-key-register-options"] != securityKeyRoutes || seen["identity.mfa.security-key-register-verify"] != securityKeyRoutes {
 		t.Fatal("security-key registration route selection differs from the Reference document")
 	}
-	securityKeyAssertion := c.HTTPMFA != nil && c.HTTPMFA.PasswordSecurityKeyOptions
+	// The security-key step-up arms share the assertion routes, as their own
+	// operations when no login arm is selected.
+	securityKeyStepUpRoutes := c.HTTPMFASecurityKeyStepUp != nil
+	securityKeyAssertion := c.HTTPMFA != nil && c.HTTPMFA.PasswordSecurityKeyOptions || securityKeyStepUpRoutes
 	if securityKeyAssertion {
 		wantOperations++
 	}
 	if seen["identity.mfa.security-key-assert-options"] != securityKeyAssertion {
 		t.Fatal("security-key assertion route selection differs from the Reference document")
 	}
-	securityKeyVerify := c.HTTPMFA != nil && c.HTTPMFA.PasswordSecurityKeyVerify
+	securityKeyVerify := c.HTTPMFA != nil && c.HTTPMFA.PasswordSecurityKeyVerify || securityKeyStepUpRoutes
 	if securityKeyVerify {
 		wantOperations++
 	}
@@ -8733,6 +8743,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if extensions.anonymizeMFAMaterialCleanup {
 			f.anonymizeMFAGeneratedOutputPages = extensions.anonymizeMFAGeneratedOutputPages
+			if extensions.anonymizeSecurityKeyStepUp != "" {
+				f.securityKeyStepUpProof = new(string)
+			}
 			f.recomposeMFAMaterialCleanup = func(retain bool) (reference.StoreSet, reference.FeatureSet) {
 				_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
 					selectReferenceMFAMaterialCleanup(selected, retain)
@@ -8741,7 +8754,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.anonymizeMFACompletion {
 				f.recomposeMFACompletion = func() (reference.StoreSet, reference.FeatureSet) {
-					_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
+					completion := c
+					if extensions.anonymizeSecurityKeyStepUp == "retained" {
+						completion = retainReferenceSecurityKeyStepUp(c)
+					}
+					_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, completion, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
 						selectReferenceMFACompletion(t, selected)
 					})
 					return selectedStores, selectedFeatures

@@ -468,7 +468,17 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			}
 		}
 	}
-	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
+	// A confirmed security key moves the factor authority, so the target
+	// confirms it after TOTP enrollment and before the TOTP sign-in that
+	// issues its session.
+	var securityKey referenceAnonymizationSecurityKey
+	targetCtx := ctx
+	if f.securityKeyStepUpProof != nil {
+		targetCtx = context.WithValue(ctx, referenceAdminBeforeSigninKey{}, func(h organizationTestHuman) {
+			securityKey = seedReferenceAnonymizationSecurityKey(t, ctx, f, h.user)
+		})
+	}
+	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, targetCtx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
 		prepareTarget, nil, observeSignin != nil, f.anonymizeNativeTrustedDeviceOutput || f.anonymizeGenuineMFAEstate != nil, observeEnrollment, observeSignin, func(first organizationTestHuman) {
 			if estate := f.anonymizeGenuineMFAEstate; estate != nil {
 				estate.preparePendingOTP(t, ctx, features, first, targetPassword)
@@ -506,6 +516,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 				func(webauthn.Credential, *ecdsa.PrivateKey, []byte) {})
 		})
 	target := organizationHumanFromSession(t, ctx, sessions, targetCookies, targetWire)
+	if f.securityKeyStepUpProof != nil {
+		*f.securityKeyStepUpProof = proveReferenceAnonymizationSecurityKeyStepUpProof(t, ctx, f, features, target, securityKey)
+	}
 	if f.anonymizeOAuthIssuer != nil {
 		requireReferenceSocialLinkDenied(t, ctx, &targetTransport, url, origin, target.cookies, target.csrf, "reference-anonymization-oauth-mfa", "with a password-plus-factor session")
 	}
@@ -964,6 +977,13 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		finish()
 		if f.recomposeMFACompletion != nil {
 			proveReferenceMFACompletion(t, ctx, f, result, otpAdmission)
+		}
+		if f.securityKeyStepUpProof != nil {
+			// The step-up proof is erased only by the completion sweep.
+			var remains bool
+			if f.recomposeMFACompletion == nil || *f.securityKeyStepUpProof == "" || f.pool.Raw().QueryRow(ctx, `SELECT record IS NOT NULL FROM identity_mfa.security_key_factor_verifications WHERE proof_id=$1`, *f.securityKeyStepUpProof).Scan(&remains) != nil || remains {
+				t.Fatal("the target's step-up proof did not reach the completion sweep")
+			}
 		}
 	}
 	if nativeRecoveryCodeErasure {
