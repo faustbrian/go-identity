@@ -87,6 +87,14 @@ type StoreConfiguration struct {
 	// the removal on a database that installed it. It requires the step-up
 	// history, selected or retained.
 	RetainSecurityKeyRemovalHistory bool
+	// RetainSecurityKeyDisableHistory keeps the security-key disable history
+	// (identity_mfa_security_key versions 58 to 60: the disable CHECK
+	// expansion, its validation and the cutover to the canonical names, and
+	// the disable session disposition) without selecting
+	// SecurityKeys.Disable. Keep it when deselecting the disable on a
+	// database that installed it. It requires the removal history, selected
+	// or retained.
+	RetainSecurityKeyDisableHistory bool
 	// CanonicalLifecycleOutboxHistory selects the upstream canonical identity
 	// outbox history for native lifecycle owners composed outside the graph,
 	// such as the managed HIBP lifecycle. Its steps are native-only: run

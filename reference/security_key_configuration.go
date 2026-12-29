@@ -36,6 +36,11 @@ type SecurityKeyConfiguration struct {
 	// security key; see SecurityKeyRemovalConfiguration. It requires StepUp
 	// with Native.FactorUpdate, and Native.FactorUpdate requires it.
 	Removal *SecurityKeyRemovalConfiguration
+	// Disable selects the account holder's own MFA disable over their sole
+	// confirmed security key; see SecurityKeyDisableConfiguration. It
+	// requires StepUp with Native.Disable, and Native.Disable requires it,
+	// and the removal history, selected or retained.
+	Disable *SecurityKeyDisableConfiguration
 	// RetainedStepUp erases the proofs a deselected step-up left behind; see
 	// SecurityKeyStepUpRetention. It requires RetainSecurityKeyStepUpHistory
 	// and no StepUp.

@@ -121,8 +121,9 @@ func installReferenceSecurityKeyMFAHistory(t *testing.T, ctx context.Context, f 
 		t.Fatal("selected security-key history lost its concurrent subject index", err)
 	}
 	// A selected step-up appends exactly its proof storage at version 54,
-	// and a selected removal then versions 55 to 57, all transactional.
-	if len(history) != 4 && len(history) != 5 && len(history) != 8 {
+	// a selected removal then versions 55 to 57 and a selected disable 58
+	// to 60, all transactional.
+	if len(history) != 4 && len(history) != 5 && len(history) != 8 && len(history) != 11 {
 		t.Fatal("selected security-key history gained unexpected steps", len(history))
 	}
 	for i, step := range history[4:] {

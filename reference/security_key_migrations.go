@@ -65,7 +65,7 @@ func webauthnProtocolHistory(ctx context.Context) (migrationHistory, error) {
 // overlap identity_mfa_otp's version numbers, so they are no part of this
 // base. The base only validates the native sources; the history keeps just
 // the security-key suffix, whose steps and checksums do not depend on it.
-func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, stepUp, removal bool) (migrationHistory, error) {
+func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, stepUp, removal, disable bool) (migrationHistory, error) {
 	invalid := identity.InvalidInputError{Field: "reference_security_key_migrations"}
 	var prefix, references []migrations.Migration
 	for _, h := range catalog {
@@ -85,7 +85,7 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, step
 	var source migrations.Source = mfapg.SecurityKeyEnrollmentMigrationSource{Base: fixedMigrationSource(base), Version: securityKeyEnrollmentVersion}
 	source = mfapg.SecurityKeyFactorMigrationSource{Base: source, IndexVersion: securityKeyIndexVersion, Version: securityKeyFactorVersion}
 	source = mfapg.SecurityKeyActivationRequestMigrationSource{Base: source, Version: securityKeyActivationRequestVersion}
-	if removal && !stepUp {
+	if removal && !stepUp || disable && !removal {
 		return migrationHistory{}, invalid
 	}
 	if stepUp {
@@ -97,6 +97,11 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, step
 		// CHECKs in a separate step, then adds its effect table.
 		source = mfapg.SecurityKeyStepUpTargetMigrationSource{Base: source, Version: securityKeyStepUpTargetVersion, ValidationVersion: securityKeyStepUpTargetValidateVersion}
 		source = mfapg.SecurityKeyFactorUpdateMigrationSource{Base: source, Version: securityKeyRemovalVersion}
+	}
+	if disable {
+		// Disable widens the proof and effect CHECKs under new names NOT
+		// VALID, validates them, then cuts over to the canonical names.
+		source = mfapg.SecurityKeyDisableMigrationSource{Base: source, Version: securityKeyDisableVersion, ValidationVersion: securityKeyDisableValidateVersion, CutoverVersion: securityKeyDisableCutoverVersion}
 	}
 	full, err := source.Load(ctx)
 	if err != nil {
@@ -125,6 +130,14 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, step
 		h.guards = append(h.guards,
 			migrationGuard{version: securityKeyStepUpTargetVersion, schema: "identity_mfa", columns: []string{"security_key_factor_verifications.target_factor_id"}, constraints: []string{"security_key_factor_verifications.security_key_factor_verifications_one_record", "security_key_factor_verifications.security_key_factor_verifications_target_use", "security_key_factor_verifications.security_key_factor_verifications_target_format"}},
 			migrationGuard{version: securityKeyRemovalVersion, schema: "identity_mfa", tables: []string{"security_key_factor_update_effects"}})
+	}
+	if disable {
+		// The expand step's replacement names do not outlive the cutover,
+		// and the cutover adds no object; readiness checks the canonical
+		// definitions itself.
+		h.owners[securityKeyDisableVersion], h.owners[securityKeyDisableValidateVersion], h.owners[securityKeyDisableCutoverVersion] = owner, owner, owner
+		h.guards = append(h.guards,
+			migrationGuard{version: securityKeyDisableVersion, schema: "identity_mfa", columns: []string{"security_key_factor_update_effects.disable_target"}, constraints: []string{"security_key_factor_update_effects.security_key_factor_update_effects_disable_target"}})
 	}
 	return h, nil
 }
@@ -175,7 +188,7 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 		guards: []migrationGuard{{version: securityKeyWebAuthnVersion, schema: "webauthn", constraints: []string{"effects.effects_subject_namespace"}, constraintValue: "identity.mfa.security-key-assert-verify"}}})
 	// Selected step-up, or a retained history after deselection, keeps the
 	// proof storage the database installed.
-	factors, err := securityKeyMFAHistory(ctx, catalog, s.state.features.retainSecurityKeyStepUpHistory, s.state.features.retainSecurityKeyRemovalHistory)
+	factors, err := securityKeyMFAHistory(ctx, catalog, s.state.features.retainSecurityKeyStepUpHistory, s.state.features.retainSecurityKeyRemovalHistory, s.state.features.retainSecurityKeyDisableHistory)
 	if err != nil {
 		return nil, err
 	}
@@ -184,6 +197,18 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 	// whose disposition history TOTP or OTP management may already select.
 	if s.state.features.retainSecurityKeyRemovalHistory {
 		if catalog, err = s.securityKeyRemovalSessionHistory(ctx, catalog); err != nil {
+			return nil, err
+		}
+	}
+	// Disable revokes sessions through the disable session effect, whose
+	// disposition purpose (version 3, or TOTP replacement's version 4)
+	// TOTP or OTP disable may already select.
+	if s.state.features.retainSecurityKeyDisableHistory {
+		index := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_mfa_recovery_dispositions" })
+		if index < 0 {
+			return nil, identity.InvalidInputError{Field: "reference_security_key_disable_session_history"}
+		}
+		if catalog, err = appendOTPDisableSessionHistory(ctx, catalog, index, s.state.features.migrations.passwordSigninSchema, true); err != nil {
 			return nil, err
 		}
 	}

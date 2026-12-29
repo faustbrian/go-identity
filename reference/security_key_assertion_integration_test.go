@@ -92,6 +92,12 @@ type referenceSecurityKeyAssertionFixture struct {
 	// removalKeysOnly, with removal, composes no TOTP management: the
 	// factor-update route is security-key only.
 	removalKeysOnly bool
+	// disable disables MFA over the key through the disable route on the
+	// first security-key session instead of the session journeys, after
+	// proving initialization waits for the cutover. disableAll selects the
+	// all-target disable, and disableKeysOnly composes no TOTP disable: the
+	// disable route is security-key only.
+	disable, disableAll, disableKeysOnly, disableProven, disableReadinessProven bool
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -333,6 +339,11 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	if p.removal {
 		proveReferenceSecurityKeyRemoval(t, ctx, f, client, base, origin, user, issued, csrf, signer, credential)
 		p.removalProven, p.proven = true, true
+		return
+	}
+	if p.disable {
+		proveReferenceSecurityKeyDisable(t, ctx, f, client, base, origin, user, issued, csrf, signer, credential, p.disableAll)
+		p.disableProven, p.proven = true, true
 		return
 	}
 	if p.organizationStepUp {

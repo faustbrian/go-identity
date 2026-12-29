@@ -136,6 +136,41 @@ func TestSecurityKeyRemovalHistoryFollowsRetention(t *testing.T) {
 	}
 }
 
+// The disable history (versions 58 to 60) follows its retention after the
+// removal history, and brings the disable disposition purpose (version 3)
+// after the removal's dispositions.
+func TestSecurityKeyDisableHistoryFollowsRetention(t *testing.T) {
+	for _, retain := range []bool{false, true} {
+		c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", resetSchema: "session_store", passwordSigninSchema: "session_store", global: "deployment"}
+		s := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c, securityKeys: true, otpFactorStorage: true, retainSecurityKeyStepUpHistory: true, retainSecurityKeyRemovalHistory: true, retainSecurityKeyDisableHistory: retain}}}
+		catalog, err := s.migrationCatalog(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, h := range catalog {
+			switch h.namespace {
+			case SecurityKeyMFAMigrationNamespace:
+				for _, step := range h.history {
+					if step.Version() > securityKeyRemovalVersion {
+						found++
+					}
+				}
+				if _, owned := h.owners[securityKeyDisableCutoverVersion]; owned != retain {
+					t.Fatal("disable history ownership did not follow retention", retain)
+				}
+			case "identity_mfa_recovery_dispositions":
+				if _, owned := h.owners[3]; owned != retain || h.owners[2] != "identity/session/postgres" || len(h.history) != map[bool]int{false: 2, true: 3}[retain] {
+					t.Fatal("the disable's session disposition history did not follow retention", retain, len(h.history))
+				}
+			}
+		}
+		if found != map[bool]int{false: 0, true: 3}[retain] {
+			t.Fatal("disable history did not follow retention", retain, found)
+		}
+	}
+}
+
 // A graph that retains the removal history without password sign-in has no
 // session schema for the removal's session disposition history, so its
 // catalog refuses rather than guessing one.
@@ -213,7 +248,7 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	if len(plain) != 2 {
 		t.Fatal("the catalog lacks the identity_mfa and identity_mfa_otp histories")
 	}
-	want, err := securityKeyMFAHistory(t.Context(), plain, true, false)
+	want, err := securityKeyMFAHistory(t.Context(), plain, true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +293,7 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	if extended, err = (mfapg.OrganizationActionFactorMigrationSource{Base: fixedMigrationSource(extended), Version: 17, ValidationVersion: 18, CutoverVersion: 19}).Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := securityKeyMFAHistory(t.Context(), []migrationHistory{{namespace: "identity_mfa", history: extended}, {namespace: "identity_mfa_otp", history: references}}, true, false)
+	got, err := securityKeyMFAHistory(t.Context(), []migrationHistory{{namespace: "identity_mfa", history: extended}, {namespace: "identity_mfa_otp", history: references}}, true, false, false)
 	if err != nil {
 		t.Fatal("identity_mfa's later steps refused the security-key history", err)
 	}
@@ -267,7 +302,7 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	}
 	// The removal appends exactly versions 55 to 57 after the unchanged
 	// step-up history, each owned and the expand and effect steps guarded.
-	removal, err := securityKeyMFAHistory(t.Context(), plain, true, true)
+	removal, err := securityKeyMFAHistory(t.Context(), plain, true, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,8 +322,34 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	if !guarded[securityKeyStepUpTargetVersion] || guarded[securityKeyStepUpTargetValidateVersion] || !guarded[securityKeyRemovalVersion] {
 		t.Fatal("the removal history's guards are not the expand and effect steps", guarded)
 	}
-	if _, err := securityKeyMFAHistory(t.Context(), plain, false, true); err == nil {
+	if _, err := securityKeyMFAHistory(t.Context(), plain, false, true, false); err == nil {
 		t.Fatal("the removal history was built without the step-up history it extends")
+	}
+	// The disable appends exactly versions 58 to 60 after the unchanged
+	// removal history; only the expand step is guarded, by the object the
+	// cutover keeps.
+	disable, err := securityKeyMFAHistory(t.Context(), plain, true, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(disable.history) != len(removal.history)+3 || !same(disable.history[:len(removal.history)], removal.history) {
+		t.Fatal("the disable changed the shipped removal history")
+	}
+	for i, name := range []string{"identity_mfa_security_key_disable", "identity_mfa_security_key_disable_validate", "identity_mfa_security_key_disable_cutover"} {
+		step := disable.history[len(removal.history)+i]
+		if step.Version() != securityKeyRemovalVersion+migrations.Version(i+1) || step.Name() != name || step.TransactionMode() == migrations.TransactionModeNone || disable.owners[step.Version()] != "identity/mfa/postgres" {
+			t.Fatal("the disable history is not versions 58 to 60", step.Version(), step.Name())
+		}
+	}
+	guarded = map[migrations.Version]bool{}
+	for _, g := range disable.guards {
+		guarded[g.version] = true
+	}
+	if !guarded[securityKeyDisableVersion] || guarded[securityKeyDisableValidateVersion] || guarded[securityKeyDisableCutoverVersion] {
+		t.Fatal("the disable history's guards are not the expand step", guarded)
+	}
+	if _, err := securityKeyMFAHistory(t.Context(), plain, true, false, true); err == nil {
+		t.Fatal("the disable history was built without the removal history it extends")
 	}
 }
 

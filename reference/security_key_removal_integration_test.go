@@ -106,84 +106,13 @@ func proveReferenceSecurityKeyRemovalReadiness(t *testing.T, ctx context.Context
 // from its own security-key session over HTTPS.
 func proveReferenceSecurityKeyRemoval(t *testing.T, ctx context.Context, f liveStores, client *http.Client, base, origin string, user identity.UserID, issued []*http.Cookie, csrf string, signer *ecdsa.PrivateKey, credential []byte) {
 	t.Helper()
-	host, err := url.Parse(origin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sessionCookie *http.Cookie
-	for _, cookie := range issued {
-		if cookie.HttpOnly {
-			sessionCookie = cookie
-		}
-	}
-	if sessionCookie == nil || csrf == "" {
-		t.Fatal("the security-key session has no cookie or synchronizer")
-	}
-	post := func(path string, headers map[string]string, body any) (int, map[string]json.RawMessage) {
-		t.Helper()
-		wire, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.Header.Set("Content-Type", "application/json")
-		for name, value := range headers {
-			r.Header.Set(name, value)
-		}
-		r.AddCookie(sessionCookie)
-		response, err := client.Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out, readErr := io.ReadAll(io.LimitReader(response.Body, 300001))
-		if readErr != nil || response.Body.Close() != nil || len(out) > 300000 {
-			t.Fatal("removal response custody", path)
-		}
-		var decoded map[string]json.RawMessage
-		_ = json.Unmarshal(out, &decoded)
-		return response.StatusCode, decoded
-	}
+	post := referenceSecurityKeySessionPost(t, ctx, client, base, issued, csrf)
 	var factor string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT factor_id FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)).Scan(&factor); err != nil {
 		t.Fatal("the account has no confirmed security key", err)
 	}
 	// A factor-management step-up bound to the key, through the real arms.
-	stepUpHeaders := map[string]string{"Origin": origin, "X-CSRF-Token": csrf, "X-MFA-Variant": "step-up"}
-	optionsHeaders := map[string]string{"Idempotency-Key": "security-key-removal-options"}
-	for name, value := range stepUpHeaders {
-		optionsHeaders[name] = value
-	}
-	code, options := post("/v1/mfa/security-key-assert-options", optionsHeaders, map[string]any{"purpose": string(mfa.SecurityKeyFactorUpdatePurpose), "factorID": factor})
-	var command string
-	var delivered struct {
-		PublicKey struct {
-			Challenge        string `json:"challenge"`
-			AllowCredentials []struct {
-				ID string `json:"id"`
-			} `json:"allowCredentials"`
-		} `json:"publicKey"`
-	}
-	if code != http.StatusOK || json.Unmarshal(options["commandID"], &command) != nil || json.Unmarshal(options["options"], &delivered) != nil || delivered.PublicKey.Challenge == "" ||
-		len(delivered.PublicKey.AllowCredentials) != 1 || delivered.PublicKey.AllowCredentials[0].ID != base64.RawURLEncoding.EncodeToString(credential) {
-		t.Fatal("the factor-management step-up options did not bind the confirmed key", code, string(options["error"]))
-	}
-	verifyCommand, err := identity.NewCommandID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertion := referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 2000)
-	code, verified := post("/v1/mfa/security-key-assert-verify", stepUpHeaders, map[string]any{"commandID": string(verifyCommand), "optionsCommandID": command, "response": json.RawMessage(assertion), "purpose": string(mfa.SecurityKeyFactorUpdatePurpose), "factorID": factor})
-	var proof string
-	if code != http.StatusOK || json.Unmarshal(verified["proofID"], &proof) != nil || proof != string(verifyCommand) {
-		t.Fatal("the factor-management step-up did not issue a proof", code, string(verified["error"]))
-	}
-	var target string
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT target_factor_id FROM identity_mfa.security_key_factor_verifications WHERE proof_id=$1 AND organization_id IS NULL AND used_command_id IS NULL`, proof).Scan(&target); err != nil || target != factor {
-		t.Fatal("the proof is not bound to the key", target, err)
-	}
+	proof := referenceSecurityKeyFactorProof(t, ctx, f, post, origin, csrf, mfa.SecurityKeyFactorUpdatePurpose, factor, user, signer, credential, "security-key-removal-options", 2000)
 	removeHeaders := map[string]string{"Origin": origin, "X-CSRF-Token": csrf}
 	remove := func(key string, version uint64) (int, map[string]json.RawMessage) {
 		headers := map[string]string{"Idempotency-Key": key}
@@ -239,4 +168,91 @@ func proveReferenceSecurityKeyRemoval(t *testing.T, ctx context.Context, f liveS
 	if code, out := remove("security-key-removal", 2); code != http.StatusUnauthorized || len(out["factor"]) != 0 {
 		t.Fatal("the removing session survived the removal", code, string(out["error"]))
 	}
+}
+
+// referenceSecurityKeySessionPost posts JSON over HTTPS with the security-key
+// session's cookie and returns the status and decoded top-level fields.
+func referenceSecurityKeySessionPost(t *testing.T, ctx context.Context, client *http.Client, base string, issued []*http.Cookie, csrf string) func(string, map[string]string, any) (int, map[string]json.RawMessage) {
+	t.Helper()
+	var sessionCookie *http.Cookie
+	for _, cookie := range issued {
+		if cookie.HttpOnly {
+			sessionCookie = cookie
+		}
+	}
+	if sessionCookie == nil || csrf == "" {
+		t.Fatal("the security-key session has no cookie or synchronizer")
+	}
+	return func(path string, headers map[string]string, body any) (int, map[string]json.RawMessage) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		for name, value := range headers {
+			r.Header.Set(name, value)
+		}
+		r.AddCookie(sessionCookie)
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, readErr := io.ReadAll(io.LimitReader(response.Body, 300001))
+		if readErr != nil || response.Body.Close() != nil || len(out) > 300000 {
+			t.Fatal("security-key session response custody", path)
+		}
+		var decoded map[string]json.RawMessage
+		_ = json.Unmarshal(out, &decoded)
+		return response.StatusCode, decoded
+	}
+}
+
+// referenceSecurityKeyFactorProof obtains, through the real step-up arms, a
+// proof for purpose bound to the confirmed key factor, and checks the
+// stored proof names that factor.
+func referenceSecurityKeyFactorProof(t *testing.T, ctx context.Context, f liveStores, post func(string, map[string]string, any) (int, map[string]json.RawMessage), origin, csrf string, purpose proofauth.Purpose, factor string, user identity.UserID, signer *ecdsa.PrivateKey, credential []byte, key string, counter uint32) string {
+	t.Helper()
+	host, err := url.Parse(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stepUpHeaders := map[string]string{"Origin": origin, "X-CSRF-Token": csrf, "X-MFA-Variant": "step-up"}
+	optionsHeaders := map[string]string{"Idempotency-Key": key}
+	for name, value := range stepUpHeaders {
+		optionsHeaders[name] = value
+	}
+	code, options := post("/v1/mfa/security-key-assert-options", optionsHeaders, map[string]any{"purpose": string(purpose), "factorID": factor})
+	var command string
+	var delivered struct {
+		PublicKey struct {
+			Challenge        string `json:"challenge"`
+			AllowCredentials []struct {
+				ID string `json:"id"`
+			} `json:"allowCredentials"`
+		} `json:"publicKey"`
+	}
+	if code != http.StatusOK || json.Unmarshal(options["commandID"], &command) != nil || json.Unmarshal(options["options"], &delivered) != nil || delivered.PublicKey.Challenge == "" ||
+		len(delivered.PublicKey.AllowCredentials) != 1 || delivered.PublicKey.AllowCredentials[0].ID != base64.RawURLEncoding.EncodeToString(credential) {
+		t.Fatal("the step-up options did not bind the confirmed key", code, string(options["error"]))
+	}
+	verifyCommand, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertion := referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), counter)
+	code, verified := post("/v1/mfa/security-key-assert-verify", stepUpHeaders, map[string]any{"commandID": string(verifyCommand), "optionsCommandID": command, "response": json.RawMessage(assertion), "purpose": string(purpose), "factorID": factor})
+	var proof string
+	if code != http.StatusOK || json.Unmarshal(verified["proofID"], &proof) != nil || proof != string(verifyCommand) {
+		t.Fatal("the step-up did not issue a proof", code, string(verified["error"]))
+	}
+	var target string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT target_factor_id FROM identity_mfa.security_key_factor_verifications WHERE proof_id=$1 AND organization_id IS NULL AND used_command_id IS NULL`, proof).Scan(&target); err != nil || target != factor {
+		t.Fatal("the proof is not bound to the key", target, err)
+	}
+	return proof
 }

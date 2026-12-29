@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- `SecurityKeyConfiguration.Disable` selects the account holder's own MFA
+  disable over their sole confirmed security key, keeping the emailed
+  password reset as the recovery path. It requires
+  `StepUp.Native.Disable`, which requires it, and the removal history,
+  selected or retained. The security-key factor history gains versions 58
+  to 60 (expand, validate, cutover), and the disable session disposition
+  joins the removal's. Initialize refuses the disable until the cutover
+  has left validated canonical CHECKs admitting identity.mfa.disable.
+  `FeatureSet.MFASecurityKeyDisable` returns it.
+  `HTTPMFADisableConfiguration.SecurityKeyDisable` routes security-key
+  proofs on the disable route. Without `MFAEnrollment.Disable` the route
+  is security-key only, with the relying party's origins. Its proof-age
+  bound is the stricter of the two owners'. `HTTPMFASecurityKeyStepUpConfiguration`
+  admits identity.mfa.disable when the disable is selected, and
+  `RetainSecurityKeyDisableHistory` keeps the history when it is
+  deselected.
+
 - Breaking: readiness now also checks guarded triggers. Each must be
   attached, enabled for ordinary sessions, unconditional and argument-free,
   and still call its guard function with its timing, events and UPDATE OF

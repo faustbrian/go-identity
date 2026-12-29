@@ -284,6 +284,8 @@ type featureState struct {
 	securityKeyStepUp                  *mfapg.SecurityKeyActiveStepUpService
 	securityKeyRemoval                 *mfapg.SecurityKeyFactorUpdateService
 	retainSecurityKeyRemovalHistory    bool
+	securityKeyDisable                 *mfapg.SecurityKeyDisableService
+	retainSecurityKeyDisableHistory    bool
 	securityKeyCompletion              *passwordpg.SecurityKeyCompletionService
 	retainSecurityKeyEnrollmentHistory bool
 	retainSecurityKeyStepUpHistory     bool
@@ -530,7 +532,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := validateEmailSelection(c); err != nil {
 		return err
 	}
-	if c.HTTPMFADisable != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.Disable == nil || c.Session == nil) {
+	if c.HTTPMFADisable != nil && (!c.HTTPMFADisable.SecurityKeyDisable && (c.MFAEnrollment == nil || c.MFAEnrollment.Disable == nil) || c.HTTPMFADisable.SecurityKeyDisable && (c.SecurityKeys == nil || c.SecurityKeys.Disable == nil) || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_disable"}
 	}
 	if c.HTTPMFAFactorUpdate != nil && (!c.HTTPMFAFactorUpdate.SecurityKeyRemoval && (c.MFAEnrollment == nil || c.MFAEnrollment.FactorManagement == nil) || c.HTTPMFAFactorUpdate.SecurityKeyRemoval && (c.SecurityKeys == nil || c.SecurityKeys.Removal == nil) || c.Session == nil) {
@@ -1274,6 +1276,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	securityKeyRemovalOwner, err := composeSecurityKeyRemoval(c, d, securityKeyStepUpOwner, resetOwner)
+	if err != nil {
+		return err
+	}
+	if err := validateSecurityKeyDisableSelection(c); err != nil {
+		return err
+	}
+	securityKeyDisableOwner, err := composeSecurityKeyDisable(c, d, securityKeyStepUpOwner, resetOwner)
 	if err != nil {
 		return err
 	}
@@ -2053,7 +2062,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	migrationConfig.mfaEnrollment = mfaEnrollmentOwner != nil
-	httpMFADisable, err := composeMFADisableHTTP(c, d, mfaEnrollmentOwner, s.httpRate)
+	httpMFADisable, err := composeMFADisableHTTP(c, d, mfaEnrollmentOwner, securityKeyDisableOwner, s.httpRate)
 	if err != nil {
 		return err
 	}
@@ -2102,7 +2111,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	httpMFASecurityKeyStepUp, err := composeMFASecurityKeyStepUpHTTP(c, securityKeyStepUpOwner, securityKeyRemovalOwner, s.httpRate)
+	httpMFASecurityKeyStepUp, err := composeMFASecurityKeyStepUpHTTP(c, securityKeyStepUpOwner, securityKeyRemovalOwner, securityKeyDisableOwner, s.httpRate)
 	if err != nil {
 		return err
 	}
@@ -2529,6 +2538,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.retainSecurityKeyStepUpHistory = c.RetainSecurityKeyStepUpHistory || securityKeyStepUpOwner != nil
 	s.features.securityKeyRemoval = securityKeyRemovalOwner
 	s.features.retainSecurityKeyRemovalHistory = c.RetainSecurityKeyRemovalHistory || securityKeyRemovalOwner != nil
+	s.features.securityKeyDisable = securityKeyDisableOwner
+	s.features.retainSecurityKeyDisableHistory = c.RetainSecurityKeyDisableHistory || securityKeyDisableOwner != nil
 	if securityKeyCompletionOwner != nil {
 		s.features.securityKeyCompletion = securityKeyCompletionOwner
 	}
@@ -2793,6 +2804,13 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		// Factor-management step-up proofs and removals wait for validated
 		// target CHECKs and the removal effect table.
 		if err := (StoreSet{state: s}).requireSecurityKeyRemovalMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.securityKeyDisable != nil {
+		// Disable-purpose step-up proofs and disables wait for the cutover,
+		// which leaves the canonical CHECKs admitting disable.
+		if err := (StoreSet{state: s}).requireSecurityKeyDisableMigrations(w); err != nil {
 			return err
 		}
 	}

@@ -2870,7 +2870,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		} else if fixture.phone {
 			// The verified-phone owner offers the key; email login keeps TOTP.
 			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
-		} else if fixture.adminReset || fixture.removal && !fixture.removalKeysOnly {
+		} else if fixture.adminReset || fixture.removal && !fixture.removalKeysOnly || fixture.disable && !fixture.disableKeysOnly {
 			// The key owner signs in with its key; the reset's administrator
 			// and approver sign in with TOTP, which administrative reset needs.
 			configureReferencePasswordMFA(t, &c, origin)
@@ -2884,6 +2884,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if fixture.removal {
 			configureReferenceSecurityKeyRemoval(t, &c, origin, fixture.removalKeysOnly)
+		}
+		if fixture.disable {
+			configureReferenceSecurityKeyDisable(t, &c, origin, fixture.disableKeysOnly)
 		}
 	}
 	if extensions.adminMFARecoveryIssueHTTP {
@@ -4634,6 +4637,9 @@ END $$`); err != nil {
 		if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.removal {
 			proveReferenceSecurityKeyRemovalReadiness(t, ctx, f, features, fixture)
 		}
+		if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.disable {
+			proveReferenceSecurityKeyDisableReadiness(t, ctx, f, features, fixture)
+		}
 	}
 	if witness := extensions.oauthDynamicRegistration; witness != nil {
 		witness.provisionAndCheckAdmission(t, ctx, c, deps, features, workerConfigs)
@@ -5589,7 +5595,7 @@ END $$`); err != nil {
 			t.Fatal("lifecycle selected unrelated password transport")
 		}
 	}
-	if extensions.disableHTTP {
+	if extensions.disableHTTP || c.HTTPMFADisable != nil && c.HTTPMFADisable.SecurityKeyDisable {
 		wantOperations++
 		if !seen["identity.mfa.disable"] {
 			t.Fatal("selected disable HTTP route missing")
