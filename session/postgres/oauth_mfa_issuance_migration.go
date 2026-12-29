@@ -27,6 +27,12 @@ import (
 // in its own transaction, and cutover drops the predecessor. Each runs under a
 // 2s lock timeout; there is no destructive down migration.
 // RequireOAuthMFAIssuanceSchema refuses startup until the purposes are live.
+//
+// Deprecated: its cutover drops whichever single other purpose constraint
+// exists, so an expansion that replaces the predecessor between expand and
+// cutover loses its purposes. Use OAuthMFAIssuanceV2MigrationSource, whose
+// cutover drops only the predecessor its expansion recorded. These steps stay
+// unchanged for databases that already applied them.
 type OAuthMFAIssuanceMigrationSource struct {
 	Schema                                     string
 	Version, ValidationVersion, CutoverVersion migrations.Version
@@ -163,7 +169,7 @@ func RequireOAuthMFAIssuanceSchema(ctx context.Context, pool *database.Pool, sch
 	if !ready || len(definitions) != 1 {
 		return identity.ForbiddenError{}
 	}
-	admitted, ok := parsePurposeCheck(definitions[0])
+	admitted, ok := ParseCheckValueSet(definitions[0], "purpose")
 	if !ok {
 		return identity.ForbiddenError{}
 	}
@@ -182,11 +188,19 @@ func oauthMFAIssuanceReadFailure(ctx context.Context) error {
 	return identity.UnavailableError{}
 }
 
-// parsePurposeCheck accepts only pg_get_constraintdef's rendering of a
-// disjunction of purpose = 'x'::text and purpose = ANY (ARRAY['x'::text, ...])
-// terms, with any parenthesization, and returns the admitted purposes. Every
-// other token (AND, NOT, <>, IS, other columns, NOT VALID) refuses.
-func parsePurposeCheck(definition string) (map[string]struct{}, bool) {
+// ParseCheckValueSet reads the set of values a text CHECK constraint admits
+// for column, failing closed. It accepts only pg_get_constraintdef's
+// rendering of a disjunction of column = 'x'::text and
+// column = ANY (ARRAY['x'::text, ...]) terms, with any parenthesization, as
+// the identity migration histories install them, and returns the admitted
+// values with ok. Every other shape (AND, NOT, <>, IS, other columns, casts,
+// collations, NOT VALID) returns ok false, even when it names every value,
+// so readiness checks built on it cannot be satisfied by an exclusion. column
+// must be a plain lower-case identifier.
+func ParseCheckValueSet(definition, column string) (map[string]struct{}, bool) {
+	if !plainColumn(column) {
+		return nil, false
+	}
 	rest, found := strings.CutPrefix(definition, "CHECK ")
 	if !found {
 		return nil, false
@@ -195,7 +209,7 @@ func parsePurposeCheck(definition string) (map[string]struct{}, bool) {
 	if !ok {
 		return nil, false
 	}
-	p := purposeCheckParser{tokens: tokens, admitted: map[string]struct{}{}}
+	p := purposeCheckParser{tokens: tokens, column: column, admitted: map[string]struct{}{}}
 	if !p.disjunction() || p.at != len(p.tokens) {
 		return nil, false
 	}
@@ -252,8 +266,21 @@ func purposeCheckTokens(s string) ([]string, bool) {
 
 type purposeCheckParser struct {
 	tokens   []string
+	column   string
 	at       int
 	admitted map[string]struct{}
+}
+
+func plainColumn(column string) bool {
+	if column == "" || column[0] < 'a' || column[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(column); i++ {
+		if c := column[i]; (c < 'a' || c > 'z') && c != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *purposeCheckParser) accept(token string) bool {
@@ -280,7 +307,7 @@ func (p *purposeCheckParser) term() bool {
 	if p.accept("(") {
 		return p.disjunction() && p.accept(")")
 	}
-	if !p.accept("purpose") || !p.accept("=") {
+	if !p.accept(p.column) || !p.accept("=") {
 		return false
 	}
 	if !p.accept("ANY") {

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add OAuthMFAIssuanceV2MigrationSource: the OAuth MFA issuance purposes
+  under `session_issuances_purpose_oauth_mfa_v2`. Its expansion records the
+  predecessor it extended, and cutover drops only that predecessor, refusing
+  unchanged when another expansion replaced it in between.
+- Add ParseCheckValueSet: the fail-closed reader of a text CHECK's admitted
+  values behind RequireOAuthMFAIssuanceSchema, exported for readiness checks
+  on other columns. Only equality and `= ANY (ARRAY[...])` disjunctions
+  parse; any other shape refuses.
+- Deprecate OAuthMFAIssuanceMigrationSource in favour of
+  OAuthMFAIssuanceV2MigrationSource: its cutover drops whichever single
+  other purpose constraint exists. Its steps are unchanged.
 - Add OAuthMFAIssuanceMigrationSource: extends the sole session_issuances
   purpose constraint, which must already admit `identity.oauth.callback`,
   with the four MFA completion purposes under

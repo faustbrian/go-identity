@@ -55,17 +55,17 @@ func TestOAuthMFAIssuanceMigrationStages(t *testing.T) {
 func TestParsePurposeCheckFailsClosed(t *testing.T) {
 	all := "'identity.oauth.callback'::text, 'identity.mfa.totp-verify'::text, 'identity.mfa.otp-verify'::text, 'identity.mfa.recovery-use'::text, 'identity.mfa.security-key-assert-verify'::text"
 	accepted := map[string]int{
-		"CHECK ((purpose = ANY (ARRAY[" + all + "])))":                                                                                    5,
+		"CHECK ((purpose = ANY (ARRAY[" + all + "])))": 5,
 		"CHECK (((purpose = ANY (ARRAY['identity.session.issue'::text, 'it''s'::text])) OR (purpose = 'identity.oauth.callback'::text)))": 3,
 		"CHECK ((((purpose = 'a'::text) OR (purpose = 'b'::text)) OR (purpose = ANY (ARRAY['c'::text]))))":                                3,
 	}
 	for definition, want := range accepted {
-		got, ok := parsePurposeCheck(definition)
+		got, ok := ParseCheckValueSet(definition, "purpose")
 		if !ok || len(got) != want {
 			t.Fatal("installed purpose CHECK shape refused", definition, got)
 		}
 	}
-	if got, _ := parsePurposeCheck("CHECK ((purpose = ANY (ARRAY['it''s'::text])))"); len(got) != 1 {
+	if got, _ := ParseCheckValueSet("CHECK ((purpose = ANY (ARRAY['it''s'::text])))", "purpose"); len(got) != 1 {
 		t.Fatal("doubled quote not decoded")
 	} else if _, ok := got["it's"]; !ok {
 		t.Fatal("doubled quote not decoded", got)
@@ -83,8 +83,18 @@ func TestParsePurposeCheckFailsClosed(t *testing.T) {
 		"(purpose = 'a'::text)",
 		"CHECK ((purpose = 'a'::text) OR)",
 	} {
-		if got, ok := parsePurposeCheck(definition); ok || got != nil {
+		if got, ok := ParseCheckValueSet(definition, "purpose"); ok || got != nil {
 			t.Fatal("purpose CHECK shape admitted", definition, got)
+		}
+	}
+	// The column is a parameter: another column's terms, or an invalid column
+	// name, refuse.
+	if got, ok := ParseCheckValueSet("CHECK ((origin_purpose = 'identity.oauth.callback'::text))", "origin_purpose"); !ok || len(got) != 1 {
+		t.Fatal("origin_purpose CHECK refused", got)
+	}
+	for _, column := range []string{"origin_purpose", "", "Purpose", "purpose)", "1purpose"} {
+		if got, ok := ParseCheckValueSet("CHECK ((purpose = 'a'::text))", column); ok || got != nil {
+			t.Fatal("CHECK admitted for another or invalid column", column, got)
 		}
 	}
 }
