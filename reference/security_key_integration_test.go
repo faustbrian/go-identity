@@ -259,6 +259,13 @@ func seedReferenceConfirmedSecurityKeyWith(t *testing.T, ctx context.Context, f 
 // with the account's other factors and revoked its credential in one commit.
 func requireReferenceSecurityKeyReset(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, credentialID []byte, reset identity.CommandID) {
 	t.Helper()
+	requireReferenceSecurityKeyResetFor(t, ctx, f, user, credentialID, reset, "example.com", 2)
+}
+
+// requireReferenceSecurityKeyResetFor checks the reset under relying party
+// rpID, where the revoked credential reaches revokedVersion.
+func requireReferenceSecurityKeyResetFor(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, credentialID []byte, reset identity.CommandID, rpID string, revokedVersion int) {
+	t.Helper()
 	var active, confirmed, pending, references, effects, credentialVersion int
 	var keyed bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT a.active_factors,
@@ -266,12 +273,12 @@ func requireReferenceSecurityKeyReset(t *testing.T, ctx context.Context, f liveS
 (SELECT count(*) FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2),
 (SELECT count(*) FROM identity_mfa.factor_references WHERE tenant_id=$1 AND user_id=$2 AND method='security-key'),
 (SELECT count(*) FROM webauthn.effects WHERE tenant_id=$1 AND user_id=$2 AND purpose='identity.admin.mfa-reset' AND command_id=$4),
-(SELECT COALESCE(record->>'PublicKey','')<>'' FROM webauthn.credentials WHERE rp_id='example.com' AND credential_id=$3),
-(SELECT version::integer FROM webauthn.credentials WHERE rp_id='example.com' AND credential_id=$3)
-FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2`, otpTenant, string(user), credentialID, string(reset)).Scan(&active, &confirmed, &pending, &references, &effects, &keyed, &credentialVersion); err != nil {
+(SELECT COALESCE(record->>'PublicKey','')<>'' FROM webauthn.credentials WHERE rp_id=$5 AND credential_id=$3),
+(SELECT version::integer FROM webauthn.credentials WHERE rp_id=$5 AND credential_id=$3)
+FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2`, otpTenant, string(user), credentialID, string(reset), rpID).Scan(&active, &confirmed, &pending, &references, &effects, &keyed, &credentialVersion); err != nil {
 		t.Fatal(err)
 	}
-	if active != 0 || confirmed != 0 || pending != 0 || references != 1 || effects != 1 || keyed || credentialVersion != 2 {
+	if active != 0 || confirmed != 0 || pending != 0 || references != 1 || effects != 1 || keyed || credentialVersion != revokedVersion {
 		t.Fatal("Reference reset did not erase the security key and revoke its credential", active, confirmed, pending, references, effects, keyed, credentialVersion)
 	}
 }

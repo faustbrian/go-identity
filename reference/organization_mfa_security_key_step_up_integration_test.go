@@ -22,6 +22,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
+	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -62,6 +63,18 @@ func TestReferencePostgresOrganizationSecurityKeyStepUpDeletionHTTPS(t *testing.
 	}
 }
 
+// TestReferencePostgresOrganizationSecurityKeyStepUpAdminResetHTTPS proves
+// that removing a confirmed security key through its native path, the
+// two-person administrative MFA reset, refuses a proof the key issued
+// before removal: the owner's archive answers 403 and leaves it unused.
+func TestReferencePostgresOrganizationSecurityKeyStepUpAdminResetHTTPS(t *testing.T) {
+	p := &referenceSecurityKeyAssertionFixture{organizationStepUp: true, adminReset: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, mfaEnrollment: true, activeStepUp: true, securityKeyAssertion: p, organization: true}, true)
+	if !p.organizationStepUpProven {
+		t.Fatal("the security-key admin reset journey was not reached")
+	}
+}
+
 // configureReferenceOrganizationSecurityKeyStepUp selects the security-key
 // step-up for archive and restore, its HTTP arms and the owner profiles:
 // the action audiences are the step-up's own, which its proofs carry.
@@ -79,7 +92,14 @@ func configureReferenceOrganizationSecurityKeyStepUp(t *testing.T, c *reference.
 	if c.Organization.Deletion != nil {
 		actions = append(actions, proofauth.Purpose(organization.Delete))
 	}
-	const audience = "reference-organization-security-key"
+	audience := "reference-organization-security-key"
+	if c.MFAEnrollment != nil && c.MFAEnrollment.ActiveStepUp != nil {
+		// A graph that also composes the TOTP step-up gives it the same
+		// owner actions, and both step-ups one audience, which the actions'
+		// shared profiles require.
+		audience = c.MFAEnrollment.ActiveStepUp.Audience
+		c.MFAEnrollment.ActiveStepUp.OrganizationActions = slices.Clone(actions)
+	}
 	selectReferenceSecurityKeyStepUp(t, c, host, origin, actions, audience)
 	primary := func(op organization.Operation) passwordpg.ActionPrimaryConfig {
 		return passwordpg.ActionPrimaryConfig{Action: string(op), Audience: audience, MaximumAge: 2 * time.Minute, Transport: session.CredentialBearer}
@@ -106,7 +126,7 @@ func configureReferenceOrganizationSecurityKeyStepUp(t *testing.T, c *reference.
 // proveReferenceOrganizationSecurityKeyStepUp runs the step-up journey on
 // the security-key completed session: cookies and its synchronizer for the
 // step-up arms, the same token as bearer for the organization actions.
-func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, issued []*http.Cookie, csrf string, signer *ecdsa.PrivateKey, credential []byte) {
+func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, issued []*http.Cookie, csrf string, signer *ecdsa.PrivateKey, credential []byte, adminReset *referenceAdminMFARecoveryIssuePolicy) {
 	t.Helper()
 	host, err := url.Parse(origin)
 	if err != nil {
@@ -239,6 +259,13 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 		}
 		return n
 	}
+	if adminReset != nil {
+		proveReferenceOrganizationSecurityKeyAdminReset(t, ctx, f, config, features, workers, messages, client, base, origin, user, credential, adminReset, stepUp, used,
+			func(org organization.ID, version uint64, proof, key string) (int, organizationhttp.MutationResponse) {
+				return mutate("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": version, "reason": "operator-request", "proofID": proof}, key)
+			}, create)
+		return
+	}
 	a := create("Security Key Owner A", "security-key-owner-a")
 	b := create("Security Key Owner B", "security-key-owner-b")
 	lifecycle := func(op organization.Operation, org organization.ID, version uint64, proof, key string) (int, organizationhttp.MutationResponse) {
@@ -326,6 +353,108 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 	var ownerRole, memberRole string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(a.OrganizationID), string(user), string(member.user)).Scan(&ownerRole, &memberRole); err != nil || ownerRole != "member" || memberRole != "owner" {
 		t.Fatal("ownership did not move", ownerRole, memberRole, err)
+	}
+}
+
+// proveReferenceOrganizationSecurityKeyAdminReset issues an archive proof,
+// removes the confirmed key through the native two-person administrative
+// MFA reset, and shows the archive refuses the proof with 403 and leaves it
+// unused. The administrator and approver are genuine humans through MFA.
+func proveReferenceOrganizationSecurityKeyAdminReset(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, credential []byte,
+	policy *referenceAdminMFARecoveryIssuePolicy, stepUp func(organization.Operation, organization.ID, string) string, used func(string) int,
+	archive func(organization.ID, uint64, string, string) (int, organizationhttp.MutationResponse), create func(string, string) organizationhttp.MutationResponse) {
+	t.Helper()
+	reset, err := features.AdminMFAReset()
+	if err != nil {
+		t.Fatal("selected native reset unavailable", err)
+	}
+	sessions, err := features.Sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	org := create("Security Key Reset Organization", "security-key-reset")
+	proof := stepUp(organization.Archive, org.OrganizationID, "org-security-key-reset-archive")
+	transport := *client
+	transport.Jar = nil
+	administratorCookies, administratorCSRF := referenceAdminThroughMFA(t, ctx, &transport, base, origin, features, workers, messages, "sk-reset-administrator", "synthetic-registration-password", nil, nil)
+	approverCookies, approverCSRF := referenceAdminThroughMFA(t, ctx, &transport, base, origin, features, workers, messages, "sk-reset-approver", "synthetic-registration-password", nil, nil)
+	administrator := organizationHumanFromSession(t, ctx, sessions, administratorCookies, administratorCSRF)
+	approver := organizationHumanFromSession(t, ctx, sessions, approverCookies, approverCSRF)
+	if administrator.user == approver.user || administrator.user == user || approver.user == user {
+		t.Fatal("the reset needs an independent administrator and approver")
+	}
+	policy.administrator, policy.approver, policy.target = administrator.user, approver.user, user
+	request := func(cookies []*http.Cookie, rawCSRF string) (session.GetRequest, session.CSRFToken) {
+		t.Helper()
+		token, err := session.ParseToken(cookies[0].Value)
+		if err != nil {
+			t.Fatal("parse native cookie")
+		}
+		credential, err := session.NewCredential(session.CredentialCookie, token)
+		if err != nil {
+			t.Fatal("retain native credential")
+		}
+		csrf, err := session.ParseCSRFToken(rawCSRF)
+		if err != nil {
+			t.Fatal("parse native synchronizer")
+		}
+		return session.GetRequest{TenantID: otpTenant, Credential: credential}, csrf
+	}
+	administratorRequest, administratorSync := request(administratorCookies, administratorCSRF)
+	approverRequest, approverSync := request(approverCookies, approverCSRF)
+	key := func(text string) identity.IdempotencyKey {
+		t.Helper()
+		key, err := identity.NewIdempotencyKey([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	var identifier identity.IdentifierID
+	var factorWire, identifierWire, verificationWire, userAuthorityWire, identifierAuthorityWire, credentialAuthorityWire string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT i.identifier_id,a.version::text,i.version::text,i.verification_version::text,u.authority_version::text,u.identifier_version::text,u.credential_version::text
+FROM identity_mfa.factor_authorities a JOIN identity.users u USING(tenant_id,user_id)
+JOIN identity.identifiers i USING(tenant_id,user_id)
+WHERE a.tenant_id=$1 AND a.user_id=$2 AND i.kind='email' AND i.verified AND i.verification_state=2`,
+		otpTenant, string(user)).Scan(&identifier, &factorWire, &identifierWire, &verificationWire, &userAuthorityWire, &identifierAuthorityWire, &credentialAuthorityWire); err != nil {
+		t.Fatal("observe the key owner's factor and verified channel authority", err)
+	}
+	version := func(value string) uint64 { return parseReferenceAdminMFARecoveryVersion(t, value) }
+	factorVersion := version(factorWire)
+	recovery, err := kernel.NewAdminMFAResetRecoveryChannel(otpTenant, user, kernel.VerifiedIdentifierAdmission{
+		IdentifierID: identifier, Kind: identity.IdentifierEmail, IdentifierVersion: version(identifierWire), VerificationVersion: version(verificationWire),
+		User: kernel.UserAuthorityAdmission{UserAuthorityVersion: version(userAuthorityWire), IdentifierAuthorityVersion: version(identifierAuthorityWire), CredentialAuthorityVersion: version(credentialAuthorityWire)},
+	})
+	if err != nil {
+		t.Fatal("select the verified recovery channel", err)
+	}
+	intent, err := mfa.NewAdminMFAResetIntent(mfa.AdminMFAResetIntentSpec{
+		TenantID: otpTenant, UserID: user, AdministratorID: identity.ActorID(administrator.user), ApproverID: identity.ActorID(approver.user),
+		Target: mfa.AllFactors, ExpectedAuthorityVersion: factorVersion, Reason: "independently approved security-key removal",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitReferenceAdminMFARecoveryIssueSetupBudget(t, ctx, config)
+	approval, err := reset.Capture(ctx, approverRequest, approverSync, key("sk-reset-approval"), intent)
+	if err != nil {
+		t.Fatal("capture the independent reset approval", err)
+	}
+	var keyVersion int
+	host, err := url.Parse(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT version::integer FROM webauthn.credentials WHERE rp_id=$1 AND credential_id=$2`, host.Hostname(), credential).Scan(&keyVersion); err != nil {
+		t.Fatal("read the key's credential version", err)
+	}
+	result, err := reset.Execute(ctx, administratorRequest, administratorSync, key("sk-reset"), intent, approval, recovery)
+	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.AuthorityVersion != factorVersion+1 {
+		t.Fatal("the native reset did not remove the key", err)
+	}
+	requireReferenceSecurityKeyResetFor(t, ctx, f, user, credential, result.CommandID, host.Hostname(), keyVersion+1)
+	if code, out := archive(org.OrganizationID, org.AfterVersion, proof, "org-security-key-reset-archive-removed"); code != http.StatusForbidden || out.Committed || used(proof) != 0 {
+		t.Fatal("a proof of a removed security key archived the organization or was consumed", code, out.Error)
 	}
 }
 

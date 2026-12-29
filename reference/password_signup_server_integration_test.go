@@ -1513,9 +1513,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = adminSessionRevokeAllPolicy
 	}
 	var adminMFARecoveryIssuePolicy *referenceAdminMFARecoveryIssuePolicy
-	if extensions.adminMFARecoveryIssueGo {
+	securityKeyAdminReset := extensions.securityKeyAssertion != nil && extensions.securityKeyAssertion.adminReset
+	if extensions.adminMFARecoveryIssueGo || securityKeyAdminReset {
 		adminMFARecoveryIssuePolicy = &referenceAdminMFARecoveryIssuePolicy{}
 		selectedAuthorization = adminMFARecoveryIssuePolicy
+	}
+	if securityKeyAdminReset {
+		extensions.securityKeyAssertion.adminResetPolicy = adminMFARecoveryIssuePolicy
 	}
 	var apiKeyDeleteExpiredPolicy *referenceAPIKeyDeleteExpiredPolicy
 	if extensions.apiKeyDeleteExpiredHTTPS {
@@ -1619,7 +1623,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	// The user-anonymization policy already delegates organization actions to
 	// referenceOrganizationPolicy, so it stays selected with organizations.
-	if (extensions.organization || extensions.organizationBearerSelection() || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil) && userAnonymizationPolicy == nil {
+	// The security-key reset policy delegates organization actions itself.
+	if (extensions.organization || extensions.organizationBearerSelection() || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil) && userAnonymizationPolicy == nil && !securityKeyAdminReset {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
 	if extensions.organizationFields != nil {
@@ -2501,7 +2506,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	// Several genuine TOTP completions of one user exceed the native
 	// five-command credential-mutation budget; let them expire on its
 	// supported short window, as the recovery-issue fixture does.
-	if extensions.adminMFARecoveryIssueGo || extensions.mfaSelfRevoke != nil {
+	if extensions.adminMFARecoveryIssueGo || extensions.mfaSelfRevoke != nil || securityKeyAdminReset {
 		configureReferenceAdminMFARecoveryIssueSetupBudget(t, &c)
 	}
 	if extensions.mfaEnrollment || extensions.passkeyTOTP {
@@ -2829,6 +2834,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.adminMFARecoveryIssueGo {
 		configureReferenceAdminMFARecoveryIssueGo(t, &c, origin)
+	} else if securityKeyAdminReset {
+		configureReferenceAdminMFAResetGo(t, &c)
 	}
 	if extensions.securityKeys {
 		c.SecurityKeys = &reference.SecurityKeyConfiguration{PolicyID: "reference-security-keys", PolicyVersion: c.OTP.RequestKeys.Policy.PolicyVersion}
@@ -2861,6 +2868,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			// Configured with the username owner below.
 		} else if fixture.phone {
 			// The verified-phone owner offers the key; email login keeps TOTP.
+			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
+		} else if fixture.adminReset {
+			// The key owner signs in with its key; the reset's administrator
+			// and approver sign in with TOTP, which administrative reset needs.
+			configureReferencePasswordMFA(t, &c, origin)
+			c.PasswordSignin.MFA.AllowedMethods = []string{"totp", "security-key"}
 			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
 		} else {
 			configureReferenceSecurityKeyAssertion(t, &c, origin)
@@ -9037,7 +9050,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceOrganizationMFAOTPBearerSelection(t, ctx, f, c, deps, workerConfigs, config, workers, origin, messages, user, factor, address)
 		}
 	}
-	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, changeJourney, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)
+	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, changeJourney, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil || extensions.securityKeyAssertion != nil && extensions.securityKeyAssertion.adminReset, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
 	}

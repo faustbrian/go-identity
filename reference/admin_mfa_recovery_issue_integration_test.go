@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,6 +40,28 @@ func parseReferenceAdminMFARecoveryVersion(t *testing.T, value string) uint64 {
 	return version
 }
 
+// configureReferenceAdminMFAResetGo selects the native Go two-person
+// administrative MFA reset with its pending reset consumer manifest.
+func configureReferenceAdminMFAResetGo(t *testing.T, c *reference.StoreConfiguration) {
+	t.Helper()
+	query := c.OTP.RequestKeys.Policy
+	c.OTP.Coordinator.QueryPolicy, c.OTP.Coordinator.AdmissionPolicy = &query, &query
+	contracts := make(map[string]kernel.StatusConsumerContract)
+	for _, owner := range identity.FactorResetConsumers() {
+		contracts[owner] = kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{1}}
+	}
+	cascade, err := kernel.NewFactorResetCascadePolicy(kernel.FactorResetCascadeConfig{
+		PolicyVersion: 1, MaximumDuration: time.Hour, ConsumerContracts: contracts,
+	})
+	if err != nil {
+		t.Fatal("configure pending reset consumer manifest", err)
+	}
+	c.AdminMFAReset = &reference.AdminMFAResetConfiguration{
+		PolicyID: "reference-admin-mfa-reset", PolicyVersion: 9, AuditRetentionVersion: 1,
+		ApprovalTTL: 5 * time.Minute, Cascade: cascade,
+	}
+}
+
 // This is deployment authorization only. Native owners must independently
 // authenticate both humans, retain approvals, and establish committed reset.
 type referenceAdminMFARecoveryIssuePolicy struct {
@@ -54,6 +77,10 @@ func (p *referenceAdminMFARecoveryIssuePolicy) Decide(ctx context.Context, c aut
 	case "identity.mfa.admin-reset-approval", "identity.mfa.admin-recovery-issue-approval":
 		actor = p.approver
 	default:
+		// A graph with organizations keeps their policy for their actions.
+		if strings.HasPrefix(string(r.Action), "identity.organization.") {
+			return (referenceOrganizationPolicy{}).Decide(ctx, c)
+		}
 		return (referenceRegistrationPolicy{}).Decide(ctx, c)
 	}
 	if err := ctx.Err(); err != nil {
@@ -72,22 +99,7 @@ func (p *referenceAdminMFARecoveryIssuePolicy) Decide(ctx context.Context, c aut
 
 func configureReferenceAdminMFARecoveryIssueGo(t *testing.T, c *reference.StoreConfiguration, origin string) {
 	t.Helper()
-	query := c.OTP.RequestKeys.Policy
-	c.OTP.Coordinator.QueryPolicy, c.OTP.Coordinator.AdmissionPolicy = &query, &query
-	contracts := make(map[string]kernel.StatusConsumerContract)
-	for _, owner := range identity.FactorResetConsumers() {
-		contracts[owner] = kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{1}}
-	}
-	cascade, err := kernel.NewFactorResetCascadePolicy(kernel.FactorResetCascadeConfig{
-		PolicyVersion: 1, MaximumDuration: time.Hour, ConsumerContracts: contracts,
-	})
-	if err != nil {
-		t.Fatal("configure pending reset consumer manifest", err)
-	}
-	c.AdminMFAReset = &reference.AdminMFAResetConfiguration{
-		PolicyID: "reference-admin-mfa-reset", PolicyVersion: 9, AuditRetentionVersion: 1,
-		ApprovalTTL: 5 * time.Minute, Cascade: cascade,
-	}
+	configureReferenceAdminMFAResetGo(t, c)
 	counters := c.PasswordSignup.Counters
 	commandCounters := *counters.CommandCounters
 	commandCounters.Policy, commandCounters.Keys = c.Velocity.Native.Policy, c.Velocity.Native.Keys

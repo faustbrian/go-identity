@@ -80,6 +80,11 @@ type referenceSecurityKeyAssertionFixture struct {
 	// step-up for organization owner actions and runs its journey on the
 	// first security-key session instead of the session journeys.
 	organizationStepUp, organizationStepUpProven bool
+	// adminReset, with organizationStepUp, removes the key through the
+	// native two-person administrative MFA reset after a proof is issued;
+	// adminResetPolicy is the graph's reset authorization.
+	adminReset       bool
+	adminResetPolicy *referenceAdminMFARecoveryIssuePolicy
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -319,7 +324,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		t.Fatal("security-key session delivered no session or CSRF token")
 	}
 	if p.organizationStepUp {
-		proveReferenceOrganizationSecurityKeyStepUp(t, ctx, f, config, features, workers, messages, client, base, origin, user, issued, csrf, signer, credential)
+		proveReferenceOrganizationSecurityKeyStepUp(t, ctx, f, config, features, workers, messages, client, base, origin, user, issued, csrf, signer, credential, p.adminResetPolicy)
 		p.organizationStepUpProven, p.proven = true, true
 		return
 	}
