@@ -256,7 +256,7 @@ func refusingReach(t types.Type, method string, bodies map[*types.Func]bool, lis
 			if hit == "" {
 				continue
 			}
-			if owner != "" && list.exemptField(owner, "json:"+field.Name()) {
+			if owner != "" && list.exemptField(sectionReviewed, owner, "json:"+field.Name()) {
 				continue
 			}
 			if strings.HasPrefix(hit, "(") {

@@ -176,25 +176,29 @@ type allowlist struct {
 	entries  map[string]map[string]bool // section -> type names
 	sections map[string]bool            // sections whose header appears
 	used     map[string]map[string]bool
-	// fields lists, for a [reviewed] entry, the key-rule field paths it
-	// clears; fieldUsed marks those a finding used.
-	fields, fieldUsed map[string]map[string]bool
+	// fields lists, per section and type, the field paths an entry names
+	// with fields=; fieldUsed marks those a finding used. An entry that
+	// names fields clears only those paths and no rule type-wide.
+	fields, fieldUsed map[string]map[string]map[string]bool
 }
 
 func newAllowlist() *allowlist {
-	list := &allowlist{entries: map[string]map[string]bool{}, sections: map[string]bool{}, used: map[string]map[string]bool{}, fields: map[string]map[string]bool{}, fieldUsed: map[string]map[string]bool{}}
+	list := &allowlist{entries: map[string]map[string]bool{}, sections: map[string]bool{}, used: map[string]map[string]bool{}, fields: map[string]map[string]map[string]bool{}, fieldUsed: map[string]map[string]map[string]bool{}}
 	for _, section := range []string{sectionReviewed, sectionBaseline, sectionKeyBaseline, sectionBytesBaseline} {
 		list.entries[section] = map[string]bool{}
 		list.used[section] = map[string]bool{}
+		list.fields[section] = map[string]map[string]bool{}
+		list.fieldUsed[section] = map[string]map[string]bool{}
 	}
 	return list
 }
 
-// exempt reports whether one of sections lists name, and marks the first
-// such entry used.
+// exempt reports whether one of sections lists name type-wide, without
+// fields=, and marks that entry used. The redaction and holder rules
+// exempt this way.
 func (l *allowlist) exempt(name string, sections ...string) bool {
 	for _, section := range sections {
-		if l.entries[section][name] {
+		if l.entries[section][name] && l.fields[section][name] == nil {
 			l.used[section][name] = true
 			return true
 		}
@@ -202,31 +206,34 @@ func (l *allowlist) exempt(name string, sections ...string) bool {
 	return false
 }
 
-// exemptField reports whether name's [reviewed] entry clears the key-rule
-// field path, and marks it used. Only a named path clears; the entry's
-// name alone clears no field.
-func (l *allowlist) exemptField(name, path string) bool {
-	if !l.fields[name][path] {
+// exemptField reports whether name's entry in section names path in its
+// fields=, and marks it used. The key-material rule and the json site
+// check exempt this way; a type's name alone clears no field.
+func (l *allowlist) exemptField(section, name, path string) bool {
+	if !l.fields[section][name][path] {
 		return false
 	}
-	l.fieldUsed[name][path] = true
-	l.used[sectionReviewed][name] = true
+	l.fieldUsed[section][name][path] = true
+	l.used[section][name] = true
 	return true
 }
 
-// lookThrough lists the types the holder rule does not look through.
+// lookThrough lists the types the holder rule does not look through: the
+// ones a type-wide entry exempts from the redaction rules.
 func (l *allowlist) lookThrough() map[string]bool {
 	names := map[string]bool{}
 	for _, section := range []string{sectionReviewed, sectionBaseline} {
 		for name := range l.entries[section] {
-			names[name] = true
+			if l.fields[section][name] == nil {
+				names[name] = true
+			}
 		}
 	}
 	return names
 }
 
-// stale lists every entry, and every [reviewed] field path, no finding
-// used.
+// stale lists every entry, and every field path an entry names, that no
+// finding used.
 func (l *allowlist) stale() []string {
 	var findings []string
 	for section, names := range l.entries {
@@ -236,18 +243,21 @@ func (l *allowlist) stale() []string {
 			}
 		}
 	}
-	for name, paths := range l.fields {
-		for path := range paths {
-			if !l.fieldUsed[name][path] {
-				findings = append(findings, "allowlist entry "+name+" in [reviewed] field "+path+" exempts nothing")
+	for section, names := range l.fields {
+		for name, paths := range names {
+			for path := range paths {
+				if !l.fieldUsed[section][name][path] {
+					findings = append(findings, "allowlist entry "+name+" in "+section+" field "+path+" exempts nothing")
+				}
 			}
 		}
 	}
 	return findings
 }
 
-// grownFrom lists the entries a shrink-only section gained over the base's.
-// A section the base does not have is new and has nothing to compare.
+// grownFrom lists what a shrink-only section gained over the base's: an
+// entry, or a field path in an entry, the base did not list. A section the
+// base does not have is new and has nothing to compare.
 func (l *allowlist) grownFrom(base *allowlist) []string {
 	var findings []string
 	for _, section := range []string{sectionBaseline, sectionKeyBaseline, sectionBytesBaseline} {
@@ -257,6 +267,12 @@ func (l *allowlist) grownFrom(base *allowlist) []string {
 		for name := range l.entries[section] {
 			if !base.entries[section][name] {
 				findings = append(findings, "baseline entry "+name+" in "+section+" is new; a baseline only shrinks, so list it under [reviewed]")
+				continue
+			}
+			for path := range l.fields[section][name] {
+				if !base.fields[section][name][path] {
+					findings = append(findings, "baseline entry "+name+" in "+section+" field "+path+" is new; a baseline only shrinks")
+				}
 			}
 		}
 	}
@@ -264,12 +280,13 @@ func (l *allowlist) grownFrom(base *allowlist) []string {
 }
 
 // readAllowlist reads "importpath.Type reason" lines under section headers.
-// A [reviewed] line may name the key-rule field paths it clears as
-// "importpath.Type fields=Path,Other.Path reason"; a [reviewed] entry
-// clears a key-rule finding only at a path it names. A name may appear in
-// [baseline] and in the key baselines, which serve different rules, and a
-// [reviewed] name may also appear in the key baselines for paths it does
-// not name, but never in [baseline] or twice in one section.
+// An entry may name the field paths it clears, as
+// "importpath.Type fields=Path,Other.Path reason". In [reviewed] that
+// makes it a key-rule entry, which clears only those paths and may sit
+// beside a [baseline] line; a [reviewed] entry without fields clears the
+// redaction rules type-wide and may not. [key-baseline] and
+// [bytes-baseline] entries must name their paths, so a new field in a
+// baselined type is reported. A name appears at most once per section.
 func readAllowlist(r io.Reader) (*allowlist, error) {
 	list := newAllowlist()
 	section := ""
@@ -293,31 +310,36 @@ func readAllowlist(r io.Reader) (*allowlist, error) {
 		}
 		var paths map[string]bool
 		if rest, ok := strings.CutPrefix(reason, "fields="); ok {
-			if section != sectionReviewed {
-				return nil, fmt.Errorf("allowlist line %d names fields outside [reviewed]", line)
+			if section == sectionBaseline {
+				return nil, fmt.Errorf("allowlist line %d names fields in [baseline]", line)
 			}
-			var list string
-			list, reason, _ = strings.Cut(rest, " ")
+			var names string
+			names, reason, _ = strings.Cut(rest, " ")
 			paths = map[string]bool{}
-			for _, path := range strings.Split(list, ",") {
+			for _, path := range strings.Split(names, ",") {
 				if path == "" || paths[path] {
 					return nil, fmt.Errorf("allowlist line %d names an empty or repeated field", line)
 				}
 				paths[path] = true
 			}
+		} else if section == sectionKeyBaseline || section == sectionBytesBaseline {
+			return nil, fmt.Errorf("allowlist line %d lists %s in %s without fields", line, name, section)
 		}
 		if strings.TrimSpace(reason) == "" {
 			return nil, fmt.Errorf("allowlist line %d names %s without a reason", line, name)
 		}
+		typeWideReviewed := func() bool {
+			return list.entries[sectionReviewed][name] && list.fields[sectionReviewed][name] == nil
+		}
 		clash := list.entries[section][name] ||
-			(section == sectionReviewed && list.entries[sectionBaseline][name]) ||
-			(section == sectionBaseline && list.entries[sectionReviewed][name])
+			(section == sectionReviewed && paths == nil && list.entries[sectionBaseline][name]) ||
+			(section == sectionBaseline && typeWideReviewed())
 		if clash {
 			return nil, fmt.Errorf("allowlist line %d repeats %s", line, name)
 		}
 		list.entries[section][name] = true
 		if paths != nil {
-			list.fields[name], list.fieldUsed[name] = paths, map[string]bool{}
+			list.fields[section][name], list.fieldUsed[section][name] = paths, map[string]bool{}
 		}
 	}
 	return list, scanner.Err()
@@ -353,13 +375,13 @@ func check(named, all []*types.Named, list *allowlist, bodies map[*types.Func]bo
 			// material found by name is the strict layer: a leak takes
 			// that path, a gap may sit in [key-baseline]. Bytes found by
 			// type alone may sit in [bytes-baseline] until classified.
-			if list.exemptField(name, f.path) {
+			if list.exemptField(sectionReviewed, name, f.path) {
 				continue
 			}
-			if f.named && !f.leak && list.exempt(name, sectionKeyBaseline) {
+			if f.named && !f.leak && list.exemptField(sectionKeyBaseline, name, f.path) {
 				continue
 			}
-			if !f.named && list.exempt(name, sectionBytesBaseline) {
+			if !f.named && list.exemptField(sectionBytesBaseline, name, f.path) {
 				continue
 			}
 			findings = append(findings, f.String(name))
