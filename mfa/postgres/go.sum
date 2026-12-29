@@ -138,10 +138,14 @@ github.com/faustbrian/go-webauthn v0.0.0-20261228115729-283a31ee7b17 h1:C3T6b0i2
 github.com/faustbrian/go-webauthn v0.0.0-20261228115729-283a31ee7b17/go.mod h1:/4qdtdWsP/+eBzErGncb5qfTjOZvnoSjANmSiSSU+/A=
 github.com/faustbrian/go-webauthn v0.0.0-20261229160512-f0106a33ab02 h1:Aidcy7Ea0SeV1M4B3zsPYp+FPlzHYpZXSHGwYnidz1M=
 github.com/faustbrian/go-webauthn v0.0.0-20261229160512-f0106a33ab02/go.mod h1:/4qdtdWsP/+eBzErGncb5qfTjOZvnoSjANmSiSSU+/A=
+github.com/faustbrian/go-webauthn v0.0.0-20261229185226-e642ab4e996a h1:/ai12YK0QiD/GTZU5Lxkko4E+lAzfQnoligRz2hohTw=
+github.com/faustbrian/go-webauthn v0.0.0-20261229185226-e642ab4e996a/go.mod h1:/4qdtdWsP/+eBzErGncb5qfTjOZvnoSjANmSiSSU+/A=
 github.com/faustbrian/go-webauthn/postgres v0.0.0-20261228115729-283a31ee7b17 h1:GZlmqBpTPnxKeg/TODOVaixAxR2FzhLg9Ay4TupApzc=
 github.com/faustbrian/go-webauthn/postgres v0.0.0-20261228115729-283a31ee7b17/go.mod h1:bSi+bfl38g4mydEMnKxj9KbLBHbjdUPFbTgK81STBOk=
 github.com/faustbrian/go-webauthn/postgres v0.0.0-20261229160512-f0106a33ab02 h1:zTF0l7rME9kFNwNWbmQdbtA2UE+08jEn0z4njqFc96c=
 github.com/faustbrian/go-webauthn/postgres v0.0.0-20261229160512-f0106a33ab02/go.mod h1:bSi+bfl38g4mydEMnKxj9KbLBHbjdUPFbTgK81STBOk=
+github.com/faustbrian/go-webauthn/postgres v0.0.0-20261229185226-e642ab4e996a h1:USEHHFIAsp4Rzy4GikFWNRlky06cRTdEtbgPUw8DqAw=
+github.com/faustbrian/go-webauthn/postgres v0.0.0-20261229185226-e642ab4e996a/go.mod h1:bSi+bfl38g4mydEMnKxj9KbLBHbjdUPFbTgK81STBOk=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/go-logr/logr v1.4.4 h1:tG4xh9yMsRCAiodLVTxyrkzSZ9+o0L1Kg/+cPVcbP/8=
