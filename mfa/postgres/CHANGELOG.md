@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- ReadOAuthSigninCompletableMethods also accepts "recovery-code": an active
+  recovery set of a confirmed TOTP factor with an unconsumed code makes it
+  completable, but only beside another completable offered method, since
+  the OAuth challenge never accepts a recovery code alone.
+
 - ReadOAuthSigninCompletableMethods also accepts "otp": a confirmed OTP
   factor makes it completable. Each factor table is read only when its
   method is offered, so a graph without OTP storage never touches it.

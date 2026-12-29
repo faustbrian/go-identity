@@ -23,11 +23,26 @@ func TestOAuthSigninCompletableMethodsPostgres(t *testing.T) {
 	if got, err := read(user, "totp"); err != nil || !slices.Equal(got, []string{"totp"}) {
 		t.Fatal("a confirmed TOTP factor was not completable", got, err)
 	}
+	// The active set of the confirmed TOTP factor still has an unconsumed
+	// code, so a recovery code is completable beside TOTP, never alone, and
+	// not once that set is retired.
+	if got, err := read(user, "totp", "recovery-code"); err != nil || !slices.Equal(got, []string{"totp", "recovery-code"}) {
+		t.Fatal("a usable recovery set beside TOTP was not completable", got, err)
+	}
+	if got, err := read(user, "recovery-code"); err != nil || len(got) != 0 {
+		t.Fatal("a recovery code alone was completable", got, err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.recovery_sets SET state=3,row_version=row_version+1 WHERE tenant_id='tenant-a' AND user_id=$1 AND state=2`, user); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := read(user, "totp", "recovery-code"); err != nil || !slices.Equal(got, []string{"totp"}) {
+		t.Fatal("a retired recovery set was completable", got, err)
+	}
 	other, _ := f.prepare(t, "identity.password.signup")
 	if got, err := read(other, "totp"); err != nil || len(got) != 0 {
 		t.Fatal("a user without a factor was offered a method", got, err)
 	}
-	for _, offered := range [][]string{{"security-key"}, {"recovery-code"}, {"totp", "totp"}, {"otp", "otp"}, nil} {
+	for _, offered := range [][]string{{"security-key"}, {"totp", "totp"}, {"otp", "otp"}, {"recovery-code", "recovery-code"}, nil} {
 		if got, err := read(user, offered...); err == nil || got != nil {
 			t.Fatal("a method without an OAuth completion was read", offered, got)
 		}
