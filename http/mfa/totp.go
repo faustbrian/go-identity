@@ -165,7 +165,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 	if c.PasskeyPrimary && (c.PasswordPrimary || recovery || otp) || c.PhoneOTPPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.TrustedDevice || recovery || otp) {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	if c.OAuthPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.PhoneOTPPrimary || c.TrustedDevice || recovery || otp || key) {
+	if c.OAuthPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.PhoneOTPPrimary || c.TrustedDevice || recovery || key) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if c.TrustedDevice && (!c.PasswordPrimary || c.PasskeyPrimary || recovery || otp) {
@@ -177,8 +177,11 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 		service = recoveryService
 		operation, path = "identity.mfa.recovery-use", "/v1/mfa/recovery-use"
 	}
+	// Secondary OTP completes a password or, under its own singleton
+	// X-MFA-Variant: oauth arm, an OAuth signin primary.
+	oauthOTP := otp && c.OAuthPrimary
 	if otp {
-		if recovery || !c.PasswordPrimary {
+		if recovery || c.PasswordPrimary == c.OAuthPrimary {
 			return nil, identityhttp.ErrInvalidInput
 		}
 		service = otpService
@@ -287,10 +290,22 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			if _, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			for name := range r.Header {
+			variant := false
+			for name, values := range r.Header {
+				if oauthOTP && strings.EqualFold(name, "X-MFA-Variant") {
+					// The OAuth OTP arm owns exactly the singleton "oauth" value.
+					if variant || len(values) != 1 || values[0] != "oauth" {
+						return s, identityhttp.ErrInvalidInput
+					}
+					variant = true
+					continue
+				}
 				if strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Proxy-Authorization") || strings.EqualFold(name, "X-CSRF-Token") || (otp || key) && strings.EqualFold(name, "X-MFA-Variant") {
 					return s, identityhttp.ErrInvalidInput
 				}
+			}
+			if oauthOTP && !variant {
+				return s, identityhttp.ErrInvalidInput
 			}
 			facts, err := network.Resolve(r)
 			if err != nil || facts.Realm() != identityhttp.RealmTenant {

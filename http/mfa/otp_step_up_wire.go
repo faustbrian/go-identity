@@ -165,7 +165,7 @@ func withOAuthOTPVariantWire(w *identityhttp.WireOperation, required bool) (*ide
 		return nil, identityhttp.ErrInvalidInput
 	}
 	description, _ := definition["description"].(string)
-	definition["description"] = description + " OAuth/OTP completion requires singleton X-MFA-Variant: oauth, the X-MFA-Token continuation from an OAuth signin that required MFA and its exact original browser. It never becomes a default or accepts password, email, passkey or phone provenance."
+	definition["description"] = description + " OAuth/OTP completion requires singleton X-MFA-Variant: oauth and the exact original browser of an OAuth signin that required MFA; send that signin's X-MFA-Token response header value as the body token and its challengeID as continuationID. It never becomes a default or accepts password, email, passkey or phone provenance."
 	parameters, _ := definition["parameters"].([]any)
 	found := false
 	for _, value := range parameters {

@@ -91,6 +91,12 @@ func NewOTPSendHandler(c OTPSendConfig) (http.Handler, error) {
 // canonical-destination quota and native send phases. Hooks cannot replace
 // private intent, bypass the native owner or acquire credential output custody.
 func NewOTPSendHandlerWithMiddleware(c OTPSendConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	return newOTPSendHandler(c, false, m)
+}
+
+// newOTPSendHandler selects the password-origin arm, or with oauth the
+// OAuth-origin arm, which requires singleton X-MFA-Variant: oauth.
+func newOTPSendHandler(c OTPSendConfig, oauth bool, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
 	if enableNil(c.Service) || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -162,10 +168,22 @@ func NewOTPSendHandlerWithMiddleware(c OTPSendConfig, m []identityhttp.Middlewar
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			for name := range r.Header {
+			variant := false
+			for name, values := range r.Header {
+				if oauth && strings.EqualFold(name, "X-MFA-Variant") {
+					// The OAuth OTP arm owns exactly the singleton "oauth" value.
+					if variant || len(values) != 1 || values[0] != "oauth" {
+						return s, identityhttp.ErrInvalidInput
+					}
+					variant = true
+					continue
+				}
 				if strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Proxy-Authorization") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Variant") {
 					return s, identityhttp.ErrInvalidInput
 				}
+			}
+			if oauth && !variant {
+				return s, identityhttp.ErrInvalidInput
 			}
 			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
 			if err != nil || !present {

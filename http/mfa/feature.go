@@ -169,10 +169,10 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			var oauthWire *identityhttp.WireOperation
 			var origin identityhttp.Origin
 			if verify {
-				h.oauth, err = NewOTPVerifyHandlerWithMiddleware(*c.OAuthOTPVerify, m)
+				h.oauth, err = newOTPVerifyHandler(*c.OAuthOTPVerify, true, m)
 				oauthWire, origin = otpWire(*c.OAuthOTPVerify), c.OAuthOTPVerify.Origin
 			} else {
-				h.oauth, err = NewOTPSendHandlerWithMiddleware(*c.OAuthOTPSend, m)
+				h.oauth, err = newOTPSendHandler(*c.OAuthOTPSend, true, m)
 				oauthWire, origin = otpSendWire(*c.OAuthOTPSend), c.OAuthOTPSend.Origin
 			}
 			if err != nil {
