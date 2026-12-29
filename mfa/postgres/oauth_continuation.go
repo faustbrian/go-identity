@@ -108,14 +108,8 @@ func RequireOAuthChallengeFactors(ctx context.Context, w kernel.Work, owner kern
 		return identity.ForbiddenError{}
 	}
 	queries := map[string]string{
-		"totp": `SELECT factor_id FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=2 AND confirmed_at IS NOT NULL AND encrypted_secret IS NOT NULL LIMIT 1`,
-		"otp": `SELECT f.factor_id FROM identity_mfa.otp_factors f
-JOIN identity.identifiers i ON i.tenant_id=f.tenant_id AND i.user_id=f.user_id AND i.identifier_id=f.identifier_id
-WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.state=2 AND f.confirmed_at IS NOT NULL
-AND i.verified AND i.verification_state=2 AND i.verified_at IS NOT NULL
-AND i.version=f.identifier_version AND i.verification_version=f.verification_version
-AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phone'))
-LIMIT 1 FOR SHARE OF f,i`,
+		"totp":         `SELECT factor_id ` + oauthEligibleTOTPFactor + ` LIMIT 1`,
+		"otp":          `SELECT f.factor_id ` + oauthEligibleOTPFactor + ` LIMIT 1 FOR SHARE OF f,i`,
 		"security-key": `SELECT factor_id FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 ORDER BY factor_id LIMIT 1 FOR SHARE`,
 	}
 	found := false
@@ -269,3 +263,19 @@ func requireCompletableOAuthScope(c mfa.PartialAuthContinuation) error {
 	}
 	return nil
 }
+
+// oauthEligibleTOTPFactor and oauthEligibleOTPFactor select, for tenant $1 and
+// user $2, the factors an OAuth MFA challenge may be completed with. The
+// challenge commit fence and ReadOAuthSigninCompletableMethods share them, so
+// a signin never seals a continuation that its challenge then refuses. An OTP
+// factor needs its delivery identifier still verified at the versions it was
+// confirmed against, on its channel's kind.
+const (
+	oauthEligibleTOTPFactor = `FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=2 AND confirmed_at IS NOT NULL AND encrypted_secret IS NOT NULL`
+	oauthEligibleOTPFactor  = `FROM identity_mfa.otp_factors f
+JOIN identity.identifiers i ON i.tenant_id=f.tenant_id AND i.user_id=f.user_id AND i.identifier_id=f.identifier_id
+WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.state=2 AND f.confirmed_at IS NOT NULL
+AND i.verified AND i.verification_state=2 AND i.verified_at IS NOT NULL
+AND i.version=f.identifier_version AND i.verification_version=f.verification_version
+AND ((f.channel='email' AND i.kind='email') OR (f.channel='sms' AND i.kind='phone'))`
+)

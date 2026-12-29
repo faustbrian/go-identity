@@ -67,6 +67,20 @@ func TestOAuthSigninCompletableMethodsPostgres(t *testing.T) {
 	if got, err := read(otpUser, "totp", "otp"); err != nil || !slices.Equal(got, []string{"otp"}) {
 		t.Fatal("a confirmed OTP factor was not completable", got, err)
 	}
+	// The challenge commit fence refuses a factor whose identifier moved past
+	// the versions it was confirmed against, so it is not completable either.
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.identifiers SET version=version+1 WHERE tenant_id='tenant-a' AND user_id=$1 AND identifier_id='oauth-otp-email'`, otpUser); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := read(otpUser, "otp"); err != nil || len(got) != 0 {
+		t.Fatal("an OTP factor with a moved identifier version was completable", got, err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.identifiers SET version=version-1 WHERE tenant_id='tenant-a' AND user_id=$1 AND identifier_id='oauth-otp-email'`, otpUser); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := read(otpUser, "otp"); err != nil || !slices.Equal(got, []string{"otp"}) {
+		t.Fatal("restoring the identifier did not restore completability", got, err)
+	}
 	// The first user's TOTP factor was unconfirmed above and it has no OTP
 	// factor: another user's confirmed OTP factor is not offered to it.
 	if got, err := read(user, "otp", "totp"); err != nil || len(got) != 0 {
