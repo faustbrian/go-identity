@@ -14,8 +14,8 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261228022248-58002a3efcff
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261228125102-3ced8f362aee
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261228134050-f7584d81a5f4
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261229160551-4ed5c26dd1f8
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261229165923-838cc2fa619c
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261228124157-3f5bb5f694f8
 	github.com/faustbrian/go-identity/risk v0.0.0-20261228123710-d484d1ddfdef
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261225215013-5c7a179770e6
@@ -26,8 +26,8 @@ require (
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261224015742-4e726763b80c
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
-	github.com/faustbrian/go-webauthn v0.0.0-20261228115729-283a31ee7b17
-	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261228115729-283a31ee7b17
+	github.com/faustbrian/go-webauthn v0.0.0-20261229160512-f0106a33ab02
+	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261229160512-f0106a33ab02
 	github.com/jackc/pgx/v5 v5.13.0
 	go.uber.org/goleak v1.3.0
 )

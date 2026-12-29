@@ -9,7 +9,10 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-var _ mfapg.SecurityKeyStepUpPrimarySource = (*PasswordActiveTOTPPrimarySource)(nil)
+var (
+	_ mfapg.SecurityKeyStepUpPrimarySource       = (*PasswordActiveTOTPPrimarySource)(nil)
+	_ mfapg.SecurityKeyFactorUpdatePrimarySource = (*PasswordActiveTOTPPrimarySource)(nil)
+)
 
 // PrepareSecurityKeyStepUpOptions authenticates actual current cookie and
 // synchronizer custody for the keyed security-key step-up options command
