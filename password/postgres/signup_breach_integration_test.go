@@ -26,9 +26,6 @@ import (
 // again. A clean signup on the same service still commits.
 func TestNativeSignupBreachedPasswordIsJournaledRefusal(t *testing.T) {
 	testNativeSigninPhaseIntegration(t, "breached signup refusal", func(t *testing.T, ctx context.Context, pool *database.Pool, _ *SignupService, c SignupConfig, keys *keyring.Provider, fresh func(string, byte) password.SignupRequest) {
-		if err := kernel.ResolveIssuancePrivacy(ctx, pool); err != nil {
-			t.Fatal("resolve issuance privacy", err)
-		}
 		var screens atomic.Int32
 		var breached atomic.Bool
 		breached.Store(true)
