@@ -38,9 +38,10 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 
 // totpSessionFactorAllowed is the TOTP fence's whole allowlist: native
 // session revoke and rotation, the session-owned consumers, the selected TOTP
-// MFA actions, audit export and the native security-key step-up.
+// MFA actions, audit export and the native security-key step-up and
+// removal.
 func totpSessionFactorAllowed(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	return nativeTOTPSessionFactorConsumer(b, f, life) || nativeTOTPMFAFactorConsumer(b, f) || auditExportSessionFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life)
+	return nativeTOTPSessionFactorConsumer(b, f, life) || nativeTOTPMFAFactorConsumer(b, f) || auditExportSessionFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life) || securityKeyRemovalSessionFactorConsumer(b, f, life)
 }
 
 func nativeTOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {

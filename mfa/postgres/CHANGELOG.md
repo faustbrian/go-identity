@@ -15,6 +15,10 @@
   `SecurityKeyFactorUpdateMigrationSource`, which creates the effect
   table after the validated step-up target storage.
 
+- The TOTP, OTP and security-key session factor fences admit the
+  self-service security-key removal, so a session completed with any of
+  those factors can run it.
+
 - Security-key step-up can issue factor-management proofs.
   SecurityKeyActiveStepUpConfig.FactorUpdate selects purpose
   identity.mfa.factor-update; each proof binds the one factor it may change

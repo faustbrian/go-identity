@@ -190,10 +190,11 @@ func nativeSessionRevokeOperation(operation string) bool {
 
 // securityKeySessionFactorAllowed is the security-key fence's whole
 // allowlist: native session revoke and rotation, audit export, the
-// session-owned consumers and this package's security-key step-up. MFA
-// management actions are not on it.
+// session-owned consumers and this package's security-key step-up and
+// self-service security-key removal. Other MFA management actions are not
+// on it.
 func securityKeySessionFactorAllowed(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	return nativeSecurityKeySessionFactorConsumer(b, f, life) || auditExportSessionFactorConsumer(b, f, life) || sessionOwnedFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life)
+	return nativeSecurityKeySessionFactorConsumer(b, f, life) || auditExportSessionFactorConsumer(b, f, life) || sessionOwnedFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life) || securityKeyRemovalSessionFactorConsumer(b, f, life)
 }
 
 // securityKeyStepUpSessionFactorConsumer is the native security-key
@@ -216,4 +217,17 @@ func securityKeyStepUpSessionFactorConsumer(b identity.CommandBinding, f kernel.
 		return false
 	}
 	return life == kernel.LifecyclePlan{EventType: "factor.verified.v1", BeforeVersion: life.BeforeVersion, AfterVersion: life.BeforeVersion + 1}
+}
+
+// securityKeyRemovalSessionFactorConsumer admits the account holder's own
+// security-key removal: the native removal operation under the MFA
+// contributor, by the acting user on their own record, advancing the factor
+// generation by exactly one under factor.removed.v1.
+func securityKeyRemovalSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || f.Operation != securityKeyFactorUpdateOperation() ||
+		b.ValidateFor(f.Operation) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) || b.RecordID != string(b.UserID) ||
+		life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) {
+		return false
+	}
+	return life == kernel.LifecyclePlan{EventType: "factor.removed.v1", BeforeVersion: life.BeforeVersion, AfterVersion: life.BeforeVersion + 1}
 }

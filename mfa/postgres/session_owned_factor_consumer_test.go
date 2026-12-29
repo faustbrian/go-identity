@@ -104,3 +104,43 @@ func TestSessionFactorFencesAdmitSecurityKeyStepUp(t *testing.T) {
 		}
 	}
 }
+
+// The TOTP, OTP and security-key session fences admit the account holder's
+// own security-key removal under its exact operation, contributor, record
+// and one-step factor.removed.v1 generation move, and nothing near it.
+func TestSessionFactorFencesAdmitSecurityKeyRemoval(t *testing.T) {
+	removal := securityKeyFactorUpdateOperation()
+	binding := func(op identity.FeatureOperation, record string, actor identity.ActorID) identity.CommandBinding {
+		return identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: "tenant-a", UserID: "user-a", ActorID: actor, ActorKind: authorization.SubjectUser,
+			OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, RecordID: record, PolicyID: "policy", PolicyVersion: 1, CorrelationID: "correlation"}
+	}
+	owner := kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}
+	removed := kernel.LifecyclePlan{EventType: "factor.removed.v1", BeforeVersion: 3, AfterVersion: 4}
+	fences := []struct {
+		name    string
+		allowed func(identity.CommandBinding, kernel.FeatureRegistration, kernel.LifecyclePlan) bool
+	}{{"TOTP", totpSessionFactorAllowed}, {"OTP", otpSessionOwnedFactorConsumer}, {"security key", securityKeySessionFactorAllowed}}
+	rows := []struct {
+		name  string
+		b     identity.CommandBinding
+		f     kernel.FeatureRegistration
+		life  kernel.LifecyclePlan
+		admit bool
+	}{
+		{"removal", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, removed, true},
+		{"another record", binding(removal, "factor-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, removed, false},
+		{"another actor", binding(removal, "user-a", "user-b"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, removed, false},
+		{"another contributor", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}}, removed, false},
+		{"an update event", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, kernel.LifecyclePlan{EventType: "factor.updated.v1", BeforeVersion: 3, AfterVersion: 4}, false},
+		{"moving no record", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, kernel.LifecyclePlan{EventType: removed.EventType}, false},
+		{"skipping a version", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, kernel.LifecyclePlan{EventType: removed.EventType, BeforeVersion: 3, AfterVersion: 5}, false},
+		{"another schema", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: identity.FeatureOperation{Owner: "identity/mfa", OperationID: removal.OperationID, SchemaID: "mfa-security-key-rename", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}, Contributor: owner}, removed, false},
+	}
+	for _, row := range rows {
+		for _, fence := range fences {
+			if fence.allowed(row.b, row.f, row.life) != row.admit {
+				t.Fatal(row.name, "admission at the", fence.name, "fence is not", row.admit)
+			}
+		}
+	}
+}
