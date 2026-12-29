@@ -20,8 +20,8 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-// FactorUpdateConfig selects cookie-only native TOTP management without registering
-// a route. Sessions, original proof source, mutation and shared keyed quota
+// FactorUpdateConfig selects cookie-only native TOTP management, and optionally
+// security-key removal, without registering a route. Sessions, original proof source, mutation and shared keyed quota
 // owners are borrowed, bounded and concurrency-safe. Exact origins and policy
 // revision are trusted startup inputs. MaximumAge is positive and at most five
 // minutes; MaximumDuration is 1ms..30s. Neither can renew original validity.
@@ -42,6 +42,14 @@ type FactorUpdateConfig struct {
 	// ReplacementCodeCount must match the selected native replacement policy,
 	// is1..64 when Replace is selected, and must be zero otherwise.
 	ReplacementCodeCount uint32
+	// SecurityKeys optionally selects the account holder's own removal of a
+	// confirmed security key, with SecurityKeyProofs as the source of its
+	// security-key step-up proofs. Both or neither are set, and Remove must
+	// be among Actions. A proof found only in SecurityKeyProofs dispatches
+	// to SecurityKeys and supports Remove alone; every other action with it
+	// is denied.
+	SecurityKeys      mfa.FactorManagementService
+	SecurityKeyProofs auth.ReauthenticationSource
 }
 
 type factorUpdateHTTPState struct {
@@ -101,6 +109,10 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 			return nil, identityhttp.ErrInvalidInput
 		}
 	} else if c.ReplacementCodeCount != 0 {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	securityKeys := !enableNil(c.SecurityKeys)
+	if securityKeys != !enableNil(c.SecurityKeyProofs) || securityKeys && (disable != nil || !slices.Contains(actions, mfa.Remove)) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if !c.Sessions.Configured() || enableNil(c.Proofs) || serviceMissing || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.MaximumAge <= 0 || c.MaximumAge > 5*time.Minute {
@@ -304,10 +316,25 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			// A proof unknown to the TOTP source may be a security-key
+			// step-up proof; it selects the security-key owner and Remove.
+			method, service := "totp", c.Service
+			if errors.Is(err, auth.ErrInvalidProof) && securityKeys && disable == nil {
+				record, err = c.SecurityKeyProofs.Reauthentication(r.Context(), s.base.proofID)
+				if r.Context().Err() != nil || err != nil && !errors.Is(err, auth.ErrInvalidProof) {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				method, service = "security-key", c.SecurityKeys
+				if err == nil && s.action != mfa.Remove {
+					reject(w, r, identity.ForbiddenError{})
+					return
+				}
+			}
 			b, bindErr := s.base.read.Session.Bindings()
 			p := record.Proof
 			use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(s.base.facts.TenantID()), Subject: string(s.base.user), Purpose: auth.Purpose(operation), Audience: p.Proof.Audience, Now: c.Now()}, SessionID: b.SessionID, SessionVersion: b.Version, Action: operation, MaximumAge: c.MaximumAge}
-			if err != nil || bindErr != nil || p.Proof.ID != s.base.proofID || p.Proof.Method != "totp" || p.Proof.Assurance != auth.AssuranceMultiFactor || p.Validate(use) != nil {
+			if err != nil || bindErr != nil || p.Proof.ID != s.base.proofID || p.Proof.Method != method || p.Proof.Assurance != auth.AssuranceMultiFactor || p.Validate(use) != nil {
 				reject(w, r, identity.ForbiddenError{})
 				return
 			}
@@ -357,7 +384,7 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 				reject(w, r, identityhttp.ErrInvalidInput)
 				return
 			}
-			out, err := c.Service.FactorUpdate(r.Context(), request)
+			out, err := service.FactorUpdate(r.Context(), request)
 			defer func() {
 				if out.Replacement != nil {
 					for _, code := range out.Replacement.RecoveryMaterial.Codes {
@@ -387,7 +414,7 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 				pending := out.Replacement
 				matched = pending != nil && out.Factor.ID != s.factor && out.Factor.Version == 1 && pending.Enrollment.ID == mfa.EnrollmentID(out.Factor.ID) && pending.Enrollment.FactorMethod == "totp" && pending.Enrollment.Version == 1 && c.Now().Before(pending.Enrollment.ExpiresAt) && len(pending.RecoveryMaterial.Codes) == int(c.ReplacementCodeCount)
 			}
-			if _, err := identity.ParseCommandID(string(out.CommandID)); err != nil || out.Outcome != identity.CommitOutcomeCommitted || !matched || out.Factor.Method != "totp" || out.Factor.State != wantedState || out.Factor.Label != s.name || (mfa.ListResult{Factors: []mfa.FactorProjection{out.Factor}}).ValidateAt(c.Now()) != nil || s.base.read.ValidateAt(c.Now()) != nil || p.Validate(freshUse) != nil {
+			if _, err := identity.ParseCommandID(string(out.CommandID)); err != nil || out.Outcome != identity.CommitOutcomeCommitted || !matched || out.Factor.Method != method || out.Factor.State != wantedState || out.Factor.Label != s.name || (mfa.ListResult{Factors: []mfa.FactorProjection{out.Factor}}).ValidateAt(c.Now()) != nil || s.base.read.ValidateAt(c.Now()) != nil || p.Validate(freshUse) != nil {
 				fail(w, enableFailure{status: 503, code: "unavailable"}, observation)
 				return
 			}

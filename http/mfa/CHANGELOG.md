@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `FactorUpdateConfig.SecurityKeys` with `SecurityKeyProofs` selects the
+  account holder's own security-key removal on the factor-update route.
+  A proof found only in the security-key source dispatches to that owner
+  and supports Remove alone; any other action with it is denied, and an
+  unknown proof reaches no owner. Both fields and the Remove action are
+  required together.
+
 - The OTP and security-key routes that carry a step-up arm now dispatch
   by the `X-MFA-Variant` value: no header reaches the login arm, a
   singleton `step-up` reaches the step-up arm, and any other value, a

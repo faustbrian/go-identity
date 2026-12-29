@@ -33,7 +33,12 @@ func factorUpdateWire(c FactorUpdateConfig) *identityhttp.WireOperation {
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
 	label := map[string]any{"type": "string", "maxLength": 128, "description": "Untrusted presentation text, at most128 UTF-8 bytes; empty string explicitly clears the label. No control characters."}
 	version := map[string]any{"type": "integer", "minimum": 1, "maximum": uint64(^uint64(0) - 1)}
-	factor := object([]string{"id", "method", "label", "state", "createdAt", "version"}, map[string]any{"id": id, "method": map[string]any{"const": "totp"}, "label": label, "state": map[string]any{"enum": states}, "createdAt": map[string]any{"type": "string", "format": "date-time"}, "lastUsedAt": map[string]any{"type": "string", "format": "date-time"}, "version": map[string]any{"type": "integer", "minimum": 1, "maximum": ^uint64(0)}})
+	// A selected security-key removal answers with the security-key method.
+	method := map[string]any{"const": "totp"}
+	if !enableNil(c.SecurityKeys) {
+		method = map[string]any{"enum": []string{"totp", "security-key"}}
+	}
+	factor := object([]string{"id", "method", "label", "state", "createdAt", "version"}, map[string]any{"id": id, "method": method, "label": label, "state": map[string]any{"enum": states}, "createdAt": map[string]any{"type": "string", "format": "date-time"}, "lastUsedAt": map[string]any{"type": "string", "format": "date-time"}, "version": map[string]any{"type": "integer", "minimum": 1, "maximum": ^uint64(0)}})
 	success := object([]string{"commitOutcome", "commandID", "factor"}, map[string]any{"commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "factor": factor})
 	if slices.Contains(actions, mfa.Replace) {
 		s := success.(map[string]any)
@@ -98,6 +103,9 @@ func factorUpdateWire(c FactorUpdateConfig) *identityhttp.WireOperation {
 		description += "Only rename is selected; removal is unavailable. "
 	} else {
 		description += "Removal is unavailable. "
+	}
+	if !enableNil(c.SecurityKeys) {
+		description += "A security-key step-up proof selects removal of the caller's own confirmed security key instead: its proof must name that key, only remove is accepted, and the result names method security-key. "
 	}
 	if slices.Contains(actions, mfa.Replace) {
 		description += "Replacement starts a distinct pending successor and explicitly delivers its recovery codes once. The predecessor, existing recovery and source session remain usable until code-confirmed successor activation, which retires predecessor authority and revokes sessions atomically. Command identity is derived by the native keyed owner, never supplied in the body. No Authorization, query, target-user, method/purpose override, trailer or session issuance. Replay/recovery disclose no fresh factor metadata or recovery codes."

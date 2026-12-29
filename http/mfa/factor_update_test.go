@@ -3,7 +3,9 @@ package mfahttp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -347,5 +349,131 @@ func TestFactorUpdateHTTPRequiresActualOwners(t *testing.T) {
 		if h, err := NewFactorUpdateHandler(config); err == nil || h != nil {
 			t.Fatal("invalid closed action selection acquired a handler")
 		}
+	}
+}
+
+// A proof found only in the security-key source dispatches to the
+// security-key owner, and only as a removal; a TOTP proof keeps the TOTP
+// owner, and an unknown proof or a mismatched method reaches neither.
+func TestFactorUpdateHTTPDispatchesSecurityKeyRemoval(t *testing.T) {
+	for _, mode := range []string{"security-key-remove", "security-key-rename", "totp-remove", "unknown-proof", "security-key-wrong-method"} {
+		t.Run(mode, func(t *testing.T) {
+			base, proofs, _, clock, r := enableFixture(t)
+			totp := proofs.proof
+			totp.Proof.Purpose, totp.Action = "identity.mfa.factor-update", "identity.mfa.factor-update"
+			totp.Proof.Method, totp.Proof.Assurance = "totp", auth.AssuranceMultiFactor
+			totp.Proof.ID = "AAAAAAAAAAAAAAAAAAAABg"
+			totp.Proof.IssuedAt, totp.Proof.ExpiresAt = clock.now, clock.now.Add(time.Minute)
+			proofs.proof = totp
+			key := totp
+			key.Proof.ID, key.Proof.Method = "AAAAAAAAAAAAAAAAAAAABw", "security-key"
+			if mode == "security-key-wrong-method" {
+				key.Proof.Method = "totp"
+			}
+			keyProofs := &enableOwner{proof: key}
+			removed := mfa.FactorProjection{ID: "AAAAAAAAAAAAAAAAAAAABQ", State: mfa.FactorRevoked, CreatedAt: clock.now.Add(-time.Minute), Version: 3}
+			totpRemoved, keyRemoved := removed, removed
+			totpRemoved.Method, keyRemoved.Method = "totp", "security-key"
+			owner := &factorUpdateOwner{enableOwner: proofs, result: mfa.FactorUpdateResult{CommandID: "AAAAAAAAAAAAAAAAAAAABA", Outcome: identity.CommitOutcomeCommitted, Factor: totpRemoved}}
+			keys := &factorUpdateOwner{enableOwner: keyProofs, result: mfa.FactorUpdateResult{CommandID: "AAAAAAAAAAAAAAAAAAAACA", Outcome: identity.CommitOutcomeCommitted, Factor: keyRemoved}}
+			c := FactorUpdateConfig{Network: base.Network, Sessions: base.Sessions, Proofs: proofs, Service: owner, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute,
+				Actions: []mfa.FactorUpdateAction{mfa.Rename, mfa.Remove}, SecurityKeys: keys, SecurityKeyProofs: keyProofs}
+			proof := map[string]string{"totp-remove": "AAAAAAAAAAAAAAAAAAAABg", "unknown-proof": "AAAAAAAAAAAAAAAAAAAACQ"}[mode]
+			if proof == "" {
+				proof = "AAAAAAAAAAAAAAAAAAAABw"
+			}
+			body := `{"factorID":"AAAAAAAAAAAAAAAAAAAABQ","proofID":"` + proof + `","action":"remove","expectedVersion":2}`
+			if mode == "security-key-rename" {
+				body = `{"factorID":"AAAAAAAAAAAAAAAAAAAABQ","proofID":"` + proof + `","action":"rename","name":"work","expectedVersion":2}`
+			}
+			r.URL.Path = "/v1/mfa/factor-update"
+			r.RequestURI = r.URL.RequestURI()
+			r.Body = ioBody(body)
+			r.ContentLength = int64(len(body))
+			h, err := NewFactorUpdateHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if mode == "security-key-remove" || mode == "totp-remove" {
+				assertFactorUpdateResponseDocumented(t, c, w.Body.Bytes())
+			}
+			switch mode {
+			case "security-key-remove":
+				if w.Code != http.StatusOK || keys.calls != 1 || owner.calls != 0 || keys.last.Action != mfa.Remove || keys.last.FactorProof.Method != "security-key" || !strings.Contains(w.Body.String(), `"method":"security-key"`) || !strings.Contains(w.Body.String(), `"state":3`) {
+					t.Fatal("a security-key proof did not reach the security-key owner as a removal", w.Code, w.Body.String())
+				}
+			case "totp-remove":
+				if w.Code != http.StatusOK || owner.calls != 1 || keys.calls != 0 || !strings.Contains(w.Body.String(), `"method":"totp"`) {
+					t.Fatal("a TOTP proof left the TOTP owner", w.Code, w.Body.String())
+				}
+			default:
+				if w.Code != http.StatusForbidden || owner.calls != 0 || keys.calls != 0 || strings.Contains(w.Body.String(), `"factor"`) {
+					t.Fatal("a refused proof reached an owner", w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+// Security-key removal needs both its owner and its proof source and the
+// Remove action; the disable route never selects it.
+func TestFactorUpdateHTTPSecurityKeySelectionIsExplicit(t *testing.T) {
+	base, proofs, _, _, _ := enableFixture(t)
+	owner := &factorUpdateOwner{enableOwner: proofs}
+	keyProofs := &enableOwner{}
+	keys := &factorUpdateOwner{enableOwner: keyProofs}
+	good := FactorUpdateConfig{Network: base.Network, Sessions: base.Sessions, Proofs: proofs, Service: owner, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute, Actions: []mfa.FactorUpdateAction{mfa.Remove}, SecurityKeys: keys, SecurityKeyProofs: keyProofs}
+	if h, err := NewFactorUpdateHandler(good); err != nil || h == nil {
+		t.Fatal("an explicit security-key removal selection was refused", err)
+	}
+	for name, edit := range map[string]func(*FactorUpdateConfig){
+		"owner without proofs": func(c *FactorUpdateConfig) { c.SecurityKeyProofs = nil },
+		"proofs without owner": func(c *FactorUpdateConfig) { c.SecurityKeys = nil },
+		"without remove":       func(c *FactorUpdateConfig) { c.Actions = []mfa.FactorUpdateAction{mfa.Rename} },
+		"rename only default":  func(c *FactorUpdateConfig) { c.Actions = nil },
+	} {
+		c := good
+		edit(&c)
+		if h, err := NewFactorUpdateHandler(c); err == nil || h != nil {
+			t.Fatal("an incomplete security-key selection acquired a handler:", name)
+		}
+	}
+}
+
+// assertFactorUpdateResponseDocumented checks a committed response against
+// the route's published success schema: every field documented, every
+// required field present, and the factor's method and state within it.
+func assertFactorUpdateResponseDocumented(t *testing.T, c FactorUpdateConfig, body []byte) {
+	t.Helper()
+	var definition, output map[string]any
+	if json.Unmarshal(factorUpdateWire(c).Definition, &definition) != nil || json.Unmarshal(body, &output) != nil {
+		t.Fatal("invalid wire or response JSON")
+	}
+	success := definition["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	for name := range output {
+		if success["properties"].(map[string]any)[name] == nil {
+			t.Fatal("the response emits an undocumented field", name)
+		}
+	}
+	factorSchema := success["properties"].(map[string]any)["factor"].(map[string]any)
+	factor := output["factor"].(map[string]any)
+	for _, name := range factorSchema["required"].([]any) {
+		if factor[name.(string)] == nil {
+			t.Fatal("the response omitted a required factor field", name)
+		}
+	}
+	props := factorSchema["properties"].(map[string]any)
+	method := props["method"].(map[string]any)
+	allowed := method["enum"]
+	if allowed == nil {
+		allowed = []any{method["const"]}
+	}
+	if !slices.Contains(allowed.([]any), factor["method"]) {
+		t.Fatal("the response's factor method is outside the published schema", factor["method"], allowed)
+	}
+	if !slices.Contains(props["state"].(map[string]any)["enum"].([]any), factor["state"]) {
+		t.Fatal("the response's factor state is outside the published schema", factor["state"])
 	}
 }
