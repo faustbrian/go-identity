@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The security-key step-up arms accept `identity.mfa.disable`, which names
+  in `factorID`, like `identity.mfa.factor-update`, the one confirmed key
+  the proof may disable. `Purposes` may now select up to six purposes, and
+  the schema lists the selected factor purposes in one factor object.
+
 - The OTP send and verify routes and the recovery-use route with
   `OAuthRecoveryUse` accept router-level `identity/mfa` operation
   middleware again: the variant dispatch binds it to every selected arm,

@@ -19,20 +19,20 @@ func securityKeyStepUpWire(c SecurityKeyStepUpConfig, verify bool) *identityhttp
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
 	commit := map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}
-	// Owner actions name an organization; factor management names a factor.
-	var owners []auth.Purpose
-	factorManagement := false
+	// Owner actions name an organization; factor management and disable
+	// name a factor.
+	var owners, factors []auth.Purpose
 	for _, purpose := range c.Purposes {
-		if purpose == mfa.SecurityKeyFactorUpdatePurpose {
-			factorManagement = true
+		if securityKeyFactorPurpose(purpose) {
+			factors = append(factors, purpose)
 		} else {
 			owners = append(owners, purpose)
 		}
 	}
 	purposes := map[string]any{"type": "string", "enum": owners}
 	organization := map[string]any{"type": "string", "pattern": "^[!-~]{1,128}$"}
-	// bodies is the request schema: the owner-action object, the
-	// factor-management object, or a oneOf of both when both are selected.
+	// bodies is the request schema: the owner-action object, the factor
+	// object, or a oneOf of both when both are selected.
 	bodies := func(fields []string, p map[string]any) any {
 		var variants []any
 		if len(owners) > 0 {
@@ -40,9 +40,9 @@ func securityKeyStepUpWire(c SecurityKeyStepUpConfig, verify bool) *identityhttp
 			props["purpose"], props["organizationID"] = purposes, organization
 			variants = append(variants, object(append(slices.Clone(fields), "purpose", "organizationID"), props))
 		}
-		if factorManagement {
+		if len(factors) > 0 {
 			props := maps.Clone(p)
-			props["purpose"], props["factorID"] = map[string]any{"const": string(mfa.SecurityKeyFactorUpdatePurpose)}, id
+			props["purpose"], props["factorID"] = map[string]any{"type": "string", "enum": factors}, id
 			variants = append(variants, object(append(slices.Clone(fields), "purpose", "factorID"), props))
 		}
 		if len(variants) == 1 {
@@ -71,8 +71,11 @@ func securityKeyStepUpWire(c SecurityKeyStepUpConfig, verify bool) *identityhttp
 		success = object([]string{"accepted", "commitOutcome", "commandID", "replayed"}, map[string]any{"accepted": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "replayed": map[string]any{"type": "boolean"}, "expiresAt": map[string]any{"type": "string", "format": "date-time"}, "options": map[string]any{"type": "object"}})
 		body = bodies(nil, map[string]any{})
 	}
-	if factorManagement {
+	if slices.Contains(factors, mfa.SecurityKeyFactorUpdatePurpose) {
 		description += " Purpose identity.mfa.factor-update names, in factorID instead of organizationID, the one confirmed factor its proof may change."
+	}
+	if slices.Contains(factors, mfa.SecurityKeyDisablePurpose) {
+		description += " Purpose identity.mfa.disable names, in factorID instead of organizationID, the one confirmed key whose proof may disable MFA."
 	}
 	response := func(s any) any {
 		return map[string]any{"description": "No-store original step-up metadata. Never a session.", "content": map[string]any{"application/json": map[string]any{"schema": s}}}

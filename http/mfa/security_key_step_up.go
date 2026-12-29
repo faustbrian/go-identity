@@ -32,10 +32,10 @@ const securityKeyStepUpCeremonyLifetime = 5 * time.Minute
 // revision and Now are trusted startup policy. MaximumDuration is 1ms..30s.
 type SecurityKeyStepUpConfig struct {
 	// Purposes selects exact organization owner actions (archive, restore,
-	// delete and owner transfer) and identity.mfa.factor-update. A body
-	// purpose outside it is refused. An owner action names its organization
-	// in organizationID; factor management names the one factor it may
-	// change in factorID.
+	// delete and owner transfer), identity.mfa.factor-update and
+	// identity.mfa.disable. A body purpose outside it is refused. An owner
+	// action names its organization in organizationID; factor management
+	// and disable name the one factor the proof may change in factorID.
 	Purposes        []auth.Purpose
 	Network         identityhttp.NetworkConfig
 	Sessions        *session.SessionService
@@ -72,7 +72,7 @@ func (SecurityKeyStepUpConfig) LogValue() slog.Value {
 // NewSecurityKeyStepUpOptionsHandler owns the singleton X-MFA-Variant:
 // step-up arm of POST /v1/mfa/security-key-assert-options without
 // registering it. Closed JSON accepts a selected purpose with organizationID,
-// or identity.mfa.factor-update with factorID;
+// or identity.mfa.factor-update or identity.mfa.disable with factorID;
 // the Idempotency-Key header, the original cookie, Origin and CSRF are
 // required. Options go only to the invocation that freshly committed the
 // command; a same-key replay answers its metadata.
@@ -93,11 +93,17 @@ func NewSecurityKeyStepUpVerifyHandler(c SecurityKeyStepUpConfig) (http.Handler,
 // step-up may prove.
 func securityKeyStepUpPurpose(p auth.Purpose) bool {
 	switch p {
-	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer", mfa.SecurityKeyFactorUpdatePurpose:
+	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer", mfa.SecurityKeyFactorUpdatePurpose, mfa.SecurityKeyDisablePurpose:
 		return true
 	default:
 		return false
 	}
+}
+
+// securityKeyFactorPurpose reports a purpose that binds one factor rather
+// than an organization: factor management and disable.
+func securityKeyFactorPurpose(p auth.Purpose) bool {
+	return p == mfa.SecurityKeyFactorUpdatePurpose || p == mfa.SecurityKeyDisablePurpose
 }
 
 type securityKeyStepUpState struct {
@@ -121,7 +127,7 @@ type securityKeyStepUpState struct {
 
 func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
 	if !c.Sessions.Configured() || enableNil(c.Service) || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
-		!verify && !c.OptionsRate.Configured() || verify && !c.VerifyRate.Configured() || len(c.Purposes) == 0 || len(c.Purposes) > 5 {
+		!verify && !c.OptionsRate.Configured() || verify && !c.VerifyRate.Configured() || len(c.Purposes) == 0 || len(c.Purposes) > 6 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	c.Purposes = slices.Clone(c.Purposes)
@@ -269,13 +275,13 @@ func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []ide
 				return s, identityhttp.ErrInvalidInput
 			}
 			// The purpose selects the one record field: factor management
-			// names a factor, an owner action an organization.
+			// and disable name a factor, an owner action an organization.
 			var purpose string
 			if raw, ok := body["purpose"]; !ok || len(raw) < 2 || raw[0] != '"' || json.Unmarshal(raw, &purpose) != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			record := "organizationID"
-			if auth.Purpose(purpose) == mfa.SecurityKeyFactorUpdatePurpose {
+			if securityKeyFactorPurpose(auth.Purpose(purpose)) {
 				record = "factorID"
 			}
 			names := append(slices.Clone(fields), record)
