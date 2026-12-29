@@ -54,21 +54,19 @@ func (c *Coordinator) finishGenerationRefusal(ctx context.Context, original iden
 	unknown := func() (identity.CommandResult, bool, error) {
 		return featureOutcome(binding, q.feature, identity.CommitOutcomeUnknown, 0), true, identity.UnknownCommitError{CommandID: binding.CommandID}
 	}
-	if plan.feature == nil || plan.feature.Operation != *q.feature {
-		return unknown()
-	}
-	entry, err := c.registry.selectFeatureOperation(*plan.feature)
-	if err != nil || !sameParticipant(entry.contributor, participant) {
-		return unknown()
-	}
 	code, restoreErr := refusalOwner.RestoreFeatureGenerationRefusal(ctx, original, journal.generation, bytes.Clone(wire))
 	if restoreErr != nil || ctx.Err() != nil {
 		return unknown()
 	}
 	if code == 0 {
+		// Ordinary output continues exactly as for owners that do not opt in.
 		return identity.CommandResult{}, false, nil
 	}
-	if !generationRefusalAllowed(*q.feature, code) {
+	if plan.feature == nil || plan.feature.Operation != *q.feature || !generationRefusalAllowed(*q.feature, code) {
+		return unknown()
+	}
+	entry, err := c.registry.selectFeatureOperation(*plan.feature)
+	if err != nil || !sameParticipant(entry.contributor, participant) {
 		return unknown()
 	}
 	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
