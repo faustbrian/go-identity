@@ -37,6 +37,8 @@ type EmailDeliveryMetadataPurpose struct {
 var emailDeliveryMetadataPurposes = []EmailDeliveryMetadataPurpose{
 	{Purpose: "identity.email.verification-request", CommandPurposes: []string{"identity.email.verification-send", "identity.email.change-request"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "identity.email.change-notification", CommandPurposes: []string{"identity.email.change-confirm"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "identity.email.current-address-confirmation", CommandPurposes: []string{"identity.email.change-request"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "identity.admin.mfa-recovery-issue", CommandPurposes: []string{"identity.admin.mfa-recovery-issue"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "identity.email.verification-request", CommandPurposes: []string{"identity.password.signup", "identity.username.signup"}, Binding: EmailDeliveryMetadataSignupBirth},
 	{CommandPurposes: []string{"identity.delivery.enqueue"}, Binding: EmailDeliveryMetadataGenericEnqueue},
 	{Purpose: "identity.password.reset-request", CommandPurposes: []string{"identity.password.reset-request"}, Binding: EmailDeliveryMetadataOriginCapability, CapabilityPurpose: "identity.password.reset-complete"},

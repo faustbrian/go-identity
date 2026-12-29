@@ -128,8 +128,8 @@ const emailDeliveryMetadataIntentColumnsSQL = `SELECT i.effect_id,i.command_purp
 const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
  SELECT effect_id FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND subject_id=$3 AND NOT no_op
- AND (purpose IN ('identity.email.verification-request','identity.email.change-notification')
- AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')
+ AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request')
+ AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.password.signup','identity.username.signup')
  OR command_purpose IN ('identity.delivery.enqueue'))
  AND effect_id>$4
  ORDER BY effect_id LIMIT $5
@@ -137,8 +137,8 @@ const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
 
 const emailDeliveryMetadataCountSQL = `SELECT (SELECT count(*) FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND NOT no_op AND (subject_id=$3
- AND (purpose IN ('identity.email.verification-request','identity.email.change-notification')
- AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')
+ AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request')
+ AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.password.signup','identity.username.signup')
  OR command_purpose IN ('identity.delivery.enqueue'))
  OR command_id=$4 AND effect_index=0 AND purpose='identity.email.verification-request'
  AND command_purpose IN ('identity.password.signup','identity.username.signup')))

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The email history export also selects the current-address old-address
+  challenge (`identity.email.current-address-confirmation`) and admin MFA
+  recovery emails (`identity.admin.mfa-recovery-issue`), both addressed to
+  the user as subject.
+
 - Breaking: the email history export now requires delivery's
   `identity_delivery_export_subject` index (installed by
   `EmailExportSubjectIndexMigrationSource`) instead of the purpose-partial
