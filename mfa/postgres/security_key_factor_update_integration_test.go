@@ -44,7 +44,7 @@ type securityKeyRemovalTestSessions struct {
 func (s *securityKeyRemovalTestSessions) scope(w kernel.Work, owner kernel.FeatureExecutionContributor, c identity.Command) (identity.CommandBinding, error) {
 	b, f, l, err := w.FeatureScope(owner)
 	spec, ok := c.Feature()
-	if err != nil || !ok || spec.Binding != b || f.Operation != securityKeyFactorUpdateOperation() || l.EventType != "factor.removed.v1" || b.RecordID != string(b.UserID) {
+	if err != nil || !ok || spec.Binding != b || f.Operation != securityKeyFactorUpdateOperation() && f.Operation != securityKeyDisableOperation() || l.EventType != "factor.removed.v1" || b.RecordID != string(b.UserID) {
 		return identity.CommandBinding{}, identity.ForbiddenError{}
 	}
 	return b, nil

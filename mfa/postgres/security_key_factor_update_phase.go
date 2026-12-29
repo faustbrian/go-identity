@@ -58,14 +58,27 @@ type securityKeyFactorUpdatePhase struct {
 	risk         *risk.ProtectedProviderAdmission
 	result       mfa.FactorProjection
 	applied      bool
+	// disable selects the MFA disable parent over the key instead of factor
+	// management; remaining holds its committed pending inventory.
+	disable   *mfa.DisableRequest
+	remaining []mfa.FactorProjection
+}
+
+// operation is the invocation's native operation: factor-management removal
+// or MFA disable.
+func (p *securityKeyFactorUpdatePhase) operation() identity.FeatureOperation {
+	if p.disable != nil {
+		return securityKeyDisableOperation()
+	}
+	return securityKeyFactorUpdateOperation()
 }
 
 func (*securityKeyFactorUpdatePhase) Descriptor() kernel.ContributorDescriptor {
 	return kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}
 }
 
-func (*securityKeyFactorUpdatePhase) FeatureOperations() []identity.FeatureOperation {
-	return []identity.FeatureOperation{securityKeyFactorUpdateOperation()}
+func (p *securityKeyFactorUpdatePhase) FeatureOperations() []identity.FeatureOperation {
+	return []identity.FeatureOperation{p.operation()}
 }
 
 func (p *securityKeyFactorUpdatePhase) last() bool { return p.target.Active == 1 }
@@ -79,20 +92,28 @@ func (p *securityKeyFactorUpdatePhase) lifecycle() kernel.LifecyclePlan {
 // this session, purpose and target, and reads the confirmed key and the
 // account's factor authority. Every refusal here precedes any write.
 func (p *securityKeyFactorUpdatePhase) load(ctx context.Context) error {
-	state, r := p.state, p.request
+	state := p.state
 	step := state.stepup.config
-	op := securityKeyFactorUpdateOperation()
+	op := p.operation()
 	original, err := p.primary.Original()
 	if err != nil {
 		return err
 	}
 	s, err := original.Bindings()
-	if err != nil || s.TenantID != r.TenantID || s.UserID != p.user || s.SessionID == "" || s.Version == 0 {
+	if err != nil || s.TenantID != p.request.TenantID || s.UserID != p.user || s.SessionID == "" || s.Version == 0 {
 		return identity.ForbiddenError{}
 	}
 	if p.until, err = p.primary.Deadline(); err != nil {
 		return err
 	}
+	// All-target disable resolves the account's one confirmed key; the proof
+	// must name that key.
+	if p.disable != nil && p.disable.Target == mfa.AllFactors {
+		if p.request.FactorID, err = readSecurityKeyDisableTarget(ctx, state, p.request.TenantID, p.user); err != nil {
+			return err
+		}
+	}
+	r := p.request
 	p.record, err = state.source.readRecord(ctx, r.FactorProof.ID)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidProof) {
@@ -104,8 +125,8 @@ func (p *securityKeyFactorUpdatePhase) load(ctx context.Context) error {
 	if rec.FactorAuthorityVersion == 0 || rec.FactorAuthorityVersion == math.MaxUint64 {
 		return identity.ForbiddenError{}
 	}
-	// The proof must be this session's, for factor management, naming
-	// exactly the key being removed and no organization. The key that
+	// The proof must be this session's, for this operation, naming exactly
+	// the key being removed and no organization. The key that
 	// asserted it may be any of the caller's confirmed keys (fence checks
 	// it in the Work), so a key the user still holds can remove a lost one.
 	if rec.Original.Proof.Proof.ID != r.FactorProof.ID || rec.Original.Proof.SessionID != s.SessionID || rec.Original.Proof.SessionVersion != s.Version ||
@@ -126,8 +147,19 @@ func (p *securityKeyFactorUpdatePhase) load(ctx context.Context) error {
 	if p.target, err = readSecurityKeyRemovalTarget(ctx, state, r.TenantID, p.user, r.FactorID); err != nil {
 		return err
 	}
-	if p.target.Version != r.ExpectedVersion {
+	// Disable carries no expected version: it removes the key as it is now.
+	if p.disable == nil && p.target.Version != r.ExpectedVersion {
 		return identity.ConflictError{}
+	}
+	if p.disable != nil {
+		// Disable removes only the account's sole active factor, and no other
+		// live factor method or recovery set may remain beside it.
+		if !p.last() {
+			return identity.ForbiddenError{}
+		}
+		if err := readSecurityKeyDisableInventory(ctx, state, r.TenantID, p.user, p.disable.Target == mfa.AllFactors); err != nil {
+			return err
+		}
 	}
 	if p.target.RPID != step.Protocol.RelyingParty.ID || p.target.AuthorityVersion != rec.FactorAuthorityVersion {
 		return identity.ForbiddenError{}
@@ -237,6 +269,9 @@ func (p *securityKeyFactorUpdatePhase) fields() ([]identity.FeatureField, error)
 		}
 		fields = append(fields, number("factor.recovery-path", uint64(auth.RecoveryPathEmail)), data("factor.recovery", recovery[:]))
 	}
+	if p.disable != nil {
+		fields = append(fields, number("disable.target", uint64(p.disable.Target)))
+	}
 	return fields, nil
 }
 
@@ -244,7 +279,7 @@ func (p *securityKeyFactorUpdatePhase) fields() ([]identity.FeatureField, error)
 // risk once, and executes it in one Work.
 func (p *securityKeyFactorUpdatePhase) run(ctx context.Context, id identity.CommandID) (identity.CommandResult, error) {
 	step := p.state.stepup.config
-	op := securityKeyFactorUpdateOperation()
+	op := p.operation()
 	b := identity.CommandBinding{CommandID: id, TenantID: p.request.TenantID, UserID: p.user, ActorID: identity.ActorID(p.user), ActorKind: authorization.SubjectUser,
 		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: step.PolicyID, PolicyVersion: step.PolicyVersion, CorrelationID: string(id), RecordID: string(p.user)}
 	fields, err := p.fields()
@@ -275,10 +310,14 @@ func (p *securityKeyFactorUpdatePhase) run(ctx context.Context, id identity.Comm
 	if err := admission.CheckAt(ctx, now); err != nil {
 		return identity.CommandResult{}, err
 	}
-	removal, err := step.Store.SecurityKeySelfRemoval(webauthnpg.SecurityKeySelfRemovalRequest{
+	request := webauthnpg.SecurityKeySelfRemovalRequest{
 		Context: webauthn.CeremonyContext{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, CorrelationID: b.CorrelationID},
 		RPID:    p.target.RPID, CredentialID: p.target.CredentialID,
-	})
+	}
+	removal, err := step.Store.SecurityKeySelfRemoval(request)
+	if p.disable != nil {
+		removal, err = step.Store.SecurityKeySelfDisable(request)
+	}
 	if err != nil {
 		return identity.CommandResult{}, invalidAuthority()
 	}
@@ -288,12 +327,12 @@ func (p *securityKeyFactorUpdatePhase) run(ctx context.Context, id identity.Comm
 }
 
 func (p *securityKeyFactorUpdatePhase) ValidateFeatureCommand(c identity.Command, plan kernel.CommandPlan) error {
-	if p == nil || p.removal == nil || c != p.command || plan.Feature == nil || *plan.Feature != (kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: securityKeyFactorUpdateOperation()}) ||
+	if p == nil || p.removal == nil || c != p.command || plan.Feature == nil || *plan.Feature != (kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation()}) ||
 		plan.SubjectType != "user" || plan.Lifecycle == nil || *plan.Lifecycle != p.lifecycle() || plan.CommandCounters == nil || *plan.CommandCounters != p.counters ||
 		plan.Capability != nil || plan.OTP != nil || plan.Delivery != nil || plan.RiskEvidence != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil || plan.CapabilityIssuance != nil || len(plan.Audits) != 1 {
 		return invalidAuthority()
 	}
-	if a := plan.Audits[0]; !a.Required || a.EventType != securityKeyFactorUpdateOperation().OperationID || a.RequiredRecordCount != 1 || a.RetentionClass != "protected" {
+	if a := plan.Audits[0]; !a.Required || a.EventType != p.operation().OperationID || a.RequiredRecordCount != 1 || a.RetentionClass != "protected" {
 		return invalidAuthority()
 	}
 	return p.removal.Validate(c, plan)
@@ -376,6 +415,14 @@ func (p *securityKeyFactorUpdatePhase) ApplyFeature(ctx context.Context, w kerne
 			return zero, err
 		}
 	}
+	if p.disable != nil {
+		if !p.last() {
+			return zero, identity.ForbiddenError{}
+		}
+		if err := requireSecurityKeyDisableInventory(ctx, w, tenant, user, p.disable.Target == mfa.AllFactors); err != nil {
+			return zero, err
+		}
+	}
 	for _, sql := range []string{securityKeyRemovalFactorEraseSQL, securityKeyRemovalEnrollmentEraseSQL} {
 		n, err := w.Exec(ctx, sql, tenant, user, factor)
 		if err != nil {
@@ -383,6 +430,16 @@ func (p *securityKeyFactorUpdatePhase) ApplyFeature(ctx context.Context, w kerne
 		}
 		if n != 1 {
 			return zero, identity.ConflictError{}
+		}
+	}
+	if p.disable != nil && p.disable.Target == mfa.AllFactors {
+		// All-target disable also erases unconfirmed enrollments; their
+		// factor references remain.
+		if _, err := w.Exec(ctx, securityKeyDisablePendingSQL, tenant, user); err != nil {
+			return zero, err
+		}
+		if err := retireSecurityKeyDisablePending(ctx, w, tenant, user); err != nil {
+			return zero, err
 		}
 	}
 	if err := p.removal.Apply(ctx, w, p, c); err != nil {
@@ -422,8 +479,14 @@ func (p *securityKeyFactorUpdatePhase) ApplyFeature(ctx context.Context, w kerne
 		kept := p.state.config.RemovalRecovery.FactorRemovalRecoveryIdentity()
 		recovery = kept[:]
 	}
-	n, err = w.Exec(ctx, `INSERT INTO identity_mfa.security_key_factor_update_effects(tenant_id,user_id,command_id,purpose,factor_id,before_authority,after_authority,active_before,active_after,proof_id,recovery_identity) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,$11)`,
-		tenant, user, id, b.OperationID, factor, strconv.FormatUint(l.BeforeVersion, 10), strconv.FormatUint(l.AfterVersion, 10), int16(t.Active), int16(t.Active-1), proofID, recovery)
+	// A removal keeps the v57 statement; only a disable names the v58 column.
+	if p.disable != nil {
+		n, err = w.Exec(ctx, `INSERT INTO identity_mfa.security_key_factor_update_effects(tenant_id,user_id,command_id,purpose,factor_id,before_authority,after_authority,active_before,active_after,proof_id,recovery_identity,disable_target) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,$11,$12)`,
+			tenant, user, id, b.OperationID, factor, strconv.FormatUint(l.BeforeVersion, 10), strconv.FormatUint(l.AfterVersion, 10), int16(t.Active), int16(t.Active-1), proofID, recovery, int16(p.disable.Target))
+	} else {
+		n, err = w.Exec(ctx, `INSERT INTO identity_mfa.security_key_factor_update_effects(tenant_id,user_id,command_id,purpose,factor_id,before_authority,after_authority,active_before,active_after,proof_id,recovery_identity) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,$11)`,
+			tenant, user, id, b.OperationID, factor, strconv.FormatUint(l.BeforeVersion, 10), strconv.FormatUint(l.AfterVersion, 10), int16(t.Active), int16(t.Active-1), proofID, recovery)
+	}
 	if err != nil {
 		return zero, err
 	}
@@ -433,9 +496,14 @@ func (p *securityKeyFactorUpdatePhase) ApplyFeature(ctx context.Context, w kerne
 	if err := p.CheckFeatureCommit(ctx, w, c); err != nil {
 		return zero, err
 	}
+	if p.disable != nil {
+		if err := p.readDisableRemaining(ctx, w); err != nil {
+			return zero, err
+		}
+	}
 	p.result = mfa.FactorProjection{ID: p.request.FactorID, Method: "security-key", State: mfa.FactorRevoked, CreatedAt: t.CreatedAt, Version: t.Version + 1}
 	p.applied = true
-	return identity.FeatureReceipt{Operation: securityKeyFactorUpdateOperation(), BeforeVersion: l.BeforeVersion, AfterVersion: l.AfterVersion}, nil
+	return identity.FeatureReceipt{Operation: p.operation(), BeforeVersion: l.BeforeVersion, AfterVersion: l.AfterVersion}, nil
 }
 
 const securityKeyRemovalLockSQL = `SELECT f.credential_id,e.rp_id,f.row_version::text FROM identity_mfa.security_key_factors f JOIN identity_mfa.security_key_enrollments e USING(tenant_id,user_id,factor_id) WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 FOR UPDATE OF f,e`
@@ -484,8 +552,26 @@ func (p *securityKeyFactorUpdatePhase) CheckFeatureCommit(ctx context.Context, w
 	if !final {
 		return identity.ForbiddenError{}
 	}
+	if p.disable != nil {
+		// Disable leaves no other live method or recovery set, all-target no
+		// pending enrollment, and its effect names its target.
+		// After all-target retirement no pending row may remain either.
+		if err := requireSecurityKeyDisableInventory(ctx, w, string(b.TenantID), string(b.UserID), false); err != nil {
+			return err
+		}
+		var done bool
+		if err := completionTOTPStore(w).query(ctx, securityKeyDisableFinalSQL, []any{string(b.TenantID), string(b.UserID), id, int16(p.disable.Target)}, &done); err != nil {
+			return attemptStoreError(ctx, err)
+		}
+		if !done {
+			return identity.ForbiddenError{}
+		}
+	}
 	return p.checkFresh(ctx, w)
 }
+
+const securityKeyDisableFinalSQL = `SELECT EXISTS(SELECT 1 FROM identity_mfa.security_key_factor_update_effects WHERE tenant_id=$1 AND user_id=$2 AND command_id=$3 AND purpose='identity.mfa.disable' AND disable_target=$4)
+ AND ($4<>2 OR NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id)))`
 
 const securityKeyRemovalFinalSQL = `SELECT NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3)
 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3)
@@ -503,7 +589,7 @@ func (p *securityKeyFactorUpdatePhase) RecoverParticipant(ctx context.Context, w
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
 	b, f, l, err := w.FeatureScope(p)
-	if err != nil || f.Operation != securityKeyFactorUpdateOperation() || f.Contributor != p.Descriptor() || l.EventType != "factor.removed.v1" || l.BeforeVersion == 0 || l.BeforeVersion == math.MaxUint64 || l.AfterVersion != l.BeforeVersion+1 || b.RecordID != string(b.UserID) {
+	if err != nil || f.Operation != p.operation() || f.Contributor != p.Descriptor() || l.EventType != "factor.removed.v1" || l.BeforeVersion == 0 || l.BeforeVersion == math.MaxUint64 || l.AfterVersion != l.BeforeVersion+1 || b.RecordID != string(b.UserID) {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
 	status, err := p.state.config.Sessions.Recover(ctx, w, p)
@@ -571,3 +657,189 @@ func (securityKeyFactorUpdatePhase) MarshalJSON() ([]byte, error) { return nil, 
 
 // MarshalText rejects implicit invocation custody export.
 func (securityKeyFactorUpdatePhase) MarshalText() ([]byte, error) { return nil, invalidAuthority() }
+
+func securityKeyDisableOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.disable", SchemaID: "mfa-security-key-disable", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
+// readSecurityKeyDisableTarget reads the account's one confirmed key, which
+// all-target disable removes. None or several deny.
+func readSecurityKeyDisableTarget(ctx context.Context, state *securityKeyFactorUpdateState, tenant identity.TenantID, user identity.UserID) (mfa.FactorID, error) {
+	rows, err := state.stepup.pool.Raw().Query(ctx, `SELECT factor_id FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 ORDER BY factor_id LIMIT 2`, string(tenant), string(user))
+	if err != nil {
+		return "", securityKeyReadError(ctx)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) != nil {
+			return "", identity.UnavailableError{}
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return "", securityKeyReadError(ctx)
+	}
+	if len(ids) != 1 {
+		return "", identity.ForbiddenError{}
+	}
+	if _, err := identity.ParseCommandID(ids[0]); err != nil {
+		return "", identity.ForbiddenError{}
+	}
+	return mfa.FactorID(ids[0]), nil
+}
+
+// securityKeyDisableLiveSQL builds the predicate that no TOTP or OTP factor
+// beside the key is live, and no recovery set of a live factor: a confirmed
+// factor (state 2) is always live; a pending one (state 1) is live only while
+// its enrollment is unexpired at $3, and all-target disable ($4) retires
+// pending rows instead of counting them. Expired abandoned enrollments never
+// block disable. otp names whether OTP factor storage is installed.
+func securityKeyDisableLiveSQL(otp bool) string {
+	live := func(table, alias string) string {
+		return `SELECT 1 FROM identity_mfa.` + table + ` ` + alias + ` WHERE ` + alias + `.tenant_id=$1 AND ` + alias + `.user_id=$2 AND (` + alias + `.state=2 OR NOT $4::boolean AND ` + alias + `.state=1 AND ` + alias + `.enrollment_expires_at>$3)`
+	}
+	sql := `SELECT NOT EXISTS(` + live("totp_factors", "t") + `)
+ AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets s WHERE s.tenant_id=$1 AND s.user_id=$2 AND s.state<>3 AND EXISTS(` + live("totp_factors", "t") + ` AND t.factor_id=s.factor_id))`
+	if otp {
+		sql += `
+ AND NOT EXISTS(` + live("otp_factors", "o") + `)
+ AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets s WHERE s.tenant_id=$1 AND s.user_id=$2 AND s.state<>3 AND EXISTS(` + live("otp_factors", "o") + ` AND o.factor_id=s.factor_id))`
+	}
+	return sql
+}
+
+const securityKeyDisableOTPStorageSQL = `SELECT pg_catalog.to_regclass('identity_mfa.otp_factors') IS NOT NULL`
+
+// readSecurityKeyDisableInventory refuses disable before any write when
+// another factor method or its recovery set is live.
+func readSecurityKeyDisableInventory(ctx context.Context, state *securityKeyFactorUpdateState, tenant identity.TenantID, user identity.UserID, all bool) error {
+	var otp bool
+	if err := state.stepup.pool.Raw().QueryRow(ctx, securityKeyDisableOTPStorageSQL).Scan(&otp); err != nil {
+		return securityKeyReadError(ctx)
+	}
+	var alone bool
+	if err := state.stepup.pool.Raw().QueryRow(ctx, securityKeyDisableLiveSQL(otp), string(tenant), string(user), time.Now().UTC(), all).Scan(&alone); err != nil {
+		return securityKeyReadError(ctx)
+	}
+	if !alone {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// requireSecurityKeyDisableInventory repeats the inventory check in the
+// disabling Work at its database time.
+func requireSecurityKeyDisableInventory(ctx context.Context, w kernel.Work, tenant, user string, all bool) error {
+	var otp bool
+	if err := completionTOTPStore(w).query(ctx, securityKeyDisableOTPStorageSQL, nil, &otp); err != nil {
+		return attemptStoreError(ctx, err)
+	}
+	now, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	var alone bool
+	if err := completionTOTPStore(w).query(ctx, securityKeyDisableLiveSQL(otp), []any{tenant, user, now, all}, &alone); err != nil {
+		return attemptStoreError(ctx, err)
+	}
+	if !alone {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// retireSecurityKeyDisablePending retires, for all-target disable, every
+// pending TOTP and OTP enrollment beside the key with its recovery set, as
+// TOTP disable retires its own pending siblings. At most 64 are retired in
+// one Work; more conflict rather than partially retiring the set.
+func retireSecurityKeyDisablePending(ctx context.Context, w kernel.Work, tenant, user string) error {
+	var otp bool
+	if err := completionTOTPStore(w).query(ctx, securityKeyDisableOTPStorageSQL, nil, &otp); err != nil {
+		return attemptStoreError(ctx, err)
+	}
+	tables := []struct{ table, erasure string }{{"totp_factors", "encrypted_secret=NULL,last_step=NULL"}}
+	if otp {
+		tables = append(tables, struct{ table, erasure string }{"otp_factors", "identifier_id=NULL,identifier_version=NULL,verification_version=NULL"})
+	}
+	for _, t := range tables {
+		// The management label is optional storage; clear it where installed.
+		var labeled bool
+		if err := completionTOTPStore(w).query(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=pg_catalog.to_regclass('identity_mfa.`+t.table+`') AND attname='label' AND NOT attisdropped)`, nil, &labeled); err != nil {
+			return attemptStoreError(ctx, err)
+		}
+		erasure := t.erasure
+		if labeled {
+			erasure = "label=''," + erasure
+		}
+		rows, err := w.Query(ctx, `SELECT factor_id,row_version::text FROM identity_mfa.`+t.table+` WHERE tenant_id=$1 AND user_id=$2 AND state=1 ORDER BY factor_id LIMIT 64 FOR UPDATE`, tenant, user)
+		if err != nil {
+			return err
+		}
+		type pending struct{ id, version string }
+		var selected []pending
+		for rows.Next() {
+			var item pending
+			if rows.Scan(&item.id, &item.version) != nil {
+				rows.Close()
+				return identity.UnavailableError{}
+			}
+			selected = append(selected, item)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if len(selected) == 64 {
+			return identity.ConflictError{}
+		}
+		for _, item := range selected {
+			n, err := w.Exec(ctx, `UPDATE identity_mfa.`+t.table+` SET state=3,`+erasure+`,row_version=row_version+1 WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND state=1 AND row_version=$4::numeric`, tenant, user, item.id, item.version)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return identity.ConflictError{}
+			}
+			if _, err := w.Exec(ctx, `UPDATE identity_mfa.recovery_sets SET state=3,row_version=row_version+1 WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND state<>3`, tenant, user, item.id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// readDisableRemaining captures the committed pending inventory in the
+// disabling Work: unconfirmed, unexpired security-key enrollments, which
+// all-target disable has erased.
+func (p *securityKeyFactorUpdatePhase) readDisableRemaining(ctx context.Context, w kernel.Work) error {
+	b := p.binding
+	now, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := w.Query(ctx, `SELECT e.factor_id,e.created_at FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND e.expires_at>$3 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id) ORDER BY e.factor_id LIMIT 101`, string(b.TenantID), string(b.UserID), now)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	factors := make([]mfa.FactorProjection, 0, 4)
+	for rows.Next() {
+		var id string
+		var created time.Time
+		if rows.Scan(&id, &created) != nil || len(factors) == 100 {
+			return identity.UnavailableError{}
+		}
+		factors = append(factors, mfa.FactorProjection{ID: mfa.FactorID(id), Method: "security-key", State: mfa.FactorPending, CreatedAt: created.UTC(), Version: 1})
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if p.disable.Target == mfa.AllFactors && len(factors) != 0 || (mfa.ListResult{Factors: factors}).ValidateAt(now) != nil {
+		return identity.UnavailableError{}
+	}
+	p.remaining = factors
+	return nil
+}

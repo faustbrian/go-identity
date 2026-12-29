@@ -78,11 +78,13 @@ type SecurityKeyFactorUpdateService struct{ state *securityKeyFactorUpdateState 
 var _ mfa.FactorManagementService = (*SecurityKeyFactorUpdateService)(nil)
 
 type securityKeyFactorUpdateState struct {
-	stepup    *securityKeyStepUpState
-	config    SecurityKeyFactorUpdateConfig
-	source    *FactorVerificationSource
-	validator *auth.AuthorityAuthenticator
-	identity  [32]byte
+	stepup *securityKeyStepUpState
+	config SecurityKeyFactorUpdateConfig
+	// disablePrimary is set instead of config.Primary for MFA disable.
+	disablePrimary SecurityKeyDisablePrimarySource
+	source         *FactorVerificationSource
+	validator      *auth.AuthorityAuthenticator
+	identity       [32]byte
 }
 
 // Format prevents diagnostics from traversing service custody.
@@ -116,7 +118,13 @@ func NewSecurityKeyFactorUpdateService(stepup *SecurityKeyActiveStepUpService, c
 		c.RemovalRecoveryPath == auth.RecoveryPathEmail && (nilEnrollmentPrimary(c.RemovalRecovery) || c.RemovalRecovery.FactorRemovalRecoveryIdentity() == ([32]byte{})) {
 		return nil, invalidAuthority()
 	}
-	s := &securityKeyFactorUpdateState{stepup: stepup.state, config: c}
+	return newSecurityKeyFactorMutation(&securityKeyFactorUpdateState{stepup: stepup.state, config: c}, securityKeyFactorUpdateOperation(), "mfa-security-key-factor-update-config-v1")
+}
+
+// newSecurityKeyFactorMutation freezes the shared proof source, validator,
+// counter policy and configuration identity of a removal or disable owner.
+func newSecurityKeyFactorMutation(s *securityKeyFactorUpdateState, op identity.FeatureOperation, domain string) (*SecurityKeyFactorUpdateService, error) {
+	c := s.config
 	step := s.stepup.config
 	var err error
 	if s.source, err = NewSecurityKeyFactorVerificationSource(s.stepup.pool, min(step.MaximumDuration, 5*time.Second)); err != nil {
@@ -126,7 +134,7 @@ func NewSecurityKeyFactorUpdateService(stepup *SecurityKeyActiveStepUpService, c
 	if s.validator, err = newActionFactorValidator(trust, s.source, step.Coordinator.QueryPolicy.Clock, step.MaximumDuration); err != nil {
 		return nil, err
 	}
-	admitted, err := step.Counters.CommandCounters.Policy.Admit(risk.Action(securityKeyFactorUpdateOperation().OperationID))
+	admitted, err := step.Counters.CommandCounters.Policy.Admit(risk.Action(op.OperationID))
 	if err != nil || admitted.Profile.Class != risk.CredentialMutation {
 		return nil, invalidAuthority()
 	}
@@ -146,8 +154,12 @@ func NewSecurityKeyFactorUpdateService(stepup *SecurityKeyActiveStepUpService, c
 	if err != nil {
 		return nil, invalidAuthority()
 	}
-	s.identity = sha256.Sum256(append([]byte("mfa-security-key-factor-update-config-v1\x00"), frame...))
-	if _, _, err := s.coordinator(&securityKeyFactorUpdatePhase{state: s}); err != nil {
+	s.identity = sha256.Sum256(append([]byte(domain+"\x00"), frame...))
+	probe := &securityKeyFactorUpdatePhase{state: s}
+	if op == securityKeyDisableOperation() {
+		probe.disable = &mfa.DisableRequest{}
+	}
+	if _, _, err := s.coordinator(probe); err != nil {
 		return nil, invalidAuthority()
 	}
 	return &SecurityKeyFactorUpdateService{state: s}, nil

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add `SecurityKeyDisableService`: identity.mfa.disable over the account's
+  confirmed security key, with a fresh disable step-up proof naming the key,
+  consumed once. It requires the key to be the sole active factor and the
+  email recovery path. A confirmed TOTP or OTP factor, or the recovery set of
+  a live factor, refuses; an unexpired pending enrollment refuses OneFactor;
+  expired abandoned enrollments never block it. OneFactor names the key;
+  AllFactors resolves it, erases pending security-key enrollments and retires
+  pending TOTP and OTP enrollments with their recovery sets. One Work erases the key with its credential
+  (SecurityKeySelfDisable), advances the generation to no active factor,
+  revokes sessions and records the effect with its disable target and
+  audit. A fresh result lists the remaining pending enrollments.
+
 - Security-key step-up can issue disable proofs:
   `SecurityKeyActiveStepUpConfig.Disable` selects purpose identity.mfa.disable,
   each proof bound to the one key it disables like a factor-management
