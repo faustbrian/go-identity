@@ -71,3 +71,28 @@ func More() {
 	_, _ = json.Marshal(Twice{})
 	_, _ = json.Marshal(ValueThenPointer{})
 }
+
+// Box is a generic type whose JSON method refuses.
+type Box[T any] struct{ V T }
+
+func (Box[T]) MarshalJSON() ([]byte, error) { return nil, errRefused }
+
+// Boxed holds an instantiated Box.
+type Boxed struct{ B Box[int] }
+
+// Generic writes a value that reaches the generic refuser.
+func Generic() { _, _ = json.Marshal(Boxed{}) }
+
+// codec is a generic helper whose method hands an interface to json.
+type codec[T any] struct{ label T }
+
+func (codec[T]) encode(v any) error {
+	_, err := json.Marshal(v)
+	return err
+}
+
+// ThroughGenericHelper reaches the secret through codec[string].encode.
+func ThroughGenericHelper() {
+	var c codec[string]
+	_ = c.encode(Holder{})
+}

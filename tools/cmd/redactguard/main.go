@@ -387,7 +387,11 @@ func check(named, all []*types.Named, list *allowlist, bodies map[*types.Func]bo
 			findings = append(findings, f.String(name))
 		}
 	}
-	findings = append(findings, jsonSites(pkgs, bodies, list)...)
+	sites, err := jsonSites(pkgs, bodies, list)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, sites...)
 	findings = append(findings, list.stale()...)
 	sort.Strings(findings)
 	return findings, nil
@@ -762,7 +766,7 @@ func (k keyChecker) findings(n *types.Named) []keyFinding {
 // packages, or that writes anything, does not count.
 func (k keyChecker) refuses(n *types.Named, method string, addressable bool) bool {
 	if f := k.method(n, method, addressable); f != nil {
-		return k.bodies[f]
+		return k.bodies[f.Origin()]
 	}
 	return false
 }
@@ -772,7 +776,7 @@ func (k keyChecker) refuses(n *types.Named, method string, addressable bool) boo
 func (k keyChecker) declares(n *types.Named) bool {
 	for _, name := range []string{"MarshalJSON", "MarshalText"} {
 		if f := k.method(n, name, false); f != nil {
-			if _, declared := k.bodies[f]; declared {
+			if _, declared := k.bodies[f.Origin()]; declared {
 				return true
 			}
 		}
@@ -828,7 +832,7 @@ func (k keyChecker) walk(t types.Type, prefix string, raw, json, addressable, ev
 				own = k.method(n, "MarshalText", addressable)
 			}
 			if own != nil {
-				refuses, declared := k.bodies[own]
+				refuses, declared := k.bodies[own.Origin()]
 				// An encoder declared outside the loaded packages answers
 				// to its own module's guard; one declared here that does
 				// not refuse may write any field.

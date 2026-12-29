@@ -123,3 +123,30 @@ type Promoter struct{ embeddedKey }
 
 func (Promoter) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte("keys.Promoter(redacted)")) }
 func (Promoter) LogValue() slog.Value       { return slog.StringValue("keys.Promoter(redacted)") }
+
+// GenericKeyed is a generic key holder that redacts every output.
+type GenericKeyed[T any] struct {
+	SigningKey [32]byte
+	V          T
+}
+
+func (GenericKeyed[T]) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("keys.GenericKeyed(redacted)"))
+}
+func (GenericKeyed[T]) LogValue() slog.Value         { return slog.StringValue("keys.GenericKeyed(redacted)") }
+func (GenericKeyed[T]) MarshalJSON() ([]byte, error) { return nil, errRefused }
+func (GenericKeyed[T]) MarshalText() ([]byte, error) { return nil, errRefused }
+
+// UsesGeneric reaches the key only through an instantiated GenericKeyed,
+// whose refusals cover it.
+type UsesGeneric struct{ G GenericKeyed[int] }
+
+// GenericEncoder is a generic type whose own encoder writes its key.
+type GenericEncoder[T any] struct{ signingKey [32]byte }
+
+func (g GenericEncoder[T]) MarshalJSON() ([]byte, error) {
+	return []byte(fmt.Sprintf("%q", g.signingKey[:])), nil
+}
+
+// UsesGenericEncoder reaches that key through an instantiation.
+type UsesGenericEncoder struct{ G GenericEncoder[int] }

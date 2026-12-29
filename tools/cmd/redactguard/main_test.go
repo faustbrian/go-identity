@@ -1,11 +1,14 @@
 package main
 
 import (
+	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/packages"
 )
 
 const fixture = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/fixture"
@@ -151,6 +154,9 @@ func TestRunFlagsUnredactedKeyMaterial(t *testing.T) {
 		keys + ".Sealed holds bytes at Blob and writes them: it lacks " + all,
 		// N2: a hand-written encoder may write an unexported key.
 		keys + ".UnexportedEncoder holds key material at signingKey and writes them: it lacks MarshalJSON refusal",
+		keys + ".UsesGeneric holds a redacted value at G (" + keys + ".GenericKeyed) but does not redact Format",
+		keys + ".GenericEncoder holds key material at signingKey and writes them: it lacks " + all,
+		keys + ".UsesGenericEncoder holds key material at G.signingKey and writes them: it lacks " + all,
 		keys + ".embeddedKey holds key material at SigningKey and writes them: it lacks " + all,
 		keys + ".keyState holds key material at secret and writes them: it lacks " + all,
 		keys + ".tokenState holds key material at token and writes them: it lacks " + all,
@@ -274,6 +280,11 @@ func TestRunFailsJSONSitesThatReachARefusal(t *testing.T) {
 		// A1: clearing A leaves B, and a value visit leaves the pointer.
 		"testdata/jsonsites/sites.go:71: Marshal(" + sites + ".Twice) reaches a type that refuses JSON at B (" + sites + ".Secret)",
 		"testdata/jsonsites/sites.go:72: Marshal(" + sites + ".ValueThenPointer) reaches a type that refuses JSON at P (" + sites + ".PointerSecret)",
+		// A method of an instantiated generic type is found by its origin.
+		"testdata/jsonsites/sites.go:84: Marshal(" + sites + ".Boxed) reaches a type that refuses JSON at B (" + sites + ".Box)",
+		// A helper method on an instantiated generic type is a sink by
+		// its origin.
+		"testdata/jsonsites/sites.go:97: encode(" + sites + ".Holder) reaches a type that refuses JSON at Inner.S (" + sites + ".Secret)",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("site findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -344,5 +355,38 @@ func TestRunFollowsRefusersIntoOtherGolibModules(t *testing.T) {
 	want := "testdata/golibsites/site/site.go:14: Marshal(" + golib + "/site.Holder) reaches a type that refuses JSON at Upstream (" + golib + "/refuser.Config)"
 	if !slices.Contains(findings, want) {
 		t.Fatalf("findings lack %q:\n%s", want, strings.Join(findings, "\n"))
+	}
+}
+
+// TestRunCoversGenericKeyHolders pins that methods declared on a generic
+// type are found for its instantiations: GenericKeyed[int]'s refusal
+// covers UsesGeneric, and GenericEncoder[int]'s encoder, which writes its
+// key, makes UsesGenericEncoder a leak.
+func TestRunCoversGenericKeyHolders(t *testing.T) {
+	findings, err := run("", "", []string{"./testdata/keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "keys.UsesGeneric holds key material") }) {
+		t.Fatalf("generic refusal not recognised:\n%s", strings.Join(findings, "\n"))
+	}
+	// A generic type's own encoder is found by its origin, so one that
+	// writes its key makes every holder of an instantiation a leak.
+	want := "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/keys.UsesGenericEncoder holds key material at G.signingKey and writes them: it lacks Format, LogValue, MarshalJSON refusal, MarshalText refusal"
+	if !slices.Contains(findings, want) {
+		t.Fatalf("findings lack %q:\n%s", want, strings.Join(findings, "\n"))
+	}
+}
+
+// TestGolibBodiesFailsClosed pins that a golib package that does not load
+// fails the guard instead of dropping its refusals from the json site
+// check.
+func TestGolibBodiesFailsClosed(t *testing.T) {
+	missing := types.NewPackage("github.com/faustbrian/redactguard-missing-module/absent", "absent")
+	root := types.NewPackage("example.test/root", "root")
+	root.SetImports([]*types.Package{missing})
+	_, err := golibBodies([]*packages.Package{{PkgPath: "example.test/root", Types: root}})
+	if err == nil || !strings.Contains(err.Error(), "json site check") {
+		t.Fatalf("error = %v, want a failed golib load", err)
 	}
 }

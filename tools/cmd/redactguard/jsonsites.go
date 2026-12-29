@@ -20,7 +20,7 @@ import (
 // decoder that re-encodes its target canonically is followed too. A
 // [reviewed] entry clears a field that reaches a refusal when it names it
 // as fields=json:Field on the named struct that declares the field.
-func jsonSites(pkgs []*packages.Package, bodies map[*types.Func]bool, list *allowlist) []string {
+func jsonSites(pkgs []*packages.Package, bodies map[*types.Func]bool, list *allowlist) ([]string, error) {
 	var all []*packages.Package
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		if p.TypesInfo != nil {
@@ -28,7 +28,11 @@ func jsonSites(pkgs []*packages.Package, bodies map[*types.Func]bool, list *allo
 		}
 	})
 	sinks := jsonSinks(all)
-	known := refusals{local: bodies, golib: golibBodies(all)}
+	golib, err := golibBodies(all)
+	if err != nil {
+		return nil, err
+	}
+	known := refusals{local: bodies, golib: golib}
 	var findings []string
 	reported := map[string]bool{}
 	for _, p := range all {
@@ -70,7 +74,7 @@ func jsonSites(pkgs []*packages.Package, bodies map[*types.Func]bool, list *allo
 			})
 		}
 	}
-	return findings
+	return findings, nil
 }
 
 // relative names a file from the working directory, as CI runs the guard
@@ -302,6 +306,9 @@ type refusals struct {
 }
 
 func (r refusals) refuses(f *types.Func) bool {
+	// A method of an instantiated generic type is looked up by its
+	// declaration, which is what the bodies record.
+	f = f.Origin()
 	if refuses, ok := r.local[f]; ok {
 		return refuses
 	}
@@ -315,7 +322,10 @@ const golibModule = "github.com/faustbrian/"
 // golibBodies loads, from source, every golib package the loaded packages
 // import directly or through other golib packages, and records whether
 // each JSON or text method there only refuses.
-func golibBodies(loaded []*packages.Package) map[string]bool {
+//
+// It fails closed: a golib package that does not load or type-check is an
+// error, since its refusals would otherwise drop out of the check unseen.
+func golibBodies(loaded []*packages.Package) (map[string]bool, error) {
 	have := map[string]bool{}
 	for _, p := range loaded {
 		have[p.PkgPath] = true
@@ -345,11 +355,11 @@ func golibBodies(loaded []*packages.Package) map[string]bool {
 		}
 		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo}, next...)
 		if err != nil {
-			break
+			return nil, fmt.Errorf("loading golib packages for the json site check: %w", err)
 		}
 		for _, p := range pkgs {
-			if p.TypesInfo == nil {
-				continue
+			if len(p.Errors) > 0 || p.TypesInfo == nil || p.Types == nil {
+				return nil, fmt.Errorf("loading golib package %s for the json site check: %v", p.PkgPath, p.Errors)
 			}
 			for _, file := range p.Syntax {
 				for _, decl := range file.Decls {
@@ -374,5 +384,5 @@ func golibBodies(loaded []*packages.Package) map[string]bool {
 	for name, target := range delegates {
 		bodies[name] = bodies[target]
 	}
-	return bodies
+	return bodies, nil
 }
