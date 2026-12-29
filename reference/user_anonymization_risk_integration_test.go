@@ -57,7 +57,7 @@ func proveReferenceRiskAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&hold); err != nil {
 		t.Fatal("read the target's fixture hold", err)
 	}
-	settlement := t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+	settlement := settlementGraph(t)
 	if settlement == hold {
 		t.Fatal("the risk proof saw an unexpected hold for its journey", settlement, hold)
 	}

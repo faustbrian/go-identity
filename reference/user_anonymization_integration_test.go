@@ -73,13 +73,32 @@ func TestReferencePostgresUserAnonymizationMFAGeneratedOutputPages(t *testing.T)
 
 // settlementGraph reports whether t is one of the settlement rows.
 func settlementGraph(t *testing.T) bool {
-	return t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+	return t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest ||
+		t.Name() == referenceUserAnonymizationMFASettlementTest
 }
 
 const (
 	referenceUserAnonymizationSettlementTest              = "TestReferencePostgresUserAnonymizationSettlement"
 	referenceUserAnonymizationSettlementNeverComposedTest = "TestReferencePostgresUserAnonymizationSettlementNeverComposed"
+	referenceUserAnonymizationMFASettlementTest           = "TestReferencePostgresUserAnonymizationMFASettlement"
 )
+
+// TestReferencePostgresUserAnonymizationMFASettlement runs the settlement
+// journey on a graph that also composes the MFA owners (material cleanup and
+// completion): they apply the identity/mfa consumer alongside the password,
+// session, risk, otp, passkey, WebAuthn, delivery, authorization and audit
+// owners, so the sweep finds only identity/email open. It leaves out the
+// email lane, whose own settlement rows above apply identity/email.
+func TestReferencePostgresUserAnonymizationMFASettlement(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
+		userAnonymization: true, userAnonymizationHTTP: true, anonymizeWebAuthn: true, anonymizePasskey: true, anonymizeDeliveryCompletion: true,
+		anonymizePasswordCompletion: true, anonymizeRisk: true,
+		anonymizeSessionCompletion: true,
+		anonymizeOTPCompletion:     true,
+		activeStepUp:               true, regeneration: true, anonymizeMFAMaterialCleanup: true, anonymizeMFACompletion: true,
+	}, true)
+}
 
 // TestReferencePostgresUserAnonymizationSettlementNeverComposed commits a
 // settlement through the Reference catalog and sweep, with the frozen
@@ -281,7 +300,15 @@ func installReferenceUserAnonymizationIndex(t *testing.T, ctx context.Context, s
 func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, url, origin string, messages <-chan string, selections *referenceAnonymizationOrganizationSelections, recoverySessions *referenceAnonymizationSSORecovery, cacheProof *referenceSessionCacheProof, localeAbsent bool, toolkit *referenceUserAnonymizationToolkit, nativeTOTPErasure, nativeRecoveryCodeErasure, passwordChangeInputObservation, nativeTOTPProofOrigin, nativeTOTPEnrollmentOutput, riskJourney, capabilityJourney bool) {
 	// The settlement journey must reach its sweep, so owner proofs that end
 	// their own journeys early carry on in it instead of returning.
-	settlementJourney := t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+	settlementJourney := settlementGraph(t)
+	// A settlement journey whose recomposed MFA graph selects MFA completion
+	// runs session completion after the MFA block and re-places the
+	// admission's hold where its owner proofs need it (see below). MFA
+	// completion composes only in that recomposed graph, not in c.
+	mfaSettlement := settlementJourney && f.mfaCompletionSelection != nil && f.mfaCompletionSelection.MFACompletion != nil
+	if t.Name() == referenceUserAnonymizationMFASettlementTest && !mfaSettlement {
+		t.Fatal("the MFA settlement row composes no MFA completion")
+	}
 	t.Helper()
 	owner, err := features.UserAnonymization()
 	if err != nil {
@@ -788,9 +815,13 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 			return
 		}
 	}
-	if c.UserAnonymization.SessionCompletion != nil {
+	if c.UserAnonymization.SessionCompletion != nil && !mfaSettlement {
 		// Session completion needs the admission's live hold, so the
-		// settlement journey runs it here and carries on.
+		// settlement journey runs it here and carries on. With MFA completion
+		// composed it runs after the MFA block instead. That order is test
+		// evidence only: the MFA consumer never reads session_store.sessions,
+		// but the block's regeneration-output snapshot checks the original
+		// command's revoked session, which the session drain erases.
 		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema, !settlementJourney)
 		if !settlementJourney {
 			return
@@ -860,6 +891,13 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 			fixture.proveErasure(t, ctx, f, features, passwordOutput, result)
 		}
 		if c.UserAnonymization.EnableSignupOutputErasure {
+			if mfaSettlement {
+				// The webauthn proof this journey carries on from released the
+				// admission's hold; the signup output proof starts from a held
+				// target and releases it itself.
+				r := result.UserAnonymize
+				setReferenceUserLegalHold(t, ctx, f, kernel.UserAnonymizeCascadeScope{TenantID: result.Binding.TenantID, UserID: result.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}, true)
+			}
 			proveReferenceSignupOutputErasure(t, ctx, f, features, result)
 		} else if worker, err := features.UserAnonymizationSignupOutput(); err == nil || worker != nil {
 			t.Fatal("anonymization admission alone enabled the signup output worker")
@@ -932,6 +970,15 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceNativeRecoveryRegenerationOutputErasure(t, ctx, f, features, c, result, regenerationOrigin)
 	}
 	if selectedMaterial {
+		if mfaSettlement {
+			// An earlier owner proof released the admission's hold; the
+			// material proofs below start from a held target, as every other
+			// material journey does, so place it again the way the native
+			// hold writer does (hold and privacy epoch advance). The block
+			// releases it again before any later proof runs.
+			r := result.UserAnonymize
+			setReferenceUserLegalHold(t, ctx, f, kernel.UserAnonymizeCascadeScope{TenantID: result.Binding.TenantID, UserID: result.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}, true)
+		}
 		policy.target = otpTarget.user
 		tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1
  WHERE tenant_id=$1 AND user_id=$2 AND NOT legal_hold`, string(result.Binding.TenantID), string(otpTarget.user))
@@ -1006,6 +1053,11 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if f.recomposePasswordCompletion != nil {
 		proveReferencePasswordCompletion(t, ctx, f, result)
+	}
+	if mfaSettlement && c.UserAnonymization.SessionCompletion != nil {
+		// After every proof that snapshots the target's sessions; the MFA
+		// block and the webauthn proof both leave the target released.
+		proveReferenceSessionAnonymizationCompletion(t, ctx, f, features, result, c.Session.Native.Execution.Repository.Schema, false)
 	}
 	proveReferenceAuthorizationAnonymization(t, ctx, f, features, result)
 	proveReferenceAuditAnonymization(t, ctx, f, features, result)
@@ -1122,11 +1174,18 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 	}
 	// missingOwners is an explicit, sorted allowlist of composed consumers
 	// still open in this graph: an owner whose proof does not yet compose
-	// with this graph's (mfa). It must equal the composed
+	// with this graph's (mfa; email in the MFA settlement row). It must equal
+	// the composed
 	// but unapplied set exactly, so it can only shrink: a pinned consumer
 	// that its real worker now applies, or that this graph stops composing,
 	// fails here until its commit removes it. An empty list asserts settled.
 	missingOwners := []string{"identity/mfa"}
+	if t.Name() == referenceUserAnonymizationMFASettlementTest {
+		// This graph applies identity/mfa through its own owners. It leaves
+		// out the email lane, whose consumer the base graph still composes;
+		// the email settlement rows above apply identity/email.
+		missingOwners = []string{"identity/email"}
+	}
 	if !pending || len(first.Settled) != 0 || len(first.Failed) != 0 {
 		t.Fatal("an open closure did not stay pending in the sweep", composed, blocked, first.Failed)
 	}

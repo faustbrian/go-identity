@@ -77,8 +77,11 @@ type liveStores struct {
 	recomposeTOTPAbortedEnrollmentOutputs func(reference.TOTPAbortedEnrollmentOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
 	recomposeTrustedDeviceOutputs         func(reference.TrustedDeviceOutputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
 
-	recomposeMFAMaterialCleanup       func(retain bool) (reference.StoreSet, reference.FeatureSet)
-	recomposeMFACompletion            func() (reference.StoreSet, reference.FeatureSet)
+	recomposeMFAMaterialCleanup func(retain bool) (reference.StoreSet, reference.FeatureSet)
+	recomposeMFACompletion      func() (reference.StoreSet, reference.FeatureSet)
+	// mfaCompletionSelection is the anonymization selection recomposeMFACompletion
+	// composes, kept so a journey can gate on what that graph actually selects.
+	mfaCompletionSelection            *reference.UserAnonymizationConfiguration
 	recomposePasswordCompletion       func() (reference.StoreSet, reference.FeatureSet)
 	mfaReplacementOutputCleanupWorker *reference.UserAnonymizationMFAMaterialWorker
 	anonymizeMFAGeneratedOutputPages  bool

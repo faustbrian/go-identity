@@ -8769,6 +8769,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			f.recomposePasswordCompletion = func() (reference.StoreSet, reference.FeatureSet) {
 				_, selectedStores, selectedFeatures, _ := composeReferencePasswordPrivacyCutover(t, c, deps, workerConfigs, func(selected *reference.UserAnonymizationConfiguration) {
 					selectReferencePasswordCompletion(t, selected)
+					if extensions.anonymizeMFACompletion {
+						// A graph that also completes MFA keeps its installed
+						// MFA history when it recomposes password completion.
+						selectReferenceMFACompletion(t, selected)
+					}
 				})
 				return selectedStores, selectedFeatures
 			}
@@ -8810,6 +8815,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return selectedStores, selectedFeatures
 			}
 			if extensions.anonymizeMFACompletion {
+				selection := *c.UserAnonymization
+				selectReferenceMFACompletion(t, &selection)
+				f.mfaCompletionSelection = &selection
 				f.recomposeMFACompletion = func() (reference.StoreSet, reference.FeatureSet) {
 					completion := c
 					if extensions.anonymizeSecurityKeyStepUp == "retained" {

@@ -106,7 +106,7 @@ func proveReferencePasswordCompletion(t *testing.T, ctx context.Context, f liveS
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT legal_hold FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(scope.TenantID), string(scope.UserID)).Scan(&held); err != nil {
 		t.Fatal("read the target's fixture hold", err)
 	}
-	settlement := t.Name() == referenceUserAnonymizationSettlementTest || t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+	settlement := settlementGraph(t)
 	switch {
 	case settlement && held:
 		t.Fatal("the settlement journey reached the Password proof with the target still held")
