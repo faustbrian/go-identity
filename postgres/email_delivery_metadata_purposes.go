@@ -12,10 +12,15 @@ const (
 	// EmailDeliveryMetadataSignupBirth intents belong to the anonymous signup
 	// command whose registration binding names the user.
 	EmailDeliveryMetadataSignupBirth
+	// EmailDeliveryMetadataGenericEnqueue intents come from the generic
+	// delivery enqueue for the user, whatever caller-defined purpose they
+	// carry. Only those sent by email are exported.
+	EmailDeliveryMetadataGenericEnqueue
 )
 
 // EmailDeliveryMetadataPurpose is one exported email intent purpose, the
-// original command purposes that may produce it and its user binding.
+// original command purposes that may produce it and its user binding. An
+// empty Purpose admits any caller-defined purpose of those commands.
 type EmailDeliveryMetadataPurpose struct {
 	Purpose         string
 	CommandPurposes []string
@@ -26,6 +31,21 @@ var emailDeliveryMetadataPurposes = []EmailDeliveryMetadataPurpose{
 	{Purpose: "identity.email.verification-request", CommandPurposes: []string{"identity.email.verification-send", "identity.email.change-request"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "identity.email.change-notification", CommandPurposes: []string{"identity.email.change-confirm"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "identity.email.verification-request", CommandPurposes: []string{"identity.password.signup", "identity.username.signup"}, Binding: EmailDeliveryMetadataSignupBirth},
+	{CommandPurposes: []string{"identity.delivery.enqueue"}, Binding: EmailDeliveryMetadataGenericEnqueue},
+}
+
+// emailDeliveryMetadataExported reports whether the closed table admits an
+// intent purpose produced by command purpose.
+func emailDeliveryMetadataExported(purpose, command string) bool {
+	if !queryScopeText(purpose) {
+		return false
+	}
+	for _, p := range emailDeliveryMetadataPurposes {
+		if (p.Purpose == "" || p.Purpose == purpose) && slices.Contains(p.CommandPurposes, command) {
+			return true
+		}
+	}
+	return false
 }
 
 // EmailDeliveryMetadataPurposes returns the closed set of email intent

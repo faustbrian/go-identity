@@ -10,7 +10,7 @@ import (
 // The selection SQL is kept byte-stable; this proves its IN-lists are exactly
 // the ones the closed purpose table implies, so the two cannot drift.
 func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
-	var directPurposes, directCommands, birthPurposes, birthCommands []string
+	var directPurposes, directCommands, birthPurposes, birthCommands, genericCommands []string
 	for _, p := range EmailDeliveryMetadataPurposes() {
 		switch p.Binding {
 		case EmailDeliveryMetadataDirect:
@@ -19,6 +19,11 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 		case EmailDeliveryMetadataSignupBirth:
 			birthPurposes = append(birthPurposes, p.Purpose)
 			birthCommands = append(birthCommands, p.CommandPurposes...)
+		case EmailDeliveryMetadataGenericEnqueue:
+			if p.Purpose != "" {
+				t.Fatal("a generic enqueue entry must admit any purpose")
+			}
+			genericCommands = append(genericCommands, p.CommandPurposes...)
 		default:
 			t.Fatal("unknown binding", p.Binding)
 		}
@@ -35,6 +40,7 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 		{direct, "purpose", directPurposes},
 		{direct, "command_purpose", directCommands},
 		{birth, "command_purpose", birthCommands},
+		{direct, "OR command_purpose", genericCommands},
 	} {
 		if got := sqlInList(t, c.sql, c.column); !slices.Equal(got, sortedUnique(c.want)) {
 			t.Fatalf("%s list %v, want %v", c.column, got, sortedUnique(c.want))
@@ -55,7 +61,11 @@ func TestEmailDeliveryMetadataPurposesReturnsACopy(t *testing.T) {
 
 func sqlInList(t *testing.T, sql, column string) []string {
 	t.Helper()
-	m := regexp.MustCompile(`AND ` + column + ` IN \(([^)]*)\)`).FindStringSubmatch(sql)
+	pattern := `AND \(?` + column
+	if strings.HasPrefix(column, "OR ") {
+		pattern = column
+	}
+	m := regexp.MustCompile(pattern + ` IN \(([^)]*)\)`).FindStringSubmatch(sql)
 	if m == nil {
 		t.Fatal("no IN list for", column)
 	}

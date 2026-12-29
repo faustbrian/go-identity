@@ -42,6 +42,10 @@ type EmailDeliveryIntentMetadata struct {
 	CreatedAt     time.Time                      `json:"created_at"`
 	ExpiresAt     time.Time                      `json:"expires_at"`
 	Attempts      []EmailDeliveryAttemptMetadata `json:"attempts"`
+	// CommandPurpose is the original command purpose, checked against
+	// EmailDeliveryMetadataPurposes and never exported. Empty admits only the
+	// two native email purposes, as before generic enqueues were exported.
+	CommandPurpose string `json:"-"`
 }
 
 // EmailDeliveryAttemptMetadata excludes worker identity, provider reference,
@@ -104,7 +108,7 @@ func emailDeliveryMetadataPosition(tenant identity.TenantID, user identity.UserI
 		if _, err := identity.ParseCommandID(string(intent.CommandID)); err != nil {
 			return 0, invalid
 		}
-		if intent.Purpose != "identity.email.verification-request" && intent.Purpose != "identity.email.change-notification" {
+		if intent.CommandPurpose == "" && intent.Purpose != "identity.email.verification-request" && intent.Purpose != "identity.email.change-notification" || intent.CommandPurpose != "" && !emailDeliveryMetadataExported(intent.Purpose, intent.CommandPurpose) {
 			return 0, invalid
 		}
 		switch intent.LocalState {

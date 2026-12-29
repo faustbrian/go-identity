@@ -79,3 +79,26 @@ func TestPrivacyFragmentChunksSplitAtTheBoundary(t *testing.T) {
 		t.Fatal("one byte above a chunk did not split")
 	}
 }
+
+// A generic enqueue intent carries any caller-defined purpose; the command
+// purpose it names must be one the closed table exports.
+func TestEmailDeliveryMetadataPositionChecksCommandPurpose(t *testing.T) {
+	for _, c := range []struct {
+		purpose, command string
+		ok               bool
+	}{
+		{"custom.security-notice", "identity.delivery.enqueue", true},
+		{"identity.email.verification-request", "identity.email.verification-send", true},
+		{"identity.email.verification-request", "", true},
+		{"custom.security-notice", "", false},
+		{"custom.security-notice", "identity.password.reset-request", false},
+		{"identity.email.change-notification", "identity.email.verification-send", false},
+		{"", "identity.delivery.enqueue", false},
+	} {
+		m := emailDeliveryProjectionFixture()
+		m.Intents[0].Purpose, m.Intents[0].CommandPurpose = c.purpose, c.command
+		if _, err := emailDeliveryMetadataPosition("tenant", "user", m); (err == nil) != c.ok {
+			t.Fatal(c.purpose, c.command, "accepted:", err == nil, "want", c.ok)
+		}
+	}
+}

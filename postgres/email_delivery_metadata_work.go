@@ -119,8 +119,9 @@ const emailDeliveryMetadataIntentColumnsSQL = `SELECT i.effect_id,i.command_purp
 const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
  SELECT effect_id FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND subject_id=$3 AND NOT no_op
- AND purpose IN ('identity.email.verification-request','identity.email.change-notification')
+ AND (purpose IN ('identity.email.verification-request','identity.email.change-notification')
  AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')
+ OR command_purpose IN ('identity.delivery.enqueue'))
  AND effect_id>$4
  ORDER BY effect_id LIMIT $5
  ) ` + emailDeliveryMetadataIntentColumnsSQL
