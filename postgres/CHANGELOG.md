@@ -15,7 +15,10 @@
   through the one-use capability its own command issued to them
   (`EmailDeliveryMetadataOriginCapability`, with `CapabilityPurpose` on its
   table entries). Origins are read in keyset pages FOR SHARE and counted in
-  the snapshot check. `EmailDeliveryMetadataIntentRead` gains
+  the snapshot check. While an export runs, the user's own consume,
+  finalize or supersede of those reset and magic links waits for it, at most
+  the export coordinator's MaximumDuration, or fails at its own shorter
+  deadline. `EmailDeliveryMetadataIntentRead` gains
   `OriginCapabilityPurpose`.
 
 - OAuth and One Tap first-account signup refuses an occupied or retired

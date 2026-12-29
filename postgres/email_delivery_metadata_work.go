@@ -152,8 +152,12 @@ const emailDeliveryMetadataOriginPairsSQL = `o.purpose='identity.password.reset-
  OR o.purpose='identity.magic-link.consume' AND i.command_purpose='identity.magic-link.request' AND i.purpose='identity.magic-link.request'`
 
 // emailDeliveryMetadataOriginsSQL is one keyset page of the user's origin
-// capabilities. FOR SHARE freezes each origin row the read used: the
-// capability schema does not make subject, purpose or origin immutable.
+// capabilities. FOR SHARE freezes each origin row the read used, because the
+// capability schema does not make subject, purpose or origin immutable. It
+// also makes the user's own consume, finalize or supersede of those reset and
+// magic links wait until the export transaction ends, at most the export
+// coordinator's MaximumDuration, or fail at their own shorter deadline; correctness of the export wins over that
+// rare overlap.
 const emailDeliveryMetadataOriginsSQL = `SELECT origin_command_id FROM public.capability_identity_one_use
  WHERE tenant_id=$1 AND subject_id=$2 AND origin_command_id IS NOT NULL AND origin_command_id>$3
  AND purpose IN ('identity.password.reset-complete','identity.magic-link.consume')
