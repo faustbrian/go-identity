@@ -65,8 +65,10 @@ func TestReferencePostgresOrganizationSecurityKeyStepUpDeletionHTTPS(t *testing.
 
 // TestReferencePostgresOrganizationSecurityKeyStepUpAdminResetHTTPS proves
 // that removing a confirmed security key through its native path, the
-// two-person administrative MFA reset, refuses a proof the key issued
-// before removal: the owner's archive answers 403 and leaves it unused.
+// two-person administrative MFA reset, leaves a proof the key issued before
+// removal unusable: the owner's archive answers 403 and leaves it unused.
+// The reset also fences the owner's session, so this is the end-to-end
+// outcome; the stale-restore row proves the proof-side refusal.
 func TestReferencePostgresOrganizationSecurityKeyStepUpAdminResetHTTPS(t *testing.T) {
 	p := &referenceSecurityKeyAssertionFixture{organizationStepUp: true, adminReset: true}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, mfaEnrollment: true, activeStepUp: true, securityKeyAssertion: p, organization: true}, true)
@@ -263,7 +265,7 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 		proveReferenceOrganizationSecurityKeyAdminReset(t, ctx, f, config, features, workers, messages, client, base, origin, user, credential, adminReset, stepUp, used,
 			func(org organization.ID, version uint64, proof, key string) (int, organizationhttp.MutationResponse) {
 				return mutate("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": version, "reason": "operator-request", "proofID": proof}, key)
-			}, create)
+			}, create, mutate)
 		return
 	}
 	a := create("Security Key Owner A", "security-key-owner-a")
@@ -362,7 +364,8 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 // unused. The administrator and approver are genuine humans through MFA.
 func proveReferenceOrganizationSecurityKeyAdminReset(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, credential []byte,
 	policy *referenceAdminMFARecoveryIssuePolicy, stepUp func(organization.Operation, organization.ID, string) string, used func(string) int,
-	archive func(organization.ID, uint64, string, string) (int, organizationhttp.MutationResponse), create func(string, string) organizationhttp.MutationResponse) {
+	archive func(organization.ID, uint64, string, string) (int, organizationhttp.MutationResponse), create func(string, string) organizationhttp.MutationResponse,
+	mutate func(string, map[string]any, string) (int, organizationhttp.MutationResponse)) {
 	t.Helper()
 	reset, err := features.AdminMFAReset()
 	if err != nil {
@@ -453,6 +456,15 @@ WHERE a.tenant_id=$1 AND a.user_id=$2 AND i.kind='email' AND i.verified AND i.ve
 		t.Fatal("the native reset did not remove the key", err)
 	}
 	requireReferenceSecurityKeyResetFor(t, ctx, f, user, credential, result.CommandID, host.Hostname(), keyVersion+1)
+	// The reset moves the factor authority, which fences the owner's
+	// security-key session too: a proof-free organization call with the same
+	// bearer is refused. So this row proves the end-to-end outcome (after
+	// removal the owner can use neither the session nor the proof), not that
+	// the proof alone refuses; the stale-restore row in the organization
+	// journey proves the proof-side refusal on a live session.
+	if code, control := mutate("/v1/organization/create", map[string]any{"name": "Security Key Reset Control", "slug": "security-key-reset-control"}, "org-security-key-reset-control"); code != http.StatusForbidden || control.Committed {
+		t.Fatal("the reset left the removed key's session authenticated", code)
+	}
 	if code, out := archive(org.OrganizationID, org.AfterVersion, proof, "org-security-key-reset-archive-removed"); code != http.StatusForbidden || out.Committed || used(proof) != 0 {
 		t.Fatal("a proof of a removed security key archived the organization or was consumed", code, out.Error)
 	}
