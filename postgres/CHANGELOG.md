@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The email history export also selects generic `identity.delivery.enqueue`
+  intents for the user, whatever their caller-defined purpose
+  (`EmailDeliveryMetadataGenericEnqueue`, an empty-purpose entry in
+  `EmailDeliveryMetadataPurposes`). `EmailDeliveryIntentMetadata` gains
+  `CommandPurpose`, which is checked against the table and never exported;
+  empty keeps the two native email purposes only.
+
 - The email history export now reads its delivery intents in keyset pages of
   128 inside the export transaction and stages its fragment in chunks. A
   single-statement count after the last page proves the paged set is one
