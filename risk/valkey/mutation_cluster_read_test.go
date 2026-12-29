@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // pagedMap makes the seed's slot-map script serve node index 1 in parts
@@ -108,7 +109,13 @@ func wideClusterFake(t *testing.T, primaries int, replicated bool) *clusterFake 
 	if replicated {
 		topology = TopologyClusterReplicated
 	}
-	return newClusterFake(t, topology, "valkey-p0.test:7000", hosts, map[string]*clusterFakeNode{"valkey-p0.test:7000": {db: db}})
+	f := newClusterFake(t, topology, "valkey-p0.test:7000", hosts, map[string]*clusterFakeNode{"valkey-p0.test:7000": {db: db}})
+	// Reading 128 nodes is 128 sequential map-script pages, each parsing the
+	// whole node list in the fake's Lua, which outlasts the fake's usual 1s
+	// operation bound on a busy runner; the configured maximum keeps the row
+	// about the node bound, not the runner's speed.
+	f.seed.config.timeout = 10 * time.Second
+	return f
 }
 
 // The slot-map read accepts a single-node cluster and the largest
