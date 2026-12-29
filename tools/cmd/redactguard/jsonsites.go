@@ -28,6 +28,7 @@ func jsonSites(pkgs []*packages.Package, bodies map[*types.Func]bool, list *allo
 		}
 	})
 	sinks := jsonSinks(all)
+	known := refusals{local: bodies, golib: golibBodies(all)}
 	var findings []string
 	reported := map[string]bool{}
 	for _, p := range all {
@@ -56,7 +57,7 @@ func jsonSites(pkgs []*packages.Package, bodies map[*types.Func]bool, list *allo
 					if _, iface := t.Underlying().(*types.Interface); iface {
 						continue
 					}
-					if hit := refusingReach(t, s.method, bodies, list, false, map[types.Type]bool{}); hit != "" {
+					if hit := refusingReach(t, s.method, known, list, false, map[reachVisit]bool{}); hit != "" {
 						pos := p.Fset.Position(call.Pos())
 						finding := fmt.Sprintf("%s:%d: %s(%s) reaches a type that refuses JSON at %s", relative(pos), pos.Line, callee.Name(), t, hit)
 						if !reported[finding] {
@@ -208,12 +209,16 @@ func jsonSinks(all []*packages.Package) map[*types.Func][]jsonArg {
 // unexported structs, pointers, arrays, slices and map values, skipping
 // fields tagged json:"-". It stops at a type with its own method that
 // does not refuse, and at a field a [reviewed] entry clears.
-func refusingReach(t types.Type, method string, bodies map[*types.Func]bool, list *allowlist, addressable bool, seen map[types.Type]bool) string {
+func refusingReach(t types.Type, method string, bodies refusals, list *allowlist, addressable bool, active map[reachVisit]bool) string {
 	t = types.Unalias(t)
-	if seen[t] {
+	visit := reachVisit{t, addressable}
+	if active[visit] {
 		return ""
 	}
-	seen[t] = true
+	// The visit is scoped to the current path, so a field cleared here
+	// does not hide a later field that reaches the same type.
+	active[visit] = true
+	defer delete(active, visit)
 	if n, ok := t.(*types.Named); ok {
 		names := []string{method}
 		if method == "MarshalJSON" {
@@ -223,7 +228,7 @@ func refusingReach(t types.Type, method string, bodies map[*types.Func]bool, lis
 		}
 		for _, name := range names {
 			if f := jsonMethod(n, name, addressable || method == "UnmarshalJSON"); f != nil {
-				if bodies[f] {
+				if bodies.refuses(f) {
 					return "(" + qualified(n) + ")"
 				}
 				return ""
@@ -232,13 +237,13 @@ func refusingReach(t types.Type, method string, bodies map[*types.Func]bool, lis
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
-		return refusingReach(u.Elem(), method, bodies, list, true, seen)
+		return refusingReach(u.Elem(), method, bodies, list, true, active)
 	case *types.Array:
-		return refusingReach(u.Elem(), method, bodies, list, addressable, seen)
+		return refusingReach(u.Elem(), method, bodies, list, addressable, active)
 	case *types.Slice:
-		return refusingReach(u.Elem(), method, bodies, list, true, seen)
+		return refusingReach(u.Elem(), method, bodies, list, true, active)
 	case *types.Map:
-		return refusingReach(u.Elem(), method, bodies, list, false, seen)
+		return refusingReach(u.Elem(), method, bodies, list, false, active)
 	case *types.Struct:
 		owner := ""
 		if n, ok := t.(*types.Named); ok {
@@ -252,7 +257,7 @@ func refusingReach(t types.Type, method string, bodies map[*types.Func]bool, lis
 			if !field.Exported() && !(field.Embedded() && embeddedStruct(field.Type())) {
 				continue
 			}
-			hit := refusingReach(field.Type(), method, bodies, list, addressable, seen)
+			hit := refusingReach(field.Type(), method, bodies, list, addressable, active)
 			if hit == "" {
 				continue
 			}
@@ -280,4 +285,94 @@ func jsonMethod(n *types.Named, name string, addressable bool) *types.Func {
 		}
 	}
 	return nil
+}
+
+type reachVisit struct {
+	t           types.Type
+	addressable bool
+}
+
+// refusals tells whether an encoder or decoder only refuses: from the
+// loaded packages' bodies, or for one declared in another golib module,
+// from that module's source, so a refusing type from go-oauth-server,
+// go-capability or go-sso reached at a json site here is still reported.
+type refusals struct {
+	local map[*types.Func]bool
+	golib map[string]bool // method full name -> refuses
+}
+
+func (r refusals) refuses(f *types.Func) bool {
+	if refuses, ok := r.local[f]; ok {
+		return refuses
+	}
+	return r.golib[f.FullName()]
+}
+
+// golibModule prefixes the import paths whose encoder bodies the json site
+// check reads from source when the loaded packages import them.
+const golibModule = "github.com/faustbrian/"
+
+// golibBodies loads, from source, every golib package the loaded packages
+// import directly or through other golib packages, and records whether
+// each JSON or text method there only refuses.
+func golibBodies(loaded []*packages.Package) map[string]bool {
+	have := map[string]bool{}
+	for _, p := range loaded {
+		have[p.PkgPath] = true
+	}
+	wanted := func(pkgs []*packages.Package) []string {
+		var out []string
+		seen := map[string]bool{}
+		for _, p := range pkgs {
+			if p.Types == nil {
+				continue
+			}
+			for _, imp := range p.Types.Imports() {
+				path := imp.Path()
+				if strings.HasPrefix(path, golibModule) && !have[path] && !seen[path] {
+					seen[path] = true
+					out = append(out, path)
+				}
+			}
+		}
+		return out
+	}
+	bodies := map[string]bool{}
+	delegates := map[string]string{}
+	for next := wanted(loaded); len(next) > 0; {
+		for _, path := range next {
+			have[path] = true
+		}
+		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo}, next...)
+		if err != nil {
+			break
+		}
+		for _, p := range pkgs {
+			if p.TypesInfo == nil {
+				continue
+			}
+			for _, file := range p.Syntax {
+				for _, decl := range file.Decls {
+					fn, ok := decl.(*ast.FuncDecl)
+					if !ok || fn.Recv == nil {
+						continue
+					}
+					switch fn.Name.Name {
+					case "MarshalJSON", "MarshalText", "UnmarshalJSON", "UnmarshalText":
+						if obj, ok := p.TypesInfo.Defs[fn.Name].(*types.Func); ok {
+							bodies[obj.FullName()] = refusesOnly(fn, p.TypesInfo)
+							if target := delegate(fn, p.TypesInfo); target != nil {
+								delegates[obj.FullName()] = target.FullName()
+							}
+						}
+					}
+				}
+			}
+		}
+		next = wanted(pkgs)
+	}
+	for name, target := range delegates {
+		bodies[name] = bodies[target]
+	}
+	return bodies
 }

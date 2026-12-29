@@ -256,7 +256,7 @@ func TestRunKeepsTheKeyBaselinesShrinkOnly(t *testing.T) {
 
 func TestRunFailsJSONSitesThatReachARefusal(t *testing.T) {
 	const sites = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/jsonsites"
-	allow := allowlistFile(t, "[reviewed]", sites+".Cleared fields=json:S S is never set where Cleared is encoded")
+	allow := allowlistFile(t, "[reviewed]", sites+".Cleared fields=json:S S is never set where Cleared is encoded", sites+".Twice fields=json:A A is never set where Twice is encoded")
 	findings, err := run(allow, "", []string{"./testdata/jsonsites"})
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +271,9 @@ func TestRunFailsJSONSitesThatReachARefusal(t *testing.T) {
 		"testdata/jsonsites/sites.go:42: Marshal(" + sites + ".Holder) reaches a type that refuses JSON at Inner.S (" + sites + ".Secret)",
 		"testdata/jsonsites/sites.go:46: canonical(*" + sites + ".Holder) reaches a type that refuses JSON at Inner.S (" + sites + ".Secret)",
 		"testdata/jsonsites/sites.go:48: Unmarshal(*" + sites + ".Secret) reaches a type that refuses JSON at (" + sites + ".Secret)",
+		// A1: clearing A leaves B, and a value visit leaves the pointer.
+		"testdata/jsonsites/sites.go:71: Marshal(" + sites + ".Twice) reaches a type that refuses JSON at B (" + sites + ".Secret)",
+		"testdata/jsonsites/sites.go:72: Marshal(" + sites + ".ValueThenPointer) reaches a type that refuses JSON at P (" + sites + ".PointerSecret)",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("site findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -326,5 +329,20 @@ func TestRunStopsAtAnotherPackagesEncoder(t *testing.T) {
 	want := boundary + "/outer.Config holds key material at Signer.key and writes them: it lacks Format, LogValue, MarshalJSON refusal, MarshalText refusal"
 	if !slices.Contains(findings, want) {
 		t.Fatalf("loaded encoder that writes no refusal not followed; want %q in:\n%s", want, strings.Join(findings, "\n"))
+	}
+}
+
+// TestRunFollowsRefusersIntoOtherGolibModules pins A2: a json site that
+// reaches a refusing type declared in another golib package is reported
+// although that package is not among the patterns.
+func TestRunFollowsRefusersIntoOtherGolibModules(t *testing.T) {
+	const golib = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/golibsites"
+	findings, err := run("", "", []string{"./testdata/golibsites/site"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "testdata/golibsites/site/site.go:14: Marshal(" + golib + "/site.Holder) reaches a type that refuses JSON at Upstream (" + golib + "/refuser.Config)"
+	if !slices.Contains(findings, want) {
+		t.Fatalf("findings lack %q:\n%s", want, strings.Join(findings, "\n"))
 	}
 }

@@ -47,3 +47,27 @@ func Sites(plain []byte) {
 	var secret Secret
 	_ = json.Unmarshal(plain, &secret)
 }
+
+// Twice reaches the secret through two fields; the allowlist clears A only.
+type Twice struct {
+	A Secret
+	B Secret
+}
+
+// PointerSecret refuses JSON only through a pointer.
+type PointerSecret struct{ Value string }
+
+func (*PointerSecret) MarshalJSON() ([]byte, error) { return nil, errRefused }
+
+// ValueThenPointer reaches PointerSecret first as a value, which encodes,
+// then through a pointer, which refuses.
+type ValueThenPointer struct {
+	V PointerSecret
+	P *PointerSecret
+}
+
+// More writes the cases that need path-scoped visits.
+func More() {
+	_, _ = json.Marshal(Twice{})
+	_, _ = json.Marshal(ValueThenPointer{})
+}
