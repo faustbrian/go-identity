@@ -27,8 +27,6 @@ report="$out/${module//\//_}.json"
 coverage="$out/${module//\//_}.cover.out"
 export GOWORK=off
 (cd "$root/tools" && go build -o "$out/mutgate" ./cmd/mutgate)
-# A threshold or status failure is mutgate's to judge, so gremlins' own
-# exit code only matters when it could not produce a report.
 read -r -a pairs <<<"${MUTATION_ENV:-}"
 for pair in ${pairs[@]+"${pairs[@]}"}; do
   [[ "$pair" == *=* ]] || { echo "MUTATION_ENV: $pair is not NAME=VALUE" >&2; exit 2; }
@@ -42,6 +40,8 @@ for pair in ${pairs[@]+"${pairs[@]}"}; do
 done
 tags=()
 [[ -n "${MUTATION_TAGS:-}" ]] && tags=(--tags "$MUTATION_TAGS")
+# A threshold or status failure is mutgate's to judge, so gremlins' own
+# exit code only matters when it could not produce a report.
 status=0
 (cd "$root/$module" && go tool -modfile="$root/tools/go.mod" gremlins unleash --workers 1 ${tags[@]+"${tags[@]}"} -o "$report" --coverage-profile-out "$coverage" .) || status=$?
 [[ -s "$report" && -s "$coverage" ]] || { echo "gremlins wrote no report or coverage profile (exit $status)" >&2; exit 1; }
