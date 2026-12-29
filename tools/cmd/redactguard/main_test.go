@@ -251,3 +251,29 @@ func TestRunKeepsTheKeyBaselinesShrinkOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestRunFailsJSONSitesThatReachARefusal(t *testing.T) {
+	const sites = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/jsonsites"
+	allow := allowlistFile(t, "[reviewed]", sites+".Cleared fields=json:S S is never set where Cleared is encoded")
+	findings, err := run(allow, "", []string{"./testdata/jsonsites"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range findings {
+		if strings.Contains(f, "refuses JSON") {
+			got = append(got, f)
+		}
+	}
+	want := []string{
+		"testdata/jsonsites/sites.go:42: Marshal(" + sites + ".Holder) reaches a type that refuses JSON at Inner.S (" + sites + ".Secret)",
+		"testdata/jsonsites/sites.go:46: canonical(*" + sites + ".Holder) reaches a type that refuses JSON at Inner.S (" + sites + ".Secret)",
+		"testdata/jsonsites/sites.go:48: Unmarshal(*" + sites + ".Secret) reaches a type that refuses JSON at (" + sites + ".Secret)",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("site findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "Cleared") }) {
+		t.Fatalf("cleared field still reported:\n%s", strings.Join(findings, "\n"))
+	}
+}

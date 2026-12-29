@@ -118,7 +118,7 @@ func run(allowlistPath, baselinePath string, patterns []string) ([]string, error
 	for fn, target := range delegates {
 		bodies[fn] = bodies[target]
 	}
-	findings, err := check(named, all, list, bodies)
+	findings, err := check(named, all, list, bodies, pkgs)
 	findings = append(findings, grown...)
 	sort.Strings(findings)
 	return findings, err
@@ -325,7 +325,7 @@ func readAllowlist(r io.Reader) (*allowlist, error) {
 
 // check applies the rules. bodies records, for each method declared in the
 // loaded packages, whether its body only refuses.
-func check(named, all []*types.Named, list *allowlist, bodies map[*types.Func]bool) ([]string, error) {
+func check(named, all []*types.Named, list *allowlist, bodies map[*types.Func]bool, pkgs []*packages.Package) ([]string, error) {
 	var findings []string
 	lookThrough := list.lookThrough()
 	holderUsed := map[string]bool{}
@@ -365,6 +365,7 @@ func check(named, all []*types.Named, list *allowlist, bodies map[*types.Func]bo
 			findings = append(findings, f.String(name))
 		}
 	}
+	findings = append(findings, jsonSites(pkgs, bodies, list)...)
 	findings = append(findings, list.stale()...)
 	sort.Strings(findings)
 	return findings, nil
@@ -596,13 +597,17 @@ func refusesOnly(fn *ast.FuncDecl, info *types.Info) bool {
 		return false
 	}
 	ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) != 2 {
+	if !ok || len(ret.Results) == 0 || len(ret.Results) > 2 {
 		return false
 	}
-	if _, isNil := info.Uses[identOf(ret.Results[0])].(*types.Nil); !isNil {
-		return false
+	// An encoder returns nil and an error; a decoder, one error.
+	if len(ret.Results) == 2 {
+		if _, isNil := info.Uses[identOf(ret.Results[0])].(*types.Nil); !isNil {
+			return false
+		}
 	}
-	if _, isNil := info.Uses[identOf(ret.Results[1])].(*types.Nil); isNil {
+	refusal := ret.Results[len(ret.Results)-1]
+	if _, isNil := info.Uses[identOf(refusal)].(*types.Nil); isNil {
 		return false
 	}
 	inputs := map[types.Object]bool{}
@@ -617,7 +622,7 @@ func refusesOnly(fn *ast.FuncDecl, info *types.Info) bool {
 		}
 	}
 	reads := false
-	ast.Inspect(ret.Results[1], func(node ast.Node) bool {
+	ast.Inspect(refusal, func(node ast.Node) bool {
 		if ident, ok := node.(*ast.Ident); ok && inputs[info.Uses[ident]] {
 			reads = true
 		}
