@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Breaking: readiness now also checks guarded triggers. Each must be
+  attached, enabled for ordinary sessions, unconditional and argument-free,
+  and still call its guard function with its timing, events and UPDATE OF
+  columns; a dropped, disabled, replica-only, conditional, argument-carrying
+  or repointed guard trigger makes Reference not ready. The shared identity
+  history now guards 26 immutability and lifecycle triggers (command plan,
+  attribute schemas, request key namespaces and the delivery tables). Before
+  upgrading, check those triggers in pg_trigger. The shared history's source
+  digest changes, so re-create any saved, unapplied migration plan that
+  includes it.
+
 - The Reference pins identity/postgres 5acefd07f: a social signup whose
   mailbox or provider subject another signin attaches concurrently is
   refused as 403 "denied" too, not 409.
