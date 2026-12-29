@@ -107,8 +107,11 @@ func (d *OAuthSignupDomain) create(ctx context.Context, w Work, owner FeatureExe
 	if err != nil {
 		return identity.User{}, err
 	}
+	// An occupied or retired mailbox is a definite refusal, like an occupied
+	// subject: signup never selects or links an existing user, and its
+	// refusal must not disclose that one exists.
 	if occupied {
-		return fail(identity.ConflictError{})
+		return fail(identity.ForbiddenError{})
 	}
 
 	user, err := insertInitialUser(ctx, w, change.TenantID, change.UserID)
@@ -175,8 +178,12 @@ func requireUnoccupiedOAuthSignupSubject(ctx context.Context, w Work, a identity
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// An occupied or retired subject is a definite refusal, never a command
+	// conflict: the caller's answer must not disclose that an account
+	// exists. A row the identity insert finds taken by a concurrent signup
+	// stays a conflict.
 	if !available {
-		return w.fail(ctx, identity.ConflictError{})
+		return w.fail(ctx, identity.ForbiddenError{})
 	}
 	return nil
 }

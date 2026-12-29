@@ -115,10 +115,19 @@ VALUES('tenant-a','owner','retired-jit-account',$1::text,$2::text,$3::text,sha25
 				if err != nil || proof != user {
 					t.Fatal("same-command creation proof", err)
 				}
-			case "reused-email", "retired-email", "retired-subject", "anonymized-user":
+			case "reused-email", "retired-email", "retired-subject":
+				// A definite refusal, never a conflict that would tell the
+				// caller an account exists.
+				var forbidden identity.ForbiddenError
+				if !errors.As(err, &forbidden) || errors.As(err, new(identity.ConflictError)) || user != (identity.User{}) || w.state.failed == nil {
+					t.Fatal("existing or retired owner was not refused", err)
+				}
+			case "anonymized-user":
+				// The new user's own ID taken is a structural collision of
+				// this command, not an occupied identity: still a conflict.
 				var conflict identity.ConflictError
 				if !errors.As(err, &conflict) || user != (identity.User{}) || w.state.failed == nil {
-					t.Fatal("existing or retired owner was not rejected", err)
+					t.Fatal("a taken new user ID was not a conflict", err)
 				}
 			default:
 				if err == nil || user != (identity.User{}) || w.state.failed == nil {

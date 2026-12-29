@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- OAuth and One Tap first-account signup refuses an occupied or retired
+  provider subject or mailbox with `identity.ForbiddenError`, a definite
+  denial, instead of `identity.ConflictError`. The conflict answered 409 and
+  told the caller an account existed, where the signup contract denies.
+  A taken new-user ID and an identity row lost to a concurrent signup stay
+  conflicts.
+
 - The email history export also selects generic `identity.delivery.enqueue`
   intents for the user, whatever their caller-defined purpose
   (`EmailDeliveryMetadataGenericEnqueue`, an empty-purpose entry in
