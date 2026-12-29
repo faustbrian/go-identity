@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,21 +38,28 @@ func TestCancellationDuringThePreEffectProfileIsTheCallersOutcome(t *testing.T) 
 	}
 }
 
-// unclosableConn keeps the pipe open when the owner closes it, so an
-// in-flight read outlives the owner's cancellation.
+// unclosableConn keeps the pipe open when the owner closes it and ignores
+// its deadlines, so an in-flight read ends only when the test releases it,
+// not on the owner's cancellation or the operation's socket deadline.
 type unclosableConn struct{ net.Conn }
 
-func (unclosableConn) Close() error { return nil }
+func (unclosableConn) Close() error                { return nil }
+func (unclosableConn) SetDeadline(time.Time) error { return nil }
 
 // A Close whose own deadline ends while an operation is still draining
 // reports that deadline; the owner is closed, and a later Close drains.
 func TestCloseReportsItsDeadlineWhileAnOperationDrains(t *testing.T) {
 	reached, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	transport, _ := nativeFixture(t, func([]string) string {
 		close(reached)
 		<-release
 		return nativeArray([]string{"current", "x"})
 	})
+	// Added after the fixture's cleanup, so it runs first: a failed assertion
+	// must free the parked server before the fixture waits for its workers.
+	t.Cleanup(unblock)
 	dial := transport.dial
 	transport.dial = func(ctx context.Context, address string) (net.Conn, error) {
 		conn, err := dial(ctx, address)
@@ -79,7 +87,7 @@ func TestCloseReportsItsDeadlineWhileAnOperationDrains(t *testing.T) {
 	if !closed {
 		t.Fatal("a Close that timed out left the owner open")
 	}
-	close(release)
+	unblock()
 	<-done
 	later, stop := context.WithTimeout(context.Background(), 2*time.Second)
 	defer stop()
@@ -199,11 +207,25 @@ func TestAuthorityLostRightAfterItWasProvenStopsBeforeIO(t *testing.T) {
 			f.wire.mu.Lock()
 			requests := len(f.wire.requests)
 			f.wire.mu.Unlock()
+			// Control: the same fixture with authority intact gets past the
+			// second proof, to the native read or to a built store.
+			calls.Store(-1000)
 			if site == "pending recovery" {
-				if result, err := owner.RecoverPendingCounter(t.Context(), journal, command); err == nil || result != (risk.CounterResult{}) {
+				if _, err := owner.RecoverPendingCounter(t.Context(), journal, command); !errors.Is(err, ErrUnavailable) || errors.Is(err, risk.ErrVelocityRecoveryUnavailable) {
+					t.Fatal("the control did not reach the native receipt read", err)
+				}
+			} else if store, err := owner.OwnedCounterStore(t.Context(), journal); err != nil || store == nil {
+				t.Fatal("the control did not build a store", err)
+			}
+			f.wire.mu.Lock()
+			requests = len(f.wire.requests)
+			f.wire.mu.Unlock()
+			calls.Store(0)
+			if site == "pending recovery" {
+				if result, err := owner.RecoverPendingCounter(t.Context(), journal, command); !errors.Is(err, risk.ErrVelocityRecoveryUnavailable) || result != (risk.CounterResult{}) {
 					t.Fatal("pending recovery continued after authority was lost", err)
 				}
-			} else if store, err := owner.OwnedCounterStore(t.Context(), journal); err == nil || store != nil {
+			} else if store, err := owner.OwnedCounterStore(t.Context(), journal); !errors.Is(err, risk.ErrVelocityRecoveryUnavailable) || store != nil {
 				t.Fatal("a store was built after authority was lost", err)
 			}
 			f.wire.mu.Lock()

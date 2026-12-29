@@ -4,8 +4,8 @@ import "sync/atomic"
 
 // interleavingHooks lets tests run code at points no real timing can order:
 // a cancellation landing between two adjacent checks that no caller-visible
-// step separates. Every hook is nil outside tests. Tests that set them must not run
-// in parallel with any other test of this package.
+// step separates. Every hook is nil outside tests. Tests that set them must
+// not run in parallel with any other test of this package.
 var interleavingHooks atomic.Pointer[interleavings]
 
 type interleavings struct {
