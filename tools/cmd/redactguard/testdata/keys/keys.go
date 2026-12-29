@@ -63,3 +63,63 @@ func (KeyService) LogValue() slog.Value       { return slog.StringValue("keys.Ke
 // KeyByPointer reaches a key only through a pointer, which JSON follows
 // and fmt does not.
 type KeyByPointer struct{ Ring *KeyRing }
+
+// tokenState keeps a bearer token as a string.
+type tokenState struct{ token string }
+
+// CustomEncoder redacts fmt and logs but hand-writes JSON that includes
+// its key, so its encoder is not a refusal.
+type CustomEncoder struct{ SigningKey [32]byte }
+
+func (CustomEncoder) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("keys.CustomEncoder(redacted)"))
+}
+func (CustomEncoder) LogValue() slog.Value { return slog.StringValue("keys.CustomEncoder(redacted)") }
+func (c CustomEncoder) MarshalJSON() ([]byte, error) {
+	return []byte(fmt.Sprintf("%q", c.SigningKey[:])), nil
+}
+func (CustomEncoder) MarshalText() ([]byte, error) { return nil, errRefused }
+
+// Sealed keeps bytes whose name says nothing about what they are.
+type Sealed struct{ Blob []byte }
+
+// Mixed holds a benign named field beside raw bytes: an exemption for one
+// clears only that one.
+type Mixed struct {
+	ScopeKey string
+	Lookup   struct{ Sum [32]byte }
+}
+
+// UnexportedEncoder hand-writes JSON that includes an unexported key.
+type UnexportedEncoder struct{ signingKey [32]byte }
+
+func (UnexportedEncoder) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("keys.UnexportedEncoder(redacted)"))
+}
+func (UnexportedEncoder) LogValue() slog.Value {
+	return slog.StringValue("keys.UnexportedEncoder(redacted)")
+}
+func (u UnexportedEncoder) MarshalJSON() ([]byte, error) {
+	return []byte(fmt.Sprintf("%q", u.signingKey[:])), nil
+}
+func (UnexportedEncoder) MarshalText() ([]byte, error) { return nil, errRefused }
+
+// PointerRefusal refuses JSON only through a pointer, so a value encodes
+// its key.
+type PointerRefusal struct{ SigningKey [32]byte }
+
+func (PointerRefusal) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("keys.PointerRefusal(redacted)"))
+}
+func (PointerRefusal) LogValue() slog.Value          { return slog.StringValue("keys.PointerRefusal(redacted)") }
+func (*PointerRefusal) MarshalJSON() ([]byte, error) { return nil, errRefused }
+func (*PointerRefusal) MarshalText() ([]byte, error) { return nil, errRefused }
+
+// embeddedKey is promoted into Promoter's JSON.
+type embeddedKey struct{ SigningKey [32]byte }
+
+// Promoter embeds an unexported struct, whose exported fields JSON writes.
+type Promoter struct{ embeddedKey }
+
+func (Promoter) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte("keys.Promoter(redacted)")) }
+func (Promoter) LogValue() slog.Value       { return slog.StringValue("keys.Promoter(redacted)") }

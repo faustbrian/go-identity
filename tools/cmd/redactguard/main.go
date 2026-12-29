@@ -166,20 +166,24 @@ func delegate(fn *ast.FuncDecl, info *types.Info) *types.Func {
 // [key-baseline] for the key-material rule's gaps. No section but
 // [reviewed] exempts a key that a type prints or encodes.
 const (
-	sectionReviewed    = "[reviewed]"
-	sectionBaseline    = "[baseline]"
-	sectionKeyBaseline = "[key-baseline]"
+	sectionReviewed      = "[reviewed]"
+	sectionBaseline      = "[baseline]"
+	sectionKeyBaseline   = "[key-baseline]"
+	sectionBytesBaseline = "[bytes-baseline]"
 )
 
 type allowlist struct {
 	entries  map[string]map[string]bool // section -> type names
 	sections map[string]bool            // sections whose header appears
 	used     map[string]map[string]bool
+	// fields lists, for a [reviewed] entry, the key-rule field paths it
+	// clears; fieldUsed marks those a finding used.
+	fields, fieldUsed map[string]map[string]bool
 }
 
 func newAllowlist() *allowlist {
-	list := &allowlist{entries: map[string]map[string]bool{}, sections: map[string]bool{}, used: map[string]map[string]bool{}}
-	for _, section := range []string{sectionReviewed, sectionBaseline, sectionKeyBaseline} {
+	list := &allowlist{entries: map[string]map[string]bool{}, sections: map[string]bool{}, used: map[string]map[string]bool{}, fields: map[string]map[string]bool{}, fieldUsed: map[string]map[string]bool{}}
+	for _, section := range []string{sectionReviewed, sectionBaseline, sectionKeyBaseline, sectionBytesBaseline} {
 		list.entries[section] = map[string]bool{}
 		list.used[section] = map[string]bool{}
 	}
@@ -198,6 +202,18 @@ func (l *allowlist) exempt(name string, sections ...string) bool {
 	return false
 }
 
+// exemptField reports whether name's [reviewed] entry clears the key-rule
+// field path, and marks it used. Only a named path clears; the entry's
+// name alone clears no field.
+func (l *allowlist) exemptField(name, path string) bool {
+	if !l.fields[name][path] {
+		return false
+	}
+	l.fieldUsed[name][path] = true
+	l.used[sectionReviewed][name] = true
+	return true
+}
+
 // lookThrough lists the types the holder rule does not look through.
 func (l *allowlist) lookThrough() map[string]bool {
 	names := map[string]bool{}
@@ -209,13 +225,21 @@ func (l *allowlist) lookThrough() map[string]bool {
 	return names
 }
 
-// stale lists every entry no finding used.
+// stale lists every entry, and every [reviewed] field path, no finding
+// used.
 func (l *allowlist) stale() []string {
 	var findings []string
 	for section, names := range l.entries {
 		for name := range names {
 			if !l.used[section][name] {
 				findings = append(findings, "allowlist entry "+name+" in "+section+" exempts nothing")
+			}
+		}
+	}
+	for name, paths := range l.fields {
+		for path := range paths {
+			if !l.fieldUsed[name][path] {
+				findings = append(findings, "allowlist entry "+name+" in [reviewed] field "+path+" exempts nothing")
 			}
 		}
 	}
@@ -226,7 +250,7 @@ func (l *allowlist) stale() []string {
 // A section the base does not have is new and has nothing to compare.
 func (l *allowlist) grownFrom(base *allowlist) []string {
 	var findings []string
-	for _, section := range []string{sectionBaseline, sectionKeyBaseline} {
+	for _, section := range []string{sectionBaseline, sectionKeyBaseline, sectionBytesBaseline} {
 		if !base.sections[section] {
 			continue
 		}
@@ -240,8 +264,12 @@ func (l *allowlist) grownFrom(base *allowlist) []string {
 }
 
 // readAllowlist reads "importpath.Type reason" lines under section headers.
-// A name may appear in [baseline] and [key-baseline], which serve
-// different rules, but [reviewed] holds a name alone.
+// A [reviewed] line may name the key-rule field paths it clears as
+// "importpath.Type fields=Path,Other.Path reason"; a [reviewed] entry
+// clears a key-rule finding only at a path it names. A name may appear in
+// [baseline] and in the key baselines, which serve different rules, and a
+// [reviewed] name may also appear in the key baselines for paths it does
+// not name, but never in [baseline] or twice in one section.
 func readAllowlist(r io.Reader) (*allowlist, error) {
 	list := newAllowlist()
 	section := ""
@@ -263,13 +291,34 @@ func readAllowlist(r io.Reader) (*allowlist, error) {
 		if section == "" {
 			return nil, fmt.Errorf("allowlist line %d lists %s outside a section", line, name)
 		}
+		var paths map[string]bool
+		if rest, ok := strings.CutPrefix(reason, "fields="); ok {
+			if section != sectionReviewed {
+				return nil, fmt.Errorf("allowlist line %d names fields outside [reviewed]", line)
+			}
+			var list string
+			list, reason, _ = strings.Cut(rest, " ")
+			paths = map[string]bool{}
+			for _, path := range strings.Split(list, ",") {
+				if path == "" || paths[path] {
+					return nil, fmt.Errorf("allowlist line %d names an empty or repeated field", line)
+				}
+				paths[path] = true
+			}
+		}
 		if strings.TrimSpace(reason) == "" {
 			return nil, fmt.Errorf("allowlist line %d names %s without a reason", line, name)
 		}
-		if list.entries[section][name] || (section == sectionReviewed && (list.entries[sectionBaseline][name] || list.entries[sectionKeyBaseline][name])) || (section != sectionReviewed && list.entries[sectionReviewed][name]) {
+		clash := list.entries[section][name] ||
+			(section == sectionReviewed && list.entries[sectionBaseline][name]) ||
+			(section == sectionBaseline && list.entries[sectionReviewed][name])
+		if clash {
 			return nil, fmt.Errorf("allowlist line %d repeats %s", line, name)
 		}
 		list.entries[section][name] = true
+		if paths != nil {
+			list.fields[name], list.fieldUsed[name] = paths, map[string]bool{}
+		}
 	}
 	return list, scanner.Err()
 }
@@ -296,18 +345,24 @@ func check(named, all []*types.Named, list *allowlist, bodies map[*types.Func]bo
 	for name := range holderUsed {
 		list.exempt(name, sectionReviewed, sectionBaseline)
 	}
+	keys := keyChecker{bodies: bodies}
 	for _, n := range all {
 		name := qualified(n)
-		gaps, leak := keyGaps(n)
-		if len(gaps) == 0 {
-			continue
-		}
-		sections := []string{sectionReviewed, sectionKeyBaseline}
-		if leak {
-			sections = sections[:1]
-		}
-		if !list.exempt(name, sections...) {
-			findings = append(findings, gaps...)
+		for _, f := range keys.findings(n) {
+			// A [reviewed] entry clears only the paths it names. Key
+			// material found by name is the strict layer: a leak takes
+			// that path, a gap may sit in [key-baseline]. Bytes found by
+			// type alone may sit in [bytes-baseline] until classified.
+			if list.exemptField(name, f.path) {
+				continue
+			}
+			if f.named && !f.leak && list.exempt(name, sectionKeyBaseline) {
+				continue
+			}
+			if !f.named && list.exempt(name, sectionBytesBaseline) {
+				continue
+			}
+			findings = append(findings, f.String(name))
 		}
 	}
 	findings = append(findings, list.stale()...)
@@ -581,127 +636,251 @@ func identOf(expr ast.Expr) *ast.Ident {
 	return nil
 }
 
-// keyName matches a field name that holds key material.
-var keyName = regexp.MustCompile(`(?i)(key|keys|secret|secrets|pepper|peppers|hmac|salt|token|tokens|material)$`)
+// keyName matches a field name that holds key material or a credential.
+var keyName = regexp.MustCompile(`(?i)(key|keys|secret|secrets|pepper|peppers|hmac|salt|token|tokens|material|credential|credentials|password|passwords|passphrase|seed|bearer|otp|code|codes)$`)
 
-// keyGaps reports a struct, exported or not, that keeps key material in
-// a field fmt or JSON would write, without redacting every output itself.
-// Key material is a field named as a key whose type is bytes, an array or
-// slice of them, or a map to them; a public key is not. leak is true when
-// an output writes the key today: fmt, when the type has no Format and
-// fmt reaches the key, or JSON, when it has no MarshalJSON and its
-// exported fields reach the key. A [baseline] entry cannot exempt a leak.
-func keyGaps(n *types.Named) (gaps []string, leak bool) {
-	printed := keyPath(n.Underlying(), false, false, map[keyVisit]bool{})
-	encoded := keyPath(n.Underlying(), false, true, map[keyVisit]bool{})
-	path := printed
-	if path == "" {
-		path = encoded
+// keyChecker applies the key-material rule. bodies records which declared
+// encoders only refuse.
+type keyChecker struct {
+	bodies map[*types.Func]bool
+}
+
+// keyFinding is one field path of a type that holds key material (named)
+// or raw bytes (found by type alone), with whether an output writes it
+// today (leak) and which methods the type lacks.
+type keyFinding struct {
+	path, missing string
+	named, leak   bool
+}
+
+func (f keyFinding) String(name string) string {
+	what, kind := "bytes", "but lacks"
+	if f.named {
+		what = "key material"
 	}
-	if path == "" {
-		return nil, false
+	if f.leak {
+		kind = "and writes them: it lacks"
+	}
+	return fmt.Sprintf("%s holds %s at %s %s %s", name, what, f.path, kind, f.missing)
+}
+
+// findings reports every field path of a struct, exported or not, that
+// holds key material or raw bytes where fmt or JSON would write them,
+// unless the type redacts every output itself. Key material is a field
+// named as a key or credential whose type is bytes or a string, or an
+// array, slice or map of them; raw bytes are any other []byte or [N]byte
+// field, whatever its name. Names never exempt a field. A path leaks when
+// the type has no Format and fmt reaches it, or when the type's value has
+// no refusing MarshalJSON and JSON reaches it.
+func (k keyChecker) findings(n *types.Named) []keyFinding {
+	paths := map[bool]map[string]bool{true: {}, false: {}} // named -> path set
+	printed, encoded := map[string]bool{}, map[string]bool{}
+	for _, named := range []bool{true, false} {
+		for _, json := range []bool{false, true} {
+			// The type's own hand-written encoder, if it does not refuse,
+			// may write any field, unexported ones included.
+			every := json && !k.refuses(n, "MarshalJSON", false) && k.declares(n)
+			k.walk(n.Underlying(), "", false, json, false, every, named, map[keyVisit]bool{}, func(path string) {
+				paths[named][path] = true
+				if json {
+					encoded[path] = true
+				} else {
+					printed[path] = true
+				}
+			})
+		}
+	}
+	if len(paths[true]) == 0 && len(paths[false]) == 0 {
+		return nil
 	}
 	var missing []string
 	_, redacted := formatter(n)
 	if !redacted {
 		missing = append(missing, "Format")
 	}
-	for _, method := range []string{"LogValue", "MarshalJSON", "MarshalText"} {
-		if _, ok := encoder(n, method); !ok {
-			missing = append(missing, method)
+	if _, ok := encoder(n, "LogValue"); !ok {
+		missing = append(missing, "LogValue")
+	}
+	refusesJSON := k.refuses(n, "MarshalJSON", false)
+	for _, method := range []string{"MarshalJSON", "MarshalText"} {
+		if !k.refuses(n, method, false) {
+			missing = append(missing, method+" refusal")
 		}
 	}
-	_, refuses := encoder(n, "MarshalJSON")
-	leak = (!redacted && printed != "") || (!refuses && encoded != "")
 	if len(missing) == 0 {
-		return nil, false
+		return nil
 	}
-	kind := "but lacks"
-	if leak {
-		kind = "and writes it: it lacks"
+	var out []keyFinding
+	for _, named := range []bool{true, false} {
+		var sorted []string
+		for path := range paths[named] {
+			if !named && paths[true][path] {
+				continue
+			}
+			sorted = append(sorted, path)
+		}
+		sort.Strings(sorted)
+		for _, path := range sorted {
+			leak := (!redacted && printed[path]) || (!refusesJSON && encoded[path])
+			out = append(out, keyFinding{path: path, missing: strings.Join(missing, ", "), named: named, leak: leak})
+		}
 	}
-	return []string{fmt.Sprintf("%s holds key material at %s %s %s", qualified(n), path[1:], kind, strings.Join(missing, ", "))}, leak
+	return out
+}
+
+// refuses reports whether n's method only refuses: a declared body that
+// returns nil and an error, directly or through the type's own refusing
+// encoder. A pointer-receiver method counts only for an addressable value,
+// as encoding/json calls it; an encoder whose body is not in the loaded
+// packages, or that writes anything, does not count.
+func (k keyChecker) refuses(n *types.Named, method string, addressable bool) bool {
+	if f := k.method(n, method, addressable); f != nil {
+		return k.bodies[f]
+	}
+	return false
+}
+
+// declares reports whether n's value has a JSON or text encoder declared
+// in the loaded packages.
+func (k keyChecker) declares(n *types.Named) bool {
+	for _, name := range []string{"MarshalJSON", "MarshalText"} {
+		if f := k.method(n, name, false); f != nil {
+			if _, declared := k.bodies[f]; declared {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// method returns n's declared method, from the value method set or, for an
+// addressable value, the pointer method set.
+func (k keyChecker) method(n *types.Named, name string, addressable bool) *types.Func {
+	if sel := types.NewMethodSet(n).Lookup(n.Obj().Pkg(), name); sel != nil {
+		f, _ := sel.Obj().(*types.Func)
+		return f
+	}
+	if !addressable {
+		return nil
+	}
+	if sel := types.NewMethodSet(types.NewPointer(n)).Lookup(n.Obj().Pkg(), name); sel != nil {
+		f, _ := sel.Obj().(*types.Func)
+		return f
+	}
+	return nil
 }
 
 type keyVisit struct {
-	t         types.Type
-	raw, json bool
+	t                types.Type
+	raw, json, named bool
 }
 
-// keyPath finds key material that printing t (json false) or encoding it
-// (json true) would reach. fmt follows value fields, arrays, slices and
-// map values but not pointers or interfaces; a type that redacts Format
-// answers for itself, except under an unexported field (raw), where fmt
-// prints it field by field. JSON follows exported fields and pointers and
-// stops at a type with its own MarshalJSON or MarshalText.
-func keyPath(t types.Type, raw, json bool, seen map[keyVisit]bool) string {
+// walk calls add for every field path that printing t (json false) or
+// encoding it (json true) would reach: key material when named, raw bytes
+// otherwise. fmt follows value fields, arrays, slices and map values but
+// not pointers or interfaces; a type that redacts Format answers for
+// itself, except under an unexported field (raw), where fmt prints it
+// field by field. JSON follows exported fields, embedded unexported
+// structs, which it promotes, and pointers; it stops at a type whose
+// MarshalJSON provably refuses for that value, and follows every field of
+// a type whose own encoder does not, since that encoder may write any of
+// them.
+func (k keyChecker) walk(t types.Type, prefix string, raw, json, addressable, every, named bool, active map[keyVisit]bool, add func(string)) {
 	t = types.Unalias(t)
-	if seen[keyVisit{t, raw, json}] {
-		return ""
+	visit := keyVisit{t, raw, json, named}
+	if active[visit] {
+		return
 	}
-	seen[keyVisit{t, raw, json}] = true
-	if n, ok := t.(*types.Named); ok && opaqueTo(n, raw, json) {
-		return ""
+	active[visit] = true
+	defer delete(active, visit)
+	all := every
+	if n, ok := t.(*types.Named); ok {
+		if json {
+			own := k.method(n, "MarshalJSON", addressable)
+			if own == nil {
+				own = k.method(n, "MarshalText", addressable)
+			}
+			if own != nil {
+				refuses, declared := k.bodies[own]
+				// An encoder declared outside the loaded packages answers
+				// to its own module's guard; one declared here that does
+				// not refuse may write any field.
+				if refuses || !declared {
+					return
+				}
+				all = true
+			}
+		} else if _, redacted := formatter(n); redacted && !raw {
+			return
+		}
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
 		if json {
-			return keyPath(u.Elem(), raw, json, seen)
+			k.walk(u.Elem(), prefix, raw, json, true, false, named, active, add)
 		}
 	case *types.Array:
-		return keyPath(u.Elem(), raw, json, seen)
+		k.walk(u.Elem(), prefix, raw, json, addressable, false, named, active, add)
 	case *types.Slice:
-		return keyPath(u.Elem(), raw, json, seen)
+		k.walk(u.Elem(), prefix, raw, json, true, false, named, active, add)
 	case *types.Map:
-		return keyPath(u.Elem(), raw, json, seen)
+		k.walk(u.Elem(), prefix, raw, json, false, false, named, active, add)
 	case *types.Struct:
 		for i := range u.NumFields() {
 			field := u.Field(i)
-			if json && !field.Exported() {
-				continue
+			path := prefix + "." + field.Name()
+			if json && !field.Exported() && !all {
+				if !field.Embedded() || !embeddedStruct(field.Type()) {
+					continue
+				}
+				path = prefix // encoding/json promotes an embedded struct's fields
 			}
 			fieldRaw := raw || !field.Exported()
-			if keyName.MatchString(field.Name()) && !strings.Contains(strings.ToLower(field.Name()), "public") && keyBytes(field.Type(), fieldRaw, json) {
-				return "." + field.Name()
+			if k.leaf(field, fieldRaw, json, named) {
+				add(path[1:])
+				continue
 			}
-			if path := keyPath(field.Type(), fieldRaw, json, seen); path != "" {
-				return "." + field.Name() + path
-			}
+			k.walk(field.Type(), path, fieldRaw, json, addressable, false, named, active, add)
 		}
 	}
-	return ""
 }
 
-// opaqueTo reports whether n writes itself for the output in question.
-func opaqueTo(n *types.Named, raw, json bool) bool {
+func (k keyChecker) leaf(field *types.Var, raw, json, named bool) bool {
+	bytes := k.shaped(field.Type(), raw, json, isByte)
+	if named {
+		return keyName.MatchString(field.Name()) && (bytes || k.shaped(field.Type(), raw, json, isString))
+	}
+	return bytes && !keyName.MatchString(field.Name())
+}
+
+// opaque reports whether n writes itself for the output in question.
+func (k keyChecker) opaque(n *types.Named, raw, json bool) bool {
 	if json {
-		_, jsonOK := encoder(n, "MarshalJSON")
-		_, textOK := encoder(n, "MarshalText")
-		return jsonOK || textOK
+		return k.refuses(n, "MarshalJSON", false)
 	}
 	_, redacted := formatter(n)
 	return redacted && !raw
 }
 
-// keyBytes reports whether t is bytes, an array or slice of bytes, or a
-// map, array or slice of those, written without its own method. A named
-// public key type is not key material.
-func keyBytes(t types.Type, raw, json bool) bool {
+// shaped reports whether t is an element that elem accepts, as bytes need
+// an array or slice of them, or an array, slice or map of such values,
+// written without its own method.
+func (k keyChecker) shaped(t types.Type, raw, json bool, elem func(types.Type) bool) bool {
 	t = types.Unalias(t)
-	if n, ok := t.(*types.Named); ok {
-		if opaqueTo(n, raw, json) || strings.Contains(n.Obj().Name(), "Public") {
-			return false
-		}
+	if n, ok := t.(*types.Named); ok && k.opaque(n, raw, json) {
+		return false
 	}
 	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Kind() == types.String && elem(u)
 	case *types.Pointer:
-		return json && keyBytes(u.Elem(), raw, json)
+		return json && k.shaped(u.Elem(), raw, json, elem)
 	case *types.Array:
-		return isByte(u.Elem()) || keyBytes(u.Elem(), raw, json)
+		return elem(u.Elem()) || k.shaped(u.Elem(), raw, json, elem)
 	case *types.Slice:
-		return isByte(u.Elem()) || keyBytes(u.Elem(), raw, json)
+		return elem(u.Elem()) || k.shaped(u.Elem(), raw, json, elem)
 	case *types.Map:
-		return keyBytes(u.Elem(), raw, json)
+		return k.shaped(u.Elem(), raw, json, elem)
 	}
 	return false
 }
@@ -709,4 +888,19 @@ func keyBytes(t types.Type, raw, json bool) bool {
 func isByte(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Kind() == types.Byte
+}
+
+func isString(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.String
+}
+
+// embeddedStruct reports whether t is a struct or a pointer to one, whose
+// fields encoding/json promotes when it is embedded.
+func embeddedStruct(t types.Type) bool {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	_, ok := t.Underlying().(*types.Struct)
+	return ok
 }

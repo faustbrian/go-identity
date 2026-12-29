@@ -122,77 +122,131 @@ func TestRunFlagsUnredactedKeyMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := "Format, LogValue, MarshalJSON, MarshalText"
+	all := "Format, LogValue, MarshalJSON refusal, MarshalText refusal"
+	encoders := "MarshalJSON refusal, MarshalText refusal"
 	want := []string{
+		keys + ".CustomEncoder holds key material at SigningKey and writes them: it lacks MarshalJSON refusal",
+		keys + ".CustomEncoder.MarshalJSON does more than refuse with an error that reads nothing of the value",
+		keys + ".Digests holds bytes at Digest and writes them: it lacks " + all,
 		keys + ".KeyBehindComplete holds a redacted value at Config (" + keys + ".KeyComplete) but does not redact Format",
-		keys + ".KeyByPointer holds key material at Ring.Keys and writes it: it lacks " + all,
-		keys + ".KeyHolder holds key material at key and writes it: it lacks " + all,
+		keys + ".KeyByPointer holds key material at Ring.Keys and writes them: it lacks " + all,
+		keys + ".KeyHolder holds key material at key and writes them: it lacks " + all,
 		keys + ".KeyLogged holds key material at SigningKey but lacks LogValue",
-		keys + ".KeyNested holds key material at Inner.secret and writes it: it lacks " + all,
-		keys + ".KeyRing holds key material at Keys and writes it: it lacks " + all,
+		keys + ".KeyNested holds key material at Inner.secret and writes them: it lacks " + all,
+		keys + ".KeyRing holds key material at Keys and writes them: it lacks " + all,
+		keys + ".KeyService holds key material at key but lacks " + encoders,
+		// F1: both layers run, and each reports its own path.
+		keys + ".Mixed holds bytes at Lookup.Sum and writes them: it lacks " + all,
+		keys + ".Mixed holds key material at ScopeKey and writes them: it lacks " + all,
+		// N3: a pointer-receiver refusal does not cover a value.
+		keys + ".PointerRefusal holds key material at SigningKey and writes them: it lacks " + encoders,
+		keys + ".PointerRefusal.MarshalJSON has a pointer receiver, so a value still encodes its fields",
+		keys + ".PointerRefusal.MarshalText has a pointer receiver, so a value still encodes its fields",
+		// N4: JSON promotes an embedded unexported struct's fields.
+		keys + ".Promoter holds key material at SigningKey and writes them: it lacks " + encoders,
+		keys + ".Promoter holds key material at embeddedKey.SigningKey but lacks " + encoders,
+		keys + ".PublicKeys holds key material at PublicKey and writes them: it lacks " + all,
 		keys + ".RawHolder holds a redacted value at config (" + keys + ".KeyComplete) printed raw by fmt but does not redact Format",
-		keys + ".RawHolder holds key material at config.SigningKey and writes it: it lacks " + all,
-		keys + ".KeyService holds key material at key but lacks MarshalJSON, MarshalText",
-		keys + ".keyState holds key material at secret and writes it: it lacks " + all,
+		keys + ".RawHolder holds key material at config.SigningKey and writes them: it lacks " + all,
+		keys + ".Sealed holds bytes at Blob and writes them: it lacks " + all,
+		// N2: a hand-written encoder may write an unexported key.
+		keys + ".UnexportedEncoder holds key material at signingKey and writes them: it lacks MarshalJSON refusal",
+		keys + ".embeddedKey holds key material at SigningKey and writes them: it lacks " + all,
+		keys + ".keyState holds key material at secret and writes them: it lacks " + all,
+		keys + ".tokenState holds key material at token and writes them: it lacks " + all,
 	}
 	slices.Sort(want)
 	if !slices.Equal(findings, want) {
 		t.Fatalf("findings:\n%s\nwant:\n%s", strings.Join(findings, "\n"), strings.Join(want, "\n"))
 	}
-	allow := allowlistFile(t, "[reviewed]", keys+".keyState row identifier, not a secret", keys+".KeyNested reviewed")
-	findings, err = run(allow, "", []string{"./testdata/keys"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "keyState") || strings.Contains(f, "KeyNested") }) {
-		t.Fatalf("allowlisted key holders still reported:\n%s", strings.Join(findings, "\n"))
-	}
 }
 
-func TestRunNeverBaselinesAPrintedKey(t *testing.T) {
+// TestRunExemptsKeyFindingsBySection pins which section may exempt which
+// finding: [reviewed] only at the field paths its entry names,
+// [key-baseline] only a named gap, [bytes-baseline] only bytes found by
+// type, and [baseline] none.
+func TestRunExemptsKeyFindingsBySection(t *testing.T) {
 	const keys = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/keys"
 	allow := allowlistFile(t,
+		"[reviewed]",
+		keys+".PublicKeys fields=PublicKey holds only public keys",
+		keys+".Mixed fields=ScopeKey,Absent.Path ScopeKey is an identifier",
+		keys+".tokenState its name alone clears nothing",
 		"[baseline]", keys+".KeyService serves the redaction rules only",
-		"[key-baseline]", keys+".KeyHolder prints its key", keys+".KeyLogged lacks only LogValue")
+		"[key-baseline]", keys+".KeyHolder prints its key", keys+".KeyLogged lacks only LogValue",
+		"[bytes-baseline]", keys+".Sealed unclassified bytes", keys+".keyState a named secret")
 	findings, err := run(allow, "", []string{"./testdata/keys"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	all := "Format, LogValue, MarshalJSON refusal, MarshalText refusal"
 	for _, want := range []string{
-		keys + ".KeyHolder holds key material at key and writes it: it lacks Format, LogValue, MarshalJSON, MarshalText",
+		keys + ".KeyHolder holds key material at key and writes them: it lacks " + all,
 		"allowlist entry " + keys + ".KeyHolder in [key-baseline] exempts nothing",
-		keys + ".KeyService holds key material at key but lacks MarshalJSON, MarshalText",
+		keys + ".KeyService holds key material at key but lacks MarshalJSON refusal, MarshalText refusal",
 		"allowlist entry " + keys + ".KeyService in [baseline] exempts nothing",
+		keys + ".keyState holds key material at secret and writes them: it lacks " + all,
+		"allowlist entry " + keys + ".keyState in [bytes-baseline] exempts nothing",
+		keys + ".tokenState holds key material at token and writes them: it lacks " + all,
+		"allowlist entry " + keys + ".tokenState in [reviewed] exempts nothing",
+		keys + ".Mixed holds bytes at Lookup.Sum and writes them: it lacks " + all,
+		"allowlist entry " + keys + ".Mixed in [reviewed] field Absent.Path exempts nothing",
 	} {
 		if !slices.Contains(findings, want) {
 			t.Errorf("findings lack %q:\n%s", want, strings.Join(findings, "\n"))
 		}
 	}
-	if slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "KeyLogged") }) {
-		t.Fatalf("key-baselined gap still reported:\n%s", strings.Join(findings, "\n"))
+	for _, exempt := range []string{"KeyLogged ", "PublicKeys ", "Sealed ", "Mixed holds key material"} {
+		if slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "keys."+exempt) }) {
+			t.Errorf("exempt %s still reported:\n%s", exempt, strings.Join(findings, "\n"))
+		}
 	}
 }
 
-func TestRunKeepsTheKeyBaselineShrinkOnly(t *testing.T) {
+func TestRunRefusesBadReviewedFields(t *testing.T) {
 	const keys = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/keys"
-	current := allowlistFile(t, "[key-baseline]", keys+".KeyLogged gap", keys+".KeyService gap")
+	for name, tc := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"fields outside reviewed": {[]string{"[key-baseline]", keys + ".Mixed fields=ScopeKey reason"}, "fields outside [reviewed]"},
+		"repeated field":          {[]string{"[reviewed]", keys + ".Mixed fields=ScopeKey,ScopeKey reason"}, "empty or repeated field"},
+		"fields without reason":   {[]string{"[reviewed]", keys + ".Mixed fields=ScopeKey"}, "without a reason"},
+		"reviewed and baseline":   {[]string{"[reviewed]", keys + ".Mixed fields=ScopeKey reason", "[baseline]", keys + ".Mixed gap"}, "repeats"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := run(allowlistFile(t, tc.lines...), "", []string{"./testdata/keys"}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunKeepsTheKeyBaselinesShrinkOnly(t *testing.T) {
+	const keys = "github.com/faustbrian/go-identity/tools/cmd/redactguard/testdata/keys"
+	current := allowlistFile(t, "[key-baseline]", keys+".KeyLogged gap", keys+".KeyService gap", "[bytes-baseline]", keys+".Sealed bytes", keys+".Digests bytes")
 	introduced := allowlistFile(t, "[baseline]")
-	shrunk := allowlistFile(t, "[key-baseline]", keys+".KeyLogged gap")
-	grown := "baseline entry " + keys + ".KeyService in [key-baseline] is new; a baseline only shrinks, so list it under [reviewed]"
+	shrunk := allowlistFile(t, "[key-baseline]", keys+".KeyLogged gap", "[bytes-baseline]", keys+".Sealed bytes")
+	grown := []string{
+		"baseline entry " + keys + ".Digests in [bytes-baseline] is new; a baseline only shrinks, so list it under [reviewed]",
+		"baseline entry " + keys + ".KeyService in [key-baseline] is new; a baseline only shrinks, so list it under [reviewed]",
+	}
 	for name, tc := range map[string]struct {
 		base string
 		want bool
 	}{
-		"base without the section": {introduced, false},
-		"base with a smaller one":  {shrunk, true},
+		"base without the sections": {introduced, false},
+		"base with smaller ones":    {shrunk, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			findings, err := run(current, tc.base, []string{"./testdata/keys"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if slices.Contains(findings, grown) != tc.want {
-				t.Fatalf("grown finding present = %t, want %t:\n%s", !tc.want, tc.want, strings.Join(findings, "\n"))
+			for _, g := range grown {
+				if slices.Contains(findings, g) != tc.want {
+					t.Fatalf("finding %q present = %t, want %t:\n%s", g, !tc.want, tc.want, strings.Join(findings, "\n"))
+				}
 			}
 		})
 	}
