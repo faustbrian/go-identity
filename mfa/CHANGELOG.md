@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Security-key step-up requests accept purpose identity.mfa.disable
+  (`SecurityKeyDisablePurpose`). Like factor management, it binds exactly
+  one factor through FactorID and no organization.
+
 - Security-key step-up can bind factor management. SecurityKeyStepUpOptions
   and Verify requests gain FactorID; purpose
   SecurityKeyFactorUpdatePurpose (identity.mfa.factor-update) binds exactly

@@ -18,7 +18,8 @@ import (
 // synchronizer to request assertion options for the account's confirmed
 // security key, bound to one purpose and its one record: an organization
 // owner action on OrganizationID, or factor management
-// (identity.mfa.factor-update) on FactorID, the factor the proof may change.
+// (identity.mfa.factor-update) or disable (identity.mfa.disable) on FactorID,
+// the factor the proof may change.
 // Exactly the record the purpose names is set.
 // The idempotency key selects the original command: a matching retry recovers
 // only that command's metadata and never issues a second challenge. The
@@ -180,6 +181,16 @@ type SecurityKeyStepUpService interface {
 // factor management: a fresh proof bound to the one factor it may change.
 const SecurityKeyFactorUpdatePurpose auth.Purpose = "identity.mfa.factor-update"
 
+// SecurityKeyDisablePurpose is the security-key step-up purpose for MFA
+// disable: a fresh proof bound to the confirmed key being disabled.
+const SecurityKeyDisablePurpose auth.Purpose = "identity.mfa.disable"
+
+// securityKeyFactorPurpose reports a purpose that binds one factor rather
+// than an organization: factor management and disable.
+func securityKeyFactorPurpose(p auth.Purpose) bool {
+	return p == SecurityKeyFactorUpdatePurpose || p == SecurityKeyDisablePurpose
+}
+
 // securityKeyStepUpOrganizationPurpose is the closed set of organization
 // owner actions a security-key step-up may bind: an organization owner's
 // fresh credential-specific reauthentication for archive, restore, delete or
@@ -194,9 +205,10 @@ func securityKeyStepUpOrganizationPurpose(p auth.Purpose) bool {
 }
 
 // securityKeyStepUpRecord checks the purpose and exactly the record it binds:
-// an organization for an owner action, a factor for factor management.
+// an organization for an owner action, a factor for factor management and
+// disable.
 func securityKeyStepUpRecord(p auth.Purpose, organization string, factor FactorID) bool {
-	if p == SecurityKeyFactorUpdatePurpose {
+	if securityKeyFactorPurpose(p) {
 		_, err := identity.ParseCommandID(string(factor))
 		return organization == "" && err == nil
 	}

@@ -137,7 +137,11 @@ func TestSecurityKeyStepUpBindsExactlyThePurposesRecord(t *testing.T) {
 		"owner action on a factor":             {"identity.organization.archive", "", factor, false},
 		"owner action on both":                 {"identity.organization.archive", "organization-a", factor, false},
 		"owner action on an organization":      {"identity.organization.archive", "organization-a", "", true},
-		"other management purpose on a factor": {"identity.mfa.disable", "", factor, false},
+		"disable on a factor":                  {mfa.SecurityKeyDisablePurpose, "", factor, true},
+		"disable on an organization":           {mfa.SecurityKeyDisablePurpose, "organization-a", "", false},
+		"disable on both":                      {mfa.SecurityKeyDisablePurpose, "organization-a", factor, false},
+		"disable on nothing":                   {mfa.SecurityKeyDisablePurpose, "", "", false},
+		"other management purpose on a factor": {"identity.mfa.recovery-regenerate", "", factor, false},
 	} {
 		options, verify := securityKeyStepUpRequests(t)
 		options.Purpose, options.OrganizationID, options.FactorID = row.purpose, row.organization, row.factor
