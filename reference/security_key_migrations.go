@@ -27,7 +27,10 @@ const (
 	securityKeyFactorVersion     = migrations.Version(52)
 	// securityKeyActivationRequestVersion retains the verify request digest.
 	securityKeyActivationRequestVersion = migrations.Version(53)
-	securityKeyPasswordNamespace        = "identity_security_key_password"
+	// identityMFAImmutablePrefix is the identity_mfa prefix the OTP factor
+	// history (identity_mfa_otp) is built on.
+	identityMFAImmutablePrefix   = 6
+	securityKeyPasswordNamespace = "identity_security_key_password"
 	// securityKeyPasswordVersion follows every password version the graph
 	// allocates (administrative password set is 10000).
 	securityKeyPasswordVersion = migrations.Version(10100)
@@ -54,25 +57,31 @@ func webauthnProtocolHistory(ctx context.Context) (migrationHistory, error) {
 	return h, nil
 }
 
-// securityKeyMFAHistory builds the native-only factor history on the selected
-// identity_mfa and identity_mfa_otp histories, which hold factor_references.
+// securityKeyMFAHistory builds the native-only factor history on the
+// factor-references ledger: identity_mfa's immutable prefix, which
+// identity_mfa_otp was built on, then identity_mfa_otp, which holds
+// factor_references. identity_mfa's later steps (trusted-device revoke,
+// organization actions and the like) live in their own physical ledger and
+// overlap identity_mfa_otp's version numbers, so they are no part of this
+// base. The base only validates the native sources; the history keeps just
+// the security-key suffix, whose steps and checksums do not depend on it.
 func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, stepUp bool) (migrationHistory, error) {
 	invalid := identity.InvalidInputError{Field: "reference_security_key_migrations"}
-	var base, references []migrations.Migration
+	var prefix, references []migrations.Migration
 	for _, h := range catalog {
 		switch h.namespace {
 		case "identity_mfa":
-			base = h.history
+			prefix = h.history
 		case "identity_mfa_otp":
 			references = h.history
 		case SecurityKeyMFAMigrationNamespace:
 			return migrationHistory{}, invalid
 		}
 	}
-	if len(base) == 0 || len(references) == 0 {
+	if len(prefix) < identityMFAImmutablePrefix || len(references) == 0 {
 		return migrationHistory{}, invalid
 	}
-	base = append(slices.Clone(base), references...)
+	base := append(slices.Clone(prefix[:identityMFAImmutablePrefix]), references...)
 	var source migrations.Source = mfapg.SecurityKeyEnrollmentMigrationSource{Base: fixedMigrationSource(base), Version: securityKeyEnrollmentVersion}
 	source = mfapg.SecurityKeyFactorMigrationSource{Base: source, IndexVersion: securityKeyIndexVersion, Version: securityKeyFactorVersion}
 	source = mfapg.SecurityKeyActivationRequestMigrationSource{Base: source, Version: securityKeyActivationRequestVersion}
@@ -122,8 +131,13 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	if present("identity_mfa_otp") < 0 {
+		// Factor references occupy their own physical ledger. Build them on
+		// identity_mfa's immutable prefix, as administrative reset does, not
+		// on its later steps, whose versions overlap this ledger; the
+		// installed steps are the same either way.
 		// Installs OTP factor storage: keep StoreConfiguration.installsOTPFactorStorage in step.
-		references, err := mfaOTPFactorHistory(ctx, catalog, false)
+		prefix := migrationHistory{namespace: "identity_mfa", history: catalog[present("identity_mfa")].history[:identityMFAImmutablePrefix]}
+		references, err := mfaOTPFactorHistory(ctx, []migrationHistory{prefix}, false)
 		if err != nil {
 			return nil, err
 		}

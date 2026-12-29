@@ -514,6 +514,10 @@ type signupGraphExtensions struct {
 	anonymizeMFACompletion                          bool
 	anonymizePasswordCompletion                     bool
 
+	// securityKeyHistoryUpgrade adds the TOTP organization owner actions to
+	// a database the security-key composition installed.
+	securityKeyHistoryUpgrade bool
+
 	anonymizePasswordChangeOutputs                bool
 	anonymizePasswordChangeOutputDurable          bool
 	anonymizePasswordChangeInputs                 bool
@@ -8560,6 +8564,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionRevokeAllHTTP {
 		proveReferenceAdminSessionRevokeAllHTTP(t, ctx, f, features, workers, c, adminSessionRevokeAllPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.securityKeyHistoryUpgrade {
+		proveReferenceSecurityKeyHistoryUpgrade(t, ctx, f, c, deps, workerConfigs)
 		return
 	}
 	if extensions.adminMFARecoveryIssueGo {

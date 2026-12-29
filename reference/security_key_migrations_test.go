@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"errors"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	"maps"
+	"reflect"
+	"slices"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -124,5 +128,78 @@ func TestSecurityKeyStepUpRetentionKeepsProofsErasable(t *testing.T) {
 	}
 	if eraser, err := securityKeyStepUpProofEraser(StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: retained}}); err != nil || eraser == nil {
 		t.Fatal("well-formed retained keys built no eraser", err)
+	}
+}
+
+// The security-key factor history is keyed on the factor-references ledger:
+// identity_mfa steps past its immutable prefix (email-change, trusted-device
+// revoke and organization-action proofs, whose versions overlap
+// identity_mfa_otp) neither refuse the history nor change it. Every step,
+// checksum, owner and guard matches the history the old concatenated base
+// produced for a plain identity_mfa, so deployed ledgers still verify.
+func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
+	c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", resetSchema: "session_store", global: "deployment"}
+	s := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c, securityKeys: true, otpFactorStorage: true, retainSecurityKeyStepUpHistory: true}}}
+	catalog, err := s.migrationCatalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plain []migrationHistory
+	var identityMFA, references []migrations.Migration
+	for _, h := range catalog {
+		switch h.namespace {
+		case "identity_mfa":
+			identityMFA = h.history
+			plain = append(plain, h)
+		case "identity_mfa_otp":
+			references = h.history
+			plain = append(plain, h)
+		}
+	}
+	if len(plain) != 2 {
+		t.Fatal("the catalog lacks the identity_mfa and identity_mfa_otp histories")
+	}
+	want, err := securityKeyMFAHistory(t.Context(), plain, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The old base concatenated the whole identity_mfa history; for a plain
+	// identity_mfa it was ordered and produced this exact suffix.
+	old, err := (mfapg.SecurityKeyStepUpMigrationSource{Base: mfapg.SecurityKeyActivationRequestMigrationSource{Base: mfapg.SecurityKeyFactorMigrationSource{Base: mfapg.SecurityKeyEnrollmentMigrationSource{
+		Base: fixedMigrationSource(append(slices.Clone(identityMFA), references...)), Version: securityKeyEnrollmentVersion},
+		IndexVersion: securityKeyIndexVersion, Version: securityKeyFactorVersion}, Version: securityKeyActivationRequestVersion}, Version: securityKeyStepUpVersion}).Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := func(a, b []migrations.Migration) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if a[i].Version() != b[i].Version() || a[i].Name() != b[i].Name() || a[i].Checksum() != b[i].Checksum() || a[i].TransactionMode() != b[i].TransactionMode() {
+				return false
+			}
+		}
+		return true
+	}
+	if !same(want.history, old[len(identityMFA)+len(references):]) {
+		t.Fatal("the security-key history changed from the one deployed ledgers recorded")
+	}
+	extended, err := (mfapg.EmailChangeFactorMigrationSource{Base: fixedMigrationSource(identityMFA), Version: 13}).Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if extended, err = (mfapg.TrustedDeviceRevokeFactorMigrationSource{Base: fixedMigrationSource(extended), Version: 14, ValidationVersion: 15, CutoverVersion: 16}).Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if extended, err = (mfapg.OrganizationActionFactorMigrationSource{Base: fixedMigrationSource(extended), Version: 17, ValidationVersion: 18, CutoverVersion: 19}).Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := securityKeyMFAHistory(t.Context(), []migrationHistory{{namespace: "identity_mfa", history: extended}, {namespace: "identity_mfa_otp", history: references}}, true)
+	if err != nil {
+		t.Fatal("identity_mfa's later steps refused the security-key history", err)
+	}
+	if !same(got.history, want.history) || !maps.Equal(got.owners, want.owners) || !reflect.DeepEqual(got.guards, want.guards) {
+		t.Fatal("identity_mfa's later steps changed the security-key history")
 	}
 }
