@@ -50,7 +50,7 @@ func (s *FactorRemovalRecoverySource) CheckFactorRemovalRecovery(ctx context.Con
 	b, f, _, err := w.FeatureScope(owner)
 	spec, ok := c.Feature()
 	disable := b.OperationID == "identity.mfa.disable" && b.SchemaID == "mfa-disable"
-	update := b.OperationID == "identity.mfa.factor-update" && b.SchemaID == "mfa-factor-update"
+	update := b.OperationID == "identity.mfa.factor-update" && (b.SchemaID == "mfa-factor-update" || b.SchemaID == "mfa-security-key-remove")
 	if err != nil || !ok || spec.Binding != b || spec.Operation != f.Operation || !update && !disable || b.SchemaVersion != 1 || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) || f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
 		return identity.ForbiddenError{}
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `FactorRemovalRecoverySource` admits the self-service security-key
+  removal (factor-update schema `mfa-security-key-remove`) as a
+  last-factor removal that keeps the email recovery path.
+
 - An organization action primary built on a security-key factor source
   (`mfapostgres.NewOrganizationActionSecurityKeyFactorSource`) retains and
   authorizes its security-key step-up proof like a TOTP or OTP profile;
