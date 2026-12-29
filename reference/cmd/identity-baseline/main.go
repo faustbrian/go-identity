@@ -260,6 +260,21 @@ type operatorRequest struct {
 	Key     []byte                  `json:"key"`
 }
 
+// storedOperatorRequest is operatorRequest without its redacting methods.
+// Only the private 0600 request file encodes it; every other output of an
+// operatorRequest stays redacted.
+type storedOperatorRequest operatorRequest
+
+// encodeOperatorRequest writes the private request file's contents.
+func encodeOperatorRequest(request operatorRequest) ([]byte, error) {
+	return json.Marshal(storedOperatorRequest(request))
+}
+
+// decodeOperatorRequest reads the private request file's contents.
+func decodeOperatorRequest(content []byte, request *operatorRequest) error {
+	return json.Unmarshal(content, (*storedOperatorRequest)(request))
+}
+
 func migrateBaseline(ctx context.Context, stores reference.StoreSet, directory string) error {
 	return migrateBaselineWithSync(ctx, stores, directory, syncDirectory)
 }
@@ -314,7 +329,7 @@ func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, 
 			return errLocalProfile
 		}
 		request = operatorRequest{Command: command, Plan: plan.Plan, Key: []byte(hex.EncodeToString(rawKey[:]))}
-		encoded, err := json.Marshal(request)
+		encoded, err := encodeOperatorRequest(request)
 		if err != nil {
 			return errLocalProfile
 		}
@@ -333,7 +348,7 @@ func migrateBaselineWithRequest(ctx context.Context, stores reference.StoreSet, 
 		}
 	} else {
 		content, err := readPrivateFile(path, 1<<20)
-		if err != nil || json.Unmarshal(content, &request) != nil {
+		if err != nil || decodeOperatorRequest(content, &request) != nil {
 			return errCredentials
 		}
 	}
