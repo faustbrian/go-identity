@@ -24,6 +24,8 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{ConsumeService{}, "magiclinkpostgres.ConsumeService(redacted)"},
 		{requestPhase{}, "magiclinkpostgres.requestPhase(redacted)"},
 		{RequestDeliveryConfig{}, "magiclinkpostgres.RequestDeliveryConfig(redacted)"},
+		{consumePhase{}, "magiclinkpostgres.consumePhase(redacted)"},
+		{requestKey{}, "magiclinkpostgres.requestKey(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

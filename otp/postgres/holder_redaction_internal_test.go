@@ -28,6 +28,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{phoneSigninProfile{}, "postgres.phoneSigninProfile(redacted)"},
 		{phoneSignupSendProfileState{}, "postgres.phoneSignupSendProfileState(redacted)"},
 		{preparedSendConfig{}, "postgres.preparedSendConfig(redacted)"},
+		{sendKey{}, "postgres.sendKey(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

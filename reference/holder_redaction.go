@@ -692,3 +692,100 @@ func (passkeyKeyedOptionsInput) MarshalJSON() ([]byte, error) {
 func (passkeyKeyedOptionsInput) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+func (magicTOTPInput) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.magicTOTPInput(redacted)")
+}
+func (magicTOTPInput) LogValue() slog.Value {
+	return slog.StringValue("reference.magicTOTPInput(redacted)")
+}
+func (magicTOTPInput) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (magicTOTPInput) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (nativeMFAOriginalInput) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.nativeMFAOriginalInput(redacted)")
+}
+func (nativeMFAOriginalInput) LogValue() slog.Value {
+	return slog.StringValue("reference.nativeMFAOriginalInput(redacted)")
+}
+func (nativeMFAOriginalInput) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (nativeMFAOriginalInput) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (passwordOTPCompletionPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.passwordOTPCompletionPhase(redacted)")
+}
+func (passwordOTPCompletionPhase) LogValue() slog.Value {
+	return slog.StringValue("reference.passwordOTPCompletionPhase(redacted)")
+}
+func (passwordOTPCompletionPhase) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (passwordOTPCompletionPhase) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (passwordOTPSendOutput) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.passwordOTPSendOutput(redacted)")
+}
+func (passwordOTPSendOutput) LogValue() slog.Value {
+	return slog.StringValue("reference.passwordOTPSendOutput(redacted)")
+}
+func (passwordOTPSendOutput) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (passwordOTPSendOutput) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (passwordOTPSendPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.passwordOTPSendPhase(redacted)")
+}
+func (passwordOTPSendPhase) LogValue() slog.Value {
+	return slog.StringValue("reference.passwordOTPSendPhase(redacted)")
+}
+func (passwordOTPSendPhase) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (passwordOTPSendPhase) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (providerAccessTokenHTTPRate) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.providerAccessTokenHTTPRate(redacted)")
+}
+func (providerAccessTokenHTTPRate) LogValue() slog.Value {
+	return slog.StringValue("reference.providerAccessTokenHTTPRate(redacted)")
+}
+func (providerAccessTokenHTTPRate) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (providerAccessTokenHTTPRate) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (trustedDeviceUseOriginal) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.trustedDeviceUseOriginal(redacted)")
+}
+func (trustedDeviceUseOriginal) LogValue() slog.Value {
+	return slog.StringValue("reference.trustedDeviceUseOriginal(redacted)")
+}
+func (trustedDeviceUseOriginal) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (trustedDeviceUseOriginal) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (trustedDeviceUsePhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.trustedDeviceUsePhase(redacted)")
+}
+func (trustedDeviceUsePhase) LogValue() slog.Value {
+	return slog.StringValue("reference.trustedDeviceUsePhase(redacted)")
+}
+func (trustedDeviceUsePhase) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (trustedDeviceUsePhase) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

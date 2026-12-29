@@ -141,8 +141,6 @@ github.com/faustbrian/go-identity/delivery.CancelRequest baseline: carries a red
 github.com/faustbrian/go-identity/delivery.EnqueueScope baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/delivery.MutationScope baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/delivery.OutcomeUnknownError baseline: redacts Format but lacks a JSON or text refusal
-github.com/faustbrian/go-identity/delivery.ReceiptRecordRequest baseline: carries a redacted value in an exported field
-github.com/faustbrian/go-identity/delivery.ReconcileRequest baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/delivery.ReconcileScope baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/delivery.SignedReceiptCallback baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/delivery.StatusGetRequest baseline: carries a redacted value in an exported field
@@ -396,7 +394,6 @@ github.com/faustbrian/go-identity/password/postgres.PasswordCompromiseConfig bas
 github.com/faustbrian/go-identity/password/postgres.PasswordCompromiseRequest baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/password/postgres.PhoneRemovalNoticeConfig baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/password/postgres.PrivacyExportProofIssuanceConfig baseline: carries a redacted value in an exported field
-github.com/faustbrian/go-identity/password/postgres.SecurityKeyActivationPrimaryRequest baseline: carries a redacted value in an exported field
 github.com/faustbrian/go-identity/password/postgres.SecurityKeyCompletionConfig baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/password/postgres.SignupDeliveryConfig baseline: redacts Format but lacks a JSON or text refusal
 github.com/faustbrian/go-identity/password/postgres.SignupVerificationConfig baseline: carries a redacted value in an exported field

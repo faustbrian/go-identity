@@ -31,6 +31,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{oauthAccountSelectionState{}, "postgres.oauthAccountSelectionState(redacted)"},
 		{sessionSnapshotCandidate{}, "postgres.sessionSnapshotCandidate(redacted)"},
 		{adminRevokeAllParticipant{}, "postgres.adminRevokeAllParticipant(redacted)"},
+		{activeSessionRequest{}, "postgres.activeSessionRequest(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

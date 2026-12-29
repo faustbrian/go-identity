@@ -415,7 +415,7 @@ func (a *phoneChangeSendAdmission) Generate(ctx context.Context, generation uint
 		return nil, err
 	}
 	defer clear(output)
-	plain, err := json.Marshal(phoneEnrollmentOutput{Schema: 1, OTP: output, Admission: phoneAuthenticationAdmission(a.admission.Prepared())})
+	plain, err := encodePhoneEnrollmentOutput(phoneEnrollmentOutput{Schema: 1, OTP: output, Admission: phoneAuthenticationAdmission(a.admission.Prepared())})
 	defer clear(plain)
 	if err != nil || len(plain) > maximumKeyedPasswordCustody-4096 {
 		return nil, password.ErrPasswordWork
@@ -520,7 +520,7 @@ func (p *phoneChangeSendPhase) RestoreFeaturePreparation(ctx context.Context, c 
 	}
 	defer clear(plain)
 	var stored phoneEnrollmentOutput
-	if decodeKeyedPasswordJSON(plain, &stored) != nil || stored.Schema != 1 || len(stored.OTP) == 0 || len(stored.OTP) > maximumKeyedPasswordCustody {
+	if decodePhoneEnrollmentOutput(plain, &stored) != nil || stored.Schema != 1 || len(stored.OTP) == 0 || len(stored.OTP) > maximumKeyedPasswordCustody {
 		return identity.Command{}, kernel.CommandPlan{}, password.ErrPasswordWork
 	}
 	defer clear(stored.OTP)

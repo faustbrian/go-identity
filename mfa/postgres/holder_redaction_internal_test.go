@@ -29,6 +29,21 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{totpEnrollmentState{}, "mfapostgres.totpEnrollmentState(redacted)"},
 		{SecurityKeyAssertionConfig{}, "mfapostgres.SecurityKeyAssertionConfig(redacted)"},
 		{adminMFARecoveryIssueDeliveryPreparation{}, "mfapostgres.adminMFARecoveryIssueDeliveryPreparation(redacted)"},
+		{activeStepUpPhase{}, "mfapostgres.activeStepUpPhase(redacted)"},
+		{factorUpdateOutput{}, "mfapostgres.factorUpdateOutput(redacted)"},
+		{factorUpdatePhase{}, "mfapostgres.factorUpdatePhase(redacted)"},
+		{otpActivePhase{}, "mfapostgres.otpActivePhase(redacted)"},
+		{otpActiveState{}, "mfapostgres.otpActiveState(redacted)"},
+		{recoveryRegenerationOutput{}, "mfapostgres.recoveryRegenerationOutput(redacted)"},
+		{recoveryRegenerationPhase{}, "mfapostgres.recoveryRegenerationPhase(redacted)"},
+		{securityKeyActivationPhase{}, "mfapostgres.securityKeyActivationPhase(redacted)"},
+		{securityKeyAssertionPhase{}, "mfapostgres.securityKeyAssertionPhase(redacted)"},
+		{securityKeyOptionsPhase{}, "mfapostgres.securityKeyOptionsPhase(redacted)"},
+		{totpEnrollmentOutput{}, "mfapostgres.totpEnrollmentOutput(redacted)"},
+		{totpEnrollmentRestored{}, "mfapostgres.totpEnrollmentRestored(redacted)"},
+		{totpURIOutput{}, "mfapostgres.totpURIOutput(redacted)"},
+		{totpURIPhase{}, "mfapostgres.totpURIPhase(redacted)"},
+		{trustedDeviceRevokePhase{}, "mfapostgres.trustedDeviceRevokePhase(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

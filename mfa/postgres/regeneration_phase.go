@@ -404,7 +404,7 @@ func (a *regenerationAdmission) Generate(ctx context.Context, generation uint64)
 		out.Codes = append(out.Codes, encoded)
 		out.Digests = append(out.Digests, digest)
 	}
-	plain, err := json.Marshal(out)
+	plain, err := encodeRecoveryRegenerationOutput(out)
 	if err != nil {
 		return nil, invalidAuthority()
 	}
@@ -434,7 +434,7 @@ func (p *recoveryRegenerationPhase) restoreOutput(ctx context.Context, generatio
 			}
 		}
 	}()
-	if decodeEnrollmentJSON(plain, &out) != nil || out.Schema != 1 || out.Generation != generation || len(out.Codes) != int(p.state.config.CodeCount) || len(out.Digests) != len(out.Codes) {
+	if decodeRecoveryRegenerationOutput(plain, &out) != nil || out.Schema != 1 || out.Generation != generation || len(out.Codes) != int(p.state.config.CodeCount) || len(out.Digests) != len(out.Codes) {
 		return invalidAuthority()
 	}
 	i := out.Input

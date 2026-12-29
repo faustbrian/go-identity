@@ -78,6 +78,14 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{&auditInvestigation{}, "reference.auditInvestigation(redacted)"},
 		{emailOTPResetState{}, "reference.emailOTPResetState(redacted)"},
 		{passkeyKeyedOptionsInput{}, "reference.passkeyKeyedOptionsInput(redacted)"},
+		{magicTOTPInput{}, "reference.magicTOTPInput(redacted)"},
+		{nativeMFAOriginalInput{}, "reference.nativeMFAOriginalInput(redacted)"},
+		{passwordOTPCompletionPhase{}, "reference.passwordOTPCompletionPhase(redacted)"},
+		{passwordOTPSendOutput{}, "reference.passwordOTPSendOutput(redacted)"},
+		{passwordOTPSendPhase{}, "reference.passwordOTPSendPhase(redacted)"},
+		{providerAccessTokenHTTPRate{}, "reference.providerAccessTokenHTTPRate(redacted)"},
+		{trustedDeviceUseOriginal{}, "reference.trustedDeviceUseOriginal(redacted)"},
+		{trustedDeviceUsePhase{}, "reference.trustedDeviceUsePhase(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

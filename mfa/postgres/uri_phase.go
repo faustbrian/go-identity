@@ -503,7 +503,7 @@ func (a *totpURIAdmission) Generate(ctx context.Context, generation uint64) ([]b
 }
 
 func (p *totpURIPhase) sealURIOutput(ctx context.Context, generation uint64, output totpURIOutput) ([]byte, error) {
-	plain, err := json.Marshal(output)
+	plain, err := encodeTOTPURIOutput(output)
 	if err != nil {
 		return nil, invalidEnrollment()
 	}
@@ -533,7 +533,7 @@ func (p *totpURIPhase) RestoreFeaturePreparation(ctx context.Context, c identity
 	}
 	defer clear(plain)
 	var output totpURIOutput
-	if decodeEnrollmentJSON(plain, &output) != nil || output.Generation != generation {
+	if decodeTOTPURIOutput(plain, &output) != nil || output.Generation != generation {
 		return bad(invalidEnrollment())
 	}
 	if p.send != nil || p.otpConfirmation != nil {

@@ -545,7 +545,7 @@ func (a *factorUpdateAdmission) Generate(ctx context.Context, generation uint64)
 		defer clearEnrollmentOutput(&material)
 		output.Replacement = &material
 	}
-	plain, err := json.Marshal(output)
+	plain, err := encodeFactorUpdateOutput(output)
 	if err != nil {
 		return nil, invalidAuthority()
 	}
@@ -576,7 +576,7 @@ func (p *factorUpdatePhase) RestoreFeaturePreparation(ctx context.Context, c ide
 			clearEnrollmentOutput(out.Replacement)
 		}
 	}()
-	if decodeEnrollmentJSON(plain, &out) != nil || out.Schema != 1 || out.Generation != generation {
+	if decodeFactorUpdateOutput(plain, &out) != nil || out.Schema != 1 || out.Generation != generation {
 		return identity.Command{}, kernel.CommandPlan{}, invalidAuthority()
 	}
 	if p.request.Action == mfa.Replace {

@@ -301,7 +301,7 @@ func (p *totpURIPhase) loadOTPReplacementConfirmation(ctx context.Context, k ker
 	}
 	defer clear(plain)
 	var output totpURIOutput
-	if decodeEnrollmentJSON(plain, &output) != nil || output.Schema != 2 || output.Generation != generation || output.URI != "" || len(output.OTP) == 0 {
+	if decodeTOTPURIOutput(plain, &output) != nil || output.Schema != 2 || output.Generation != generation || output.URI != "" || len(output.OTP) == 0 {
 		return invalidEnrollment()
 	}
 	defer clear(output.OTP)

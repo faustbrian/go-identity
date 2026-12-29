@@ -30,6 +30,21 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{oneTapLinkCallbackPhase{}, "postgres.oneTapLinkCallbackPhase(redacted)"},
 		{signinPopupPresentation{}, "postgres.signinPopupPresentation(redacted)"},
 		{signinTokenPresentation{}, "postgres.signinTokenPresentation(redacted)"},
+		{keyedUnlinkPhase{}, "postgres.keyedUnlinkPhase(redacted)"},
+		{logoutStartPhase{}, "postgres.logoutStartPhase(redacted)"},
+		{oneTapCallbackRequest{}, "postgres.oneTapCallbackRequest(redacted)"},
+		{oneTapLinkStart{}, "postgres.oneTapLinkStart(redacted)"},
+		{providerAccessTokenPhase{}, "postgres.providerAccessTokenPhase(redacted)"},
+		{providerRefreshPhase{}, "postgres.providerRefreshPhase(redacted)"},
+		{proxyPreviewBindPhase{}, "postgres.proxyPreviewBindPhase(redacted)"},
+		{proxyPreviewCallbackInput{}, "postgres.proxyPreviewCallbackInput(redacted)"},
+		{reauthenticationPhase{}, "postgres.reauthenticationPhase(redacted)"},
+		{reauthenticationStartPhase{}, "postgres.reauthenticationStartPhase(redacted)"},
+		{rpDenialPhase{}, "postgres.rpDenialPhase(redacted)"},
+		{rpStartPhase{}, "postgres.rpStartPhase(redacted)"},
+		{signinBrowserScope{}, "postgres.signinBrowserScope(redacted)"},
+		{signinCallbackPhase{}, "postgres.signinCallbackPhase(redacted)"},
+		{signinStartPhase{}, "postgres.signinStartPhase(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

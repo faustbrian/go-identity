@@ -24,6 +24,15 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{managedDeleteConfig{}, "scimhttp.managedDeleteConfig(redacted)"},
 		{managedGroupsConditionalConfig{}, "scimhttp.managedGroupsConditionalConfig(redacted)"},
 		{managedSearchTransportConfig{}, "scimhttp.managedSearchTransportConfig(redacted)"},
+		{managedBrowserInput{}, "scimhttp.managedBrowserInput(redacted)"},
+		{managedConnectionDeleteInput{}, "scimhttp.managedConnectionDeleteInput(redacted)"},
+		{managedConnectionReconcileInput{}, "scimhttp.managedConnectionReconcileInput(redacted)"},
+		{managedCreateInput{}, "scimhttp.managedCreateInput(redacted)"},
+		{managedMappingUpdateInput{}, "scimhttp.managedMappingUpdateInput(redacted)"},
+		{managedReadInput{}, "scimhttp.managedReadInput(redacted)"},
+		{managedRotationInput{}, "scimhttp.managedRotationInput(redacted)"},
+		{managedTokenRevokeCookieInput{}, "scimhttp.managedTokenRevokeCookieInput(redacted)"},
+		{managedTokenRevokeInput{}, "scimhttp.managedTokenRevokeInput(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
@@ -55,5 +64,30 @@ func assertHolderRedacted(t *testing.T, value any, want string) {
 	}
 	if out, err := marshaler.MarshalText(); out != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Errorf("MarshalText = %q, %v", out, err)
+	}
+}
+
+// TestWireBodiesRedactLogs pins that each wire body or response carrying a
+// credential prints and logs only its redacted name; JSON is its purpose.
+func TestWireBodiesRedactLogs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		value any
+		want  string
+	}{
+		{managedDeleteResponse{}, "scimhttp.managedDeleteResponse(redacted)"},
+		{managedRotationResponse{}, "scimhttp.managedRotationResponse(redacted)"},
+		{managedSearchWireProfile{}, "scimhttp.managedSearchWireProfile(redacted)"},
+	} {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
+			if got := fmt.Sprintf(verb, tc.value); got != tc.want {
+				t.Errorf("Sprintf(%s) = %q, want %q", verb, got, tc.want)
+			}
+		}
+		var structured bytes.Buffer
+		slog.New(slog.NewJSONHandler(&structured, nil)).Info("m", "v", tc.value)
+		if !strings.Contains(structured.String(), `"v":"`+tc.want+`"`) {
+			t.Errorf("slog json = %q, want %q", structured.String(), tc.want)
+		}
 	}
 }

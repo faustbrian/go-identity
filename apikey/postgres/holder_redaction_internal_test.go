@@ -22,6 +22,10 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		want  string
 	}{
 		{OrganizationDeletionAPIKeyConsumer{}, "postgres.OrganizationDeletionAPIKeyConsumer(redacted)"},
+		{administrativeRevocationPhase{}, "postgres.administrativeRevocationPhase(redacted)"},
+		{creationInput{}, "postgres.creationInput(redacted)"},
+		{creationPhase{}, "postgres.creationPhase(redacted)"},
+		{expiryPhase{}, "postgres.expiryPhase(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

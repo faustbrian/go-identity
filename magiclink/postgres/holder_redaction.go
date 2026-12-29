@@ -42,3 +42,28 @@ func (RequestDeliveryConfig) MarshalJSON() ([]byte, error) {
 func (RequestDeliveryConfig) MarshalText() ([]byte, error) {
 	return nil, identity.ForbiddenError{}
 }
+
+func (consumePhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "magiclinkpostgres.consumePhase(redacted)")
+}
+func (consumePhase) LogValue() slog.Value {
+	return slog.StringValue("magiclinkpostgres.consumePhase(redacted)")
+}
+func (consumePhase) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+func (consumePhase) MarshalText() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+func (requestKey) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "magiclinkpostgres.requestKey(redacted)")
+}
+func (requestKey) LogValue() slog.Value {
+	return slog.StringValue("magiclinkpostgres.requestKey(redacted)")
+}
+func (requestKey) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+func (requestKey) MarshalText() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}

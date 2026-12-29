@@ -363,3 +363,208 @@ func (signupDeliveryPreparation) MarshalJSON() ([]byte, error) {
 func (signupDeliveryPreparation) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
+
+func (SecurityKeyActivationPrimaryRequest) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.SecurityKeyActivationPrimaryRequest(redacted)")
+}
+func (SecurityKeyActivationPrimaryRequest) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.SecurityKeyActivationPrimaryRequest(redacted)")
+}
+func (SecurityKeyActivationPrimaryRequest) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (SecurityKeyActivationPrimaryRequest) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (emailPrimaryCustody) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.emailPrimaryCustody(redacted)")
+}
+func (emailPrimaryCustody) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.emailPrimaryCustody(redacted)")
+}
+func (emailPrimaryCustody) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (emailPrimaryCustody) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (emailRemovalPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.emailRemovalPhase(redacted)")
+}
+func (emailRemovalPhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.emailRemovalPhase(redacted)")
+}
+func (emailRemovalPhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (emailRemovalPhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (keyedEmailInvocation) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.keyedEmailInvocation(redacted)")
+}
+func (keyedEmailInvocation) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.keyedEmailInvocation(redacted)")
+}
+func (keyedEmailInvocation) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (keyedEmailInvocation) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (mfaEnablePrimaryCustody) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.mfaEnablePrimaryCustody(redacted)")
+}
+func (mfaEnablePrimaryCustody) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.mfaEnablePrimaryCustody(redacted)")
+}
+func (mfaEnablePrimaryCustody) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (mfaEnablePrimaryCustody) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (passwordSecurityKeyContinuationInput) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.passwordSecurityKeyContinuationInput(redacted)")
+}
+func (passwordSecurityKeyContinuationInput) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.passwordSecurityKeyContinuationInput(redacted)")
+}
+func (passwordSecurityKeyContinuationInput) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (passwordSecurityKeyContinuationInput) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneChangeSendPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.phoneChangeSendPhase(redacted)")
+}
+func (phoneChangeSendPhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.phoneChangeSendPhase(redacted)")
+}
+func (phoneChangeSendPhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneChangeSendPhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneChangeUpdatePhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.phoneChangeUpdatePhase(redacted)")
+}
+func (phoneChangeUpdatePhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.phoneChangeUpdatePhase(redacted)")
+}
+func (phoneChangeUpdatePhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneChangeUpdatePhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneEnrollmentOutput) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.phoneEnrollmentOutput(redacted)")
+}
+func (phoneEnrollmentOutput) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.phoneEnrollmentOutput(redacted)")
+}
+func (phoneEnrollmentOutput) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneEnrollmentOutput) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneEnrollmentPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.phoneEnrollmentPhase(redacted)")
+}
+func (phoneEnrollmentPhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.phoneEnrollmentPhase(redacted)")
+}
+func (phoneEnrollmentPhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneEnrollmentPhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneRemovalPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.phoneRemovalPhase(redacted)")
+}
+func (phoneRemovalPhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.phoneRemovalPhase(redacted)")
+}
+func (phoneRemovalPhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (phoneRemovalPhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (resetSendKey) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.resetSendKey(redacted)")
+}
+func (resetSendKey) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.resetSendKey(redacted)")
+}
+func (resetSendKey) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (resetSendKey) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (securityKeyCompletionPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.securityKeyCompletionPhase(redacted)")
+}
+func (securityKeyCompletionPhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.securityKeyCompletionPhase(redacted)")
+}
+func (securityKeyCompletionPhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (securityKeyCompletionPhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (usernameRenamePhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.usernameRenamePhase(redacted)")
+}
+func (usernameRenamePhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.usernameRenamePhase(redacted)")
+}
+func (usernameRenamePhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (usernameRenamePhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (verificationMFAChallengePhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.verificationMFAChallengePhase(redacted)")
+}
+func (verificationMFAChallengePhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.verificationMFAChallengePhase(redacted)")
+}
+func (verificationMFAChallengePhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (verificationMFAChallengePhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (verificationMFAInput) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.verificationMFAInput(redacted)")
+}
+func (verificationMFAInput) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.verificationMFAInput(redacted)")
+}
+func (verificationMFAInput) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (verificationMFAInput) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (*verificationSigninPhase) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "passwordpostgres.verificationSigninPhase(redacted)")
+}
+func (*verificationSigninPhase) LogValue() slog.Value {
+	return slog.StringValue("passwordpostgres.verificationSigninPhase(redacted)")
+}
+func (*verificationSigninPhase) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (*verificationSigninPhase) MarshalText() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}

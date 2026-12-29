@@ -18,3 +18,18 @@ func (digestKeyState) LogValue() slog.Value {
 }
 func (digestKeyState) MarshalJSON() ([]byte, error) { return nil, ErrSecretSerialization }
 func (digestKeyState) MarshalText() ([]byte, error) { return nil, ErrSecretSerialization }
+
+// The stored session records below hold the session lookup and CSRF
+// digests and are persisted as JSON, so they redact fmt and slog only.
+func (cacheRecord) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "session.cacheRecord(redacted)")
+}
+func (cacheRecord) LogValue() slog.Value {
+	return slog.StringValue("session.cacheRecord(redacted)")
+}
+func (cacheSession) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "session.cacheSession(redacted)")
+}
+func (cacheSession) LogValue() slog.Value {
+	return slog.StringValue("session.cacheSession(redacted)")
+}

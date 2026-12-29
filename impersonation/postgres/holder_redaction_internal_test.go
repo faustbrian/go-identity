@@ -22,6 +22,12 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		want  string
 	}{
 		{UserAnonymizeReasonContributor{}, "impersonationpostgres.UserAnonymizeReasonContributor(redacted)"},
+		{approvalPhase{}, "impersonationpostgres.approvalPhase(redacted)"},
+		{authenticatedActor{}, "impersonationpostgres.authenticatedActor(redacted)"},
+		{keyedApprovalInvocation{}, "impersonationpostgres.keyedApprovalInvocation(redacted)"},
+		{keyedDirectStartInvocation{}, "impersonationpostgres.keyedDirectStartInvocation(redacted)"},
+		{keyedRequestInvocation{}, "impersonationpostgres.keyedRequestInvocation(redacted)"},
+		{keyedStartInvocation{}, "impersonationpostgres.keyedStartInvocation(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

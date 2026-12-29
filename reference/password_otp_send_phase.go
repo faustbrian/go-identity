@@ -300,7 +300,7 @@ func (a *passwordOTPSendAdmission) Generate(ctx context.Context, generation uint
 		return nil, err
 	}
 	defer clear(output)
-	wire, err := json.Marshal(passwordOTPSendOutput{Schema: 1, Generation: generation, Risk: magicTOTPStoredAdmission(a.risk.Prepared()), OTP: output})
+	wire, err := encodePasswordOTPSendOutput(passwordOTPSendOutput{Schema: 1, Generation: generation, Risk: magicTOTPStoredAdmission(a.risk.Prepared()), OTP: output})
 	if err != nil {
 		return nil, invalidPasswordOTPSend()
 	}
@@ -328,7 +328,7 @@ func (p *passwordOTPSendPhase) RestoreFeaturePreparation(ctx context.Context, c 
 	}
 	defer clear(plain)
 	var output passwordOTPSendOutput
-	if decodePasswordOTPSendJSON(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || len(output.OTP) == 0 {
+	if decodePasswordOTPSendOutput(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || len(output.OTP) == 0 {
 		return bad(invalidPasswordOTPSend())
 	}
 	defer clear(output.OTP)

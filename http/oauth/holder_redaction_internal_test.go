@@ -23,6 +23,14 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 	}{
 		{oneTapCallbackState{}, "oauthhttp.oneTapCallbackState(redacted)"},
 		{oneTapRedirectCallbackState{}, "oauthhttp.oneTapRedirectCallbackState(redacted)"},
+		{accountUnlinkState{}, "oauthhttp.accountUnlinkState(redacted)"},
+		{logoutStartState{}, "oauthhttp.logoutStartState(redacted)"},
+		{oneTapCallbackDelivery{}, "oauthhttp.oneTapCallbackDelivery(redacted)"},
+		{providerAccessTokenState{}, "oauthhttp.providerAccessTokenState(redacted)"},
+		{providerInfoState{}, "oauthhttp.providerInfoState(redacted)"},
+		{providerRefreshState{}, "oauthhttp.providerRefreshState(redacted)"},
+		{requestState{}, "oauthhttp.requestState(redacted)"},
+		{signinStartState{}, "oauthhttp.signinStartState(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

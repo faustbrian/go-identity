@@ -2,7 +2,6 @@ package mfapostgres
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"slices"
 	"strconv"
@@ -214,7 +213,7 @@ func (a *totpEnrollmentAdmission) Generate(ctx context.Context, generation uint6
 	}
 	defer clearEnrollmentOutput(&output)
 	output.Risk = enrollmentStoredRisk(a.risk.Prepared())
-	plain, err := json.Marshal(output)
+	plain, err := encodeTOTPEnrollmentOutput(output)
 	if err != nil {
 		return nil, invalidEnrollment()
 	}
@@ -264,7 +263,7 @@ func (p *totpEnrollmentPhase) RestoreFeaturePreparation(ctx context.Context, c i
 	}
 	defer clear(plain)
 	var stored totpEnrollmentOutput
-	if err := decodeEnrollmentJSON(plain, &stored); err != nil {
+	if err := decodeTOTPEnrollmentOutput(plain, &stored); err != nil {
 		clearEnrollmentOutput(&stored)
 		return bad(err)
 	}

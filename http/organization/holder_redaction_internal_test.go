@@ -22,6 +22,9 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		want  string
 	}{
 		{&adminRateState{}, "organizationhttp.adminRateState(redacted)"},
+		{activeTeamSetState{}, "organizationhttp.activeTeamSetState(redacted)"},
+		{invitationInput{}, "organizationhttp.invitationInput(redacted)"},
+		{requestInput{}, "organizationhttp.requestInput(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

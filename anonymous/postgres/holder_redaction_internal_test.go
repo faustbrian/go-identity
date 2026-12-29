@@ -22,6 +22,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		want  string
 	}{
 		{signinPhase{}, "anonymouspostgres.signinPhase(redacted)"},
+		{upgradePreparation{}, "anonymouspostgres.upgradePreparation(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

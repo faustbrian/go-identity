@@ -20,3 +20,16 @@ func (signinPhase) LogValue() slog.Value {
 }
 func (signinPhase) MarshalJSON() ([]byte, error) { return nil, anonymous.ErrDisclosure }
 func (signinPhase) MarshalText() ([]byte, error) { return nil, anonymous.ErrDisclosure }
+
+func (upgradePreparation) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "anonymouspostgres.upgradePreparation(redacted)")
+}
+func (upgradePreparation) LogValue() slog.Value {
+	return slog.StringValue("anonymouspostgres.upgradePreparation(redacted)")
+}
+func (upgradePreparation) MarshalJSON() ([]byte, error) {
+	return nil, anonymous.ErrDisclosure
+}
+func (upgradePreparation) MarshalText() ([]byte, error) {
+	return nil, anonymous.ErrDisclosure
+}

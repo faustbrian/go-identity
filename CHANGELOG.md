@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Breaking:** redact every holder of a bearer token, one-time code or
+  recovery code. Sessions, cookies, flow bearers, OTP outputs and
+  recovery codes held in strings printed raw through the states,
+  phases and inputs that carried them. Each such holder now redacts
+  Format and LogValue and refuses JSON and text. Three exported types
+  no longer encode to JSON: delivery `ReceiptRecordRequest` and
+  `ReconcileRequest` (their `IdempotencyKey`) and password/postgres
+  `SecurityKeyActivationPrimaryRequest` (its session). To migrate, stop
+  JSON- or text-encoding them: they have no supported serialized form.
+
 - **Breaking:** redact three more exported configs that wrote key
   material. magiclink/postgres `RequestDeliveryConfig` printed and
   encoded its `ScopeKey`; mfa/postgres `SecurityKeyAssertionConfig` and

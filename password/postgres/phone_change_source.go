@@ -66,7 +66,7 @@ func (s *phoneChangeService) restoreChangeSource(ctx context.Context, tenant ide
 	}
 	defer clear(plain)
 	var stored phoneEnrollmentOutput
-	if decodeKeyedPasswordJSON(plain, &stored) != nil || stored.Schema != 1 || len(stored.OTP) == 0 || len(stored.OTP) > maximumKeyedPasswordCustody {
+	if decodePhoneEnrollmentOutput(plain, &stored) != nil || stored.Schema != 1 || len(stored.OTP) == 0 || len(stored.OTP) > maximumKeyedPasswordCustody {
 		return bad(password.ErrPasswordWork)
 	}
 	defer clear(stored.OTP)

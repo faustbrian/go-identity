@@ -95,3 +95,16 @@ func (preparedSendConfig) MarshalJSON() ([]byte, error) {
 func (preparedSendConfig) MarshalText() ([]byte, error) {
 	return nil, otp.ErrSensitiveSerialization
 }
+
+func (sendKey) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.sendKey(redacted)")
+}
+func (sendKey) LogValue() slog.Value {
+	return slog.StringValue("postgres.sendKey(redacted)")
+}
+func (sendKey) MarshalJSON() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+func (sendKey) MarshalText() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}

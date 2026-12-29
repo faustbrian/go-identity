@@ -24,6 +24,12 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{oauthFirstPasswordCommandState{}, "identity.oauthFirstPasswordCommandState(redacted)"},
 		{otpPasswordResetGeneratedState{}, "identity.otpPasswordResetGeneratedState(redacted)"},
 		{passwordFirstSetCommandState{}, "identity.passwordFirstSetCommandState(redacted)"},
+		{&oauthCallbackOwner{}, "identity.oauthCallbackOwner(redacted)"},
+		{oauthReauthenticationCommandState{}, "identity.oauthReauthenticationCommandState(redacted)"},
+		{otpPasswordResetInputState{}, "identity.otpPasswordResetInputState(redacted)"},
+		{phonePasswordResetCommandState{}, "identity.phonePasswordResetCommandState(redacted)"},
+		{requiredPasswordChangeCommandState{}, "identity.requiredPasswordChangeCommandState(redacted)"},
+		{samlIDPConfirmationCommandState{}, "identity.samlIDPConfirmationCommandState(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

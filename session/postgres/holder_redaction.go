@@ -133,3 +133,25 @@ func (adminRevokeAllParticipant) MarshalJSON() ([]byte, error) {
 func (adminRevokeAllParticipant) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+func (activeSessionRequest) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.activeSessionRequest(redacted)")
+}
+func (activeSessionRequest) LogValue() slog.Value {
+	return slog.StringValue("postgres.activeSessionRequest(redacted)")
+}
+func (activeSessionRequest) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (activeSessionRequest) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// The stored session records below hold the session lookup and CSRF
+// digests and are persisted as JSON, so they redact fmt and slog only.
+func (storedRecord) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.storedRecord(redacted)")
+}
+func (storedRecord) LogValue() slog.Value {
+	return slog.StringValue("postgres.storedRecord(redacted)")
+}

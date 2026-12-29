@@ -49,6 +49,23 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{phonePasswordRecoverySource{}, "passwordpostgres.phonePasswordRecoverySource(redacted)"},
 		{resetRequestDeliveryPreparation{}, "passwordpostgres.resetRequestDeliveryPreparation(redacted)"},
 		{signupDeliveryPreparation{}, "passwordpostgres.signupDeliveryPreparation(redacted)"},
+		{SecurityKeyActivationPrimaryRequest{}, "passwordpostgres.SecurityKeyActivationPrimaryRequest(redacted)"},
+		{emailPrimaryCustody{}, "passwordpostgres.emailPrimaryCustody(redacted)"},
+		{emailRemovalPhase{}, "passwordpostgres.emailRemovalPhase(redacted)"},
+		{keyedEmailInvocation{}, "passwordpostgres.keyedEmailInvocation(redacted)"},
+		{mfaEnablePrimaryCustody{}, "passwordpostgres.mfaEnablePrimaryCustody(redacted)"},
+		{passwordSecurityKeyContinuationInput{}, "passwordpostgres.passwordSecurityKeyContinuationInput(redacted)"},
+		{phoneChangeSendPhase{}, "passwordpostgres.phoneChangeSendPhase(redacted)"},
+		{phoneChangeUpdatePhase{}, "passwordpostgres.phoneChangeUpdatePhase(redacted)"},
+		{phoneEnrollmentOutput{}, "passwordpostgres.phoneEnrollmentOutput(redacted)"},
+		{phoneEnrollmentPhase{}, "passwordpostgres.phoneEnrollmentPhase(redacted)"},
+		{phoneRemovalPhase{}, "passwordpostgres.phoneRemovalPhase(redacted)"},
+		{resetSendKey{}, "passwordpostgres.resetSendKey(redacted)"},
+		{securityKeyCompletionPhase{}, "passwordpostgres.securityKeyCompletionPhase(redacted)"},
+		{usernameRenamePhase{}, "passwordpostgres.usernameRenamePhase(redacted)"},
+		{verificationMFAChallengePhase{}, "passwordpostgres.verificationMFAChallengePhase(redacted)"},
+		{verificationMFAInput{}, "passwordpostgres.verificationMFAInput(redacted)"},
+		{&verificationSigninPhase{}, "passwordpostgres.verificationSigninPhase(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

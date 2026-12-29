@@ -152,7 +152,7 @@ func (s *passwordOTPSendState) readCompletionSource(ctx context.Context, r mfa.O
 	}
 	defer clear(plainOutput)
 	var prepared passwordOTPSendOutput
-	if decodePasswordOTPSendJSON(plainOutput, &prepared) != nil || prepared.Schema != 1 || prepared.Generation != generation || len(prepared.OTP) == 0 {
+	if decodePasswordOTPSendOutput(plainOutput, &prepared) != nil || prepared.Schema != 1 || prepared.Generation != generation || len(prepared.OTP) == 0 {
 		return nil, invalidPasswordOTPSend()
 	}
 	defer clear(prepared.OTP)

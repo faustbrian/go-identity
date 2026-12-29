@@ -105,7 +105,7 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND f.state IN(1,2)`, s
 	}
 	defer clear(plainOutput)
 	var output totpURIOutput
-	if decodeEnrollmentJSON(plainOutput, &output) != nil || output.Schema != 2 || output.Generation != gen || output.URI != "" || len(output.OTP) == 0 {
+	if decodeTOTPURIOutput(plainOutput, &output) != nil || output.Schema != 2 || output.Generation != gen || output.URI != "" || len(output.OTP) == 0 {
 		return invalidEnrollment()
 	}
 	defer clear(output.OTP)
