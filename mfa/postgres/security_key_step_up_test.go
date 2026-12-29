@@ -189,3 +189,34 @@ func TestSecurityKeyFactorVerificationSourceSelectsItsKind(t *testing.T) {
 		t.Fatal("the security-key source does not read its own storage")
 	}
 }
+
+// The standalone proof eraser takes 1..32 well-formed verification keys and
+// owns its copy, so a later change to the caller's map changes nothing.
+func TestSecurityKeyStepUpProofEraserRequiresVerificationKeys(t *testing.T) {
+	public := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	many := map[string]ed25519.PublicKey{}
+	for i := range 33 {
+		many["key-"+strings.Repeat("a", i+1)] = public
+	}
+	for name, keys := range map[string]map[string]ed25519.PublicKey{
+		"none":       nil,
+		"empty":      {},
+		"too many":   many,
+		"bad key ID": {"": public},
+		"short key":  {"key-a": public[:31]},
+	} {
+		if eraser, err := NewSecurityKeyStepUpProofEraser(keys); err == nil || eraser != nil {
+			t.Fatal("an eraser was built from invalid verification keys", name)
+		}
+	}
+	keys := map[string]ed25519.PublicKey{"key-a": bytes.Clone(public)}
+	eraser, err := NewSecurityKeyStepUpProofEraser(keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys["key-a"][0] ^= 0xff
+	keys["key-b"] = public
+	if len(eraser.keys) != 1 || !bytes.Equal(eraser.keys["key-a"], public) {
+		t.Fatal("the eraser aliased the caller's verification keys")
+	}
+}

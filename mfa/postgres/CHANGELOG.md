@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `NewSecurityKeyStepUpProofEraser`, which erases retained
+  security-key step-up proofs for user anonymization from the step-up's
+  verification keys alone, without a composed
+  `SecurityKeyActiveStepUpService`. A host that deselects the step-up but
+  keeps its proof storage still erases every proof its users hold; a
+  proof whose signing key is missing fails erasure closed.
+
 - The security-key step-up now runs from any completed TOTP, OTP or
   security-key session. The session guard re-checks the session's own
   completion factor inside the step-up Work, and the TOTP, OTP and

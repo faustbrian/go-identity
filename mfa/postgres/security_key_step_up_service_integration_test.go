@@ -423,3 +423,64 @@ func TestSecurityKeyStepUpProofAnonymizationErasurePostgres(t *testing.T) {
 		t.Fatal("erasure was not idempotent", err, result)
 	}
 }
+
+// A host that deselected the step-up still erases its users' retained
+// proofs with the standalone eraser's verification keys alone, no service
+// composed. An eraser missing the signing key fails closed and changes
+// nothing.
+func TestSecurityKeyStepUpProofEraserWithoutServicePostgres(t *testing.T) {
+	f := newSecurityKeyStepUpFixture(t)
+	options, challenge, err := f.options(t, "step-up-retained", "identity.organization.archive", "organization-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := f.verify(t, "verify-retained", options.CommandID, "identity.organization.archive", "organization-a", f.assertion(t, challenge, 1, 0x05))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := string(verified.StepUpProof.Bindings().Proof.ID)
+	keys := f.service.state.config.VerificationKeys
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: "tenant-a", UserID: "user-a"}
+	erase := func(eraser *SecurityKeyStepUpProofEraser) (UserAnonymizeSecurityKeyVerificationPageResult, error) {
+		t.Helper()
+		tx, err := f.pool.Raw().Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Admission is the shared prefix both erasers run; like the service
+		// erasure row, this drives the material pass with the eraser's keys.
+		result, err := eraseUserAnonymizeSecurityKeyVerificationPage(f.ctx, tx, scope, UserAnonymizeSecurityKeyVerificationPage{Limit: 64}, eraser.keys)
+		if err != nil {
+			_ = tx.Rollback(f.ctx)
+			return result, err
+		}
+		return result, tx.Commit(f.ctx)
+	}
+	present := func() bool {
+		t.Helper()
+		var remains bool
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT record IS NOT NULL FROM identity_mfa.security_key_factor_verifications WHERE proof_id=$1`, id).Scan(&remains); err != nil {
+			t.Fatal(err)
+		}
+		return remains
+	}
+	wrong, err := NewSecurityKeyStepUpProofEraser(map[string]ed25519.PublicKey{"other-key": ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, ed25519.SeedSize)).Public().(ed25519.PublicKey)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unavailable identity.UnavailableError
+	if _, err := erase(wrong); !errors.As(err, &unavailable) || !present() {
+		t.Fatal("an eraser without the signing key erased or did not fail closed", err)
+	}
+	eraser, err := NewSecurityKeyStepUpProofEraser(keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := erase(eraser); err != nil || result.Erased != 1 || result.Examined != 1 || result.More || present() {
+		t.Fatal("the standalone eraser did not erase the retained proof", err, result)
+	}
+	var remains bool
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT `+userAnonymizeMFAResidualSecurityKeyVerificationSQL, "tenant-a", "user-a").Scan(&remains); err != nil || remains {
+		t.Fatal("the residual check still reports the erased proof", err, remains)
+	}
+}

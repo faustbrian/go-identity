@@ -285,3 +285,16 @@ func (trustedDeviceRevokePhase) MarshalJSON() ([]byte, error) {
 func (trustedDeviceRevokePhase) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
+
+func (SecurityKeyStepUpProofEraser) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "mfapostgres.SecurityKeyStepUpProofEraser(redacted)")
+}
+func (SecurityKeyStepUpProofEraser) LogValue() slog.Value {
+	return slog.StringValue("mfapostgres.SecurityKeyStepUpProofEraser(redacted)")
+}
+func (SecurityKeyStepUpProofEraser) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (SecurityKeyStepUpProofEraser) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

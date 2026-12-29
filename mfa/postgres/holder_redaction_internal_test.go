@@ -26,6 +26,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{&securityKeyAssertionState{}, "mfapostgres.securityKeyAssertionState(redacted)"},
 		{&securityKeyEnrollmentState{}, "mfapostgres.securityKeyEnrollmentState(redacted)"},
 		{&securityKeyStepUpState{}, "mfapostgres.securityKeyStepUpState(redacted)"},
+		{&SecurityKeyStepUpProofEraser{}, "mfapostgres.SecurityKeyStepUpProofEraser(redacted)"},
 		{totpEnrollmentState{}, "mfapostgres.totpEnrollmentState(redacted)"},
 		{SecurityKeyAssertionConfig{}, "mfapostgres.SecurityKeyAssertionConfig(redacted)"},
 		{adminMFARecoveryIssueDeliveryPreparation{}, "mfapostgres.adminMFARecoveryIssueDeliveryPreparation(redacted)"},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"fmt"
+	"slices"
 	"strconv"
 
 	auth "github.com/faustbrian/go-authentication/v3"
@@ -57,8 +58,52 @@ func (UserAnonymizeSecurityKeyVerificationPageResult) Format(s fmt.State, _ rune
 // The native subject/proof index bounds keyset work. No proof, acknowledgement,
 // session, continuation erasure or whole-MFA completion is granted.
 func (s *SecurityKeyActiveStepUpService) EraseUserAnonymizeSecurityKeyVerificationPage(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, page UserAnonymizeSecurityKeyVerificationPage) (UserAnonymizeSecurityKeyVerificationPageResult, error) {
+	if s == nil || s.state == nil {
+		return UserAnonymizeSecurityKeyVerificationPageResult{}, identity.InvalidInputError{Field: "user_anonymize_security_key_verification_page"}
+	}
+	return eraseAdmittedUserAnonymizeSecurityKeyVerificationPage(ctx, tx, scope, selection, page, s.state.config.VerificationKeys)
+}
+
+// SecurityKeyStepUpProofEraser erases retained security-key step-up proofs
+// for user anonymization without a composed SecurityKeyActiveStepUpService:
+// a host that deselected the step-up but retains its proof storage still
+// erases every proof its users hold. It holds only the step-up's public
+// verification keys, which authenticate each signed record before erasure.
+type SecurityKeyStepUpProofEraser struct {
+	keys map[string]ed25519.PublicKey
+}
+
+// NewSecurityKeyStepUpProofEraser takes the verification keys the step-up
+// signed its proofs under: 1..32 entries, each a valid key ID with an
+// Ed25519 public key. Keep every key that signed a retained proof; a proof
+// whose key is missing fails erasure closed.
+func NewSecurityKeyStepUpProofEraser(keys map[string]ed25519.PublicKey) (*SecurityKeyStepUpProofEraser, error) {
+	if len(keys) < 1 || len(keys) > 32 {
+		return nil, invalidAuthority()
+	}
+	owned := make(map[string]ed25519.PublicKey, len(keys))
+	for id, key := range keys {
+		if !factorEvidenceKeyID(id) || len(key) != ed25519.PublicKeySize {
+			return nil, invalidAuthority()
+		}
+		owned[id] = slices.Clone(key)
+	}
+	return &SecurityKeyStepUpProofEraser{keys: owned}, nil
+}
+
+// EraseUserAnonymizeSecurityKeyVerificationPage has the contract of
+// SecurityKeyActiveStepUpService.EraseUserAnonymizeSecurityKeyVerificationPage,
+// authenticating records with the eraser's verification keys.
+func (e *SecurityKeyStepUpProofEraser) EraseUserAnonymizeSecurityKeyVerificationPage(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, page UserAnonymizeSecurityKeyVerificationPage) (UserAnonymizeSecurityKeyVerificationPageResult, error) {
+	if e == nil || len(e.keys) == 0 {
+		return UserAnonymizeSecurityKeyVerificationPageResult{}, identity.InvalidInputError{Field: "user_anonymize_security_key_verification_page"}
+	}
+	return eraseAdmittedUserAnonymizeSecurityKeyVerificationPage(ctx, tx, scope, selection, page, e.keys)
+}
+
+func eraseAdmittedUserAnonymizeSecurityKeyVerificationPage(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection kernel.UserAnonymizeConsumerSelection, page UserAnonymizeSecurityKeyVerificationPage, keys map[string]ed25519.PublicKey) (UserAnonymizeSecurityKeyVerificationPageResult, error) {
 	var zero UserAnonymizeSecurityKeyVerificationPageResult
-	if s == nil || s.state == nil || ctx == nil || selection.ID != "identity/mfa" || page.Limit < 1 || page.Limit > 64 {
+	if ctx == nil || selection.ID != "identity/mfa" || page.Limit < 1 || page.Limit > 64 {
 		return zero, identity.InvalidInputError{Field: "user_anonymize_security_key_verification_page"}
 	}
 	if page.AfterProofID != "" {
@@ -73,7 +118,7 @@ func (s *SecurityKeyActiveStepUpService) EraseUserAnonymizeSecurityKeyVerificati
 	if admission.Held {
 		return UserAnonymizeSecurityKeyVerificationPageResult{Held: true}, nil
 	}
-	return eraseUserAnonymizeSecurityKeyVerificationPage(ctx, tx, scope, page, s.state.config.VerificationKeys)
+	return eraseUserAnonymizeSecurityKeyVerificationPage(ctx, tx, scope, page, keys)
 }
 
 func eraseUserAnonymizeSecurityKeyVerificationPage(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, page UserAnonymizeSecurityKeyVerificationPage, keys map[string]ed25519.PublicKey) (UserAnonymizeSecurityKeyVerificationPageResult, error) {
