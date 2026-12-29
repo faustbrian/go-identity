@@ -191,3 +191,18 @@ func TestSigninTokenMFAEarlyCommitDeliversNothing(t *testing.T) {
 		})
 	}
 }
+
+// A continuation sealed with TOTP and recovery codes is advertised with both,
+// since each has an OAuth completion route.
+func TestSigninTokenAdvertisesTOTPAndRecoveryCodes(t *testing.T) {
+	c, callback, _, owner, r := signinTokenFixture(t)
+	c.MFA = true
+	challenge, _ := signinTokenMFAChallenge(t, c.Now(), callback.CallbackAllowlist[0], true)
+	challenge.Methods = []string{"totp", "recovery-code"}
+	owner.result = oauth.SigninCallbackResult{MFA: &challenge}
+	w := serveSigninToken(t, c, r)
+	var body struct{ ChallengeMethods []string }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body.ChallengeMethods) != 2 || body.ChallengeMethods[0] != "totp" || body.ChallengeMethods[1] != "recovery-code" || w.Header().Get("X-MFA-Token") == "" {
+		t.Fatal("a TOTP and recovery-code continuation was not advertised", w.Code, w.Body.String())
+	}
+}

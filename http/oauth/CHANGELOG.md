@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- signin-token advertises `recovery-code` beside `totp` in
+  `challengeMethods` (at most two, documented in the schema), since an
+  OAuth continuation can now be completed with a recovery code through
+  POST /v1/mfa/recovery-use with `X-MFA-Variant: oauth`.
+
 - Add SigninTokenConfig.MFA: a signin-token for a user with enrolled factors
   answers 200 {status:"mfa_required"} with the continuation's challengeID,
   challengeMethods (only methods with an OAuth completion route, TOTP today;

@@ -357,9 +357,10 @@ func signinTokenReject(w http.ResponseWriter, _ *http.Request, cause error) {
 	}{code})
 }
 
-// signinTokenMFAMethods are the factors POST /v1/mfa/totp-verify with
-// X-MFA-Variant: oauth can complete.
-var signinTokenMFAMethods = []string{"totp"}
+// signinTokenMFAMethods are the factors an OAuth continuation can be completed
+// with under X-MFA-Variant: oauth: TOTP through POST /v1/mfa/totp-verify and a
+// recovery code through POST /v1/mfa/recovery-use.
+var signinTokenMFAMethods = []string{"totp", "recovery-code"}
 
 // signinTokenMFAResponse is the transport projection of an OAuth signin that
 // requires MFA: no session, only the continuation to complete through
