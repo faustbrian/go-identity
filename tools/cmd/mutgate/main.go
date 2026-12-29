@@ -558,8 +558,8 @@ func (s shard) holds(groups map[string]int, path string) bool {
 	return int(h.Sum32()%uint32(s.count))+1 == s.index
 }
 
-// shardExcludes returns a gremlins -E pattern for each module file the
-// shard does not hold. A shard holding none of the files is an error: its
+// shardExcludes returns a gremlins -E pattern, anchored at the module root,
+// for each module file the shard does not hold. A shard holding none of the files is an error: its
 // run would test nothing.
 func shardExcludes(root, module string, sh shard) ([]string, error) {
 	groups, err := shardFiles(root, module, sh.count)
@@ -573,7 +573,10 @@ func shardExcludes(root, module string, sh shard) ([]string, error) {
 			held++
 			continue
 		}
-		patterns = append(patterns, "(^|/)"+regexp.QuoteMeta(file)+"$")
+		// gremlins matches the path relative to the directory it runs in, the
+		// module root, so the pattern is anchored there: a same-named file in
+		// a subdirectory is another file, kept or excluded by its own group.
+		patterns = append(patterns, "^"+regexp.QuoteMeta(file)+"$")
 	}
 	if held == 0 {
 		return nil, fmt.Errorf("shard %d/%d holds no file of %s", sh.index, sh.count, module)

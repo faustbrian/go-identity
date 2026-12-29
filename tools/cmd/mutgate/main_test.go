@@ -5,6 +5,7 @@ import (
 	"github.com/faustbrian/go-identity/tools/internal/anchor"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -273,5 +274,58 @@ func TestShardExcludes(t *testing.T) {
 	}
 	if _, err := shardExcludes("testdata", "mod", shard{2, 2}); err == nil {
 		t.Fatal("an empty shard listed excludes")
+	}
+}
+
+// Files sharing a base name in different directories are separate files:
+// across all shards, each is walked by exactly one, as gremlins applies the
+// exclude patterns to module-relative paths.
+func TestShardExcludesCoverEveryFileOnce(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"mod/go.mod":           "module example.com/mod\n",
+		"mod/native.go":        "package mod\n\nfunc A(x int) bool { return x > 1 && x < 9 }\n",
+		"mod/sub/native.go":    "package sub\n\nfunc B(x int) bool { return x > 2 }\n",
+		"mod/sub/deeper/x.go":  "package deeper\n\nfunc C(x int) int { return x + 1 }\n",
+		"mod/other.go":         "package mod\n\nfunc D(x int) bool { return x == 3 || x == 4 || x == 5 }\n",
+		"mod/native_test.go":   "package mod\n",
+		"mod/testdata/skip.go": "package skip\n",
+		"mod/nested/go.mod":    "module example.com/nested\n",
+		"mod/nested/inside.go": "package nested\n",
+	}
+	for path, text := range files {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	walked := []string{"native.go", "sub/native.go", "sub/deeper/x.go", "other.go"}
+	for count := 1; count <= 4; count++ {
+		walks := map[string]int{}
+		for index := 1; index <= count; index++ {
+			patterns, err := shardExcludes(root, "mod", shard{index, count})
+			if err != nil {
+				t.Fatal(count, index, err)
+			}
+			for _, file := range walked {
+				excluded := false
+				for _, pattern := range patterns {
+					if regexp.MustCompile(pattern).MatchString(file) {
+						excluded = true
+					}
+				}
+				if !excluded {
+					walks[file]++
+				}
+			}
+		}
+		for _, file := range walked {
+			if walks[file] != 1 {
+				t.Fatalf("with %d shards %s is walked by %d shards", count, file, walks[file])
+			}
+		}
 	}
 }
