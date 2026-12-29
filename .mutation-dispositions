@@ -1,0 +1,7 @@
+# Reviewed dispositions of surviving mutants, read by tools/cmd/mutgate in
+# the scheduled mutation job. Each line is
+#   module/file.go:Func@function:MUTATOR#N  kind  reviewer  reviewed  expires  reason
+# function fingerprints Func's whole text, as the coverage anchors do, so any
+# edit to Func makes the entry stale. kind is equivalent or invalid for a
+# LIVED mutant, or infinite-loop, with the loop shown, for a timed-out one.
+# An entry fails once it expires or names no surviving mutant.

@@ -172,6 +172,66 @@ jobs:
       - name: Exclusion anchors
         run: (cd tools && GOWORK=off go run ./cmd/covmerge -root .. -check-anchors -exclusions ../.coverage-exclusions)
 
+  # Mutation testing with gremlins on scheduled and dispatched runs, one
+  # module per job. Not required: it fails when a mutant survives without a
+  # current, reviewed entry in .mutation-dispositions, and uploads the
+  # gremlins report. A module whose tests need fixtures runs its tagged
+  # tests under tools/testenv with the disposable PostgreSQL service.
+  mutation:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: mutation (${{ matrix.module }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: risk/valkey
+            services: ''
+            tags: ''
+          - module: session/valkey
+            services: valkey-tls
+            tags: integration
+    services:
+      postgres:
+        image: postgres:18.4-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - name: Mutants
+        env:
+          MODULE: ${{ matrix.module }}
+          SERVICES: ${{ matrix.services }}
+          MUTATION_TAGS: ${{ matrix.tags }}
+        run: |
+          if [[ -z "$SERVICES" ]]; then
+            exec scripts/mutation-ci.sh "$MODULE"
+          fi
+          (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
+          "$RUNNER_TEMP/testenv" -services="$SERVICES" -- scripts/mutation-ci.sh "$MODULE"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/mutation/*.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Every Fuzz target in the repository, bounded per target and sharded by
   # target-name hash. Not required yet: it reports until two consecutive main
   # runs find no crasher; crashers are uploaded for their owners to fix.

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/faustbrian/go-identity/tools/internal/anchor"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -106,11 +108,11 @@ func g() (int, error) { return 0, nil }
 func anchorOf(t *testing.T, root, rel string, start, end int) string {
 	t.Helper()
 	writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), excludedSource)
-	anchor, err := anchorFor(root, rel, start, end)
+	named, err := anchor.For(root, rel, start, end)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return anchor
+	return named
 }
 
 // An excluded block leaves the module's statements entirely, so a module
