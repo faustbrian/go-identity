@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-audit"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -65,7 +66,7 @@ func TestNativeSignupBreachedPasswordIsJournaledRefusal(t *testing.T) {
 			t.Fatal("the refusal created an account or did not stage exactly one denied audit", users-usersBefore, audits-auditsBefore)
 		}
 		var denied int
-		if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.records WHERE action='identity.password.signup' AND outcome='denied'`).Scan(&denied); err != nil || denied != 1 {
+		if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.records WHERE action='identity.password.signup' AND outcome=$1`, int16(audit.OutcomeDenied)).Scan(&denied); err != nil || denied != 1 {
 			t.Fatal("the refusal's audit is not a denial", denied, err)
 		}
 		q, _, qerr := result.Recovery.Bindings()
