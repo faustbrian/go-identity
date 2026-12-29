@@ -45,6 +45,7 @@ func (d mutationDispatcher) mutate(ctx context.Context, command risk.CounterComm
 	}
 	bounded, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
+	interleave(func(h *interleavings) func() { return h.dispatchBounded })
 	// Cancellation racing preparation still precedes the external boundary.
 	if err := bounded.Err(); err != nil {
 		return risk.CounterResult{}, err

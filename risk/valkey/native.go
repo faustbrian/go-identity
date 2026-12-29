@@ -292,6 +292,7 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 			return nil, ErrOutcomeUnknown
 		}
 	}
+	interleave(func(h *interleavings) func() { return h.opened })
 	if err := bounded.Err(); err != nil {
 		return nil, err
 	}

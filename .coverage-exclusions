@@ -136,8 +136,8 @@ risk/valkey/mutation.go:commandArguments@129c4777+2#bc5fc14e.4  prepare and hist
 risk/valkey/mutation.go:mutationArguments@f529a6d6+2#bc5fc14e  the only production caller passes the covered marker built for this epoch, at most about 283 bytes
 risk/valkey/reply.go:decodeMutationReply@a5fe9f99+2#dd6de043.5  NewCounterResult of a prepared command with no snapshot cannot fail
 risk/valkey/reply.go:decodeMutationReply@a5fe9f99+2#dd6de043.9  NewCounterResult of a prepared command with a snapshot committedSnapshot already shape-checked cannot fail
-risk/valkey/dispatch.go:mutationDispatcher.mutate@87649b71+2#e059760e.3  mutationArguments of a plan prepare produced, with the covered marker the only production caller builds for the same epoch
-risk/valkey/dispatch.go:mutationDispatcher.mutate@87649b71+2#d542c23b  NewCounterResult of a prepared command with no snapshot cannot fail
+risk/valkey/dispatch.go:mutationDispatcher.mutate@25feeb28+2#e059760e.3  mutationArguments of a plan prepare produced, with the covered marker the only production caller builds for the same epoch
+risk/valkey/dispatch.go:mutationDispatcher.mutate@25feeb28+2#d542c23b  NewCounterResult of a prepared command with no snapshot cannot fail
 risk/valkey/native.go:nativeTransport.open@f618f3b8+3#4672d288.3  AUTH and HELLO with a credential bounded to 128 and 4096 bytes are within the request bounds
 risk/valkey/native.go:nativeConnection.eval@bb701e8f+2#8081a3bb.1  every EVAL call site's largest request fits the native wire bound (TestEveryEvalRequestFitsTheWireBound), so encoding cannot refuse
 risk/valkey/native.go:nativeTransport.finishExecution@8d694c64+2#5e64009a  a held cell was received from slots, whose capacity is the pool size and only holders send to, so returning it cannot find the channel full
