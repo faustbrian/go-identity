@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `SecurityKeyDisableService` gains a `LogValue` that delegates to its
+  redacted `Format`, as its `SecurityKeyDisableConfig` has.
+
 - The TOTP, OTP and security-key session factor fences admit security-key
   disable (schema `mfa-security-key-disable`) as they admit the removal, so
   a session completed with any of those factors can run it.

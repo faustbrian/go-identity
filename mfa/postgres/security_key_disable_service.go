@@ -81,6 +81,9 @@ func (SecurityKeyDisableService) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("mfapostgres.SecurityKeyDisableService(redacted)"))
 }
 
+// LogValue delegates to the redacted Format.
+func (x SecurityKeyDisableService) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(x)) }
+
 // MarshalJSON rejects implicit service export.
 func (SecurityKeyDisableService) MarshalJSON() ([]byte, error) { return nil, invalidAuthority() }
 

@@ -20,6 +20,7 @@ func TestKeyHoldersLogTheirRedactedForm(t *testing.T) {
 		OTPActiveStepUpConfig{},
 		SecurityKeyActivationWrite{},
 		SecurityKeyActiveStepUpConfig{},
+		SecurityKeyDisableService{},
 		TOTPActiveStepUpConfig{},
 		TOTPConfirmationConfig{},
 		TOTPEnrollmentPreparer{},
