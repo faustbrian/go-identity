@@ -117,7 +117,7 @@ VALUES('tenant-a','owner','retired-jit-account',$1::text,$2::text,$3::text,sha25
 				a := intent.Account.Account
 				if mode == "raced-email" {
 					_, err = other.Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version)
-VALUES('tenant-a','owner','raced-jit-email','email',$1::text,$1::text,true,false,1,2,1)`, intent.Email.CanonicalValue)
+VALUES('tenant-a','owner','raced-jit-email','email',$1::text,$1::text,false,false,1,1,1)`, intent.Email.CanonicalValue)
 				} else {
 					_, err = other.Exec(ctx, `INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked)
 VALUES('tenant-a','owner','raced-jit-account',$1::text,$2::text,$3::text,sha256(convert_to(octet_length($1::text)::text||':'||$1::text||octet_length($2::text)::text||':'||$2::text||octet_length($3::text)::text||':'||$3::text,'UTF8')),1,1,true)`, a.Provider, a.Issuer, a.Subject)
