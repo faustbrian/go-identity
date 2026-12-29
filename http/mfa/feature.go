@@ -193,7 +193,8 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 			active := otpStepUpWire(*c.OTPActiveStepUp, verify)
 			policy = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
-			if login || oauth {
+			// A login or OAuth arm set wire; the step-up arm merges beside it.
+			if wire != nil {
 				policy.Mode = identityhttp.CSRFVariantOriginSessionState
 				wire, err = mergeStepUpWire(wire, active, c.OTPActiveStepUp.TrustedOrigins)
 				if err != nil {

@@ -322,6 +322,10 @@ func newOTPSendHandler(c OTPSendConfig, oauth bool, m []identityhttp.MiddlewareD
 			case identity.CommitOutcomeNotCommitted:
 				reject(w, r, rejection{status: 403, code: "denied"})
 				return
+			case identity.CommitOutcomeInvalid, identity.CommitOutcomeUnknown:
+				reject(w, r, identityhttp.ErrUnavailable)
+				return
+			case identity.CommitOutcomeCommitted:
 			}
 			if result.Outcome != identity.CommitOutcomeCommitted || result.CommandID == "" || result.ChallengeID != string(result.CommandID) || result.DeliveryState != delivery.StateQueued {
 				reject(w, r, identityhttp.ErrUnavailable)

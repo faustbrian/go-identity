@@ -24,7 +24,7 @@ func TestOTPDispatchSelectsTheOAuthArm(t *testing.T) {
 	serve := func(h *stepUpDispatch, values ...string) (string, int) {
 		t.Helper()
 		called = ""
-		r := httptest.NewRequest(http.MethodPost, "/v1/mfa/otp-verify", nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/mfa/otp-verify", nil)
 		for _, v := range values {
 			r.Header.Add("X-MFA-Variant", v)
 		}

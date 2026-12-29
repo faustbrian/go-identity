@@ -438,13 +438,13 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 					return s, identityhttp.ErrInvalidInput
 				}
 				user, child, lifetime, err = keyService.SecurityKeyVerificationRateSource(r.Context(), s.key)
-			} else if recovery {
+			} else if recovery && recoveryService != nil {
 				s.recovery.Proof = proof
 				if s.recovery.Validate() != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
 				user, child, lifetime, err = recoveryService.RecoveryVerificationRateSource(r.Context(), s.recovery)
-			} else if otp {
+			} else if otp && otpService != nil {
 				s.otp.Proof = proof
 				if s.otp.Validate() != nil {
 					return s, identityhttp.ErrInvalidInput
@@ -484,7 +484,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			a.out.CommitOutcome = "unknown"
 			var result completionResult
 			var err error
-			if recovery {
+			if recovery && recoveryService != nil {
 				completed, completionErr := recoveryService.RecoveryUse(r.Context(), s.recovery)
 				result = completionResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken, recoveryRequired: completed.RecoveryRequired}
 				err = completionErr
@@ -492,7 +492,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 				completed, completionErr := keyService.AssertVerify(r.Context(), s.key)
 				result = completionResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken}
 				err = completionErr
-			} else if otp {
+			} else if otp && otpService != nil {
 				completed, completionErr := otpService.OtpVerify(r.Context(), s.otp)
 				result = completionResult{Outcome: completed.Outcome, Session: completed.Session, CSRFToken: completed.CSRFToken}
 				err = completionErr

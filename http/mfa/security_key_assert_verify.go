@@ -68,7 +68,6 @@ func NewSecurityKeyAssertVerifyHandlerWithMiddleware(c SecurityKeyAssertVerifyCo
 		return nil, identityhttp.ErrInvalidInput
 	}
 	selected := TOTPVerifyConfig{PasswordPrimary: true, Network: c.Network, Rate: c.Rate, Origin: c.Origin, CallbackURL: c.CallbackURL, SessionCookie: c.SessionCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Audience: c.Audience, Now: c.Now, MaximumDuration: c.MaximumDuration, LogoutCSRFCookie: c.LogoutCSRFCookie, securityKey: c.Service}
-	//glippy:ignore nil-flow -- the completion handler selects its variant by which service is present; the security-key variant has no recovery or OTP owner.
 	return newNativeCompletionHandler(selected, nil, nil, m)
 }
 
