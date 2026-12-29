@@ -108,7 +108,9 @@ func newClusterFake(t *testing.T, topology, seedAddress string, hosts []string, 
 		go func() {
 			defer f.workers.Done()
 			defer server.Close()
-			_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+			// The server outlives the seed's own operation bound, so the
+			// owner's timeout, not the fake's, ends a slow exchange.
+			_ = server.SetDeadline(time.Now().Add(seed.config.timeout + 2*time.Second))
 			secured := tls.Server(server, serverTLS)
 			defer secured.Close()
 			if secured.HandshakeContext(ctx) != nil {

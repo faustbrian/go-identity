@@ -112,8 +112,9 @@ func wideClusterFake(t *testing.T, primaries int, replicated bool) *clusterFake 
 	f := newClusterFake(t, topology, "valkey-p0.test:7000", hosts, map[string]*clusterFakeNode{"valkey-p0.test:7000": {db: db}})
 	// Reading 128 nodes is 128 sequential map-script pages, each parsing the
 	// whole node list in the fake's Lua, which outlasts the fake's usual 1s
-	// operation bound on a busy runner; the configured maximum keeps the row
-	// about the node bound, not the runner's speed.
+	// operation bound on a busy runner; the configured maximum, which the
+	// fake's server deadline follows, keeps the row about the node bound,
+	// not the runner's speed.
 	f.seed.config.timeout = 10 * time.Second
 	return f
 }
