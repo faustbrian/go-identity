@@ -203,10 +203,6 @@ func TestAuthorityLostRightAfterItWasProvenStopsBeforeIO(t *testing.T) {
 			var retained [][]risk.Counter
 			exact := 0
 			journal := bindRecordedJournal(t, f, chain, command, command.Bindings(), &exact, &retained)
-			calls.Store(0)
-			f.wire.mu.Lock()
-			requests := len(f.wire.requests)
-			f.wire.mu.Unlock()
 			// Control: the same fixture with authority intact gets past the
 			// second proof, to the native read or to a built store.
 			calls.Store(-1000)
@@ -218,7 +214,7 @@ func TestAuthorityLostRightAfterItWasProvenStopsBeforeIO(t *testing.T) {
 				t.Fatal("the control did not build a store", err)
 			}
 			f.wire.mu.Lock()
-			requests = len(f.wire.requests)
+			requests := len(f.wire.requests)
 			f.wire.mu.Unlock()
 			calls.Store(0)
 			if site == "pending recovery" {
