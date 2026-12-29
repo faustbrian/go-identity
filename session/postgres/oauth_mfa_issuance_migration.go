@@ -205,30 +205,30 @@ func ParseCheckValueSet(definition, column string) (map[string]struct{}, bool) {
 	if !found {
 		return nil, false
 	}
-	tokens, ok := purposeCheckTokens(rest)
+	lexemes, ok := purposeCheckLexemes(rest)
 	if !ok {
 		return nil, false
 	}
-	p := purposeCheckParser{tokens: tokens, column: column, admitted: map[string]struct{}{}}
-	if !p.disjunction() || p.at != len(p.tokens) {
+	p := purposeCheckParser{lexemes: lexemes, column: column, admitted: map[string]struct{}{}}
+	if !p.disjunction() || p.at != len(p.lexemes) {
 		return nil, false
 	}
 	return p.admitted, true
 }
 
-// purposeCheckTokens splits the rendering into punctuation, words and
+// purposeCheckLexemes splits the rendering into punctuation, words and
 // literals; a literal keeps its leading quote and decodes doubled quotes.
-func purposeCheckTokens(s string) ([]string, bool) {
-	var tokens []string
+func purposeCheckLexemes(s string) ([]string, bool) {
+	var lexemes []string
 	for i := 0; i < len(s); {
 		switch c := s[i]; {
 		case c == ' ':
 			i++
 		case strings.IndexByte("()[],=", c) >= 0:
-			tokens = append(tokens, string(c))
+			lexemes = append(lexemes, string(c))
 			i++
 		case c == ':' && strings.HasPrefix(s[i:], "::text"):
-			tokens = append(tokens, "::text")
+			lexemes = append(lexemes, "::text")
 			i += len("::text")
 		case c == '\'':
 			var value strings.Builder
@@ -249,23 +249,23 @@ func purposeCheckTokens(s string) ([]string, bool) {
 				value.WriteByte(s[i])
 				i++
 			}
-			tokens = append(tokens, "'"+value.String())
+			lexemes = append(lexemes, "'"+value.String())
 		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
 			j := i
 			for j < len(s) && (s[j] >= 'a' && s[j] <= 'z' || s[j] >= 'A' && s[j] <= 'Z' || s[j] == '_') {
 				j++
 			}
-			tokens = append(tokens, s[i:j])
+			lexemes = append(lexemes, s[i:j])
 			i = j
 		default:
 			return nil, false
 		}
 	}
-	return tokens, true
+	return lexemes, true
 }
 
 type purposeCheckParser struct {
-	tokens   []string
+	lexemes  []string
 	column   string
 	at       int
 	admitted map[string]struct{}
@@ -283,8 +283,8 @@ func plainColumn(column string) bool {
 	return true
 }
 
-func (p *purposeCheckParser) accept(token string) bool {
-	if p.at < len(p.tokens) && p.tokens[p.at] == token {
+func (p *purposeCheckParser) accept(lexeme string) bool {
+	if p.at < len(p.lexemes) && p.lexemes[p.at] == lexeme {
 		p.at++
 		return true
 	}
@@ -325,10 +325,10 @@ func (p *purposeCheckParser) term() bool {
 }
 
 func (p *purposeCheckParser) literal() bool {
-	if p.at >= len(p.tokens) || !strings.HasPrefix(p.tokens[p.at], "'") {
+	if p.at >= len(p.lexemes) || !strings.HasPrefix(p.lexemes[p.at], "'") {
 		return false
 	}
-	p.admitted[p.tokens[p.at][1:]] = struct{}{}
+	p.admitted[p.lexemes[p.at][1:]] = struct{}{}
 	p.at++
 	p.accept("::text")
 	return true
