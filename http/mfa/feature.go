@@ -24,7 +24,8 @@ type FeatureConfig struct {
 	AdminMFAReset *AdminMFAResetConfig
 	// List exposes only authenticated safe metadata, independently of mutations.
 	List *ListConfig
-	// FactorUpdate independently selects authenticated native TOTP management.
+	// FactorUpdate independently selects authenticated native TOTP management
+	// and, with FactorUpdateConfig.SecurityKeys, security-key removal.
 	FactorUpdate *FactorUpdateConfig
 	// Disable separately selects exact disable-purpose native mutation.
 	Disable *DisableConfig
