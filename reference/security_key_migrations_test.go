@@ -1,6 +1,8 @@
 package reference
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"errors"
 	"testing"
 
@@ -92,7 +94,8 @@ func TestSecurityKeyStepUpHistoryFollowsRetention(t *testing.T) {
 // belongs only to a graph that retains the history with the step-up
 // deselected, and such a graph that sweeps MFA material must carry it.
 func TestSecurityKeyStepUpRetentionKeepsProofsErasable(t *testing.T) {
-	retained := &SecurityKeyStepUpRetention{}
+	retained := &SecurityKeyStepUpRetention{VerificationKeys: map[string]ed25519.PublicKey{"retained-key": ed25519.NewKeyFromSeed(bytes.Repeat([]byte{3}, ed25519.SeedSize)).Public().(ed25519.PublicKey)}}
+	malformed := &SecurityKeyStepUpRetention{}
 	stepUp := &SecurityKeyStepUpConfiguration{}
 	for _, row := range []struct {
 		name    string
@@ -108,6 +111,7 @@ func TestSecurityKeyStepUpRetentionKeepsProofsErasable(t *testing.T) {
 		{"history, composed, cleanup", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{StepUp: stepUp}, RetainSecurityKeyStepUpHistory: true}, true, ""},
 		{"eraser beside the composed step-up", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{StepUp: stepUp, RetainedStepUp: retained}, RetainSecurityKeyStepUpHistory: true}, true, "reference_security_key_retained_step_up"},
 		{"eraser without the retained history", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: retained}}, true, "reference_security_key_retained_step_up"},
+		{"malformed eraser keys without anonymization", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: malformed}, RetainSecurityKeyStepUpHistory: true}, false, "reference_security_key_retained_step_up"},
 	} {
 		err := validateSecurityKeyStepUpRetention(row.c, row.cleanup)
 		var invalid identity.InvalidInputError
@@ -115,7 +119,10 @@ func TestSecurityKeyStepUpRetentionKeepsProofsErasable(t *testing.T) {
 			t.Fatal(row.name, err)
 		}
 	}
-	if eraser, err := securityKeyStepUpProofEraser(StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: retained}}); !errors.As(err, new(identity.InvalidInputError)) || eraser != nil {
+	if eraser, err := securityKeyStepUpProofEraser(StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: malformed}}); !errors.As(err, new(identity.InvalidInputError)) || eraser != nil {
 		t.Fatal("a retained eraser was built without verification keys", err)
+	}
+	if eraser, err := securityKeyStepUpProofEraser(StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: retained}}); err != nil || eraser == nil {
+		t.Fatal("well-formed retained keys built no eraser", err)
 	}
 }

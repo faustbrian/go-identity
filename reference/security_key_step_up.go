@@ -88,7 +88,9 @@ func (SecurityKeyStepUpRetention) LogValue() slog.Value {
 // and SecurityKeys.RetainedStepUp. The history requires SecurityKeys. The
 // retained eraser belongs only to a graph that retains the history with the
 // step-up deselected, and such a graph that sweeps MFA material must carry
-// it, or anonymization could never complete for a user holding a proof.
+// it, or anonymization could never complete for a user holding a proof. The
+// retained keys must build an eraser whether or not anonymization is
+// composed.
 func validateSecurityKeyStepUpRetention(c StoreConfiguration, cleanup bool) error {
 	if c.RetainSecurityKeyStepUpHistory && c.SecurityKeys == nil {
 		return identity.InvalidInputError{Field: "reference_security_key_step_up_history"}
@@ -99,6 +101,13 @@ func validateSecurityKeyStepUpRetention(c StoreConfiguration, cleanup bool) erro
 	retained := c.SecurityKeys.RetainedStepUp
 	if retained != nil && (!c.RetainSecurityKeyStepUpHistory || c.SecurityKeys.StepUp != nil) {
 		return identity.InvalidInputError{Field: "reference_security_key_retained_step_up"}
+	}
+	// Malformed retained keys fail at startup in every graph, not only when
+	// anonymization later builds the eraser from them.
+	if retained != nil {
+		if _, err := securityKeyStepUpProofEraser(c); err != nil {
+			return err
+		}
 	}
 	if c.RetainSecurityKeyStepUpHistory && c.SecurityKeys.StepUp == nil && cleanup && retained == nil {
 		return identity.InvalidInputError{Field: "reference_security_key_step_up_history_cleanup"}
