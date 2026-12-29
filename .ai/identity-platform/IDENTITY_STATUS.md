@@ -1,10 +1,10 @@
-# W1+: 67/67 · W2: closing (OAuth MFA completion factors, breached-password signup, security-key Reference, risk velocity recovery, email export) · W3: coverage gates under way · slots busy: 12 (2026-12-28 22:30 EET)
+# W1+: 67/67 · W2: closing (OAuth MFA completion factors, breached-password signup, security-key Reference, email export S2/S4/S5, logout CSRF for username/phone) · W3: coverage, fuzz, mutation and redaction gates under way · slots busy: 12 (2026-12-29 02:50 EET)
 
-Overall launch-scope estimate: W2 about 90% (judgment); W3 per unit: risk/valkey 96.9%, http/session 92.2%, go-sso root 96.8% merged (postgres 74.6%), apikey/valkey 100%. Rulings since 15:20: OAuth MFA factors are TOTP, OTP, recovery code and security key (trusted device refused), offered only when completable and refused before sealing; deletion unknown outcomes answer 503 with no command ID; coverage exclusions are whole-function fingerprint anchors checked on every push; risk journal history is admitted for any flag setting, pending attempts resolve from their recorded binding, and retirement past VelocityPruneAge is audited with readiness denying when the audit table is missing; Reference runs no background prune (operator schedules it); L100 email export covers every email delivered to the user; floors are set from the lowest of several runs.
+Overall launch-scope estimate: W2 about 92% (judgment); W3 per unit: risk/valkey 96.9%, http/session 92.1%, go-sso root 100% merged (floor 100), go-sso postgres 74.5% (floor 74), go-sso oauth2 mutation 175/202 killed in pass 1. Rulings since 22:30: key-holder redaction is Breaking/Impact major; redactguard gains a strict name layer (strings and bytes, [reviewed] only, per-field entries), a type layer for bytes ([bytes-baseline] 1166 entries, unclassified potential leaks, W3 classification) and a json-site check that refuses any persisted encode of a JSON-refusing type; persisted outputs encode through method-less copy types; L100 export reads in keyset pages of 128 with a count-equality snapshot check and attempts batched 23 per statement (4096 intents in 1.52s of 15s), generic enqueue classified by template catalog (unknown version fails closed); OAuth signup occupancy answers 403 denied (race case follows).
 
-Open W2 defects: OAuth signup-mode callback answers 409 where the contract says 403; OAuth callback sealed provider output not erased by anonymization; OAuth OTP, recovery and security-key completions and the redirect-callback MFA branch; breached signup refusal ends unknown commit in its PG row; security-key Reference acceptance rows; L100 export purposes (S2-S5); risk velocity recovery pushes (ReadPage, recorded binding, retirement audit). Logged for later: risk closed schema vetting rejects additive tables; proxy-forward cannot be journaled in risk/postgres (no composition uses it).
+Open W2 defects: OAuth OTP, recovery and security-key completions and the redirect-callback MFA branch; OAuth MFA HTTP readiness schema_incompatible (diagnosis run); OAuth callback sealed provider output not erased by anonymization; breached signup refusal reads preparation_declaration on schemas without it (fix approved, K1 follow-up); OAuth signup identity-insert race still answers 409; security-key Reference acceptance rows; L100 S2, S4, S5 and the S3 Reference rows; username/phone logout CSRF Reference wiring; Reference phone OTP origins composition (missing session_issuances_purpose_phone_otp_v1); about 100 unguarded triggers found once the trigger-coverage lister was fixed. Main broke once tonight (287998c37 operatorRequest JSON refusal), fixed forward by 88f9426a2.
 
-Landed since 15:20 (go-identity unless noted): issuance module pins b2939b3ff..6a6d0a896; class A Reference 50bc5e995; API-key verification stack 4d30bac1 and wrong-secret equality a3110a939; deletion 503 c51e3e82d; anchors 5c82cce82/92c387cf3; risk recorded binding c4701bf28, SSO history 3f12b18d4; security-key step-up 0419c71af, 65d035520, 74ee66dcb, 0749c5a0a, d3ca38294 and go-organization 0b40a372d; OAuth MFA slice 1 67fada275..27e370053, de30f27c2..e546d8be4; trigger guards d8b0187f3/8e54685a0; L100 S1 kernel 67fada275; main-red fixes 117e97939, 0a9738825, 9706897b2; go-sso privacy refusals and covmerge anchors through 791c9a8 and 3ff384625.
+Landed since 22:30 (go-identity unless noted): API-key outage symmetry e7d5e6f1 with docs 5cc385747/880428f2a and S3 Reference c513852b9; security-key session fence a7e10211a and go-organization 8270405; L84 Reference 4bc463dbe/56076fdd7; L100 S1 delivery 54d166687/25d4dfcfa; key-holder redaction ca5ff6715..c770c6ac5, 09a8dd06a, 4fd5798fe, 287998c37, 88f9426a2; risk ReadPage/recorded binding/retirement audit ed0551e4e, 4509739bf, 437b3e0ba, 20c571a6e, 3346cd1da, 5cc865b0d; L100 S3, generic enqueue, snapshot and batching 54bc74656..d6e6af681; go-sso goleak e11b896, fuzz discovery adc2e94, floors e84b11a.
 
 ## Unit table
 
@@ -84,18 +84,18 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md (kernel notes 12:46Z and 13:15Z, anchors 13:27Z, CI backlog 18:07Z). Decisions in decisions.log; deferred findings in deferred-findings.md.
 
-- onetap_retirement → OAuth MFA Reference composition, OTP/recovery/security-key completions, redirect branch, sealed-output eraser, signup 409 defect
-- mfa_security_key → security-key step-up Reference with the four acceptance rows
-- session_valkey_family → risk/postgres ReadPage and recorded binding, risk/valkey fix (1), retirement audit, then risk/valkey W3
-- sso_registry → go-sso stack push, merged-coverage floors after two main runs
-- email_current_address → L100 S1 delivery half, then S3 chunked bound, S2, S4, S5; L84 Reference
-- password_change → breached signup PG row diagnosis, reset completions, R1 Reference catalog
-- impersonation_status → identity/mfa settlement slice
-- linear_deferrals → API-key S3 Reference Valkey row
-- phone_signin_ref → L408 anonymous phone challenge erasure review and push
-- onetap_link_c → trigger guard slice 2 catalog scan
-- ci_lint_sweep → http/session W3 (preauth, transfer, signout)
-- journey_b → next free W2 item
+- onetap_retirement → OAuth MFA HTTP readiness diagnosis, Reference composition, OTP/recovery/security-key completions, redirect branch, sealed-output eraser
+- mfa_security_key → security-key step-up Reference feature on f5bc824ae, regression rerun
+- session_valkey_family → Reference retirement row 02bb34717/0f19e54b2 (approved, run queued), then risk/valkey W3
+- sso_registry → oauth2 mutation survivors, mutgate and dispositions, mutation CI job
+- email_current_address → delivery 2766851b2 PG run, S3 Reference rows, then S2, S4, S5
+- password_change → K1 refusal freeze fix, then P1 signup rows, reset completions, R1
+- impersonation_status → identity/mfa settlement rows with counter rebind
+- linear_deferrals → username/phone logout CSRF (41a0e300 approved), Reference wiring next
+- phone_signin_ref → Reference OTP origins composition (catalog order diagnosis)
+- onetap_link_c → trigger coverage assertion (about 100 triggers to guard or exempt)
+- ci_lint_sweep → redaction rule stack (F2, A1, A2), 4cf0c467c push, 152-type batch
+- journey_b → OAuth signup 403 push, race follow-up, Reference rows
 
 ## Ready
 
