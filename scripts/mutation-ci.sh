@@ -16,6 +16,8 @@
 # example under tools/testenv. MUTATION_ENV, space-separated NAME=VALUE
 # pairs, sets environment for those tests; a VALUE of @OTHER copies the
 # variable OTHER, such as a fixture address testenv exported.
+# MUTATION_TEST_TIMEOUT, such as 5m, is the go test -timeout of the suite's
+# coverage run. A gate file beside the report records mutgate's status.
 # MUTATION_SHARD=I/N runs one of N shards: mutgate places each of the
 # module's files in one group, gremlins walks only shard I's files, and
 # mutgate checks only their dispositions.
@@ -56,9 +58,21 @@ for pair in ${pairs[@]+"${pairs[@]}"}; do
 done
 tags=()
 [[ -n "${MUTATION_TAGS:-}" ]] && tags=(--tags "$MUTATION_TAGS")
+# MUTATION_TEST_TIMEOUT bounds gremlins' coverage run of the whole suite,
+# which passes no -timeout of its own; each mutant run's explicit -timeout
+# still overrides it.
+if [[ -n "${MUTATION_TEST_TIMEOUT:-}" ]]; then
+  export GOFLAGS="${GOFLAGS:+$GOFLAGS }-timeout=$MUTATION_TEST_TIMEOUT"
+fi
 # A threshold or status failure is mutgate's to judge, so gremlins' own
 # exit code only matters when it could not produce a report.
 status=0
 (cd "$root/$module" && go tool -modfile="$root/tools/go.mod" gremlins unleash --workers 1 ${tags[@]+"${tags[@]}"} ${excludes[@]+"${excludes[@]}"} -o "$report" --coverage-profile-out "$coverage" .) || status=$?
 [[ -s "$report" && -s "$coverage" ]] || { echo "gremlins wrote no report or coverage profile (exit $status)" >&2; exit 1; }
-"$out/mutgate" -root "$root" -module "$module" ${shard[@]+"${shard[@]}"} -dispositions "$root/.mutation-dispositions" -exclusions "$root/.coverage-exclusions" -coverage "$coverage" "$report"
+# The gate file records that mutgate judged the report: 0 when every mutant
+# is settled, 1 when some are not, 2 when it could not read its inputs. CI
+# fails the job when it is missing or 2; a missing report exits above.
+gate=0
+"$out/mutgate" -root "$root" -module "$module" ${shard[@]+"${shard[@]}"} -dispositions "$root/.mutation-dispositions" -exclusions "$root/.coverage-exclusions" -coverage "$coverage" "$report" || gate=$?
+echo "$gate" >"$out/$base.gate"
+exit "$gate"
