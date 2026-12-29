@@ -238,7 +238,11 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
           COVER_DIR: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/cover', runner.temp) || '' }}
+          # Each signup-graph journey appends its unguarded triggers here;
+          # the shard uploads the list for the trigger guard baseline.
+          TRIGGER_GUARD_PROPOSALS_OUT: ${{ runner.temp }}/trigger-guard/proposals.txt
         run: |
+          mkdir -p "$RUNNER_TEMP/trigger-guard"
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
           "$RUNNER_TEMP/testenv" -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
       - if: always()
@@ -246,6 +250,13 @@ jobs:
         with:
           name: cover-reference-${{ matrix.shard }}
           path: ${{ runner.temp }}/cover
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trigger-guard-reference-${{ matrix.shard }}
+          path: ${{ runner.temp }}/trigger-guard
           if-no-files-found: ignore
           retention-days: 14
 

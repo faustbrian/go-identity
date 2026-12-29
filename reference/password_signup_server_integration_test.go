@@ -4310,6 +4310,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			t.Error(err)
 		}
 	})
+	// Runs first (cleanups are LIFO), once the journey installed everything.
+	// Report-only until the allowlist baseline is built: CI sets
+	// TRIGGER_GUARD_PROPOSALS_OUT and uploads every unguarded trigger.
+	t.Cleanup(func() {
+		if out := os.Getenv("TRIGGER_GUARD_PROPOSALS_OUT"); out != "" {
+			bounded, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			defer stop()
+			writeTriggerGuardProposals(t, bounded, originalStores, out)
+		}
+	})
 	providers, err := reference.ComposeProviders(stores)
 	if err != nil {
 		t.Fatal(err)
@@ -9726,4 +9736,28 @@ func resumeReferenceMigrationApply(t *testing.T, ctx context.Context, stores ref
 		result, err = stores.ReferenceMigrationApply(ctx, request)
 	}
 	return result, err
+}
+
+// writeTriggerGuardProposals appends each unguarded trigger's creating step
+// and guard literal. Report-only: problems are logged, never failures, so a
+// required journey gains no new failure mode.
+func writeTriggerGuardProposals(t *testing.T, ctx context.Context, stores reference.StoreSet, out string) {
+	t.Helper()
+	proposals, err := stores.TriggerGuardProposalsForTest(ctx)
+	if err != nil {
+		t.Log("trigger guard proposals", err)
+		return
+	}
+	file, err := os.OpenFile(out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Log(err)
+		return
+	}
+	defer file.Close()
+	for _, proposal := range proposals {
+		if _, err := file.WriteString(proposal + "\n"); err != nil {
+			t.Log(err)
+			return
+		}
+	}
 }

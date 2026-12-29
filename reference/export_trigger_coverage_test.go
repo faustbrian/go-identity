@@ -1,0 +1,126 @@
+package reference
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// UnguardedTriggersForTest lists every non-internal trigger in the schemas
+// the composed migration catalog guards that no guard names, as
+// schema.table.trigger, sorted.
+func (s StoreSet) UnguardedTriggersForTest(ctx context.Context) ([]string, error) {
+	unguarded, _, err := s.triggerCoverage(ctx)
+	return unguarded, err
+}
+
+func (s StoreSet) triggerCoverage(ctx context.Context) (unguarded, guardedNames []string, err error) {
+	catalog, err := s.migrationCatalog(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Empty, never nil: pgx sends a nil slice as NULL, and NOT (x = ANY(NULL))
+	// is NULL, which would hide every trigger.
+	schemas, guarded := []string{}, []string{}
+	for _, history := range catalog {
+		for _, guard := range readinessCatalogGuards(s.state, history) {
+			if guard.schema != "" && !slices.Contains(schemas, guard.schema) {
+				schemas = append(schemas, guard.schema)
+			}
+			for _, trigger := range guard.triggers {
+				guarded = append(guarded, guard.schema+"."+trigger.table+"."+trigger.name)
+			}
+		}
+	}
+	if len(schemas) == 0 {
+		return nil, nil, errors.New("no guarded schemas in the composed catalog")
+	}
+	rows, err := s.state.pool.Raw().Query(ctx, `SELECT n.nspname::text||'.'||c.relname::text||'.'||t.tgname::text FROM pg_catalog.pg_trigger t
+ JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE NOT t.tgisinternal AND n.nspname=ANY($1::text[]) AND NOT (n.nspname::text||'.'||c.relname::text||'.'||t.tgname::text)=ANY($2::text[])
+ ORDER BY 1`, schemas, guarded)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, nil, err
+		}
+		unguarded = append(unguarded, name)
+	}
+	return unguarded, guarded, rows.Err()
+}
+
+// TriggerGuardProposalsForTest proposes, for each unguarded trigger, the
+// history namespace and step version whose SQL creates it and the exact
+// migrationTrigger literal read from the live catalog. Tooling only.
+func (s StoreSet) TriggerGuardProposalsForTest(ctx context.Context) ([]string, error) {
+	unguarded, err := s.UnguardedTriggersForTest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := s.migrationCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	creates := regexp.MustCompile(`(?is)CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?(\w+)"?\s.*?\sON\s+(?:ONLY\s+)?"?(\w+)"?\."?(\w+)"?`)
+	var out []string
+	for _, name := range unguarded {
+		parts := strings.SplitN(name, ".", 3)
+		schema, table, trigger := parts[0], parts[1], parts[2]
+		var function string
+		var kind int
+		var columns []string
+		var conditional bool
+		var arguments int
+		row := s.state.pool.Raw().QueryRow(ctx, `SELECT pn.nspname::text||'.'||p.proname::text,t.tgtype::int,t.tgqual IS NOT NULL,t.tgnargs::int,
+ COALESCE((SELECT array_agg(a.attname::text ORDER BY a.attname::text COLLATE "C") FROM unnest(t.tgattr::int2[]) k JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k),'{}')
+ FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace
+ WHERE NOT t.tgisinternal AND n.nspname=$1 AND c.relname=$2 AND t.tgname=$3`, schema, table, trigger)
+		if err := row.Scan(&function, &kind, &conditional, &arguments, &columns); err != nil {
+			return nil, err
+		}
+		origin := "UNKNOWN"
+		for _, history := range catalog {
+			for _, step := range history.history {
+				for _, m := range creates.FindAllStringSubmatch(step.UpSQL(), -1) {
+					if m[1] == trigger && m[3] == table {
+						origin = history.namespace + "@" + strconv.FormatInt(int64(step.Version()), 10)
+					}
+				}
+			}
+		}
+		fn := strings.TrimPrefix(function, schema+".")
+		literal := "{table: \"" + table + "\", name: \"" + trigger + "\", function: \"" + fn + "\""
+		for _, bit := range []struct {
+			v    int
+			name string
+		}{{triggerTypeBefore, "before"}, {triggerTypeRow, "row"}, {triggerTypeInsert, "insert"}, {triggerTypeUpdate, "update"}, {triggerTypeDelete, "del"}} {
+			if kind&bit.v != 0 {
+				literal += ", " + bit.name + ": true"
+			}
+		}
+		if kind&^(triggerTypeBefore|triggerTypeRow|triggerTypeInsert|triggerTypeUpdate|triggerTypeDelete) != 0 {
+			literal += ", /* tgtype " + strconv.Itoa(kind) + " has unmodelled bits */"
+		}
+		if len(columns) != 0 {
+			literal += ", columns: []string{\"" + strings.Join(columns, "\", \"") + "\"}"
+		}
+		// Readiness refuses a guard trigger with a WHEN clause or arguments.
+		if conditional {
+			literal += ", /* has a WHEN clause readiness refuses */"
+		}
+		if arguments != 0 {
+			literal += ", /* has " + strconv.Itoa(arguments) + " arguments readiness refuses */"
+		}
+		literal += "}"
+		out = append(out, origin+" "+schema+" "+literal)
+	}
+	return out, nil
+}
