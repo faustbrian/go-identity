@@ -131,14 +131,19 @@ VALUES('tenant-a','owner','raced-jit-account',$1::text,$2::text,$3::text,sha256(
 					t.Fatal(err)
 				}
 				// Commit the concurrent attach only once the signup's backend is
-				// seen waiting on its row lock, so the insert provably lost the
-				// race; give up after five seconds and report it.
+				// seen waiting on a lock it has not been granted, so the insert
+				// provably lost the race; give up after five seconds and report
+				// it.
 				observed := make(chan bool, 1)
 				committed := make(chan error, 1)
 				go func() {
 					seen := false
 					for deadline := time.Now().Add(5 * time.Second); !seen && time.Now().Before(deadline); {
-						if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock')`, backend).Scan(&seen); err != nil {
+						// The fixture pool holds two connections, both taken by the
+						// two transactions: observe through the competing one. A
+						// transaction caches pg_stat_activity, so read the live
+						// lock table instead.
+						if err := other.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_locks WHERE pid=$1 AND NOT granted)`, backend).Scan(&seen); err != nil {
 							break
 						}
 						if !seen {
