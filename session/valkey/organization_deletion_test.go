@@ -67,4 +67,8 @@ func TestOrganizationDeletionCacheConsumerAcknowledgesOnlyAnExhaustedIteration(t
 			t.Fatal(name, "was accepted as the session acknowledgement", err)
 		}
 	}
+	// An invalidation that fails ends the iteration with its error.
+	if ack, err := c.Apply(context.Background(), scope, func(context.Context, string) ([]string, error) { return []string{"session-a"}, nil }); !errors.Is(err, ErrInvalidInput) || ack.Valid() {
+		t.Fatal("a failed invalidation acknowledged", err)
+	}
 }
