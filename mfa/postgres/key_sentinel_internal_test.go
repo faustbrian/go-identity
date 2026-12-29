@@ -50,6 +50,7 @@ func TestKeyFieldsNeverPrint(t *testing.T) {
 		{&SecurityKeyActiveStepUpService{}, true},
 		{&SecurityKeyAssertionConfig{}, true},
 		{&SecurityKeyAssertionService{}, true},
+		{&SecurityKeyDisableService{}, true},
 		{&SecurityKeyEnrollmentConfig{}, true},
 		{&SecurityKeyEnrollmentService{}, true},
 		{&SecurityKeyEnrollmentWrite{}, true},
