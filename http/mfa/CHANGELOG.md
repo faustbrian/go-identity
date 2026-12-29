@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The OTP send and verify routes and the recovery-use route with
+  `OAuthRecoveryUse` accept router-level `identity/mfa` operation
+  middleware again: the variant dispatch binds it to every selected arm,
+  as a single completion handler does, where `NewRouter` refused it.
+
 - The factor-update route can be security-key only: with
   `FactorUpdateConfig.SecurityKeys` selected, `Service` and `Proofs` may
   both be nil, and `Actions` must then be empty. Every proof is read from
@@ -12,6 +17,7 @@
   security-key proof without listing TOTP Remove, and refuses remove for a
   TOTP proof unless `Actions` has it. The godoc states that `MaximumAge`
   bounds both kinds of proof.
+
 - `FeatureConfig.OAuthRecoveryUse` selects the recovery-code completion of
   an OAuth signin that required MFA on POST /v1/mfa/recovery-use, under
   singleton `X-MFA-Variant: oauth` beside any `RecoveryUse` arm, which

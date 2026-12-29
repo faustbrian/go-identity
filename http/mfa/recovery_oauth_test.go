@@ -106,10 +106,11 @@ func TestOAuthRecoveryArmReachesNativeOnlyUnderTheOAuthVariant(t *testing.T) {
 }
 
 // The OAuth recovery arm delivers only an OAuth-primary recovery-code
-// session, and the original-primary arm never delivers one.
+// session, and neither original-primary arm, password or the magic-link
+// default, ever delivers one or another primary's session.
 func TestRecoveryDeliveryNeverSubstitutesOAuthPrimary(t *testing.T) {
-	for _, selected := range []string{"password", "oauth"} {
-		for _, returned := range []string{"password", "oauth"} {
+	for _, selected := range []string{"password", "magic", "oauth"} {
+		for _, returned := range []string{"password", "magic", "oauth"} {
 			t.Run(selected+"/"+returned, func(t *testing.T) {
 				c, owner, body, device := oauthRecoveryFixture(t)
 				c.PasswordPrimary = selected == "password"
@@ -123,8 +124,13 @@ func TestRecoveryDeliveryNeverSubstitutesOAuthPrimary(t *testing.T) {
 						t.Fatal(err)
 					}
 					spec, _ := issued.Session.Session.Bindings()
-					record, err := session.NewSessionWithPasswordMFAAndCSRF(spec, metadata, issued.Session.Session.CSRFState())
-					if returned == "oauth" {
+					var record session.Session
+					switch returned {
+					case "password":
+						record, err = session.NewSessionWithPasswordMFAAndCSRF(spec, metadata, issued.Session.Session.CSRFState())
+					case "magic":
+						record, err = session.NewSessionWithMagicLinkMFAAndCSRF(spec, issued.Session.Session.MagicLinkAuthentication(), metadata, issued.Session.Session.CSRFState())
+					default:
 						record, err = session.NewSessionWithOAuthMFAAndCSRF(spec, metadata, issued.Session.Session.CSRFState())
 					}
 					if err != nil {
@@ -202,5 +208,38 @@ func TestOAuthRecoveryRouteDocumentsTheVariant(t *testing.T) {
 		if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: oauth.Network, HandlerTimeout: 1e9, Document: identityhttp.DocumentConfig{Title: "OAuth recovery", Version: "1"}}, ops, nil); err != nil {
 			t.Fatal("OAuth recovery wire or router invalid", name, err)
 		}
+	}
+}
+
+// Router-level identity/mfa operation middleware binds to every arm of the
+// OAuth OTP and recovery dispatch routes, as it does to a single completion
+// handler, and runs on the OAuth arm's request.
+func TestOAuthDispatchRoutesBindRouterMiddleware(t *testing.T) {
+	hooks := 0
+	middleware := []identityhttp.MiddlewareDescriptor{{Owner: "identity/mfa", Middleware: identityhttp.Middleware{Name: "oauth-dispatch-hook", Phase: identityhttp.MiddlewareBeforeHandler, Order: 1, Handler: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hooks++
+			next.ServeHTTP(w, r)
+		})
+	}}}}
+	oauth, owner, body, device := oauthRecoveryFixture(t)
+	login, _, _, _ := oauthRecoveryFixture(t)
+	send, _, _, _ := otpSendFixture(t)
+	verify, _, _, _, _ := otpHandlerFixture(t)
+	feature, err := NewFeature(FeatureConfig{RecoveryUse: &login, OAuthRecoveryUse: &oauth, OAuthOTPSend: &send, OAuthOTPVerify: &verify})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: oauth.Network, HandlerTimeout: 1e9, Document: identityhttp.DocumentConfig{Title: "OAuth dispatch middleware", Version: "1"}}, ops, middleware)
+	if err != nil {
+		t.Fatal("router refused identity/mfa middleware on the OAuth dispatch routes", err)
+	}
+	router.ServeHTTP(httptest.NewRecorder(), recoveryRequest(t, oauth, body, device, "oauth"))
+	if hooks == 0 || owner.calls == 0 {
+		t.Fatal("router middleware did not run on the OAuth recovery arm", hooks, owner.calls)
 	}
 }

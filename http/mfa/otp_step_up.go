@@ -508,3 +508,26 @@ func (h *stepUpDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	selected.ServeHTTP(w, r)
 }
+
+// WithOperationMiddleware binds router-level operation middleware to every
+// selected arm, so the dispatch keeps the same binder contract as a single
+// completion handler.
+func (h *stepUpDispatch) WithOperationMiddleware(m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	if h == nil || h.login == nil && h.stepup == nil && h.oauth == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	out := &stepUpDispatch{}
+	var err error
+	for _, arm := range []struct {
+		from http.Handler
+		to   *http.Handler
+	}{{h.login, &out.login}, {h.stepup, &out.stepup}, {h.oauth, &out.oauth}} {
+		if arm.from == nil {
+			continue
+		}
+		if *arm.to, err = identityhttp.WithOperationMiddleware(arm.from, m); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
