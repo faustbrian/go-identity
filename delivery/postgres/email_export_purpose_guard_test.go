@@ -23,6 +23,7 @@ type emailExportSite struct {
 	channels string
 	// exported lists the intent purposes this site produces that the
 	// export selects; each must be in kernel.EmailDeliveryMetadataPurposes.
+	// "" is the generic enqueue entry, which admits any purpose.
 	exported []string
 	// pending names the L100 slice that exports the rest of the site's
 	// email purposes; empty when nothing is left.
@@ -43,9 +44,10 @@ var emailExportSites = map[string]emailExportSite{
 	"magiclink/postgres/request_delivery.go generateDelivery":                                {channels: "email", pending: "S2"},
 	"otp/postgres/prepared_send.go generatePreparedSendWithPreparer":                         {channels: "email or sms", pending: "S4"},
 	"mfa/postgres/admin_mfa_recovery_issue_delivery.go prepareAdminMFARecoveryIssueDelivery": {channels: "email or sms", pending: "S4"},
-	// Generic delivery.enqueue: caller-defined purposes bound to the user.
-	"delivery/postgres/admission.go Enqueue":                       {channels: "email or sms", pending: "S4"},
-	"delivery/postgres/recipient.go AdmitIdentifier":               {channels: "email or sms", pending: "S4"},
+	// Generic delivery.enqueue: any caller-defined purpose bound to the user,
+	// exported when its template is email (the kernel's empty-purpose entry).
+	"delivery/postgres/admission.go Enqueue":                       {channels: "email or sms", exported: []string{""}},
+	"delivery/postgres/recipient.go AdmitIdentifier":               {channels: "email or sms", exported: []string{""}},
 	"password/postgres/phone_change_notice.go prepareChangeNotice": {channels: "sms", excluded: "SMS to the previous number only"},
 	"password/postgres/phone_removal.go prepareNotice":             {channels: "sms", excluded: "SMS to the removed number only"},
 }
@@ -54,8 +56,6 @@ var emailExportSites = map[string]emailExportSite{
 // purposes are not exported yet. Each L100 slice removes the sites it
 // exports; once S4 lands it is empty and the guard admits no pending site.
 var emailExportPendingSites = []string{
-	"delivery/postgres/admission.go Enqueue",
-	"delivery/postgres/recipient.go AdmitIdentifier",
 	"magiclink/postgres/request_delivery.go generateDelivery",
 	"mfa/postgres/admin_mfa_recovery_issue_delivery.go prepareAdminMFARecoveryIssueDelivery",
 	"otp/postgres/prepared_send.go generatePreparedSendWithPreparer",

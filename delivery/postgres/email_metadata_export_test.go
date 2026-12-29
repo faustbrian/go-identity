@@ -12,6 +12,14 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
+func emailMetadataTemplates() []delivery.Template {
+	return []delivery.Template{
+		{ID: "notice", Version: 1, Channel: delivery.ChannelEmail, Locale: "en"},
+		{ID: "notice", Version: 1, Channel: delivery.ChannelEmail, Locale: "fi"},
+		{ID: "notice-sms", Version: 1, Channel: delivery.ChannelSMS, Locale: "en"},
+	}
+}
+
 func nativeEmailMetadataReadFixture(t *testing.T, anonymous bool) (kernel.EmailDeliveryMetadataIntentRead, identity.TenantID, identity.UserID) {
 	t.Helper()
 	codec, b, payload := custodyFixture(t)
@@ -85,7 +93,7 @@ func TestEmailDeliveryMetadataReaderRejectsForeignAndLostRegistrationScope(t *te
 }
 
 func TestEmailDeliveryMetadataSourceRequiresOriginalExportWork(t *testing.T) {
-	source, err := NewEmailDeliveryMetadataSource("deployment-a")
+	source, err := NewEmailDeliveryMetadataSource("deployment-a", emailMetadataTemplates())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,5 +110,75 @@ func TestEmailDeliveryMetadataAttemptOutcomeRetainsRejectedStates(t *testing.T) 
 	}
 	if got, err := emailMetadataAttemptOutcome(int16(delivery.StateDelivered)); err != nil || got != "delivered" {
 		t.Fatalf("delivered state: got %q, %v", got, err)
+	}
+}
+
+// A generic enqueue for the user exports whatever its caller-defined purpose;
+// another user's never does.
+func TestEmailDeliveryMetadataReaderScopesGenericEnqueues(t *testing.T) {
+	row, tenant, user := nativeEmailMetadataReadFixture(t, false)
+	codec, b, payload := custodyFixture(t)
+	b.Deployment = "deployment-a"
+	b.Intent.EffectID = row.IntentID
+	b.Command.OperationID = EnqueueOperation().OperationID
+	b.Intent.Purpose = "custom.security-notice"
+	bound, envelope, err := codec.seal(context.Background(), b, payload, "envelope-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(envelope.Ciphertext)
+	aad, err := custodyContext(bound, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := base64.RawURLEncoding.DecodeString(string(bound.Command.CommandID))
+	row.CommandPurpose, row.Purpose, row.CommandKey, row.BindingAAD, row.BirthCommand = bound.Command.OperationID, bound.Intent.Purpose, key, aad.AdditionalData(), bound.Command.CommandID
+	row.SubjectID, row.EffectIndex, row.ExpiresAt = bound.Intent.SubjectID, int32(bound.Intent.EffectIndex), bound.Intent.ExpiresAt
+	if _, err := validateEmailMetadataIntent("deployment-a", tenant, bound.Command.UserID, row); err != nil {
+		t.Fatal("the user's generic enqueue was not exported", err)
+	}
+	if _, err := validateEmailMetadataIntent("deployment-a", tenant, "another-user", row); err == nil {
+		t.Fatal("another user's generic enqueue was exported")
+	}
+	if user != bound.Command.UserID {
+		t.Fatal("fixture users diverged")
+	}
+}
+
+// Email templates export, SMS templates are excluded and an unknown version
+// is unavailable, never silently omitted.
+func TestEmailDeliveryMetadataClassifiesGenericChannelByTemplate(t *testing.T) {
+	source, err := NewEmailDeliveryMetadataSource("deployment-a", emailMetadataTemplates())
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := func(id string, version uint32) payloadBinding {
+		var b payloadBinding
+		b.Command.OperationID = EnqueueOperation().OperationID
+		b.Intent.TemplateID, b.Intent.TemplateVersion = id, version
+		return b
+	}
+	if ok, err := source.sentByEmail(generic("notice", 1)); !ok || err != nil {
+		t.Fatal("email template was not exported", err)
+	}
+	if ok, err := source.sentByEmail(generic("notice-sms", 1)); ok || err != nil {
+		t.Fatal("SMS template was not excluded", err)
+	}
+	if ok, err := source.sentByEmail(generic("notice", 2)); ok || !errors.Is(err, delivery.ErrUnavailable) {
+		t.Fatal("unknown template version was not unavailable", err)
+	}
+	var native payloadBinding
+	native.Command.OperationID = "identity.email.verification-send"
+	if ok, err := source.sentByEmail(native); !ok || err != nil {
+		t.Fatal("a native email owner's intent needs no template", err)
+	}
+	for name, templates := range map[string][]delivery.Template{
+		"empty":    nil,
+		"conflict": {{ID: "notice", Version: 1, Channel: delivery.ChannelEmail}, {ID: "notice", Version: 1, Channel: delivery.ChannelSMS}},
+		"version":  {{ID: "notice", Version: 0, Channel: delivery.ChannelEmail}},
+	} {
+		if _, err := NewEmailDeliveryMetadataSource("deployment-a", templates); err == nil {
+			t.Fatal(name, "template catalog accepted")
+		}
 	}
 }

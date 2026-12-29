@@ -12,20 +12,51 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
-type emailDeliveryMetadataSource struct{ deployment string }
+type emailDeliveryMetadataSource struct {
+	deployment string
+	channels   map[emailTemplateKey]delivery.Channel
+}
+
+type emailTemplateKey struct {
+	id      string
+	version uint64
+}
 
 var _ kernel.EmailDeliveryMetadataSource = (*emailDeliveryMetadataSource)(nil)
 
-// NewEmailDeliveryMetadataSource selects only the two native email-link/notice
-// purposes in this immutable deployment. It starts no work and borrows no pool:
-// all reads use the original export transaction's closed metadata capability.
-// Install EmailMetadataExportIndexMigrationSource and the native status history
-// first. It neither decrypts custody nor grants send/status/retention authority.
-func NewEmailDeliveryMetadataSource(deployment string) (*emailDeliveryMetadataSource, error) {
-	if !safeID(deployment, false) {
+// NewEmailDeliveryMetadataSource selects the purposes in
+// kernel.EmailDeliveryMetadataPurposes in this immutable deployment. It starts
+// no work and borrows no pool: all reads use the original export transaction's
+// closed metadata capability. Install EmailMetadataExportIndexMigrationSource
+// and the native status history first. It neither decrypts custody nor grants
+// send/status/retention authority.
+//
+// templates is the deployment's delivery template catalog. Generic enqueue
+// intents are those enqueued for the user (keyed by subject, not recipient).
+// Each retains only its template ID and version, so its channel is read from
+// the catalog: email templates are exported, SMS templates are excluded, and
+// an intent whose template version is not in the catalog makes the export
+// unavailable rather than silently omitting it. Excluded SMS intents still
+// count toward kernel.MaximumEmailDeliveryMetadataIntents, because the bound
+// applies to the candidate read before channels are known. Every template version ever
+// enqueued must therefore stay in the catalog for as long as intent metadata
+// is retained. One ID and version must name one channel across locales.
+func NewEmailDeliveryMetadataSource(deployment string, templates []delivery.Template) (*emailDeliveryMetadataSource, error) {
+	if !safeID(deployment, false) || len(templates) == 0 {
 		return nil, delivery.ErrInvalidInput
 	}
-	return &emailDeliveryMetadataSource{deployment: deployment}, nil
+	channels := make(map[emailTemplateKey]delivery.Channel, len(templates))
+	for _, t := range templates {
+		key := emailTemplateKey{t.ID, t.Version}
+		if !safeID(t.ID, false) || t.Version == 0 || t.Channel != delivery.ChannelEmail && t.Channel != delivery.ChannelSMS {
+			return nil, delivery.ErrInvalidInput
+		}
+		if known, ok := channels[key]; ok && known != t.Channel {
+			return nil, delivery.ErrInvalidInput
+		}
+		channels[key] = t.Channel
+	}
+	return &emailDeliveryMetadataSource{deployment: deployment, channels: channels}, nil
 }
 func (*emailDeliveryMetadataSource) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.emailDeliveryMetadataSource(redacted)"))
@@ -45,38 +76,67 @@ func (s *emailDeliveryMetadataSource) CaptureEmailDeliveryMetadata(ctx context.C
 		return zero, err
 	}
 	result := kernel.EmailDeliveryMetadata{TenantID: tenant, SubjectID: user, Intents: make([]kernel.EmailDeliveryIntentMetadata, 0, len(rows))}
-	total := 0
 	for _, row := range rows {
 		binding, err := validateEmailMetadataIntent(s.deployment, tenant, user, row)
 		clear(row.BindingAAD)
 		if err != nil {
 			return zero, err
 		}
-		attempts, err := w.ReadAttempts(ctx, row.IntentID)
+		if export, err := s.sentByEmail(binding); err != nil {
+			return zero, err
+		} else if !export {
+			continue
+		}
+		result.Intents = append(result.Intents, kernel.EmailDeliveryIntentMetadata{IntentID: row.IntentID, CommandID: binding.Command.CommandID, CommandPurpose: binding.Command.OperationID, Purpose: row.Purpose, LocalState: row.LocalState, StatusVersion: row.StatusVersion, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, Attempts: []kernel.EmailDeliveryAttemptMetadata{}})
+	}
+	// Attempts are read in batches of intents, one statement per batch.
+	total := 0
+	for start := 0; start < len(result.Intents); start += kernel.MaximumEmailDeliveryMetadataAttemptBatch {
+		batch := result.Intents[start:min(start+kernel.MaximumEmailDeliveryMetadataAttemptBatch, len(result.Intents))]
+		ids := make([]string, len(batch))
+		for i, item := range batch {
+			ids[i] = item.IntentID
+		}
+		attempts, err := w.ReadAttemptsFor(ctx, ids)
 		if err != nil {
 			return zero, err
 		}
-		item := kernel.EmailDeliveryIntentMetadata{IntentID: row.IntentID, CommandID: binding.Command.CommandID, Purpose: row.Purpose, LocalState: row.LocalState, StatusVersion: row.StatusVersion, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, Attempts: make([]kernel.EmailDeliveryAttemptMetadata, 0, len(attempts))}
-		for _, attempt := range attempts {
-			total++
-			if total > kernel.MaximumEmailDeliveryMetadataAttempts {
-				return zero, delivery.ErrUnavailable
-			}
-			outcome := "in-progress"
-			if attempt.Outcome != nil {
-				outcome, err = emailMetadataAttemptOutcome(*attempt.Outcome)
-				if err != nil {
-					return zero, err
+		for i := range batch {
+			item := &batch[i]
+			for _, attempt := range attempts[item.IntentID] {
+				total++
+				if total > kernel.MaximumEmailDeliveryMetadataAttempts {
+					return zero, delivery.ErrUnavailable
 				}
+				outcome := "in-progress"
+				if attempt.Outcome != nil {
+					outcome, err = emailMetadataAttemptOutcome(*attempt.Outcome)
+					if err != nil {
+						return zero, err
+					}
+				}
+				if (attempt.Outcome == nil) != (attempt.CompletedAt == nil) {
+					return zero, delivery.ErrUnavailable
+				}
+				item.Attempts = append(item.Attempts, kernel.EmailDeliveryAttemptMetadata{Generation: attempt.Generation, Number: attempt.Number, StartedAt: attempt.StartedAt, CompletedAt: attempt.CompletedAt, Outcome: outcome})
 			}
-			if (attempt.Outcome == nil) != (attempt.CompletedAt == nil) {
-				return zero, delivery.ErrUnavailable
-			}
-			item.Attempts = append(item.Attempts, kernel.EmailDeliveryAttemptMetadata{Generation: attempt.Generation, Number: attempt.Number, StartedAt: attempt.StartedAt, CompletedAt: attempt.CompletedAt, Outcome: outcome})
 		}
-		result.Intents = append(result.Intents, item)
 	}
 	return result, nil
+}
+
+// sentByEmail reports whether an intent was sent by email. Native email
+// owners always are; a generic enqueue's channel comes from its retained
+// template version, and a version missing from the catalog is unavailable.
+func (s *emailDeliveryMetadataSource) sentByEmail(b payloadBinding) (bool, error) {
+	if b.Command.OperationID != EnqueueOperation().OperationID {
+		return true, nil
+	}
+	channel, known := s.channels[emailTemplateKey{b.Intent.TemplateID, uint64(b.Intent.TemplateVersion)}]
+	if !known {
+		return false, delivery.ErrUnavailable
+	}
+	return channel == delivery.ChannelEmail, nil
 }
 
 // Like the native public metadata/status reader, this validates retained
@@ -104,7 +164,7 @@ func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, us
 	if b.Command.UserID != user || b.Intent.SubjectID != string(user) {
 		return zero, delivery.ErrNotFound
 	}
-	if !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataDirect) {
+	if !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataDirect) && !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataGenericEnqueue) {
 		return zero, delivery.ErrUnavailable
 	}
 	return b, nil
@@ -117,7 +177,7 @@ var exportedEmailPurposes = kernel.EmailDeliveryMetadataPurposes()
 // command purpose under binding.
 func exportedEmailPurpose(purpose, command string, binding kernel.EmailDeliveryMetadataBinding) bool {
 	for _, p := range exportedEmailPurposes {
-		if p.Binding == binding && p.Purpose == purpose && slices.Contains(p.CommandPurposes, command) {
+		if p.Binding == binding && (p.Purpose == purpose || p.Purpose == "" && purpose != "") && slices.Contains(p.CommandPurposes, command) {
 			return true
 		}
 	}

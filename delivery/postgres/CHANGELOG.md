@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Breaking: `NewEmailDeliveryMetadataSource` takes the deployment's delivery
+  template catalog. The email history export now includes generic enqueue
+  emails enqueued for the user: a generic intent retains only its template ID
+  and version, so its channel comes from the catalog. Email templates are
+  exported, SMS templates are excluded (but still count toward the intent
+  bound), and an intent whose template version is missing from the catalog
+  makes the export unavailable instead of being omitted. Migration: pass every template version ever enqueued, and keep
+  each one in the catalog for as long as its intent metadata is retained.
+
 - Add `UserAnonymizeDeliveryCompletion`, the `identity/delivery` account
   anonymization acknowledgement. `Complete` locks the pending admission and
   hold and records one signed applied acknowledgement only when no delivery
