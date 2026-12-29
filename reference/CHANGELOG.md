@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A graph that composes a TOTP-completing owner (magic-link, password,
+  verification, passkey, username, phone, phone OTP or OAuth signin TOTP)
+  without the MFA completion counter history (`identity_mfa_counters`) is
+  refused at composition with `reference_mfa_completion_counters`, instead
+  of reporting ready and answering every completion attempt unavailable.
+
 - OAuth MFA readiness reports `schema_incompatible` when an installed
   OAuth origin, session or issuance CHECK refuses the graph, and keeps
   `schema_unavailable` for checks that could not read the catalog.

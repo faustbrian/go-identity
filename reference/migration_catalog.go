@@ -626,6 +626,9 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	if err := requireMFACompletionCounters(s.state.features, catalog); err != nil {
+		return nil, err
+	}
 	// The MFA clock lead replaces whichever record CHECK the histories above
 	// installed last in its session schema, so it follows every one of them.
 	return s.mfaClockLeadMigrationCatalog(ctx, catalog)

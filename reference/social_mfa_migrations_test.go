@@ -79,3 +79,37 @@ func TestOAuthMFASchemaReadinessCodes(t *testing.T) {
 		}
 	}
 }
+
+// Every TOTP-completing owner charges a capability counter only the MFA
+// completion counter history admits; composing one without that history
+// must refuse instead of answering unavailable on every attempt.
+func TestMFACompletionCountersRequiredByEveryTOTPOwner(t *testing.T) {
+	totp := &magicLinkTOTPService{}
+	owners := map[string]*featureState{
+		"magic link":   {magicTOTP: totp},
+		"password":     {passwordTOTP: totp},
+		"verification": {verificationTOTP: totp},
+		"passkey":      {passkey: &passkeyState{totp: totp}},
+		"username":     {username: &usernameState{totp: totp}},
+		"phone":        {phoneSignin: &phoneSigninState{totp: totp}},
+		"phone otp":    {phoneOTPSignin: &phoneOTPSigninState{totp: totp}},
+		"oauth":        {socialOAuth: &socialOAuthState{signin: &socialSigninState{totp: totp}}},
+	}
+	without := []migrationHistory{{namespace: "identity_mfa"}, {namespace: "identity_registration_counters"}}
+	with := append(slices.Clone(without), migrationHistory{namespace: "identity_mfa_counters"})
+	for name, f := range owners {
+		if err := requireMFACompletionCounters(f, without); err == nil {
+			t.Fatal("a TOTP owner composed without the MFA completion counter history:", name)
+		}
+		if err := requireMFACompletionCounters(f, with); err != nil {
+			t.Fatal("a TOTP owner with the MFA completion counter history was refused:", name, err)
+		}
+	}
+	// Graphs without a TOTP-completing owner, including an OAuth signin that
+	// selected no MFA, need no counter history.
+	for name, f := range map[string]*featureState{"none": nil, "empty": {}, "oauth without mfa": {socialOAuth: &socialOAuthState{signin: &socialSigninState{}}}} {
+		if err := requireMFACompletionCounters(f, without); err != nil {
+			t.Fatal("a graph without a TOTP owner required the MFA counter history:", name, err)
+		}
+	}
+}
