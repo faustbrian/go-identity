@@ -17,8 +17,8 @@
   `AccountSetExecutor`, `BearerAuthorizer` and `TransferGenerator`. To
   migrate, stop JSON- or text-encoding them: they have no supported
   serialized form. The new text refusals also fail every encoder that
-  uses `encoding.TextMarshaler`, such as yaml, xml and toml encoders
-  and JSON map keys, for exported types that gain one. oauth/providers
+  uses `encoding.TextMarshaler`, such as yaml, xml and toml encoders,
+  for exported types that gain one. oauth/providers
   `AppleSigningKeyEnvelope`, the encrypted form of a signing key, keeps
   its JSON and gains LogValue.
 
