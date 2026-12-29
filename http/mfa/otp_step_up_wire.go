@@ -156,16 +156,16 @@ func withVariantRefusalWire(w *identityhttp.WireOperation) (*identityhttp.WireOp
 	return &out, nil
 }
 
-// withOAuthOTPVariantWire documents the OAuth-origin login arm: its
-// description, and "oauth" in the X-MFA-Variant enum, required when no
-// password-origin login arm answers an absent header.
-func withOAuthOTPVariantWire(w *identityhttp.WireOperation, required bool) (*identityhttp.WireOperation, error) {
+// withOAuthVariantWire documents an OAuth-origin completion arm named kind:
+// its description, and "oauth" in the X-MFA-Variant enum, required when no
+// original-primary arm answers an absent header.
+func withOAuthVariantWire(w *identityhttp.WireOperation, required bool, kind string) (*identityhttp.WireOperation, error) {
 	var definition map[string]any
 	if w == nil || json.Unmarshal(w.Definition, &definition) != nil || definition == nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	description, _ := definition["description"].(string)
-	definition["description"] = description + " OAuth/OTP completion requires singleton X-MFA-Variant: oauth and the exact original browser of an OAuth signin that required MFA; send that signin's X-MFA-Token response header value as the body token and its challengeID as continuationID. It never becomes a default or accepts password, email, passkey or phone provenance."
+	definition["description"] = description + " " + kind + " completion requires singleton X-MFA-Variant: oauth and the exact original browser of an OAuth signin that required MFA; send that signin's X-MFA-Token response header value as the body token and its challengeID as continuationID. It never becomes a default or accepts password, email, passkey or phone provenance."
 	parameters, _ := definition["parameters"].([]any)
 	found := false
 	for _, value := range parameters {

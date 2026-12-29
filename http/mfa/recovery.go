@@ -54,7 +54,17 @@ func NewRecoveryUseHandler(c RecoveryUseConfig) (http.Handler, error) {
 // phases, not a TOTP fallback. Hooks cannot replace private recovery input or
 // reveal credentials after denial, cancellation, replay or expired custody.
 func NewRecoveryUseHandlerWithMiddleware(c RecoveryUseConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	return newCompletionHandler(TOTPVerifyConfig{PasswordPrimary: c.PasswordPrimary, Network: c.Network, Rate: c.Rate, Origin: c.Origin, CallbackURL: c.CallbackURL, SessionCookie: c.SessionCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Audience: c.Audience, Now: c.Now, MaximumDuration: c.MaximumDuration}, c.Service, m)
+	return newRecoveryUseHandler(c, false, m)
+}
+
+// newRecoveryUseHandler selects the original-primary arm, or with oauth the
+// OAuth-origin arm: it requires singleton X-MFA-Variant: oauth and delivers
+// only a session with the OAuth signin's MFA provenance.
+func newRecoveryUseHandler(c RecoveryUseConfig, oauth bool, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	if oauth && c.PasswordPrimary {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	return newCompletionHandler(TOTPVerifyConfig{PasswordPrimary: c.PasswordPrimary, OAuthPrimary: oauth, Network: c.Network, Rate: c.Rate, Origin: c.Origin, CallbackURL: c.CallbackURL, SessionCookie: c.SessionCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, Audience: c.Audience, Now: c.Now, MaximumDuration: c.MaximumDuration}, c.Service, m)
 }
 
 // Format redacts borrowed owner and configuration custody.

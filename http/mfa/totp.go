@@ -165,7 +165,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 	if c.PasskeyPrimary && (c.PasswordPrimary || recovery || otp) || c.PhoneOTPPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.TrustedDevice || recovery || otp) {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	if c.OAuthPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.PhoneOTPPrimary || c.TrustedDevice || recovery || key) {
+	if c.OAuthPrimary && (c.PasswordPrimary || c.PasskeyPrimary || c.PhoneOTPPrimary || c.TrustedDevice || key) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if c.TrustedDevice && (!c.PasswordPrimary || c.PasskeyPrimary || recovery || otp) {
@@ -178,8 +178,9 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 		operation, path = "identity.mfa.recovery-use", "/v1/mfa/recovery-use"
 	}
 	// Secondary OTP completes a password or, under its own singleton
-	// X-MFA-Variant: oauth arm, an OAuth signin primary.
-	oauthOTP := otp && c.OAuthPrimary
+	// X-MFA-Variant: oauth arm, an OAuth signin primary; so does a recovery
+	// code beside its original magic-link or password primary.
+	oauthVariant := (otp || recovery) && c.OAuthPrimary
 	if otp {
 		if recovery || c.PasswordPrimary == c.OAuthPrimary {
 			return nil, identityhttp.ErrInvalidInput
@@ -292,7 +293,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			}
 			variant := false
 			for name, values := range r.Header {
-				if oauthOTP && strings.EqualFold(name, "X-MFA-Variant") {
+				if oauthVariant && strings.EqualFold(name, "X-MFA-Variant") {
 					// The OAuth OTP arm owns exactly the singleton "oauth" value.
 					if variant || len(values) != 1 || values[0] != "oauth" {
 						return s, identityhttp.ErrInvalidInput
@@ -304,7 +305,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 					return s, identityhttp.ErrInvalidInput
 				}
 			}
-			if oauthOTP && !variant {
+			if oauthVariant && !variant {
 				return s, identityhttp.ErrInvalidInput
 			}
 			facts, err := network.Resolve(r)

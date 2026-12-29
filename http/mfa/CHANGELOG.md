@@ -12,6 +12,11 @@
   security-key proof without listing TOTP Remove, and refuses remove for a
   TOTP proof unless `Actions` has it. The godoc states that `MaximumAge`
   bounds both kinds of proof.
+- `FeatureConfig.OAuthRecoveryUse` selects the recovery-code completion of
+  an OAuth signin that required MFA on POST /v1/mfa/recovery-use, under
+  singleton `X-MFA-Variant: oauth` beside any `RecoveryUse` arm, which
+  keeps the absent header. The arm delivers only an OAuth-primary
+  recovery-code session, and the route documents the variant.
 
 - `FeatureConfig.OAuthOTPSend` and `OAuthOTPVerify` select the
   secondary-OTP completion of an OAuth signin that required MFA on

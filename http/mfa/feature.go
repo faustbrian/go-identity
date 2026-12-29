@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/session"
@@ -31,6 +32,11 @@ type FeatureConfig struct {
 	TrustedDeviceRevoke *TrustedDeviceRevokeConfig
 	// RecoveryUse exposes only the explicitly selected original-primary owner.
 	RecoveryUse *RecoveryUseConfig
+	// OAuthRecoveryUse selects only the recovery-code completion of an
+	// original identity/oauth signin that required MFA, under singleton
+	// X-MFA-Variant: oauth beside any RecoveryUse arm. It never becomes a
+	// default or accepts another primary's provenance.
+	OAuthRecoveryUse *RecoveryUseConfig
 	// OTPVerify independently selects native password-origin secondary OTP login.
 	// Its original-send owner restores factor selection; no TOTP fallback exists.
 	OTPVerify *OTPVerifyConfig
@@ -109,7 +115,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // NewFeatureWithMiddleware binds hooks to actual owned phases without granting
 // credential output ownership or returning a partial feature on failure.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.PhonePasswordTOTPVerify == nil && c.OAuthTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.SecurityKeyVerify == nil && c.SecurityKeyAssertOptions == nil && c.SecurityKeyAssertVerify == nil && c.SecurityKeyStepUp == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil && c.OAuthOTPVerify == nil && c.OAuthOTPSend == nil && c.OTPActiveStepUp == nil {
+	if c.AdminMFARecoveryIssue == nil && c.OAuthRecoveryUse == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.PhonePasswordTOTPVerify == nil && c.OAuthTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.SecurityKeyVerify == nil && c.SecurityKeyAssertOptions == nil && c.SecurityKeyAssertVerify == nil && c.SecurityKeyStepUp == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil && c.OAuthOTPVerify == nil && c.OAuthOTPSend == nil && c.OTPActiveStepUp == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -209,7 +215,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			return identityhttp.Feature{}, err
 		}
 		if oauth {
-			if wire, err = withOAuthOTPVariantWire(wire, !login); err != nil {
+			if wire, err = withOAuthVariantWire(wire, !login, "OAuth/OTP"); err != nil {
 				return identityhttp.Feature{}, err
 			}
 		}
@@ -279,16 +285,41 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		op.Wire = regenerationWire(*c.RecoveryRegenerate)
 		operations = append(operations, op)
 	}
-	if c.RecoveryUse != nil {
-		h, err := NewRecoveryUseHandlerWithMiddleware(*c.RecoveryUse, m)
-		if err != nil {
-			return identityhttp.Feature{}, err
+	if c.RecoveryUse != nil || c.OAuthRecoveryUse != nil {
+		var h http.Handler
+		var wire *identityhttp.WireOperation
+		if c.RecoveryUse != nil {
+			login, err := NewRecoveryUseHandlerWithMiddleware(*c.RecoveryUse, m)
+			if err != nil {
+				return identityhttp.Feature{}, err
+			}
+			h, wire = login, recoveryWire(*c.RecoveryUse)
+		}
+		if c.OAuthRecoveryUse != nil {
+			// The original-primary arm keeps an absent variant; the OAuth arm
+			// owns singleton "oauth" and anything else is refused.
+			oauth, err := newRecoveryUseHandler(*c.OAuthRecoveryUse, true, m)
+			if err != nil {
+				return identityhttp.Feature{}, err
+			}
+			h = &stepUpDispatch{login: h, oauth: oauth}
+			if wire == nil {
+				wire = recoveryWire(*c.OAuthRecoveryUse)
+			} else if wire, err = withOTPOriginWire(wire, c.OAuthRecoveryUse.Origin); err != nil {
+				return identityhttp.Feature{}, err
+			}
+			if wire, err = withOAuthVariantWire(wire, c.RecoveryUse == nil, "OAuth/recovery-code"); err != nil {
+				return identityhttp.Feature{}, err
+			}
+			if wire, err = withVariantRefusalWire(wire); err != nil {
+				return identityhttp.Feature{}, err
+			}
 		}
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/mfa", OperationID: "identity.mfa.recovery-use", Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = recoveryWire(*c.RecoveryUse)
+		op.Wire = wire
 		operations = append(operations, op)
 	}
 	if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil || c.PhonePasswordTOTPVerify != nil || c.OAuthTOTPVerify != nil || c.EnrollmentConfirmation != nil || c.ActiveStepUp != nil {
