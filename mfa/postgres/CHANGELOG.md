@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add `SecurityKeyFactorUpdateService`, the account holder's own removal
+  of a confirmed security key under identity.mfa.factor-update (Remove
+  only). It needs a fresh factor-management step-up proof from the
+  current session naming the removed key, and consumes it once. One Work
+  erases the confirmed factor and its enrollment (the factor reference
+  remains), revokes the key's WebAuthn credential, advances the factor
+  generation, lowers the active-factor count, revokes the subject's
+  sessions and records the effect and audit. Removing the last active
+  factor needs the email recovery path; without it the removal is
+  refused and nothing is written. Add
+  `SecurityKeyFactorUpdateMigrationSource`, which creates the effect
+  table after the validated step-up target storage.
+
 - Security-key step-up can issue factor-management proofs.
   SecurityKeyActiveStepUpConfig.FactorUpdate selects purpose
   identity.mfa.factor-update; each proof binds the one factor it may change

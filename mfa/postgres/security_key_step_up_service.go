@@ -226,7 +226,7 @@ func NewSecurityKeyActiveStepUpService(pool *database.Pool, c SecurityKeyActiveS
 	return &SecurityKeyActiveStepUpService{state: s}, nil
 }
 
-func (s *securityKeyStepUpState) coordinator(p *securityKeyStepUpPhase) (*kernel.Coordinator, []kernel.ContributorDescriptor, error) {
+func (s *securityKeyStepUpState) coordinator(p kernel.Contributor) (*kernel.Coordinator, []kernel.ContributorDescriptor, error) {
 	audits, err := auditpg.NewIdentityContributor(auditpg.Config{})
 	if err != nil {
 		return nil, nil, err
