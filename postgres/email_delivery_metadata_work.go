@@ -108,8 +108,14 @@ const emailDeliveryMetadataIndexReadySQL = `SELECT EXISTS(
 // keep the selected retained set nondecreasing. No state/ciphertext filter can
 // make terminal, expired or anonymization-erased payloads silently disappear.
 // Direct candidates are read in effect_id keyset pages inside the one export
-// transaction; every page's SHARE locks are held until it ends, so the set
-// stays fixed across pages.
+// transaction. The Work is READ COMMITTED, so each page sees new commits and
+// FOR SHARE does not keep producers from inserting. The read is made one
+// snapshot instead: intents are never deleted and the held SHARE locks freeze
+// the status of every row already read, so a single-statement count after the
+// last page that equals the paged count proves the paged set is exactly the
+// set at that statement's snapshot. A mismatch restarts the read once, so an
+// intent committed mid-read is consistently in; a second mismatch is a
+// Conflict.
 const emailDeliveryMetadataIntentColumnsSQL = `SELECT i.effect_id,i.command_purpose,i.purpose,i.subject_id,i.state,i.command_id,i.binding_aad,i.effect_index,i.status_version::text,i.created_at,i.expires_at,r.user_id,r.accepted_only::text,c.state
  FROM candidates x JOIN identity.delivery_intents i ON i.deployment=$1 AND i.tenant_id=$2 AND i.effect_id=x.effect_id
  LEFT JOIN identity.registration_bindings r ON r.tenant_id=i.tenant_id AND r.purpose=i.command_purpose AND r.command_id=i.command_id
@@ -125,6 +131,18 @@ const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
  AND effect_id>$4
  ORDER BY effect_id LIMIT $5
  ) ` + emailDeliveryMetadataIntentColumnsSQL
+
+const emailDeliveryMetadataCountSQL = `SELECT count(*) FROM identity.delivery_intents
+ WHERE deployment=$1 AND tenant_id=$2 AND NOT no_op AND (subject_id=$3
+ AND (purpose IN ('identity.email.verification-request','identity.email.change-notification')
+ AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')
+ OR command_purpose IN ('identity.delivery.enqueue'))
+ OR command_id=$4 AND effect_index=0 AND purpose='identity.email.verification-request'
+ AND command_purpose IN ('identity.password.signup','identity.username.signup'))`
+
+// emailDeliveryMetadataBetweenPages is a test-only seam, nil in production,
+// run after each direct page is read.
+var emailDeliveryMetadataBetweenPages func()
 
 const emailDeliveryMetadataBirthSQL = `WITH candidates AS MATERIALIZED (
  SELECT effect_id FROM identity.delivery_intents
@@ -166,6 +184,38 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 	if !ok || parse != nil || len(key) != 16 || base64.RawURLEncoding.EncodeToString(key) != birth {
 		return nil, work.fail(ctx, identity.UnavailableError{})
 	}
+	var result []EmailDeliveryMetadataIntentRead
+	var allowed map[string]struct{}
+	for attempt := 0; ; attempt++ {
+		result, allowed, err = readEmailDeliveryMetadataCandidates(ctx, work, birth, deployment, string(t), string(u), key)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := work.Query(ctx, emailDeliveryMetadataCountSQL, deployment, string(t), string(u), key)
+		if err != nil {
+			return nil, err
+		}
+		var count int64
+		ok := rows.Next() && rows.Scan(&count) == nil && !rows.Next() && rows.Err() == nil
+		rows.Close()
+		if !ok {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		if count == int64(len(result)) {
+			break
+		}
+		if attempt == 1 {
+			return nil, work.fail(ctx, identity.ConflictError{})
+		}
+	}
+	slices.SortFunc(result, func(a, b EmailDeliveryMetadataIntentRead) int { return strings.Compare(a.IntentID, b.IntentID) })
+	w.state.deployment, w.state.intents = deployment, allowed
+	return result, nil
+}
+
+// readEmailDeliveryMetadataCandidates reads the birth intent and every direct
+// page once, de-duplicated, within the limits.
+func readEmailDeliveryMetadataCandidates(ctx context.Context, work Work, birth, deployment, tenant, user string, key []byte) ([]EmailDeliveryMetadataIntentRead, map[string]struct{}, error) {
 	limits := emailDeliveryMetadataLimits
 	allowed := make(map[string]struct{})
 	result := make([]EmailDeliveryMetadataIntentRead, 0)
@@ -182,32 +232,33 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 		}
 		return nil
 	}
-	birthRows, err := readEmailDeliveryMetadataIntents(ctx, work, birth, emailDeliveryMetadataBirthSQL, deployment, string(t), key)
+	birthRows, err := readEmailDeliveryMetadataIntents(ctx, work, birth, emailDeliveryMetadataBirthSQL, deployment, tenant, key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Each page reads at most one row beyond the bound, so an overflowing set
 	// locks one sentinel, never the whole remainder.
 	for cursor := ""; ; {
 		size := min(limits.page, limits.intents+1-len(result))
-		page, err := readEmailDeliveryMetadataIntents(ctx, work, birth, emailDeliveryMetadataDirectSQL, deployment, string(t), string(u), cursor, size)
+		page, err := readEmailDeliveryMetadataIntents(ctx, work, birth, emailDeliveryMetadataDirectSQL, deployment, tenant, user, cursor, size)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := add(page); err != nil {
-			return nil, work.fail(ctx, err)
+			return nil, nil, work.fail(ctx, err)
 		}
 		if len(page) < size {
 			break
 		}
 		cursor = page[len(page)-1].IntentID
+		if emailDeliveryMetadataBetweenPages != nil {
+			emailDeliveryMetadataBetweenPages()
+		}
 	}
 	if err := add(birthRows); err != nil {
-		return nil, work.fail(ctx, err)
+		return nil, nil, work.fail(ctx, err)
 	}
-	slices.SortFunc(result, func(a, b EmailDeliveryMetadataIntentRead) int { return strings.Compare(a.IntentID, b.IntentID) })
-	w.state.deployment, w.state.intents = deployment, allowed
-	return result, nil
+	return result, allowed, nil
 }
 
 // readEmailDeliveryMetadataIntents runs one bounded candidate statement and

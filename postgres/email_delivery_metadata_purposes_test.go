@@ -46,6 +46,15 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 			t.Fatalf("%s list %v, want %v", c.column, got, sortedUnique(c.want))
 		}
 	}
+	// The snapshot count statement selects exactly the same candidates.
+	for _, column := range []struct {
+		name string
+		want []string
+	}{{"purpose", directPurposes}, {"command_purpose", directCommands}, {"OR command_purpose", genericCommands}} {
+		if got := sqlInList(t, emailDeliveryMetadataCountSQL, column.name); !slices.Equal(got, sortedUnique(column.want)) {
+			t.Fatalf("count statement %s list %v, want %v", column.name, got, sortedUnique(column.want))
+		}
+	}
 	if !strings.Contains(birth, "AND purpose='"+sortedUnique(birthPurposes)[0]+"'") || len(sortedUnique(birthPurposes)) != 1 {
 		t.Fatal("birth purpose does not follow the table")
 	}

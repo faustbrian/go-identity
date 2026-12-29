@@ -3,7 +3,10 @@
 ## Unreleased
 
 - The email history export now reads its delivery intents in keyset pages of
-  128 inside the export transaction and stages its fragment in chunks.
+  128 inside the export transaction and stages its fragment in chunks. A
+  single-statement count after the last page proves the paged set is one
+  snapshot; a mismatch restarts the read once and then refuses it as a
+  conflict.
   `MaximumEmailDeliveryMetadataIntents` rises from 128 to 4096 and
   `MaximumEmailDeliveryMetadataAttempts` from 256 to 8192. Above either bound
   the export is still refused as unavailable with nothing staged, and an

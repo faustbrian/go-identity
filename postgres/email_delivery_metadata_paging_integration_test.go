@@ -11,6 +11,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -52,6 +53,11 @@ const emailDeliveryPagingFixtureID = "AQEBAQEBAQEBAQEBAQEBAQ"
 // with intents persisted by the native delivery owner and read by a real
 // export, is the Reference row TestReferencePostgresEmailDeliveryMetadataExportPaged.
 func emailDeliveryPagingDatabase(t *testing.T) (context.Context, func(t *testing.T, direct, birth int, source EmailDeliveryMetadataSource) (PrivacyExportCutWork, *PrivacyExportFragmentWork, pgx.Tx)) {
+	ctx, _, open := emailDeliveryPagingPool(t)
+	return ctx, open
+}
+
+func emailDeliveryPagingPool(t *testing.T) (context.Context, *database.Pool, func(t *testing.T, direct, birth int, source EmailDeliveryMetadataSource) (PrivacyExportCutWork, *PrivacyExportFragmentWork, pgx.Tx)) {
 	t.Helper()
 	ctx, pool := lifecyclePositionDatabase(t)
 	history, err := (EmailVerificationHistoryMigrationSource{Base: LifecyclePositionMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 11}).Load(ctx)
@@ -68,6 +74,8 @@ func emailDeliveryPagingDatabase(t *testing.T) (context.Context, func(t *testing
 		`CREATE TABLE identity.delivery_intents(deployment text NOT NULL,tenant_id text NOT NULL,effect_id text COLLATE "C" NOT NULL,subject_id text NOT NULL,no_op boolean NOT NULL DEFAULT false,
  purpose text NOT NULL,command_purpose text NOT NULL,command_id bytea NOT NULL,effect_index integer NOT NULL,state text NOT NULL,binding_aad bytea NOT NULL,
  status_version numeric NOT NULL,created_at timestamptz NOT NULL,expires_at timestamptz NOT NULL,PRIMARY KEY(deployment,tenant_id,effect_id))`,
+		`CREATE TABLE identity.delivery_attempt_history(deployment text NOT NULL,tenant_id text NOT NULL,effect_id text COLLATE "C" NOT NULL,generation bigint NOT NULL,
+ attempt_number smallint NOT NULL,started_at timestamptz NOT NULL,completed_at timestamptz,outcome smallint,PRIMARY KEY(deployment,tenant_id,effect_id,generation))`,
 		`CREATE INDEX identity_delivery_email_metadata_scope ON identity.delivery_intents(deployment,tenant_id,subject_id,effect_id) WHERE NOT no_op`,
 		`CREATE FUNCTION public.delivery_status_version_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$`,
 		`CREATE TRIGGER identity_delivery_status_version BEFORE UPDATE ON identity.delivery_intents FOR EACH ROW EXECUTE FUNCTION public.delivery_status_version_fixture()`,
@@ -80,7 +88,7 @@ func emailDeliveryPagingDatabase(t *testing.T) (context.Context, func(t *testing
 		}
 	}
 	birthKey, _ := base64.RawURLEncoding.DecodeString(emailDeliveryPagingFixtureID)
-	return ctx, func(t *testing.T, direct, birth int, source EmailDeliveryMetadataSource) (PrivacyExportCutWork, *PrivacyExportFragmentWork, pgx.Tx) {
+	return ctx, pool, func(t *testing.T, direct, birth int, source EmailDeliveryMetadataSource) (PrivacyExportCutWork, *PrivacyExportFragmentWork, pgx.Tx) {
 		t.Helper()
 		w, _, _ := privacyCutFixture(t)
 		tx, err := pool.Raw().Begin(ctx)
@@ -198,5 +206,124 @@ func TestEmailDeliveryMetadataStandInAboveRealMaximumStagesNothing(t *testing.T)
 	var unavailable identity.UnavailableError
 	if !errors.As(err, &unavailable) || out != (PrivacyExportFragmentCapture{}) || fragment.state.chunks != 0 || fragment.state.length != 0 {
 		t.Fatal("above the maximum staged or lost its definite refusal", err, fragment.state.chunks)
+	}
+}
+
+// attemptsSource reads every intent's attempts, as the native delivery source
+// does, and records how long the whole read took.
+type attemptsSource struct {
+	intents, attempts *int
+	elapsed           *time.Duration
+	err               *error
+}
+
+func (s attemptsSource) CaptureEmailDeliveryMetadata(ctx context.Context, w EmailDeliveryMetadataReadWork) (EmailDeliveryMetadata, error) {
+	started := time.Now()
+	defer func() { *s.elapsed = time.Since(started) }()
+	rows, err := w.ReadIntents(ctx, "deployment")
+	if err != nil {
+		*s.err = err
+		return EmailDeliveryMetadata{}, err
+	}
+	*s.intents = len(rows)
+	for _, row := range rows {
+		attempts, err := w.ReadAttempts(ctx, row.IntentID)
+		if err != nil {
+			*s.err = err
+			return EmailDeliveryMetadata{}, err
+		}
+		*s.attempts += len(attempts)
+	}
+	return EmailDeliveryMetadata{}, identity.UnavailableError{}
+}
+
+// commitBelowCursor commits one intent with the given id from another
+// connection the first time it runs. Direct ids start at 2, so ids 0 and 1
+// sort before every cursor.
+func commitBelowCursor(t *testing.T, ctx context.Context, pool *database.Pool, effect int) func() {
+	done := false
+	return func() {
+		if done {
+			return
+		}
+		done = true
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.delivery_intents(deployment,tenant_id,effect_id,subject_id,purpose,command_purpose,command_id,effect_index,state,binding_aad,status_version,created_at,expires_at)
+ VALUES('deployment',$1,lpad(to_hex($3::int),64,'0'),$2,'identity.email.verification-request','identity.email.verification-send','\x02'::bytea,$3,'planned','\x00'::bytea,1,clock_timestamp(),clock_timestamp()+interval '1 hour')`, emailDeliveryPagingFixtureID, emailDeliveryPagingFixtureID, effect); err != nil {
+			t.Error("mid-read commit", err)
+		}
+	}
+}
+
+func lowerPagingForSnapshotRow(t *testing.T) {
+	saved := emailDeliveryMetadataLimits
+	t.Cleanup(func() { emailDeliveryMetadataLimits, emailDeliveryMetadataBetweenPages = saved, nil })
+	emailDeliveryMetadataLimits.page = 4
+}
+
+// An intent committed between pages below the cursor is consistently in: the
+// snapshot check restarts the read once. Stand-in table, read path only.
+func TestEmailDeliveryMetadataStandInReadPathMidReadCommitIsIn(t *testing.T) {
+	ctx, pool, open := emailDeliveryPagingPool(t)
+	lowerPagingForSnapshotRow(t)
+	emailDeliveryMetadataBetweenPages = commitBelowCursor(t, ctx, pool, 1)
+	rows, err := readPagedIntents(t, ctx, open, 8, 0)
+	if err != nil {
+		t.Fatal("restarted read failed", err)
+	}
+	if len(rows) != 9 || rows[0].IntentID != fmt.Sprintf("%064x", 1) {
+		t.Fatal("the mid-read commit was not consistently in", len(rows))
+	}
+}
+
+// A commit during both reads is a Conflict, never a partial set. Stand-in
+// table, read path only.
+func TestEmailDeliveryMetadataStandInReadPathMovingSetConflicts(t *testing.T) {
+	ctx, pool, open := emailDeliveryPagingPool(t)
+	lowerPagingForSnapshotRow(t)
+	first, second := commitBelowCursor(t, ctx, pool, 1), commitBelowCursor(t, ctx, pool, 0)
+	// Eight rows at page 4 call the seam twice per read: once in each read
+	// commits a new intent below its cursor.
+	calls := 0
+	emailDeliveryMetadataBetweenPages = func() {
+		calls++
+		switch calls {
+		case 1:
+			first()
+		case 3:
+			second()
+		}
+	}
+	rows, err := readPagedIntents(t, ctx, open, 8, 0)
+	var conflict identity.ConflictError
+	if !errors.As(err, &conflict) || rows != nil {
+		t.Fatal("a moving set was not refused as a conflict", err, len(rows))
+	}
+}
+
+// The real maximum, 4096 intents with 8192 attempts, read as the native
+// source does (one attempts query per intent) within the Work deadline.
+// Stand-in tables, read path only.
+func TestEmailDeliveryMetadataStandInReadPathRealMaximumWithinDeadline(t *testing.T) {
+	ctx, _, open := emailDeliveryPagingPool(t)
+	var intents, attempts int
+	var elapsed time.Duration
+	var readErr error
+	access, _, tx := open(t, MaximumEmailDeliveryMetadataIntents, 0, attemptsSource{&intents, &attempts, &elapsed, &readErr})
+	if _, err := tx.Exec(ctx, `INSERT INTO identity.delivery_attempt_history(deployment,tenant_id,effect_id,generation,attempt_number,started_at,completed_at,outcome)
+ SELECT 'deployment',$1,effect_id,g,1,clock_timestamp(),clock_timestamp(),4 FROM identity.delivery_intents, generate_series(1,2) g WHERE tenant_id=$1`, emailDeliveryPagingFixtureID); err != nil {
+		t.Fatal("attempt history", err)
+	}
+	deadline, _ := access.state.work.state.ctx.Deadline()
+	budget := time.Until(deadline)
+	p := access.state.participant.(*privacyEmailDeliveryExportContributor)
+	if _, err := p.CapturePrivacyExportCut(access.state.work.state.ctx, access); err == nil {
+		t.Fatal("recording source did not stop the cut")
+	}
+	if readErr != nil || intents != MaximumEmailDeliveryMetadataIntents || attempts != MaximumEmailDeliveryMetadataAttempts {
+		t.Fatal("the real maximum was not read", intents, attempts, readErr)
+	}
+	t.Logf("read %d intents and %d attempts in %s of a %s Work budget", intents, attempts, elapsed, budget)
+	if elapsed > budget/2 {
+		t.Fatal("the real maximum used more than half the Work deadline", elapsed, budget)
 	}
 }
