@@ -140,10 +140,11 @@ jobs:
           (cd oauth/onetap && go test -run='^$' -fuzz='^FuzzCSRF$' -fuzztime=3s -timeout=60s .)
       # check.sh builds tools/cmd/gosecpkg for its gosec step, the coverage
       # job builds tools/cmd/covmerge and the step below builds
-      # tools/cmd/redactguard; their tests run here, outside the module
-      # shards, since tools/ is not a checked module.
+      # tools/cmd/redactguard, and the mutation job builds tools/cmd/mutgate;
+      # their tests run here, outside the module shards, since tools/ is not
+      # a checked module.
       - name: CI tool tests
-        run: (cd tools && GOWORK=off go test ./cmd/gosecpkg ./cmd/covmerge ./cmd/redactguard)
+        run: (cd tools && GOWORK=off go test ./cmd/gosecpkg ./cmd/covmerge ./cmd/redactguard ./cmd/mutgate ./internal/anchor)
       # Every type that redacts Format must refuse JSON and text, and every
       # struct holding a redacted value must redact Format itself, including
       # one under an unexported field, which fmt prints raw. The guard loads
