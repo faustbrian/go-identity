@@ -30,6 +30,8 @@ github.com/faustbrian/go-identity/mfa v0.0.0-20261228171806-0419c71afda9 h1:3/vf
 github.com/faustbrian/go-identity/mfa v0.0.0-20261228171806-0419c71afda9/go.mod h1:s6GR5rTDt0uHlNhGi6zx1AVEDugLvq2ZU6P6NxVxJpY=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261229160551-4ed5c26dd1f8 h1:VVO2ydwGMircOVkfvsqYPjEHRqiT6Bb/926yxMbrg9A=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261229160551-4ed5c26dd1f8/go.mod h1:s6GR5rTDt0uHlNhGi6zx1AVEDugLvq2ZU6P6NxVxJpY=
+github.com/faustbrian/go-identity/mfa v0.0.0-20261229184628-ebaa01927b82 h1:ETCquHXXDerE+jRaOXsQBiyat0Ays1+kTXvdGiF7w9I=
+github.com/faustbrian/go-identity/mfa v0.0.0-20261229184628-ebaa01927b82/go.mod h1:s6GR5rTDt0uHlNhGi6zx1AVEDugLvq2ZU6P6NxVxJpY=
 github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d h1:1Q2K3O5mE6hoQ0zZXdf5XgpF5qWMGAHqF68oV2m7Fsc=
 github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d/go.mod h1:IWUTgp7ZoGe9BJTfK9ayzV9NGbvkmk5DLan+zfDcea8=
 github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6 h1:NlDJXAGnF4z1ZcT8LcMJD7od1EqOhtC2esxBYv/NO18=
