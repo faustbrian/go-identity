@@ -559,8 +559,8 @@ func (s shard) holds(groups map[string]int, path string) bool {
 }
 
 // shardExcludes returns a gremlins -E pattern, anchored at the module root,
-// for each module file the shard does not hold. A shard holding none of the files is an error: its
-// run would test nothing.
+// for each module file the shard does not hold. A shard holding none of the
+// files is an error: its run would test nothing.
 func shardExcludes(root, module string, sh shard) ([]string, error) {
 	groups, err := shardFiles(root, module, sh.count)
 	if err != nil {
