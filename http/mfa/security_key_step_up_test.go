@@ -55,13 +55,13 @@ func TestSecurityKeyStepUpHTTPRequiresNativeComposition(t *testing.T) {
 			t.Fatal("unconfigured security-key step-up acquired authority", verify)
 		}
 	}
-	for _, purpose := range []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"} {
+	for _, purpose := range []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer", "identity.mfa.factor-update"} {
 		if !securityKeyStepUpPurpose(purpose) {
-			t.Fatal("organization action refused", purpose)
+			t.Fatal("step-up purpose refused", purpose)
 		}
 	}
-	if securityKeyStepUpPurpose("identity.mfa.factor-update") || securityKeyStepUpPurpose("identity.email.change-request") {
-		t.Fatal("security-key step-up purposes are not the organization actions")
+	if securityKeyStepUpPurpose("identity.mfa.disable") || securityKeyStepUpPurpose("identity.email.change-request") {
+		t.Fatal("security-key step-up purposes are not the owner actions and factor management")
 	}
 }
 
@@ -255,10 +255,16 @@ func TestSecurityKeyStepUpHTTPFeatureRoutes(t *testing.T) {
 	owner := &securityKeyStepUpOwner{}
 	config := securityKeyStepUpHTTPConfig(t, owner, c, clock)
 	options, _, _, _ := securityKeyAssertFixture(t)
+	factors := config
+	factors.Purposes = append(slices.Clone(config.Purposes), mfa.SecurityKeyFactorUpdatePurpose)
+	factorOnly := config
+	factorOnly.Purposes = []auth.Purpose{mfa.SecurityKeyFactorUpdatePurpose}
 	for name, features := range map[string]FeatureConfig{
-		"login only":           {SecurityKeyAssertOptions: &options},
-		"step-up only":         {SecurityKeyStepUp: &config},
-		"beside the login arm": {SecurityKeyStepUp: &config, SecurityKeyAssertOptions: &options},
+		"login only":             {SecurityKeyAssertOptions: &options},
+		"step-up only":           {SecurityKeyStepUp: &config},
+		"beside the login arm":   {SecurityKeyStepUp: &config, SecurityKeyAssertOptions: &options},
+		"with factor management": {SecurityKeyStepUp: &factors},
+		"factor management only": {SecurityKeyStepUp: &factorOnly},
 	} {
 		feature, err := NewFeature(features)
 		if err != nil {
@@ -426,5 +432,59 @@ func assertVariantRefusalWire(t *testing.T, feature identityhttp.Feature, name s
 	}
 	if seen == 0 {
 		t.Fatal("no dispatch route was published", name)
+	}
+}
+
+// A factor-management step-up names the one factor in factorID, never an
+// organization; an owner action names its organization, never a factor.
+// Each body carries exactly its own record field.
+func TestSecurityKeyStepUpHTTPBindsAFactorForFactorManagement(t *testing.T) {
+	const factor = "AAAAAAAAAAAAAAAAAAAABQ"
+	for _, mode := range []string{"factor", "factor-with-organization", "factor-missing", "factor-malformed", "owner-with-factor", "factor-unselected"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _, reader, clock, r := uriFixture(t)
+			command, _ := identity.NewCommandID()
+			options, _ := identity.NewCommandID()
+			b, _ := reader.observation.Session.Bindings()
+			owner := &securityKeyStepUpOwner{verifyResult: mfa.SecurityKeyStepUpVerifyResult{Outcome: identity.CommitOutcomeCommitted}}
+			proof := auth.ReauthenticationProof{Proof: auth.Proof{ID: auth.ProofID(command), Tenant: string(b.TenantID), Subject: string(b.UserID), Method: "security-key", Assurance: auth.AssuranceMultiFactor, Purpose: mfa.SecurityKeyFactorUpdatePurpose, Audience: "organization", IssuedAt: clock.now, ExpiresAt: clock.now.Add(time.Minute)}, SessionID: b.SessionID, SessionVersion: b.Version, Action: string(mfa.SecurityKeyFactorUpdatePurpose)}
+			var err error
+			if owner.verifyResult.StepUpProof, err = mfa.NewContinuationProof(proof); err != nil {
+				t.Fatal(err)
+			}
+			config := securityKeyStepUpHTTPConfig(t, owner, c, clock)
+			if mode != "factor-unselected" {
+				config.Purposes = append(config.Purposes, mfa.SecurityKeyFactorUpdatePurpose)
+			}
+			r.URL.Path = "/v1/mfa/security-key-assert-verify"
+			r.RequestURI = r.URL.RequestURI()
+			r.Header.Set("X-MFA-Variant", "step-up")
+			head := `{"commandID":"` + string(command) + `","optionsCommandID":"` + string(options) + `","response":{"id":"AQ","type":"public-key"},`
+			body := map[string]string{
+				"factor":                   head + `"purpose":"identity.mfa.factor-update","factorID":"` + factor + `"}`,
+				"factor-unselected":        head + `"purpose":"identity.mfa.factor-update","factorID":"` + factor + `"}`,
+				"factor-with-organization": head + `"purpose":"identity.mfa.factor-update","factorID":"` + factor + `","organizationID":"organization-a"}`,
+				"factor-missing":           head + `"purpose":"identity.mfa.factor-update","organizationID":"organization-a"}`,
+				"factor-malformed":         head + `"purpose":"identity.mfa.factor-update","factorID":"not a factor"}`,
+				"owner-with-factor":        head + `"purpose":"identity.organization.archive","factorID":"` + factor + `"}`,
+			}[mode]
+			r.Body = ioBody(body)
+			r.ContentLength = int64(len(body))
+			h, err := NewSecurityKeyStepUpVerifyHandler(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if mode == "factor" {
+				if w.Code != http.StatusOK || owner.verifies != 1 || owner.lastVerify.FactorID != factor || owner.lastVerify.OrganizationID != "" || owner.lastVerify.Purpose != mfa.SecurityKeyFactorUpdatePurpose {
+					t.Fatal("a factor-management step-up did not bind exactly its factor", w.Code, w.Body.String())
+				}
+				return
+			}
+			if w.Code != http.StatusBadRequest || owner.verifies != 0 {
+				t.Fatal("a step-up with the wrong record field reached the native owner", w.Code, w.Body.String())
+			}
+		})
 	}
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The security-key step-up arms accept purpose identity.mfa.factor-update
+  when `SecurityKeyStepUpConfig.Purposes` selects it. Its body names the
+  one factor its proof may change in `factorID` instead of
+  `organizationID`; each body carries exactly its own record field, and
+  the documented request schema is a oneOf when both kinds are selected.
+
 - `FactorUpdateConfig.SecurityKeys` with `SecurityKeyProofs` selects the
   account holder's own security-key removal on the factor-update route.
   A proof found only in the security-key source dispatches to that owner

@@ -31,8 +31,11 @@ const securityKeyStepUpCeremonyLifetime = 5 * time.Minute
 // must be bounded and safe for concurrent use. Cookie, exact origins,
 // revision and Now are trusted startup policy. MaximumDuration is 1ms..30s.
 type SecurityKeyStepUpConfig struct {
-	// Purposes selects exact organization owner actions: archive, restore,
-	// delete and owner transfer. A body purpose outside it is refused.
+	// Purposes selects exact organization owner actions (archive, restore,
+	// delete and owner transfer) and identity.mfa.factor-update. A body
+	// purpose outside it is refused. An owner action names its organization
+	// in organizationID; factor management names the one factor it may
+	// change in factorID.
 	Purposes        []auth.Purpose
 	Network         identityhttp.NetworkConfig
 	Sessions        *session.SessionService
@@ -68,7 +71,8 @@ func (SecurityKeyStepUpConfig) LogValue() slog.Value {
 
 // NewSecurityKeyStepUpOptionsHandler owns the singleton X-MFA-Variant:
 // step-up arm of POST /v1/mfa/security-key-assert-options without
-// registering it. Closed JSON accepts a selected purpose and organizationID;
+// registering it. Closed JSON accepts a selected purpose with organizationID,
+// or identity.mfa.factor-update with factorID;
 // the Idempotency-Key header, the original cookie, Origin and CSRF are
 // required. Options go only to the invocation that freshly committed the
 // command; a same-key replay answers its metadata.
@@ -79,8 +83,8 @@ func NewSecurityKeyStepUpOptionsHandler(c SecurityKeyStepUpConfig) (http.Handler
 // NewSecurityKeyStepUpVerifyHandler owns the singleton X-MFA-Variant:
 // step-up arm of POST /v1/mfa/security-key-assert-verify without
 // registering it. Closed JSON accepts commandID, optionsCommandID, the
-// assertion response, purpose and organizationID, which must be the ones the
-// options bound. Only a fresh known commit returns the proofID.
+// assertion response, purpose and organizationID or factorID, which must be
+// the ones the options bound. Only a fresh known commit returns the proofID.
 func NewSecurityKeyStepUpVerifyHandler(c SecurityKeyStepUpConfig) (http.Handler, error) {
 	return newSecurityKeyStepUpHandler(c, true, nil)
 }
@@ -89,7 +93,7 @@ func NewSecurityKeyStepUpVerifyHandler(c SecurityKeyStepUpConfig) (http.Handler,
 // step-up may prove.
 func securityKeyStepUpPurpose(p auth.Purpose) bool {
 	switch p {
-	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer", mfa.SecurityKeyFactorUpdatePurpose:
 		return true
 	default:
 		return false
@@ -107,6 +111,7 @@ type securityKeyStepUpState struct {
 	options      identity.CommandID
 	purpose      auth.Purpose
 	organization string
+	factor       mfa.FactorID
 	response     []byte
 	read         session.GetResult
 	user         identity.UserID
@@ -116,7 +121,7 @@ type securityKeyStepUpState struct {
 
 func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
 	if !c.Sessions.Configured() || enableNil(c.Service) || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
-		!verify && !c.OptionsRate.Configured() || verify && !c.VerifyRate.Configured() || len(c.Purposes) == 0 || len(c.Purposes) > 4 {
+		!verify && !c.OptionsRate.Configured() || verify && !c.VerifyRate.Configured() || len(c.Purposes) == 0 || len(c.Purposes) > 5 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	c.Purposes = slices.Clone(c.Purposes)
@@ -146,10 +151,10 @@ func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []ide
 		return nil, err
 	}
 	path, operation, flag := "/v1/mfa/security-key-assert-options", "identity.mfa.security-key-step-up-options", "accepted"
-	fields := []string{"purpose", "organizationID"}
+	fields := []string{"purpose"}
 	if verify {
 		path, operation, flag = "/v1/mfa/security-key-assert-verify", "identity.mfa.security-key-step-up-verify", "verified"
-		fields = []string{"commandID", "optionsCommandID", "response", "purpose", "organizationID"}
+		fields = []string{"commandID", "optionsCommandID", "response", "purpose"}
 	}
 	writeFailure := func(w http.ResponseWriter, f enableFailure, observation map[string]any) {
 		if observation == nil {
@@ -260,11 +265,25 @@ func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []ide
 				return s, identityhttp.ErrInvalidInput
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-			if err != nil || len(body) != len(fields) {
+			if err != nil {
+				return s, identityhttp.ErrInvalidInput
+			}
+			// The purpose selects the one record field: factor management
+			// names a factor, an owner action an organization.
+			var purpose string
+			if raw, ok := body["purpose"]; !ok || len(raw) < 2 || raw[0] != '"' || json.Unmarshal(raw, &purpose) != nil {
+				return s, identityhttp.ErrInvalidInput
+			}
+			record := "organizationID"
+			if auth.Purpose(purpose) == mfa.SecurityKeyFactorUpdatePurpose {
+				record = "factorID"
+			}
+			names := append(slices.Clone(fields), record)
+			if len(body) != len(names) {
 				return s, identityhttp.ErrInvalidInput
 			}
 			text := map[string]string{}
-			for _, name := range fields {
+			for _, name := range names {
 				raw, ok := body[name]
 				if !ok {
 					return s, identityhttp.ErrInvalidInput
@@ -284,8 +303,17 @@ func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []ide
 				}
 				text[name] = value
 			}
-			s.purpose, s.organization = auth.Purpose(text["purpose"]), text["organizationID"]
-			if !slices.Contains(c.Purposes, s.purpose) || !securityKeyStepUpOrganization(s.organization) {
+			s.purpose = auth.Purpose(text["purpose"])
+			if !slices.Contains(c.Purposes, s.purpose) {
+				return s, identityhttp.ErrInvalidInput
+			}
+			if record == "factorID" {
+				factor, err := identity.ParseCommandID(text["factorID"])
+				if err != nil {
+					return s, identityhttp.ErrInvalidInput
+				}
+				s.factor = mfa.FactorID(factor)
+			} else if s.organization = text["organizationID"]; !securityKeyStepUpOrganization(s.organization) {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if !verify {
@@ -330,13 +358,13 @@ func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []ide
 			}
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(b.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(b.UserID)}, Action: authorization.Action(operation), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(b.UserID)}}}
 			if !verify {
-				s.optionsReq = mfa.SecurityKeyStepUpOptionsRequest{TenantID: b.TenantID, IdempotencyKey: s.key, Session: s.bearer, CSRFToken: s.csrf, Purpose: s.purpose, OrganizationID: s.organization, Caller: caller, Origin: string(s.origin), Network: s.facts.ClientIP().String()}
+				s.optionsReq = mfa.SecurityKeyStepUpOptionsRequest{TenantID: b.TenantID, IdempotencyKey: s.key, Session: s.bearer, CSRFToken: s.csrf, Purpose: s.purpose, OrganizationID: s.organization, FactorID: s.factor, Caller: caller, Origin: string(s.origin), Network: s.facts.ClientIP().String()}
 				if s.optionsReq.Validate() != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
 				return s, nil
 			}
-			s.verifyReq = mfa.SecurityKeyStepUpVerifyRequest{TenantID: b.TenantID, CommandID: s.command, OptionsCommandID: s.options, Response: s.response, Session: s.bearer, CSRFToken: s.csrf, Purpose: s.purpose, OrganizationID: s.organization, Caller: caller, Origin: string(s.origin), Network: s.facts.ClientIP().String()}
+			s.verifyReq = mfa.SecurityKeyStepUpVerifyRequest{TenantID: b.TenantID, CommandID: s.command, OptionsCommandID: s.options, Response: s.response, Session: s.bearer, CSRFToken: s.csrf, Purpose: s.purpose, OrganizationID: s.organization, FactorID: s.factor, Caller: caller, Origin: string(s.origin), Network: s.facts.ClientIP().String()}
 			if s.verifyReq.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}

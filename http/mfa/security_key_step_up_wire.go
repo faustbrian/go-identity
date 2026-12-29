@@ -2,8 +2,12 @@ package mfahttp
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/mfa"
 )
 
 // securityKeyStepUpWire is the step-up arm of POST
@@ -15,8 +19,37 @@ func securityKeyStepUpWire(c SecurityKeyStepUpConfig, verify bool) *identityhttp
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
 	commit := map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}
-	purposes := map[string]any{"type": "string", "enum": c.Purposes}
+	// Owner actions name an organization; factor management names a factor.
+	var owners []auth.Purpose
+	factorManagement := false
+	for _, purpose := range c.Purposes {
+		if purpose == mfa.SecurityKeyFactorUpdatePurpose {
+			factorManagement = true
+		} else {
+			owners = append(owners, purpose)
+		}
+	}
+	purposes := map[string]any{"type": "string", "enum": owners}
 	organization := map[string]any{"type": "string", "pattern": "^[!-~]{1,128}$"}
+	// bodies is the request schema: the owner-action object, the
+	// factor-management object, or a oneOf of both when both are selected.
+	bodies := func(fields []string, p map[string]any) any {
+		var variants []any
+		if len(owners) > 0 {
+			props := maps.Clone(p)
+			props["purpose"], props["organizationID"] = purposes, organization
+			variants = append(variants, object(append(slices.Clone(fields), "purpose", "organizationID"), props))
+		}
+		if factorManagement {
+			props := maps.Clone(p)
+			props["purpose"], props["factorID"] = map[string]any{"const": string(mfa.SecurityKeyFactorUpdatePurpose)}, id
+			variants = append(variants, object(append(slices.Clone(fields), "purpose", "factorID"), props))
+		}
+		if len(variants) == 1 {
+			return variants[0]
+		}
+		return map[string]any{"oneOf": variants}
+	}
 	flag, operation, schemeName := "accepted", securityKeyAssertOptionsOperation, "MFASecurityKeyStepUpOptionsSession"
 	if verify {
 		flag, operation, schemeName = "verified", securityKeyAssertVerifyOperation, "MFASecurityKeyStepUpVerifySession"
@@ -32,11 +65,14 @@ func securityKeyStepUpWire(c SecurityKeyStepUpConfig, verify bool) *identityhttp
 	description := "Explicit authenticated security-key step-up options require singleton X-MFA-Variant: step-up, the original cookie, exact Origin, X-CSRF-Token and one Idempotency-Key. They issue identified assertion options for the account's confirmed security key, bound to the session, its version, the selected organization owner action and the organization. Options go only to the invocation that freshly committed the command; a same-key replay answers its metadata. No login, enrollment or session issuance."
 	if verify {
 		success = object([]string{"verified", "commitOutcome", "commandID", "proofID"}, map[string]any{"verified": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "proofID": id})
-		body = object([]string{"commandID", "optionsCommandID", "response", "purpose", "organizationID"}, map[string]any{"commandID": id, "optionsCommandID": id, "response": map[string]any{"type": "object", "writeOnly": true}, "purpose": purposes, "organizationID": organization})
+		body = bodies([]string{"commandID", "optionsCommandID", "response"}, map[string]any{"commandID": id, "optionsCommandID": id, "response": map[string]any{"type": "object", "writeOnly": true}})
 		description = "Explicit authenticated security-key step-up verify requires singleton X-MFA-Variant: step-up, the original cookie, exact Origin and X-CSRF-Token. The purpose and organizationID must be the ones the options bound; any other scope is refused before anything is written. A user-verified assertion advances the key's counter, consumes the ceremony and stores one action- and organization-bound proof in one commit. Only a fresh known commit reveals the proofID; a replay, ambiguity or expiry never redelivers it. No login, enrollment or session issuance."
 	} else {
 		success = object([]string{"accepted", "commitOutcome", "commandID", "replayed"}, map[string]any{"accepted": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "replayed": map[string]any{"type": "boolean"}, "expiresAt": map[string]any{"type": "string", "format": "date-time"}, "options": map[string]any{"type": "object"}})
-		body = object([]string{"purpose", "organizationID"}, map[string]any{"purpose": purposes, "organizationID": organization})
+		body = bodies(nil, map[string]any{})
+	}
+	if factorManagement {
+		description += " Purpose identity.mfa.factor-update names, in factorID instead of organizationID, the one confirmed factor its proof may change."
 	}
 	response := func(s any) any {
 		return map[string]any{"description": "No-store original step-up metadata. Never a session.", "content": map[string]any{"application/json": map[string]any{"schema": s}}}
