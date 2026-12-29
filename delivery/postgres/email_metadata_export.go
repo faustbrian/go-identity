@@ -27,7 +27,7 @@ var _ kernel.EmailDeliveryMetadataSource = (*emailDeliveryMetadataSource)(nil)
 // NewEmailDeliveryMetadataSource selects the purposes in
 // kernel.EmailDeliveryMetadataPurposes in this immutable deployment. It starts
 // no work and borrows no pool: all reads use the original export transaction's
-// closed metadata capability. Install EmailMetadataExportIndexMigrationSource
+// closed metadata capability. Install EmailExportSubjectIndexMigrationSource
 // and the native status history first. It neither decrypts custody nor grants
 // send/status/retention authority.
 //

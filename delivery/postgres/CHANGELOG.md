@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `EmailExportSubjectIndexMigrationSource`, a CONCURRENTLY step creating
+  `identity_delivery_export_subject` on every retained non-no-op intent by
+  deployment, tenant, subject and effect, whatever its purpose. The email
+  history export requires it. The older partial
+  `identity_delivery_email_metadata_scope` stays until a later contract step.
+
 - Breaking: `NewEmailDeliveryMetadataSource` takes the deployment's delivery
   template catalog. The email history export now includes generic enqueue
   emails enqueued for the user: a generic intent retains only its template ID
