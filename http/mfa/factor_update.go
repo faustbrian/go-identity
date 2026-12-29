@@ -138,13 +138,20 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 	} else if c.ReplacementCodeCount != 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	securityKeys := !enableNil(c.SecurityKeys)
-	if securityKeys != !enableNil(c.SecurityKeyProofs) || securityKeys && disable != nil {
+	securityKeys, keyProofs, totpMissing := !enableNil(c.SecurityKeys), c.SecurityKeyProofs, enableNil(c.Service)
+	if disable != nil {
+		// Disable takes its security-key pair from DisableConfig only.
+		if securityKeys || !enableNil(keyProofs) {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		securityKeys, keyProofs, totpMissing = !enableNil(disable.SecurityKeys), disable.SecurityKeyProofs, enableNil(disable.Service)
+	}
+	if securityKeys != !enableNil(keyProofs) {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	// A security-key-only route has no TOTP owner or proof source; it then
-	// serves exactly Remove.
-	keysOnly := securityKeys && enableNil(c.Service) && enableNil(c.Proofs)
+	// A security-key-only route has no TOTP owner or proof source; factor
+	// update then serves exactly Remove.
+	keysOnly := securityKeys && totpMissing && enableNil(c.Proofs)
 	if keysOnly {
 		if len(c.Actions) != 0 || c.ReplacementCodeCount != 0 {
 			return nil, identityhttp.ErrInvalidInput
@@ -357,16 +364,17 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 				return
 			}
 			// A proof unknown to the TOTP source may be a security-key
-			// step-up proof; it selects the security-key owner and Remove.
+			// step-up proof; it selects the security-key owner, and for
+			// factor update only Remove.
 			method, service := "totp", c.Service
-			if errors.Is(err, auth.ErrInvalidProof) && securityKeys && disable == nil {
-				record, err = c.SecurityKeyProofs.Reauthentication(r.Context(), s.base.proofID)
+			if errors.Is(err, auth.ErrInvalidProof) && securityKeys {
+				record, err = keyProofs.Reauthentication(r.Context(), s.base.proofID)
 				if r.Context().Err() != nil || err != nil && !errors.Is(err, auth.ErrInvalidProof) {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
 				method, service = "security-key", c.SecurityKeys
-				if err == nil && s.action != mfa.Remove {
+				if err == nil && disable == nil && s.action != mfa.Remove {
 					reject(w, r, identity.ForbiddenError{})
 					return
 				}
@@ -394,7 +402,11 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 					reject(w, r, identityhttp.ErrInvalidInput)
 					return
 				}
-				out, err := disable.Service.Disable(r.Context(), request)
+				disabler := disable.Service
+				if method == "security-key" {
+					disabler = disable.SecurityKeys
+				}
+				out, err := disabler.Disable(r.Context(), request)
 				observation := enableObservation(mfa.EnableResult{CommandID: out.CommandID, Outcome: out.Outcome})
 				if _, parseErr := identity.ParseCommandID(string(out.CommandID)); parseErr != nil {
 					delete(observation, "commandID")
@@ -405,7 +417,7 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 				}
 				freshUse := use
 				freshUse.ProofUse.Now = c.Now()
-				if _, parseErr := identity.ParseCommandID(string(out.CommandID)); parseErr != nil || out.Outcome != identity.CommitOutcomeCommitted || !validDisableFactors(out, request, c.Now()) || s.base.read.ValidateAt(c.Now()) != nil || p.Validate(freshUse) != nil {
+				if _, parseErr := identity.ParseCommandID(string(out.CommandID)); parseErr != nil || out.Outcome != identity.CommitOutcomeCommitted || !validDisableFactors(out, request, method, c.Now()) || s.base.read.ValidateAt(c.Now()) != nil || p.Validate(freshUse) != nil {
 					fail(w, enableFailure{status: 503, code: "unavailable"}, observation)
 					return
 				}

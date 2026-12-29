@@ -7,6 +7,14 @@
   the proof may disable. `Purposes` may now select up to six purposes, and
   the schema lists the selected factor purposes in one factor object.
 
+- The disable route can disable MFA over a security key:
+  `DisableConfig.SecurityKeys` and `SecurityKeyProofs` select the key
+  owner as a pair. A proof unknown to the TOTP source but found in the
+  security-key source reaches only that owner, a TOTP proof only the TOTP
+  owner, and each response may name only pending factors of its own
+  proof's method. Without `Service` and `Proofs` the route serves security
+  keys alone, and the published schema names the selected methods.
+
 - The OTP send and verify routes and the recovery-use route with
   `OAuthRecoveryUse` accept router-level `identity/mfa` operation
   middleware again: the variant dispatch binds it to every selected arm,

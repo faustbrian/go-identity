@@ -15,15 +15,22 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-// DisableConfig independently selects cookie-only native sole-TOTP disable.
-// Borrowed session, original signed-proof, keyed shared quota and mutation
-// owners must be bounded/concurrency-safe. Exact trusted origins and policy
-// revision are startup inputs. No route, service or fallback is implicit.
+// DisableConfig independently selects cookie-only native sole-TOTP disable,
+// sole-security-key disable, or both. Borrowed session, original
+// signed-proof, keyed shared quota and mutation owners must be
+// bounded/concurrency-safe. Exact trusted origins and policy revision are
+// startup inputs. No route, service or fallback is implicit.
 type DisableConfig struct {
-	Network                     identityhttp.NetworkConfig
-	Sessions                    *session.SessionService
-	Proofs                      auth.ReauthenticationSource
-	Service                     mfa.DisableService
+	Network  identityhttp.NetworkConfig
+	Sessions *session.SessionService
+	Proofs   auth.ReauthenticationSource
+	Service  mfa.DisableService
+	// SecurityKeys and SecurityKeyProofs select security-key disable as a
+	// pair: a disable-purpose security-key step-up proof, unknown to
+	// Proofs, reaches only SecurityKeys. Without Service and Proofs the
+	// route serves security keys alone.
+	SecurityKeys                mfa.DisableService
+	SecurityKeyProofs           auth.ReauthenticationSource
 	Rate                        *identityhttp.KeyedSecretRateLimiter
 	Cookie                      session.CookiePolicy
 	TrustedOrigins              []identityhttp.Origin
@@ -88,12 +95,14 @@ func decodeDisableBody(s factorUpdateHTTPState, body map[string]json.RawMessage)
 	return s, nil
 }
 
-func validDisableFactors(out mfa.DisableResult, r mfa.DisableRequest, now time.Time) bool {
+// validDisableFactors admits the remaining unexpired pending factors of the
+// proof's own method only.
+func validDisableFactors(out mfa.DisableResult, r mfa.DisableRequest, method string, now time.Time) bool {
 	if out.Factors == nil || (mfa.ListResult{Factors: out.Factors}).ValidateAt(now) != nil || r.Target == mfa.AllFactors && len(out.Factors) != 0 {
 		return false
 	}
 	for _, factor := range out.Factors {
-		if factor.ID == r.FactorID || factor.Method != "totp" || factor.State != mfa.FactorPending || !factor.LastUsedAt.IsZero() {
+		if factor.ID == r.FactorID || factor.Method != method || factor.State != mfa.FactorPending || !factor.LastUsedAt.IsZero() {
 			return false
 		}
 	}

@@ -2,7 +2,10 @@ package mfahttp
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +13,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/mfa"
 )
 
@@ -109,5 +113,152 @@ func TestDisableHTTPRequiresExplicitTargetAndOriginalPurpose(t *testing.T) {
 				t.Fatal("disable exported cacheable state or successor session")
 			}
 		})
+	}
+}
+
+// Security-key disable keeps the two proof methods apart: a security-key
+// proof reaches only the key owner and a TOTP proof only the TOTP owner,
+// each answering pending factors of its own method only. A keys-only route
+// has no TOTP owner or proof source.
+func TestDisableHTTPDispatchesSecurityKeyProofsToTheKeyOwner(t *testing.T) {
+	for _, mode := range []string{"key-one", "key-all", "key-pending", "totp", "key-remaining-totp", "totp-remaining-key", "key-wrong-purpose", "unknown-proof", "keys-only", "keys-only-totp-proof"} {
+		t.Run(mode, func(t *testing.T) {
+			base, proofs, _, clock, r := enableFixture(t)
+			totp := proofs.proof
+			totp.Proof.Purpose, totp.Action = "identity.mfa.disable", "identity.mfa.disable"
+			totp.Proof.Method, totp.Proof.Assurance = "totp", auth.AssuranceMultiFactor
+			totp.Proof.ID = "AAAAAAAAAAAAAAAAAAAABg"
+			totp.Proof.IssuedAt, totp.Proof.ExpiresAt = clock.now, clock.now.Add(time.Minute)
+			proofs.proof = totp
+			key := totp
+			key.Proof.ID, key.Proof.Method = "AAAAAAAAAAAAAAAAAAAABw", "security-key"
+			if mode == "key-wrong-purpose" {
+				key.Proof.Purpose, key.Action = "identity.mfa.factor-update", "identity.mfa.factor-update"
+			}
+			keyProofs := &enableOwner{proof: key}
+			owner, keys := &disableOwner{}, &disableOwner{}
+			pending := func(method string) *mfa.DisableResult {
+				return &mfa.DisableResult{CommandID: "AAAAAAAAAAAAAAAAAAAABA", Outcome: identity.CommitOutcomeCommitted, Factors: []mfa.FactorProjection{{ID: "AAAAAAAAAAAAAAAAAAAACQ", Method: method, State: mfa.FactorPending, CreatedAt: clock.now.Add(-time.Minute), Version: 1}}}
+			}
+			switch mode {
+			case "key-pending":
+				keys.result = pending("security-key")
+			case "key-remaining-totp":
+				keys.result = pending("totp")
+			case "totp-remaining-key":
+				owner.result = pending("security-key")
+			}
+			c := DisableConfig{Network: base.Network, Sessions: base.Sessions, Proofs: proofs, Service: owner, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute, SecurityKeys: keys, SecurityKeyProofs: keyProofs}
+			if strings.HasPrefix(mode, "keys-only") {
+				c.Proofs, c.Service = nil, nil
+			}
+			proof := string(key.Proof.ID)
+			switch mode {
+			case "totp", "totp-remaining-key", "keys-only-totp-proof":
+				proof = string(totp.Proof.ID)
+			case "unknown-proof":
+				proof = "AAAAAAAAAAAAAAAAAAAACA"
+			}
+			body := `{"target":"one","factorID":"AAAAAAAAAAAAAAAAAAAABQ","proofID":"` + proof + `"}`
+			if mode == "key-all" {
+				body = `{"target":"all","proofID":"` + proof + `"}`
+			}
+			r.URL.Path = "/v1/mfa/disable"
+			r.RequestURI = r.URL.RequestURI()
+			r.Body = ioBody(body)
+			r.ContentLength = int64(len(body))
+			h, err := NewDisableHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			switch mode {
+			case "key-one", "key-all", "key-pending", "keys-only":
+				want := mfa.OneFactor
+				if mode == "key-all" {
+					want = mfa.AllFactors
+				}
+				if w.Code != http.StatusOK || keys.calls != 1 || owner.calls != 0 || keys.last.Target != want || keys.last.FactorProof.Method != "security-key" || keys.last.FactorProof.Purpose != "identity.mfa.disable" {
+					t.Fatal("a security-key disable proof did not reach exactly the key owner", w.Code, w.Body.String())
+				}
+				if mode == "key-pending" && !strings.Contains(w.Body.String(), `"method":"security-key"`) {
+					t.Fatal("security-key disable withheld its pending keys", w.Body.String())
+				}
+			case "totp":
+				if w.Code != http.StatusOK || owner.calls != 1 || keys.calls != 0 || owner.last.FactorProof.Method != "totp" {
+					t.Fatal("a TOTP disable proof reached the key owner", w.Code)
+				}
+			case "key-remaining-totp", "totp-remaining-key":
+				if w.Code != http.StatusServiceUnavailable || owner.calls+keys.calls != 1 || strings.Contains(w.Body.String(), `"factors"`) {
+					t.Fatal("disable answered pending factors of the other method", w.Code, w.Body.String())
+				}
+			default:
+				if w.Code != http.StatusForbidden || owner.calls != 0 || keys.calls != 0 {
+					t.Fatal("a refused disable proof reached a native owner", w.Code)
+				}
+			}
+		})
+	}
+	base, proofs, _, _, _ := enableFixture(t)
+	keyProofs := &enableOwner{}
+	good := DisableConfig{Network: base.Network, Sessions: base.Sessions, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute, SecurityKeys: &disableOwner{}, SecurityKeyProofs: keyProofs}
+	for name, edit := range map[string]func(*DisableConfig){
+		"keys without proofs":  func(c *DisableConfig) { c.SecurityKeyProofs = nil },
+		"proofs without keys":  func(c *DisableConfig) { c.SecurityKeys = nil },
+		"proofs without owner": func(c *DisableConfig) { c.Proofs = proofs },
+		"owner without proofs": func(c *DisableConfig) { c.Service = &disableOwner{} },
+	} {
+		c := good
+		edit(&c)
+		if h, err := NewDisableHandler(c); err == nil || h != nil {
+			t.Fatal("an incomplete security-key disable route acquired a handler:", name)
+		}
+	}
+	for name, want := range map[string][]string{"totp": {"totp"}, "both": {"totp", "security-key"}, "keys-only": {"security-key"}} {
+		c := good
+		if name != "keys-only" {
+			c.Proofs, c.Service = proofs, &disableOwner{}
+		}
+		if name == "totp" {
+			c.SecurityKeys, c.SecurityKeyProofs = nil, nil
+		}
+		if h, err := NewDisableHandler(c); err != nil || h == nil {
+			t.Fatal("a complete disable route was refused:", name, err)
+		}
+		var definition struct {
+			Description string `json:"description"`
+			Responses   map[string]struct {
+				Content map[string]struct {
+					Schema struct {
+						Properties map[string]struct {
+							Items struct {
+								Properties map[string]struct {
+									Enum []string `json:"enum"`
+								} `json:"properties"`
+							} `json:"items"`
+						} `json:"properties"`
+					} `json:"schema"`
+				} `json:"content"`
+			} `json:"responses"`
+		}
+		if json.Unmarshal(disableWire(c).Definition, &definition) != nil {
+			t.Fatal("disable wire is not JSON", name)
+		}
+		methods := definition.Responses["200"].Content["application/json"].Schema.Properties["factors"].Items.Properties["method"].Enum
+		if !slices.Equal(methods, want) || strings.Contains(definition.Description, "security-key") != (name != "totp") || strings.Contains(definition.Description, "TOTP proof") != (name != "keys-only") {
+			t.Fatal("disable wire publishes another proof method", name, methods, definition.Description)
+		}
+		feature, err := NewFeature(FeatureConfig{Disable: &c})
+		if err != nil {
+			t.Fatal("disable feature refused", name, err)
+		}
+		ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+		if err != nil {
+			t.Fatal("disable operations invalid", name, err)
+		}
+		if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: c.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "Disable", Version: "1"}}, ops, nil); err != nil {
+			t.Fatal("disable wire or router invalid", name, err)
+		}
 	}
 }
