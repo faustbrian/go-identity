@@ -144,7 +144,11 @@ func array(values ...string) string {
 // size, or a blob past the payload bound is unavailable.
 func TestAMisshapenScriptReplyIsUnavailable(t *testing.T) {
 	epoch := strings.Repeat("e", 64)
+	// Control: a well-formed reply passes, so each refusal below got past the
+	// handshake to the shape check.
+	control := array(epoch, epoch, strings.Repeat("b", 256))
 	for name, reply := range map[string]string{
+		"control":        control,
 		"two values":     array(epoch, epoch),
 		"short epoch":    array("short", epoch, ""),
 		"short barrier":  array(epoch, "short", ""),
@@ -168,7 +172,14 @@ func TestAMisshapenScriptReplyIsUnavailable(t *testing.T) {
 			c := &Cache{config: Config{Username: "default", Password: secret, CacheTimeout: time.Second, MaximumScopes: 8, MaximumPayloadBytes: 256}, address: strings.TrimPrefix(fake.endpoint, "rediss://"), tls: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			if values, err := c.run(ctx, "read", "marker", []string{"entry"}, nil); !errors.Is(err, ErrUnavailable) || values != nil {
+			values, err := c.run(ctx, "read", "marker", []string{"entry"}, nil)
+			if reply == control {
+				if err != nil || len(values) != 3 || values[0] != epoch || len(values[2]) != 256 {
+					t.Fatal("a well-formed reply was refused", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrUnavailable) || values != nil {
 				t.Fatal("a misshapen script reply was used", err, values)
 			}
 		})
