@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Security-key step-up can issue factor-management proofs.
+  SecurityKeyActiveStepUpConfig.FactorUpdate selects purpose
+  identity.mfa.factor-update; each proof binds the one factor it may change
+  (the request's FactorID) through the ceremony scope and its signed schema
+  4 record, and OrganizationActions may then be empty. Add
+  SecurityKeyStepUpTargetMigrationSource: an expand step (nullable
+  organization_id, nullable target_factor_id, NOT VALID checks that a proof
+  binds exactly one record and that only factor management uses a
+  factor-bound proof) and a separate validation step. Owner action proofs
+  keep the previous statements, so they work before and after the upgrade.
+
 - Add ContinuationOriginPurposes: the origin purposes a selected
   continuation history declares, from one per-step list rather than the
   steps' SQL, so readiness covers format()-built origins such as the OAuth

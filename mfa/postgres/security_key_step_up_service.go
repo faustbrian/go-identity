@@ -59,8 +59,12 @@ type SecurityKeyStepUpPrimarySource interface {
 // Audience are the existing signed reauthentication frame; retain public
 // keys while issued proofs may be consumed. TTL caps proof lifetime at
 // 1s..5min; the original session may end it earlier. Risk and Counters
-// protect options and verify as credential mutations. Install
-// SecurityKeyStepUpMigrationSource first. Owners are borrowed.
+// protect options and verify as credential mutations. FactorUpdate also
+// selects identity.mfa.factor-update proofs, each bound to the one factor it
+// may change; OrganizationActions may then be empty. Install
+// SecurityKeyStepUpMigrationSource first, and
+// SecurityKeyStepUpTargetMigrationSource before selecting FactorUpdate.
+// Owners are borrowed.
 type SecurityKeyActiveStepUpConfig struct {
 	ConfigurationID, PolicyID     string
 	PolicyVersion                 uint64
@@ -71,6 +75,7 @@ type SecurityKeyActiveStepUpConfig struct {
 	Store                         *webauthnpg.Store
 	Primary                       SecurityKeyStepUpPrimarySource
 	OrganizationActions           []auth.Purpose
+	FactorUpdate                  bool
 	SigningKey                    FactorVerificationSigningKey
 	VerificationKeys              map[string]ed25519.PublicKey
 	Issuer, Environment, Audience string
@@ -157,7 +162,7 @@ func NewSecurityKeyActiveStepUpService(pool *database.Pool, c SecurityKeyActiveS
 		}
 	}
 	actions, ok := organizationStepUpActions(c.OrganizationActions)
-	if !ok || len(actions) == 0 {
+	if !ok || len(actions) == 0 && !c.FactorUpdate {
 		return nil, invalidAuthority()
 	}
 	c.OrganizationActions = actions
@@ -260,7 +265,8 @@ func (s *securityKeyStepUpState) lookup(id identity.CommandID) *securityKeyStepU
 
 // admit checks a request's tenant, origin, action and caller before any IO.
 func (s *securityKeyStepUpState) admit(tenant identity.TenantID, origin string, action auth.Purpose, caller authorization.DecisionContext, verify bool) (identity.UserID, error) {
-	if tenant != s.config.Protocol.TenantID || !slices.Contains(s.config.Protocol.RelyingParty.Origins, origin) || !slices.Contains(s.config.OrganizationActions, action) {
+	purpose := slices.Contains(s.config.OrganizationActions, action) || s.config.FactorUpdate && action == mfa.SecurityKeyFactorUpdatePurpose
+	if tenant != s.config.Protocol.TenantID || !slices.Contains(s.config.Protocol.RelyingParty.Origins, origin) || !purpose {
 		return "", identity.ForbiddenError{}
 	}
 	op := securityKeyStepUpOperation(verify)
@@ -287,18 +293,12 @@ func (s *SecurityKeyActiveStepUpService) StepUpOptions(ctx context.Context, r mf
 	ctx, stop := context.WithTimeout(ctx, state.config.MaximumDuration)
 	defer stop()
 	op := securityKeyStepUpOperation(false)
-	p := &securityKeyStepUpPhase{state: state, user: user, tenant: r.TenantID, action: r.Purpose, organization: r.OrganizationID, network: r.Network}
+	p := &securityKeyStepUpPhase{state: state, user: user, tenant: r.TenantID, action: r.Purpose, organization: r.OrganizationID, target: string(r.FactorID), network: r.Network}
 	p.coordinator, p.contributors, err = state.coordinator(p)
 	if err != nil {
 		return out, err
 	}
-	intent, err := identity.NewRequestIntent([]identity.FeatureField{
-		{Name: "mfa.security-key.origin", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Origin}},
-		{Name: "mfa.security-key.network", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Network}},
-		{Name: "mfa.security-key.action", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(r.Purpose)}},
-		{Name: "mfa.security-key.organization", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.OrganizationID}},
-		{Name: "mfa.security-key.configuration", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(state.identity[:])}},
-	})
+	intent, err := securityKeyStepUpOptionsIntent(r, state.identity)
 	if err != nil {
 		return out, err
 	}
@@ -383,7 +383,7 @@ func (s *SecurityKeyActiveStepUpService) StepUpVerify(ctx context.Context, r mfa
 		}
 	}()
 	op := securityKeyStepUpOperation(true)
-	p := &securityKeyStepUpPhase{state: state, verify: true, user: user, tenant: r.TenantID, action: r.Purpose, organization: r.OrganizationID, network: r.Network}
+	p := &securityKeyStepUpPhase{state: state, verify: true, user: user, tenant: r.TenantID, action: r.Purpose, organization: r.OrganizationID, target: string(r.FactorID), network: r.Network}
 	defer p.destroy()
 	// Authenticate the current session and synchronizer before anything is
 	// observed, so a refused caller writes nothing and learns no outcome.
@@ -510,4 +510,24 @@ func (s *securityKeyStepUpStore) FinalizeAssertion(ctx context.Context, input we
 		return webauthn.Credential{}, identity.CommitOutcomeInvalid, identity.ForbiddenError{}
 	}
 	return p.finalize(ctx, input)
+}
+
+// securityKeyStepUpOptionsIntent is the options command's keyed intent. An
+// owner action keeps its original fields exactly; a factor-management
+// request adds its target, so a keyed retry across the upgrade replays.
+func securityKeyStepUpOptionsIntent(r mfa.SecurityKeyStepUpOptionsRequest, configuration [32]byte) (identity.RequestIntent, error) {
+	text := func(name, value string) identity.FeatureField {
+		return identity.FeatureField{Name: name, Value: identity.FeatureValue{Kind: identity.FeatureText, Text: value}}
+	}
+	fields := []identity.FeatureField{
+		text("mfa.security-key.origin", r.Origin),
+		text("mfa.security-key.network", r.Network),
+		text("mfa.security-key.action", string(r.Purpose)),
+		text("mfa.security-key.organization", r.OrganizationID),
+		{Name: "mfa.security-key.configuration", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(configuration[:])}},
+	}
+	if r.FactorID != "" {
+		fields = append(fields, text("mfa.security-key.target", string(r.FactorID)))
+	}
+	return identity.NewRequestIntent(fields)
 }

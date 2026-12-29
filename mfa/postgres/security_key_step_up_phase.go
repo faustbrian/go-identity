@@ -44,6 +44,9 @@ type securityKeyStepUpPhase struct {
 	tenant       identity.TenantID
 	action       auth.Purpose
 	organization string
+	// target is the one factor a factor-management proof may change; an
+	// owner action proof has none.
+	target       string
 	network      string
 	primary      SecurityKeyStepUpPrimary
 	factor       securityKeyStepUpFactor
@@ -102,7 +105,7 @@ func (p *securityKeyStepUpPhase) load(ctx context.Context) error {
 	if p.factor.RPID != p.state.config.Protocol.RelyingParty.ID {
 		return identity.ForbiddenError{}
 	}
-	p.scope = webauthnpg.SecurityKeyStepUpScope{SessionID: b.SessionID, SessionVersion: b.Version, Purpose: string(p.action), RecordID: p.organization}
+	p.scope = webauthnpg.SecurityKeyStepUpScope{SessionID: b.SessionID, SessionVersion: b.Version, Purpose: string(p.action), RecordID: p.recordID()}
 	p.createdAt = now
 	return nil
 }
@@ -195,8 +198,21 @@ func (p *securityKeyStepUpPhase) stepUpFields(fields []identity.FeatureField) []
 	number := func(name string, value uint64) identity.FeatureField {
 		return identity.FeatureField{Name: name, Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: value}}
 	}
-	return append(fields, text("factor.action", string(p.action)), text("factor.organization", p.organization), text("factor.id", p.factor.FactorID),
+	fields = append(fields, text("factor.action", string(p.action)), text("factor.organization", p.organization), text("factor.id", p.factor.FactorID),
 		number("factor.enrollment", p.factor.EnrollmentVersion), number("factor.authority", p.factor.AuthorityVersion))
+	if p.target != "" {
+		fields = append(fields, text("factor.target", p.target))
+	}
+	return fields
+}
+
+// recordID is the one record the step-up binds: the target factor for factor
+// management, the organization for an owner action.
+func (p *securityKeyStepUpPhase) recordID() string {
+	if p.target != "" {
+		return p.target
+	}
+	return p.organization
 }
 
 // prepare builds the session-bound command and admits its counters and
@@ -422,7 +438,7 @@ func (p *securityKeyStepUpPhase) persistProof(ctx context.Context, w kernel.Work
 	if err != nil {
 		return err
 	}
-	p.record = factorVerificationRecord{Schema: 4, Original: signed, FactorAuthorityVersion: p.factor.AuthorityVersion, OrganizationID: p.organization}
+	p.record = factorVerificationRecord{Schema: 4, Original: signed, FactorAuthorityVersion: p.factor.AuthorityVersion, OrganizationID: p.organization, TargetFactorID: p.target}
 	wire, err := encodeSecurityKeyFactorVerificationRecord(p.record)
 	if err != nil {
 		return err
@@ -432,8 +448,15 @@ func (p *securityKeyStepUpPhase) persistProof(ctx context.Context, w kernel.Work
 	if err != nil || len(id) != 16 {
 		return invalidAuthority()
 	}
-	n, err := w.Exec(ctx, `INSERT INTO identity_mfa.security_key_factor_verifications(proof_id,tenant_id,user_id,factor_id,enrollment_version,factor_authority_version,organization_id,command_id,purpose,record) VALUES($1,$2,$3,$4,$5::numeric,$6::numeric,$7,$8,$9,$10)`,
-		string(b.CommandID), string(b.TenantID), string(b.UserID), p.factor.FactorID, strconv.FormatUint(p.factor.EnrollmentVersion, 10), strconv.FormatUint(p.factor.AuthorityVersion, 10), p.organization, id, b.OperationID, wire)
+	// An owner action proof keeps the v54 statement; only a factor-management
+	// proof names the v55 target column.
+	statement := `INSERT INTO identity_mfa.security_key_factor_verifications(proof_id,tenant_id,user_id,factor_id,enrollment_version,factor_authority_version,organization_id,command_id,purpose,record) VALUES($1,$2,$3,$4,$5::numeric,$6::numeric,$7,$8,$9,$10)`
+	record := p.organization
+	if p.target != "" {
+		statement, record = `INSERT INTO identity_mfa.security_key_factor_verifications(proof_id,tenant_id,user_id,factor_id,enrollment_version,factor_authority_version,target_factor_id,command_id,purpose,record) VALUES($1,$2,$3,$4,$5::numeric,$6::numeric,$7,$8,$9,$10)`, p.target
+	}
+	n, err := w.Exec(ctx, statement,
+		string(b.CommandID), string(b.TenantID), string(b.UserID), p.factor.FactorID, strconv.FormatUint(p.factor.EnrollmentVersion, 10), strconv.FormatUint(p.factor.AuthorityVersion, 10), record, id, b.OperationID, wire)
 	if err != nil {
 		return err
 	}

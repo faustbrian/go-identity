@@ -29,6 +29,10 @@ type factorVerificationRecord struct {
 	// (schema 4) is bound to. Every other schema leaves it empty, so their
 	// canonical encoding is unchanged.
 	OrganizationID string `json:",omitempty"`
+	// TargetFactorID is the one factor a security-key factor-management proof
+	// (schema 4, identity.mfa.factor-update) may change. Every other record
+	// leaves it empty, so their canonical encoding is unchanged.
+	TargetFactorID string `json:",omitempty"`
 }
 
 func (factorVerificationRecord) Format(s fmt.State, _ rune) {
@@ -53,7 +57,8 @@ func encodeOTPFactorVerificationRecord(r factorVerificationRecord) ([]byte, erro
 }
 
 // The security-key step-up profile is schema 4: an organization owner action
-// proof bound to one organization, never readable as a TOTP or OTP record.
+// proof bound to one organization, or a factor-management proof bound to one
+// factor, never readable as a TOTP or OTP record.
 func encodeSecurityKeyFactorVerificationRecord(r factorVerificationRecord) ([]byte, error) {
 	return encodeNativeFactorVerificationRecord(r, 4, "security-key")
 }
@@ -67,9 +72,13 @@ func encodeNativeFactorVerificationRecord(r factorVerificationRecord, schema uin
 	case "otp":
 		purpose = otpProofPurpose(schema, p.Proof.Purpose)
 	case "security-key":
-		purpose = organizationStepUpAction(p.Proof.Purpose) && securityKeyStepUpOrganization(r.OrganizationID)
+		// An owner action proof binds one organization and no factor; a
+		// factor-management proof binds one factor and no organization.
+		_, targetErr := identity.ParseCommandID(r.TargetFactorID)
+		purpose = organizationStepUpAction(p.Proof.Purpose) && securityKeyStepUpOrganization(r.OrganizationID) && r.TargetFactorID == "" ||
+			p.Proof.Purpose == mfa.SecurityKeyFactorUpdatePurpose && r.OrganizationID == "" && targetErr == nil
 	}
-	if method != "security-key" && r.OrganizationID != "" {
+	if method != "security-key" && (r.OrganizationID != "" || r.TargetFactorID != "") {
 		return bad()
 	}
 	if !profile || r.Schema != schema || r.FactorAuthorityVersion == 0 || p.Proof.Method != method || p.Proof.Assurance != auth.AssuranceMultiFactor || !purpose || p.Action != string(p.Proof.Purpose) || p.Proof.ExpiresAt.Sub(p.Proof.IssuedAt) > 5*time.Minute || r.Original.ProofVersion != 1 || len(r.Original.Signature) != ed25519.SignatureSize {

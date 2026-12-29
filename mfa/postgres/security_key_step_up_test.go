@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/mfa"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
@@ -218,5 +220,134 @@ func TestSecurityKeyStepUpProofEraserRequiresVerificationKeys(t *testing.T) {
 	keys["key-b"] = public
 	if len(eraser.keys) != 1 || !bytes.Equal(eraser.keys["key-a"], public) {
 		t.Fatal("the eraser aliased the caller's verification keys")
+	}
+}
+
+// A factor-management proof binds exactly one target factor and no
+// organization; an owner action proof binds no target, and no other profile
+// carries a target.
+func TestSecurityKeyFactorVerificationBindsExactlyItsRecord(t *testing.T) {
+	sign := func(r factorVerificationRecord) factorVerificationRecord {
+		frame, err := r.Original.SigningBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{42}, ed25519.SeedSize))
+		r.Original.Signature = ed25519.Sign(key, frame)
+		clear(key)
+		clear(frame)
+		return r
+	}
+	factorUpdate := func(organization, target string) factorVerificationRecord {
+		r := securityKeyFactorVerificationFixture(t)
+		r.OrganizationID, r.TargetFactorID = organization, target
+		r.Original.Proof.Proof.Purpose = mfa.SecurityKeyFactorUpdatePurpose
+		r.Original.Proof.Action = string(mfa.SecurityKeyFactorUpdatePurpose)
+		return sign(r)
+	}
+	const target = "AAAAAAAAAAAAAAAAAAAABQ"
+	good := factorUpdate("", target)
+	wire, err := encodeSecurityKeyFactorVerificationRecord(good)
+	if err != nil {
+		t.Fatal("a factor-management proof cannot be retained", err)
+	}
+	if got, err := decodeSecurityKeyFactorVerificationRecord(good.Original.Proof.Proof.ID, "tenant-a", "user-a", wire); err != nil || got.TargetFactorID != target || got.OrganizationID != "" {
+		t.Fatal("a factor-management proof changed its target", err)
+	}
+	owner := securityKeyFactorVerificationFixture(t)
+	owner.TargetFactorID = target
+	otp := otpFactorVerificationFixture(t)
+	otp.TargetFactorID = target
+	for name, r := range map[string]factorVerificationRecord{
+		"factor update on an organization": factorUpdate("organization-a", ""),
+		"factor update on both":            factorUpdate("organization-a", target),
+		"factor update on a bad target":    factorUpdate("", "short"),
+		"factor update on nothing":         factorUpdate("", ""),
+		"owner action with a target":       owner,
+	} {
+		if _, err := encodeSecurityKeyFactorVerificationRecord(r); err == nil {
+			t.Fatal("a security-key proof bound the wrong record", name)
+		}
+	}
+	if _, err := encodeOTPFactorVerificationRecord(otp); err == nil {
+		t.Fatal("an OTP proof carried a target")
+	}
+}
+
+// The target storage follows step-up proof storage as two forward-only
+// bounded steps: an expand that only adds NOT VALID constraints and a
+// separate validation. It refuses a base without step-up proofs and versions
+// out of order.
+func TestSecurityKeyStepUpTargetMigrationSourceExpandsThenValidates(t *testing.T) {
+	native := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
+	confirmed := SecurityKeyFactorMigrationSource{Base: SecurityKeyEnrollmentMigrationSource{Base: FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, IndexVersion: 7, Version: 8}
+	proofs := SecurityKeyStepUpMigrationSource{Base: confirmed, Version: 9}
+	before, err := proofs.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := (SecurityKeyStepUpTargetMigrationSource{Base: proofs, Version: 10, ValidationVersion: 11}).Load(t.Context())
+	if err != nil || len(after) != len(before)+2 {
+		t.Fatal("step-up target storage unavailable", err)
+	}
+	for i, old := range before {
+		if after[i] != old {
+			t.Fatal("shipped history changed")
+		}
+	}
+	expand, validate := after[len(before)], after[len(before)+1]
+	if expand.Name() != "identity_mfa_security_key_step_up_targets" || validate.Name() != "identity_mfa_security_key_step_up_targets_validate" ||
+		expand.DownSQL() != "" || validate.DownSQL() != "" || !strings.HasPrefix(expand.UpSQL(), "SET LOCAL lock_timeout") || !strings.HasPrefix(validate.UpSQL(), "SET LOCAL lock_timeout") {
+		t.Fatal("target storage is not two forward-only bounded steps")
+	}
+	if strings.Count(expand.UpSQL(), "NOT VALID") != 4 || strings.Contains(expand.UpSQL(), "VALIDATE") || strings.Count(validate.UpSQL(), "VALIDATE CONSTRAINT") != 4 {
+		t.Fatal("the expand step validates or the validate step misses a constraint")
+	}
+	// An inline column CHECK is verified at once under ACCESS EXCLUSIVE.
+	for _, line := range strings.Split(expand.UpSQL(), "\n") {
+		if strings.Contains(line, "ADD COLUMN") && strings.Contains(line, "CHECK") {
+			t.Fatal("an expand-step column carries an inline CHECK", line)
+		}
+	}
+	for _, source := range []SecurityKeyStepUpTargetMigrationSource{{}, {Base: confirmed, Version: 10, ValidationVersion: 11}, {Base: proofs, Version: 9, ValidationVersion: 11}, {Base: proofs, Version: 10, ValidationVersion: 10}} {
+		if history, err := source.Load(t.Context()); err == nil || history != nil {
+			t.Fatal("a malformed target storage source loaded")
+		}
+	}
+}
+
+// An owner action's options intent keeps its v54 fields exactly, so a keyed
+// retry across the upgrade replays instead of conflicting; only a
+// factor-management intent names its target.
+func TestSecurityKeyStepUpOptionsIntentKeepsOwnerActionBytes(t *testing.T) {
+	identityDigest := [32]byte{7}
+	r := mfa.SecurityKeyStepUpOptionsRequest{Purpose: "identity.organization.archive", OrganizationID: "organization-a", Origin: "https://login.example.com", Network: "127.0.0.1"}
+	got, err := securityKeyStepUpOptionsIntent(r, identityDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v54, err := identity.NewRequestIntent([]identity.FeatureField{
+		{Name: "mfa.security-key.origin", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Origin}},
+		{Name: "mfa.security-key.network", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Network}},
+		{Name: "mfa.security-key.action", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(r.Purpose)}},
+		{Name: "mfa.security-key.organization", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.OrganizationID}},
+		{Name: "mfa.security-key.configuration", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: identityDigest[:]}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotFields, _ := got.Fields()
+	wantFields, _ := v54.Fields()
+	if !reflect.DeepEqual(gotFields, wantFields) {
+		t.Fatal("an owner action options intent changed from v54")
+	}
+	r.Purpose, r.OrganizationID, r.FactorID = mfa.SecurityKeyFactorUpdatePurpose, "", "AAAAAAAAAAAAAAAAAAAABQ"
+	factor, err := securityKeyStepUpOptionsIntent(r, identityDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, _ := factor.Fields()
+	if len(fields) != len(wantFields)+1 || fields[len(fields)-1].Name != "mfa.security-key.target" || fields[len(fields)-1].Value.Text != string(r.FactorID) {
+		t.Fatal("a factor-management intent does not name exactly its target")
 	}
 }

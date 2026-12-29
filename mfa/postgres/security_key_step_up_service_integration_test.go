@@ -24,6 +24,7 @@ import (
 	"github.com/faustbrian/go-identity/mfa"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // securityKeyStepUpTestPrimary is a labeled test adapter for the consumer's
@@ -73,6 +74,13 @@ type securityKeyStepUpFixture struct {
 // storage and selects the step-up service over the same native owners.
 func newSecurityKeyStepUpFixture(t *testing.T) *securityKeyStepUpFixture {
 	t.Helper()
+	return newSecurityKeyStepUpFixtureWith(t, true, true)
+}
+
+// newSecurityKeyStepUpFixtureWith selects whether the v55/v56 target storage
+// is installed and whether factor-management proofs are selected.
+func newSecurityKeyStepUpFixtureWith(t *testing.T, targets, factorUpdate bool) *securityKeyStepUpFixture {
+	t.Helper()
 	f, enrollment, _ := newSecurityKeyEnrollmentServiceFixture(t)
 	options, err := enrollment.BeginEnrollment(f.ctx, securityKeyServiceOptionsRequest(t, "enroll"))
 	if err != nil || options.Outcome != identity.CommitOutcomeCommitted {
@@ -94,6 +102,9 @@ func newSecurityKeyStepUpFixture(t *testing.T) *securityKeyStepUpFixture {
 	if _, err := f.pool.Raw().Exec(f.ctx, securityKeyStepUpProofSQL); err != nil {
 		t.Fatal("step-up proof storage", err)
 	}
+	if targets {
+		installSecurityKeyStepUpTargets(t, f.ctx, f.pool)
+	}
 	private := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x41}, ed25519.SeedSize))
 	signing, err := NewFactorVerificationSigningKey("step-up-v1", private)
 	if err != nil {
@@ -106,6 +117,7 @@ func newSecurityKeyStepUpFixture(t *testing.T) *securityKeyStepUpFixture {
 		ConfigurationID: "security-key-step-up", PolicyID: "security-key-step-up", PolicyVersion: 1, MaximumDuration: c.MaximumDuration,
 		Coordinator: c.Coordinator, RequestKeys: c.RequestKeys, Protocol: c.Protocol, Store: c.Store, Primary: primary,
 		OrganizationActions: []auth.Purpose{"identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer"},
+		FactorUpdate:        factorUpdate,
 		SigningKey:          signing, VerificationKeys: map[string]ed25519.PublicKey{"step-up-v1": public},
 		Issuer: "reference", Environment: "test", Audience: "reference-mfa", TTL: 5 * time.Minute, Risk: c.Risk, Counters: c.Counters,
 	})
@@ -113,6 +125,25 @@ func newSecurityKeyStepUpFixture(t *testing.T) *securityKeyStepUpFixture {
 		t.Fatal(err)
 	}
 	return &securityKeyStepUpFixture{securityKeyEnrollmentFixture: f, service: service, primary: primary, signer: signer, keyID: keyID, handle: handle, public: public}
+}
+
+// installSecurityKeyStepUpTargets applies the v55 expand and v56 validate
+// steps exactly as the migration source returns them.
+func installSecurityKeyStepUpTargets(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	for _, sql := range []string{securityKeyStepUpTargetSQL, securityKeyStepUpTargetValidateSQL} {
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal("step-up target storage", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func securityKeyStepUpCaller(verify bool) authorization.DecisionContext {
@@ -161,6 +192,49 @@ func (f *securityKeyStepUpFixture) verify(t *testing.T, command string, options 
 	t.Helper()
 	return f.service.StepUpVerify(f.ctx, mfa.SecurityKeyStepUpVerifyRequest{TenantID: "tenant-a", CommandID: securityKeyServiceCommand(t, command), OptionsCommandID: options, Response: response, Session: securityKeyStepUpBearer(t), CSRFToken: securityKeyStepUpCSRF(t),
 		Purpose: action, OrganizationID: organization, Caller: securityKeyStepUpCaller(true), Origin: "https://login.example.com", Network: "127.0.0.1"})
+}
+
+// optionsFactor and verifyFactor run a factor-management step-up bound to
+// factor.
+func (f *securityKeyStepUpFixture) optionsFactor(t *testing.T, key string, factor mfa.FactorID) (mfa.SecurityKeyStepUpOptionsResult, string, error) {
+	t.Helper()
+	out, err := f.service.StepUpOptions(f.ctx, mfa.SecurityKeyStepUpOptionsRequest{TenantID: "tenant-a", IdempotencyKey: securityKeyServiceKey(t, key), Session: securityKeyStepUpBearer(t), CSRFToken: securityKeyStepUpCSRF(t),
+		Purpose: mfa.SecurityKeyFactorUpdatePurpose, FactorID: factor, Caller: securityKeyStepUpCaller(false), Origin: "https://login.example.com", Network: "127.0.0.1"})
+	if err != nil || out.Replayed {
+		return out, "", err
+	}
+	var challenge string
+	if terr := out.Options.TransferJSON(f.ctx, func(_ context.Context, b []byte) error {
+		var wire struct {
+			PublicKey struct {
+				Challenge string `json:"challenge"`
+			} `json:"publicKey"`
+		}
+		if err := json.Unmarshal(b, &wire); err != nil {
+			return err
+		}
+		challenge = wire.PublicKey.Challenge
+		return nil
+	}); terr != nil || challenge == "" {
+		t.Fatal("step-up challenge delivery", terr)
+	}
+	return out, challenge, nil
+}
+
+func (f *securityKeyStepUpFixture) verifyFactor(t *testing.T, command string, options identity.CommandID, factor mfa.FactorID, response []byte) (mfa.SecurityKeyStepUpVerifyResult, error) {
+	t.Helper()
+	return f.service.StepUpVerify(f.ctx, mfa.SecurityKeyStepUpVerifyRequest{TenantID: "tenant-a", CommandID: securityKeyServiceCommand(t, command), OptionsCommandID: options, Response: response, Session: securityKeyStepUpBearer(t), CSRFToken: securityKeyStepUpCSRF(t),
+		Purpose: mfa.SecurityKeyFactorUpdatePurpose, FactorID: factor, Caller: securityKeyStepUpCaller(true), Origin: "https://login.example.com", Network: "127.0.0.1"})
+}
+
+// factorID reads the enrolled key's confirmed factor ID.
+func (f *securityKeyStepUpFixture) factorID(t *testing.T) mfa.FactorID {
+	t.Helper()
+	var id string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT factor_id FROM identity_mfa.security_key_factors WHERE tenant_id='tenant-a' AND user_id='user-a'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return mfa.FactorID(id)
 }
 
 // assertion is a genuine user-verified ES256 assertion by the enrolled key.
