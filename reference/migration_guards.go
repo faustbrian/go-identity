@@ -1,5 +1,7 @@
 package reference
 
+import migrations "github.com/faustbrian/go-migrations/v3"
+
 // Presence guards describe newly introduced catalog identities, not SQL or an
 // alternate executor. Each guard is checked only when its selected native step
 // has no ledger record. Replaced objects are deliberately not new identities:
@@ -41,5 +43,53 @@ func sharedSuffixGuards(riskSchema string) []migrationGuard {
 		{version: 1258, schema: "identity", tables: []string{"delivery_reconciliation_checkpoints"}},
 		{version: 1259, schema: "identity", tables: []string{"delivery_reconciliation_commands"}},
 		{version: 1260, schema: "identity", tables: []string{"delivery_reconciliation_queries", "delivery_reconciliation_cursors"}, functions: []string{"delivery_reconciliation_cursor_cleanup"}},
+	}
+}
+
+// sharedTriggerGuards are the immutability and lifecycle triggers the shared
+// identity history installs, each with the exact function, timing, events
+// and columns its step creates. A trigger a later composing step redefines
+// is not guarded here; see the [reviewed] trigger guard allowlist.
+func sharedTriggerGuards() []migrationGuard {
+	guard := func(version migrations.Version, triggers ...migrationTrigger) migrationGuard {
+		return migrationGuard{version: version, schema: "identity", triggers: triggers}
+	}
+	return []migrationGuard{
+		guard(5, migrationTrigger{table: "commands", name: "identity_command_plan_immutable", function: "guard_command_plan", before: true, row: true, update: true, columns: []string{"command_plan"}}),
+		guard(6,
+			migrationTrigger{table: "attribute_schemas", name: "identity_attribute_schema_immutable", function: "guard_attribute_schema", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "attribute_schemas", name: "identity_attribute_schema_no_truncate", function: "guard_attribute_schema", before: true, truncate: true}),
+		guard(1017, migrationTrigger{table: "request_key_namespaces", name: "request_key_namespace_immutable", function: "request_key_immutable", before: true, update: true, del: true, truncate: true}),
+		guard(1250,
+			migrationTrigger{table: "delivery_intents", name: "identity_delivery_immutable", function: "delivery_intent_immutable", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "delivery_intents", name: "identity_delivery_no_truncate", function: "delivery_intent_immutable", before: true, truncate: true}),
+		guard(1252,
+			migrationTrigger{table: "delivery_policy_profiles", name: "identity_delivery_policy_immutable", function: "guard_delivery_policy_profiles", before: true, update: true, del: true},
+			migrationTrigger{table: "delivery_policy_profiles", name: "identity_delivery_policy_no_truncate", function: "guard_delivery_policy_profiles", before: true, truncate: true}),
+		guard(1253,
+			migrationTrigger{table: "delivery_admission_namespaces", name: "identity_delivery_namespace_immutable", function: "guard_delivery_policy_profiles", before: true, update: true, del: true},
+			migrationTrigger{table: "delivery_admission_namespaces", name: "identity_delivery_namespace_no_truncate", function: "guard_delivery_policy_profiles", before: true, truncate: true},
+			migrationTrigger{table: "delivery_keyed_commands", name: "identity_delivery_keyed_immutable", function: "guard_delivery_policy_profiles", before: true, update: true, del: true},
+			migrationTrigger{table: "delivery_keyed_commands", name: "identity_delivery_keyed_no_truncate", function: "guard_delivery_policy_profiles", before: true, truncate: true}),
+		guard(1254, migrationTrigger{table: "delivery_intents", name: "identity_delivery_status_version", function: "delivery_status_version", before: true, row: true, insert: true, update: true}),
+		guard(1255,
+			migrationTrigger{table: "delivery_cancellations", name: "identity_delivery_cancellation_immutable", function: "delivery_cancellation_immutable", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "delivery_cancellations", name: "identity_delivery_cancellation_no_truncate", function: "delivery_cancellation_immutable", before: true, truncate: true}),
+		guard(1256,
+			migrationTrigger{table: "delivery_receipts", name: "identity_delivery_receipt_immutable", function: "delivery_receipt_immutable", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "delivery_receipts", name: "identity_delivery_receipt_no_truncate", function: "delivery_receipt_immutable", before: true, truncate: true}),
+		guard(1257,
+			migrationTrigger{table: "delivery_receipt_commands", name: "identity_delivery_receipt_command_immutable", function: "delivery_receipt_immutable", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "delivery_receipt_commands", name: "identity_delivery_receipt_command_no_truncate", function: "delivery_receipt_immutable", before: true, truncate: true}),
+		guard(1258,
+			migrationTrigger{table: "delivery_reconciliation_checkpoints", name: "identity_delivery_reconciliation_immutable", function: "delivery_receipt_immutable", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "delivery_reconciliation_checkpoints", name: "identity_delivery_reconciliation_no_truncate", function: "delivery_receipt_immutable", before: true, truncate: true}),
+		guard(1259,
+			migrationTrigger{table: "delivery_reconciliation_commands", name: "identity_delivery_reconciliation_command_immutable", function: "delivery_receipt_immutable", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "delivery_reconciliation_commands", name: "identity_delivery_reconciliation_command_no_truncate", function: "delivery_receipt_immutable", before: true, truncate: true}),
+		guard(1260,
+			migrationTrigger{table: "delivery_intents", name: "identity_delivery_reconciliation_cursor_cleanup", function: "delivery_reconciliation_cursor_cleanup", row: true, update: true, columns: []string{"state"}},
+			migrationTrigger{table: "delivery_reconciliation_queries", name: "identity_delivery_reconciliation_query_immutable", function: "delivery_receipt_immutable", before: true, row: true, update: true, del: true},
+			migrationTrigger{table: "delivery_reconciliation_queries", name: "identity_delivery_reconciliation_query_no_truncate", function: "delivery_receipt_immutable", before: true, truncate: true}),
 	}
 }

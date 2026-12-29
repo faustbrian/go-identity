@@ -643,6 +643,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		{version: 1, schema: "identity"}, {version: 1000, schema: s.state.config.Schema},
 	}}
 	shared.guards = append(shared.guards, sharedSuffixGuards(s.state.config.Schema)...)
+	shared.guards = append(shared.guards, sharedTriggerGuards()...)
 	if s.state.features != nil && s.state.features.migrations.magicTOTP && s.state.features.verificationSessionLineage != VerificationBeforeMFA {
 		shared.guards = append(shared.guards, migrationGuard{version: 1019, schema: "identity", columns: []string{"commands.preparation_declaration"}})
 	}

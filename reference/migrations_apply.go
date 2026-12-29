@@ -431,7 +431,8 @@ func discoverOwnedMigrations(ctx context.Context, owned *migrationdb.CommandSess
 
 func guardCatalogIdentities(g migrationGuard) []migrationdb.CatalogIdentity {
 	var result []migrationdb.CatalogIdentity
-	if len(g.tables) == 0 && len(g.columns) == 0 && len(g.functions) == 0 && len(g.constraints) == 0 {
+	// A trigger-only guard names objects, so it never claims its schema.
+	if len(g.tables) == 0 && len(g.columns) == 0 && len(g.functions) == 0 && len(g.constraints) == 0 && len(g.triggers) == 0 {
 		result = append(result, migrationdb.CatalogIdentity{Kind: migrationdb.CatalogSchema, Schema: g.schema})
 	}
 	for _, name := range g.tables {
