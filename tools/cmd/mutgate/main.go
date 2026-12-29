@@ -21,6 +21,10 @@
 //
 //	module/file.go:Func@function:MUTATOR#N  kind  reviewer  reviewed  expires  reason
 //
+// The root module, ".", writes file.go:Func@function:MUTATOR#N with no
+// prefix. A module owns no ID whose file sits in a nested module's
+// directory, root or not.
+//
 // Func is the enclosing function, or Type.Method, and function the first 8
 // hex digits of the SHA-256 of its trimmed, non-blank lines, as in the
 // coverage anchors, so any edit to Func makes the entry stale and forces a
@@ -178,7 +182,7 @@ func runShard(root, module, dispositionsFile, exclusionsFile, coverageFile, repo
 		return nil, nil, err
 	}
 	defer file.Close()
-	entries, err := readDispositions(file, module)
+	entries, err := readDispositions(file, root, module)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -188,7 +192,7 @@ func runShard(root, module, dispositionsFile, exclusionsFile, coverageFile, repo
 			return nil, nil, err
 		}
 		for id := range entries {
-			path, _, _ := strings.Cut(strings.TrimPrefix(id, module+"/"), ":")
+			path, _ := moduleFile(root, module, id)
 			if !sh.holds(groups, path) {
 				delete(entries, id)
 			}
@@ -330,7 +334,7 @@ func excludedBlock(blocks []coveredBlock, path string, line, column int) (anchor
 }
 
 // readDispositions keeps the module's entries, keyed by stable ID.
-func readDispositions(r io.Reader, module string) (map[string]disposition, error) {
+func readDispositions(r io.Reader, root, module string) (map[string]disposition, error) {
 	entries := map[string]disposition{}
 	scanner := bufio.NewScanner(r)
 	for line := 1; scanner.Scan(); line++ {
@@ -357,7 +361,7 @@ func readDispositions(r io.Reader, module string) (map[string]disposition, error
 		if !expiry.After(reviewed) {
 			return nil, fmt.Errorf("disposition line %d expires before it was reviewed", line)
 		}
-		if !strings.HasPrefix(id, module+"/") {
+		if _, owned := moduleFile(root, module, id); !owned {
 			continue
 		}
 		if _, repeated := entries[id]; repeated {
@@ -366,6 +370,30 @@ func readDispositions(r io.Reader, module string) (map[string]disposition, error
 		entries[id] = disposition{line: line, kind: kind, reviewer: reviewer, reviewed: reviewed, expiry: expiry}
 	}
 	return entries, scanner.Err()
+}
+
+// moduleFile returns the module-relative path of the file a disposition ID
+// names, and whether module owns that file. The root module, ".", writes
+// its IDs without a prefix; any other module writes module/ first. A module
+// owns an ID only when no directory between its own and the file's holds a
+// go.mod: a module nested inside it, as risk/valkey is inside risk, owns
+// that file instead.
+func moduleFile(root, module, id string) (string, bool) {
+	path, _, _ := strings.Cut(id, ":")
+	rel := path
+	if module != "." {
+		var ok bool
+		if rel, ok = strings.CutPrefix(path, module+"/"); !ok {
+			return "", false
+		}
+	}
+	base := filepath.Join(root, filepath.FromSlash(module))
+	for dir := filepath.Dir(filepath.FromSlash(rel)); dir != "." && dir != string(filepath.Separator); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(base, dir, "go.mod")); err == nil {
+			return "", false
+		}
+	}
+	return rel, true
 }
 
 // stableID builds module/file.go:Func@function:MUTATOR#N from gremlins' ID

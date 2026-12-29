@@ -329,3 +329,55 @@ func TestShardExcludesCoverEveryFileOnce(t *testing.T) {
 		}
 	}
 }
+
+// The root module's IDs carry no prefix: "." owns every entry outside a
+// nested module's directory, and every module, root or not, cedes the
+// entries of a module nested inside it.
+func TestReadDispositionsOwnsRootModuleEntries(t *testing.T) {
+	root := t.TempDir()
+	for path, text := range map[string]string{
+		"go.mod":             "module example.com/root\n",
+		"code.go":            "package root\n",
+		"sub/plain.go":       "package sub\n",
+		"nested/go.mod":      "module example.com/nested\n",
+		"nested/x.go":        "package nested\n",
+		"risk/go.mod":        "module example.com/risk\n",
+		"risk/x.go":          "package risk\n",
+		"risk/valkey/go.mod": "module example.com/risk/valkey\n",
+		"risk/valkey/y.go":   "package valkey\n",
+	} {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := strings.Join([]string{
+		"code.go:F@00000000:CONDITIONALS_BOUNDARY#1 equivalent reviewer-a 2026-12-01 2027-03-01 root file",
+		"sub/plain.go:G@00000000:CONDITIONALS_BOUNDARY#1 equivalent reviewer-a 2026-12-01 2027-03-01 root package directory",
+		"nested/x.go:H@00000000:CONDITIONALS_BOUNDARY#1 equivalent reviewer-a 2026-12-01 2027-03-01 nested module",
+		"risk/x.go:I@00000000:CONDITIONALS_BOUNDARY#1 equivalent reviewer-a 2026-12-01 2027-03-01 outer module",
+		"risk/valkey/y.go:J@00000000:CONDITIONALS_BOUNDARY#1 equivalent reviewer-a 2026-12-01 2027-03-01 module nested in a module",
+	}, "\n") + "\n"
+	for module, want := range map[string][]string{
+		".":           {"code.go:F@00000000:CONDITIONALS_BOUNDARY#1", "sub/plain.go:G@00000000:CONDITIONALS_BOUNDARY#1"},
+		"nested":      {"nested/x.go:H@00000000:CONDITIONALS_BOUNDARY#1"},
+		"risk":        {"risk/x.go:I@00000000:CONDITIONALS_BOUNDARY#1"},
+		"risk/valkey": {"risk/valkey/y.go:J@00000000:CONDITIONALS_BOUNDARY#1"},
+	} {
+		entries, err := readDispositions(strings.NewReader(lines), root, module)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(entries))
+		for id := range entries {
+			got = append(got, id)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("module %q owns %q, want %q", module, got, want)
+		}
+	}
+}
