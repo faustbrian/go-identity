@@ -22,11 +22,11 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-// referencePhoneSigninPolicy admits the phone sign-in actions. With
-// anonymization composed it delegates the anonymization actions to that
-// graph's policy, as the phone reset policy does.
+// referencePhoneSigninPolicy admits the phone sign-in and removal operations;
+// every other decision goes to the username policy, which defers to next.
 type referencePhoneSigninPolicy struct {
 	anonymization *referenceUserAnonymizationPolicy
+	next          authorization.Service
 }
 
 func (p referencePhoneSigninPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
@@ -42,7 +42,7 @@ func (p referencePhoneSigninPolicy) Decide(ctx context.Context, c authorization.
 	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" && (c.Request.Action == "identity.phone.password-signin" || c.Request.Action == "identity.phone.password-signin.recover" || c.Request.Action == "identity.phone.signin" || c.Request.Action == "identity.phone.signin.recover") {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
-	return (referenceUsernamePolicy{}).Decide(ctx, c)
+	return (referenceUsernamePolicy{next: p.next}).Decide(ctx, c)
 }
 
 func TestReferencePostgresPhonePasswordSigninHTTPS(t *testing.T) {
@@ -127,10 +127,10 @@ func proveReferencePhonePasswordHTTPS(t *testing.T, ctx context.Context, f liveS
 		body["password"] = "synthetic-registration-password"
 		r, wire = call("/v1/phone/password-signin", body, original, "")
 		var out passwordhttp.SigninResponse
-		if r.StatusCode != 200 || json.Unmarshal(wire, &out) != nil || !out.SignedIn || out.CommitOutcome != "committed" || out.Recovery == nil || len(r.Cookies()) != 1 || r.Header.Get("X-CSRF-Token") == "" {
+		if r.StatusCode != 200 || json.Unmarshal(wire, &out) != nil || !out.SignedIn || out.CommitOutcome != "committed" || out.Recovery == nil || len(referenceSessionCookies(r.Cookies())) != 1 || r.Header.Get("X-CSRF-Token") == "" {
 			t.Fatal("verified phone/password did not deliver its original session", r.StatusCode, out.Error)
 		}
-		cookie, csrf := r.Cookies(), r.Header.Get("X-CSRF-Token")
+		cookie, csrf := referenceSessionCookies(r.Cookies()), r.Header.Get("X-CSRF-Token")
 		if !cookie[0].Secure || !cookie[0].HttpOnly || cookie[0].Path != "/" || cookie[0].Domain != "" || (cookie[0].MaxAge > 0) != remember || !readSession(cookie) {
 			t.Fatal("phone session lost native read or browser/persistent cookie policy")
 		}

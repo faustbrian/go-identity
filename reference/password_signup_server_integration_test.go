@@ -766,6 +766,15 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCEmail         bool
 	oauthConfidentialOIDCPhone         bool
 	oauthConfidentialOIDCLogout        bool
+	// oauthConfidentialOIDCLogoutUsername proves RP-initiated logout from a
+	// username/password session; it needs username and the logout issuer.
+	oauthConfidentialOIDCLogoutUsername bool
+	// oauthConfidentialOIDCLogoutPhone proves RP-initiated logout from a
+	// verified-phone/password session; it needs phone password and the issuer.
+	oauthConfidentialOIDCLogoutPhone bool
+	// oauthConfidentialOIDCLogoutMFA proves that identifier password TOTP
+	// completion delivers the readable logout synchronizer.
+	oauthConfidentialOIDCLogoutMFA bool
 	// oauthConfidentialOIDCTOTP runs the managed confidential OIDC flow and
 	// its RP-initiated logout from a genuine password/TOTP session; a separate
 	// single-factor user registers the client.
@@ -1278,6 +1287,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.usernameTOTPOnly = extensions.usernameTOTPOnly
 	f.usernameTOTPWithdrawal = extensions.usernameTOTPWithdrawal
 	f.usernameTOTPPersistent = extensions.usernameTOTPPersistent
+	f.oidcLogoutMFACookie = extensions.oauthConfidentialOIDCLogoutMFA
 	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.canonicalSessionFamilyCache != nil || extensions.sessionCookieCompanion != nil && extensions.sessionCookieCompanion.persistent
 	f.passwordTOTPRefreshCheck = extensions.passwordTOTPRefreshCheck
 	f.passwordTOTPSessionRefresh = extensions.passwordTOTPSessionRefresh
@@ -1712,7 +1722,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = &otpSigninFactorChangePolicy{pool: f.pool}
 	}
 	if extensions.username {
-		selectedAuthorization = referenceUsernamePolicy{}
+		// With the OIDC issuer selected, the username policy defers every
+		// other decision to the issuer's policy, so its manager can register
+		// clients.
+		var next authorization.Service
+		if oidcManager != nil {
+			next = oidcManager
+		}
+		selectedAuthorization = referenceUsernamePolicy{next: next}
 	}
 	if captcha := extensions.usernameSignupCaptcha; captcha != nil {
 		selectedAuthorization = captcha.authorizer()
@@ -1721,7 +1738,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceUsernameSigninCaptchaPolicy{checks: &captcha.checks}
 	}
 	if extensions.phonePassword || extensions.phoneOTP != "" {
-		selectedAuthorization = referencePhoneSigninPolicy{anonymization: userAnonymizationPolicy}
+		// As for username: defer decisions it doesn't own to the issuer's
+		// policy when the OIDC issuer is selected.
+		var next authorization.Service
+		if oidcManager != nil {
+			next = oidcManager
+		}
+		selectedAuthorization = referencePhoneSigninPolicy{anonymization: userAnonymizationPolicy, next: next}
 	}
 	if extensions.phoneSigninCaptcha != nil {
 		selectedAuthorization = referencePhoneSigninCaptchaPolicy{checks: &extensions.phoneSigninCaptcha.checks}
@@ -6507,7 +6530,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.username {
 		if extensions.usernameTOTP {
 			f.usernamePrimaryRecovery = func(challenge passwordhttp.SigninResponse, cookies []*http.Cookie) {
-				proveReferenceUsernamePrimaryRecovery(t, ctx, c, deps, worker, challenge, cookies, workerConfigs[1:]...)
+				compose := func() (reference.StoreSet, error) { return reference.ComposeStores(c, deps) }
+				if extensions.oauthConfidentialOIDCLogout {
+					compose = func() (reference.StoreSet, error) {
+						return reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
+					}
+				}
+				proveReferenceUsernamePrimaryRecovery(t, ctx, c, compose, worker, challenge, cookies, workerConfigs[1:]...)
 			}
 		}
 		targets := []struct{ table, constraint string }{{"identity.registration_bindings", "identity_registration_purpose_v3"}, {"identity_mfa.factor_authorities", "factor_authorities_initialized_purpose_v3"}, {"session_store.session_issuances", "session_issuances_purpose_username_v1"}}
@@ -7632,6 +7661,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						fixture.provePhone(t, ctx, f, features, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user, current, currentCSRF, readSession)
 						return
 					}
+					if extensions.oauthConfidentialOIDCLogoutPhone {
+						// Phone verification advanced the original email
+						// session's epoch, so the email profile signs in afresh.
+						emailCookies, emailCSRF := fresh()
+						proveReferenceOIDCPhoneLogout(t, ctx, c, oidcLogout, features, client, network.URL, origin, user, emailCookies, emailCSRF, readSession, oidcManager)
+						return
+					}
 					if fixture := extensions.identifierLastLogin; fixture != nil && (!fixture.totp || fixture.fallback) && extensions.phoneSigninCaptcha == nil {
 						fixture.provePhone(t, ctx, f, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL, user)
 						return
@@ -7691,7 +7727,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin, extensions.phoneOTPSigninLocalization, extensions.phoneOTPLateIneligible)
 				}
 			}
-			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, afterVerified, extensions.phoneVerificationLocale, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)
+			// The phone journey takes the bare session credential; with the
+			// logout issuer the email sign-in also set the readable synchronizer.
+			phoneCookies := referenceSessionCookies(cookies)
+			f.config = c
+			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, phoneCookies, csrf, fresh, readSession, afterVerified, extensions.phoneVerificationLocale, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)
 			if fixture := extensions.contactPrivacyExport; fixture != nil {
 				fixture.prove(t, ctx, f, features, c, user, fresh)
 			}
@@ -7705,7 +7745,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				// Phone verification correctly invalidates its initiating session.
 				// Obtain a real new email/password session before TOTP enrollment;
 				// never revive the original session or seed factor authority.
-				currentCookies, currentCSRF := fresh()
+				signedIn, currentCSRF := fresh()
+				currentCookies := referenceSessionCookies(signedIn)
 				token, err := session.ParseToken(currentCookies[0].Value)
 				if err != nil {
 					t.Fatal(err)
@@ -7961,6 +8002,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.config = c
 		if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.username {
 			fixture.proveUsername(t, ctx, f, workers, messages, client, network.URL, origin, c.PasswordSignin.PreAuth.CallbackURL)
+			return
+		}
+		if extensions.oauthConfidentialOIDCLogoutUsername {
+			proveReferenceOIDCUsernameLogout(t, ctx, c, oidcLogout, features, workers, messages, client, network.URL, origin, oidcManager)
 			return
 		}
 		if fixture := extensions.identifierLastLogin; fixture != nil && (!fixture.totp || fixture.fallback) && extensions.usernameSigninCaptcha == nil {
@@ -8335,7 +8380,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 	}
-	if issuerOIDCSelected && !extensions.organizationDeletion && !extensions.oauthConfidentialOIDCTOTP {
+	if issuerOIDCSelected && !extensions.organizationDeletion && !extensions.oauthConfidentialOIDCTOTP && !extensions.oauthConfidentialOIDCLogoutPhone && !extensions.oauthConfidentialOIDCLogoutMFA {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if witness := extensions.oauthDynamicRegistration; witness != nil {
 				witness.prove(t, ctx, c, deps, client, origin)
@@ -8518,6 +8563,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.oauthConfidentialOIDCPhone {
+				f.config = c
 				proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, func() {
 					current, proof := fresh()
 					proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, current, proof, referenceConfidentialOIDCTrial{

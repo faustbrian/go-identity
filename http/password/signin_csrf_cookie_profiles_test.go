@@ -146,3 +146,20 @@ func TestSigninCSRFCookieProfilesRejectCollisions(t *testing.T) {
 		t.Fatal("username synchronizer selected without signin", err)
 	}
 }
+
+// Phone is the only new profile that admits a remembered-device sign-in, so
+// its readable synchronizer must not reuse the trusted-device cookie.
+func TestPhoneSigninCSRFCookieRejectsTrustedDeviceCollision(t *testing.T) {
+	p := signinCSRFProfiles()[1]
+	_, c, primary, _ := profileSignin(t, p)
+	c.MFAContinuation = true
+	c.Service = mustSelectTrustedDeviceSignin(t, primary, func(context.Context, passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+		return passwordhttp.TrustedDeviceSigninResult{}, nil
+	})
+	if _, err := passwordhttp.NewPhoneSigninFeatureWithSigninCSRFCookie(c, signinCSRFCookiePolicy(t, "__Host-identity_csrf", http.SameSiteLaxMode)); err != nil {
+		t.Fatal("distinct synchronizer refused beside a remembered-device phone sign-in", err)
+	}
+	if _, err := passwordhttp.NewPhoneSigninFeatureWithSigninCSRFCookie(c, signinCSRFCookiePolicy(t, "__Host-identity_trusted_device", http.SameSiteLaxMode)); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("phone synchronizer could overwrite the trusted-device cookie", err)
+	}
+}

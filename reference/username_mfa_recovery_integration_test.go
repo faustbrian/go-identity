@@ -23,9 +23,10 @@ import (
 
 // Restart actual composition against the original durable challenge. This is
 // primary RecoverSignin, not TOTP completion recovery or another password attempt.
-func proveReferenceUsernamePrimaryRecovery(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, worker deliverypg.WorkerConfig, challenge passwordhttp.SigninResponse, cookies []*http.Cookie, additionalWorkers ...deliverypg.WorkerConfig) {
+func proveReferenceUsernamePrimaryRecovery(t *testing.T, ctx context.Context, c reference.StoreConfiguration, compose func() (reference.StoreSet, error), worker deliverypg.WorkerConfig, challenge passwordhttp.SigninResponse, cookies []*http.Cookie, additionalWorkers ...deliverypg.WorkerConfig) {
 	t.Helper()
-	stores, err := reference.ComposeStores(c, deps)
+	// The restart composes the graph the original server selected.
+	stores, err := compose()
 	if err != nil {
 		t.Fatal("username primary recovery graph restart failed", err)
 	}

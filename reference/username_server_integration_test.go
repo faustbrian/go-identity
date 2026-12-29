@@ -32,9 +32,11 @@ import (
 	primitive "github.com/faustbrian/go-password/v2"
 )
 
-type referenceUsernamePolicy struct{}
+// referenceUsernamePolicy admits the username operations; every other
+// decision goes to next, or to the registration policy when next is nil.
+type referenceUsernamePolicy struct{ next authorization.Service }
 
-func (referenceUsernamePolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+func (p referenceUsernamePolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return authorization.Decision{}, err
 	}
@@ -48,6 +50,9 @@ func (referenceUsernamePolicy) Decide(ctx context.Context, c authorization.Decis
 		if c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.username.update" || c.Request.Action == "identity.username.update.recover") && (c.Request.Resource.Type == "identity.user" && string(c.Request.Resource.ID) == string(c.Request.Subject.ID) || c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action)) {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
+	}
+	if p.next != nil {
+		return p.next.Decide(ctx, c)
 	}
 	return (referenceRegistrationPolicy{}).Decide(ctx, c)
 }
@@ -271,7 +276,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		flow, cookies := issue("username")
 		r, data := call("POST", "/v1/username/signin", map[string]any{"flowID": string(flow.FlowID), "username": name, "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", "", cookies)
 		var out passwordhttp.SigninResponse
-		if json.Unmarshal(data, &out) != nil || out.SignedIn != want || want && (r.StatusCode != 200 || len(r.Cookies()) != 1 || r.Header.Get("X-CSRF-Token") == "") || !want && (r.StatusCode != 403 || len(r.Cookies()) != 0) {
+		if json.Unmarshal(data, &out) != nil || out.SignedIn != want || want && (r.StatusCode != 200 || len(referenceSessionCookies(r.Cookies())) != 1 || r.Header.Get("X-CSRF-Token") == "") || !want && (r.StatusCode != 403 || len(r.Cookies()) != 0) {
 			t.Fatal("username signin", r.StatusCode, out.Error)
 		}
 		var browser []*http.Cookie
@@ -322,7 +327,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	originalSignin := r
 	currentCookies, currentCSRF := append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token")
 	if f.usernameTOTP {
-		proveReferenceMFAEnrollment(t, ctx, f, features, client, base, origin, r.Cookies(), currentCSRF, signed.SessionID, false)
+		proveReferenceMFAEnrollment(t, ctx, f, features, client, base, origin, referenceSessionCookies(r.Cookies()), currentCSRF, signed.SessionID, false)
 		return
 	}
 	readSession := func(cookies []*http.Cookie, want bool) sessionhttp.GetResponse {

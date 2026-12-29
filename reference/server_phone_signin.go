@@ -49,9 +49,10 @@ func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f Featur
 	if !ok {
 		return nil, identity.InvalidInputError{Field: "reference_http_phone_signin"}
 	}
-	selectFeature := passwordhttp.NewPhoneSigninFeature
-	if _, selected := owner.(composedPhoneSigninCaptcha); selected {
-		selectFeature = passwordhttp.NewPhoneSigninFeatureWithCaptcha
+	_, captcha := owner.(composedPhoneSigninCaptcha)
+	selectFeature, err := phoneSigninFeature(captcha, s.oidcLogoutCSRFCookie())
+	if err != nil {
+		return nil, err
 	}
 	config := passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: h.preauth.Cookie, SessionCookie: h.sessionCookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: s.state.features.timeout, MFAContinuation: h.mfaContinuation}
 	s.selectIdentifierLastLoginHint(&config, PhonePasswordLoginMethod)
@@ -71,6 +72,36 @@ func (s *Server) phoneSigninFeature(network identityhttp.NetworkConfig, f Featur
 		return nil, err
 	}
 	return &feature, nil
+}
+
+// phoneSigninFeature selects the phone sign-in feature constructor. OIDC
+// logout has a distinct CSRF delivery profile, which no CAPTCHA profile
+// combines with, as for email password signin.
+func phoneSigninFeature(captcha bool, logout *session.CSRFCookiePolicy) (func(passwordhttp.SigninConfig) (identityhttp.Feature, error), error) {
+	switch {
+	case logout != nil && captcha:
+		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout_phone_profile"}
+	case logout != nil:
+		policy := *logout
+		return func(c passwordhttp.SigninConfig) (identityhttp.Feature, error) {
+			return passwordhttp.NewPhoneSigninFeatureWithSigninCSRFCookie(c, policy)
+		}, nil
+	case captcha:
+		return passwordhttp.NewPhoneSigninFeatureWithCaptcha, nil
+	default:
+		return passwordhttp.NewPhoneSigninFeature, nil
+	}
+}
+
+// oidcLogoutCSRFCookie returns the confidential OIDC issuer's selected
+// RP-initiated logout synchronizer cookie, or nil when logout is unselected.
+func (s *Server) oidcLogoutCSRFCookie() *session.CSRFCookiePolicy {
+	issuer := s.state.features.oauthConfidentialOIDC
+	if issuer == nil || issuer.transport == nil || issuer.logout == nil {
+		return nil
+	}
+	policy := issuer.logout.config.CSRFCookie
+	return &policy
 }
 
 // selectIdentifierLastLoginHint adds the browser's last-login hint to a

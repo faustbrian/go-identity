@@ -173,6 +173,9 @@ type liveStores struct {
 	usernameTOTPOnly               bool
 	usernamePrimaryRecovery        func(passwordhttp.SigninResponse, []*http.Cookie)
 	usernameTOTPPersistent         bool
+	// oidcLogoutMFACookie requires password TOTP completion to deliver the
+	// readable OIDC logout synchronizer beside the session cookie.
+	oidcLogoutMFACookie            bool
 	usernameTOTPWithdrawal         string
 	usernameTOTP                   bool
 	usernameStaleProof             bool

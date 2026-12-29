@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Username and phone password sign-in now deliver the readable OIDC logout
+  synchronizer when the confidential OIDC issuer selects RP-initiated logout,
+  so those users can confirm logout, including after password TOTP. Selecting
+  OIDC logout together with username or phone sign-in CAPTCHA is refused with
+  `reference_oauth_confidential_oidc_logout_username_profile` or
+  `reference_oauth_confidential_oidc_logout_phone_profile`. The Reference pins
+  http/password at 96c42f1c.
+
 - `SecurityKeyConfiguration.Disable` selects the account holder's own MFA
   disable over their sole confirmed security key, keeping the emailed
   password reset as the recovery path. It requires

@@ -441,6 +441,20 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		f.deviceLastLogin.issuanceProven = true
 	}
 	completedCookies, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
+	if f.oidcLogoutMFACookie {
+		readable := 0
+		for _, cookie := range response.Cookies() {
+			if cookie.Name == referenceOIDCLogoutCSRFCookie {
+				readable++
+				if cookie.HttpOnly || cookie.Value != csrf || cookie.SameSite != http.SameSiteLaxMode || !cookie.Secure || cookie.Path != "/" {
+					t.Fatal("password TOTP completion delivered an unusable logout synchronizer")
+				}
+			}
+		}
+		if readable != 1 {
+			t.Fatal("password TOTP completion did not deliver one readable logout synchronizer", readable)
+		}
+	}
 	completedCookies = trustedDevice.assertDelivery(t, ctx, f, command, factor, challenge.ChallengeID, result.SessionID, response, data)
 	sessions, err := features.Sessions()
 	if err != nil {

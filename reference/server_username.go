@@ -129,8 +129,9 @@ func (s *Server) usernameFeature(network identityhttp.NetworkConfig, f FeatureSe
 		if !ok {
 			return nil, identity.InvalidInputError{Field: "reference_http_username"}
 		}
-		if _, selected := owner.(composedUsernameSigninCaptcha); selected {
-			selectFeature = passwordhttp.NewUsernameFeatureWithSigninCaptcha
+		_, captcha := owner.(composedUsernameSigninCaptcha)
+		if selectFeature, err = usernameSigninFeature(captcha, s.oidcLogoutCSRFCookie()); err != nil {
+			return nil, err
 		}
 		config.Signin = &passwordhttp.SigninConfig{Network: network, Service: service, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(selected.preauth.Origin), CallbackURL: selected.preauth.CallbackURL, Lifetime: p.lifetime, FlowCookie: selected.preauth.Cookie, SessionCookie: selected.sessionCookie, Device: *p.device, ActorID: selected.config.ActorID, PolicyRevision: selected.config.PolicyRevision, Audience: selected.audience, Now: time.Now, MaximumDuration: s.state.features.timeout}
 		config.Signin.MFAContinuation = selected.mfaContinuation
@@ -165,6 +166,25 @@ func (s *Server) usernameFeature(network identityhttp.NetworkConfig, f FeatureSe
 	}
 	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/username", Operations: ops})
 	return &feature, err
+}
+
+// usernameSigninFeature selects the username feature constructor. OIDC logout
+// has a distinct CSRF delivery profile, which no CAPTCHA profile combines
+// with, as for email password signin.
+func usernameSigninFeature(captcha bool, logout *session.CSRFCookiePolicy) (func(passwordhttp.UsernameFeatureConfig) (identityhttp.Feature, error), error) {
+	switch {
+	case logout != nil && captcha:
+		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout_username_profile"}
+	case logout != nil:
+		policy := *logout
+		return func(c passwordhttp.UsernameFeatureConfig) (identityhttp.Feature, error) {
+			return passwordhttp.NewUsernameFeatureWithSigninCSRFCookie(c, policy)
+		}, nil
+	case captcha:
+		return passwordhttp.NewUsernameFeatureWithSigninCaptcha, nil
+	default:
+		return passwordhttp.NewUsernameFeature, nil
+	}
 }
 
 // Format redacts deployment policy and rate keys.

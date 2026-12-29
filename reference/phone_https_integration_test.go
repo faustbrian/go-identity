@@ -370,12 +370,20 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 			t.Fatal("phone verification consumer lacks original ordinary session or native device custody")
 		}
 		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: r.TLS.PeerCertificates[0].Raw})
+		// The child checks the original cookie against the graph's configured
+		// session scope, never against the cookie it was handed.
+		configured, err := f.config.Session.Native.Cookie.DeletionAttributes()
+		sameSite := map[http.SameSite]string{http.SameSiteStrictMode: "Strict", http.SameSiteLaxMode: "Lax"}[configured.SameSite]
+		if err != nil || configured.Name != "__Host-session" || sameSite == "" {
+			t.Fatal("phone verification consumer requires the graph's configured session cookie scope")
+		}
 		runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferencePhoneVerificationLoopback$",
 			"IDENTITYTEST_REFERENCE_PHONE_VERIFICATION_STDIN=1", "identitytest phone verification caller verified", struct {
 				Origin, Certificate, OriginalSessionCookie, OriginalDeviceCookie    string
+				SessionCookieSameSite                                               string
 				CSRF, RequestKey, FlowID, Number, ProofID, SendCommandID, WrongCode string
 			}{
-				Origin: origin, Certificate: string(certificate), OriginalSessionCookie: originalSession, OriginalDeviceCookie: originalDevice,
+				Origin: origin, Certificate: string(certificate), OriginalSessionCookie: originalSession, OriginalDeviceCookie: originalDevice, SessionCookieSameSite: sameSite,
 				CSRF: csrf, RequestKey: "phone-https-original", FlowID: flowID, Number: body["number"], ProofID: body["proofID"],
 				SendCommandID: string(sent.CommandID), WrongCode: completion["code"],
 			})

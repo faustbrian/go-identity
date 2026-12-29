@@ -32,6 +32,7 @@ func TestReferencePhoneVerificationLoopback(t *testing.T) {
 	}
 	var fixture struct {
 		Origin, Certificate, OriginalSessionCookie, OriginalDeviceCookie    string
+		SessionCookieSameSite                                               string
 		CSRF, RequestKey, FlowID, Number, ProofID, SendCommandID, WrongCode string
 	}
 	wire, err := io.ReadAll(io.LimitReader(os.Stdin, 16385))
@@ -47,7 +48,13 @@ func TestReferencePhoneVerificationLoopback(t *testing.T) {
 	if err != nil || !trust.AppendCertsFromPEM([]byte(fixture.Certificate)) {
 		t.Fatal("invalid Reference phone loopback trust")
 	}
-	policy, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: http.SameSiteStrictMode})
+	// The parent passes the graph's configured session scope; a missing or
+	// unknown scope is refused, never defaulted.
+	sameSite, selected := map[string]http.SameSite{"Strict": http.SameSiteStrictMode, "Lax": http.SameSiteLaxMode}[fixture.SessionCookieSameSite]
+	if !selected {
+		t.Fatal("invalid original Reference phone session scope selection")
+	}
+	policy, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: sameSite})
 	if err != nil {
 		t.Fatal("invalid original Reference phone session policy")
 	}
