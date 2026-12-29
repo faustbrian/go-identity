@@ -533,7 +533,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if c.HTTPMFADisable != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.Disable == nil || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_disable"}
 	}
-	if c.HTTPMFAFactorUpdate != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.FactorManagement == nil || c.Session == nil) {
+	if c.HTTPMFAFactorUpdate != nil && (!c.HTTPMFAFactorUpdate.SecurityKeyRemoval && (c.MFAEnrollment == nil || c.MFAEnrollment.FactorManagement == nil) || c.HTTPMFAFactorUpdate.SecurityKeyRemoval && (c.SecurityKeys == nil || c.SecurityKeys.Removal == nil) || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_factor_update"}
 	}
 	if c.HTTPMFAList != nil && (!(c.MFAEnrollment != nil && c.MFAEnrollment.Listing || c.MFAOTPEnrollment != nil && c.MFAOTPEnrollment.Listing) || c.Session == nil) {

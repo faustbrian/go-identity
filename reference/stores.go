@@ -611,7 +611,8 @@ type StoreConfiguration struct {
 	// HTTPAdminMFAReset separately exposes only the native administrative
 	// reset after independently captured approval; nil keeps Go-only.
 	HTTPAdminMFAReset *HTTPAdminMFAResetConfiguration
-	// HTTPMFAFactorUpdate independently selects native TOTP rename HTTP.
+	// HTTPMFAFactorUpdate independently selects native TOTP management HTTP,
+	// and with SecurityKeyRemoval security-key removal, alone or beside it.
 	HTTPMFAFactorUpdate *HTTPMFAFactorUpdateConfiguration
 	// HTTPMFADisable independently selects native disable HTTP, never implicitly.
 	HTTPMFADisable *HTTPMFADisableConfiguration

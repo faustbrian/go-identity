@@ -180,6 +180,13 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 		return nil, err
 	}
 	catalog = append(catalog, factors)
+	// The removal revokes sessions through the factor-update session effect,
+	// whose disposition history TOTP or OTP management may already select.
+	if s.state.features.retainSecurityKeyRemovalHistory {
+		if catalog, err = s.securityKeyRemovalSessionHistory(ctx, catalog); err != nil {
+			return nil, err
+		}
+	}
 	// Selected enrollment, or a retained history after deselection, keeps
 	// the security-key password purpose the database installed.
 	if !s.state.features.retainSecurityKeyEnrollmentHistory {
@@ -324,4 +331,39 @@ func (s StoreSet) securityKeySessionMigrationInstalled(ctx context.Context, sche
  OR EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$2 AND c.relname='sessions' AND k.conname='session_record_binding_security_key_mfa_v1')`,
 		"golib_migrations_"+securityKeySessionNamespace, schema).Scan(&installed)
 	return installed, err
+}
+
+// securityKeyRemovalSessionHistory selects the session disposition history
+// with its factor-update extension (versions 1 and 2), reusing the one TOTP
+// or OTP management already selected and adding only what it lacks.
+func (s StoreSet) securityKeyRemovalSessionHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	schema := s.state.features.migrations.passwordSigninSchema
+	if schema == "" {
+		return nil, identity.InvalidInputError{Field: "reference_security_key_removal_session_history"}
+	}
+	extension, err := (sessionpg.MFAFactorUpdateSessionMigrationSource{Schema: schema, Version: 2}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for j, existing := range catalog {
+		if existing.namespace != "identity_mfa_recovery_dispositions" {
+			continue
+		}
+		if existing.owners[2] == "" {
+			catalog[j].history = append(append(existing.history[:0:0], existing.history...), extension...)
+			catalog[j].owners = make(map[migrations.Version]ModuleID, len(existing.owners)+1)
+			for v, owner := range existing.owners {
+				catalog[j].owners[v] = owner
+			}
+			catalog[j].owners[2] = "identity/session/postgres"
+		}
+		return catalog, nil
+	}
+	dispositions, err := (sessionpg.MFARecoverySessionMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(catalog, migrationHistory{namespace: "identity_mfa_recovery_dispositions", history: append(dispositions, extension...),
+		owners: map[migrations.Version]ModuleID{1: "identity/session/postgres", 2: "identity/session/postgres"},
+		guards: []migrationGuard{{version: 1, schema: schema, tables: []string{"mfa_recovery_dispositions"}}}}), nil
 }

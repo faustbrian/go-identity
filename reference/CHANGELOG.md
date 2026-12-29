@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `HTTPMFAFactorUpdateConfiguration.SecurityKeyRemoval` no longer needs
+  TOTP management: without `MFAEnrollment.FactorManagement` the
+  factor-update route is security-key only, with no TOTP Actions and the
+  security-key relying party's origins. Security-key removal is advertised
+  apart from Actions, so TOTP Remove again requires the TOTP email removal
+  owner. The route's proof-age bound is documented as shared. The removal selects the
+  session disposition history with its factor-update extension, reusing
+  the one TOTP or OTP management selected.
+
 - `SecurityKeyConfiguration.Removal` selects the account holder's own
   security-key removal. It requires `StepUp.Native.FactorUpdate`, and
   that requires it. The graph supplies the session owner, the session

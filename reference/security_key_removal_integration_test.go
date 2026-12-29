@@ -35,26 +35,49 @@ func TestReferencePostgresSecurityKeyRemovalHTTPS(t *testing.T) {
 	}
 }
 
+// TestReferencePostgresSecurityKeyOnlyRemovalHTTPS runs the same removal
+// on a graph with security keys and no TOTP management: the factor-update
+// route is security-key only.
+func TestReferencePostgresSecurityKeyOnlyRemovalHTTPS(t *testing.T) {
+	p := &referenceSecurityKeyAssertionFixture{removal: true, removalKeysOnly: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, factorRemoval: true, securityKeyAssertion: p}, true)
+	if !p.removalProven || !p.removalReadinessProven {
+		t.Fatal("the security-key-only removal journey was not reached", p.removalProven, p.removalReadinessProven)
+	}
+}
+
 // configureReferenceSecurityKeyRemoval selects factor-management step-up
 // proofs, the removal owner with email recovery, the step-up HTTP arm for
 // identity.mfa.factor-update and the factor-update route's security-key
 // removal. The TOTP management owner the route borrows keeps email removal.
-func configureReferenceSecurityKeyRemoval(t *testing.T, c *reference.StoreConfiguration, origin string) {
+// With keysOnly no TOTP management is composed and the route is
+// security-key only.
+func configureReferenceSecurityKeyRemoval(t *testing.T, c *reference.StoreConfiguration, origin string, keysOnly bool) {
 	t.Helper()
-	if c.SecurityKeys == nil || c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil || c.HTTPMFAEnrollment == nil {
-		t.Fatal("security-key removal needs security keys, the TOTP step-up and MFA enrollment HTTP")
+	if c.SecurityKeys == nil || !keysOnly && (c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil || c.HTTPMFAEnrollment == nil) {
+		t.Fatal("security-key removal needs security keys, and beside TOTP management the TOTP step-up and MFA enrollment HTTP")
 	}
 	host, err := url.Parse(origin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	selectReferenceSecurityKeyStepUp(t, c, host, origin, nil, c.MFAEnrollment.ActiveStepUp.Audience)
+	audience, namespace, key := "reference-security-key-removal", "reference-security-key-removal-http", [32]byte{207}
+	if !keysOnly {
+		audience, namespace, key = c.MFAEnrollment.ActiveStepUp.Audience, c.HTTPMFAEnrollment.RateNamespace, c.HTTPMFAEnrollment.RateKey
+	}
+	selectReferenceSecurityKeyStepUp(t, c, host, origin, nil, audience)
 	c.SecurityKeys.StepUp.Native.FactorUpdate = true
 	c.HTTPMFASecurityKeyStepUp.Purposes = []proofauth.Purpose{mfa.SecurityKeyFactorUpdatePurpose}
 	c.SecurityKeys.Removal = &reference.SecurityKeyRemovalConfiguration{MaximumAge: 2 * time.Minute, PrimaryMaximumAge: 5 * time.Minute, EmailRecovery: true}
-	c.MFAEnrollment.FactorManagement = &mfapg.FactorUpdateConfig{MaximumAge: time.Minute, PrimaryMaximumAge: 2 * time.Minute, RemovalRecoveryPath: proofauth.RecoveryPathEmail}
-	c.HTTPMFAFactorUpdate = &reference.HTTPMFAFactorUpdateConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, RateNamespace: c.HTTPMFAEnrollment.RateNamespace, RateKey: c.HTTPMFAEnrollment.RateKey,
-		Actions: []mfa.FactorUpdateAction{mfa.Remove}, SecurityKeyRemoval: true}
+	if !keysOnly {
+		c.MFAEnrollment.FactorManagement = &mfapg.FactorUpdateConfig{MaximumAge: time.Minute, PrimaryMaximumAge: 2 * time.Minute, RemovalRecoveryPath: proofauth.RecoveryPathEmail}
+	}
+	// Security-key removal is advertised on its own; TOTP Remove is listed
+	// only beside the TOTP owner that supports it.
+	c.HTTPMFAFactorUpdate = &reference.HTTPMFAFactorUpdateConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, RateNamespace: namespace, RateKey: key, SecurityKeyRemoval: true}
+	if !keysOnly {
+		c.HTTPMFAFactorUpdate.Actions = []mfa.FactorUpdateAction{mfa.Remove}
+	}
 }
 
 // proveReferenceSecurityKeyRemovalReadiness runs after the native

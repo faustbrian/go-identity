@@ -99,7 +99,7 @@ func TestSecurityKeyStepUpHistoryFollowsRetention(t *testing.T) {
 // history is retained, and only then.
 func TestSecurityKeyRemovalHistoryFollowsRetention(t *testing.T) {
 	for _, retain := range []bool{false, true} {
-		c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", resetSchema: "session_store", global: "deployment"}
+		c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", resetSchema: "session_store", passwordSigninSchema: "session_store", global: "deployment"}
 		s := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c, securityKeys: true, otpFactorStorage: true, retainSecurityKeyStepUpHistory: true, retainSecurityKeyRemovalHistory: retain}}}
 		catalog, err := s.migrationCatalog(t.Context())
 		if err != nil {
@@ -122,6 +122,29 @@ func TestSecurityKeyRemovalHistoryFollowsRetention(t *testing.T) {
 		if found != map[bool]int{false: 0, true: 3}[retain] {
 			t.Fatal("removal history did not follow retention", retain, found)
 		}
+		// The removal's session effect brings its disposition history,
+		// through the factor-update extension.
+		dispositions := false
+		for _, h := range catalog {
+			if h.namespace == "identity_mfa_recovery_dispositions" {
+				dispositions = h.owners[1] == "identity/session/postgres" && h.owners[2] == "identity/session/postgres"
+			}
+		}
+		if dispositions != retain {
+			t.Fatal("the removal's session disposition history did not follow retention", retain)
+		}
+	}
+}
+
+// A graph that retains the removal history without password sign-in has no
+// session schema for the removal's session disposition history, so its
+// catalog refuses rather than guessing one.
+func TestSecurityKeyRemovalHistoryNeedsPasswordSigninSessions(t *testing.T) {
+	c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", resetSchema: "session_store", global: "deployment"}
+	s := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c, securityKeys: true, otpFactorStorage: true, retainSecurityKeyStepUpHistory: true, retainSecurityKeyRemovalHistory: true}}}
+	var invalid identity.InvalidInputError
+	if catalog, err := s.migrationCatalog(t.Context()); !errors.As(err, &invalid) || invalid.Field != "reference_security_key_removal_session_history" || catalog != nil {
+		t.Fatal("a removal history without password sign-in sessions was composed", err)
 	}
 }
 

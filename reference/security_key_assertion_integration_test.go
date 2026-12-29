@@ -89,6 +89,9 @@ type referenceSecurityKeyAssertionFixture struct {
 	// route on the first security-key session instead of the session
 	// journeys, after proving initialization waits for validated storage.
 	removal, removalProven, removalReadinessProven bool
+	// removalKeysOnly, with removal, composes no TOTP management: the
+	// factor-update route is security-key only.
+	removalKeysOnly bool
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
