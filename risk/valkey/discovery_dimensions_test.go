@@ -157,6 +157,13 @@ func TestHistoryWithReorderedDimensionsIsRefused(t *testing.T) {
 // "discovery" namespace and returns the lease, history and journal reader.
 func discoveryHistory(t *testing.T, command risk.CounterCommand) (risk.VelocityLease, risk.VelocityHistory, risk.VelocityJournalVerifier) {
 	t.Helper()
+	return discoveryHistoryWith(t, command, func(*risk.VelocityHistoryBinding) {})
+}
+
+// discoveryHistoryWith is discoveryHistory with the journal facts changed by
+// mutate before the issuer authenticates them.
+func discoveryHistoryWith(t *testing.T, command risk.CounterCommand, mutate func(*risk.VelocityHistoryBinding)) (risk.VelocityLease, risk.VelocityHistory, risk.VelocityJournalVerifier) {
+	t.Helper()
 	replay, err := risk.NewVelocityReplayIdentity("discovery", bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -176,11 +183,28 @@ func discoveryHistory(t *testing.T, command risk.CounterCommand) (risk.VelocityL
 		facts.Targets = append(facts.Targets, risk.CounterTarget{Dimension: target.Dimension, Keys: slices.Clone(target.Keys)})
 		facts.Snapshot = append(facts.Snapshot, risk.Counter{Kind: string(target.Dimension), Value: 1, ObservedAt: b.PreparedAt, WindowStartedAt: b.PreparedAt, WindowExpiresAt: b.PreparedAt.Add(b.Window)})
 	}
+	mutate(&facts)
 	history, err := issuer.History(lease, facts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return lease, history, reader
+}
+
+// Journal history may carry any alias text risk accepts, but only a native
+// counter key this layout can address is planned; anything else is refused.
+func TestHistoryRefusesAnAliasThatIsNotANativeCounterKey(t *testing.T) {
+	on, key, command := discoveryFixture(t)
+	layout, err := newCommandLayout("discovery", bytes.Repeat([]byte{1}, 32), on, []risk.CounterDigestKey{key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, history, reader := discoveryHistoryWith(t, command, func(b *risk.VelocityHistoryBinding) {
+		b.Targets[0].Keys[0].Encoded = "not-a-counter-key"
+	})
+	if _, _, err := layout.history(context.Background(), reader, lease, history); !errors.Is(err, risk.ErrInvalidCounterCommand) {
+		t.Fatal("an alias that is not a native counter key was planned", err)
+	}
 }
 
 // Discovery history recorded while passkey discovery was on still restores

@@ -103,6 +103,15 @@ func TestPublicVelocityOwnerConstructionAndShutdown(t *testing.T) {
 	if _, err := owner.OwnedCounterStore(context.Background(), velocity.Journal{}); err == nil {
 		t.Fatal("zero primary connection accepted")
 	}
+	// A layout of another deployment namespace cannot plan this lease's keys.
+	elsewhere := f.owner
+	elsewhere.layout, err = newCommandLayout("elsewhere", bytes.Repeat([]byte{1}, 32), f.owner.layout.policy, f.owner.layout.keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (VelocityRecovery{state: &elsewhere}).OwnedCounterStore(context.Background(), journal); !errors.Is(err, risk.ErrInvalidVelocityRecovery) {
+		t.Fatal("a lease of another namespace built a store", err)
+	}
 	for _, value := range []any{credential, config, owner, store} {
 		if strings.Contains(fmt.Sprintf("%+v", value), "fixture-password") {
 			t.Fatal("public custody leaked")

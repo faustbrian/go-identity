@@ -133,9 +133,17 @@ risk/valkey/publication.go:ownedRecovery.publish@eacca91e+2#4f7f7a60.2  ownedRec
 risk/valkey/recovery.go:recoveryArguments@fc5e1375+2#e94278f3  commandArguments of a history plan that validVelocityHistory, history and plan already bounded
 risk/valkey/recovery.go:nativeTransport.confirmNoncommit@bcf77161+2#99acbdb1  commandArguments of a history plan that validVelocityHistory, history and plan already bounded
 risk/valkey/mutation.go:commandArguments@129c4777+2#bc5fc14e.4  prepare and history give every target the same alias count; dimensions are canonical constants
-risk/valkey/dispatch.go:mutationDispatcher.mutate@87649b71+2#e059760e.3  mutationArguments of a plan prepare produced, with the covered marker the only production caller builds for the same epoch
 risk/valkey/mutation.go:mutationArguments@f529a6d6+2#bc5fc14e  the only production caller passes the covered marker built for this epoch, at most about 283 bytes
 risk/valkey/reply.go:decodeMutationReply@a5fe9f99+2#dd6de043.5  NewCounterResult of a prepared command with no snapshot cannot fail
 risk/valkey/reply.go:decodeMutationReply@a5fe9f99+2#dd6de043.9  NewCounterResult of a prepared command with a snapshot committedSnapshot already shape-checked cannot fail
+risk/valkey/dispatch.go:mutationDispatcher.mutate@87649b71+2#e059760e.3  mutationArguments of a plan prepare produced, with the covered marker the only production caller builds for the same epoch
 risk/valkey/dispatch.go:mutationDispatcher.mutate@87649b71+2#d542c23b  NewCounterResult of a prepared command with no snapshot cannot fail
 risk/valkey/native.go:nativeTransport.open@f618f3b8+3#4672d288.3  AUTH and HELLO with a credential bounded to 128 and 4096 bytes are within the request bounds
+risk/valkey/native.go:nativeConnection.eval@bb701e8f+2#8081a3bb.1  every EVAL call site's largest request fits the native wire bound (TestEveryEvalRequestFitsTheWireBound), so encoding cannot refuse
+risk/valkey/native.go:nativeTransport.finishExecution@8d694c64+2#5e64009a  a held cell was received from slots, whose capacity is the pool size and only holders send to, so returning it cannot find the channel full
+risk/valkey/current_check.go:ownedRecovery.checkCurrentMarkerAt@e78fd324+2#852df8e0  both reads return the binding of the same immutable chain closure handle, so the post-read binding always equals the first
+risk/valkey/owned_history.go:commandLayout.history@fd925c7f+2#81109bd5.2  reader.History just verified this exact lease with the same verifier, so reading its binding cannot fail
+risk/valkey/owned_recovery.go:ownedRecovery.fence@e193a3bf+2#0c4188ec  risk issues no lease whose expiry is not a positive whole microsecond, and an issued lease's epoch and owner are nonzero, so the previous lease's marker always forms
+risk/valkey/owned_recovery.go:ownedRecovery.restore@1c178def+2#349fb1d1.2  layout.history just verified this exact lease with the same reader, so reading its binding cannot fail
+risk/valkey/global_compromise_checkpoint.go:VelocityRecovery.CheckpointGlobalCompromise@38fad840+2#fdef8838  the observation was released by this owner's own issuer for a parsed cascade, and its paired verifier returns that observation's nonzero epoch, tenant and time
+risk/valkey/velocity_owner.go:VelocityRecovery.OwnedCounterStore@67853970+2#e94278f3.4  the native was bound from this same journal and the transport timeout is at most ten seconds, so NewStore's namespace, journal and timeout checks always pass
