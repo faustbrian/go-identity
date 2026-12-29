@@ -2,6 +2,7 @@ package mfapostgres
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -93,5 +94,71 @@ func TestStoredFactorUpdateOutputMirrorsItsOutput(t *testing.T) {
 		if o, s := output.Field(i), stored.Field(i); o.Name != s.Name || o.Tag != s.Tag {
 			t.Errorf("field %d = %s %q, stored %s %q", i, o.Name, o.Tag, s.Name, s.Tag)
 		}
+	}
+}
+
+// TestStoredFactorUpdateOutputKeepsEveryValue pins that a fully populated
+// factor update output, replacement included, survives the sealed round
+// trip unchanged, so a field the copy statements drop fails here.
+func TestStoredFactorUpdateOutputKeepsEveryValue(t *testing.T) {
+	t.Parallel()
+	var want factorUpdateOutput
+	fillExported(reflect.ValueOf(&want).Elem(), 1)
+	if want.Replacement == nil || want.Risk.KeyVersion == 0 {
+		t.Fatal("fixture left the replacement or risk empty")
+	}
+	plain, err := encodeFactorUpdateOutput(want)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	var got factorUpdateOutput
+	if err := decodeFactorUpdateOutput(plain, &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("round trip changed the output:\ngot  %#v\nwant %#v", storedFactorUpdateOutput{Schema: got.Schema, Generation: got.Generation, Risk: got.Risk}, storedFactorUpdateOutput{Schema: want.Schema, Generation: want.Generation, Risk: want.Risk})
+	}
+}
+
+// fillExported sets every exported field reachable from v to a non-zero
+// value, allocating pointers and giving each slice and map one element.
+func fillExported(v reflect.Value, seed int) {
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				fillExported(v.Field(i), seed+i+1)
+			}
+		}
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fillExported(v.Elem(), seed)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fillExported(v.Index(0), seed)
+	case reflect.Array:
+		for i := range v.Len() {
+			fillExported(v.Index(i), seed+i)
+		}
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fillExported(key, seed)
+		fillExported(value, seed)
+		v.SetMapIndex(key, value)
+	case reflect.String:
+		v.SetString(fmt.Sprintf("v%d", seed))
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(int64(seed%100 + 1))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(uint64(seed%100 + 1))
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(float64(seed%100 + 1))
+	case reflect.Complex64, reflect.Complex128:
+		v.SetComplex(complex(float64(seed%100+1), 0))
+	case reflect.Invalid, reflect.Chan, reflect.Func, reflect.Interface, reflect.UnsafePointer:
+		// JSON writes none of these as data, so they stay zero.
 	}
 }
