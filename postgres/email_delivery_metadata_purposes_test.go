@@ -10,7 +10,7 @@ import (
 // The selection SQL is kept byte-stable; this proves its IN-lists are exactly
 // the ones the closed purpose table implies, so the two cannot drift.
 func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
-	var directPurposes, directCommands, birthPurposes, birthCommands, genericCommands []string
+	var directPurposes, directCommands, birthPurposes, birthCommands, genericCommands, capabilities []string
 	for _, p := range EmailDeliveryMetadataPurposes() {
 		switch p.Binding {
 		case EmailDeliveryMetadataDirect:
@@ -19,6 +19,14 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 		case EmailDeliveryMetadataSignupBirth:
 			birthPurposes = append(birthPurposes, p.Purpose)
 			birthCommands = append(birthCommands, p.CommandPurposes...)
+		case EmailDeliveryMetadataOriginCapability:
+			capabilities = append(capabilities, p.CapabilityPurpose)
+			for _, command := range p.CommandPurposes {
+				pair := "o.purpose='" + p.CapabilityPurpose + "' AND i.command_purpose='" + command + "' AND i.purpose='" + p.Purpose + "'"
+				if !strings.Contains(emailDeliveryMetadataOriginPairsSQL, pair) {
+					t.Fatal("origin pair missing from SQL", pair)
+				}
+			}
 		case EmailDeliveryMetadataGenericEnqueue:
 			if p.Purpose != "" {
 				t.Fatal("a generic enqueue entry must admit any purpose")
@@ -54,6 +62,12 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 		if got := sqlInList(t, emailDeliveryMetadataCountSQL, column.name); !slices.Equal(got, sortedUnique(column.want)) {
 			t.Fatalf("count statement %s list %v, want %v", column.name, got, sortedUnique(column.want))
 		}
+	}
+	if got := sqlInList(t, emailDeliveryMetadataOriginsSQL, "purpose"); !slices.Equal(got, sortedUnique(capabilities)) {
+		t.Fatalf("origin capability list %v, want %v", got, sortedUnique(capabilities))
+	}
+	if strings.Count(emailDeliveryMetadataOriginPairsSQL, "o.purpose=") != len(capabilities) {
+		t.Fatal("origin pairs SQL holds a pair the table does not")
 	}
 	if !strings.Contains(birth, "AND purpose='"+sortedUnique(birthPurposes)[0]+"'") || len(sortedUnique(birthPurposes)) != 1 {
 		t.Fatal("birth purpose does not follow the table")

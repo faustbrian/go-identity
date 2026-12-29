@@ -78,6 +78,7 @@ func emailDeliveryPagingPool(t *testing.T) (context.Context, *database.Pool, fun
 		`CREATE TABLE identity.delivery_attempt_history(deployment text NOT NULL,tenant_id text NOT NULL,effect_id text COLLATE "C" NOT NULL,generation bigint NOT NULL,
  attempt_number smallint NOT NULL,started_at timestamptz NOT NULL,completed_at timestamptz,outcome smallint,PRIMARY KEY(deployment,tenant_id,effect_id,generation))`,
 		`CREATE INDEX identity_delivery_export_subject ON identity.delivery_intents(deployment,tenant_id,subject_id,effect_id) WHERE NOT no_op`,
+		`CREATE TABLE IF NOT EXISTS public.capability_identity_one_use(tenant_id text NOT NULL,purpose text NOT NULL,capability_id text NOT NULL,subject_id text,origin_command_id text,state text NOT NULL DEFAULT 'issued',expires_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '1 hour',PRIMARY KEY(tenant_id,purpose,capability_id))`,
 		`CREATE FUNCTION public.delivery_status_version_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$`,
 		`CREATE TRIGGER identity_delivery_status_version BEFORE UPDATE ON identity.delivery_intents FOR EACH ROW EXECUTE FUNCTION public.delivery_status_version_fixture()`,
 		`INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('` + emailDeliveryPagingFixtureID + `','` + emailDeliveryPagingFixtureID + `','active',1)`,
@@ -433,5 +434,58 @@ func TestEmailDeliveryMetadataStandInSubjectIndexPlan(t *testing.T) {
 	t.Logf("with the export subject index:\n%s", after)
 	if !strings.Contains(after, "identity_delivery_export_subject") {
 		t.Fatal("the export subject index did not serve the subject read")
+	}
+}
+
+// A reset and a magic link requested pre-auth bind to the user only through
+// the one-use capability their own command issued to that user, whatever its
+// state; another user's capability or a request with none never binds.
+// Stand-in tables, read path only.
+func TestEmailDeliveryMetadataStandInReadPathOriginCapabilities(t *testing.T) {
+	ctx, pool, open := emailDeliveryPagingPool(t)
+	var rows []EmailDeliveryMetadataIntentRead
+	var readErr error
+	access, _, tx := open(t, 2, 0, readIntentsSource{&rows, &readErr})
+	commands := map[string]string{"reset": "BQUFBQUFBQUFBQUFBQUFBQ", "link": "BgYGBgYGBgYGBgYGBgYGBg", "foreign": "BwcHBwcHBwcHBwcHBwcHBw", "orphan": "CAgICAgICAgICAgICAgICA"}
+	for i, c := range []struct {
+		name, command, capability, subject, state string
+		effect                                    int
+	}{
+		{"reset", "identity.password.reset-request", "identity.password.reset-complete", emailDeliveryPagingFixtureID, "finalized", 0x100},
+		{"link", "identity.magic-link.request", "identity.magic-link.consume", emailDeliveryPagingFixtureID, "issued", 0x101},
+		{"foreign", "identity.password.reset-request", "identity.password.reset-complete", "another-user", "issued", 0x102},
+		{"orphan", "identity.password.reset-request", "", "", "", 0x103},
+	} {
+		key, _ := base64.RawURLEncoding.DecodeString(commands[c.name])
+		if _, err := tx.Exec(ctx, `INSERT INTO identity.delivery_intents(deployment,tenant_id,effect_id,subject_id,purpose,command_purpose,command_id,effect_index,state,binding_aad,status_version,created_at,expires_at)
+ VALUES('deployment',$1,lpad(to_hex($2::int),64,'0'),'anonymous-flow',$3,$3,$4,0,'planned','\x00'::bytea,1,clock_timestamp(),clock_timestamp()+interval '1 hour')`, emailDeliveryPagingFixtureID, c.effect, c.command, key); err != nil {
+			t.Fatal(c.name, err)
+		}
+		if c.capability == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO public.capability_identity_one_use(tenant_id,purpose,capability_id,subject_id,origin_command_id,state,expires_at) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()-interval '1 minute')`, emailDeliveryPagingFixtureID, c.capability, fmt.Sprint("cap-", i), c.subject, commands[c.name], c.state); err != nil {
+			t.Fatal(c.name, err)
+		}
+	}
+	p := access.state.participant.(*privacyEmailDeliveryExportContributor)
+	if _, err := p.CapturePrivacyExportCut(access.state.work.state.ctx, access); err == nil {
+		t.Fatal("recording source did not stop the cut")
+	}
+	_ = pool
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		got[row.IntentID] = row.OriginCapabilityPurpose
+	}
+	if len(rows) != 4 || got[fmt.Sprintf("%064x", 0x100)] != "identity.password.reset-complete" || got[fmt.Sprintf("%064x", 0x101)] != "identity.magic-link.consume" {
+		t.Fatal("the user's reset and magic link did not bind through their capabilities", len(rows), got)
+	}
+	for _, effect := range []int{0x102, 0x103} {
+		if _, ok := got[fmt.Sprintf("%064x", effect)]; ok {
+			t.Fatal("a request without the user's capability was bound", effect)
+		}
 	}
 }

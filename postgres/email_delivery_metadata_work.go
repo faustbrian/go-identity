@@ -74,6 +74,9 @@ type EmailDeliveryMetadataIntentRead struct {
 	RegistrationUserID                                       *string
 	RegistrationAcceptedOnly                                 *bool
 	CommandState                                             *string
+	// OriginCapabilityPurpose is set for an intent bound through the one-use
+	// capability its command issued to the exported user, and names it.
+	OriginCapabilityPurpose string
 }
 
 func (EmailDeliveryMetadataIntentRead) Format(s fmt.State, _ rune) {
@@ -132,13 +135,37 @@ const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
  ORDER BY effect_id LIMIT $5
  ) ` + emailDeliveryMetadataIntentColumnsSQL
 
-const emailDeliveryMetadataCountSQL = `SELECT count(*) FROM identity.delivery_intents
+const emailDeliveryMetadataCountSQL = `SELECT (SELECT count(*) FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND NOT no_op AND (subject_id=$3
  AND (purpose IN ('identity.email.verification-request','identity.email.change-notification')
  AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')
  OR command_purpose IN ('identity.delivery.enqueue'))
  OR command_id=$4 AND effect_index=0 AND purpose='identity.email.verification-request'
- AND command_purpose IN ('identity.password.signup','identity.username.signup'))`
+ AND command_purpose IN ('identity.password.signup','identity.username.signup')))
+ +(SELECT count(*) FROM public.capability_identity_one_use o JOIN identity.delivery_intents i ON i.deployment=$1 AND i.tenant_id=o.tenant_id
+ AND i.command_id=decode(translate(o.origin_command_id,'-_','+/')||'==','base64') AND i.effect_index=0 AND NOT i.no_op
+ WHERE o.tenant_id=$2 AND o.subject_id=$3 AND o.origin_command_id IS NOT NULL AND (` + emailDeliveryMetadataOriginPairsSQL + `))`
+
+// emailDeliveryMetadataOriginPairsSQL matches an origin capability to the
+// request intent its command produced; it follows the purpose table.
+const emailDeliveryMetadataOriginPairsSQL = `o.purpose='identity.password.reset-complete' AND i.command_purpose='identity.password.reset-request' AND i.purpose='identity.password.reset-request'
+ OR o.purpose='identity.magic-link.consume' AND i.command_purpose='identity.magic-link.request' AND i.purpose='identity.magic-link.request'`
+
+// emailDeliveryMetadataOriginsSQL is one keyset page of the user's origin
+// capabilities. FOR SHARE freezes each origin row the read used: the
+// capability schema does not make subject, purpose or origin immutable.
+const emailDeliveryMetadataOriginsSQL = `SELECT origin_command_id FROM public.capability_identity_one_use
+ WHERE tenant_id=$1 AND subject_id=$2 AND origin_command_id IS NOT NULL AND origin_command_id>$3
+ AND purpose IN ('identity.password.reset-complete','identity.magic-link.consume')
+ ORDER BY origin_command_id LIMIT $4 FOR SHARE`
+
+// emailDeliveryMetadataOriginIntentsSQL reads the request intents of one page
+// of origins (a comma-joined list), each with its capability purpose.
+const emailDeliveryMetadataOriginIntentsSQL = `WITH candidates AS MATERIALIZED (
+ SELECT i.effect_id FROM public.capability_identity_one_use o JOIN identity.delivery_intents i ON i.deployment=$1 AND i.tenant_id=o.tenant_id
+ AND i.command_id=decode(translate(o.origin_command_id,'-_','+/')||'==','base64') AND i.effect_index=0 AND NOT i.no_op
+ WHERE o.tenant_id=$2 AND o.subject_id=$3 AND o.origin_command_id=ANY(pg_catalog.string_to_array($4,',')) AND (` + emailDeliveryMetadataOriginPairsSQL + `)
+ ) ` + emailDeliveryMetadataIntentColumnsSQL
 
 // emailDeliveryMetadataBetweenPages is a test-only seam, nil in production,
 // run after each direct page is read.
@@ -255,10 +282,63 @@ func readEmailDeliveryMetadataCandidates(ctx context.Context, work Work, birth, 
 			emailDeliveryMetadataBetweenPages()
 		}
 	}
+	for cursor := ""; ; {
+		size := min(limits.page, limits.intents+1-len(result))
+		origins, err := readEmailDeliveryMetadataOrigins(ctx, work, tenant, user, cursor, size)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(origins) > 0 {
+			page, err := readEmailDeliveryMetadataIntents(ctx, work, birth, emailDeliveryMetadataOriginIntentsSQL, deployment, tenant, user, strings.Join(origins, ","))
+			if err != nil {
+				return nil, nil, err
+			}
+			for i := range page {
+				if page[i].OriginCapabilityPurpose = emailDeliveryMetadataOriginCapability(page[i].CommandPurpose); page[i].OriginCapabilityPurpose == "" {
+					return nil, nil, work.fail(ctx, identity.UnavailableError{})
+				}
+			}
+			if err := add(page); err != nil {
+				return nil, nil, work.fail(ctx, err)
+			}
+		}
+		if len(origins) < size {
+			break
+		}
+		cursor = origins[len(origins)-1]
+		if emailDeliveryMetadataBetweenPages != nil {
+			emailDeliveryMetadataBetweenPages()
+		}
+	}
 	if err := add(birthRows); err != nil {
 		return nil, nil, work.fail(ctx, err)
 	}
 	return result, allowed, nil
+}
+
+// readEmailDeliveryMetadataOrigins reads one page of the user's origin
+// capability commands, each a canonical command ID.
+func readEmailDeliveryMetadataOrigins(ctx context.Context, work Work, tenant, user, cursor string, size int) ([]string, error) {
+	rows, err := work.Query(ctx, emailDeliveryMetadataOriginsSQL, tenant, user, cursor, size)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var origin string
+		if err := rows.Scan(&origin); err != nil {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		if _, err := identity.ParseCommandID(origin); err != nil || len(out) > 0 && origin <= out[len(out)-1] {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		out = append(out, origin)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // readEmailDeliveryMetadataIntents runs one bounded candidate statement and

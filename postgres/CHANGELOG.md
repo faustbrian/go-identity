@@ -10,6 +10,14 @@
   scan the tenant. Migration: install `EmailExportSubjectIndexMigrationSource`
   (a CONCURRENTLY step, outside a transaction) before upgrading.
 
+- The email history export also selects password reset and magic-link
+  emails requested pre-auth for the user: an intent belongs to the user only
+  through the one-use capability its own command issued to them
+  (`EmailDeliveryMetadataOriginCapability`, with `CapabilityPurpose` on its
+  table entries). Origins are read in keyset pages FOR SHARE and counted in
+  the snapshot check. `EmailDeliveryMetadataIntentRead` gains
+  `OriginCapabilityPurpose`.
+
 - OAuth and One Tap first-account signup refuses an occupied or retired
   provider subject or mailbox with `identity.ForbiddenError`, a definite
   denial, instead of `identity.ConflictError`. The conflict answered 409 and
