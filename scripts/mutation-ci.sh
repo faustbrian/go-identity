@@ -29,12 +29,14 @@ export GOWORK=off
 (cd "$root/tools" && go build -o "$out/mutgate" ./cmd/mutgate)
 # A threshold or status failure is mutgate's to judge, so gremlins' own
 # exit code only matters when it could not produce a report.
-for pair in ${MUTATION_ENV:-}; do
+read -r -a pairs <<<"${MUTATION_ENV:-}"
+for pair in ${pairs[@]+"${pairs[@]}"}; do
+  [[ "$pair" == *=* ]] || { echo "MUTATION_ENV: $pair is not NAME=VALUE" >&2; exit 2; }
   name="${pair%%=*}" value="${pair#*=}"
   if [[ "$value" == @* ]]; then
-    source="${value#@}"
-    [[ -n "${!source:-}" ]] || { echo "MUTATION_ENV: $source is not set" >&2; exit 2; }
-    value="${!source}"
+    from="${value#@}"
+    [[ -n "${!from:-}" ]] || { echo "MUTATION_ENV: $from is not set" >&2; exit 2; }
+    value="${!from}"
   fi
   export "$name=$value"
 done
