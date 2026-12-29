@@ -1,6 +1,9 @@
 package valkey
 
-import "sync/atomic"
+import (
+	"context"
+	"sync/atomic"
+)
 
 // interleavingHooks lets tests run code at points no real timing can order:
 // a cancellation landing between two adjacent checks that no caller-visible
@@ -11,6 +14,9 @@ var interleavingHooks atomic.Pointer[interleavings]
 type interleavings struct {
 	dispatchBounded func() // dispatch: after deriving the bounded context, before its check
 	opened          func() // runScript: after opening a connection, before the deadline check
+	// runScript: in the deferred finish, before the connection is released
+	// and the context decides the reported error; gets the bounded context.
+	finishing func(context.Context)
 }
 
 // interleave runs the hook pick selects, when tests installed one.
@@ -18,6 +24,16 @@ func interleave(pick func(*interleavings) func()) {
 	if h := interleavingHooks.Load(); h != nil {
 		if f := pick(h); f != nil {
 			f()
+		}
+	}
+}
+
+// interleaveContext runs the context hook pick selects, when tests installed
+// one, giving it ctx.
+func interleaveContext(pick func(*interleavings) func(context.Context), ctx context.Context) {
+	if h := interleavingHooks.Load(); h != nil {
+		if f := pick(h); f != nil {
+			f(ctx)
 		}
 	}
 }
