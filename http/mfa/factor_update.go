@@ -25,6 +25,10 @@ import (
 // owners are borrowed, bounded and concurrency-safe. Exact origins and policy
 // revision are trusted startup inputs. MaximumAge is positive and at most five
 // minutes; MaximumDuration is 1ms..30s. Neither can renew original validity.
+// MaximumAge is the route's one proof-age bound: with SecurityKeys selected it
+// bounds TOTP and security-key proofs alike, so a composition that wants each
+// owner's own bound sets the stricter of the two, and each native owner still
+// enforces its own.
 type FactorUpdateConfig struct {
 	Network                     identityhttp.NetworkConfig
 	Sessions                    *session.SessionService
@@ -36,18 +40,22 @@ type FactorUpdateConfig struct {
 	PolicyRevision              authorization.Revision
 	Now                         func() time.Time
 	MaximumDuration, MaximumAge time.Duration
-	// Empty preserves rename-only compatibility. A closed copied selection may
-	// add Remove or Replace; both forbid name even when empty.
+	// Actions are the TOTP owner's. Empty preserves rename-only compatibility.
+	// A closed copied selection may add Remove or Replace; both forbid name
+	// even when empty. Security-key removal is advertised separately by
+	// SecurityKeys, so Remove belongs here only when the TOTP owner supports it.
 	Actions []mfa.FactorUpdateAction
 	// ReplacementCodeCount must match the selected native replacement policy,
 	// is1..64 when Replace is selected, and must be zero otherwise.
 	ReplacementCodeCount uint32
 	// SecurityKeys optionally selects the account holder's own removal of a
 	// confirmed security key, with SecurityKeyProofs as the source of its
-	// security-key step-up proofs. Both or neither are set, and Remove must
-	// be among Actions. A proof found only in SecurityKeyProofs dispatches
-	// to SecurityKeys and supports Remove alone; every other action with it
-	// is denied.
+	// security-key step-up proofs. Both or neither are set. The route then
+	// accepts remove for security-key proofs whether or not Actions has it:
+	// a proof found only in SecurityKeyProofs dispatches to SecurityKeys and
+	// supports Remove alone, and a TOTP proof keeps exactly Actions.
+	// With SecurityKeys selected, Service and Proofs may both be nil for a
+	// security-key-only route; Actions must then be empty.
 	SecurityKeys      mfa.FactorManagementService
 	SecurityKeyProofs auth.ReauthenticationSource
 }
@@ -60,6 +68,25 @@ type factorUpdateHTTPState struct {
 	version uint64
 	action  mfa.FactorUpdateAction
 	target  mfa.FactorTarget
+}
+
+// factorUpdateRouteActions returns the TOTP owner's actions and the route's:
+// those plus Remove when security-key removal is selected. A security-key-only
+// route has no TOTP actions.
+func factorUpdateRouteActions(c FactorUpdateConfig) (totp, route []mfa.FactorUpdateAction, err error) {
+	keysOnly := !enableNil(c.SecurityKeys) && enableNil(c.Service) && enableNil(c.Proofs)
+	if !keysOnly {
+		if totp, err = factorUpdateActions(c.Actions); err != nil {
+			return nil, nil, err
+		}
+	} else if len(c.Actions) != 0 {
+		return nil, nil, identityhttp.ErrInvalidInput
+	}
+	route = slices.Clone(totp)
+	if !enableNil(c.SecurityKeys) && !slices.Contains(route, mfa.Remove) {
+		route = append(route, mfa.Remove)
+	}
+	return totp, route, nil
 }
 
 func factorUpdateActions(selected []mfa.FactorUpdateAction) ([]mfa.FactorUpdateAction, error) {
@@ -100,7 +127,7 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 		operation, path = "identity.mfa.disable", "/v1/mfa/disable"
 		serviceMissing = enableNil(disable.Service)
 	}
-	actions, err := factorUpdateActions(c.Actions)
+	actions, routeActions, err := factorUpdateRouteActions(c)
 	if err != nil {
 		return nil, err
 	}
@@ -112,10 +139,19 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 		return nil, identityhttp.ErrInvalidInput
 	}
 	securityKeys := !enableNil(c.SecurityKeys)
-	if securityKeys != !enableNil(c.SecurityKeyProofs) || securityKeys && (disable != nil || !slices.Contains(actions, mfa.Remove)) {
+	if securityKeys != !enableNil(c.SecurityKeyProofs) || securityKeys && disable != nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	if !c.Sessions.Configured() || enableNil(c.Proofs) || serviceMissing || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.MaximumAge <= 0 || c.MaximumAge > 5*time.Minute {
+	// A security-key-only route has no TOTP owner or proof source; it then
+	// serves exactly Remove.
+	keysOnly := securityKeys && enableNil(c.Service) && enableNil(c.Proofs)
+	if keysOnly {
+		if len(c.Actions) != 0 || c.ReplacementCodeCount != 0 {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		serviceMissing = false
+	}
+	if !c.Sessions.Configured() || enableNil(c.Proofs) && !keysOnly || serviceMissing || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.MaximumAge <= 0 || c.MaximumAge > 5*time.Minute {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -257,7 +293,7 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 			default:
 				return s, identityhttp.ErrInvalidInput
 			}
-			if !slices.Contains(actions, s.action) {
+			if !slices.Contains(routeActions, s.action) {
 				return s, identityhttp.ErrInvalidInput
 			}
 			id, err := identity.ParseCommandID(factor)
@@ -311,7 +347,11 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			record, err := c.Proofs.Reauthentication(r.Context(), s.base.proofID)
+			var record auth.SignedReauthenticationRecord
+			err := error(auth.ErrInvalidProof)
+			if !keysOnly {
+				record, err = c.Proofs.Reauthentication(r.Context(), s.base.proofID)
+			}
 			if r.Context().Err() != nil || err != nil && !errors.Is(err, auth.ErrInvalidProof) {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
@@ -330,6 +370,11 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 					reject(w, r, identity.ForbiddenError{})
 					return
 				}
+			} else if err == nil && disable == nil && !slices.Contains(actions, s.action) {
+				// A TOTP proof keeps the TOTP owner's own actions, never the
+				// removal advertised for security keys.
+				reject(w, r, identity.ForbiddenError{})
+				return
 			}
 			b, bindErr := s.base.read.Session.Bindings()
 			p := record.Proof

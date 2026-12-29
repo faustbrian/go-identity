@@ -431,8 +431,6 @@ func TestFactorUpdateHTTPSecurityKeySelectionIsExplicit(t *testing.T) {
 	for name, edit := range map[string]func(*FactorUpdateConfig){
 		"owner without proofs": func(c *FactorUpdateConfig) { c.SecurityKeyProofs = nil },
 		"proofs without owner": func(c *FactorUpdateConfig) { c.SecurityKeys = nil },
-		"without remove":       func(c *FactorUpdateConfig) { c.Actions = []mfa.FactorUpdateAction{mfa.Rename} },
-		"rename only default":  func(c *FactorUpdateConfig) { c.Actions = nil },
 	} {
 		c := good
 		edit(&c)
@@ -475,5 +473,119 @@ func assertFactorUpdateResponseDocumented(t *testing.T, c FactorUpdateConfig, bo
 	}
 	if !slices.Contains(props["state"].(map[string]any)["enum"].([]any), factor["state"]) {
 		t.Fatal("the response's factor state is outside the published schema", factor["state"])
+	}
+}
+
+// A security-key-only route has no TOTP owner or proof source: it serves
+// exactly Remove, dispatches a security-key proof to the key owner, refuses
+// an unknown proof, and publishes only the security-key method.
+func TestFactorUpdateHTTPSecurityKeyOnlyRoute(t *testing.T) {
+	for _, mode := range []string{"remove", "unknown-proof"} {
+		t.Run(mode, func(t *testing.T) {
+			base, proofs, _, clock, r := enableFixture(t)
+			key := proofs.proof
+			key.Proof.Purpose, key.Action = "identity.mfa.factor-update", "identity.mfa.factor-update"
+			key.Proof.Method, key.Proof.Assurance = "security-key", auth.AssuranceMultiFactor
+			key.Proof.ID = "AAAAAAAAAAAAAAAAAAAABw"
+			key.Proof.IssuedAt, key.Proof.ExpiresAt = clock.now, clock.now.Add(time.Minute)
+			keyProofs := &enableOwner{proof: key}
+			keys := &factorUpdateOwner{enableOwner: keyProofs, result: mfa.FactorUpdateResult{CommandID: "AAAAAAAAAAAAAAAAAAAACA", Outcome: identity.CommitOutcomeCommitted, Factor: mfa.FactorProjection{ID: "AAAAAAAAAAAAAAAAAAAABQ", Method: "security-key", State: mfa.FactorRevoked, CreatedAt: clock.now.Add(-time.Minute), Version: 3}}}
+			c := FactorUpdateConfig{Network: base.Network, Sessions: base.Sessions, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute,
+				SecurityKeys: keys, SecurityKeyProofs: keyProofs}
+			proof := "AAAAAAAAAAAAAAAAAAAABw"
+			if mode == "unknown-proof" {
+				proof = "AAAAAAAAAAAAAAAAAAAACQ"
+			}
+			body := `{"factorID":"AAAAAAAAAAAAAAAAAAAABQ","proofID":"` + proof + `","action":"remove","expectedVersion":2}`
+			r.URL.Path = "/v1/mfa/factor-update"
+			r.RequestURI = r.URL.RequestURI()
+			r.Body = ioBody(body)
+			r.ContentLength = int64(len(body))
+			h, err := NewFactorUpdateHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if mode == "remove" {
+				if w.Code != http.StatusOK || keys.calls != 1 || !strings.Contains(w.Body.String(), `"method":"security-key"`) {
+					t.Fatal("the security-key-only route did not remove", w.Code, w.Body.String())
+				}
+				assertFactorUpdateResponseDocumented(t, c, w.Body.Bytes())
+				var definition map[string]any
+				if json.Unmarshal(factorUpdateWire(c).Definition, &definition) != nil || !strings.Contains(string(factorUpdateWire(c).Definition), `"method":{"const":"security-key"}`) {
+					t.Fatal("the security-key-only route publishes another method")
+				}
+				return
+			}
+			if w.Code != http.StatusForbidden || keys.calls != 0 {
+				t.Fatal("an unknown proof reached the key owner", w.Code)
+			}
+		})
+	}
+	base, proofs, _, _, _ := enableFixture(t)
+	keyProofs := &enableOwner{}
+	keys := &factorUpdateOwner{enableOwner: keyProofs}
+	good := FactorUpdateConfig{Network: base.Network, Sessions: base.Sessions, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute, SecurityKeys: keys, SecurityKeyProofs: keyProofs}
+	for name, edit := range map[string]func(*FactorUpdateConfig){
+		"TOTP remove":           func(c *FactorUpdateConfig) { c.Actions = []mfa.FactorUpdateAction{mfa.Remove} },
+		"rename too":            func(c *FactorUpdateConfig) { c.Actions = []mfa.FactorUpdateAction{mfa.Rename, mfa.Remove} },
+		"proofs without owner":  func(c *FactorUpdateConfig) { c.Proofs = proofs },
+		"owner without proofs":  func(c *FactorUpdateConfig) { c.Service = &factorUpdateOwner{enableOwner: proofs} },
+		"without security keys": func(c *FactorUpdateConfig) { c.SecurityKeys, c.SecurityKeyProofs = nil, nil },
+	} {
+		c := good
+		edit(&c)
+		if h, err := NewFactorUpdateHandler(c); err == nil || h != nil {
+			t.Fatal("an incomplete security-key-only route acquired a handler:", name)
+		}
+	}
+}
+
+// Security-key removal has its own advertisement: beside a rename-only TOTP
+// owner the route accepts remove for a security-key proof, refuses it for a
+// TOTP proof before the TOTP owner, and never describes TOTP removal.
+func TestFactorUpdateHTTPAdvertisesSecurityKeyRemovalSeparately(t *testing.T) {
+	for _, mode := range []string{"security-key", "totp"} {
+		t.Run(mode, func(t *testing.T) {
+			base, proofs, _, clock, r := enableFixture(t)
+			totp := proofs.proof
+			totp.Proof.Purpose, totp.Action = "identity.mfa.factor-update", "identity.mfa.factor-update"
+			totp.Proof.Method, totp.Proof.Assurance = "totp", auth.AssuranceMultiFactor
+			totp.Proof.ID = "AAAAAAAAAAAAAAAAAAAABg"
+			totp.Proof.IssuedAt, totp.Proof.ExpiresAt = clock.now, clock.now.Add(time.Minute)
+			proofs.proof = totp
+			key := totp
+			key.Proof.ID, key.Proof.Method = "AAAAAAAAAAAAAAAAAAAABw", "security-key"
+			keyProofs := &enableOwner{proof: key}
+			owner := &factorUpdateOwner{enableOwner: proofs}
+			keys := &factorUpdateOwner{enableOwner: keyProofs, result: mfa.FactorUpdateResult{CommandID: "AAAAAAAAAAAAAAAAAAAACA", Outcome: identity.CommitOutcomeCommitted, Factor: mfa.FactorProjection{ID: "AAAAAAAAAAAAAAAAAAAABQ", Method: "security-key", State: mfa.FactorRevoked, CreatedAt: clock.now.Add(-time.Minute), Version: 3}}}
+			c := FactorUpdateConfig{Network: base.Network, Sessions: base.Sessions, Proofs: proofs, Service: owner, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute, SecurityKeys: keys, SecurityKeyProofs: keyProofs}
+			wire := string(factorUpdateWire(c).Definition)
+			if !strings.Contains(wire, `"remove"`) || strings.Contains(wire, "Removal is explicitly selected") || !strings.Contains(wire, "TOTP removal is unavailable") {
+				t.Fatal("the route does not advertise security-key removal apart from TOTP actions")
+			}
+			proof := map[string]string{"security-key": "AAAAAAAAAAAAAAAAAAAABw", "totp": "AAAAAAAAAAAAAAAAAAAABg"}[mode]
+			body := `{"factorID":"AAAAAAAAAAAAAAAAAAAABQ","proofID":"` + proof + `","action":"remove","expectedVersion":2}`
+			r.URL.Path = "/v1/mfa/factor-update"
+			r.RequestURI = r.URL.RequestURI()
+			r.Body = ioBody(body)
+			r.ContentLength = int64(len(body))
+			h, err := NewFactorUpdateHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if mode == "security-key" {
+				if w.Code != http.StatusOK || keys.calls != 1 || owner.calls != 0 {
+					t.Fatal("security-key removal beside rename-only TOTP did not reach the key owner", w.Code)
+				}
+				return
+			}
+			if w.Code != http.StatusForbidden || owner.calls != 0 || keys.calls != 0 {
+				t.Fatal("a TOTP proof used the removal advertised for security keys", w.Code)
+			}
+		})
 	}
 }

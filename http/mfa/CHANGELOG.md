@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The factor-update route can be security-key only: with
+  `FactorUpdateConfig.SecurityKeys` selected, `Service` and `Proofs` may
+  both be nil, and `Actions` must then be empty. Every proof is read from
+  the security-key source, and the published schema names only the
+  security-key method.
+- `Actions` are now the TOTP owner's alone. Security-key removal is
+  advertised by `SecurityKeys` itself, so the route accepts remove for a
+  security-key proof without listing TOTP Remove, and refuses remove for a
+  TOTP proof unless `Actions` has it. The godoc states that `MaximumAge`
+  bounds both kinds of proof.
+
 - `FeatureConfig.OAuthOTPSend` and `OAuthOTPVerify` select the
   secondary-OTP completion of an OAuth signin that required MFA on
   POST /v1/mfa/otp-send and /v1/mfa/otp-verify, under singleton

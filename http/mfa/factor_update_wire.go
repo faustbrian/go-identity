@@ -9,7 +9,7 @@ import (
 )
 
 func factorUpdateWire(c FactorUpdateConfig) *identityhttp.WireOperation {
-	actions, _ := factorUpdateActions(c.Actions)
+	totpActions, actions, _ := factorUpdateRouteActions(c)
 	verbs := make([]string, 0, len(actions))
 	states := make([]int, 0, len(actions))
 	legacyStates := make([]int, 0, len(actions))
@@ -37,6 +37,9 @@ func factorUpdateWire(c FactorUpdateConfig) *identityhttp.WireOperation {
 	method := map[string]any{"const": "totp"}
 	if !enableNil(c.SecurityKeys) {
 		method = map[string]any{"enum": []string{"totp", "security-key"}}
+		if enableNil(c.Service) {
+			method = map[string]any{"const": "security-key"}
+		}
 	}
 	factor := object([]string{"id", "method", "label", "state", "createdAt", "version"}, map[string]any{"id": id, "method": method, "label": label, "state": map[string]any{"enum": states}, "createdAt": map[string]any{"type": "string", "format": "date-time"}, "lastUsedAt": map[string]any{"type": "string", "format": "date-time"}, "version": map[string]any{"type": "integer", "minimum": 1, "maximum": ^uint64(0)}})
 	success := object([]string{"commitOutcome", "commandID", "factor"}, map[string]any{"commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "factor": factor})
@@ -97,15 +100,20 @@ func factorUpdateWire(c FactorUpdateConfig) *identityhttp.WireOperation {
 		body["oneOf"] = branches
 	}
 	description := "Explicit cookie-only TOTP management with original action/session-bound factor proof, native recent-primary policy, keyed shared quotas, optimistic version and protected atomic proof/session/audit effects. "
-	if slices.Contains(actions, mfa.Remove) {
+	if !enableNil(c.SecurityKeys) && enableNil(c.Service) {
+		description = "Explicit cookie-only security-key management with original action/session-bound factor proof, native recent-primary policy, keyed shared quotas, optimistic version and protected atomic proof/session/audit effects. "
+	}
+	if slices.Contains(totpActions, mfa.Remove) {
 		description += "Removal is explicitly selected and requires native current recovery-path authority; it erases factor material and retires dependent recovery codes. "
-	} else if !slices.Contains(actions, mfa.Replace) {
-		description += "Only rename is selected; removal is unavailable. "
+	} else if len(totpActions) == 0 {
+		description += "No TOTP management action is selected. "
+	} else if !slices.Contains(totpActions, mfa.Replace) {
+		description += "Only rename is selected; TOTP removal is unavailable. "
 	} else {
-		description += "Removal is unavailable. "
+		description += "TOTP removal is unavailable. "
 	}
 	if !enableNil(c.SecurityKeys) {
-		description += "A security-key step-up proof selects removal of the caller's own confirmed security key instead: its proof must name that key, only remove is accepted, and the result names method security-key. "
+		description += "A security-key step-up proof selects removal of the caller's own confirmed security key instead: its proof must name that key, only remove is accepted, and the result names method security-key. A TOTP proof keeps only the TOTP actions. The route's proof-age bound applies to both kinds of proof. "
 	}
 	if slices.Contains(actions, mfa.Replace) {
 		description += "Replacement starts a distinct pending successor and explicitly delivers its recovery codes once. The predecessor, existing recovery and source session remain usable until code-confirmed successor activation, which retires predecessor authority and revokes sessions atomically. Command identity is derived by the native keyed owner, never supplied in the body. No Authorization, query, target-user, method/purpose override, trailer or session issuance. Replay/recovery disclose no fresh factor metadata or recovery codes."
