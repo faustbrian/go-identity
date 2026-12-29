@@ -131,11 +131,16 @@ func (s *emailDeliveryMetadataSource) CaptureEmailDeliveryMetadata(ctx context.C
 	return result, nil
 }
 
-// sentByEmail reports whether an intent was sent by email. Native email
-// owners always are; a generic enqueue's channel comes from its retained
-// template version, and a version missing from the catalog is unavailable.
+// catalogChannelOperations are the producers that send by email or SMS
+// without retaining the channel; their channel comes from the catalog.
+var catalogChannelOperations = map[string]bool{"identity.delivery.enqueue": true, "identity.admin.mfa-recovery-issue": true, "identity.otp.send": true, "identity.mfa.otp-send": true}
+
+// sentByEmail reports whether an intent was sent by email. Native email-only
+// owners always are; a catalog-channel producer's channel comes from its
+// retained template version, and a version missing from the catalog is
+// unavailable.
 func (s *emailDeliveryMetadataSource) sentByEmail(b payloadBinding) (bool, error) {
-	if b.Command.OperationID != EnqueueOperation().OperationID {
+	if !catalogChannelOperations[b.Command.OperationID] {
 		return true, nil
 	}
 	channel, known := s.channels[emailTemplateKey{b.Intent.TemplateID, uint64(b.Intent.TemplateVersion)}]
@@ -160,6 +165,14 @@ func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, us
 	key, err := base64.RawURLEncoding.DecodeString(string(b.Command.CommandID))
 	if err != nil || len(key) != 16 || !bytes.Equal(key, row.CommandKey) {
 		return zero, delivery.ErrUnavailable
+	}
+	if row.OTPOrigin {
+		// A pre-auth OTP send the kernel bound through the OTP store's
+		// delivery origin, recorded from the resolved recipient at issue.
+		if b.Command.AnonymousFlowID == "" || b.Command.UserID != "" || b.Intent.SubjectID != b.Command.AnonymousFlowID || b.Intent.EffectIndex != 0 || !exportedEmailPurpose(b.Intent.Purpose, b.Command.OperationID, kernel.EmailDeliveryMetadataOTPOrigin) {
+			return zero, delivery.ErrUnavailable
+		}
+		return b, nil
 	}
 	if row.OriginCapabilityPurpose != "" {
 		// A pre-auth reset or magic link, bound by the kernel through the

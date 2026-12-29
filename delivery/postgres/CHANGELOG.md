@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The email history export includes OTP emails for the user: signed-in sends
+  by subject and pre-auth sends through the OTP store's delivery origins. OTP
+  sends read their channel from the template catalog. The pre-auth MFA login
+  OTP (`identity.mfa.otp-send` without a user) is not exported yet: native
+  Send records no origin for it, which a follow-up OTP-store migration adds.
+
+- The email history export includes the current-address old-address
+  challenge and admin MFA recovery emails for the target user, never for
+  the administrator who issued them. Admin recovery's channel comes from the
+  template catalog, like generic enqueues.
+
 - Add `EmailExportSubjectIndexMigrationSource`, a CONCURRENTLY step creating
   `identity_delivery_export_subject` on every retained non-no-op intent by
   deployment, tenant, subject and effect, whatever its purpose. The email

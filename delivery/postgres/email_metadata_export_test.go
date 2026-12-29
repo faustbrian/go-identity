@@ -213,3 +213,83 @@ func TestEmailDeliveryMetadataReaderBindsResetThroughItsCapability(t *testing.T)
 		}
 	}
 }
+
+// An admin MFA recovery email names the target user as subject, so it
+// exports for that user and never for the administrator who issued it; its
+// channel comes from the catalog. The current-address challenge exports too.
+func TestEmailDeliveryMetadataReaderScopesAdminRecoveryAndCurrentAddress(t *testing.T) {
+	for _, c := range []struct{ op, purpose string }{
+		{"identity.admin.mfa-recovery-issue", "identity.admin.mfa-recovery-issue"},
+		{"identity.email.change-request", "identity.email.current-address-confirmation"},
+	} {
+		row, tenant, _ := nativeEmailMetadataReadFixture(t, false)
+		codec, b, payload := custodyFixture(t)
+		b.Deployment = "deployment-a"
+		b.Intent.EffectID = row.IntentID
+		b.Command.OperationID, b.Intent.Purpose = c.op, c.purpose
+		b.Command.ActorID = "administrator"
+		bound, envelope, err := codec.seal(context.Background(), b, payload, "envelope-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(envelope.Ciphertext)
+		aad, err := custodyContext(bound, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, _ := base64.RawURLEncoding.DecodeString(string(bound.Command.CommandID))
+		row.CommandPurpose, row.Purpose, row.CommandKey, row.BindingAAD, row.BirthCommand = bound.Command.OperationID, bound.Intent.Purpose, key, aad.AdditionalData(), bound.Command.CommandID
+		row.SubjectID, row.EffectIndex, row.ExpiresAt = bound.Intent.SubjectID, int32(bound.Intent.EffectIndex), bound.Intent.ExpiresAt
+		if _, err := validateEmailMetadataIntent("deployment-a", tenant, bound.Command.UserID, row); err != nil {
+			t.Fatal(c.op, "was not exported for the target user", err)
+		}
+		if _, err := validateEmailMetadataIntent("deployment-a", tenant, "administrator", row); err == nil {
+			t.Fatal(c.op, "was exported for the issuing administrator")
+		}
+	}
+	source, err := NewEmailDeliveryMetadataSource("deployment-a", emailMetadataTemplates())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recovery payloadBinding
+	recovery.Command.OperationID = "identity.admin.mfa-recovery-issue"
+	recovery.Intent.TemplateID, recovery.Intent.TemplateVersion = "notice-sms", 1
+	if ok, err := source.sentByEmail(recovery); ok || err != nil {
+		t.Fatal("an SMS admin recovery was not excluded", err)
+	}
+	recovery.Intent.TemplateID = "unknown"
+	if _, err := source.sentByEmail(recovery); !errors.Is(err, delivery.ErrUnavailable) {
+		t.Fatal("an admin recovery with an unknown template was not unavailable", err)
+	}
+}
+
+// A pre-auth OTP signin binds only through the kernel's OTP delivery origin;
+// without it the anonymous intent is refused.
+func TestEmailDeliveryMetadataReaderBindsOTPSigninThroughItsOrigin(t *testing.T) {
+	row, tenant, user := nativeEmailMetadataReadFixture(t, true)
+	codec, b, payload := custodyFixture(t)
+	b.Deployment = "deployment-a"
+	b.Intent.EffectID = row.IntentID
+	b.Command.OperationID, b.Command.UserID, b.Command.AnonymousFlowID = "identity.otp.send", "", "otp-flow"
+	b.Intent.Purpose, b.Intent.SubjectID = "otp-signin", "otp-flow"
+	bound, envelope, err := codec.seal(context.Background(), b, payload, "envelope-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(envelope.Ciphertext)
+	aad, err := custodyContext(bound, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := base64.RawURLEncoding.DecodeString(string(bound.Command.CommandID))
+	row.CommandPurpose, row.Purpose, row.CommandKey, row.BindingAAD = bound.Command.OperationID, bound.Intent.Purpose, key, aad.AdditionalData()
+	row.SubjectID, row.EffectIndex, row.ExpiresAt = bound.Intent.SubjectID, int32(bound.Intent.EffectIndex), bound.Intent.ExpiresAt
+	row.RegistrationUserID, row.RegistrationAcceptedOnly = nil, nil
+	for origin, ok := range map[bool]bool{true: true, false: false} {
+		changed := row
+		changed.OTPOrigin = origin
+		if _, err := validateEmailMetadataIntent("deployment-a", tenant, user, changed); (err == nil) != ok {
+			t.Fatal("OTP signin with origin", origin, "accepted:", err == nil)
+		}
+	}
+}
