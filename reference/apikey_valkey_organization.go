@@ -45,6 +45,16 @@ func composeOrganizationAPIKeyValkey(c StoreConfiguration, n APIKeyConfiguration
 		return nil, invalid
 	}
 	transport.LegacyConfiguration = n.LegacyConfiguration
+	// A retained revision is native pass-through only, as for USER keys: the
+	// organization primary verifies its keys, which are never cached.
+	var retained apikey.Configuration
+	if n.RetainedRevision != nil {
+		retained = n.RetainedRevision.Configuration
+	}
+	if transport.RetainedConfiguration != (apikey.Configuration{}) && transport.RetainedConfiguration != retained {
+		return nil, invalid
+	}
+	transport.RetainedConfiguration = retained
 	transport.TrustPEM = slices.Clone(transport.TrustPEM)
 	if transport.Validate() != nil {
 		return nil, invalid

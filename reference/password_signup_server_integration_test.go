@@ -850,6 +850,7 @@ type signupGraphExtensions struct {
 	oneTapRedirect                       bool
 	organizationKey                      bool
 	organizationAPIKeyValkeyProjection   bool
+	organizationAPIKeyValkeyRetained     bool
 	organizationKeyUpgrade               bool
 	organizationKeyMetadata              bool
 	organizationKeyUpdate                bool
@@ -1977,7 +1978,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationKey && !extensions.organizationKeyUpgrade {
 		configureReferenceOrganizationKey(t, &c, origin)
-		if extensions.organizationAPIKeyValkeyProjection {
+		if extensions.organizationAPIKeyValkeyProjection || extensions.organizationAPIKeyValkeyRetained {
 			configureReferenceAPIKeyValkeyQuota(t, &c)
 		}
 		if extensions.oauthOrganizationAPIKeyExchange {
@@ -7402,6 +7403,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.organizationAPIKeyValkeyProjection {
 				proveReferenceOrganizationAPIKeyValkeyConsumer(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user)
+				return
+			}
+			if extensions.organizationAPIKeyValkeyRetained {
+				proveReferenceOrganizationAPIKeyValkeyRetained(t, ctx, f, c, deps, workerConfigs, origin, user)
 				return
 			}
 			if extensions.oauthOrganizationAPIKeyExchange {

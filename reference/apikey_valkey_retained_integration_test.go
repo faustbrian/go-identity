@@ -4,7 +4,6 @@ package reference_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"testing"
 	"time"
@@ -97,16 +96,6 @@ func proveReferenceAPIKeyValkeyRetained(t *testing.T, ctx context.Context, f liv
 	selected := c
 	_ = selectReferenceAPIKeyValkeyProjection(t, &selected, f, user)
 	selected = referenceRetainedSelection(t, selected, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
-	organization := selected
-	organizationKeys := *selected.APIKey
-	organizationKeys.Valkey, organizationKeys.OrganizationValkey = nil, &reference.APIKeyOrganizationValkeyConfiguration{}
-	organization.APIKey = &organizationKeys
-	if graph, err := reference.ComposeStores(organization, deps); err == nil {
-		_ = graph.Close(ctx)
-		t.Fatal("organization Valkey composed with a retained revision")
-	} else if invalid, ok := errors.AsType[identity.InvalidInputError](err); !ok || invalid.Field != "reference_api_key" {
-		t.Fatal("organization Valkey with a retained revision refused for the wrong reason", err)
-	}
 	selectedStores, selectedFeatures := composeReferenceAPIKeyGraph(t, selected, deps, workerConfigs)
 	adoptReferenceRetained(t, ctx, f, selectedStores, selectedFeatures, selected, "valkey")
 	keys, err := selectedFeatures.APIKeys()

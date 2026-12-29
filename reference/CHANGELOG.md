@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `APIKeyConfiguration.RetainedRevision` now composes with
+  `OrganizationValkey`: keys of the retained revision pass through the
+  organization cache to the native verifier and are never cached, as with the
+  USER projection. The Reference pins apikey/postgres and apikey/valkey at
+  e7d5e6f1.
+
 - Signup input erasure, and password completion, which selects it, can now
   be enabled after MFA completion. A database whose shared request
   preparation disposition history already installed MFA request input

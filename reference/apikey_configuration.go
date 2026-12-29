@@ -81,8 +81,8 @@ type APIKeyConfiguration struct {
 	// current configuration row. Nil preserves single-revision storage. It adds
 	// its own migration history; adopt each tenant still at the retained revision
 	// with FeatureSet.AdoptAPIKeyConfigurationRevision before Initialize. With
-	// Valkey its keys pass through to the primary and are never cached; it
-	// cannot be combined with organization Valkey projections.
+	// Valkey or organization Valkey its keys pass through to the primary and
+	// are never cached.
 	RetainedRevision *apikeypg.RetainedRevisionConfig
 	// CommandEvidenceRetention selects aging of command and
 	// verification-attempt evidence, purged by
@@ -163,9 +163,6 @@ func composeAPIKey(c StoreConfiguration, pool *postgres.Pool, sessions *sessionS
 func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *postgres.Pool, sessions *sessionState, organizations *organizationState, policy risk.Policy, evaluation risk.Evaluator) (*apiKeyState, error) {
 	invalid := identity.InvalidInputError{Field: "reference_api_key"}
 	if n.QuotaReduction && (n.Configuration.Spec().Quota != apikey.QuotaTokenBucket || n.OrganizationValkey != nil || n.OrganizationOwned || n.LegacyConfiguration != (apikey.Configuration{})) {
-		return nil, invalid
-	}
-	if n.RetainedRevision != nil && n.OrganizationValkey != nil {
 		return nil, invalid
 	}
 	if n.OrganizationArchive != nil && (!n.OrganizationOwned || organizations == nil || organizations.retirement == nil) {
