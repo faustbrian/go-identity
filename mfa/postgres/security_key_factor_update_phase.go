@@ -105,7 +105,9 @@ func (p *securityKeyFactorUpdatePhase) load(ctx context.Context) error {
 		return identity.ForbiddenError{}
 	}
 	// The proof must be this session's, for factor management, naming
-	// exactly the key being removed and no organization.
+	// exactly the key being removed and no organization. The key that
+	// asserted it may be any of the caller's confirmed keys (fence checks
+	// it in the Work), so a key the user still holds can remove a lost one.
 	if rec.Original.Proof.Proof.ID != r.FactorProof.ID || rec.Original.Proof.SessionID != s.SessionID || rec.Original.Proof.SessionVersion != s.Version ||
 		rec.TargetFactorID != string(r.FactorID) || rec.OrganizationID != "" || rec.Original.Issuer != step.Issuer || rec.Original.Environment != step.Environment {
 		return identity.ProofDeniedError{}

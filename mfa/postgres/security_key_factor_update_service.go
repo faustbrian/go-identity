@@ -60,7 +60,11 @@ func (SecurityKeyFactorUpdateConfig) MarshalText() ([]byte, error) { return nil,
 // SecurityKeyFactorUpdateService removes the caller's own confirmed security
 // key under identity.mfa.factor-update. It requires a fresh security-key
 // step-up proof issued for factor management, bound to the current session
-// and naming exactly the key being removed, and consumes it once. In one
+// and naming exactly the key being removed, and consumes it once. The proof
+// may come from any of the caller's own confirmed security keys, not only the
+// one being removed, so a key the user still holds can remove a lost one; the
+// asserting key must still be confirmed at the proof's factor generation in
+// the removing Work. In one
 // Work it erases the confirmed factor and its enrollment (the factor
 // reference remains), revokes the key's WebAuthn credential, advances the
 // account factor generation (which fences every proof and session factor

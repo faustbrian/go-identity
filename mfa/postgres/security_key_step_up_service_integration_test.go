@@ -61,12 +61,13 @@ func (p *securityKeyStepUpTestPrimary) Command(b identity.CommandBinding, fields
 
 type securityKeyStepUpFixture struct {
 	*securityKeyEnrollmentFixture
-	service *SecurityKeyActiveStepUpService
-	primary *securityKeyStepUpTestPrimary
-	signer  *ecdsa.PrivateKey
-	keyID   []byte
-	handle  []byte
-	public  ed25519.PublicKey
+	service    *SecurityKeyActiveStepUpService
+	enrollment *SecurityKeyEnrollmentService
+	primary    *securityKeyStepUpTestPrimary
+	signer     *ecdsa.PrivateKey
+	keyID      []byte
+	handle     []byte
+	public     ed25519.PublicKey
 }
 
 // newSecurityKeyStepUpFixture enrolls one genuine confirmed security key
@@ -124,7 +125,7 @@ func newSecurityKeyStepUpFixtureWith(t *testing.T, targets, factorUpdate bool) *
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &securityKeyStepUpFixture{securityKeyEnrollmentFixture: f, service: service, primary: primary, signer: signer, keyID: keyID, handle: handle, public: public}
+	return &securityKeyStepUpFixture{securityKeyEnrollmentFixture: f, service: service, enrollment: enrollment, primary: primary, signer: signer, keyID: keyID, handle: handle, public: public}
 }
 
 // installSecurityKeyStepUpTargets applies the v55 expand and v56 validate

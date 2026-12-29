@@ -5,8 +5,12 @@ package mfapostgres
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -403,4 +407,82 @@ func (f *securityKeyRemovalFixture) request(t *testing.T, key string, proof auth
 	return mfa.FactorUpdateRequest{TenantID: "tenant-a", FactorID: f.target, Action: mfa.Remove, ExpectedVersion: 2, FactorProof: proof,
 		Session: securityKeyStepUpBearer(t), CSRFToken: securityKeyStepUpCSRF(t), Caller: securityKeyServiceCaller("identity.mfa.factor-update"),
 		Origin: "https://login.example.com", Network: "127.0.0.1", IdempotencyKey: securityKeyServiceKey(t, key)}
+}
+
+// Any of the user's own confirmed keys may authorize removing another: key A
+// asserts a factor-management proof naming key B, and B is removed while A
+// stays confirmed, beside it as the remaining factor. Enrollment and
+// step-up take one key per account today, so B is enrolled while A is set
+// aside, and the step-up runs while B is set aside; each is restored before
+// the removal.
+func TestSecurityKeyFactorUpdateAnotherKeyAuthorizesRemovalPostgres(t *testing.T) {
+	f := newSecurityKeyRemovalFixture(t, false)
+	a := f.target
+	hold := func(factor mfa.FactorID) func() {
+		t.Helper()
+		table := "public.held_" + strings.ToLower(strings.NewReplacer("-", "_").Replace(string(factor)))
+		if _, err := f.pool.Raw().Exec(f.ctx, `CREATE TABLE `+table+` AS SELECT * FROM identity_mfa.security_key_factors WHERE tenant_id='tenant-a' AND factor_id=$1`, string(factor)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Raw().Exec(f.ctx, `DELETE FROM identity_mfa.security_key_factors WHERE tenant_id='tenant-a' AND factor_id=$1`, string(factor)); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			t.Helper()
+			if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity_mfa.security_key_factors SELECT * FROM `+table); err != nil {
+				t.Fatal("restore a held key", err)
+			}
+		}
+	}
+	// Enroll B for real while A is set aside and the account has no active
+	// factor, then restore A beside it.
+	restoreA := hold(a)
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
+		t.Fatal(err)
+	}
+	options, err := f.enrollment.BeginEnrollment(f.ctx, securityKeyServiceOptionsRequest(t, "enroll-b"))
+	if err != nil || options.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("key B enrollment options", err)
+	}
+	signerB, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyB := []byte("removed-security-key")
+	verified, err := f.enrollment.VerifyEnrollment(f.ctx, securityKeyServiceVerifyRequest(t, "enroll-b-verify", string(options.CommandID), securityKeyRegistrationResponse(t, signerB, keyB, securityKeyOptionsChallenge(t, f.ctx, options.Options), 0)))
+	if err != nil || !verified.Activated {
+		t.Fatal("key B enrollment verify", err)
+	}
+	b := mfa.FactorID(options.FactorID)
+	restoreA()
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=2 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
+		t.Fatal(err)
+	}
+	// A asserts a proof naming B while B is set aside.
+	restoreB := hold(b)
+	proof := f.proof(t, "another-key", b, 1)
+	restoreB()
+	var proofFactor, target string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT factor_id,target_factor_id FROM identity_mfa.security_key_factor_verifications WHERE proof_id=$1`, string(proof.ID)).Scan(&proofFactor, &target); err != nil || proofFactor != string(a) || target != string(b) {
+		t.Fatal("the proof is not A's naming B", proofFactor, target, err)
+	}
+	out, err := f.remove(t, "another-key", b, 2, proof)
+	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.Factor.ID != b || out.Factor.State != mfa.FactorRevoked {
+		t.Fatal("key A did not authorize removing key B", err)
+	}
+	var keysLeft int
+	var active int
+	var liveA, liveB bool
+	var recovery []byte
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT
+ (SELECT count(*) FROM identity_mfa.security_key_factors WHERE tenant_id='tenant-a' AND user_id='user-a' AND factor_id=$1),
+ (SELECT active_factors FROM identity_mfa.factor_authorities WHERE tenant_id='tenant-a' AND user_id='user-a'),
+ (SELECT COALESCE(record->>'PublicKey','')<>'' FROM webauthn.credentials WHERE tenant_id='tenant-a' AND credential_id=$2),
+ (SELECT COALESCE(record->>'PublicKey','')<>'' FROM webauthn.credentials WHERE tenant_id='tenant-a' AND credential_id=$3),
+ (SELECT recovery_identity FROM identity_mfa.security_key_factor_update_effects WHERE factor_id=$4)`, string(a), f.keyID, keyB, string(b)).Scan(&keysLeft, &active, &liveA, &liveB, &recovery); err != nil {
+		t.Fatal(err)
+	}
+	if keysLeft != 1 || active != 1 || !liveA || liveB || recovery != nil {
+		t.Fatal("removing B through A's proof did not keep exactly A", keysLeft, active, liveA, liveB)
+	}
 }

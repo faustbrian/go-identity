@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `SecurityKeyFactorUpdateService` documents its authorization rule: the
+  removal proof may be asserted by any of the caller's own confirmed
+  security keys, not only the one being removed, so a key the user still
+  holds can remove a lost one. The asserting key must still be confirmed
+  at the proof's factor generation when the removal commits.
+
 - Add `SecurityKeyFactorUpdateService`, the account holder's own removal
   of a confirmed security key under identity.mfa.factor-update (Remove
   only). It needs a fresh factor-management step-up proof from the
