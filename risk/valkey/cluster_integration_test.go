@@ -18,6 +18,7 @@ import (
 // slot, refuses cross-slot plans before IO, retires only the shard a slot
 // migration disturbs, and rebuilds the map only at the next full check.
 func TestClusterRoutingLiveValkey(t *testing.T) {
+	skipUnderMutation(t)
 	endpoint := os.Getenv("VALKEY_TLS_CLUSTER3_ENDPOINT")
 	if endpoint == "" {
 		t.Skip("requires the valkey-tls-cluster3 fixture")

@@ -15,6 +15,7 @@ import (
 // shard. A failover retires only that shard; the next full check rebuilds the
 // map onto the promoted primary once the epochs moved forward.
 func TestClusterReplicatedLiveValkey(t *testing.T) {
+	skipUnderMutation(t)
 	endpoint := os.Getenv("VALKEY_TLS_CLUSTER3R_ENDPOINT")
 	if endpoint == "" {
 		t.Skip("requires the valkey-tls-cluster3-replicas fixture")

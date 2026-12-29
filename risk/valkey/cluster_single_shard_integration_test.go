@@ -18,6 +18,7 @@ import (
 // Primary custody remains simulated in the shared public native admission
 // fixture, not PostgreSQL/Reference proof.
 func TestClusterSingleShardLiveValkey(t *testing.T) {
+	skipUnderMutation(t)
 	testOwnedCurrentAdmissionLiveValkey(t, TopologyClusterSingleShard)
 }
 

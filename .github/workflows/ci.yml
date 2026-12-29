@@ -175,8 +175,9 @@ jobs:
   # Mutation testing with gremlins on scheduled and dispatched runs, one
   # module per job. Not required: it fails when a mutant survives without a
   # current, reviewed entry in .mutation-dispositions, and uploads the
-  # gremlins report. A module whose tests need fixtures runs its tagged
-  # tests under tools/testenv with the disposable PostgreSQL service.
+  # gremlins report. Each module runs its tagged tests under tools/testenv
+  # with the disposable PostgreSQL service, so blocks only live rows reach
+  # are covered rather than reported NOT COVERED.
   mutation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: mutation (${{ matrix.module }})
@@ -188,11 +189,17 @@ jobs:
       matrix:
         include:
           - module: risk/valkey
-            services: ''
-            tags: ''
+            services: valkey-tls,valkey-tls-standalone
+            tags: integration
+            env: >-
+              IDENTITY_RISK_VALKEY_TEST_ENDPOINT=@VALKEY_TLS_STANDALONE_ENDPOINT
+              IDENTITY_RISK_VALKEY_TEST_CA=@VALKEY_TLS_STANDALONE_CA_FILE
+              IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE=@VALKEY_TLS_STANDALONE_PASSWORD_FILE
+              IDENTITY_RISK_VALKEY_MUTATION=1
           - module: session/valkey
             services: valkey-tls
             tags: integration
+            env: ''
     services:
       postgres:
         image: postgres:18.4-alpine
@@ -218,6 +225,7 @@ jobs:
           MODULE: ${{ matrix.module }}
           SERVICES: ${{ matrix.services }}
           MUTATION_TAGS: ${{ matrix.tags }}
+          MUTATION_ENV: ${{ matrix.env }}
         run: |
           if [[ -z "$SERVICES" ]]; then
             exec scripts/mutation-ci.sh "$MODULE"

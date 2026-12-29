@@ -15,6 +15,7 @@ import (
 // replica. Primary custody remains the original test double in the shared
 // admission fixture; this is real native topology, not PostgreSQL proof.
 func TestReplicatedPrimaryLiveValkey(t *testing.T) {
+	skipUnderMutation(t)
 	testOwnedCurrentAdmissionLiveValkey(t, TopologyReplicatedPrimary)
 }
 

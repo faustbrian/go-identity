@@ -13,7 +13,9 @@
 # written to $MUTATION_OUT (default $RUNNER_TEMP/mutation or ./mutation).
 # MUTATION_TAGS, a comma-separated list of build tags such as integration,
 # selects tagged tests; the fixtures they need must already be running, for
-# example under tools/testenv.
+# example under tools/testenv. MUTATION_ENV, space-separated NAME=VALUE
+# pairs, sets environment for those tests; a VALUE of @OTHER copies the
+# variable OTHER, such as a fixture address testenv exported.
 set -euo pipefail
 
 module="${1:?module directory required}"
@@ -27,6 +29,15 @@ export GOWORK=off
 (cd "$root/tools" && go build -o "$out/mutgate" ./cmd/mutgate)
 # A threshold or status failure is mutgate's to judge, so gremlins' own
 # exit code only matters when it could not produce a report.
+for pair in ${MUTATION_ENV:-}; do
+  name="${pair%%=*}" value="${pair#*=}"
+  if [[ "$value" == @* ]]; then
+    source="${value#@}"
+    [[ -n "${!source:-}" ]] || { echo "MUTATION_ENV: $source is not set" >&2; exit 2; }
+    value="${!source}"
+  fi
+  export "$name=$value"
+done
 tags=()
 [[ -n "${MUTATION_TAGS:-}" ]] && tags=(--tags "$MUTATION_TAGS")
 status=0
