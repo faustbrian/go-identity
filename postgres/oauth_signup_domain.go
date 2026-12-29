@@ -191,8 +191,10 @@ func requireUnoccupiedOAuthSignupSubject(ctx context.Context, w Work, a identity
 func insertOAuthSignupIdentity(ctx context.Context, w Work, intent OAuthSignupIntent, now time.Time) error {
 	// insert fails a row it did not write with taken. The mailbox and the
 	// provider subject are occupied, whoever won the race to attach them:
-	// a definite refusal that does not disclose the account. The credential
-	// rows carry only this command's new IDs, so losing them is a conflict.
+	// a definite refusal that does not disclose the account. That refusal
+	// also covers the improbable collision of this command's new identifier
+	// or account ID, failing closed. The credential rows carry only this
+	// command's new IDs, so losing them is a conflict.
 	insert := func(taken error, sql string, args ...any) error {
 		n, err := w.Exec(ctx, sql, args...)
 		if err != nil {

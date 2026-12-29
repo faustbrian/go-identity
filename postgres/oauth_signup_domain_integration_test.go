@@ -108,7 +108,7 @@ VALUES('tenant-a','owner','retired-jit-account',$1::text,$2::text,$3::text,sha25
 			// A concurrent writer attaches the same mailbox or subject in an
 			// uncommitted transaction: the occupancy checks pass, the insert
 			// waits on that row, and finds it taken once it commits.
-			var raced time.Duration
+			var waited <-chan bool
 			if mode == "raced-email" || mode == "raced-subject" {
 				other, err := pool.Raw().Begin(ctx)
 				if err != nil {
@@ -126,9 +126,26 @@ VALUES('tenant-a','owner','raced-jit-account',$1::text,$2::text,$3::text,sha256(
 					_ = other.Rollback(ctx)
 					t.Fatal("stage the concurrent attach", err)
 				}
+				var backend int
+				if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&backend); err != nil {
+					t.Fatal(err)
+				}
+				// Commit the concurrent attach only once the signup's backend is
+				// seen waiting on its row lock, so the insert provably lost the
+				// race; give up after five seconds and report it.
+				observed := make(chan bool, 1)
 				committed := make(chan error, 1)
 				go func() {
-					time.Sleep(300 * time.Millisecond)
+					seen := false
+					for deadline := time.Now().Add(5 * time.Second); !seen && time.Now().Before(deadline); {
+						if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock')`, backend).Scan(&seen); err != nil {
+							break
+						}
+						if !seen {
+							time.Sleep(10 * time.Millisecond)
+						}
+					}
+					observed <- seen
 					committed <- other.Commit(ctx)
 				}()
 				defer func() {
@@ -136,12 +153,11 @@ VALUES('tenant-a','owner','raced-jit-account',$1::text,$2::text,$3::text,sha256(
 						t.Error("commit the concurrent attach", err)
 					}
 				}()
-				raced = 250 * time.Millisecond
+				waited = observed
 			}
-			started := time.Now()
 			user, err := domain.Apply(ctx, w, owner, command, intent)
-			if raced != 0 && time.Since(started) < raced {
-				t.Fatal("the insert did not wait on the concurrent attach", time.Since(started))
+			if waited != nil && !<-waited {
+				t.Fatal("the insert did not wait on the concurrent attach")
 			}
 			switch mode {
 			case "commit", "rollback", "own-command-only", "duplicate":
