@@ -142,7 +142,11 @@ func (n *userAnonymizationOTPState) originsMigration(ctx context.Context) ([]mig
 }
 
 func otpDeliveryOriginsStorageGuard(schema string) migrationGuard {
-	return migrationGuard{version: 1, schema: schema, tables: []string{"user_anonymize_delivery_origins"}, functions: []string{"guard_delivery_origin"}}
+	return migrationGuard{version: 1, schema: schema, tables: []string{"user_anonymize_delivery_origins"}, functions: []string{"guard_delivery_origin"},
+		triggers: []migrationTrigger{
+			{table: "user_anonymize_delivery_origins", name: "otp_delivery_origin_immutable", function: "guard_delivery_origin", before: true, row: true, update: true, del: true},
+			{table: "user_anonymize_delivery_origins", name: "otp_delivery_origin_no_truncate", function: "guard_delivery_origin", before: true, truncate: true},
+		}}
 }
 
 func otpCompletionStorageGuards(schema string) []migrationGuard {
