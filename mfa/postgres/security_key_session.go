@@ -190,9 +190,9 @@ func nativeSessionRevokeOperation(operation string) bool {
 
 // securityKeySessionFactorAllowed is the security-key fence's whole
 // allowlist: native session revoke and rotation, audit export, the
-// session-owned consumers and this package's security-key step-up and
-// self-service security-key removal. Other MFA management actions are not
-// on it.
+// session-owned consumers and this package's security-key step-up,
+// self-service security-key removal and security-key disable. Other MFA
+// management actions are not on it.
 func securityKeySessionFactorAllowed(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
 	return nativeSecurityKeySessionFactorConsumer(b, f, life) || auditExportSessionFactorConsumer(b, f, life) || sessionOwnedFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life) || securityKeyRemovalSessionFactorConsumer(b, f, life)
 }
@@ -220,11 +220,12 @@ func securityKeyStepUpSessionFactorConsumer(b identity.CommandBinding, f kernel.
 }
 
 // securityKeyRemovalSessionFactorConsumer admits the account holder's own
-// security-key removal: the native removal operation under the MFA
-// contributor, by the acting user on their own record, advancing the factor
-// generation by exactly one under factor.removed.v1.
+// security-key removal and MFA disable over a security key: either native
+// operation under the MFA contributor, by the acting user on their own
+// record, advancing the factor generation by exactly one under
+// factor.removed.v1.
 func securityKeyRemovalSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
-	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || f.Operation != securityKeyFactorUpdateOperation() ||
+	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || f.Operation != securityKeyFactorUpdateOperation() && f.Operation != securityKeyDisableOperation() ||
 		b.ValidateFor(f.Operation) != nil || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) || b.RecordID != string(b.UserID) ||
 		life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) {
 		return false

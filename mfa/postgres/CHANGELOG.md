@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The TOTP, OTP and security-key session factor fences admit security-key
+  disable (schema `mfa-security-key-disable`) as they admit the removal, so
+  a session completed with any of those factors can run it.
+
 - Add `SecurityKeyDisableService`: identity.mfa.disable over the account's
   confirmed security key, with a fresh disable step-up proof naming the key,
   consumed once. It requires the key to be the sole active factor and the

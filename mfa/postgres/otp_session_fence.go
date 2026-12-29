@@ -94,7 +94,7 @@ func nativeOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureR
 // owner-bound replacement and regeneration phases: native session revoke and
 // the selected OTP MFA actions, OAuth logout start, the last-login
 // preference, organization selection, OIDC end-session and the native
-// security-key step-up and removal.
+// security-key step-up, removal and disable.
 func otpSessionOwnedFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
 	return nativeOTPSessionFactorConsumer(b, f) || sessionOwnedFactorConsumer(b, f, life) || securityKeyStepUpSessionFactorConsumer(b, f, life) || securityKeyRemovalSessionFactorConsumer(b, f, life)
 }

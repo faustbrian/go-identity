@@ -106,7 +106,7 @@ func TestSessionFactorFencesAdmitSecurityKeyStepUp(t *testing.T) {
 }
 
 // The TOTP, OTP and security-key session fences admit the account holder's
-// own security-key removal under its exact operation, contributor, record
+// own security-key removal and disable under their exact operations, contributor, record
 // and one-step factor.removed.v1 generation move, and nothing near it.
 func TestSessionFactorFencesAdmitSecurityKeyRemoval(t *testing.T) {
 	removal := securityKeyFactorUpdateOperation()
@@ -134,6 +134,7 @@ func TestSessionFactorFencesAdmitSecurityKeyRemoval(t *testing.T) {
 		{"an update event", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, kernel.LifecyclePlan{EventType: "factor.updated.v1", BeforeVersion: 3, AfterVersion: 4}, false},
 		{"moving no record", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, kernel.LifecyclePlan{EventType: removed.EventType}, false},
 		{"skipping a version", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: removal, Contributor: owner}, kernel.LifecyclePlan{EventType: removed.EventType, BeforeVersion: 3, AfterVersion: 5}, false},
+		{"disable", binding(securityKeyDisableOperation(), "user-a", "user-a"), kernel.FeatureRegistration{Operation: securityKeyDisableOperation(), Contributor: owner}, removed, true},
 		{"another schema", binding(removal, "user-a", "user-a"), kernel.FeatureRegistration{Operation: identity.FeatureOperation{Owner: "identity/mfa", OperationID: removal.OperationID, SchemaID: "mfa-security-key-rename", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}, Contributor: owner}, removed, false},
 	}
 	for _, row := range rows {
