@@ -27,7 +27,7 @@ func TestOAuthSigninCompletableMethodsPostgres(t *testing.T) {
 	if got, err := read(other, "totp"); err != nil || len(got) != 0 {
 		t.Fatal("a user without a factor was offered a method", got, err)
 	}
-	for _, offered := range [][]string{{"otp"}, {"security-key"}, {"recovery-code"}, {"totp", "totp"}, nil} {
+	for _, offered := range [][]string{{"security-key"}, {"recovery-code"}, {"totp", "totp"}, {"otp", "otp"}, nil} {
 		if got, err := read(user, offered...); err == nil || got != nil {
 			t.Fatal("a method without an OAuth completion was read", offered, got)
 		}
@@ -37,5 +37,39 @@ func TestOAuthSigninCompletableMethodsPostgres(t *testing.T) {
 	}
 	if got, err := read(user, "totp"); err != nil || len(got) != 0 {
 		t.Fatal("an unconfirmed TOTP factor was completable", got, err)
+	}
+	// OTP is read only when offered, from the native OTP factor storage: a
+	// confirmed OTP factor is completable, a pending one is not, and the
+	// offered order is kept.
+	for _, migration := range []struct{ name, sql string }{{"factor references", factorReferenceSQL}, {"OTP factors", otpFactorSQL}} {
+		if _, err := f.pool.Raw().Exec(f.ctx, migration.sql); err != nil {
+			t.Fatal("apply actual native schema suffix: "+migration.name, err)
+		}
+	}
+	otpUser, signup := f.prepare(t, "identity.password.signup")
+	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,initialized_purpose) VALUES('tenant-a',$1,1,1,$2,'identity.password.signup')`, otpUser, signup); err != nil {
+		t.Fatal(err)
+	}
+	_, created := f.prepare(t, "identity.mfa.enable")
+	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES('tenant-a',$1,'oauth-otp-email','email','oauth-otp@example.invalid',true,true,1,2,1,clock_timestamp())`, otpUser); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity_mfa.otp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,identifier_id,identifier_version,verification_version,created_command_id,created_purpose,created_at,enrollment_expires_at) VALUES('tenant-a',$1,'oauth-otp-factor-0000A',1,1,1,'email','oauth-otp-email',1,1,$2,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '5 minutes')`, otpUser, created); err != nil {
+		t.Fatal("seed pending native OTP factor", err)
+	}
+	if got, err := read(otpUser, "totp", "otp"); err != nil || len(got) != 0 {
+		t.Fatal("a pending OTP factor was completable", got, err)
+	}
+	_, activation := f.prepare(t, "identity.mfa.otp-verify")
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.otp_factors SET state=2,confirmed_at=clock_timestamp(),activation_command_id=$2,activation_before_version=1,activation_authority_before=1 WHERE tenant_id='tenant-a' AND user_id=$1`, otpUser, activation); err != nil {
+		t.Fatal("confirm native OTP factor", err)
+	}
+	if got, err := read(otpUser, "totp", "otp"); err != nil || !slices.Equal(got, []string{"otp"}) {
+		t.Fatal("a confirmed OTP factor was not completable", got, err)
+	}
+	// The first user's TOTP factor was unconfirmed above and it has no OTP
+	// factor: another user's confirmed OTP factor is not offered to it.
+	if got, err := read(user, "otp", "totp"); err != nil || len(got) != 0 {
+		t.Fatal("another user's OTP factor was offered", got, err)
 	}
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- ReadOAuthSigninCompletableMethods also accepts "otp": a confirmed OTP
+  factor makes it completable. Each factor table is read only when its
+  method is offered, so a graph without OTP storage never touches it.
+
 - `SecurityKeyFactorUpdateService` documents its authorization rule: the
   removal proof may be asserted by any of the caller's own confirmed
   security keys, not only the one being removed, so a key the user still
