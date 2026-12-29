@@ -12,6 +12,7 @@ import (
 var (
 	_ mfapg.SecurityKeyStepUpPrimarySource       = (*PasswordActiveTOTPPrimarySource)(nil)
 	_ mfapg.SecurityKeyFactorUpdatePrimarySource = (*PasswordActiveTOTPPrimarySource)(nil)
+	_ mfapg.SecurityKeyDisablePrimarySource      = (*PasswordActiveTOTPPrimarySource)(nil)
 )
 
 // PrepareSecurityKeyStepUpOptions authenticates actual current cookie and
