@@ -17,8 +17,8 @@ func oauthRecoveryFixture(t *testing.T) (RecoveryUseConfig, *recoveryNative, str
 	base, totp, body, device := handlerFixture(t)
 	owner := &recoveryNative{rate: totp.rate}
 	var values map[string]any
-	if err := json.Unmarshal([]byte(body), &values); err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal([]byte(body), &values); err != nil || values == nil {
+		t.Fatal("recovery fixture body malformed", err)
 	}
 	values["continuationID"] = values["challengeID"]
 	for _, field := range []string{"challengeID", "factorID", "trustDevice", "code"} {
@@ -29,8 +29,9 @@ func oauthRecoveryFixture(t *testing.T) (RecoveryUseConfig, *recoveryNative, str
 	return RecoveryUseConfig{Network: base.Network, Service: owner, Rate: base.Rate, Origin: base.Origin, CallbackURL: base.CallbackURL, SessionCookie: base.SessionCookie, Device: base.Device, ActorID: base.ActorID, PolicyRevision: base.PolicyRevision, Audience: base.Audience, Now: base.Now, MaximumDuration: base.MaximumDuration}, owner, string(encoded), device
 }
 
-func recoveryRequest(c RecoveryUseConfig, body string, device *http.Cookie, variants ...string) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/mfa/recovery-use", strings.NewReader(body))
+func recoveryRequest(t *testing.T, c RecoveryUseConfig, body string, device *http.Cookie, variants ...string) *http.Request {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/recovery-use", strings.NewReader(body))
 	r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "127.0.0.1:4242"
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", string(c.Origin))
@@ -65,33 +66,40 @@ func TestOAuthRecoveryArmReachesNativeOnlyUnderTheOAuthVariant(t *testing.T) {
 		return nil
 	}
 	for _, row := range []struct {
-		name          string
-		variant       []string
-		oauth, beside bool
+		name         string
+		variant      []string
+		oauth, login bool
 	}{
 		{"oauth", []string{"oauth"}, true, false},
-		{"absent", nil, false, false},
+		{"absent", nil, false, true},
 		{"other", []string{"password"}, false, false},
 		{"duplicate", []string{"oauth", "oauth"}, false, false},
 		{"case", []string{"OAuth"}, false, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			oauthConfig, oauthOwner, body, device := oauthRecoveryFixture(t)
-			loginConfig, loginOwner, _, _ := oauthRecoveryFixture(t)
-			loginConfig.Rate, loginConfig.Network = oauthConfig.Rate, oauthConfig.Network
+			loginConfig, loginOwner, loginBody, loginDevice := oauthRecoveryFixture(t)
 			h := route(t, FeatureConfig{RecoveryUse: &loginConfig, OAuthRecoveryUse: &oauthConfig})
-			h.ServeHTTP(httptest.NewRecorder(), recoveryRequest(oauthConfig, body, device, row.variant...))
+			// Each request carries the browser of the arm it targets, so only
+			// the dispatch decides which owner it reaches.
+			r := recoveryRequest(t, oauthConfig, body, device, row.variant...)
+			if row.login {
+				r = recoveryRequest(t, loginConfig, loginBody, loginDevice, row.variant...)
+			}
+			h.ServeHTTP(httptest.NewRecorder(), r)
 			if (oauthOwner.calls > 0) != row.oauth {
 				t.Fatal("OAuth recovery native reach", row.variant, oauthOwner.calls)
 			}
-			if row.name != "absent" && loginOwner.calls != 0 {
-				t.Fatal("a variant reached the original-primary recovery arm", row.variant)
+			// Beside the OAuth arm the original arm still answers an absent
+			// header, and only that header.
+			if (loginOwner.calls > 0) != row.login {
+				t.Fatal("original-primary recovery arm reach", row.variant, loginOwner.calls)
 			}
 		})
 	}
 	c, owner, body, device := oauthRecoveryFixture(t)
 	h := route(t, FeatureConfig{OAuthRecoveryUse: &c})
-	h.ServeHTTP(httptest.NewRecorder(), recoveryRequest(c, body, device))
+	h.ServeHTTP(httptest.NewRecorder(), recoveryRequest(t, c, body, device))
 	if owner.calls != 0 {
 		t.Fatal("the OAuth recovery arm answered an absent variant")
 	}
@@ -134,7 +142,7 @@ func TestRecoveryDeliveryNeverSubstitutesOAuthPrimary(t *testing.T) {
 					variants = []string{"oauth"}
 				}
 				w := httptest.NewRecorder()
-				h.ServeHTTP(w, recoveryRequest(c, body, device, variants...))
+				h.ServeHTTP(w, recoveryRequest(t, c, body, device, variants...))
 				if selected == returned {
 					if w.Code != 200 || w.Header().Get("Set-Cookie") == "" {
 						t.Fatal("matching recovery provenance lost delivery", w.Code, w.Body.String())
@@ -176,7 +184,7 @@ func TestOAuthRecoveryRouteDocumentsTheVariant(t *testing.T) {
 				continue
 			}
 			var definition map[string]any
-			if json.Unmarshal(op.Wire.Definition, &definition) != nil {
+			if json.Unmarshal(op.Wire.Definition, &definition) != nil || definition == nil {
 				t.Fatal("recovery wire malformed", name)
 			}
 			for _, value := range definition["parameters"].([]any) {
