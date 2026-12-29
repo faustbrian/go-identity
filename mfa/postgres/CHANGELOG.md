@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add ContinuationOriginPurposes: the origin purposes a selected
+  continuation history declares, from one per-step list rather than the
+  steps' SQL, so readiness covers format()-built origins such as the OAuth
+  expansion. An undeclared step that touches the origin CHECK fails closed.
+
 - Add `NewSecurityKeyStepUpProofEraser`, which erases retained
   security-key step-up proofs for user anonymization from the step-up's
   verification keys alone, without a composed

@@ -5,6 +5,7 @@ package mfapostgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,6 +77,27 @@ func testOAuthContinuationMigrationPostgres(t *testing.T, ctx context.Context, p
 				}
 				originals = append(originals, encoded)
 			}
+			// The declared origin list matches the installed CHECK exactly:
+			// every declared origin was admitted above, and every other
+			// declared native origin is refused.
+			declaredOrigins := func(steps []migrations.Migration, want []string) {
+				t.Helper()
+				declared, ok := ContinuationOriginPurposes(steps)
+				sorted := slices.Clone(want)
+				slices.Sort(sorted)
+				if !ok || !slices.Equal(declared, sorted) {
+					t.Fatal("declared continuation origins differ from the installed CHECK", declared, sorted)
+				}
+				for _, origin := range everyDeclaredContinuationOrigin() {
+					if slices.Contains(want, origin) {
+						continue
+					}
+					if _, err := insert(origin); err == nil {
+						t.Fatal("installed CHECK admits an undeclared origin", origin)
+					}
+				}
+			}
+			declaredOrigins(history, profile.origins)
 			if _, err := insert(oauthSigninPurpose); err == nil {
 				t.Fatal("predecessor accepted the OAuth origin")
 			}
@@ -116,6 +138,7 @@ func testOAuthContinuationMigrationPostgres(t *testing.T, ctx context.Context, p
 					t.Fatal("expansion lost an installed or the OAuth origin", origin, err)
 				}
 			}
+			declaredOrigins(updated, append(slices.Clone(profile.origins), oauthSigninPurpose))
 			// A second challenge for one signin reaches the unique origin and
 			// affects no row, which persistence reports as ConflictError.
 			signin, err := insert(oauthSigninPurpose)
