@@ -2,11 +2,22 @@
 
 ## Unreleased
 
-- A graph that composes a TOTP-completing owner (magic-link, password,
-  verification, passkey, username, phone, phone OTP or OAuth signin TOTP)
-  without the MFA completion counter history (`identity_mfa_counters`) is
-  refused at composition with `reference_mfa_completion_counters`, instead
-  of reporting ready and answering every completion attempt unavailable.
+- A graph that composes an MFA completion owner without the counter
+  history its charge needs is refused wherever the migration catalog is
+  assembled: readiness reports `schema_unavailable`, and migration check,
+  plan, apply and schema generation return
+  `reference_mfa_completion_counters`. Composition itself still succeeds.
+  TOTP owners (magic-link, password, verification, passkey, username,
+  phone, phone OTP and OAuth signin TOTP) need `identity_mfa_counters`,
+  recovery-code completion `identity_mfa_recovery_counters` and
+  secondary-OTP completion `identity_mfa_otp_counters`. Previously such a
+  graph reported ready and answered every completion attempt unavailable.
+- OAuth MFA readiness takes the expected continuation origins from the
+  origins the selected native continuation steps declare
+  (mfa/postgres `ContinuationOriginPurposes`) instead of scanning their
+  SQL, so a format()-built origin counts and another table's CHECK does
+  not; an undeclared step that changes the origin CHECK makes readiness
+  refuse.
 
 - OAuth MFA readiness reports `schema_incompatible` when an installed
   OAuth origin, session or issuance CHECK refuses the graph, and keeps

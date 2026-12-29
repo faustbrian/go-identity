@@ -7,39 +7,44 @@ import (
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 // Readiness requires the OAuth origin CHECK to admit every origin purpose the
-// selected continuation histories installed, not only the OAuth signin.
+// selected continuation histories declare, not only the OAuth signin, and
+// reads that set from the declared native steps rather than their SQL.
 func TestContinuationOriginPurposesCollectEverySelectedOrigin(t *testing.T) {
-	step := func(version migrations.Version, sql string) migrations.Migration {
+	step := func(version migrations.Version, name, sql string) migrations.Migration {
 		t.Helper()
-		m, err := migrations.NewMigration(version, "fixture", migrations.TransactionModeDefault, sql, "")
+		m, err := migrations.NewMigration(version, name, migrations.TransactionModeDefault, sql, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return m
 	}
+	native, err := (mfapg.PasskeyContinuationMigrationSource{Base: mfapg.PasswordContinuationMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4, PasswordSignin: true}).Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	catalog := []migrationHistory{
-		{namespace: "identity_mfa", history: []migrations.Migration{step(1, `CREATE TABLE identity_mfa.continuations(origin_purpose text COLLATE "C" NOT NULL CHECK(origin_purpose='identity.magic-link.consume'));`), step(2, `ADD CONSTRAINT continuations_origin_purpose_check CHECK(origin_purpose IN('identity.magic-link.consume','identity.password.signin'));`)}},
-		{namespace: "identity_passkey_mfa", history: []migrations.Migration{step(31, `ADD CONSTRAINT continuations_origin_purpose_passkey_v1 CHECK(origin_purpose IN('identity.magic-link.consume','identity.password.signin','identity.passkey.signin-verify'));`)}},
-		{namespace: "identity_unrelated", history: []migrations.Migration{step(1, `CREATE TABLE x(purpose text CHECK (purpose IN ('identity.not.an.origin')))`)}},
-		{namespace: "identity_mfa_user_anonymize_continuation_scope", history: []migrations.Migration{step(4, `AND CASE WHEN OLD.origin_purpose IN('identity.username.signin','identity.phone.password-signin') THEN 1 END`)}},
+		{namespace: "identity_mfa", history: native},
+		{namespace: "identity_unrelated", history: []migrations.Migration{step(1, "unrelated", `CREATE TABLE x(purpose text CHECK (purpose IN ('identity.not.an.origin')))`)}},
+		{namespace: "identity_mfa_user_anonymize_continuation_scope", history: []migrations.Migration{step(4, "scope", `AND CASE WHEN OLD.origin_purpose IN('identity.username.signin','identity.phone.password-signin') THEN 1 END`)}},
 	}
 	want := []string{"identity.magic-link.consume", "identity.oauth.callback", "identity.passkey.signin-verify", "identity.password.signin"}
-	if got := continuationOriginPurposes(catalog); !slices.Equal(got, want) {
+	if got, ok := continuationOriginPurposes(catalog); !ok || !slices.Equal(got, want) {
 		t.Fatal("origin purposes", got)
 	}
-	// The base table's inline equality CHECK alone still yields its origin.
-	only := []migrationHistory{{namespace: "identity_mfa", history: []migrations.Migration{step(1, `origin_purpose text COLLATE "C" NOT NULL CHECK(origin_purpose='identity.magic-link.consume'),`)}}}
-	if got := continuationOriginPurposes(only); !slices.Equal(got, []string{"identity.magic-link.consume", "identity.oauth.callback"}) {
-		t.Fatal("equality-form origin purposes", got)
-	}
-	if got := continuationOriginPurposes(nil); !slices.Equal(got, []string{"identity.oauth.callback"}) {
+	if got, ok := continuationOriginPurposes(nil); !ok || !slices.Equal(got, []string{"identity.oauth.callback"}) {
 		t.Fatal("empty catalog purposes", got)
+	}
+	// An origin CHECK change no native step declares is refused, not guessed.
+	undeclared := append(slices.Clone(catalog), migrationHistory{namespace: "operator", history: []migrations.Migration{step(9, "operator_origin", `ALTER TABLE identity_mfa.continuations DROP CONSTRAINT continuations_origin_purpose_passkey_v1, ADD CONSTRAINT continuations_origin_purpose_passkey_v1 CHECK(true);`)}})
+	if got, ok := continuationOriginPurposes(undeclared); ok || got != nil {
+		t.Fatal("an undeclared origin step was guessed", got)
 	}
 }
 
@@ -105,11 +110,80 @@ func TestMFACompletionCountersRequiredByEveryTOTPOwner(t *testing.T) {
 			t.Fatal("a TOTP owner with the MFA completion counter history was refused:", name, err)
 		}
 	}
+	// Recovery-code and secondary-OTP completions need their own counter
+	// histories, beside any TOTP owner's.
+	for name, row := range map[string]struct {
+		f        *featureState
+		required string
+	}{
+		"recovery": {&featureState{passwordRecovery: totp}, "identity_mfa_recovery_counters"},
+		"otp":      {&featureState{passwordOTP: &PasswordOTPLoginCompletionService{}}, "identity_mfa_otp_counters"},
+	} {
+		if err := requireMFACompletionCounters(row.f, with); err == nil {
+			t.Fatal("a completion owner composed without its counter history:", name)
+		}
+		if err := requireMFACompletionCounters(row.f, append(slices.Clone(with), migrationHistory{namespace: row.required})); err != nil {
+			t.Fatal("a completion owner with its counter history was refused:", name, err)
+		}
+	}
 	// Graphs without a TOTP-completing owner, including an OAuth signin that
 	// selected no MFA, need no counter history.
 	for name, f := range map[string]*featureState{"none": nil, "empty": {}, "oauth without mfa": {socialOAuth: &socialOAuthState{signin: &socialSigninState{}}}} {
 		if err := requireMFACompletionCounters(f, without); err != nil {
 			t.Fatal("a graph without a TOTP owner required the MFA counter history:", name, err)
 		}
+	}
+}
+
+// The literal pg_get_constraintdef renderings of the installed origin and
+// issuance CHECKs in the OAuth MFA Reference graph (PostgreSQL 18) parse to
+// exactly their value sets, so a rendering change fails here before
+// readiness refuses a real graph.
+func TestOAuthMFAInstalledCheckRenderingsParse(t *testing.T) {
+	for _, row := range []struct {
+		definition, column string
+		want               []string
+	}{
+		{
+			definition: `CHECK (((origin_purpose = 'identity.magic-link.consume'::text) OR (origin_purpose = 'identity.oauth.callback'::text)))`,
+			column:     "origin_purpose",
+			want:       []string{"identity.magic-link.consume", "identity.oauth.callback"},
+		},
+		{
+			definition: `CHECK (((purpose = ANY (ARRAY['identity.session.issue'::text, 'identity.otp.signin'::text, 'identity.password.signin'::text])) OR (purpose = 'identity.oauth.callback'::text) OR (purpose = ANY (ARRAY['identity.mfa.totp-verify'::text, 'identity.mfa.otp-verify'::text, 'identity.mfa.recovery-use'::text, 'identity.mfa.security-key-assert-verify'::text]))))`,
+			column:     "purpose",
+			want:       []string{"identity.mfa.otp-verify", "identity.mfa.recovery-use", "identity.mfa.security-key-assert-verify", "identity.mfa.totp-verify", "identity.oauth.callback", "identity.otp.signin", "identity.password.signin", "identity.session.issue"},
+		},
+	} {
+		admitted, ok := sessionpg.ParseCheckValueSet(row.definition, row.column)
+		got := make([]string, 0, len(admitted))
+		for value := range admitted {
+			got = append(got, value)
+		}
+		slices.Sort(got)
+		if !ok || !slices.Equal(got, row.want) {
+			t.Fatal("installed CHECK rendering did not parse to its value set", row.column, got)
+		}
+	}
+}
+
+// The refusal runs where the catalog is assembled: a graph whose TOTP owner
+// is composed without its migration selection fails migrationCatalog with
+// the named field, which readiness and migration planning both call.
+func TestMigrationCatalogRefusesTOTPOwnerWithoutMFACounters(t *testing.T) {
+	migrations := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", signinSchema: "session_store", passwordSigninSchema: "session_store", global: "deployment"}
+	stores := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: migrations, magicTOTP: &magicLinkTOTPService{}}}}
+	_, err := stores.migrationCatalog(t.Context())
+	var invalid identity.InvalidInputError
+	if !errors.As(err, &invalid) || invalid.Field != "reference_mfa_completion_counters" {
+		t.Fatal("migrationCatalog admitted a TOTP owner without the MFA counter history", err, invalid.Field)
+	}
+	// The same owners with their migration selections assemble the catalog.
+	selected := mfaClockLeadFixture()
+	selected.state.features.passwordTOTP = &magicLinkTOTPService{}
+	selected.state.features.passwordRecovery = &magicLinkTOTPService{}
+	selected.state.features.passwordOTP = &PasswordOTPLoginCompletionService{}
+	if _, err := selected.migrationCatalog(t.Context()); err != nil {
+		t.Fatal("migrationCatalog refused owners with their counter histories", err)
 	}
 }

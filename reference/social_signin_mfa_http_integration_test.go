@@ -57,23 +57,25 @@ func configureReferenceSocialMFA(t *testing.T, c *reference.StoreConfiguration) 
 	}
 	counters := c.PasswordSignup.Counters
 	policy := *counters.CommandCounters
-	policy.Policy, policy.Keys = c.Velocity.Native.Policy, c.Velocity.Native.Keys
-	if c.DurableAdmission != nil {
-		policy.Policy, policy.Keys = c.DurableAdmission.Policy, c.DurableAdmission.Keys
-		counters.Schema = c.DurableAdmission.Schema
-		// configureReferenceSocialSigninHTTP replaced the durable policy after
-		// the MFA enrollment fixture bound its counters to the earlier one;
-		// composition copies only the final durable owner into Velocity.
-		if c.MFAEnrollment != nil && c.MFAEnrollment.Native.Counters.CommandCounters != nil {
-			enrollment := *c.MFAEnrollment.Native.Counters.CommandCounters
-			enrollment.Policy, enrollment.Keys = c.DurableAdmission.Policy, c.DurableAdmission.Keys
-			c.MFAEnrollment.Native.Counters.CommandCounters = &enrollment
-			enabled, err := enrollment.Policy.Admit("identity.mfa.enable")
-			if err != nil {
-				t.Fatal(err)
-			}
-			c.MFAEnrollment.Native.Counters.PolicyVersion = enabled.PolicyVersion
+	// Social signin composes only over durable admission; there is no
+	// Velocity-only graph to bind to.
+	if c.DurableAdmission == nil {
+		t.Fatal("OAuth MFA fixture requires durable admission")
+	}
+	policy.Policy, policy.Keys = c.DurableAdmission.Policy, c.DurableAdmission.Keys
+	counters.Schema = c.DurableAdmission.Schema
+	// configureReferenceSocialSigninHTTP replaced the durable policy after
+	// the MFA enrollment fixture bound its counters to the earlier one;
+	// composition copies only the final durable owner into Velocity.
+	if c.MFAEnrollment != nil && c.MFAEnrollment.Native.Counters.CommandCounters != nil {
+		enrollment := *c.MFAEnrollment.Native.Counters.CommandCounters
+		enrollment.Policy, enrollment.Keys = c.DurableAdmission.Policy, c.DurableAdmission.Keys
+		c.MFAEnrollment.Native.Counters.CommandCounters = &enrollment
+		enabled, err := enrollment.Policy.Admit("identity.mfa.enable")
+		if err != nil {
+			t.Fatal(err)
 		}
+		c.MFAEnrollment.Native.Counters.PolicyVersion = enabled.PolicyVersion
 	}
 	counters.CommandCounters = &policy
 	admitted, err := policy.Policy.Admit("identity.mfa.totp-verify")

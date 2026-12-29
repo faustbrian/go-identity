@@ -2,7 +2,6 @@ package reference
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -75,35 +74,27 @@ func (s StoreSet) socialMFAMigrationCatalog(ctx context.Context, catalog []migra
 	}}), nil
 }
 
-// continuationOriginPurposeList matches each continuation origin CHECK's
-// purpose list in the selected MFA migration steps.
-// Origin CHECKs are written either as an IN list or, for the base table's
-// inline column CHECK, as a single equality.
-// Only CHECK constraints count: triggers and queries that merely test an
-// origin_purpose do not install an origin.
-var continuationOriginPurposeList = regexp.MustCompile(`CHECK\s*\(\s*origin_purpose\s*(?:IN\s*\(([^)]*)\)|=\s*('identity\.[a-z.-]+'))`)
-
-var quotedPurpose = regexp.MustCompile(`'(identity\.[a-z.-]+)'`)
-
-// continuationOriginPurposes is every origin purpose the selected continuation
-// histories install, plus the OAuth signin origin. The single installed origin
-// CHECK must admit all of them; containing the OAuth origin alone is not
-// enough.
-func continuationOriginPurposes(catalog []migrationHistory) []string {
-	purposes := []string{"identity.oauth.callback"}
+// continuationOriginPurposes is every origin purpose the selected
+// continuation histories declare, plus the OAuth signin origin. The single
+// installed origin CHECK must admit all of them; containing the OAuth origin
+// alone is not enough. The set comes from mfa/postgres's declared per-step
+// list, never the steps' SQL, so a format()-built origin counts and another
+// table's CHECK does not; a selected step that changes the origin CHECK
+// without a declaration returns ok false, and readiness refuses.
+func continuationOriginPurposes(catalog []migrationHistory) ([]string, bool) {
+	var steps []migrations.Migration
 	for _, h := range catalog {
-		for _, step := range h.history {
-			for _, list := range continuationOriginPurposeList.FindAllStringSubmatch(step.UpSQL(), -1) {
-				for _, purpose := range quotedPurpose.FindAllStringSubmatch(list[1]+list[2], -1) {
-					if !slices.Contains(purposes, purpose[1]) {
-						purposes = append(purposes, purpose[1])
-					}
-				}
-			}
-		}
+		steps = append(steps, h.history...)
 	}
-	slices.Sort(purposes)
-	return purposes
+	purposes, ok := mfapg.ContinuationOriginPurposes(steps)
+	if !ok {
+		return nil, false
+	}
+	if !slices.Contains(purposes, "identity.oauth.callback") {
+		purposes = append(purposes, "identity.oauth.callback")
+		slices.Sort(purposes)
+	}
+	return purposes, true
 }
 
 // requireOAuthContinuationPurposes refuses readiness unless the one validated
@@ -140,7 +131,11 @@ AND c.conname IN ('continuations_origin_purpose_check','continuations_origin_pur
 	if !ok {
 		return false, nil
 	}
-	for _, purpose := range continuationOriginPurposes(catalog) {
+	expected, declared := continuationOriginPurposes(catalog)
+	if !declared {
+		return false, nil
+	}
+	for _, purpose := range expected {
 		if _, found := admitted[purpose]; !found {
 			return false, nil
 		}

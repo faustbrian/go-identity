@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"slices"
 
 	identity "github.com/faustbrian/go-identity"
 
@@ -54,27 +55,43 @@ func magicLinkTOTPRequiredMigrations(ctx context.Context, catalog []migrationHis
 	return catalog, nil
 }
 
-// requireMFACompletionCounters refuses a graph that composes a TOTP-completing
-// owner without the MFA completion counter history. Those owners charge
-// identity.mfa.totp-verify with a capability dimension that only this history
-// admits; without it every completion attempt fails at runtime as unavailable
-// while readiness, which only checks the selected histories, reports ready.
+// requireMFACompletionCounters refuses a migration catalog that selects an
+// MFA completion owner without the counter history its capability-dimension
+// charge needs: TOTP owners identity_mfa_counters, recovery-code completion
+// identity_mfa_recovery_counters and secondary-OTP completion
+// identity_mfa_otp_counters. Without it every completion attempt fails at
+// runtime as unavailable. It runs whenever the catalog is assembled, so
+// readiness refuses the graph (schema_unavailable) and migration check, plan,
+// apply and schema generation return reference_mfa_completion_counters.
+// Trusted-device use is not listed: its counter history is selected with its
+// owner, and readiness already requires its capability CHECK directly.
 func requireMFACompletionCounters(f *featureState, catalog []migrationHistory) error {
-	if !composesTOTPCompletion(f) {
-		return nil
-	}
-	for _, h := range catalog {
-		if h.namespace == "identity_mfa_counters" {
-			return nil
+	for _, required := range mfaCompletionCounterHistories(f) {
+		if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == required }) {
+			return identity.InvalidInputError{Field: "reference_mfa_completion_counters"}
 		}
 	}
-	return identity.InvalidInputError{Field: "reference_mfa_completion_counters"}
+	return nil
+}
+
+func mfaCompletionCounterHistories(f *featureState) []string {
+	if f == nil {
+		return nil
+	}
+	var required []string
+	if composesTOTPCompletion(f) {
+		required = append(required, "identity_mfa_counters")
+	}
+	if f.passwordRecovery != nil {
+		required = append(required, "identity_mfa_recovery_counters")
+	}
+	if f.passwordOTP != nil {
+		required = append(required, "identity_mfa_otp_counters")
+	}
+	return required
 }
 
 func composesTOTPCompletion(f *featureState) bool {
-	if f == nil {
-		return false
-	}
 	return f.magicTOTP != nil || f.passwordTOTP != nil || f.verificationTOTP != nil ||
 		f.passkey != nil && f.passkey.totp != nil ||
 		f.username != nil && f.username.totp != nil ||
