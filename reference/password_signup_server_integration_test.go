@@ -7398,7 +7398,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				// Earlier social proofs rotate the original session; enroll with a
 				// freshly signed-in one.
 				enrollCookies, enrollCSRF := fresh()
-				factor, secret := enrollReferenceOAuthMFATOTP(t, ctx, features, client, network.URL, origin, user, enrollCookies, enrollCSRF)
+				factor, secret := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
 				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server, factor, secret)
 				clear(secret)
 			} else if extensions.socialOIDCHTTPSigninToken {

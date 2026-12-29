@@ -25,7 +25,6 @@ import (
 	"github.com/faustbrian/go-identity/mfa"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	"github.com/faustbrian/go-identity/reference"
-	"github.com/jackc/pgx/v5"
 )
 
 // TestReferencePostgresConfiguredOIDCSigninTokenMFAHTTP signs a linked user
@@ -97,14 +96,11 @@ func configureReferenceSocialMFA(t *testing.T, c *reference.StoreConfiguration) 
 func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, c reference.StoreConfiguration, d reference.ReferenceDependencies, server *reference.Server, factor mfa.FactorID, secret []byte) {
 	t.Helper()
 	// The factor and secret come from the user's genuine HTTPS enrollment
-	// earlier in this journey, charged through identity.mfa.enable against
-	// the final durable counters; the OAuth MFA signin below completes with it.
+	// earlier in this journey, which enrollReferenceOAuthMFATOTP proved was
+	// charged once through identity.mfa.enable; the OAuth MFA signin below
+	// completes with it.
 	if c.DurableAdmission == nil {
 		t.Fatal("OAuth MFA graph without durable admission")
-	}
-	var enableCharges int
-	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier{c.DurableAdmission.Schema}.Sanitize()+`.counter_charges WHERE operation='identity.mfa.enable'`).Scan(&enableCharges); err != nil || enableCharges == 0 {
-		t.Fatal("the genuine TOTP enrollment was not charged against the durable counters", enableCharges, err)
 	}
 	var active bool
 	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT encrypted_secret IS NOT NULL AND confirmed_at IS NOT NULL FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`, otpTenant, string(user), string(factor)).Scan(&active); err != nil || !active {

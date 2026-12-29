@@ -25,6 +25,7 @@ import (
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
 	primitive "github.com/faustbrian/go-password/v2"
+	"github.com/jackc/pgx/v5"
 )
 
 // enrollReferenceOAuthMFATOTP enrolls and activates TOTP for the signed-in
@@ -32,8 +33,20 @@ import (
 // password re-verification, POST /v1/mfa/enable, the reveal-once
 // /v1/mfa/totp-uri and enrollment confirmation through /v1/mfa/totp-verify.
 // It returns the active factor and its secret.
-func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features reference.FeatureSet, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, csrfWire string) (mfa.FactorID, []byte) {
+func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features reference.FeatureSet, d reference.ReferenceDependencies, counterSchema string, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, csrfWire string) (mfa.FactorID, []byte) {
 	t.Helper()
+	// This enrollment's own identity.mfa.enable charge: the count rises by
+	// exactly one across it, so the check is scoped to this subject's command
+	// rather than any enrollment in the tenant.
+	enableCharges := func() int {
+		t.Helper()
+		var n int
+		if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier{counterSchema}.Sanitize()+`.counter_charges WHERE tenant_id=$1 AND operation='identity.mfa.enable'`, otpTenant).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	chargesBefore := enableCharges()
 	csrf, err := session.ParseCSRFToken(csrfWire)
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +122,14 @@ func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features ref
 	}
 	// Confirm with the previous step, which the one-step skew admits, so the
 	// signin's current-step code is not a replay of the confirmation's.
+	// The verifier compares against database time, so the step comes from it
+	// too; the local clock could sit across a 30s boundary from it.
+	var now time.Time
+	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
 	var step [8]byte
-	binary.BigEndian.PutUint64(step[:], uint64(time.Now().Unix()/30-1))
+	binary.BigEndian.PutUint64(step[:], uint64(now.Unix()/30-1))
 	mac := hmac.New(sha1.New, secret)
 	_, _ = mac.Write(step[:])
 	digest := mac.Sum(nil)
@@ -124,6 +143,9 @@ func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features ref
 	}
 	if status := post("/v1/mfa/totp-verify", map[string]any{"commandID": confirmCommand, "factorID": enabled.EnrollmentID, "code": code}, map[string]string{"X-MFA-Variant": "enrollment"}, &activated); status != http.StatusOK || !activated.Activated || activated.CommitOutcome != "committed" {
 		t.Fatal("HTTPS TOTP enrollment confirmation failed", status, activated.Error)
+	}
+	if after := enableCharges(); after != chargesBefore+1 {
+		t.Fatal("this enrollment did not charge identity.mfa.enable exactly once against the durable counters", chargesBefore, after)
 	}
 	return mfa.FactorID(enabled.EnrollmentID), secret
 }
