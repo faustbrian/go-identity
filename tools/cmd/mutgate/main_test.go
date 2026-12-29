@@ -220,3 +220,58 @@ func TestRunRefusesBadInput(t *testing.T) {
 		})
 	}
 }
+
+func TestParseShard(t *testing.T) {
+	for text, want := range map[string]shard{"": {}, "1/1": {1, 1}, "3/6": {3, 6}} {
+		if got, err := parseShard(text); err != nil || got != want {
+			t.Fatalf("parseShard(%q) = %v, %v", text, got, err)
+		}
+	}
+	for _, text := range []string{"0/2", "3/2", "1/0", "1", "a/2", "1/b"} {
+		if _, err := parseShard(text); err == nil {
+			t.Fatalf("parseShard(%q) accepted", text)
+		}
+	}
+}
+
+// A shard checks only its own files' dispositions, and a stale entry for a
+// file that no longer exists is reported by exactly one shard.
+func TestRunShardScopesDispositions(t *testing.T) {
+	drifted := "mod/code.go:Clamp@00000000:CONDITIONALS_BOUNDARY#1 equivalent reviewer-a 2026-12-01 2027-03-01 Clamp changed since"
+	gone := "mod/gone.go:Old@00000000:CONDITIONALS_BOUNDARY#1 equivalent reviewer-a 2026-12-01 2027-03-01 file deleted"
+	killed := mutant{ID: "code.go:Clamp:CONDITIONALS_BOUNDARY#1", Function: "Clamp", Type: "CONDITIONALS_BOUNDARY", Status: "KILLED", Line: 5, Column: 7}
+	reports := map[int]int{}
+	for index := 1; index <= 2; index++ {
+		_, findings, err := runShard("testdata", "mod", writeDispositions(t, drifted, gone), noExclusions(t), coverageFile(t), writeReport(t, 1, killed), today, shard{index, 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, finding := range findings {
+			switch {
+			case strings.Contains(finding, "mod/code.go:"):
+				reports[0]++
+				if index != 1 {
+					t.Fatal("a shard checked another shard's file", finding)
+				}
+			case strings.Contains(finding, "mod/gone.go:"):
+				reports[1]++
+			default:
+				t.Fatal("unexpected finding", finding)
+			}
+		}
+	}
+	if reports[0] != 1 || reports[1] != 1 {
+		t.Fatalf("stale entries reported %v times, want once each", reports)
+	}
+}
+
+// The one testdata file goes to the first group, so the second shard of two
+// holds nothing and refuses to list excludes; the first excludes nothing.
+func TestShardExcludes(t *testing.T) {
+	if patterns, err := shardExcludes("testdata", "mod", shard{1, 2}); err != nil || len(patterns) != 0 {
+		t.Fatalf("shard 1/2 excludes %q, %v", patterns, err)
+	}
+	if _, err := shardExcludes("testdata", "mod", shard{2, 2}); err == nil {
+		t.Fatal("an empty shard listed excludes")
+	}
+}

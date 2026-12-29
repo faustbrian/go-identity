@@ -180,15 +180,26 @@ jobs:
   # are covered rather than reported NOT COVERED.
   mutation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    name: mutation (${{ matrix.module }})
+    name: mutation (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     continue-on-error: true
+    # A module runs as matrix.shards shards; mutgate places its files in
+    # groups of similar mutant counts, so each shard stays under the timeout.
     strategy:
       fail-fast: false
       matrix:
+        module: [risk/valkey, session/valkey]
+        shard: [1, 2, 3, 4, 5, 6]
+        exclude:
+          - {module: session/valkey, shard: 2}
+          - {module: session/valkey, shard: 3}
+          - {module: session/valkey, shard: 4}
+          - {module: session/valkey, shard: 5}
+          - {module: session/valkey, shard: 6}
         include:
           - module: risk/valkey
+            shards: 6
             services: valkey-tls,valkey-tls-standalone
             tags: integration
             env: >-
@@ -197,6 +208,7 @@ jobs:
               IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE=@VALKEY_TLS_STANDALONE_PASSWORD_FILE
               IDENTITY_RISK_VALKEY_MUTATION=1
           - module: session/valkey
+            shards: 1
             services: valkey-tls
             tags: integration
             env: ''
@@ -226,6 +238,7 @@ jobs:
           SERVICES: ${{ matrix.services }}
           MUTATION_TAGS: ${{ matrix.tags }}
           MUTATION_ENV: ${{ matrix.env }}
+          MUTATION_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
         run: |
           if [[ -z "$SERVICES" ]]; then
             exec scripts/mutation-ci.sh "$MODULE"

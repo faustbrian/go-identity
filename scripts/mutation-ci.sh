@@ -16,6 +16,9 @@
 # example under tools/testenv. MUTATION_ENV, space-separated NAME=VALUE
 # pairs, sets environment for those tests; a VALUE of @OTHER copies the
 # variable OTHER, such as a fixture address testenv exported.
+# MUTATION_SHARD=I/N runs one of N shards: mutgate places each of the
+# module's files in one group, gremlins walks only shard I's files, and
+# mutgate checks only their dispositions.
 set -euo pipefail
 
 module="${1:?module directory required}"
@@ -23,10 +26,23 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [[ -f "$root/$module/go.mod" ]] || { echo "$module is not a module directory" >&2; exit 2; }
 out="${MUTATION_OUT:-${RUNNER_TEMP:-$root}/mutation}"
 mkdir -p "$out"
-report="$out/${module//\//_}.json"
-coverage="$out/${module//\//_}.cover.out"
+base="${module//\//_}"
+shard=()
+excludes=()
+if [[ -n "${MUTATION_SHARD:-}" ]]; then
+  base="$base.${MUTATION_SHARD//\//-of-}"
+  shard=(-shard "$MUTATION_SHARD")
+fi
+report="$out/$base.json"
+coverage="$out/$base.cover.out"
 export GOWORK=off
 (cd "$root/tools" && go build -o "$out/mutgate" ./cmd/mutgate)
+if [[ -n "${MUTATION_SHARD:-}" ]]; then
+  patterns="$("$out/mutgate" -root "$root" -module "$module" "${shard[@]}" -shard-excludes)"
+  while IFS= read -r pattern; do
+    if [[ -n "$pattern" ]]; then excludes+=(-E "$pattern"); fi
+  done <<<"$patterns"
+fi
 read -r -a pairs <<<"${MUTATION_ENV:-}"
 for pair in ${pairs[@]+"${pairs[@]}"}; do
   [[ "$pair" == *=* ]] || { echo "MUTATION_ENV: $pair is not NAME=VALUE" >&2; exit 2; }
@@ -43,6 +59,6 @@ tags=()
 # A threshold or status failure is mutgate's to judge, so gremlins' own
 # exit code only matters when it could not produce a report.
 status=0
-(cd "$root/$module" && go tool -modfile="$root/tools/go.mod" gremlins unleash --workers 1 ${tags[@]+"${tags[@]}"} -o "$report" --coverage-profile-out "$coverage" .) || status=$?
+(cd "$root/$module" && go tool -modfile="$root/tools/go.mod" gremlins unleash --workers 1 ${tags[@]+"${tags[@]}"} ${excludes[@]+"${excludes[@]}"} -o "$report" --coverage-profile-out "$coverage" .) || status=$?
 [[ -s "$report" && -s "$coverage" ]] || { echo "gremlins wrote no report or coverage profile (exit $status)" >&2; exit 1; }
-"$out/mutgate" -root "$root" -module "$module" -dispositions "$root/.mutation-dispositions" -exclusions "$root/.coverage-exclusions" -coverage "$coverage" "$report"
+"$out/mutgate" -root "$root" -module "$module" ${shard[@]+"${shard[@]}"} -dispositions "$root/.mutation-dispositions" -exclusions "$root/.coverage-exclusions" -coverage "$coverage" "$report"

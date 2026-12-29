@@ -28,6 +28,14 @@
 // kind is equivalent, invalid or infinite-loop; reviewed and expires are YYYY-MM-DD dates.
 // An entry fails when it has expired, is reviewed in the future, names no
 // surviving mutant of the module's report, or repeats another.
+//
+// A long module runs as shards: -shard I/N places each of the module's Go
+// files in one of N groups, balanced by their count of mutable operators.
+// With -shard-excludes, mutgate prints a gremlins -E pattern for every file
+// outside group I and exits, so the shard's run walks only its own files.
+// With -shard and a report, only the dispositions of group I's files are
+// checked, so a stale entry is still reported, by the shard its file hashes
+// to, even after the file is gone.
 package main
 
 import (
@@ -40,10 +48,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"hash/fnv"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,9 +69,31 @@ func main() {
 	exclusions := flag.String("exclusions", "", "coverage exclusions file whose blocks settle NOT COVERED mutants")
 	coverage := flag.String("coverage", "", "the coverage profile of the mutation run, for the excluded blocks' columns")
 	today := flag.String("today", "", "date to check expiry against, YYYY-MM-DD; defaults to today in UTC")
+	shardFlag := flag.String("shard", "", "I/N: check only the dispositions of the files in shard I of N")
+	listExcludes := flag.Bool("shard-excludes", false, "print a gremlins -E pattern for each module file outside -shard, then exit")
 	flag.Parse()
+	sh, err := parseShard(*shardFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "mutgate:", err)
+		os.Exit(2)
+	}
+	if *listExcludes {
+		if *module == "" || sh.count == 0 {
+			fmt.Fprintln(os.Stderr, "usage: mutgate -root DIR -module DIR -shard I/N -shard-excludes")
+			os.Exit(2)
+		}
+		patterns, err := shardExcludes(*root, *module, sh)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mutgate:", err)
+			os.Exit(2)
+		}
+		for _, pattern := range patterns {
+			fmt.Println(pattern)
+		}
+		return
+	}
 	if flag.NArg() != 1 || *module == "" || *dispositions == "" || *exclusions == "" || *coverage == "" {
-		fmt.Fprintln(os.Stderr, "usage: mutgate -root DIR -module DIR -dispositions FILE -exclusions FILE -coverage PROFILE [-today DATE] REPORT")
+		fmt.Fprintln(os.Stderr, "usage: mutgate -root DIR -module DIR -dispositions FILE -exclusions FILE -coverage PROFILE [-today DATE] [-shard I/N] REPORT")
 		os.Exit(2)
 	}
 	now := time.Now().UTC()
@@ -71,7 +105,7 @@ func main() {
 		}
 		now = parsed
 	}
-	notes, findings, err := run(*root, *module, *dispositions, *exclusions, *coverage, flag.Arg(0), now)
+	notes, findings, err := runShard(*root, *module, *dispositions, *exclusions, *coverage, flag.Arg(0), now, sh)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mutgate:", err)
 		os.Exit(2)
@@ -122,6 +156,12 @@ var disposable = map[string]map[string]bool{
 // run returns notes, one per NOT COVERED mutant an exclusion settles, and
 // findings, each a reason to fail.
 func run(root, module, dispositionsFile, exclusionsFile, coverageFile, reportFile string, now time.Time) ([]string, []string, error) {
+	return runShard(root, module, dispositionsFile, exclusionsFile, coverageFile, reportFile, now, shard{})
+}
+
+// runShard is run for one shard of a sharded module: it checks only the
+// dispositions of files sh holds. The zero shard holds every file.
+func runShard(root, module, dispositionsFile, exclusionsFile, coverageFile, reportFile string, now time.Time, sh shard) ([]string, []string, error) {
 	data, err := os.ReadFile(reportFile)
 	if err != nil {
 		return nil, nil, err
@@ -141,6 +181,18 @@ func run(root, module, dispositionsFile, exclusionsFile, coverageFile, reportFil
 	entries, err := readDispositions(file, module)
 	if err != nil {
 		return nil, nil, err
+	}
+	if sh.count > 0 {
+		groups, err := shardFiles(root, module, sh.count)
+		if err != nil {
+			return nil, nil, err
+		}
+		for id := range entries {
+			path, _, _ := strings.Cut(strings.TrimPrefix(id, module+"/"), ":")
+			if !sh.holds(groups, path) {
+				delete(entries, id)
+			}
+		}
 	}
 	exclusions, err := anchor.ReadExclusions(root, exclusionsFile)
 	if err != nil {
@@ -394,4 +446,138 @@ func functionName(fn *ast.FuncDecl) string {
 		return ident.Name + "." + fn.Name.Name
 	}
 	return fn.Name.Name
+}
+
+// shard is group index of count file groups, 1-based; the zero shard holds
+// every file.
+type shard struct{ index, count int }
+
+func parseShard(text string) (shard, error) {
+	if text == "" {
+		return shard{}, nil
+	}
+	i, n, ok := strings.Cut(text, "/")
+	index, indexErr := strconv.Atoi(i)
+	count, countErr := strconv.Atoi(n)
+	if !ok || indexErr != nil || countErr != nil || count < 1 || index < 1 || index > count {
+		return shard{}, fmt.Errorf("shard %q is not I/N with 1 <= I <= N", text)
+	}
+	return shard{index: index, count: count}, nil
+}
+
+// shardFiles returns the module's non-test Go files, outside testdata and
+// nested modules, by module-relative path, with the group each belongs to.
+// Files are placed heaviest first, each into the lightest group so far, by
+// their count of operators gremlins can mutate, so every shard of one tree
+// computes the same placement and the groups' run times stay close.
+func shardFiles(root, module string, count int) (map[string]int, error) {
+	dir := filepath.Join(root, filepath.FromSlash(module))
+	weights := map[string]int{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path == dir {
+				return nil
+			}
+			if d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		weight := 1
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.BinaryExpr, *ast.IncDecStmt:
+				weight++
+			case *ast.AssignStmt:
+				if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
+					weight++
+				}
+			}
+			return true
+		})
+		weights[filepath.ToSlash(rel)] = weight
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	files := make([]string, 0, len(weights))
+	for file := range weights {
+		files = append(files, file)
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if weights[files[i]] != weights[files[j]] {
+			return weights[files[i]] > weights[files[j]]
+		}
+		return files[i] < files[j]
+	})
+	loads := make([]int, count)
+	groups := make(map[string]int, len(files))
+	for _, file := range files {
+		lightest := 0
+		for i := range loads {
+			if loads[i] < loads[lightest] {
+				lightest = i
+			}
+		}
+		loads[lightest] += weights[file]
+		groups[file] = lightest + 1
+	}
+	return groups, nil
+}
+
+// holds reports whether the shard holds path. A path no longer in the
+// module, such as a deleted file's stale disposition, goes by an FNV-1a hash
+// of the path, so exactly one shard still reports it.
+func (s shard) holds(groups map[string]int, path string) bool {
+	if s.count == 0 {
+		return true
+	}
+	if group, ok := groups[path]; ok {
+		return group == s.index
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(path))
+	return int(h.Sum32()%uint32(s.count))+1 == s.index
+}
+
+// shardExcludes returns a gremlins -E pattern for each module file the
+// shard does not hold. A shard holding none of the files is an error: its
+// run would test nothing.
+func shardExcludes(root, module string, sh shard) ([]string, error) {
+	groups, err := shardFiles(root, module, sh.count)
+	if err != nil {
+		return nil, err
+	}
+	var patterns []string
+	held := 0
+	for file, group := range groups {
+		if group == sh.index {
+			held++
+			continue
+		}
+		patterns = append(patterns, "(^|/)"+regexp.QuoteMeta(file)+"$")
+	}
+	if held == 0 {
+		return nil, fmt.Errorf("shard %d/%d holds no file of %s", sh.index, sh.count, module)
+	}
+	sort.Strings(patterns)
+	return patterns, nil
 }
