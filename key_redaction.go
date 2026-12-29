@@ -19,3 +19,7 @@ func (PrivacyExportEvidenceKey) MarshalJSON() ([]byte, error) {
 func (x PrivacyExportEvidenceKey) MarshalText() ([]byte, error) { return x.MarshalJSON() }
 func (x PrivacyExportService) LogValue() slog.Value             { return slog.StringValue(fmt.Sprint(x)) }
 func (x PrivacyExportService) MarshalText() ([]byte, error)     { return x.MarshalJSON() }
+func (x LifecycleAcknowledgementSpecV1) LogValue() slog.Value   { return slog.StringValue(fmt.Sprint(x)) }
+func (x LifecycleAcknowledgementRecordV1) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprint(x))
+}

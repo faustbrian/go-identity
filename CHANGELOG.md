@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `LifecycleAcknowledgementSpecV1` and `LifecycleAcknowledgementRecordV1`
+  gain a LogValue that logs their redacted Format. slog's JSON handler
+  encoded their fields, the limitation code included, despite the
+  redaction their Format claims. An internal password/postgres signin
+  holder that wrote its signature bytes the same way is fixed too.
+
 - **Breaking:** key holders log only their redacted form and refuse JSON
   where they did not. 469 types that hold key material and redact Format
   gain a LogValue that logs that redacted form, 78 gain a text refusal

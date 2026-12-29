@@ -35,3 +35,4 @@ func (x SignupDeliveryConfig) MarshalText() ([]byte, error) { return x.MarshalJS
 func (x UserAnonymizePrimaryRequest) LogValue() slog.Value  { return slog.StringValue(fmt.Sprint(x)) }
 func (x UsernameRenameConfig) LogValue() slog.Value         { return slog.StringValue(fmt.Sprint(x)) }
 func (x UsernameRenameConfig) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x mfaSigninPrimary) LogValue() slog.Value             { return slog.StringValue(fmt.Sprint(x)) }
