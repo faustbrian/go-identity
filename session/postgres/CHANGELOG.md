@@ -15,6 +15,11 @@
   completion records `totp`. The policy must allow that method; the ordinary
   constructors still record nothing.
 
+- An OAuth signin's MFA challenge browser may enter the recovery-code
+  completion profile beside TOTP, never the remembered-device profile.
+  RequireMFAOAuthConsumedPreAuthRecoveryAttempt applies its fence in the
+  counted recovery-code callback, before any shared-budget charge.
+
 - The password MFA action session guard and the factor-update session
   effect admit the self-service security-key removal (factor-update
   schema `mfa-security-key-remove`); the effect admits it only as a

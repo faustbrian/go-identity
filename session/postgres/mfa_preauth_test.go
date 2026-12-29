@@ -76,6 +76,9 @@ func TestMFAPasskeyConsumedBrowserCannotEnterAnotherPrimaryProfile(t *testing.T)
 	if err := RequireMFAOAuthConsumedPreAuthAttempt(t.Context(), kernel.MFATOTPAttemptWork{}, nil, Config{}, session.PreAuthTransaction{}, ""); err == nil {
 		t.Fatal("unowned attempt admitted a consumed OAuth browser")
 	}
+	if err := RequireMFAOAuthConsumedPreAuthRecoveryAttempt(t.Context(), kernel.MFARecoveryAttemptWork{}, nil, Config{}, session.PreAuthTransaction{}, ""); err == nil {
+		t.Fatal("unowned recovery attempt admitted a consumed OAuth browser")
+	}
 	if err := RequireMFAPasskeyConsumedPreAuth(t.Context(), kernel.Work{}, nil, identity.Command{}, Config{}, session.PreAuthTransaction{}, ""); err == nil {
 		t.Fatal("unowned Work admitted consumed passkey browser")
 	}
@@ -213,6 +216,27 @@ func TestMFAConsumedPreAuthRequiresOriginalNativeCustody(t *testing.T) {
 		}
 		if err := RequireMFAConsumedPreAuthRecoveryAttempt(ctx, kernel.MFARecoveryAttemptWork{}, nil, Config{Schema: "session_store", MaximumDuration: time.Second}, session.PreAuthTransaction{}, "AQEBAQEBAQEBAQEBAQEBAQ"); err == nil {
 			t.Fatal("unowned recovery attempt admitted browser metadata")
+		}
+	}
+}
+
+// A consumed browser enters only the completion profiles its origin admits:
+// OAuth gains the recovery-code profile beside TOTP, passkey stays TOTP-only,
+// and neither enters the remembered-device profile.
+func TestConsumedPreAuthOperationAdmittedByOrigin(t *testing.T) {
+	totp, recovery, device := mfaTOTPCompletionSessionOperation(), mfaRecoveryCompletionSessionOperation(), trustedDeviceCompletionSessionOperation()
+	for _, row := range []struct {
+		origin consumedPreAuthOrigin
+		op     identity.FeatureOperation
+		want   bool
+	}{
+		{consumedPreAuthOAuth, totp, true}, {consumedPreAuthOAuth, recovery, true}, {consumedPreAuthOAuth, device, false},
+		{consumedPreAuthPasskey, totp, true}, {consumedPreAuthPasskey, recovery, false}, {consumedPreAuthPasskey, device, false},
+		{consumedPreAuthPrimary, recovery, true}, {consumedPreAuthPrimary, device, true}, {consumedPreAuthVerification, totp, true},
+		{consumedPreAuthOrigin(99), totp, false},
+	} {
+		if got := consumedPreAuthOperationAdmitted(row.origin, row.op); got != row.want {
+			t.Fatal("consumed browser profile admission", row.origin, row.op.OperationID, got)
 		}
 	}
 }

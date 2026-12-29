@@ -107,10 +107,27 @@ func requireMFAConsumedPreAuthProfile(ctx context.Context, w kernel.Work, owner 
 	if err != nil || !ok || !cookie || !validSubmission || spec.Binding != b || spec.Operation != feature.Operation || feature.Operation != operation || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || transition.EventType != "session.created.v1" || transition.BeforeVersion != 0 || transition.AfterVersion != 0 {
 		return identity.ForbiddenError{}
 	}
-	if (origin == consumedPreAuthPasskey || origin == consumedPreAuthOAuth) && operation != mfaTOTPCompletionSessionOperation() {
+	if !consumedPreAuthOperationAdmitted(origin, operation) {
 		return identity.ForbiddenError{}
 	}
 	return requireMFAConsumedPreAuthOrigin(ctx, w, w.DatabaseTime, b, c, original, primary, origin)
+}
+
+// consumedPreAuthOperationAdmitted reports which completion operations a
+// consumed browser of each origin may enter. A passkey browser completes only
+// TOTP; an OAuth challenge's browser completes TOTP or a recovery code, never
+// a remembered device; the other origins enter every completion profile.
+func consumedPreAuthOperationAdmitted(origin consumedPreAuthOrigin, operation identity.FeatureOperation) bool {
+	switch origin {
+	case consumedPreAuthPasskey:
+		return operation == mfaTOTPCompletionSessionOperation()
+	case consumedPreAuthOAuth:
+		return operation == mfaTOTPCompletionSessionOperation() || operation == mfaRecoveryCompletionSessionOperation()
+	case consumedPreAuthPrimary, consumedPreAuthVerification:
+		return true
+	default:
+		return false
+	}
 }
 
 // RequireMFAConsumedPreAuthAttempt applies the same original-browser fence in
@@ -172,6 +189,34 @@ func RequireMFAConsumedPreAuthRecoveryAttempt(ctx context.Context, w kernel.MFAR
 		return identity.ForbiddenError{}
 	}
 	return requireMFAConsumedPreAuth(ctx, w, w.DatabaseTime, b.Command, c, original, primary)
+}
+
+// RequireMFAOAuthConsumedPreAuthRecoveryAttempt applies the OAuth challenge
+// browser fence in the counted recovery-code callback, before any
+// shared-budget charge, as RequireMFAOAuthConsumedPreAuthAttempt does for
+// TOTP. It grants no comparison, burn, child consumption or session.
+func RequireMFAOAuthConsumedPreAuthRecoveryAttempt(ctx context.Context, w kernel.MFARecoveryAttemptWork, owner kernel.MFARecoveryAttemptContributor, c Config, original session.PreAuthTransaction, primary identity.CommandID) error {
+	if ctx == nil || owner == nil {
+		return identity.InvalidInputError{Field: "session_mfa_preauth"}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b, err := w.Binding(owner)
+	if err != nil {
+		return err
+	}
+	command, err := w.NativeCommand(owner)
+	if err != nil {
+		return err
+	}
+	spec, ok := command.Feature()
+	_, cookie := command.PreAuthCookie()
+	_, code := command.RecoveryCode()
+	if !ok || !cookie || !code || spec.Binding != b.Command || spec.Operation != mfaRecoveryCompletionSessionOperation() || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
+		return identity.ForbiddenError{}
+	}
+	return requireMFAConsumedPreAuthOrigin(ctx, w, w.DatabaseTime, b.Command, c, original, primary, consumedPreAuthOAuth)
 }
 
 // RequireMFAOTPConsumedPreAuth is the read-only original-browser fence used by
