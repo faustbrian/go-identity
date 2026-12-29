@@ -42,8 +42,9 @@
   provider subject or mailbox with `identity.ForbiddenError`, a definite
   denial, instead of `identity.ConflictError`. The conflict answered 409 and
   told the caller an account existed, where the signup contract denies.
-  A taken new-user ID and an identity row lost to a concurrent signup stay
-  conflicts.
+  A mailbox or subject a concurrent writer attaches first is refused the
+  same way. A taken new-user ID stays a conflict: it discloses nothing about
+  the mailbox.
   Callers that branched on `ConflictError` for these cases now receive
   `ForbiddenError`: the query, form_post and popup callbacks answer 403
   "denied" where they answered 409.

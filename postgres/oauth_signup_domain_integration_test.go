@@ -27,7 +27,7 @@ func TestOAuthSignupIdentitySharesOriginalWork(t *testing.T) {
 	if err != nil {
 		t.Fatal("OAuth signup composition", err)
 	}
-	for _, mode := range []string{"commit", "rollback", "own-command-only", "duplicate", "reused-email", "retired-email", "retired-subject", "anonymized-user", "expired", "past-original-grant", "no-consumption", "missing-intent", "changed-intent"} {
+	for _, mode := range []string{"commit", "rollback", "own-command-only", "duplicate", "reused-email", "retired-email", "retired-subject", "raced-email", "raced-subject", "anonymized-user", "expired", "past-original-grant", "no-consumption", "missing-intent", "changed-intent"} {
 		t.Run(mode, func(t *testing.T) {
 			intent := oauthSignupIntentFixture()
 			intent.Account.Account.TenantID = "tenant-a"
@@ -105,7 +105,44 @@ VALUES('tenant-a','owner','retired-jit-account',$1::text,$2::text,$3::text,sha25
 			if mode == "no-consumption" {
 				w.state.oauthSigninStage = oauthSigninStateAbsent
 			}
+			// A concurrent writer attaches the same mailbox or subject in an
+			// uncommitted transaction: the occupancy checks pass, the insert
+			// waits on that row, and finds it taken once it commits.
+			var raced time.Duration
+			if mode == "raced-email" || mode == "raced-subject" {
+				other, err := pool.Raw().Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a := intent.Account.Account
+				if mode == "raced-email" {
+					_, err = other.Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version)
+VALUES('tenant-a','owner','raced-jit-email','email',$1::text,$1::text,true,false,1,2,1)`, intent.Email.CanonicalValue)
+				} else {
+					_, err = other.Exec(ctx, `INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked)
+VALUES('tenant-a','owner','raced-jit-account',$1::text,$2::text,$3::text,sha256(convert_to(octet_length($1::text)::text||':'||$1::text||octet_length($2::text)::text||':'||$2::text||octet_length($3::text)::text||':'||$3::text,'UTF8')),1,1,true)`, a.Provider, a.Issuer, a.Subject)
+				}
+				if err != nil {
+					_ = other.Rollback(ctx)
+					t.Fatal("stage the concurrent attach", err)
+				}
+				committed := make(chan error, 1)
+				go func() {
+					time.Sleep(300 * time.Millisecond)
+					committed <- other.Commit(ctx)
+				}()
+				defer func() {
+					if err := <-committed; err != nil {
+						t.Error("commit the concurrent attach", err)
+					}
+				}()
+				raced = 250 * time.Millisecond
+			}
+			started := time.Now()
 			user, err := domain.Apply(ctx, w, owner, command, intent)
+			if raced != 0 && time.Since(started) < raced {
+				t.Fatal("the insert did not wait on the concurrent attach", time.Since(started))
+			}
 			switch mode {
 			case "commit", "rollback", "own-command-only", "duplicate":
 				if err != nil || user != (identity.User{TenantID: "tenant-a", ID: intent.Email.UserID, Version: 1, Status: identity.StatusActive}) || w.state.binding != spec.Binding {
@@ -115,7 +152,7 @@ VALUES('tenant-a','owner','retired-jit-account',$1::text,$2::text,$3::text,sha25
 				if err != nil || proof != user {
 					t.Fatal("same-command creation proof", err)
 				}
-			case "reused-email", "retired-email", "retired-subject":
+			case "reused-email", "retired-email", "retired-subject", "raced-email", "raced-subject":
 				// A definite refusal, never a conflict that would tell the
 				// caller an account exists.
 				var forbidden identity.ForbiddenError

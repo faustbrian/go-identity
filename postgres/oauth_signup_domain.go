@@ -180,8 +180,8 @@ func requireUnoccupiedOAuthSignupSubject(ctx context.Context, w Work, a identity
 	}
 	// An occupied or retired subject is a definite refusal, never a command
 	// conflict: the caller's answer must not disclose that an account
-	// exists. A row the identity insert finds taken by a concurrent signup
-	// stays a conflict.
+	// exists. The identity insert refuses one a concurrent attach took the
+	// same way.
 	if !available {
 		return w.fail(ctx, identity.ForbiddenError{})
 	}
@@ -189,19 +189,24 @@ func requireUnoccupiedOAuthSignupSubject(ctx context.Context, w Work, a identity
 }
 
 func insertOAuthSignupIdentity(ctx context.Context, w Work, intent OAuthSignupIntent, now time.Time) error {
-	insert := func(sql string, args ...any) error {
+	// insert fails a row it did not write with taken. The mailbox and the
+	// provider subject are occupied, whoever won the race to attach them:
+	// a definite refusal that does not disclose the account. The credential
+	// rows carry only this command's new IDs, so losing them is a conflict.
+	insert := func(taken error, sql string, args ...any) error {
 		n, err := w.Exec(ctx, sql, args...)
 		if err != nil {
 			return err
 		}
 		if n != 1 {
-			return w.fail(ctx, identity.ConflictError{})
+			return w.fail(ctx, taken)
 		}
 		return nil
 	}
+	occupied, conflict := identity.ForbiddenError{}, identity.ConflictError{}
 	a, mail, credential := intent.Account.Account, intent.Email, intent.Account.Credential.Credential
 	tenant, user := string(a.TenantID), string(a.UserID)
-	if err := insert(`INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version,verified_at,normalization_profile,normalization_version)
+	if err := insert(occupied, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version,verified_at,normalization_profile,normalization_version)
  VALUES($1,$2,$3,'email',$4,$5,true,false,1,2,1,$6,$7,$8::numeric) ON CONFLICT DO NOTHING`, tenant, user, string(mail.ID), mail.CanonicalValue,
 		mail.DisplayValue, now, mail.NormalizationProfile, mail.NormalizationVersion); err != nil {
 		return err
@@ -209,16 +214,16 @@ func insertOAuthSignupIdentity(ctx context.Context, w Work, intent OAuthSignupIn
 	if err := recordInitiallyVerifiedEmailHistory(ctx, w, a.TenantID, a.UserID, mail.ID, now); err != nil {
 		return err
 	}
-	if err := insert(`INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked)
+	if err := insert(occupied, `INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked)
  VALUES($1,$2,$3,$4,$5,$6,sha256(convert_to(octet_length($4::text)::text||':'||$4::text||octet_length($5::text)::text||':'||$5::text||octet_length($6::text)::text||':'||$6::text,'UTF8')),1,1,true)
  ON CONFLICT DO NOTHING`, tenant, user, string(a.ID), a.Provider, a.Issuer, a.Subject); err != nil {
 		return err
 	}
-	if err := insert(`INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled)
+	if err := insert(conflict, `INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled)
  VALUES($1,$2,$3,$4,'identity/oauth',1,true) ON CONFLICT DO NOTHING`, tenant, user, string(credential.ID), int16(identity.CredentialProvider)); err != nil {
 		return err
 	}
-	return insert(`INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account_id)
+	return insert(conflict, `INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account_id)
  VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, tenant, user, string(credential.ID), string(a.ID))
 }
 
