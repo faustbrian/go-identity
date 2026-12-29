@@ -209,7 +209,7 @@ type organizationState struct {
 	teamSelectionSchema   string
 }
 
-func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState, mfaOwner *mfaEnrollmentState, otpOwner *mfaOTPEnrollmentState, profiles referenceWorkflowProfiles) (*organizationState, error) {
+func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState, mfaOwner *mfaEnrollmentState, otpOwner *mfaOTPEnrollmentState, keyOwner *mfapg.SecurityKeyActiveStepUpService, profiles referenceWorkflowProfiles) (*organizationState, error) {
 	if c.Organization == nil {
 		return nil, nil
 	}
@@ -256,9 +256,9 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		return nil, identity.InvalidInputError{Field: "reference_organization_profile"}
 	}
 	totpPrimary := func(primary passwordpg.ActionPrimaryConfig) (*passwordpg.ActionPrimarySource, error) {
-		// An OTP-only graph has no TOTP step-up: its owners use the OTP
-		// profiles alone.
-		if !mfa || c.MFAEnrollment == nil && otpOwner != nil && otpOwner.active != nil {
+		// An OTP-only or security-key-only graph has no TOTP step-up: its
+		// owners use those profiles alone.
+		if !mfa || c.MFAEnrollment == nil && (otpOwner != nil && otpOwner.active != nil || keyOwner != nil) {
 			return nil, nil
 		}
 		// The step-up's proofs carry its one audience, so the action's
@@ -293,6 +293,27 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		source, err := passwordpg.NewActionTOTPPrimarySource(proofs.native, factor, primary)
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_organization_otp_primary"}
+		}
+		return source, nil
+	}
+	// securityKeyPrimary is the action's security-key enrolled owner profile,
+	// selected only when the security-key step-up issues proofs for that
+	// action. Its proofs are also bound to the action's organization.
+	securityKeyPrimary := func(primary passwordpg.ActionPrimaryConfig) (*passwordpg.ActionPrimarySource, error) {
+		if !mfa || keyOwner == nil || c.SecurityKeys == nil || c.SecurityKeys.StepUp == nil ||
+			!slices.Contains(c.SecurityKeys.StepUp.Native.OrganizationActions, auth.Purpose(primary.Action)) {
+			return nil, nil
+		}
+		if primary.Audience != c.SecurityKeys.StepUp.Native.Audience {
+			return nil, identity.InvalidInputError{Field: "reference_organization_security_key_primary"}
+		}
+		factor, err := mfapg.NewOrganizationActionSecurityKeyFactorSource(keyOwner, auth.Purpose(primary.Action))
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_security_key_primary"}
+		}
+		source, err := passwordpg.NewActionTOTPPrimarySource(proofs.native, factor, primary)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_security_key_primary"}
 		}
 		return source, nil
 	}
@@ -343,6 +364,9 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		if admission.OwnerTransferOTPPrimary, err = otpPrimary(primary); err != nil {
 			return nil, err
 		}
+		if admission.OwnerTransferSecurityKeyPrimary, err = securityKeyPrimary(primary); err != nil {
+			return nil, err
+		}
 		n.Core.OwnerTransferAudience = primary.Audience
 	}
 	if n.Lifecycle != nil {
@@ -368,6 +392,12 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 			return nil, err
 		}
 		if admission.RestoreOTPPrimary, err = otpPrimary(restore); err != nil {
+			return nil, err
+		}
+		if admission.ArchiveSecurityKeyPrimary, err = securityKeyPrimary(archive); err != nil {
+			return nil, err
+		}
+		if admission.RestoreSecurityKeyPrimary, err = securityKeyPrimary(restore); err != nil {
 			return nil, err
 		}
 		n.Core.Lifecycle = organization.LifecycleConfig{Version: 1, ProofAudience: archive.Audience}
@@ -452,8 +482,11 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	// In a password/MFA graph an MFA-enrolled owner deletes with the
 	// delete-bound TOTP or OTP step-up, as for archive and restore.
-	var deletionTOTP, deletionOTP *passwordpg.ActionPrimarySource
+	var deletionTOTP, deletionOTP, deletionSecurityKey *passwordpg.ActionPrimarySource
 	if n.Deletion != nil {
+		if deletionSecurityKey, err = securityKeyPrimary(n.Deletion.Primary); err != nil {
+			return nil, err
+		}
 		if deletionTOTP, err = totpPrimary(n.Deletion.Primary); err != nil {
 			return nil, err
 		}
@@ -477,6 +510,12 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 					return nil, identity.InvalidInputError{Field: "reference_organization_otp_primary"}
 				}
 			}
+			if admission.ArchiveSecurityKeyPrimary != nil || admission.RestoreSecurityKeyPrimary != nil || admission.OwnerTransferSecurityKeyPrimary != nil || deletionSecurityKey != nil {
+				resolver.securityKeyFactors, err = mfapg.NewSecurityKeyFactorVerificationSource(d.PostgreSQL, min(n.Core.MaximumDuration, 5*time.Second))
+				if err != nil {
+					return nil, identity.InvalidInputError{Field: "reference_organization_security_key_primary"}
+				}
+			}
 			state.actionProofs = resolver
 		}
 	}
@@ -487,7 +526,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		state.transferAudience, state.transferProofs = n.Core.OwnerTransferAudience, proofs.proofs
 	}
 	if n.Deletion != nil {
-		if state.deletion, err = composeOrganizationDeletion(c, profiles, d.PostgreSQL, d.EnvelopeKeys, sessions, n, proofs, operations, deletionTOTP, deletionOTP); err != nil {
+		if state.deletion, err = composeOrganizationDeletion(c, profiles, d.PostgreSQL, d.EnvelopeKeys, sessions, n, proofs, operations, deletionTOTP, deletionOTP, deletionSecurityKey); err != nil {
 			return nil, err
 		}
 	}
@@ -538,6 +577,8 @@ type organizationActionProofs struct {
 	password   *passwordpg.Repository
 	factors    *mfapg.FactorVerificationSource
 	otpFactors *mfapg.FactorVerificationSource
+	// securityKeyFactors reads security-key step-up proofs.
+	securityKeyFactors *mfapg.FactorVerificationSource
 }
 
 func (p organizationActionProofs) Reauthentication(ctx context.Context, id auth.ProofID) (auth.SignedReauthenticationRecord, error) {
@@ -545,7 +586,7 @@ func (p organizationActionProofs) Reauthentication(ctx context.Context, id auth.
 	if !errors.Is(err, auth.ErrInvalidProof) {
 		return record, err
 	}
-	for _, store := range []*mfapg.FactorVerificationSource{p.factors, p.otpFactors} {
+	for _, store := range []*mfapg.FactorVerificationSource{p.factors, p.otpFactors, p.securityKeyFactors} {
 		if store == nil {
 			continue
 		}

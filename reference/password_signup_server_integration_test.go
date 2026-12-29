@@ -137,11 +137,13 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		case "identity.mfa.security-key-register-options", "identity.mfa.security-key-register-verify":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		case "identity.mfa.security-key-step-up-options", "identity.mfa.security-key-step-up-verify":
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		case "identity.mfa.enable", "identity.mfa.totp-uri", "identity.mfa.totp-verify", "identity.mfa.recovery-regenerate", "identity.mfa.list", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.verification-send", "identity.email.change-request", "identity.email.address-remove", "identity.email.address-remove.recover", "identity.email.address-get", "identity.email.address-list", "identity.otp.send", "identity.otp.email-verify", "identity.otp.email-verify.recover", "identity.otp.email-change-request", "identity.otp.email-change-confirm", "identity.otp.email-change-confirm.recover":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 	}
-	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.mfa.security-key-register-options" || c.Request.Action == "identity.mfa.security-key-register-verify") && c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action) {
+	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.mfa.security-key-register-options" || c.Request.Action == "identity.mfa.security-key-register-verify" || c.Request.Action == "identity.mfa.security-key-step-up-options") && c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
 	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.mfa.enable" || c.Request.Action == "identity.mfa.factor-update" || c.Request.Action == "identity.mfa.disable" || c.Request.Action == "identity.email.verification-send" || c.Request.Action == "identity.email.change-request" || c.Request.Action == "identity.email.address-remove" || c.Request.Action == "identity.otp.send") && c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action) {
@@ -2840,6 +2842,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
 		} else {
 			configureReferenceSecurityKeyAssertion(t, &c, origin)
+		}
+		if fixture.organizationStepUp {
+			configureReferenceOrganizationSecurityKeyStepUp(t, &c, origin)
 		}
 	}
 	if extensions.adminMFARecoveryIssueHTTP {
@@ -6661,7 +6666,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	// The OTP owner journey runs on the OTP-completed session instead of the
 	// organization journeys that follow email sign-in.
-	if extensions.organization && !extensions.organizationMFAOTPOwner {
+	// The security-key step-up journey runs on the security-key session.
+	securityKeyStepUp := extensions.securityKeyAssertion != nil && extensions.securityKeyAssertion.organizationStepUp
+	if extensions.organization && !extensions.organizationMFAOTPOwner && !securityKeyStepUp {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.organizationFields != nil {
 				extensions.organizationFields.prove(t, ctx, c, deps, workerConfigs, config, features, cookies, csrf)

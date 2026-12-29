@@ -46,6 +46,7 @@ func webauthnProtocolHistory(ctx context.Context) (migrationHistory, error) {
 		{version: 3, schema: "webauthn", constraints: []string{"effects.effects_subject_namespace"}, constraintValue: "identity.passkey.signin-options"},
 		{version: 5, schema: "webauthn", columns: []string{"ceremonies.authorization_expires_at", "ceremonies.authorization_ceremony_id", "effects.enrollment_stage", "effects.enrollment_source"}, constraints: []string{"ceremonies.ceremonies_enrollment_authority", "effects.effects_enrollment_profile"}},
 		{version: 6, schema: "webauthn", columns: []string{"effects.removal_before_credential", "effects.removal_after_credential"}, constraints: []string{"effects.effects_removal_assertion_profile"}},
+		{version: 7, schema: "webauthn", columns: []string{"ceremonies.step_up_scope_digest"}, constraints: []string{"ceremonies.ceremonies_step_up_scope"}},
 	}}
 	for _, step := range protocol {
 		h.owners[step.Version()] = "webauthn/postgres"
@@ -55,7 +56,7 @@ func webauthnProtocolHistory(ctx context.Context) (migrationHistory, error) {
 
 // securityKeyMFAHistory builds the native-only factor history on the selected
 // identity_mfa and identity_mfa_otp histories, which hold factor_references.
-func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory) (migrationHistory, error) {
+func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, stepUp bool) (migrationHistory, error) {
 	invalid := identity.InvalidInputError{Field: "reference_security_key_migrations"}
 	var base, references []migrations.Migration
 	for _, h := range catalog {
@@ -75,6 +76,10 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory) (mig
 	var source migrations.Source = mfapg.SecurityKeyEnrollmentMigrationSource{Base: fixedMigrationSource(base), Version: securityKeyEnrollmentVersion}
 	source = mfapg.SecurityKeyFactorMigrationSource{Base: source, IndexVersion: securityKeyIndexVersion, Version: securityKeyFactorVersion}
 	source = mfapg.SecurityKeyActivationRequestMigrationSource{Base: source, Version: securityKeyActivationRequestVersion}
+	if stepUp {
+		// Step-up proof storage follows the confirmed factors.
+		source = mfapg.SecurityKeyStepUpMigrationSource{Base: source, Version: securityKeyStepUpVersion}
+	}
 	full, err := source.Load(ctx)
 	if err != nil {
 		return migrationHistory{}, err
@@ -82,7 +87,7 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory) (mig
 	const owner ModuleID = "identity/mfa/postgres"
 	// The subject index is built CONCURRENTLY and the factor step attaches it,
 	// so the native runner installs the whole suffix outside Reference.
-	return migrationHistory{
+	h := migrationHistory{
 		namespace: SecurityKeyMFAMigrationNamespace, history: slices.Clone(full[len(base):]),
 		owners:     map[migrations.Version]ModuleID{securityKeyEnrollmentVersion: owner, securityKeyIndexVersion: owner, securityKeyFactorVersion: owner, securityKeyActivationRequestVersion: owner},
 		nativeOnly: true, nativeAfterReference: true,
@@ -91,7 +96,12 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory) (mig
 			{version: securityKeyFactorVersion, schema: "identity_mfa", tables: []string{"security_key_factors"}, constraints: []string{"security_key_enrollments.mfa_security_key_enrollment_subject"}},
 			{version: securityKeyActivationRequestVersion, schema: "identity_mfa", columns: []string{"security_key_factors.activation_request_digest"}},
 		},
-	}, nil
+	}
+	if stepUp {
+		h.owners[securityKeyStepUpVersion] = owner
+		h.guards = append(h.guards, migrationGuard{version: securityKeyStepUpVersion, schema: "identity_mfa", tables: []string{"security_key_factor_verifications"}})
+	}
+	return h, nil
 }
 
 // securityKeyMigrationCatalog installs the selected security-key storage:
@@ -133,7 +143,9 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 	catalog = append(catalog, migrationHistory{namespace: securityKeyWebAuthnNamespace, history: effects,
 		owners: map[migrations.Version]ModuleID{securityKeyWebAuthnVersion: "webauthn/postgres"},
 		guards: []migrationGuard{{version: securityKeyWebAuthnVersion, schema: "webauthn", constraints: []string{"effects.effects_subject_namespace"}, constraintValue: "identity.mfa.security-key-assert-verify"}}})
-	factors, err := securityKeyMFAHistory(ctx, catalog)
+	// Selected step-up, or a retained history after deselection, keeps the
+	// proof storage the database installed.
+	factors, err := securityKeyMFAHistory(ctx, catalog, s.state.features.retainSecurityKeyStepUpHistory)
 	if err != nil {
 		return nil, err
 	}

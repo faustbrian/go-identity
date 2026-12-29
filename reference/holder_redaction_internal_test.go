@@ -23,6 +23,8 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 	}{
 		{HTTPAdminAuthorizationConfiguration{}, "reference.HTTPAdminAuthorizationConfiguration(redacted)"},
 		{UserStatusAdministrationConfiguration{}, "reference.UserStatusAdministrationConfiguration(redacted)"},
+		{SecurityKeyStepUpConfiguration{}, "reference.SecurityKeyStepUpConfiguration(redacted)"},
+		{HTTPMFASecurityKeyStepUpConfiguration{}, "reference.HTTPMFASecurityKeyStepUpConfiguration(redacted)"},
 		{&adminAuthorizationState{}, "reference.adminAuthorizationState(redacted)"},
 		{anonymousHTTPState{}, "reference.anonymousHTTPState(redacted)"},
 		{apiKeyHTTPState{}, "reference.apiKeyHTTPState(redacted)"},
@@ -38,6 +40,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{mfaFactorUpdateHTTPState{}, "reference.mfaFactorUpdateHTTPState(redacted)"},
 		{mfaHTTPState{}, "reference.mfaHTTPState(redacted)"},
 		{mfaOTPActiveStepUpHTTPState{}, "reference.mfaOTPActiveStepUpHTTPState(redacted)"},
+		{mfaSecurityKeyStepUpHTTPState{}, "reference.mfaSecurityKeyStepUpHTTPState(redacted)"},
 		{mfaRecoveryRegenerationHTTPState{}, "reference.mfaRecoveryRegenerationHTTPState(redacted)"},
 		{mfaTrustedDeviceRevokeHTTPState{}, "reference.mfaTrustedDeviceRevokeHTTPState(redacted)"},
 		{organizationDeletionDelivery{}, "reference.organizationDeletionDelivery(redacted)"},

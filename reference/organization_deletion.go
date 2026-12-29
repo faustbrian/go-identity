@@ -260,7 +260,7 @@ type organizationDeletionState struct {
 	plans                  *organizationpg.DeletionPlanService
 }
 
-func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, envelopeKeys envelope.KeyProvider, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService, totp, otp *passwordpg.ActionPrimarySource) (*organizationDeletionState, error) {
+func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflowProfiles, pool *database.Pool, envelopeKeys envelope.KeyProvider, sessionOwner *sessionState, n OrganizationConfiguration, proofs *passwordVerificationState, operations *organizationpg.OperationService, totp, otp, securityKey *passwordpg.ActionPrimarySource) (*organizationDeletionState, error) {
 	d := n.Deletion
 	primary := d.Primary
 	if n.Lifecycle == nil || d.CascadeKey == ([32]byte{}) || proofs == nil || proofs.native == nil || primary.Action != string(organization.Delete) || primary.Audience != n.Core.Lifecycle.ProofAudience || primary.Transport != session.CredentialBearer || len(primary.CSRFKeys) != 0 {
@@ -333,7 +333,7 @@ func composeOrganizationDeletion(c StoreConfiguration, profiles referenceWorkflo
 	if err != nil {
 		return nil, err
 	}
-	config := organizationpg.DeletionPlanConfig{Profile: d.Profile, Primary: source, TOTPPrimary: totp, OTPPrimary: otp}
+	config := organizationpg.DeletionPlanConfig{Profile: d.Profile, Primary: source, TOTPPrimary: totp, OTPPrimary: otp, SecurityKeyPrimary: securityKey}
 	// Every check that needs no database runs now, so misconfiguration fails
 	// startup instead of every request.
 	if d.Profile.ProofAudience != n.Core.Lifecycle.ProofAudience || organizationpg.ValidateDeletionPlanConfig(operations, config) != nil {

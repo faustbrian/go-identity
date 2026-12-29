@@ -76,6 +76,10 @@ type referenceSecurityKeyAssertionFixture struct {
 	// bearer password/security-key session instead of the cookie journey.
 	bearerOrganization        bool
 	bearerOrganizationJourney func(user identity.UserID, signer *ecdsa.PrivateKey, credential []byte)
+	// organizationStepUp, when selected, configures the security-key
+	// step-up for organization owner actions and runs its journey on the
+	// first security-key session instead of the session journeys.
+	organizationStepUp, organizationStepUpProven bool
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -313,6 +317,11 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	var sessionID string
 	if json.Unmarshal(out["sessionID"], &sessionID) != nil || sessionID == "" || csrf == "" {
 		t.Fatal("security-key session delivered no session or CSRF token")
+	}
+	if p.organizationStepUp {
+		proveReferenceOrganizationSecurityKeyStepUp(t, ctx, f, features, client, base, origin, user, issued, csrf, signer, credential)
+		p.organizationStepUpProven, p.proven = true, true
+		return
 	}
 	if response, out := verify(command, referenceSecurityKeyAssertion(t, signer, credential, referenceSecurityKeyHandle(user), delivered.PublicKey.Challenge, origin, host.Hostname(), 3)); response.StatusCode != http.StatusConflict || string(out["error"]) != `"replay"` || len(response.Cookies()) != 0 {
 		t.Fatal("a verification retry redelivered a session", response.StatusCode, string(out["error"]))

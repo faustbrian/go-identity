@@ -201,6 +201,19 @@ func (mfaOTPActiveStepUpHTTPState) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
+func (mfaSecurityKeyStepUpHTTPState) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "reference.mfaSecurityKeyStepUpHTTPState(redacted)")
+}
+func (mfaSecurityKeyStepUpHTTPState) LogValue() slog.Value {
+	return slog.StringValue("reference.mfaSecurityKeyStepUpHTTPState(redacted)")
+}
+func (mfaSecurityKeyStepUpHTTPState) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (mfaSecurityKeyStepUpHTTPState) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
 func (mfaRecoveryRegenerationHTTPState) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "reference.mfaRecoveryRegenerationHTTPState(redacted)")
 }

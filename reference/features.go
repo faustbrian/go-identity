@@ -18,6 +18,7 @@ import (
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	magicpg "github.com/faustbrian/go-identity/magiclink/postgres"
 	"github.com/faustbrian/go-identity/mfa"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -230,6 +231,7 @@ type featureState struct {
 	httpMFAEnrollment                     *mfaEnrollmentHTTPState
 	httpMFAActiveStepUp                   *mfaActiveStepUpHTTPState
 	httpMFAOTPActiveStepUp                *mfaOTPActiveStepUpHTTPState
+	httpMFASecurityKeyStepUp              *mfaSecurityKeyStepUpHTTPState
 	httpMFARecoveryRegeneration           *mfaRecoveryRegenerationHTTPState
 	httpMFATrustedDeviceRevoke            *mfaTrustedDeviceRevokeHTTPState
 	httpMFAFactorUpdate                   *mfaFactorUpdateHTTPState
@@ -279,8 +281,10 @@ type featureState struct {
 	mfaEnrollment                      *mfaEnrollmentState
 	securityKeyEnrollment              *securityKeyEnrollmentState
 	securityKeyAssertion               mfa.SecurityKeyAssertionService
+	securityKeyStepUp                  *mfapg.SecurityKeyActiveStepUpService
 	securityKeyCompletion              *passwordpg.SecurityKeyCompletionService
 	retainSecurityKeyEnrollmentHistory bool
+	retainSecurityKeyStepUpHistory     bool
 	mfaOTPEnrollment                   *mfaOTPEnrollmentState
 	mfaListing                         *mfa.ListService
 	passwordChange                     *passwordChangeState
@@ -1259,7 +1263,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, profiles)
+	// Organization owner actions may also take security-key step-up proofs.
+	securityKeyStepUpOwner, err := composeSecurityKeyStepUp(c, d, evaluator)
+	if err != nil {
+		return err
+	}
+	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, securityKeyStepUpOwner, profiles)
 	if err != nil {
 		return err
 	}
@@ -1953,6 +1962,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if c.RetainSecurityKeyEnrollmentHistory && c.SecurityKeys == nil {
 		return identity.InvalidInputError{Field: "reference_security_key_enrollment_history"}
 	}
+	if err := validateSecurityKeyStepUpRetention(c, true, false); err != nil {
+		return err
+	}
 	securityKeyEnrollmentOwner, err := composeSecurityKeyEnrollment(c, d, passwordVerificationOwner, evaluator, s.httpRate)
 	if err != nil {
 		return err
@@ -1966,7 +1978,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		if userAnonymization.totpAbortedEnrollmentOutputCleanup != nil && mfaEnrollmentOwner != nil {
 			userAnonymization.totpAbortedEnrollmentOutputOwner = mfaEnrollmentOwner.enable
 		}
-		if err := userAnonymization.mfaMaterialCleanup.bind(mfaEnrollmentOwner, mfaOTPEnrollmentOwner); err != nil {
+		if err := validateSecurityKeyStepUpRetention(c, securityKeyStepUpOwner != nil, userAnonymization.mfaMaterialCleanup != nil); err != nil {
+			return err
+		}
+		if err := userAnonymization.mfaMaterialCleanup.bind(mfaEnrollmentOwner, mfaOTPEnrollmentOwner, securityKeyStepUpOwner); err != nil {
 			return err
 		}
 	}
@@ -2077,6 +2092,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	httpMFASecurityKeyStepUp, err := composeMFASecurityKeyStepUpHTTP(c, securityKeyStepUpOwner, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if httpMFASecurityKeyStepUp != nil && !retainedResetHTTP {
+			_ = httpMFASecurityKeyStepUp.rate.Close()
+		}
+	}()
 	defer func() {
 		if httpMFAOTPActiveStepUp != nil && !retainedResetHTTP {
 			_ = httpMFAOTPActiveStepUp.rate.Close()
@@ -2491,6 +2515,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if securityKeyAssertionOwner != nil {
 		s.features.securityKeyAssertion = securityKeyAssertionOwner
 	}
+	s.features.securityKeyStepUp = securityKeyStepUpOwner
+	s.features.retainSecurityKeyStepUpHistory = c.RetainSecurityKeyStepUpHistory || securityKeyStepUpOwner != nil
 	if securityKeyCompletionOwner != nil {
 		s.features.securityKeyCompletion = securityKeyCompletionOwner
 	}
@@ -2550,6 +2576,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpMFAEnrollment = httpMFAEnrollment
 	s.features.httpMFAActiveStepUp = httpMFAActiveStepUp
 	s.features.httpMFAOTPActiveStepUp = httpMFAOTPActiveStepUp
+	s.features.httpMFASecurityKeyStepUp = httpMFASecurityKeyStepUp
 	s.features.httpMFARecoveryRegeneration = httpMFARecoveryRegeneration
 	s.features.httpMFATrustedDeviceRevoke = httpMFATrustedDeviceRevoke
 	s.features.httpMFAFactorUpdate = httpMFAFactorUpdate

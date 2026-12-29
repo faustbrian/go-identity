@@ -11,9 +11,12 @@ import (
 )
 
 type mfaMaterialCleanupState struct {
-	selection          kernel.UserAnonymizeConsumerSelection
-	totp               *mfapg.TOTPActiveStepUpService
-	otp                *mfapg.OTPActiveStepUpService
+	selection kernel.UserAnonymizeConsumerSelection
+	totp      *mfapg.TOTPActiveStepUpService
+	otp       *mfapg.OTPActiveStepUpService
+	// securityKey is the security-key step-up whose signed proofs the
+	// worker erases, or nil when the graph selects none.
+	securityKey        *mfapg.SecurityKeyActiveStepUpService
 	replacementOutputs bool
 }
 
@@ -21,14 +24,14 @@ func (s *mfaMaterialCleanupState) replacementOutputsEnabled() bool {
 	return s.replacementOutputs
 }
 
-func (s *mfaMaterialCleanupState) bind(totp *mfaEnrollmentState, otp *mfaOTPEnrollmentState) error {
+func (s *mfaMaterialCleanupState) bind(totp *mfaEnrollmentState, otp *mfaOTPEnrollmentState, securityKey *mfapg.SecurityKeyActiveStepUpService) error {
 	if s == nil {
 		return nil
 	}
 	if totp == nil || totp.stepup == nil || otp == nil || otp.active == nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_mfa_material"}
 	}
-	s.totp, s.otp = totp.stepup, otp.active
+	s.totp, s.otp, s.securityKey = totp.stepup, otp.active, securityKey
 	return nil
 }
 
@@ -80,6 +83,16 @@ func (w *UserAnonymizationMFAMaterialWorker) SweepOTPVerification(ctx context.Co
 	return runMFAMaterialCleanup(ctx, w, scope, func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeOTPVerificationPageResult, error) {
 		return s.otp.EraseUserAnonymizeOTPVerificationPage(ctx, tx, scope, s.selection, page)
 	})
+}
+
+// SweepSecurityKeyVerification disposes one bounded page of signed
+// security-key step-up proof material. A graph without the security-key
+// step-up has no such material and refuses the call.
+func (w *UserAnonymizationMFAMaterialWorker) SweepSecurityKeyVerification(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeSecurityKeyVerificationPage) (mfapg.UserAnonymizeSecurityKeyVerificationPageResult, error) {
+	return runSelectedMFAMaterialCleanup(ctx, w, scope, func(s *mfaMaterialCleanupState) bool { return s.securityKey != nil },
+		func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeSecurityKeyVerificationPageResult, error) {
+			return s.securityKey.EraseUserAnonymizeSecurityKeyVerificationPage(ctx, tx, scope, s.selection, page)
+		})
 }
 
 // SweepRecoveryCodes retires one recovery set and disposes its code digests.

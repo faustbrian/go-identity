@@ -72,6 +72,14 @@ type StoreConfiguration struct {
 	// selecting SecurityKeys.Enrollment. Keep it when disabling enrollment on
 	// a database that installed it. It requires SecurityKeys.
 	RetainSecurityKeyEnrollmentHistory bool
+	// RetainSecurityKeyStepUpHistory keeps the security-key step-up proof
+	// storage history (identity_mfa_security_key version 54) without
+	// selecting SecurityKeys.StepUp. Keep it when deselecting the step-up on
+	// a database that installed it. It requires SecurityKeys. Proof erasure
+	// needs the native step-up's verification keys, so a graph that selects
+	// MFA material cleanup must keep SecurityKeys.StepUp composed instead;
+	// dropping HTTPMFASecurityKeyStepUp alone removes the routes.
+	RetainSecurityKeyStepUpHistory bool
 	// CanonicalLifecycleOutboxHistory selects the upstream canonical identity
 	// outbox history for native lifecycle owners composed outside the graph,
 	// such as the managed HIBP lifecycle. Its steps are native-only: run
@@ -583,6 +591,9 @@ type StoreConfiguration struct {
 	// HTTPMFAOTPActiveStepUp independently selects the authenticated OTP
 	// step-up arms of the OTP send and verify routes.
 	HTTPMFAOTPActiveStepUp *HTTPMFAOTPActiveStepUpConfiguration
+	// HTTPMFASecurityKeyStepUp independently selects the authenticated
+	// security-key step-up arms of the assertion options and verify routes.
+	HTTPMFASecurityKeyStepUp *HTTPMFASecurityKeyStepUpConfiguration
 	// HTTPMFARecoveryRegeneration independently selects whole-set replacement HTTP.
 	HTTPMFARecoveryRegeneration *HTTPMFARecoveryRegenerationConfiguration
 	// HTTPMFATrustedDeviceRevoke independently exposes native self-revocation.

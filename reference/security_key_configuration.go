@@ -29,6 +29,9 @@ type SecurityKeyConfiguration struct {
 	// continuations, with session issuance; it requires Assertion. See
 	// SecurityKeyCompletionConfiguration.
 	Completion *SecurityKeyCompletionConfiguration
+	// StepUp selects security-key step-up proofs for organization owner
+	// actions; see SecurityKeyStepUpConfiguration.
+	StepUp *SecurityKeyStepUpConfiguration
 }
 
 // Format prevents accidental configuration disclosure.

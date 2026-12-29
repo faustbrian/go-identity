@@ -250,6 +250,10 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 	if err != nil {
 		return nil, err
 	}
+	securityKeyStepUp, err := s.mfaSecurityKeyStepUpHTTPConfig(network, f)
+	if err != nil {
+		return nil, err
+	}
 	regeneration, err := s.mfaRecoveryRegenerationHTTPConfig(network, f)
 	if err != nil {
 		return nil, err
@@ -286,7 +290,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 	if err != nil {
 		return nil, err
 	}
-	if h == nil && enrollment == nil && stepup == nil && otpStepUp == nil && regeneration == nil && revoke == nil && listing == nil && management == nil && disable == nil && adminRecoveryIssue == nil && adminReset == nil && securityKeyOptions == nil && securityKeyVerify == nil {
+	if h == nil && enrollment == nil && stepup == nil && otpStepUp == nil && regeneration == nil && revoke == nil && listing == nil && management == nil && disable == nil && adminRecoveryIssue == nil && adminReset == nil && securityKeyOptions == nil && securityKeyVerify == nil && securityKeyStepUp == nil {
 		return nil, nil
 	}
 	// RP-initiated logout reads the session's synchronizer from its readable
@@ -297,7 +301,7 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 		policy := issuer.logout.config.CSRFCookie
 		logoutCSRF = &policy
 	}
-	config := mfahttp.FeatureConfig{List: listing, Enable: enrollment, SecurityKeyOptions: securityKeyOptions, SecurityKeyVerify: securityKeyVerify, ActiveStepUp: stepup, OTPActiveStepUp: otpStepUp, RecoveryRegenerate: regeneration, TrustedDeviceRevoke: revoke, FactorUpdate: management, Disable: disable, AdminMFARecoveryIssue: adminRecoveryIssue, AdminMFAReset: adminReset}
+	config := mfahttp.FeatureConfig{List: listing, Enable: enrollment, SecurityKeyOptions: securityKeyOptions, SecurityKeyVerify: securityKeyVerify, ActiveStepUp: stepup, OTPActiveStepUp: otpStepUp, SecurityKeyStepUp: securityKeyStepUp, RecoveryRegenerate: regeneration, TrustedDeviceRevoke: revoke, FactorUpdate: management, Disable: disable, AdminMFARecoveryIssue: adminRecoveryIssue, AdminMFAReset: adminReset}
 	if h != nil && h.passkey != nil {
 		owner, err := f.PasskeyTOTP()
 		if err != nil {
