@@ -185,6 +185,15 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	if !same(want.history, old[len(identityMFA)+len(references):]) {
 		t.Fatal("the security-key history changed from the one deployed ledgers recorded")
 	}
+	// identity_mfa_otp is now built on identity_mfa's immutable prefix too;
+	// its steps match the ones the whole plain identity_mfa produced.
+	oldReferences, err := mfaOTPFactorHistory(t.Context(), []migrationHistory{{namespace: "identity_mfa", history: identityMFA}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !same(references, oldReferences.history) || !maps.Equal(catalogOTPOwners(catalog), oldReferences.owners) || !reflect.DeepEqual(catalogOTPGuards(catalog), oldReferences.guards) {
+		t.Fatal("the factor-reference history changed from the one deployed ledgers recorded")
+	}
 	extended, err := (mfapg.EmailChangeFactorMigrationSource{Base: fixedMigrationSource(identityMFA), Version: 13}).Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -202,4 +211,24 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	if !same(got.history, want.history) || !maps.Equal(got.owners, want.owners) || !reflect.DeepEqual(got.guards, want.guards) {
 		t.Fatal("identity_mfa's later steps changed the security-key history")
 	}
+}
+
+// catalogOTPOwners and catalogOTPGuards return the catalog's
+// identity_mfa_otp owners and guards.
+func catalogOTPOwners(catalog []migrationHistory) map[migrations.Version]ModuleID {
+	for _, h := range catalog {
+		if h.namespace == "identity_mfa_otp" {
+			return h.owners
+		}
+	}
+	return nil
+}
+
+func catalogOTPGuards(catalog []migrationHistory) []migrationGuard {
+	for _, h := range catalog {
+		if h.namespace == "identity_mfa_otp" {
+			return h.guards
+		}
+	}
+	return nil
 }
