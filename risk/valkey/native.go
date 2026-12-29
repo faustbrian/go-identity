@@ -245,6 +245,7 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 	lifeDone := make(chan struct{})
 	stopLife := context.AfterFunc(t.lifetime, func() { cancel(); close(lifeDone) })
 	defer func() {
+		interleaveContext(func(h *interleavings) func(context.Context) { return h.finishing }, bounded)
 		t.finishExecution(bounded, cell, held, err != nil, stopLife, lifeDone)
 		// Cleanup can itself cross the native deadline. Preserve the complete
 		// acknowledgement, but never let a longer outer context grant admission.
