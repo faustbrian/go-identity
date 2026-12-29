@@ -32,6 +32,11 @@ func waitConnection(t *testing.T, reply string) (*nativeConnection, func() strin
 		mu.Unlock()
 		_, _ = io.WriteString(secured, reply)
 	}()
+	// runScript bounds every operation's socket; the same bound here keeps a
+	// WAIT that is never answered from blocking the test.
+	if err := client.SetDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
 	secured := tls.Client(client, clientTLS)
 	cell := &nativeConnection{raw: client, secured: secured, reader: newBoundedResponseReader(secured)}
 	t.Cleanup(func() { cell.close(); <-done })
@@ -61,7 +66,7 @@ func TestReplicaAcknowledgementTimeoutBounds(t *testing.T) {
 		"ten seconds":     {10*time.Second + time.Millisecond, "10000"},
 	} {
 		accepted := false
-		for attempt := 0; attempt < 20 && !accepted; attempt++ {
+		for attempt := 0; attempt < 3 && !accepted; attempt++ {
 			cell, asked := waitConnection(t, ":1\r\n")
 			accepted = cell.awaitReplica(time.Now().Add(tc.remainder-time.Microsecond)) && asked() == tc.millis
 		}

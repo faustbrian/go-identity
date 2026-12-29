@@ -59,7 +59,20 @@ func startFakeValkey(t *testing.T, reply func(command []string) string) *fakeVal
 	}
 	f := &fakeValkey{endpoint: "rediss://localhost:" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port), trust: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})}
 	var wg sync.WaitGroup
-	t.Cleanup(func() { _ = listener.Close(); wg.Wait() })
+	var mu sync.Mutex
+	var accepted []net.Conn
+	// Cleanup closes the accepted connections too, so a client that never
+	// closes its socket, such as one whose dial panicked, cannot keep a
+	// server goroutine, and with it the test, waiting.
+	t.Cleanup(func() {
+		_ = listener.Close()
+		mu.Lock()
+		for _, conn := range accepted {
+			_ = conn.Close()
+		}
+		mu.Unlock()
+		wg.Wait()
+	})
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -68,6 +81,9 @@ func startFakeValkey(t *testing.T, reply func(command []string) string) *fakeVal
 			if err != nil {
 				return
 			}
+			mu.Lock()
+			accepted = append(accepted, conn)
+			mu.Unlock()
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

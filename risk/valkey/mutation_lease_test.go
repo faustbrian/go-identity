@@ -55,6 +55,16 @@ func TestOwnedRecoveryFenceRenewsFromItsPredecessor(t *testing.T) {
 	if err := owner.fence(context.Background(), renewed, lease); err != nil {
 		t.Fatal("a renewed lease could not replace its predecessor's fence", err)
 	}
+	// The renewal installed the renewed marker; returning early without
+	// fencing would leave the predecessor's.
+	marker, err := ownedRecoveryMarker(lb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "irv2:{" + layout.digest("identity-risk-valkey-slot-v1", lb.Tenant) + "}:health"
+	if db.strings[key] != marker {
+		t.Fatal("the renewal did not install the renewed fence")
+	}
 }
 
 // confirmedChain confirms f's chain and returns the owner, its current chain,

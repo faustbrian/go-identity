@@ -43,8 +43,20 @@ func TestOrganizationDeletionCacheConsumerAcknowledgesOnlyAnExhaustedIteration(t
 	}
 	upstream := sessionAcknowledgement(t, "identity/session", identity.LifecycleAcknowledgementApplied, 3)
 	scope := OrganizationDeletionCacheScope{TenantID: "tenant-a", ContractVersion: 1, SessionAcknowledgement: upstream}
+	// An exhausted iteration ends at its first empty page; a second read
+	// past the end fails, so a consumer that loops on an empty page stops.
 	empty := func(context.Context, string) ([]string, error) { return nil, nil }
-	ack, err := c.Apply(context.Background(), scope, empty)
+	once := func() func(context.Context, string) ([]string, error) {
+		read := false
+		return func(context.Context, string) ([]string, error) {
+			if read {
+				return nil, errors.New("revoked read past the end")
+			}
+			read = true
+			return nil, nil
+		}
+	}
+	ack, err := c.Apply(context.Background(), scope, once())
 	r, u := ack.Record(), upstream.Record()
 	if err != nil || !ack.Valid() || r.ConsumerID != OrganizationDeletionCacheConsumerID || r.Status != identity.LifecycleAcknowledgementApplied || r.CheckpointVersion != 3 || r.CascadeID != u.CascadeID || r.EventID != u.EventID {
 		t.Fatal("an exhausted iteration did not acknowledge applied from the session acknowledgement", err, r)

@@ -44,6 +44,10 @@ type scriptedWriter struct {
 
 func (w *scriptedWriter) Write(p []byte) (int, error) {
 	w.calls++
+	if w.calls > 2 {
+		// A writer that retries a refused write would spin here forever.
+		panic("writeNativeRequest retried a refused write")
+	}
 	if w.calls > 1 {
 		return 0, io.ErrClosedPipe
 	}
