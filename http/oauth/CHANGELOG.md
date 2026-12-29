@@ -9,8 +9,9 @@
 
 - Add SigninTokenConfig.MFA: a signin-token for a user with enrolled factors
   answers 200 {status:"mfa_required"} with the continuation's challengeID,
-  challengeMethods (only methods with an OAuth completion route, TOTP today;
-  any other is refused as unavailable) and challengeExpiresAt. Only the exact fresh commit
+  challengeMethods (only methods with an OAuth completion route, now TOTP
+  and recovery codes; any other is refused as unavailable) and
+  challengeExpiresAt. Only the exact fresh commit
   reveals its bearer, once, as X-MFA-Token; a replay names the same
   continuation without it, and nothing sets a cookie. Without MFA such an
   outcome is refused as unavailable.

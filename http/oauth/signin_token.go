@@ -363,8 +363,9 @@ func signinTokenReject(w http.ResponseWriter, _ *http.Request, cause error) {
 var signinTokenMFAMethods = []string{"totp", "recovery-code"}
 
 // signinTokenMFAResponse is the transport projection of an OAuth signin that
-// requires MFA: no session, only the continuation to complete through
-// POST /v1/mfa/totp-verify with X-MFA-Variant: oauth.
+// requires MFA: no session, only the continuation to complete with
+// X-MFA-Variant: oauth through POST /v1/mfa/totp-verify or, with a recovery
+// code, POST /v1/mfa/recovery-use.
 type signinTokenMFAResponse struct {
 	Status             string             `json:"status"`
 	Replayed           bool               `json:"replayed,omitempty"`
