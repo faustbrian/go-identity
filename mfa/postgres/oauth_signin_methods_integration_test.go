@@ -32,11 +32,30 @@ func TestOAuthSigninCompletableMethodsPostgres(t *testing.T) {
 	if got, err := read(user, "recovery-code"); err != nil || len(got) != 0 {
 		t.Fatal("a recovery code alone was completable", got, err)
 	}
-	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.recovery_sets SET state=3,row_version=row_version+1 WHERE tenant_id='tenant-a' AND user_id=$1 AND state=2`, user); err != nil {
+	var active string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT set_id FROM identity_mfa.recovery_sets WHERE tenant_id='tenant-a' AND user_id=$1 AND state=2`, user).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.recovery_sets SET state=3,row_version=row_version+1 WHERE tenant_id='tenant-a' AND set_id=$1`, active); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := read(user, "totp", "recovery-code"); err != nil || !slices.Equal(got, []string{"totp"}) {
 		t.Fatal("a retired recovery set was completable", got, err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.recovery_sets SET state=2,row_version=row_version+1 WHERE tenant_id='tenant-a' AND set_id=$1`, active); err != nil {
+		t.Fatal("restore the active set", err)
+	}
+	if got, err := read(user, "totp", "recovery-code"); err != nil || !slices.Equal(got, []string{"totp", "recovery-code"}) {
+		t.Fatal("restoring the active set did not restore completability", got, err)
+	}
+	// Every code of the active set consumed: nothing is left to complete with.
+	_, consumed := f.prepare(t, "identity.mfa.recovery-use")
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.recovery_codes k SET consumed_command_id=$2,consumed_purpose='identity.mfa.recovery-use',consumed_at=clock_timestamp()
+FROM identity_mfa.recovery_sets r WHERE r.tenant_id=k.tenant_id AND r.set_id=k.set_id AND r.user_id=$1 AND r.state=2 AND k.consumed_command_id IS NULL`, user, consumed); err != nil {
+		t.Fatal("consume every code of the active set", err)
+	}
+	if got, err := read(user, "totp", "recovery-code"); err != nil || !slices.Equal(got, []string{"totp"}) {
+		t.Fatal("an exhausted recovery set was completable", got, err)
 	}
 	other, _ := f.prepare(t, "identity.password.signup")
 	if got, err := read(other, "totp"); err != nil || len(got) != 0 {
