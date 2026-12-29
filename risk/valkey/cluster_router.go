@@ -203,6 +203,7 @@ func (r *clusterRouter) read(ctx context.Context) (clusterMap, error) {
 		var slots strings.Builder
 		for page, parts, read := 0, 1, 0; read < parts; page++ {
 			values, err := cell.eval(clusterMapScript, nil, []string{strconv.Itoa(index), strconv.Itoa(page)})
+			interleave(func(h *interleavings) func() { return h.mapPage })
 			if err != nil || bounded.Err() != nil || len(values) < 11 {
 				return clusterMap{}, ErrUnavailable
 			}

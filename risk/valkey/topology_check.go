@@ -108,6 +108,7 @@ func (t *nativeTransport) probeTopology(ctx context.Context) error {
 	stop := context.AfterFunc(bounded, func() { _ = cell.raw.Close(); close(done) })
 	defer stopCallback(stop, done)
 	values, err := cell.eval(nativeProfileScript, nil, profileArgs(t.config))
+	interleave(func(h *interleavings) func() { return h.probed })
 	if err != nil || bounded.Err() != nil {
 		return ErrUnavailable
 	}

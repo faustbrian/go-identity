@@ -52,3 +52,51 @@ func TestCancellationRightAfterOpenSendsNoRequest(t *testing.T) {
 		t.Fatal("a request was sent after the cancellation")
 	}
 }
+
+// A cancellation landing after the last slot-map page's reply, which no
+// caller-visible step separates from its context check, refuses the map
+// even though every page arrived.
+func TestCancellationAfterTheLastMapPageRefusesTheMap(t *testing.T) {
+	f, _ := threeShardFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pages := 0
+	installInterleavings(t, &interleavings{mapPage: func() {
+		if pages++; pages == 3 {
+			cancel()
+		}
+	}})
+	if _, err := f.seed.router.read(ctx); !errors.Is(err, ErrUnavailable) || pages != 3 {
+		t.Fatal("a map read past its cancellation was accepted", err, pages)
+	}
+}
+
+// A cancellation landing after a healthy profile reply refuses the probe:
+// a probe the caller abandoned proves nothing.
+func TestCancellationAfterAHealthyProbeRefusesIt(t *testing.T) {
+	transport, _ := nativeFixture(t, func([]string) string { return nativeArray([]string{"current", "x"}) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	installInterleavings(t, &interleavings{probed: cancel})
+	if err := transport.probeTopology(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("a probe past its cancellation passed", err)
+	}
+}
+
+// A transport closed after a script's reply but before the operation
+// finishes reports the close's cancellation, even once the deadline has
+// also passed: the caller's own context never ended, so the cancellation
+// is the cause, not the deadline.
+func TestCloseAfterTheReplyReportsCancellationNotTheDeadline(t *testing.T) {
+	transport, _ := nativeFixture(t, func([]string) string { return nativeArray([]string{"done", "effect"}) })
+	installInterleavings(t, &interleavings{finishing: func(bounded context.Context) {
+		transport.cancel()
+		<-bounded.Done()
+		deadline, _ := bounded.Deadline()
+		time.Sleep(time.Until(deadline) + time.Millisecond)
+	}})
+	values, err := transport.executeScript(context.Background(), "return {'done','effect'}", []string{"irv2:{tenant}:probe"}, nil)
+	if !errors.Is(err, context.Canceled) || len(values) != 2 {
+		t.Fatal("a close after the reply was not reported as its cancellation", values, err)
+	}
+}
