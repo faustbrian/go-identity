@@ -620,6 +620,12 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err := requireUserAnonymizationOwnerChainOrder(catalog); err != nil {
 		return nil, err
 	}
+	// OAuth MFA session records extend the record CHECK every expansion above
+	// installed, so they follow all of them and precede the clock lead.
+	catalog, err = s.socialMFAMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	// The MFA clock lead replaces whichever record CHECK the histories above
 	// installed last in its session schema, so it follows every one of them.
 	return s.mfaClockLeadMigrationCatalog(ctx, catalog)

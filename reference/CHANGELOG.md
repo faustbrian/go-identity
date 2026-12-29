@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- An OAuth signin-token signin that requires MFA now completes with TOTP:
+  `HTTPMFA.OAuthTOTPVerify` composes POST /v1/mfa/totp-verify with
+  `X-MFA-Variant: oauth` over `SocialOAuth.Signin.MFA`, issuing the session
+  bound to the original signin. The composition installs the OAuth
+  continuation origin, the OAuth MFA session records and issuance purposes
+  (namespaces `identity_oauth_mfa` and `identity_oauth_mfa_session`) and the MFA completion counter
+  history, and readiness refuses the graph until the OAuth origin, session
+  and issuance CHECKs are installed. The origin CHECK is parsed fail-closed.
+  The Reference pins session/postgres and http/oauth 277c353d4.
+
 - A social signup callback presenting an occupied provider subject or an
   already used verified email answers 403 "denied", with no cookie or
   session, where it answered 409 and revealed that the account existed. The

@@ -10,6 +10,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
@@ -151,6 +152,24 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	}
 	if err := stores.requireOAuthFirstPasswordPreparationGuard(bounded); err != nil {
 		return deny("schema_unavailable")
+	}
+	// OAuth MFA continues signins into continuations and sessions that only
+	// the installed OAuth origin and session record branches admit.
+	if social := state.features.socialOAuth; social != nil && social.signin != nil && social.signin.totp != nil {
+		for _, err := range []error{social.signin.complete.CheckMFAReadiness(bounded), sessionpg.RequireOAuthMFASessionSchema(bounded, state.pool, social.signin.sessionSchema), sessionpg.RequireOAuthMFAIssuanceSchema(bounded, state.pool, social.signin.sessionSchema)} {
+			if err != nil {
+				return deny("schema_unavailable")
+			}
+		}
+		// The successor guard proves only that the OAuth origin is admitted;
+		// the same CHECK must still admit every other selected origin.
+		admits, err := requireOAuthContinuationPurposes(bounded, state, catalog)
+		if err != nil {
+			return deny("schema_unavailable")
+		}
+		if !admits {
+			return deny("schema_incompatible")
+		}
 	}
 	if state.features.ssoProviderDeletionSession != nil {
 		if err := stores.requireSSOProviderDeletionSessionIndex(bounded); err != nil {
@@ -366,6 +385,7 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 	schemas, tables, roles, columns, functions, constraints, triggers := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
 	trustedDeviceSchema := trustedDeviceUseCatalogSchema(catalog)
 	clockLeadSchema := mfaClockLeadCatalogSchema(catalog)
+	socialMFASchema := socialMFACatalogSchema(catalog)
 	// A previously applied Bulk suffix keeps the alias CHECK's monotonic
 	// replacement even after the HTTP feature is disabled. Never require the
 	// removed predecessor or a schema rollback to disable routes.
@@ -380,12 +400,15 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 	}
 	for _, history := range catalog {
 		guards := mfaClockLeadReadinessGuards(history, readinessCatalogGuardsForHistory(state, history, trustedDeviceSchema), clockLeadSchema)
+		guards = socialMFAReadinessGuards(history, guards, socialMFASchema, clockLeadSchema)
 		for _, guard := range proxyPreviewClockLeadReadinessGuards(catalog, history, guards) {
 			if _, selected := history.owners[guard.version]; !selected {
 				continue
 			}
 			selectedOAuthTerminal := guard.version == oauthSelectedMaximumAgeMigrationVersion && guard.schema == "identity" && slices.Contains(guard.constraints, "commands.identity_command_terminal_shape")
-			purposeSuccessor := (history.namespace == enterpriseOIDCLogoutSessionHistory || history.namespace == ssoProviderDeletionSessionOwnerHistory || history.namespace == socialLogoutSessionHistory) && guard.constraintValue != ""
+			// The OAuth continuation origin extends whichever origin CHECK an
+			// earlier expansion installed, under that same name.
+			purposeSuccessor := (history.namespace == enterpriseOIDCLogoutSessionHistory || history.namespace == ssoProviderDeletionSessionOwnerHistory || history.namespace == socialLogoutSessionHistory || history.namespace == socialMFAContinuationHistory) && guard.constraintValue != ""
 			// The expired state's cutover reuses the clock-lead check's name, so
 			// only its expression shows that the branch is installed.
 			expiryBranch := history.namespace == proxyPreviewExpiryHistory && guard.constraintValue != ""
@@ -770,6 +793,11 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 			issuanceSchema, issuanceConstraint = f.enterpriseOIDC.sessionSchema, "session_issuances.session_issuances_purpose_sso_oidc_v1"
 		} else if f.socialOAuth != nil && f.socialOAuth.signin != nil {
 			issuanceSchema, issuanceConstraint = f.socialOAuth.signin.sessionSchema, "session_issuances.session_issuances_purpose_oauth_v1"
+		}
+		// OAuth MFA's issuance expansion follows every other issuance
+		// expansion of its schema, so its CHECK is that schema's final one.
+		if f.socialOAuth != nil && f.socialOAuth.signin != nil && f.socialOAuth.signin.totp != nil && (issuanceSchema == "" || issuanceSchema == f.socialOAuth.signin.sessionSchema) {
+			issuanceSchema, issuanceConstraint = f.socialOAuth.signin.sessionSchema, socialMFAIssuanceGuard
 		}
 	}
 	if issuanceConstraint != "" || oneTapSchema != "" || transferSchema != "" {

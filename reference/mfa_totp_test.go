@@ -16,11 +16,13 @@ import (
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
+	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 func TestNativeTOTPProtectedAdmissionPreparesExactCountersWithoutCharging(t *testing.T) {
@@ -265,8 +267,8 @@ func TestNativeTOTPTransactionRejectsZeroCustody(t *testing.T) {
 }
 
 func TestTOTPOriginSelectionAdmitsExactlyOneCompatiblePrimary(t *testing.T) {
-	names := []string{"magic-link", "password", "verification", "passkey", "phone-otp"}
-	for mask := range 1 << 7 {
+	names := []string{"magic-link", "password", "verification", "passkey", "phone-otp", "oauth"}
+	for mask := range 1 << 8 {
 		bit := func(i int) bool { return mask&(1<<i) != 0 }
 		var selected []string
 		for i, name := range names {
@@ -274,7 +276,7 @@ func TestTOTPOriginSelectionAdmitsExactlyOneCompatiblePrimary(t *testing.T) {
 				selected = append(selected, name)
 			}
 		}
-		recovery, phone := bit(5), bit(6)
+		recovery, phone := bit(6), bit(7)
 		want := len(selected) == 1
 		if want && recovery {
 			want = selected[0] == "magic-link" || selected[0] == "password"
@@ -282,9 +284,33 @@ func TestTOTPOriginSelectionAdmitsExactlyOneCompatiblePrimary(t *testing.T) {
 		if want && phone {
 			want = selected[0] == "password" && !recovery
 		}
-		if got := validTOTPOriginSelection(bit(0), bit(1), bit(2), bit(3), bit(4), recovery, phone); got != want {
+		if got := validTOTPOriginSelection(bit(0), bit(1), bit(2), bit(3), bit(4), bit(5), recovery, phone); got != want {
 			t.Fatal("TOTP origin selection", selected, "recovery", recovery, "phone", phone, "got", got)
 		}
+	}
+}
+
+func TestOAuthTOTPOriginRequiresItsSigninCompletionAndPolicy(t *testing.T) {
+	if service, err := newOAuthTOTPService(nil, nil, MagicLinkTOTPCompletionConfig{}, sessionpg.IdentifierAdmissionConfig{}, 1, nil); err == nil || service != nil {
+		t.Fatal("missing OAuth signin completion admitted OAuth TOTP completion")
+	}
+	if service, err := newOAuthTOTPService(nil, &oauthpg.SigninCompletionService{}, MagicLinkTOTPCompletionConfig{}, sessionpg.IdentifierAdmissionConfig{}, 0, nil); err == nil || service != nil {
+		t.Fatal("OAuth TOTP completion admitted no signin policy version")
+	}
+	primary := &oauthpg.MFAOAuthPrimary{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", ChallengeCommandID: "AgICAgICAgICAgICAgICAg", UserID: "user-a"}
+	in := &magicTOTPInput{oauthPrimary: primary}
+	if id, err := in.primaryCommandID(); err != nil || id != primary.CommandID {
+		t.Fatal("OAuth primary command is not the signin", id, err)
+	}
+	if id, err := in.browserCommandID(); err != nil || id != primary.ChallengeCommandID {
+		t.Fatal("OAuth browser was not fenced as consumed by the challenge", id, err)
+	}
+	if in.userID() != primary.UserID {
+		t.Fatal("OAuth completion took its user from elsewhere")
+	}
+	state := &magicLinkTOTPState{oauth: &oauthpg.SigninCompletionService{}, oauthPolicyVersion: 7, phonePolicyVersion: 9}
+	if state.continuationPolicyVersion() != 7 {
+		t.Fatal("OAuth continuation policy came from another origin")
 	}
 }
 

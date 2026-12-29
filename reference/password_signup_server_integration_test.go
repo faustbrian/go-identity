@@ -843,6 +843,7 @@ type signupGraphExtensions struct {
 	socialOIDCLinkTokenReject            string
 	socialOIDCSigninTokenReject          string
 	socialOIDCSigninTokenAccountRefusals bool
+	socialOIDCSigninTokenMFA             bool
 	socialOIDCHTTPRemember               bool
 	socialOIDCHTTPDenial                 bool
 	socialOIDCHTTPForeignOrigin          bool
@@ -3750,6 +3751,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.socialOIDCHTTPSigninToken {
 		c.HTTPSocialOAuth.SigninToken = true
 		rejectReferenceSigninToken(t, &c, extensions.socialOIDCSigninTokenReject)
+		if extensions.socialOIDCSigninTokenMFA {
+			configureReferenceSocialMFA(t, &c)
+		}
 	}
 	if extensions.socialOIDCSignup != "" {
 		configureReferenceSocialSignup(t, &c, socialIssuer, extensions.socialOIDCSignup)
@@ -7388,7 +7392,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if extensions.socialOIDCNativeSignin {
 				proveNativeSocialSignin(t, ctx, c, deps, origin, "complete", &nativeSigninCompletionFixture{provider: socialIssuer, user: user, mode: extensions.socialOIDCNativeMode})
 			}
-			if extensions.socialOIDCHTTPSigninToken {
+			if extensions.socialOIDCHTTPSigninToken && extensions.socialOIDCSigninTokenMFA {
+				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server)
+			} else if extensions.socialOIDCHTTPSigninToken {
 				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCSigninTokenAccountRefusals)
 			}
 			if extensions.socialOIDCHTTPPopup {
