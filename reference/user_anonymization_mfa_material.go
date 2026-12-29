@@ -14,9 +14,10 @@ type mfaMaterialCleanupState struct {
 	selection kernel.UserAnonymizeConsumerSelection
 	totp      *mfapg.TOTPActiveStepUpService
 	otp       *mfapg.OTPActiveStepUpService
-	// securityKey is the security-key step-up whose signed proofs the
-	// worker erases, or nil when the graph selects none.
-	securityKey        *mfapg.SecurityKeyActiveStepUpService
+	// securityKey erases signed security-key step-up proofs: the composed
+	// step-up, or the retained eraser after the step-up is deselected; nil
+	// when the graph has neither.
+	securityKey        securityKeyStepUpProofErasure
 	replacementOutputs bool
 }
 
@@ -24,14 +25,25 @@ func (s *mfaMaterialCleanupState) replacementOutputsEnabled() bool {
 	return s.replacementOutputs
 }
 
-func (s *mfaMaterialCleanupState) bind(totp *mfaEnrollmentState, otp *mfaOTPEnrollmentState, securityKey *mfapg.SecurityKeyActiveStepUpService) error {
+// securityKeyStepUpProofErasure is the page eraser both the composed
+// security-key step-up and its retained eraser provide.
+type securityKeyStepUpProofErasure interface {
+	EraseUserAnonymizeSecurityKeyVerificationPage(context.Context, pgx.Tx, kernel.UserAnonymizeCascadeScope, kernel.UserAnonymizeConsumerSelection, mfapg.UserAnonymizeSecurityKeyVerificationPage) (mfapg.UserAnonymizeSecurityKeyVerificationPageResult, error)
+}
+
+func (s *mfaMaterialCleanupState) bind(totp *mfaEnrollmentState, otp *mfaOTPEnrollmentState, securityKey *mfapg.SecurityKeyActiveStepUpService, retained *mfapg.SecurityKeyStepUpProofEraser) error {
 	if s == nil {
 		return nil
 	}
-	if totp == nil || totp.stepup == nil || otp == nil || otp.active == nil {
+	if totp == nil || totp.stepup == nil || otp == nil || otp.active == nil || securityKey != nil && retained != nil {
 		return identity.InvalidInputError{Field: "reference_user_anonymization_mfa_material"}
 	}
-	s.totp, s.otp, s.securityKey = totp.stepup, otp.active, securityKey
+	s.totp, s.otp = totp.stepup, otp.active
+	if securityKey != nil {
+		s.securityKey = securityKey
+	} else if retained != nil {
+		s.securityKey = retained
+	}
 	return nil
 }
 
@@ -86,8 +98,9 @@ func (w *UserAnonymizationMFAMaterialWorker) SweepOTPVerification(ctx context.Co
 }
 
 // SweepSecurityKeyVerification disposes one bounded page of signed
-// security-key step-up proof material. A graph without the security-key
-// step-up has no such material and refuses the call.
+// security-key step-up proof material, through the composed step-up or,
+// after it is deselected, the retained eraser. A graph with neither has no
+// such material and refuses the call.
 func (w *UserAnonymizationMFAMaterialWorker) SweepSecurityKeyVerification(ctx context.Context, scope kernel.UserAnonymizeCascadeScope, page mfapg.UserAnonymizeSecurityKeyVerificationPage) (mfapg.UserAnonymizeSecurityKeyVerificationPageResult, error) {
 	return runSelectedMFAMaterialCleanup(ctx, w, scope, func(s *mfaMaterialCleanupState) bool { return s.securityKey != nil },
 		func(ctx context.Context, tx pgx.Tx, s *mfaMaterialCleanupState) (mfapg.UserAnonymizeSecurityKeyVerificationPageResult, error) {

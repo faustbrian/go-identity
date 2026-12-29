@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -48,6 +49,19 @@ func TestReferencePostgresOrganizationSecurityKeyStepUpHTTPS(t *testing.T) {
 	}
 }
 
+// TestReferencePostgresOrganizationSecurityKeyStepUpDeletionHTTPS proves
+// organization deletion by a security-key session: the owner archives,
+// retains the plan and admits the deletion with organization-bound
+// security-key step-ups over HTTPS, a password proof is refused for that
+// owner, and the deletion closes.
+func TestReferencePostgresOrganizationSecurityKeyStepUpDeletionHTTPS(t *testing.T) {
+	p := &referenceSecurityKeyAssertionFixture{organizationStepUp: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p, organization: true, organizationDeletion: true}, true)
+	if !p.organizationStepUpProven {
+		t.Fatal("the security-key step-up deletion journey was not reached")
+	}
+}
+
 // configureReferenceOrganizationSecurityKeyStepUp selects the security-key
 // step-up for archive and restore, its HTTP arms and the owner profiles:
 // the action audiences are the step-up's own, which its proofs carry.
@@ -61,7 +75,10 @@ func configureReferenceOrganizationSecurityKeyStepUp(t *testing.T, c *reference.
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions := []proofauth.Purpose{proofauth.Purpose(organization.Archive), proofauth.Purpose(organization.Restore)}
+	actions := []proofauth.Purpose{proofauth.Purpose(organization.Archive), proofauth.Purpose(organization.Restore), proofauth.Purpose(organization.OwnerTransfer)}
+	if c.Organization.Deletion != nil {
+		actions = append(actions, proofauth.Purpose(organization.Delete))
+	}
 	requestKeys, err := kernel.NewRequestKeyConfig("reference-security-key-step-up", [32]byte{201}, c.OTP.RequestKeys.Policy)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +117,15 @@ func configureReferenceOrganizationSecurityKeyStepUp(t *testing.T, c *reference.
 		return passwordpg.ActionPrimaryConfig{Action: string(op), Audience: audience, MaximumAge: 2 * time.Minute, Transport: session.CredentialBearer}
 	}
 	c.Organization.Lifecycle = &reference.OrganizationLifecycleConfiguration{Archive: primary(organization.Archive), Restore: primary(organization.Restore)}
-	c.HTTPOrganization.Archive, c.HTTPOrganization.Restore = true, true
+	c.Organization.OwnerTransfer = &reference.OrganizationOwnerTransferConfiguration{Primary: primary(organization.OwnerTransfer)}
+	c.HTTPOrganization.Archive, c.HTTPOrganization.Restore, c.HTTPOrganization.OwnerTransfer = true, true, true
+	if d := c.Organization.Deletion; d != nil {
+		// Deletion joins the owner actions: the owner deletes with a
+		// delete-bound security-key step-up under the same audience.
+		deletion := *d
+		deletion.Primary.Audience, deletion.Profile.ProofAudience = audience, audience
+		c.Organization.Deletion = &deletion
+	}
 	targets := slices.DeleteFunc(slices.Clone(c.PasswordVerification.Native.Targets), func(target passwordpg.ReauthenticationTarget) bool {
 		return slices.Contains(actions, proofauth.Purpose(target.Action))
 	})
@@ -113,7 +138,7 @@ func configureReferenceOrganizationSecurityKeyStepUp(t *testing.T, c *reference.
 // proveReferenceOrganizationSecurityKeyStepUp runs the step-up journey on
 // the security-key completed session: cookies and its synchronizer for the
 // step-up arms, the same token as bearer for the organization actions.
-func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, user identity.UserID, issued []*http.Cookie, csrf string, signer *ecdsa.PrivateKey, credential []byte) {
+func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, issued []*http.Cookie, csrf string, signer *ecdsa.PrivateKey, credential []byte) {
 	t.Helper()
 	host, err := url.Parse(origin)
 	if err != nil {
@@ -202,6 +227,21 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 		}
 		return proof
 	}
+	if config.Organization.Deletion != nil {
+		// The deletion graph proves deletion alone, with three step-ups:
+		// archive, the plan and the admission. Like the OTP deletion graph
+		// it leaves the non-enrolled owner's password deletion to the TOTP
+		// deletion graph, within the signup budget.
+		steps := 0
+		proveReferenceOrganizationFactorDeletion(t, ctx, f, features, workers, client, base, origin, messages, config, owner, func(op organization.Operation, org organization.ID) string {
+			steps++
+			return stepUp(op, org, "org-security-key-deletion-"+strconv.Itoa(steps))
+		}, "security key", false)
+		if steps != 3 {
+			t.Fatal("unexpected security-key deletion step-ups", steps)
+		}
+		return
+	}
 	mutate := func(path string, body map[string]any, key string) (int, organizationhttp.MutationResponse) {
 		t.Helper()
 		code, raw := post(path, map[string]string{"Authorization": "Bearer " + owner.auth.Bearer.Token(), "Idempotency-Key": key}, body, false)
@@ -286,5 +326,37 @@ func proveReferenceOrganizationSecurityKeyStepUp(t *testing.T, ctx context.Conte
 	otherProof := stepUp(organization.Archive, b.OrganizationID, "org-security-key-archive-b")
 	if code, out := lifecycle(organization.Archive, b.OrganizationID, b.AfterVersion, otherProof, "org-security-key-archive-b-own"); code != http.StatusOK || !out.Committed || used(otherProof) != 1 {
 		t.Fatal("B could not archive with its own proof, so its refusal of A's proof was not the binding", code, out.Error)
+	}
+	// Owner transfer: the owner hands A to a member with a transfer-bound
+	// proof for A, consumed once; a proof for B transfers nothing.
+	transport := *client
+	transport.Jar = nil
+	member := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "org-security-key-member")
+	code, added := mutate("/v1/organization/member/add", map[string]any{"organizationID": a.OrganizationID, "userID": member.user, "role": string(organization.RoleMember), "organizationVersion": restored.AfterVersion, "memberVersion": 0}, "org-security-key-member-add")
+	if code != http.StatusOK || !added.Committed {
+		t.Fatal("the security-key owner could not add a member", code, added.Error)
+	}
+	var ownerVersion, memberVersion uint64
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT version FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT version FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(a.OrganizationID), string(user), string(member.user)).Scan(&ownerVersion, &memberVersion); err != nil {
+		t.Fatal("read membership versions", err)
+	}
+	transfer := func(proof, key string) (int, organizationhttp.MutationResponse) {
+		return mutate("/v1/organization/owner-transfer", map[string]any{"organizationID": a.OrganizationID, "targetUserID": member.user, "organizationVersion": added.AfterVersion, "sourceVersion": ownerVersion, "targetVersion": memberVersion, "proofID": proof}, key)
+	}
+	foreignTransfer := stepUp(organization.OwnerTransfer, b.OrganizationID, "org-security-key-transfer-b")
+	if code, out := transfer(foreignTransfer, "org-security-key-transfer-foreign"); code != http.StatusForbidden || out.Committed || used(foreignTransfer) != 0 {
+		t.Fatal("a transfer proof for another organization moved A's ownership or was consumed", code)
+	}
+	transferProof := stepUp(organization.OwnerTransfer, a.OrganizationID, "org-security-key-transfer")
+	code, transferred := transfer(transferProof, "org-security-key-transfer-own")
+	if code != http.StatusOK || !transferred.Committed || used(transferProof) != 1 {
+		t.Fatal("the security-key owner could not transfer ownership with its bound proof", code, transferred.Error)
+	}
+	if code, again := transfer(transferProof, "org-security-key-transfer-own"); code != http.StatusOK || !reflect.DeepEqual(again, transferred) {
+		t.Fatal("the transfer's same-key replay changed", code, again.Error)
+	}
+	var ownerRole, memberRole string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(a.OrganizationID), string(user), string(member.user)).Scan(&ownerRole, &memberRole); err != nil || ownerRole != "member" || memberRole != "owner" {
+		t.Fatal("ownership did not move", ownerRole, memberRole, err)
 	}
 }

@@ -32,6 +32,10 @@ type SecurityKeyConfiguration struct {
 	// StepUp selects security-key step-up proofs for organization owner
 	// actions; see SecurityKeyStepUpConfiguration.
 	StepUp *SecurityKeyStepUpConfiguration
+	// RetainedStepUp erases the proofs a deselected step-up left behind; see
+	// SecurityKeyStepUpRetention. It requires RetainSecurityKeyStepUpHistory
+	// and no StepUp.
+	RetainedStepUp *SecurityKeyStepUpRetention
 }
 
 // Format prevents accidental configuration disclosure.

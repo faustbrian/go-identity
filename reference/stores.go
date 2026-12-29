@@ -76,9 +76,9 @@ type StoreConfiguration struct {
 	// storage history (identity_mfa_security_key version 54) without
 	// selecting SecurityKeys.StepUp. Keep it when deselecting the step-up on
 	// a database that installed it. It requires SecurityKeys. Proof erasure
-	// needs the native step-up's verification keys, so a graph that selects
-	// MFA material cleanup must keep SecurityKeys.StepUp composed instead;
-	// dropping HTTPMFASecurityKeyStepUp alone removes the routes.
+	// authenticates each proof with the step-up's verification keys, so a
+	// graph that retains the history with the step-up deselected and selects
+	// MFA material cleanup also sets SecurityKeys.RetainedStepUp.
 	RetainSecurityKeyStepUpHistory bool
 	// CanonicalLifecycleOutboxHistory selects the upstream canonical identity
 	// outbox history for native lifecycle owners composed outside the graph,

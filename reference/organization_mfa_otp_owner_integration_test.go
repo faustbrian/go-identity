@@ -259,7 +259,7 @@ func proveReferenceOrganizationMFAOTPOwnerHTTPS(t *testing.T, ctx context.Contex
 		// deletion, the same password profile, is proven by the TOTP
 		// deletion graph (TestReferencePostgresOrganizationMFADeletionHTTPS,
 		// proveReferenceOrganizationMFAGraphPasswordDeletion) instead.
-		proveReferenceOrganizationFactorDeletion(t, ctx, f, features, workers, client, base, origin, messages, f.config, owner, func(op organization.Operation) string {
+		proveReferenceOrganizationFactorDeletion(t, ctx, f, features, workers, client, base, origin, messages, f.config, owner, func(op organization.Operation, _ organization.ID) string {
 			return string(otpProof(op).Proof.ID)
 		}, "OTP", false)
 		if sends != 3 {

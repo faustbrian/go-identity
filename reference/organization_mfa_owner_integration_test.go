@@ -391,7 +391,7 @@ func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f 
 		_, proof := prepareReferenceNativeTOTPProofOriginForPurpose(t, ctx, f, features, signedIn, factor, passwordMFAFixtureCode(signedIn.totpSecret, next), origin, proofauth.Purpose(purpose))
 		return string(proof.Proof.ID)
 	}
-	proveReferenceOrganizationFactorDeletion(t, ctx, f, features, workers, client, base, origin, messages, c, owner, stepUp, "TOTP", true)
+	proveReferenceOrganizationFactorDeletion(t, ctx, f, features, workers, client, base, origin, messages, c, owner, func(op organization.Operation, _ organization.ID) string { return stepUp(op) }, "TOTP", true)
 }
 
 // proveReferenceOrganizationFactorDeletion deletes an organization of an
@@ -400,7 +400,7 @@ func proveReferenceOrganizationMFADeletion(t *testing.T, ctx context.Context, f 
 // is refused for that owner, and the reconciler closes the deletion. With
 // plain, a non-enrolled owner in the same graph then deletes with password
 // proofs.
-func proveReferenceOrganizationFactorDeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, c reference.StoreConfiguration, owner organizationTestHuman, stepUp func(organization.Operation) string, kind string, plain bool) {
+func proveReferenceOrganizationFactorDeletion(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, c reference.StoreConfiguration, owner organizationTestHuman, stepUp func(organization.Operation, organization.ID) string, kind string, plain bool) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -535,7 +535,7 @@ func proveReferenceOrganizationFactorDeletion(t *testing.T, ctx context.Context,
 	}
 	// The journey's lifecycle helper targets its own organization; this one
 	// archives through mutate with the delete organization's ID.
-	code, archived := mutate("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "reason": "operator-request", "proofID": stepUp(organization.Archive)}, "org-mfa-deletion-archive")
+	code, archived := mutate("/v1/organization/archive", map[string]any{"organizationID": org, "organizationVersion": created.AfterVersion, "reason": "operator-request", "proofID": stepUp(organization.Archive, org)}, "org-mfa-deletion-archive")
 	if code != http.StatusOK || !archived.Committed {
 		t.Fatal("archive before deletion", code, archived.Error)
 	}
@@ -569,12 +569,12 @@ func proveReferenceOrganizationFactorDeletion(t *testing.T, ctx context.Context,
 	if status, proof := passwordProof(owner, organization.Delete); status != http.StatusForbidden || proof != "" {
 		t.Fatal("password verification did not deny the MFA-enrolled owner's session", kind, status, proof != "")
 	}
-	code, wire := post("/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": version, "proofID": stepUp(organization.Delete)}, "org-mfa-deletion-plan")
+	code, wire := post("/v1/organization/deletion-plan", map[string]any{"organizationID": org, "organizationVersion": version, "proofID": stepUp(organization.Delete, org)}, "org-mfa-deletion-plan")
 	var plan organizationhttp.DeletionPlanResponse
 	if code != http.StatusOK || json.Unmarshal(wire, &plan) != nil || plan.OrganizationID != org {
 		t.Fatal("an MFA-enrolled owner could not retain the deletion plan with a delete step-up", kind, code, string(wire))
 	}
-	code, wire = post("/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": stepUp(organization.Delete)}, "org-mfa-deletion-delete")
+	code, wire = post("/v1/organization/delete", map[string]any{"organizationID": org, "organizationVersion": plan.OrganizationVersion, "planDigest": plan.PlanDigest, "reason": "operator-request", "proofID": stepUp(organization.Delete, org)}, "org-mfa-deletion-delete")
 	var admitted organizationhttp.MutationResponse
 	if code != http.StatusOK || json.Unmarshal(wire, &admitted) != nil || !admitted.Committed || admitted.Cascade == nil || admitted.Cascade.Status != "deletion-pending" {
 		t.Fatal("an MFA-enrolled owner could not admit the deletion with a delete step-up", kind, code, string(wire))

@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"log/slog"
 
@@ -54,22 +55,68 @@ func (SecurityKeyStepUpConfiguration) LogValue() slog.Value {
 	return slog.StringValue("reference.SecurityKeyStepUpConfiguration(redacted)")
 }
 
-// validateSecurityKeyStepUpRetention checks RetainSecurityKeyStepUpHistory:
-// it requires SecurityKeys, and retained step-up proofs without the native
-// step-up have no eraser, so a graph selecting MFA material cleanup must keep
-// the step-up composed or anonymization could never complete for a user
-// holding a proof.
-func validateSecurityKeyStepUpRetention(c StoreConfiguration, composed, cleanup bool) error {
-	if !c.RetainSecurityKeyStepUpHistory {
-		return nil
-	}
-	if c.SecurityKeys == nil {
+// SecurityKeyStepUpRetention keeps user anonymization able to erase the
+// security-key step-up proofs a database holds after the step-up is
+// deselected. VerificationKeys are the public keys the step-up signed its
+// proofs under; keep every key that signed a retained proof, since a proof
+// whose key is missing fails erasure closed.
+type SecurityKeyStepUpRetention struct {
+	VerificationKeys map[string]ed25519.PublicKey
+}
+
+// Format redacts the retained verification keys.
+func (SecurityKeyStepUpRetention) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("reference.SecurityKeyStepUpRetention(redacted)"))
+}
+
+// MarshalJSON denies implicit key export.
+func (SecurityKeyStepUpRetention) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// MarshalText denies implicit key export.
+func (SecurityKeyStepUpRetention) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+
+// LogValue emits only a fixed redacted marker.
+func (SecurityKeyStepUpRetention) LogValue() slog.Value {
+	return slog.StringValue("reference.SecurityKeyStepUpRetention(redacted)")
+}
+
+// validateSecurityKeyStepUpRetention checks RetainSecurityKeyStepUpHistory
+// and SecurityKeys.RetainedStepUp. The history requires SecurityKeys. The
+// retained eraser belongs only to a graph that retains the history with the
+// step-up deselected, and such a graph that sweeps MFA material must carry
+// it, or anonymization could never complete for a user holding a proof.
+func validateSecurityKeyStepUpRetention(c StoreConfiguration, cleanup bool) error {
+	if c.RetainSecurityKeyStepUpHistory && c.SecurityKeys == nil {
 		return identity.InvalidInputError{Field: "reference_security_key_step_up_history"}
 	}
-	if cleanup && !composed {
+	if c.SecurityKeys == nil {
+		return nil
+	}
+	retained := c.SecurityKeys.RetainedStepUp
+	if retained != nil && (!c.RetainSecurityKeyStepUpHistory || c.SecurityKeys.StepUp != nil) {
+		return identity.InvalidInputError{Field: "reference_security_key_retained_step_up"}
+	}
+	if c.RetainSecurityKeyStepUpHistory && c.SecurityKeys.StepUp == nil && cleanup && retained == nil {
 		return identity.InvalidInputError{Field: "reference_security_key_step_up_history_cleanup"}
 	}
 	return nil
+}
+
+// securityKeyStepUpProofEraser is the retained proof eraser of a graph that
+// retains the step-up history with the step-up deselected, or nil.
+func securityKeyStepUpProofEraser(c StoreConfiguration) (*mfapg.SecurityKeyStepUpProofEraser, error) {
+	if c.SecurityKeys == nil || c.SecurityKeys.RetainedStepUp == nil {
+		return nil, nil
+	}
+	eraser, err := mfapg.NewSecurityKeyStepUpProofEraser(c.SecurityKeys.RetainedStepUp.VerificationKeys)
+	if err != nil {
+		return nil, identity.InvalidInputError{Field: "reference_security_key_retained_step_up"}
+	}
+	return eraser, nil
 }
 
 func composeSecurityKeyStepUp(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator) (*mfapg.SecurityKeyActiveStepUpService, error) {

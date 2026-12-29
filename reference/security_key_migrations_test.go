@@ -88,27 +88,34 @@ func TestSecurityKeyStepUpHistoryFollowsRetention(t *testing.T) {
 	}
 }
 
-// Retaining the step-up history requires SecurityKeys, and a graph that
-// sweeps MFA material keeps the step-up composed so retained proofs stay
-// erasable.
-func TestSecurityKeyStepUpRetentionRequiresAnEraser(t *testing.T) {
-	keys := &SecurityKeyConfiguration{}
+// Retaining the step-up history requires SecurityKeys; the retained eraser
+// belongs only to a graph that retains the history with the step-up
+// deselected, and such a graph that sweeps MFA material must carry it.
+func TestSecurityKeyStepUpRetentionKeepsProofsErasable(t *testing.T) {
+	retained := &SecurityKeyStepUpRetention{}
+	stepUp := &SecurityKeyStepUpConfiguration{}
 	for _, row := range []struct {
-		name              string
-		c                 StoreConfiguration
-		composed, cleanup bool
-		field             string
+		name    string
+		c       StoreConfiguration
+		cleanup bool
+		field   string
 	}{
-		{"not retained", StoreConfiguration{}, false, true, ""},
-		{"retained without security keys", StoreConfiguration{RetainSecurityKeyStepUpHistory: true}, false, false, "reference_security_key_step_up_history"},
-		{"retained, deselected, no cleanup", StoreConfiguration{SecurityKeys: keys, RetainSecurityKeyStepUpHistory: true}, false, false, ""},
-		{"retained, deselected, cleanup", StoreConfiguration{SecurityKeys: keys, RetainSecurityKeyStepUpHistory: true}, false, true, "reference_security_key_step_up_history_cleanup"},
-		{"retained, composed, cleanup", StoreConfiguration{SecurityKeys: keys, RetainSecurityKeyStepUpHistory: true}, true, true, ""},
+		{"nothing retained", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{}}, true, ""},
+		{"history without security keys", StoreConfiguration{RetainSecurityKeyStepUpHistory: true}, false, "reference_security_key_step_up_history"},
+		{"history, deselected, no cleanup", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{}, RetainSecurityKeyStepUpHistory: true}, false, ""},
+		{"history, deselected, cleanup, no eraser", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{}, RetainSecurityKeyStepUpHistory: true}, true, "reference_security_key_step_up_history_cleanup"},
+		{"history, deselected, cleanup, eraser", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: retained}, RetainSecurityKeyStepUpHistory: true}, true, ""},
+		{"history, composed, cleanup", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{StepUp: stepUp}, RetainSecurityKeyStepUpHistory: true}, true, ""},
+		{"eraser beside the composed step-up", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{StepUp: stepUp, RetainedStepUp: retained}, RetainSecurityKeyStepUpHistory: true}, true, "reference_security_key_retained_step_up"},
+		{"eraser without the retained history", StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: retained}}, true, "reference_security_key_retained_step_up"},
 	} {
-		err := validateSecurityKeyStepUpRetention(row.c, row.composed, row.cleanup)
+		err := validateSecurityKeyStepUpRetention(row.c, row.cleanup)
 		var invalid identity.InvalidInputError
 		if row.field == "" && err != nil || row.field != "" && (!errors.As(err, &invalid) || invalid.Field != row.field) {
 			t.Fatal(row.name, err)
 		}
+	}
+	if eraser, err := securityKeyStepUpProofEraser(StoreConfiguration{SecurityKeys: &SecurityKeyConfiguration{RetainedStepUp: retained}}); !errors.As(err, new(identity.InvalidInputError)) || eraser != nil {
+		t.Fatal("a retained eraser was built without verification keys", err)
 	}
 }

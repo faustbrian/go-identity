@@ -319,7 +319,7 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		t.Fatal("security-key session delivered no session or CSRF token")
 	}
 	if p.organizationStepUp {
-		proveReferenceOrganizationSecurityKeyStepUp(t, ctx, f, features, client, base, origin, user, issued, csrf, signer, credential)
+		proveReferenceOrganizationSecurityKeyStepUp(t, ctx, f, config, features, workers, messages, client, base, origin, user, issued, csrf, signer, credential)
 		p.organizationStepUpProven, p.proven = true, true
 		return
 	}

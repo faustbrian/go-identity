@@ -1962,7 +1962,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if c.RetainSecurityKeyEnrollmentHistory && c.SecurityKeys == nil {
 		return identity.InvalidInputError{Field: "reference_security_key_enrollment_history"}
 	}
-	if err := validateSecurityKeyStepUpRetention(c, true, false); err != nil {
+	if err := validateSecurityKeyStepUpRetention(c, userAnonymization != nil && userAnonymization.mfaMaterialCleanup != nil); err != nil {
 		return err
 	}
 	securityKeyEnrollmentOwner, err := composeSecurityKeyEnrollment(c, d, passwordVerificationOwner, evaluator, s.httpRate)
@@ -1978,10 +1978,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		if userAnonymization.totpAbortedEnrollmentOutputCleanup != nil && mfaEnrollmentOwner != nil {
 			userAnonymization.totpAbortedEnrollmentOutputOwner = mfaEnrollmentOwner.enable
 		}
-		if err := validateSecurityKeyStepUpRetention(c, securityKeyStepUpOwner != nil, userAnonymization.mfaMaterialCleanup != nil); err != nil {
+		retainedProofs, err := securityKeyStepUpProofEraser(c)
+		if err != nil {
 			return err
 		}
-		if err := userAnonymization.mfaMaterialCleanup.bind(mfaEnrollmentOwner, mfaOTPEnrollmentOwner, securityKeyStepUpOwner); err != nil {
+		if err := userAnonymization.mfaMaterialCleanup.bind(mfaEnrollmentOwner, mfaOTPEnrollmentOwner, securityKeyStepUpOwner, retainedProofs); err != nil {
 			return err
 		}
 	}

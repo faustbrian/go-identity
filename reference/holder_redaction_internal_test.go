@@ -24,6 +24,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{HTTPAdminAuthorizationConfiguration{}, "reference.HTTPAdminAuthorizationConfiguration(redacted)"},
 		{UserStatusAdministrationConfiguration{}, "reference.UserStatusAdministrationConfiguration(redacted)"},
 		{SecurityKeyStepUpConfiguration{}, "reference.SecurityKeyStepUpConfiguration(redacted)"},
+		{SecurityKeyStepUpRetention{}, "reference.SecurityKeyStepUpRetention(redacted)"},
 		{HTTPMFASecurityKeyStepUpConfiguration{}, "reference.HTTPMFASecurityKeyStepUpConfiguration(redacted)"},
 		{&adminAuthorizationState{}, "reference.adminAuthorizationState(redacted)"},
 		{anonymousHTTPState{}, "reference.anonymousHTTPState(redacted)"},
