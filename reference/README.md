@@ -6144,6 +6144,43 @@ changes future results. Different ledgers are separately discovered snapshots,
 not a global atomic snapshot. Apply rediscovers under ownership and
 validate the complete value before writing, including no-op plans.
 
+### Velocity journal retention: an operator schedule
+
+Reference runs no background loop for the velocity journal prune. Apply
+`StoreSet.VelocityPruneMigrationSource()` with the native runner in
+`VelocityPruneMigrationNamespace`; its first step adds the sealed
+`pruned_through` watermark and its second the `velocity_retirements` audit.
+Then the deployment's scheduler must call
+`FeatureSet.VelocityRetention()` and `Prune(ctx, tenant, limit)` for every
+velocity tenant, with a limit of 1–1024, repeating while `Remaining` is true,
+on a schedule shorter than the maximum velocity window.
+
+The schedule is what bounds an unresolved attempt. After the native store's
+activation expires, recovery for a tenant fails closed while the journal
+holds a pending or unknown attempt that no current activation can prove.
+Only the prune retires such an attempt, once it was recorded at least
+`riskpg.VelocityPruneAge` ago (the one-hour maximum window, the one-hour
+Valkey replay horizon and the maximum stamp lead, about two hours). Each
+retirement writes a `velocity_retirements` row naming the tenant, sequence,
+operation, phase, outcome and times, without the attempt digest or keys.
+Without the schedule, a tenant with an unresolved attempt stays blocked.
+A pending SSO discovery attempt left when SSO discovery is turned off is
+one such attempt: no command can be rebuilt for it, so only the prune
+resolves it, and that tenant's recovery stalls for up to about two hours.
+Readiness reports `velocity_prune_watermark_missing` before the history is
+applied. Apply the second step immediately before switching traffic to the
+new code. With only the first step, a prune batch holding an aged unresolved
+attempt fails rather than retire it unrecorded, and so does the
+identity/risk anonymization wait for that tenant, so new instances deny
+readiness with `schema_incompatible` until the step exists. Applied earlier,
+while older code still runs, the table fails that code's closed risk schema
+vetting, so global compromise and global logout cascades reconcile as
+pending until the new code runs, and attempts the older prune retires in
+that gap are not audited.
+
+Audit rows are never pruned. Each holds no user identifier, attempt digest,
+fingerprint or key, and the table grows by one row per retired attempt.
+
 ### Explicit operator Apply and recovery
 
 Set `StoreConfiguration.Migrations` to a `MigrationApplyPolicy` containing

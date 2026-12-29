@@ -345,6 +345,9 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 		if observation := server.Readiness(ctx); !observation.Ready || len(observation.Failures) != 0 {
 			t.Fatal("current selected native graph not ready", observation.Failures)
 		}
+		if !postgresOnly {
+			proveReferenceVelocityRetirementAuditReadiness(t, ctx, server, stores, f.pool)
+		}
 		var before, after time.Time
 		leaseQuery := "SELECT lease_expires_at FROM risk_store.velocity_epochs WHERE tenant_id=$1 AND state='healthy'"
 		if !postgresOnly {

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Document the velocity prune as an operator obligation: Reference runs no
+  background loop, so the deployment must call
+  `VelocityRetentionWorker.Prune` for every velocity tenant on a schedule
+  shorter than the maximum velocity window. After a native store expiry, a
+  tenant with an unresolved pending attempt fails closed in recovery until
+  the prune retires it at `riskpg.VelocityPruneAge` (about two hours plus
+  the stamp lead); without the schedule it stays blocked. The prune history
+  from `VelocityPruneMigrationSource` gains a second step, the
+  `velocity_retirements` audit. Apply it immediately before switching
+  traffic to the new code: until it is applied, readiness denies with
+  `schema_incompatible`, because a prune batch holding an aged unresolved
+  attempt, and with it the identity/risk anonymization wait for that
+  tenant, fails. Applied earlier, while older code still runs, the table
+  fails that code's closed risk schema vetting, so global compromise and
+  global logout cascades reconcile as pending until the new code runs, and
+  attempts the older prune retires in that gap are not audited. Audit rows
+  are never pruned and hold no identifiers.
+
 - `APIKeyConfiguration.RetainedRevision` now composes with
   `OrganizationValkey`: keys of the retained revision pass through the
   organization cache to the native verifier and are never cached, as with the

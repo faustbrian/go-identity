@@ -299,12 +299,22 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	// prune is correct without its concurrent indexes, only slower.
 	var degraded []DegradationCode
 	if !durable {
-		present, err := velocityPruneWatermarkPresent(bounded, state)
+		present, err := velocitySchemaTablePresent(bounded, state, "velocity_prune_watermarks")
 		if err != nil {
 			return deny("schema_unavailable")
 		}
 		if !present {
 			degraded = append(degraded, "velocity_prune_watermark_missing")
+		}
+		audited, err := velocitySchemaTablePresent(bounded, state, "velocity_retirements")
+		if err != nil {
+			return deny("schema_unavailable")
+		}
+		// With only the watermark step the prune fails for any tenant holding
+		// an aged unresolved attempt, which also stalls the identity/risk
+		// anonymization wait. The audit step ships with this rollout.
+		if present && !audited {
+			return deny("schema_incompatible")
 		}
 	}
 	if durable {
@@ -334,11 +344,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	return Readiness{Ready: true, Degraded: degraded}
 }
 
-// velocityPruneWatermarkPresent reports whether the velocity prune watermark
-// table exists in the velocity schema.
-func velocityPruneWatermarkPresent(ctx context.Context, state *storeState) (bool, error) {
+// velocitySchemaTablePresent reports whether a velocity prune history table
+// exists in the velocity schema.
+func velocitySchemaTablePresent(ctx context.Context, state *storeState, table string) (bool, error) {
 	var present bool
-	err := state.pool.Raw().QueryRow(ctx, `SELECT pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.velocity_prune_watermarks') IS NOT NULL`, state.config.Schema).Scan(&present)
+	err := state.pool.Raw().QueryRow(ctx, `SELECT pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.'||pg_catalog.quote_ident($2)) IS NOT NULL`, state.config.Schema, table).Scan(&present)
 	return present, err
 }
 

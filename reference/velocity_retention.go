@@ -17,6 +17,16 @@ import (
 // initialized graph and owns no background work; run it on a bounded schedule
 // per tenant. The identity/risk anonymization consumer runs the same prune
 // inside its wait.
+//
+// Reference runs no background loop for it. The operator must call Prune for
+// every velocity tenant on a schedule shorter than the maximum velocity
+// window. Recovery after a native store expiry fails closed while a tenant
+// holds an unresolved attempt the native receipt no longer proves, and only
+// this prune retires that attempt once it is older than
+// riskpg.VelocityPruneAge (about two hours plus the stamp lead): without the
+// schedule such a tenant stays blocked. Retiring an unresolved attempt writes
+// a velocity_retirements audit row, so the prune history must include its
+// retirement audit step.
 type VelocityRetentionWorker struct{ features FeatureSet }
 
 // VelocityRetention returns the retention worker of the graph's velocity
@@ -65,7 +75,12 @@ type VelocityRetentionResult struct {
 // velocity histories stay exactly as installed: apply
 // VelocityPruneMigrationSource with the native runner. Until it exists the
 // velocity prune, and so the identity/risk anonymization wait, is
-// unavailable, and readiness reports velocity_prune_watermark_missing.
+// unavailable, and readiness reports velocity_prune_watermark_missing. The
+// same history's second step adds the retirement audit; apply it immediately
+// before switching traffic to the new code. Until it exists, a prune batch
+// holding an aged unresolved attempt fails, which also stalls the
+// identity/risk anonymization wait, so readiness denies with
+// schema_incompatible.
 const VelocityPruneMigrationNamespace = "identity_risk_velocity_prune"
 
 // velocityPruneMigrationVersion sits above the risk module's selectable
