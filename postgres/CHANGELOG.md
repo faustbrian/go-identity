@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Breaking: the email history export now requires delivery's
+  `identity_delivery_export_subject` index (installed by
+  `EmailExportSubjectIndexMigrationSource`) instead of the purpose-partial
+  `identity_delivery_email_metadata_scope`. The export selects generic enqueue
+  and other purposes outside that partial index, so its subject read could
+  scan the tenant. Migration: install `EmailExportSubjectIndexMigrationSource`
+  (a CONCURRENTLY step, outside a transaction) before upgrading.
+
 - OAuth and One Tap first-account signup refuses an occupied or retired
   provider subject or mailbox with `identity.ForbiddenError`, a definite
   denial, instead of `identity.ConflictError`. The conflict answered 409 and

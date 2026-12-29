@@ -95,7 +95,7 @@ type EmailDeliveryMetadataAttemptRead struct {
 const emailDeliveryMetadataIndexReadySQL = `SELECT EXISTS(
  SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
  JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
- WHERE n.nspname='identity' AND c.relname='identity_delivery_email_metadata_scope'
+ WHERE n.nspname='identity' AND c.relname='identity_delivery_export_subject'
  AND i.indrelid=pg_catalog.to_regclass('identity.delivery_intents')
  AND i.indisvalid AND i.indisready AND i.indislive
  ) AND EXISTS(SELECT 1 FROM pg_catalog.pg_trigger t

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func emailDeliveryPagingPool(t *testing.T) (context.Context, *database.Pool, fun
  status_version numeric NOT NULL,created_at timestamptz NOT NULL,expires_at timestamptz NOT NULL,PRIMARY KEY(deployment,tenant_id,effect_id))`,
 		`CREATE TABLE identity.delivery_attempt_history(deployment text NOT NULL,tenant_id text NOT NULL,effect_id text COLLATE "C" NOT NULL,generation bigint NOT NULL,
  attempt_number smallint NOT NULL,started_at timestamptz NOT NULL,completed_at timestamptz,outcome smallint,PRIMARY KEY(deployment,tenant_id,effect_id,generation))`,
-		`CREATE INDEX identity_delivery_email_metadata_scope ON identity.delivery_intents(deployment,tenant_id,subject_id,effect_id) WHERE NOT no_op`,
+		`CREATE INDEX identity_delivery_export_subject ON identity.delivery_intents(deployment,tenant_id,subject_id,effect_id) WHERE NOT no_op`,
 		`CREATE FUNCTION public.delivery_status_version_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$`,
 		`CREATE TRIGGER identity_delivery_status_version BEFORE UPDATE ON identity.delivery_intents FOR EACH ROW EXECUTE FUNCTION public.delivery_status_version_fixture()`,
 		`INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('` + emailDeliveryPagingFixtureID + `','` + emailDeliveryPagingFixtureID + `','active',1)`,
@@ -375,5 +376,60 @@ func TestEmailDeliveryMetadataStandInReadPathAttemptBatchScope(t *testing.T) {
 	var forbidden identity.ForbiddenError
 	if !errors.As(errs["foreign"], &forbidden) {
 		t.Fatal("an unread intent's attempts were readable", errs["foreign"])
+	}
+}
+
+// The export's subject read must not scan the tenant. With only the old
+// partial index, which lists the original email purposes, a generic enqueue
+// read has no index to use; the purpose-free export subject index serves it.
+// Stand-in table with the real index definitions, read path only.
+func TestEmailDeliveryMetadataStandInSubjectIndexPlan(t *testing.T) {
+	ctx, pool, _ := emailDeliveryPagingPool(t)
+	for _, query := range []string{
+		`DROP INDEX identity.identity_delivery_export_subject`,
+		`CREATE INDEX identity_delivery_email_metadata_scope ON identity.delivery_intents(deployment,tenant_id,subject_id,effect_id) WHERE NOT no_op
+ AND purpose IN ('identity.email.verification-request','identity.email.change-notification')
+ AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')`,
+		`INSERT INTO identity.delivery_intents(deployment,tenant_id,effect_id,subject_id,purpose,command_purpose,command_id,effect_index,state,binding_aad,status_version,created_at,expires_at)
+ SELECT 'deployment','` + emailDeliveryPagingFixtureID + `',lpad(to_hex(n),64,'0'),'user-'||(n%2000),'reference.generic-notice','identity.delivery.enqueue','\x03'::bytea,n,'confirmed','\x00'::bytea,1,clock_timestamp(),clock_timestamp()+interval '1 hour'
+ FROM generate_series(1,40000) n`,
+		`ANALYZE identity.delivery_intents`,
+	} {
+		if _, err := pool.Raw().Exec(ctx, query); err != nil {
+			t.Fatal("plan fixture", err)
+		}
+	}
+	plan := func() string {
+		t.Helper()
+		rows, err := pool.Raw().Query(ctx, "EXPLAIN "+emailDeliveryMetadataDirectSQL, "deployment", emailDeliveryPagingFixtureID, "user-7", "", 129)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var lines []string
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, line)
+		}
+		return strings.Join(lines, "\n")
+	}
+	before := plan()
+	t.Logf("old partial index only:\n%s", before)
+	if !strings.Contains(before, "Seq Scan on delivery_intents") || strings.Contains(before, "identity_delivery_email_metadata_scope") {
+		t.Fatal("expected the old partial index to leave generic reads scanning the tenant")
+	}
+	if _, err := pool.Raw().Exec(ctx, `CREATE INDEX identity_delivery_export_subject ON identity.delivery_intents(deployment,tenant_id,subject_id,effect_id) WHERE NOT no_op`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `ANALYZE identity.delivery_intents`); err != nil {
+		t.Fatal(err)
+	}
+	after := plan()
+	t.Logf("with the export subject index:\n%s", after)
+	if !strings.Contains(after, "identity_delivery_export_subject") || strings.Contains(after, "Seq Scan on delivery_intents") {
+		t.Fatal("the export subject index did not serve the subject read")
 	}
 }
