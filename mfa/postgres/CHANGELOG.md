@@ -31,6 +31,11 @@
   validates them. The cutover refuses to run unless all four are validated,
   then drops the old CHECKs, which until then keep refusing disable.
 
+- Add ReadOAuthContinuationReplay: the continuation an OAuth signin's
+  committed MFA challenge created, with the methods sealed into its scope,
+  so a replayed challenge never advertises the service's current
+  selection instead.
+
 - ReadOAuthSigninCompletableMethods also accepts "recovery-code": an active
   recovery set of a confirmed TOTP factor with an unconsumed code makes it
   completable, but only beside another completable offered method, since
