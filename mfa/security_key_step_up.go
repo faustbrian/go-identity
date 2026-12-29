@@ -16,7 +16,10 @@ import (
 
 // SecurityKeyStepUpOptionsRequest borrows a genuine current session and its
 // synchronizer to request assertion options for the account's confirmed
-// security key, bound to one organization owner action on one organization.
+// security key, bound to one purpose and its one record: an organization
+// owner action on OrganizationID, or factor management
+// (identity.mfa.factor-update) on FactorID, the factor the proof may change.
+// Exactly the record the purpose names is set.
 // The idempotency key selects the original command: a matching retry recovers
 // only that command's metadata and never issues a second challenge. The
 // native owner selects the confirmed key and requires user verification; the
@@ -30,6 +33,7 @@ type SecurityKeyStepUpOptionsRequest struct {
 	CSRFToken      session.CSRFToken
 	Purpose        auth.Purpose
 	OrganizationID string
+	FactorID       FactorID
 	Caller         authorization.DecisionContext
 	Origin         string
 	Network        string
@@ -38,7 +42,7 @@ type SecurityKeyStepUpOptionsRequest struct {
 // Validate checks original bounded structure only. It authenticates no
 // session, reads no factor, creates no challenge and spends no attempt.
 func (r SecurityKeyStepUpOptionsRequest) Validate() error {
-	if r.IdempotencyKey == (identity.IdempotencyKey{}) || !securityKeyStepUpPurpose(r.Purpose) || !securityKeyStepUpOrganization(r.OrganizationID) ||
+	if r.IdempotencyKey == (identity.IdempotencyKey{}) || !securityKeyStepUpRecord(r.Purpose, r.OrganizationID, r.FactorID) ||
 		!validAuthenticatedFactorInput(r.TenantID, "", r.Caller, r.Origin, r.Network, r.Session, r.CSRFToken, "identity.mfa.security-key-step-up-options", true) {
 		return identity.InvalidInputError{Field: "mfa_security_key_step_up_options"}
 	}
@@ -79,8 +83,8 @@ type SecurityKeyStepUpOptionsResult struct {
 
 // SecurityKeyStepUpVerifyRequest borrows the same current session and
 // synchronizer with the identified WebAuthn assertion for the ceremony that
-// OptionsCommandID issued. Purpose and OrganizationID must equal the ones the
-// ceremony was bound to. The native owner verifies the assertion, the
+// OptionsCommandID issued. Purpose and its record (OrganizationID or
+// FactorID) must equal the ones the ceremony was bound to. The native owner verifies the assertion, the
 // credential's owner, factor generation, user verification and sign counter,
 // consumes the ceremony and stores one action-bound proof in a single Work.
 type SecurityKeyStepUpVerifyRequest struct {
@@ -92,6 +96,7 @@ type SecurityKeyStepUpVerifyRequest struct {
 	CSRFToken        session.CSRFToken
 	Purpose          auth.Purpose
 	OrganizationID   string
+	FactorID         FactorID
 	Caller           authorization.DecisionContext
 	Origin           string
 	Network          string
@@ -101,7 +106,7 @@ type SecurityKeyStepUpVerifyRequest struct {
 // assertion and authenticates no session.
 func (r SecurityKeyStepUpVerifyRequest) Validate() error {
 	bad := identity.InvalidInputError{Field: "mfa_security_key_step_up_verify"}
-	if !securityKeyStepUpPurpose(r.Purpose) || !securityKeyStepUpOrganization(r.OrganizationID) ||
+	if !securityKeyStepUpRecord(r.Purpose, r.OrganizationID, r.FactorID) ||
 		!validAuthenticatedFactorInput(r.TenantID, r.CommandID, r.Caller, r.Origin, r.Network, r.Session, r.CSRFToken, "identity.mfa.security-key-step-up-verify", false) {
 		return bad
 	}
@@ -160,7 +165,7 @@ func (SecurityKeyStepUpVerifyResult) LogValue() slog.Value {
 }
 
 // SecurityKeyStepUpService is the narrow security-key step-up port for
-// organization owner actions. Recovery takes only the exact command
+// organization owner actions and security-key factor management. Recovery takes only the exact command
 // correlation: it verifies nothing and never redelivers options or a proof.
 // Native composition owns the session, the WebAuthn ceremony, the factor,
 // risk and ambiguity reconciliation.
@@ -171,16 +176,31 @@ type SecurityKeyStepUpService interface {
 	RecoverStepUpVerify(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (SecurityKeyStepUpVerifyResult, error)
 }
 
-// securityKeyStepUpPurpose is the closed set of security-key step-up
-// purposes: an organization owner's fresh credential-specific
-// reauthentication for archive, restore, delete or owner transfer.
-func securityKeyStepUpPurpose(p auth.Purpose) bool {
+// SecurityKeyFactorUpdatePurpose is the security-key step-up purpose for
+// factor management: a fresh proof bound to the one factor it may change.
+const SecurityKeyFactorUpdatePurpose auth.Purpose = "identity.mfa.factor-update"
+
+// securityKeyStepUpOrganizationPurpose is the closed set of organization
+// owner actions a security-key step-up may bind: an organization owner's
+// fresh credential-specific reauthentication for archive, restore, delete or
+// owner transfer.
+func securityKeyStepUpOrganizationPurpose(p auth.Purpose) bool {
 	switch p {
 	case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
 		return true
 	default:
 		return false
 	}
+}
+
+// securityKeyStepUpRecord checks the purpose and exactly the record it binds:
+// an organization for an owner action, a factor for factor management.
+func securityKeyStepUpRecord(p auth.Purpose, organization string, factor FactorID) bool {
+	if p == SecurityKeyFactorUpdatePurpose {
+		_, err := identity.ParseCommandID(string(factor))
+		return organization == "" && err == nil
+	}
+	return securityKeyStepUpOrganizationPurpose(p) && factor == "" && securityKeyStepUpOrganization(organization)
 }
 
 // securityKeyStepUpOrganization bounds the organization a step-up is bound

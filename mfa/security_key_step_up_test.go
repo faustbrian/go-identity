@@ -117,3 +117,33 @@ func TestSecurityKeyStepUpValuesNeverDisclose(t *testing.T) {
 		}
 	}
 }
+
+// TestSecurityKeyStepUpBindsExactlyThePurposesRecord admits factor management
+// bound to one factor and no organization, and owner actions bound to one
+// organization and no factor; any other pairing is refused.
+func TestSecurityKeyStepUpBindsExactlyThePurposesRecord(t *testing.T) {
+	const factor = mfa.FactorID("AAAAAAAAAAAAAAAAAAAABQ")
+	for name, row := range map[string]struct {
+		purpose      auth.Purpose
+		organization string
+		factor       mfa.FactorID
+		admit        bool
+	}{
+		"factor update on a factor":            {mfa.SecurityKeyFactorUpdatePurpose, "", factor, true},
+		"factor update on an organization":     {mfa.SecurityKeyFactorUpdatePurpose, "organization-a", "", false},
+		"factor update on both":                {mfa.SecurityKeyFactorUpdatePurpose, "organization-a", factor, false},
+		"factor update on a malformed factor":  {mfa.SecurityKeyFactorUpdatePurpose, "", "short", false},
+		"factor update on nothing":             {mfa.SecurityKeyFactorUpdatePurpose, "", "", false},
+		"owner action on a factor":             {"identity.organization.archive", "", factor, false},
+		"owner action on both":                 {"identity.organization.archive", "organization-a", factor, false},
+		"owner action on an organization":      {"identity.organization.archive", "organization-a", "", true},
+		"other management purpose on a factor": {"identity.mfa.disable", "", factor, false},
+	} {
+		options, verify := securityKeyStepUpRequests(t)
+		options.Purpose, options.OrganizationID, options.FactorID = row.purpose, row.organization, row.factor
+		verify.Purpose, verify.OrganizationID, verify.FactorID = row.purpose, row.organization, row.factor
+		if (options.Validate() == nil) != row.admit || (verify.Validate() == nil) != row.admit {
+			t.Fatal("the step-up record binding admission is wrong", name, row.admit)
+		}
+	}
+}

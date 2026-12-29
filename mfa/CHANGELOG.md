@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Security-key step-up can bind factor management. SecurityKeyStepUpOptions
+  and Verify requests gain FactorID; purpose
+  SecurityKeyFactorUpdatePurpose (identity.mfa.factor-update) binds exactly
+  one factor and no organization, and the organization owner actions bind
+  exactly one organization and no factor. Any other pairing is refused.
+
 - Add ContinuationSpec.OAuthCredential (OAuthCredentialBinding): an OAuth
   signin origin now binds the exact provider credential and authority
   epochs its signin verified. NewPartialAuthContinuation refuses a binding
