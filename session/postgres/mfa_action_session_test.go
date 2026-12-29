@@ -158,3 +158,25 @@ func TestDisableSessionCustodyRequiresItsExactNativeSchema(t *testing.T) {
 		t.Fatal("disable borrowed factor-update schema authority")
 	}
 }
+
+func TestSecurityKeyRemovalSessionCustodyRequiresItsExactNativeSchema(t *testing.T) {
+	g, input := mfaActionSessionFixture(t)
+	p, _ := input.Command.Feature()
+	bearer, _ := input.Command.SessionToken()
+	p.Binding.OperationID, p.Binding.SchemaID = "identity.mfa.factor-update", "mfa-security-key-remove"
+	p.Binding.RecordID = string(p.Binding.UserID)
+	p.Operation.OperationID, p.Operation.SchemaID = p.Binding.OperationID, p.Binding.SchemaID
+	var err error
+	input.Command, err = identity.NewFeatureSessionCommand(p, bearer)
+	if err != nil || g.originalInput(input) != nil {
+		t.Fatal("exact security-key removal custody rejected", err)
+	}
+	p.Binding.SchemaID, p.Operation.SchemaID = "mfa-security-key-rename", "mfa-security-key-rename"
+	input.Command, err = identity.NewFeatureSessionCommand(p, bearer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.originalInput(input) == nil {
+		t.Fatal("an unknown factor-update schema borrowed removal authority")
+	}
+}

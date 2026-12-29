@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The password MFA action session guard and the factor-update session
+  effect admit the self-service security-key removal (factor-update
+  schema `mfa-security-key-remove`); the effect admits it only as a
+  removal. Add `PasswordActiveTOTPPrimarySource.PrepareSecurityKeyFactorUpdate`,
+  the current-session custody for that removal.
+
 - Add OAuthMFAIssuanceV2MigrationSource: the OAuth MFA issuance purposes
   under `session_issuances_purpose_oauth_mfa_v2`. Its expansion records the
   predecessor it extended, and cutover drops only that predecessor, refusing
