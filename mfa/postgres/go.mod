@@ -26,8 +26,8 @@ require (
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261224015742-4e726763b80c
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
-	github.com/faustbrian/go-webauthn v0.0.0-20261228115729-283a31ee7b17
-	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261228115729-283a31ee7b17
+	github.com/faustbrian/go-webauthn v0.0.0-20261229160512-f0106a33ab02
+	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261229160512-f0106a33ab02
 	github.com/jackc/pgx/v5 v5.13.0
 	go.uber.org/goleak v1.3.0
 )
