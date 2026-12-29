@@ -33,6 +33,9 @@ type MFATOTPCompletionEffect struct {
 	passkey      *mfaPasskeySessionSelection
 	oauth        *IdentifierAdmissionConfig
 	lastLogin    *session.LastLoginMethodPolicy
+	// lastLoginMethod is the one factor method lastLogin records: totp, otp
+	// or security-key, set together with lastLogin by its constructor.
+	lastLoginMethod session.LoginMethodID
 }
 
 // Format redacts correlated deployment configuration for every verb.
@@ -192,7 +195,7 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 	} else if method != "totp" {
 		return deny()
 	}
-	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phoneOTP || e.passkey != nil || e.oauth != nil) {
+	if e.lastLogin != nil && (method != string(e.lastLoginMethod) || e.password == nil || e.verification || e.phoneOTP || e.passkey != nil || e.oauth != nil) {
 		return deny()
 	}
 	_, browser := command.PreAuthCookie()
@@ -354,7 +357,7 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 		return identity.FeatureReceipt{}, err
 	}
 	if e.lastLogin != nil {
-		if err := recordLastLoginMethod(bounded, w, e.native.schema, *e.lastLogin, s, "totp", m.VerifiedAt); err != nil {
+		if err := recordLastLoginMethod(bounded, w, e.native.schema, *e.lastLogin, s, e.lastLoginMethod, m.VerifiedAt); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
 	}

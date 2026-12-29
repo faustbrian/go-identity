@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `NewMFAPasswordOTPCompletionEffectWithLastLoginMethod` and
+  `NewMFAPasswordSecurityKeyCompletionEffectWithLastLoginMethod`. They record
+  advisory `otp` or `security-key` last-login observations for the completed
+  email/password session in the original completion transaction, as the TOTP
+  completion records `totp`. The policy must allow that method; the ordinary
+  constructors still record nothing.
+
 - The password MFA action session guard and the factor-update session
   effect admit the self-service security-key removal (factor-update
   schema `mfa-security-key-remove`); the effect admits it only as a
