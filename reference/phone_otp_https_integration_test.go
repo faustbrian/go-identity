@@ -30,10 +30,11 @@ func TestReferencePostgresPhoneOTPSigninHTTPS(t *testing.T) {
 	}
 }
 
-// A recipient suspended or unverified after the send must stay
-// indistinguishable from an eligible one entering a wrong code.
+// A recipient suspended, unverified or moved to another phone profile after
+// the send must stay indistinguishable from an eligible one entering a wrong
+// code.
 func TestReferencePostgresPhoneOTPLateIneligibleHTTPS(t *testing.T) {
-	for _, late := range []string{"suspended", "unverified"} {
+	for _, late := range []string{"suspended", "unverified", "profile-changed"} {
 		t.Run(late, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phoneOTP: "browser", phoneOTPLateIneligible: late}, true)
 		})
@@ -241,6 +242,9 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 		withdraw := map[string]string{
 			"suspended":  `UPDATE identity.users SET status='suspended',version=version+1 WHERE user_id=$1`,
 			"unverified": `UPDATE identity.identifiers SET verified=false,verification_state=1,verified_at=NULL,version=version+1 WHERE user_id=$1 AND kind='phone'`,
+			// The number is now recorded under another normalization profile
+			// version, so it no longer matches the send's phone profile.
+			"profile-changed": `UPDATE identity.identifiers SET normalization_version=normalization_version+1,version=version+1 WHERE user_id=$1 AND kind='phone'`,
 		}[lateIneligible]
 		if withdraw == "" {
 			t.Fatal("unknown late ineligibility", lateIneligible)

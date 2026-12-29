@@ -1063,9 +1063,10 @@ type signupGraphExtensions struct {
 	phoneOTPToolkit            string
 	phoneOTPSendLocalization   *referencePhoneOTPSendLocalizationFixture
 	phoneOTPSigninLocalization *referencePhoneOTPSigninLocalizationFixture
-	// phoneOTPLateIneligible ("suspended" or "unverified") withdraws the
-	// recipient after the send and requires the HTTPS signin and recovery to
-	// answer exactly like a wrong code, then ends the phone OTP journey.
+	// phoneOTPLateIneligible ("suspended", "unverified" or "profile-changed")
+	// withdraws the recipient after the send and requires the HTTPS signin and
+	// recovery to answer exactly like a wrong code, then ends the phone OTP
+	// journey.
 	phoneOTPLateIneligible string
 	phoneRemoval           string
 	phoneChange            bool
