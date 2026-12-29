@@ -30,7 +30,7 @@ func testSignupCapabilityIssuance(t *testing.T, ctx context.Context, pool *datab
 	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_issuance(command_id text UNIQUE NOT NULL,capability_id text PRIMARY KEY,proof_fingerprint bytea NOT NULL,replay_digest bytea NOT NULL,generation numeric NOT NULL); CREATE TABLE public.identity_test_delivery(command_id text UNIQUE NOT NULL,effect_id text PRIMARY KEY,digest bytea NOT NULL,ciphertext bytea NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	for _, profile := range []string{"prepared-input-commit", "prepared-input-restart", "commit", "missing-registration", "foreign-target", "wrong-subject", "wrong-tenant", "issuer-failure", "later-failure", "disconnect-before", "disconnect-after", "prepared-commit", "prepared-restart", "prepared-missing-registration", "prepared-foreign-target", "prepared-wrong-subject", "prepared-issuer-failure", "prepared-later-failure", "prepared-delivery-commit", "prepared-delivery-failure", "prepared-delivery-later-failure", "prepared-neutral-commit", "prepared-neutral-restart", "prepared-delivery-neutral-commit"} {
+	for _, profile := range []string{"prepared-input-commit", "prepared-input-restart", "commit", "missing-registration", "foreign-target", "wrong-subject", "wrong-tenant", "issuer-failure", "later-failure", "disconnect-before", "disconnect-after", "prepared-commit", "prepared-restart", "prepared-missing-registration", "prepared-foreign-target", "prepared-wrong-subject", "prepared-issuer-failure", "prepared-later-failure", "prepared-delivery-commit", "prepared-delivery-failure", "prepared-delivery-later-failure", "prepared-neutral-commit", "prepared-neutral-restart", "prepared-delivery-neutral-commit", "prepared-refused"} {
 		t.Run(profile, func(t *testing.T) {
 			mode := strings.TrimPrefix(profile, "prepared-")
 			prepared := mode != profile
@@ -121,6 +121,9 @@ func testSignupCapabilityIssuance(t *testing.T, ctx context.Context, pool *datab
 			}
 			if prepared {
 				preparation = &signupPreparationPhase{registrationTestPhase: phase, delivery: delivery}
+				if mode == "refused" {
+					preparation.refuse = FeatureFailurePasswordBreached
+				}
 				native = preparation
 			}
 			contributors := []Contributor{repo, audits, lifecycle, native, issuer}
@@ -276,6 +279,10 @@ func testSignupCapabilityIssuance(t *testing.T, ctx context.Context, pool *datab
 					_, _ = c.Abort(w, err)
 				}
 			}
+			if mode == "refused" {
+				proveSignupGenerationRefusal(t, ctx, pool, c, command, declaration, b, u, result, err, preparation)
+				return
+			}
 			if neutral {
 				if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != b || result.User != (identity.User{}) || issuer.invocations != 0 {
 					t.Fatal("prepared neutral acknowledgement persisted verification issuance", err)
@@ -418,5 +425,33 @@ func testSignupCapabilityIssuance(t *testing.T, ctx context.Context, pool *datab
 				t.Fatalf("signup issuance counts %d/%d/%d/%d/%d/%d/%d/%d, want domain=%d: %v", users, issued, registrations, identifiers, credentials, material, auditsCount, lifecycleCount, want, e)
 			}
 		})
+	}
+}
+
+// proveSignupGenerationRefusal proves an allowlisted generation refusal on a
+// plain command schema without the preparation-counter history is a definite
+// journaled refusal: NotCommitted with the typed code, no account, issuance,
+// delivery or registration material, and the same refusal on a same-key
+// replay without generating again.
+func proveSignupGenerationRefusal(t *testing.T, ctx context.Context, pool *database.Pool, c *Coordinator, command identity.Command, declaration CommandPlan, b identity.CommandBinding, u identity.SubjectID, result identity.CommandResult, err error, preparation *signupPreparationPhase) {
+	t.Helper()
+	var counters bool
+	if e := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='identity' AND table_name='commands' AND column_name='preparation_declaration')`).Scan(&counters); e != nil || counters {
+		t.Fatal("the refusal row must run without the preparation-counter history", counters, e)
+	}
+	refused := func(err error) bool {
+		var typed TypedFeatureFailureError
+		return errors.As(err, &typed) && typed.Code == FeatureFailurePasswordBreached
+	}
+	if !refused(err) || result.Outcome != identity.CommitOutcomeNotCommitted || result.Binding != b || preparation.generated.Load() != 1 {
+		t.Fatal("a generation refusal was not a definite typed refusal", err, result.Outcome)
+	}
+	var users, issued, delivered, material int
+	if e := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users WHERE tenant_id=$1 AND user_id=$2),(SELECT count(*) FROM public.identity_test_issuance WHERE command_id=$3),(SELECT count(*) FROM public.identity_test_delivery WHERE command_id=$3),(SELECT count(*) FROM public.identity_test_registration_material WHERE command_id=$3)`, string(b.TenantID), string(u), string(b.CommandID)).Scan(&users, &issued, &delivered, &material); e != nil || users != 0 || issued != 0 || delivered != 0 || material != 0 {
+		t.Fatal("a refused generation left domain effects", users, issued, delivered, material, e)
+	}
+	replay, err := c.ExecutePreparedFeature(ctx, command, declaration)
+	if !refused(err) || replay.Outcome != identity.CommitOutcomeNotCommitted || preparation.generated.Load() != 1 {
+		t.Fatal("a same-key replay did not return the journaled refusal without generating", err, replay.Outcome)
 	}
 }

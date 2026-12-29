@@ -96,7 +96,10 @@ func (c *Coordinator) finishGenerationRefusal(ctx context.Context, original iden
 	if err := retainJournalPreparation(ctx, tx, q, journal, owner, wire); err != nil {
 		return unknown()
 	}
-	plan, err = c.freezePreparationDeclaration(ctx, tx, q, plan, original)
+	// Freeze the admitted declaration as the command plan, as a pre-start
+	// denial does: generation never attached, so command_plan is still empty
+	// on every schema, with or without the preparation-counter history.
+	plan, err = c.freezePlan(ctx, tx, plan.binding, q, claimNew, plan.snapshot())
 	if err != nil {
 		return unknown()
 	}

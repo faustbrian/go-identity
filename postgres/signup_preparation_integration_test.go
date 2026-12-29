@@ -27,6 +27,13 @@ type signupPreparationPhase struct {
 	outputGeneration    uint64
 	originalInput       bool
 	generatedCommand    identity.Command
+	refuse              FeatureFailureCode
+}
+
+// RestoreFeatureGenerationRefusal answers every fresh generation: zero keeps
+// the ordinary prepared signup, a code refuses it.
+func (p *signupPreparationPhase) RestoreFeatureGenerationRefusal(context.Context, identity.Command, uint64, []byte) (FeatureFailureCode, error) {
+	return p.refuse, nil
 }
 
 func (p *signupPreparationPhase) ValidateFeaturePreparation(c identity.Command, plan CommandPlan) error {
