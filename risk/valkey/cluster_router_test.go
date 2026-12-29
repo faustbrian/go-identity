@@ -145,6 +145,14 @@ func TestClusterRouterStalesOnAReadinessRefusalAndRefusesBackwardEpochs(t *testi
 	if again, _ := frozenMap(t, f.seed); again != frozen {
 		t.Fatal("a refused rebuild replaced the frozen map")
 	}
+	// The refused probe left the frozen map stale, so the next check
+	// rebuilds at once instead of trusting the map's shards again.
+	f.seed.router.mu.Lock()
+	stale := f.seed.router.stale
+	f.seed.router.mu.Unlock()
+	if !stale {
+		t.Fatal("a refused shard probe left the frozen map trusted")
+	}
 }
 
 func TestClusterRouterRefusesAnUnreadableOrUnlistedMap(t *testing.T) {

@@ -152,7 +152,12 @@ func nativeFixture(t *testing.T, reply func([]string) string) (*nativeTransport,
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if err := transport.close(ctx); err != nil {
+		returned, err := closeWithin(func() error { return transport.close(ctx) })
+		if !returned {
+			t.Error("transport shutdown did not return")
+			return
+		}
+		if err != nil {
 			t.Error("transport shutdown failed", err)
 		}
 		fixture.mu.Lock()
@@ -166,6 +171,20 @@ func nativeFixture(t *testing.T, reply func([]string) string) (*nativeTransport,
 		}
 	})
 	return transport, fixture
+}
+
+// closeWithin runs closeFn and reports whether it returned within two
+// seconds. A close blocked forever, such as on a lock a panicking operation
+// left held, then fails its test instead of hanging the package.
+func closeWithin(closeFn func() error) (bool, error) {
+	result := make(chan error, 1)
+	go func() { result <- closeFn() }()
+	select {
+	case err := <-result:
+		return true, err
+	case <-time.After(2 * time.Second):
+		return false, nil
+	}
 }
 
 func readNativeRequest(r *bufio.Reader) ([]string, error) {

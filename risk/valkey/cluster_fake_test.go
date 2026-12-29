@@ -143,7 +143,10 @@ func newClusterFake(t *testing.T, topology, seedAddress string, hosts []string, 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = seed.close(ctx)
+		if returned, _ := closeWithin(func() error { return seed.close(ctx) }); !returned {
+			t.Error("the fake cluster's seed did not close")
+			return
+		}
 		f.workers.Wait()
 	})
 	return f

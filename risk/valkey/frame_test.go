@@ -15,7 +15,12 @@ func TestBoundedResponseReaderPreservesCompleteRESP2Frames(t *testing.T) {
 	wire := strings.Join(frames, "")
 	reader := newBoundedResponseReader(strings.NewReader(wire))
 	var got bytes.Buffer
-	for {
+	// Each read makes progress, so a reader that loses its offset fails
+	// here instead of hanging.
+	for reads := 0; ; reads++ {
+		if reads > len(wire) {
+			t.Fatal("the reader stopped making progress")
+		}
 		var small [3]byte
 		n, err := reader.Read(small[:])
 		got.Write(small[:n])
