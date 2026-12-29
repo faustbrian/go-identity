@@ -486,3 +486,59 @@ func TestSecurityKeyFactorUpdateAnotherKeyAuthorizesRemovalPostgres(t *testing.T
 		t.Fatal("removing B through A's proof did not keep exactly A", keysLeft, active, liveA, liveB)
 	}
 }
+
+// User anonymization after a removal erases the consumed proof's signed
+// record, after which no MFA residual remains. The effect row holds only
+// opaque identifiers, versions and the recovery configuration digest, like
+// the TOTP and OTP factor-update effect rows, so it stays as immutable
+// history: its parents (the factor reference and the proof row) are never
+// deleted, and the removal still recovers as committed.
+func TestSecurityKeyFactorUpdateSurvivesAnonymizationPostgres(t *testing.T) {
+	f := newSecurityKeyRemovalFixture(t, true)
+	proof := f.proof(t, "anonymize", f.target, 1)
+	out, err := f.remove(t, "anonymize", f.target, 2, proof)
+	if err != nil || out.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("the removal did not commit", err)
+	}
+	effect := func() string {
+		t.Helper()
+		var row string
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT pg_catalog.to_jsonb(e)::text FROM identity_mfa.security_key_factor_update_effects e WHERE tenant_id='tenant-a' AND factor_id=$1`, string(f.target)).Scan(&row); err != nil {
+			t.Fatal("the effect row is missing", err)
+		}
+		return row
+	}
+	before := effect()
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: "tenant-a", UserID: "user-a"}
+	tx, err := f.pool.Raw().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := eraseUserAnonymizeSecurityKeyVerificationPage(f.ctx, tx, scope, UserAnonymizeSecurityKeyVerificationPage{Limit: 64}, f.service.state.config.VerificationKeys)
+	if err != nil || result.Erased != 1 || result.More {
+		_ = tx.Rollback(f.ctx)
+		t.Fatal("the eraser did not erase the consumed removal proof", err, result)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var residual, recorded bool
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT `+userAnonymizeMFAResidualSecurityKeyVerificationSQL+`,`+userAnonymizeMFAResidualSecurityKeySQL, "tenant-a", "user-a").Scan(&residual, &recorded); err != nil || residual || recorded {
+		t.Fatal("an MFA residual remains after removal and erasure", residual, recorded, err)
+	}
+	if got := effect(); got != before {
+		t.Fatal("anonymization changed the removal's effect history", before, got)
+	}
+	for _, parent := range []string{
+		`DELETE FROM identity_mfa.security_key_factor_verifications WHERE proof_id=$1`,
+		`DELETE FROM identity_mfa.factor_references WHERE tenant_id='tenant-a' AND factor_id=$2`,
+	} {
+		if _, err := f.pool.Raw().Exec(f.ctx, parent, string(proof.ID), string(f.target)); err == nil {
+			t.Fatal("an effect row's parent could be deleted", parent)
+		}
+	}
+	recovered, err := f.removal.RecoverFactorUpdate(f.ctx, identity.RecoveryQuery{CommandID: out.CommandID, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", ActorKind: "user", OperationID: "identity.mfa.factor-update"}, securityKeyServiceCaller("identity.mfa.factor-update"))
+	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("the removal no longer recovers as committed after erasure", err)
+	}
+}

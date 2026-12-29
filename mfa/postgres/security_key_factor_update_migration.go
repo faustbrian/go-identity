@@ -69,7 +69,11 @@ func (s SecurityKeyFactorUpdateMigrationSource) Load(ctx context.Context) ([]mig
 	return append(append([]migrations.Migration(nil), history...), step), nil
 }
 
-// securityKeyFactorUpdateEffectsSQL keeps the removed factor's reference
+// securityKeyFactorUpdateEffectsSQL is immutable removal history holding only
+// opaque tenant, user, factor, proof and command IDs, versions, counts and the
+// recovery configuration digest: no PII. Like the TOTP and OTP factor-update
+// effect rows it has no anonymization erasure; its parents are never deleted.
+// It keeps the removed factor's reference
 // (the factor row itself is erased) and the consumed proof. A removal moves
 // the account generation by one and the active-factor count down by one;
 // exactly a last-factor removal records the email recovery identity it kept.
