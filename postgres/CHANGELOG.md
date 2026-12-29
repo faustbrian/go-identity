@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The email history export selects OTP emails. Signed-in OTP sends
+  (otp-mfa, otp-step-up, otp-email-verification, otp-email-change) are read
+  by subject. Pre-auth OTP sends bind through the OTP store's
+  `user_anonymize_delivery_origins`, the immutable record native Send writes
+  from the resolved recipient, when the contributor is built with
+  `WithOTPDeliveryOrigins(schema)` (a new variadic
+  `EmailDeliveryHistoryOption`); readiness then requires that table. Pre-auth
+  OTP sends made before that history was installed, or without a resolved
+  recipient, carry no origin and are not exported.
+
 - The email history export also selects the current-address old-address
   challenge (`identity.email.current-address-confirmation`) and admin MFA
   recovery emails (`identity.admin.mfa-recovery-issue`), both addressed to

@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -26,6 +27,7 @@ type emailDeliveryMetadataReadState struct {
 	participant PrivacyExportStagedContributor
 	deployment  string
 	intents     map[string]struct{}
+	otp         *emailDeliveryOTPOrigins
 }
 
 func (EmailDeliveryMetadataReadWork) Format(s fmt.State, _ rune) {
@@ -77,6 +79,9 @@ type EmailDeliveryMetadataIntentRead struct {
 	// OriginCapabilityPurpose is set for an intent bound through the one-use
 	// capability its command issued to the exported user, and names it.
 	OriginCapabilityPurpose string
+	// OTPOrigin is set for a pre-auth OTP send bound through the OTP store's
+	// delivery origin for the exported user.
+	OTPOrigin bool
 }
 
 func (EmailDeliveryMetadataIntentRead) Format(s fmt.State, _ rune) {
@@ -128,8 +133,8 @@ const emailDeliveryMetadataIntentColumnsSQL = `SELECT i.effect_id,i.command_purp
 const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
  SELECT effect_id FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND subject_id=$3 AND NOT no_op
- AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request')
- AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.password.signup','identity.username.signup')
+ AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request','otp-email-change','otp-email-verification','otp-mfa','otp-step-up')
+ AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.mfa.otp-send','identity.otp.send','identity.password.signup','identity.username.signup')
  OR command_purpose IN ('identity.delivery.enqueue'))
  AND effect_id>$4
  ORDER BY effect_id LIMIT $5
@@ -137,8 +142,8 @@ const emailDeliveryMetadataDirectSQL = `WITH candidates AS MATERIALIZED (
 
 const emailDeliveryMetadataCountSQL = `SELECT (SELECT count(*) FROM identity.delivery_intents
  WHERE deployment=$1 AND tenant_id=$2 AND NOT no_op AND (subject_id=$3
- AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request')
- AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.password.signup','identity.username.signup')
+ AND (purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-notification','identity.email.current-address-confirmation','identity.email.verification-request','otp-email-change','otp-email-verification','otp-mfa','otp-step-up')
+ AND command_purpose IN ('identity.admin.mfa-recovery-issue','identity.email.change-confirm','identity.email.change-request','identity.email.verification-send','identity.mfa.otp-send','identity.otp.send','identity.password.signup','identity.username.signup')
  OR command_purpose IN ('identity.delivery.enqueue'))
  OR command_id=$4 AND effect_index=0 AND purpose='identity.email.verification-request'
  AND command_purpose IN ('identity.password.signup','identity.username.signup')))
@@ -204,6 +209,17 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 	if !ok || !ready {
 		return nil, work.fail(ctx, identity.UnavailableError{})
 	}
+	if w.state.otp != nil {
+		rows, err = work.Query(ctx, `SELECT pg_catalog.to_regclass($1) IS NOT NULL`, w.state.otp.table)
+		if err != nil {
+			return nil, err
+		}
+		ok = rows.Next() && rows.Scan(&ready) == nil && !rows.Next() && rows.Err() == nil
+		rows.Close()
+		if !ok || !ready {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+	}
 	rows, err = work.Query(ctx, `SELECT command_id FROM identity.email_verification_tracking WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`, string(t), string(u))
 	if err != nil {
 		return nil, err
@@ -218,11 +234,15 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 	var result []EmailDeliveryMetadataIntentRead
 	var allowed map[string]struct{}
 	for attempt := 0; ; attempt++ {
-		result, allowed, err = readEmailDeliveryMetadataCandidates(ctx, work, birth, deployment, string(t), string(u), key)
+		result, allowed, err = readEmailDeliveryMetadataCandidates(ctx, work, birth, deployment, string(t), string(u), key, w.state.otp)
 		if err != nil {
 			return nil, err
 		}
-		rows, err := work.Query(ctx, emailDeliveryMetadataCountSQL, deployment, string(t), string(u), key)
+		countSQL := emailDeliveryMetadataCountSQL
+		if w.state.otp != nil {
+			countSQL = w.state.otp.countSQL
+		}
+		rows, err := work.Query(ctx, countSQL, deployment, string(t), string(u), key)
 		if err != nil {
 			return nil, err
 		}
@@ -246,7 +266,7 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 
 // readEmailDeliveryMetadataCandidates reads the birth intent and every direct
 // page once, de-duplicated, within the limits.
-func readEmailDeliveryMetadataCandidates(ctx context.Context, work Work, birth, deployment, tenant, user string, key []byte) ([]EmailDeliveryMetadataIntentRead, map[string]struct{}, error) {
+func readEmailDeliveryMetadataCandidates(ctx context.Context, work Work, birth, deployment, tenant, user string, key []byte, otp *emailDeliveryOTPOrigins) ([]EmailDeliveryMetadataIntentRead, map[string]struct{}, error) {
 	limits := emailDeliveryMetadataLimits
 	allowed := make(map[string]struct{})
 	result := make([]EmailDeliveryMetadataIntentRead, 0)
@@ -314,10 +334,58 @@ func readEmailDeliveryMetadataCandidates(ctx context.Context, work Work, birth, 
 			emailDeliveryMetadataBetweenPages()
 		}
 	}
+	for cursor := []byte{}; otp != nil; {
+		size := min(limits.page, limits.intents+1-len(result))
+		commands, err := readEmailDeliveryMetadataOTPCommands(ctx, work, otp, tenant, user, cursor, size)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(commands) > 0 {
+			page, err := readEmailDeliveryMetadataIntents(ctx, work, birth, otp.intentsSQL, deployment, tenant, user, commands[0], commands[len(commands)-1])
+			if err != nil {
+				return nil, nil, err
+			}
+			for i := range page {
+				page[i].OTPOrigin = true
+			}
+			if err := add(page); err != nil {
+				return nil, nil, work.fail(ctx, err)
+			}
+		}
+		if len(commands) < size {
+			break
+		}
+		cursor = commands[len(commands)-1]
+		if emailDeliveryMetadataBetweenPages != nil {
+			emailDeliveryMetadataBetweenPages()
+		}
+	}
 	if err := add(birthRows); err != nil {
 		return nil, nil, work.fail(ctx, err)
 	}
 	return result, allowed, nil
+}
+
+// readEmailDeliveryMetadataOTPCommands reads one page of the user's OTP
+// delivery origin command keys, strictly ascending.
+func readEmailDeliveryMetadataOTPCommands(ctx context.Context, work Work, otp *emailDeliveryOTPOrigins, tenant, user string, cursor []byte, size int) ([][]byte, error) {
+	rows, err := work.Query(ctx, otp.pageSQL, tenant, user, cursor, size)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]byte
+	for rows.Next() {
+		var command []byte
+		if err := rows.Scan(&command); err != nil || len(command) != 16 || len(out) > 0 && bytes.Compare(command, out[len(out)-1]) <= 0 {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		out = append(out, command)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // readEmailDeliveryMetadataOrigins reads one page of the user's origin

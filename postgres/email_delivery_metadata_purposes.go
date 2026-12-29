@@ -1,6 +1,9 @@
 package postgres
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // EmailDeliveryMetadataBinding names how a retained email delivery intent is
 // bound to the user whose email history is exported.
@@ -20,6 +23,10 @@ const (
 	// request whose own command issued a one-use capability of
 	// CapabilityPurpose to the user (a password reset or magic link).
 	EmailDeliveryMetadataOriginCapability
+	// EmailDeliveryMetadataOTPOrigin intents are pre-auth OTP sends whose
+	// native Send recorded the resolved recipient user in the OTP store's
+	// user_anonymize_delivery_origins (WithOTPDeliveryOrigins).
+	EmailDeliveryMetadataOTPOrigin
 )
 
 // EmailDeliveryMetadataPurpose is one exported email intent purpose, the
@@ -39,6 +46,15 @@ var emailDeliveryMetadataPurposes = []EmailDeliveryMetadataPurpose{
 	{Purpose: "identity.email.change-notification", CommandPurposes: []string{"identity.email.change-confirm"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "identity.email.current-address-confirmation", CommandPurposes: []string{"identity.email.change-request"}, Binding: EmailDeliveryMetadataDirect},
 	{Purpose: "identity.admin.mfa-recovery-issue", CommandPurposes: []string{"identity.admin.mfa-recovery-issue"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "otp-mfa", CommandPurposes: []string{"identity.mfa.otp-send"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "otp-step-up", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "otp-email-verification", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "otp-email-change", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataDirect},
+	{Purpose: "otp-signin", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
+	{Purpose: "otp-password-reset", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
+	{Purpose: "otp-email-verification", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
+	{Purpose: "otp-email-change", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
+	{Purpose: "otp-step-up", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
 	{Purpose: "identity.email.verification-request", CommandPurposes: []string{"identity.password.signup", "identity.username.signup"}, Binding: EmailDeliveryMetadataSignupBirth},
 	{CommandPurposes: []string{"identity.delivery.enqueue"}, Binding: EmailDeliveryMetadataGenericEnqueue},
 	{Purpose: "identity.password.reset-request", CommandPurposes: []string{"identity.password.reset-request"}, Binding: EmailDeliveryMetadataOriginCapability, CapabilityPurpose: "identity.password.reset-complete"},
@@ -82,4 +98,16 @@ func emailDeliveryMetadataOriginCapability(command string) string {
 		}
 	}
 	return ""
+}
+
+// emailDeliveryMetadataOTPOriginPurposes lists the OTP intent purposes bound
+// through the OTP store's delivery origins, quoted for SQL.
+func emailDeliveryMetadataOTPOriginPurposes() string {
+	var quoted []string
+	for _, p := range emailDeliveryMetadataPurposes {
+		if p.Binding == EmailDeliveryMetadataOTPOrigin {
+			quoted = append(quoted, "'"+p.Purpose+"'")
+		}
+	}
+	return strings.Join(quoted, ",")
 }

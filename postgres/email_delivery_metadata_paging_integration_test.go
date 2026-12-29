@@ -3,6 +3,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -487,5 +488,69 @@ func TestEmailDeliveryMetadataStandInReadPathOriginCapabilities(t *testing.T) {
 		if _, ok := got[fmt.Sprintf("%064x", effect)]; ok {
 			t.Fatal("a request without the user's capability was bound", effect)
 		}
+	}
+}
+
+// A pre-auth OTP send binds to the user only through their own OTP delivery
+// origin; another user's origin never binds, and a signed-in OTP send to the
+// user is read once, by subject. Stand-in tables, read path only.
+func TestEmailDeliveryMetadataStandInReadPathOTPOrigins(t *testing.T) {
+	ctx, _, open := emailDeliveryPagingPool(t)
+	var rows []EmailDeliveryMetadataIntentRead
+	var readErr error
+	access, _, tx := open(t, 2, 0, readIntentsSource{&rows, &readErr})
+	if err := WithOTPDeliveryOrigins("otp_store")(access.state.participant.(*privacyEmailDeliveryExportContributor)); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		`CREATE SCHEMA otp_store`,
+		`CREATE TABLE otp_store.user_anonymize_delivery_origins(tenant_id text NOT NULL,user_id text NOT NULL,command_id bytea NOT NULL,effect_id text NOT NULL,PRIMARY KEY(tenant_id,command_id))`,
+	} {
+		if _, err := tx.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		subject, purpose, origin string
+		command                  byte
+		effect                   int
+	}{
+		{"anonymous-flow", "otp-signin", emailDeliveryPagingFixtureID, 0x21, 0x200},
+		{"anonymous-flow", "otp-signin", "another-user", 0x22, 0x201},
+		{emailDeliveryPagingFixtureID, "otp-step-up", emailDeliveryPagingFixtureID, 0x23, 0x202},
+	} {
+		command := bytes.Repeat([]byte{c.command}, 16)
+		effect := fmt.Sprintf("%064x", c.effect)
+		if _, err := tx.Exec(ctx, `INSERT INTO identity.delivery_intents(deployment,tenant_id,effect_id,subject_id,purpose,command_purpose,command_id,effect_index,state,binding_aad,status_version,created_at,expires_at)
+ VALUES('deployment',$1,$2,$3,$4,'identity.otp.send',$5,0,'planned','\x00'::bytea,1,clock_timestamp(),clock_timestamp()+interval '1 hour')`, emailDeliveryPagingFixtureID, effect, c.subject, c.purpose, command); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO otp_store.user_anonymize_delivery_origins(tenant_id,user_id,command_id,effect_id) VALUES($1,$2,$3,$4)`, emailDeliveryPagingFixtureID, c.origin, command, effect); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := access.state.participant.(*privacyEmailDeliveryExportContributor)
+	if _, err := p.CapturePrivacyExportCut(access.state.work.state.ctx, access); err == nil {
+		t.Fatal("recording source did not stop the cut")
+	}
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	got := map[string]bool{}
+	for _, row := range rows {
+		if _, seen := got[row.IntentID]; seen {
+			t.Fatal("an intent was read twice", row.IntentID)
+		}
+		got[row.IntentID] = row.OTPOrigin
+	}
+	signin, foreign, stepUp := fmt.Sprintf("%064x", 0x200), fmt.Sprintf("%064x", 0x201), fmt.Sprintf("%064x", 0x202)
+	if len(rows) != 4 || !got[signin] {
+		t.Fatal("the user's pre-auth OTP signin was not bound through its origin", len(rows), got)
+	}
+	if origin, ok := got[stepUp]; !ok || origin {
+		t.Fatal("the signed-in OTP send was not read once, by subject", ok, origin)
+	}
+	if _, ok := got[foreign]; ok {
+		t.Fatal("another user's OTP origin bound to this user")
 	}
 }

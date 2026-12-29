@@ -10,7 +10,7 @@ import (
 // The selection SQL is kept byte-stable; this proves its IN-lists are exactly
 // the ones the closed purpose table implies, so the two cannot drift.
 func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
-	var directPurposes, directCommands, birthPurposes, birthCommands, genericCommands, capabilities []string
+	var directPurposes, directCommands, birthPurposes, birthCommands, genericCommands, capabilities, otpPurposes []string
 	for _, p := range EmailDeliveryMetadataPurposes() {
 		switch p.Binding {
 		case EmailDeliveryMetadataDirect:
@@ -26,6 +26,11 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 				if !strings.Contains(emailDeliveryMetadataOriginPairsSQL, pair) {
 					t.Fatal("origin pair missing from SQL", pair)
 				}
+			}
+		case EmailDeliveryMetadataOTPOrigin:
+			otpPurposes = append(otpPurposes, p.Purpose)
+			if !slices.Equal(p.CommandPurposes, []string{"identity.otp.send"}) {
+				t.Fatal("an OTP origin entry must come from identity.otp.send", p.Purpose)
 			}
 		case EmailDeliveryMetadataGenericEnqueue:
 			if p.Purpose != "" {
@@ -103,4 +108,37 @@ func sortedUnique(in []string) []string {
 	out := slices.Clone(in)
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// The OTP origin statements are built from the table, for exactly the
+// validated schema, and the option refuses anything but one plain name.
+func TestWithOTPDeliveryOriginsBuildsFromTheTable(t *testing.T) {
+	p := &privacyEmailDeliveryExportContributor{}
+	if err := WithOTPDeliveryOrigins("otp_store")(p); err != nil || p.otp == nil {
+		t.Fatal("a plain OTP schema was refused", err)
+	}
+	for _, sql := range []string{p.otp.intentsSQL, p.otp.countSQL} {
+		if !strings.Contains(sql, `"otp_store"."user_anonymize_delivery_origins"`) || !strings.Contains(sql, "i.subject_id<>$3") {
+			t.Fatal("OTP origin statement lost its quoted table or direct exclusion")
+		}
+		for _, entry := range EmailDeliveryMetadataPurposes() {
+			if entry.Binding == EmailDeliveryMetadataOTPOrigin && !strings.Contains(sql, "'"+entry.Purpose+"'") {
+				t.Fatal("OTP origin statement misses", entry.Purpose)
+			}
+		}
+	}
+	if !strings.HasPrefix(p.otp.countSQL, emailDeliveryMetadataCountSQL) {
+		t.Fatal("OTP count does not extend the base snapshot count")
+	}
+	if err := WithOTPDeliveryOrigins("otp_store")(p); err == nil {
+		t.Fatal("a second OTP schema was accepted")
+	}
+	for _, bad := range []string{"", "otp\x00store", strings.Repeat("s", 64)} {
+		if err := WithOTPDeliveryOrigins(bad)(&privacyEmailDeliveryExportContributor{}); err == nil {
+			t.Fatalf("OTP schema %q was accepted", bad)
+		}
+	}
+	if _, err := NewEmailWithDeliveryHistoryPrivacyExportContributor(unavailableEmailDeliveryMetadataSource{}, nil); err == nil {
+		t.Fatal("a nil option was accepted")
+	}
 }

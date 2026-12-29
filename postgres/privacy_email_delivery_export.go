@@ -7,7 +7,10 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
-type privacyEmailDeliveryExportContributor struct{ source EmailDeliveryMetadataSource }
+type privacyEmailDeliveryExportContributor struct {
+	source EmailDeliveryMetadataSource
+	otp    *emailDeliveryOTPOrigins
+}
 
 var _ PrivacyExportStagedContributor = (*privacyEmailDeliveryExportContributor)(nil)
 
@@ -15,11 +18,20 @@ var _ PrivacyExportStagedContributor = (*privacyEmailDeliveryExportContributor)(
 // original birth-tracked email state/history with the actual retained delivery
 // owner. Register only this email factory for the selected profile. Existing
 // current-only/history-only factories and delivery workflows are unchanged.
-func NewEmailWithDeliveryHistoryPrivacyExportContributor(source EmailDeliveryMetadataSource) (*privacyEmailDeliveryExportContributor, error) {
+func NewEmailWithDeliveryHistoryPrivacyExportContributor(source EmailDeliveryMetadataSource, options ...EmailDeliveryHistoryOption) (*privacyEmailDeliveryExportContributor, error) {
 	if nilQueryDependency(source) {
 		return nil, identity.InvalidInputError{Field: "email_delivery_metadata_source"}
 	}
-	return &privacyEmailDeliveryExportContributor{source: source}, nil
+	p := &privacyEmailDeliveryExportContributor{source: source}
+	for _, option := range options {
+		if option == nil {
+			return nil, identity.InvalidInputError{Field: "email_delivery_history_option"}
+		}
+		if err := option(p); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
 }
 func (*privacyEmailDeliveryExportContributor) Descriptor() ContributorDescriptor {
 	return NewEmailPrivacyExportContributor().Descriptor()
@@ -44,7 +56,7 @@ func (p *privacyEmailDeliveryExportContributor) CapturePrivacyExportCut(ctx cont
 	if err != nil {
 		return 0, err
 	}
-	reader := EmailDeliveryMetadataReadWork{state: &emailDeliveryMetadataReadState{cut: &w, participant: p}}
+	reader := EmailDeliveryMetadataReadWork{state: &emailDeliveryMetadataReadState{cut: &w, participant: p, otp: p.otp}}
 	metadata, err := p.source.CaptureEmailDeliveryMetadata(ctx, reader)
 	if err != nil {
 		return 0, err
@@ -81,7 +93,7 @@ func (p *privacyEmailDeliveryExportContributor) CapturePrivacyExportFragment(ctx
 	if err != nil {
 		return zero, err
 	}
-	reader := EmailDeliveryMetadataReadWork{state: &emailDeliveryMetadataReadState{fragment: &w, participant: p}}
+	reader := EmailDeliveryMetadataReadWork{state: &emailDeliveryMetadataReadState{fragment: &w, participant: p, otp: p.otp}}
 	metadata, err := p.source.CaptureEmailDeliveryMetadata(ctx, reader)
 	if err != nil {
 		return zero, err
