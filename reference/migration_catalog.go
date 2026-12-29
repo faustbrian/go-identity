@@ -153,16 +153,18 @@ type migrationTrigger struct {
 	before                bool
 	row                   bool
 	insert, update, del   bool
+	truncate              bool
 	columns               []string // UPDATE OF columns, if the step names any
 }
 
 // PostgreSQL pg_trigger.tgtype bits.
 const (
-	triggerTypeRow    = 1 << 0
-	triggerTypeBefore = 1 << 1
-	triggerTypeInsert = 1 << 2
-	triggerTypeDelete = 1 << 3
-	triggerTypeUpdate = 1 << 4
+	triggerTypeRow      = 1 << 0
+	triggerTypeBefore   = 1 << 1
+	triggerTypeInsert   = 1 << 2
+	triggerTypeDelete   = 1 << 3
+	triggerTypeUpdate   = 1 << 4
+	triggerTypeTruncate = 1 << 5
 )
 
 // readinessIdentity is the exact catalog identity readiness compares:
@@ -176,7 +178,7 @@ func (t migrationTrigger) readinessIdentity(schema string) string {
 	for _, bit := range []struct {
 		set bool
 		v   int
-	}{{t.row, triggerTypeRow}, {t.before, triggerTypeBefore}, {t.insert, triggerTypeInsert}, {t.del, triggerTypeDelete}, {t.update, triggerTypeUpdate}} {
+	}{{t.row, triggerTypeRow}, {t.before, triggerTypeBefore}, {t.insert, triggerTypeInsert}, {t.del, triggerTypeDelete}, {t.update, triggerTypeUpdate}, {t.truncate, triggerTypeTruncate}} {
 		if bit.set {
 			kind |= bit.v
 		}

@@ -3,11 +3,43 @@ package reference
 import (
 	"context"
 	"errors"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 )
+
+// TriggerGuardViolationsForTest checks the composed catalog's guard schemas
+// against reference/trigger-guard-allowlist: every non-internal trigger is
+// guarded or listed, and no guarded trigger is still listed.
+func (s StoreSet) TriggerGuardViolationsForTest(ctx context.Context) ([]string, error) {
+	file, err := os.Open("trigger-guard-allowlist")
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	list, err := readTriggerGuardAllowlist(file)
+	if err != nil {
+		return nil, err
+	}
+	unguarded, guarded, err := s.triggerCoverage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var violations []string
+	for _, name := range unguarded {
+		if !list.contains(name) {
+			violations = append(violations, "unguarded trigger "+name+": guard it, or list it under [reviewed] with a reason")
+		}
+	}
+	for _, name := range guarded {
+		if list.contains(name) {
+			violations = append(violations, "guarded trigger still listed in trigger-guard-allowlist: "+name)
+		}
+	}
+	return violations, nil
+}
 
 // UnguardedTriggersForTest lists every non-internal trigger in the schemas
 // the composed migration catalog guards that no guard names, as
@@ -101,12 +133,12 @@ func (s StoreSet) TriggerGuardProposalsForTest(ctx context.Context) ([]string, e
 		for _, bit := range []struct {
 			v    int
 			name string
-		}{{triggerTypeBefore, "before"}, {triggerTypeRow, "row"}, {triggerTypeInsert, "insert"}, {triggerTypeUpdate, "update"}, {triggerTypeDelete, "del"}} {
+		}{{triggerTypeBefore, "before"}, {triggerTypeRow, "row"}, {triggerTypeInsert, "insert"}, {triggerTypeUpdate, "update"}, {triggerTypeDelete, "del"}, {triggerTypeTruncate, "truncate"}} {
 			if kind&bit.v != 0 {
 				literal += ", " + bit.name + ": true"
 			}
 		}
-		if kind&^(triggerTypeBefore|triggerTypeRow|triggerTypeInsert|triggerTypeUpdate|triggerTypeDelete) != 0 {
+		if kind&^(triggerTypeBefore|triggerTypeRow|triggerTypeInsert|triggerTypeUpdate|triggerTypeDelete|triggerTypeTruncate) != 0 {
 			literal += ", /* tgtype " + strconv.Itoa(kind) + " has unmodelled bits */"
 		}
 		if len(columns) != 0 {

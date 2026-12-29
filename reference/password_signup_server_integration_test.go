@@ -4350,13 +4350,20 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			t.Error(err)
 		}
 	})
-	// Runs first (cleanups are LIFO), once the journey installed everything.
-	// Report-only until the allowlist baseline is built: CI sets
-	// TRIGGER_GUARD_PROPOSALS_OUT and uploads every unguarded trigger.
+	// Runs first (cleanups are LIFO), once the journey installed everything:
+	// every trigger in a composed guard schema is guarded or allowlisted. CI
+	// also uploads each unguarded trigger's proposal for the burn-down.
 	t.Cleanup(func() {
+		bounded, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		violations, err := originalStores.TriggerGuardViolationsForTest(bounded)
+		if err != nil {
+			t.Error("trigger guard coverage", err)
+		}
+		for _, violation := range violations {
+			t.Error(violation)
+		}
 		if out := os.Getenv("TRIGGER_GUARD_PROPOSALS_OUT"); out != "" {
-			bounded, stop := context.WithTimeout(context.Background(), 5*time.Second)
-			defer stop()
 			writeTriggerGuardProposals(t, bounded, originalStores, out)
 		}
 	})

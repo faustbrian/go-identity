@@ -167,6 +167,22 @@ jobs:
             fi
           fi
           "$RUNNER_TEMP/redactguard" -allowlist .redaction-allowlist "${ratchet[@]}" "${patterns[@]}"
+      # Reference's trigger guard allowlist: its [baseline] backlog only
+      # shrinks against the base's. A base that predates the allowlist has
+      # nothing to compare; a base that cannot be read fails.
+      - name: Trigger guard ratchet
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          base=""
+          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
+            git cat-file -e "$BASE^{commit}"
+            if git cat-file -e "$BASE:reference/trigger-guard-allowlist" 2>/dev/null; then
+              git show "$BASE:reference/trigger-guard-allowlist" >"$RUNNER_TEMP/base-trigger-guard-allowlist"
+              base="$RUNNER_TEMP/base-trigger-guard-allowlist"
+            fi
+          fi
+          (cd reference && GOWORK=off TRIGGER_GUARD_BASE_ALLOWLIST="$base" go test -count=1 -run '^TestTriggerGuardAllowlist' .)
       # Every coverage exclusion is anchored to its function's text, so an
       # edit that drifts one fails here, in the change that made it, without
       # coverage profiles; the scheduled coverage job checks the blocks.
