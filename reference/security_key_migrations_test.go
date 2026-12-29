@@ -94,6 +94,37 @@ func TestSecurityKeyStepUpHistoryFollowsRetention(t *testing.T) {
 	}
 }
 
+// A database that installed the removal keeps versions 55 to 57 in the
+// security-key factor history when the removal is deselected but its
+// history is retained, and only then.
+func TestSecurityKeyRemovalHistoryFollowsRetention(t *testing.T) {
+	for _, retain := range []bool{false, true} {
+		c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", resetSchema: "session_store", global: "deployment"}
+		s := StoreSet{state: &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c, securityKeys: true, otpFactorStorage: true, retainSecurityKeyStepUpHistory: true, retainSecurityKeyRemovalHistory: retain}}}
+		catalog, err := s.migrationCatalog(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, h := range catalog {
+			if h.namespace != SecurityKeyMFAMigrationNamespace {
+				continue
+			}
+			for _, step := range h.history {
+				if step.Version() > securityKeyStepUpVersion {
+					found++
+				}
+			}
+			if _, owned := h.owners[securityKeyRemovalVersion]; owned != retain {
+				t.Fatal("removal history ownership did not follow retention", retain)
+			}
+		}
+		if found != map[bool]int{false: 0, true: 3}[retain] {
+			t.Fatal("removal history did not follow retention", retain, found)
+		}
+	}
+}
+
 // Retaining the step-up history requires SecurityKeys; the retained eraser
 // belongs only to a graph that retains the history with the step-up
 // deselected, and such a graph that sweeps MFA material must carry it.
@@ -159,7 +190,7 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	if len(plain) != 2 {
 		t.Fatal("the catalog lacks the identity_mfa and identity_mfa_otp histories")
 	}
-	want, err := securityKeyMFAHistory(t.Context(), plain, true)
+	want, err := securityKeyMFAHistory(t.Context(), plain, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,12 +235,37 @@ func TestSecurityKeyMFAHistoryKeysOnFactorReferences(t *testing.T) {
 	if extended, err = (mfapg.OrganizationActionFactorMigrationSource{Base: fixedMigrationSource(extended), Version: 17, ValidationVersion: 18, CutoverVersion: 19}).Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	got, err := securityKeyMFAHistory(t.Context(), []migrationHistory{{namespace: "identity_mfa", history: extended}, {namespace: "identity_mfa_otp", history: references}}, true)
+	got, err := securityKeyMFAHistory(t.Context(), []migrationHistory{{namespace: "identity_mfa", history: extended}, {namespace: "identity_mfa_otp", history: references}}, true, false)
 	if err != nil {
 		t.Fatal("identity_mfa's later steps refused the security-key history", err)
 	}
 	if !same(got.history, want.history) || !maps.Equal(got.owners, want.owners) || !reflect.DeepEqual(got.guards, want.guards) {
 		t.Fatal("identity_mfa's later steps changed the security-key history")
+	}
+	// The removal appends exactly versions 55 to 57 after the unchanged
+	// step-up history, each owned and the expand and effect steps guarded.
+	removal, err := securityKeyMFAHistory(t.Context(), plain, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removal.history) != len(want.history)+3 || !same(removal.history[:len(want.history)], want.history) {
+		t.Fatal("the removal changed the shipped security-key history")
+	}
+	for i, name := range []string{"identity_mfa_security_key_step_up_targets", "identity_mfa_security_key_step_up_targets_validate", "identity_mfa_security_key_factor_update_effects"} {
+		step := removal.history[len(want.history)+i]
+		if step.Version() != securityKeyStepUpVersion+migrations.Version(i+1) || step.Name() != name || step.TransactionMode() == migrations.TransactionModeNone || removal.owners[step.Version()] != "identity/mfa/postgres" {
+			t.Fatal("the removal history is not versions 55 to 57", step.Version(), step.Name())
+		}
+	}
+	guarded := map[migrations.Version]bool{}
+	for _, g := range removal.guards {
+		guarded[g.version] = true
+	}
+	if !guarded[securityKeyStepUpTargetVersion] || guarded[securityKeyStepUpTargetValidateVersion] || !guarded[securityKeyRemovalVersion] {
+		t.Fatal("the removal history's guards are not the expand and effect steps", guarded)
+	}
+	if _, err := securityKeyMFAHistory(t.Context(), plain, false, true); err == nil {
+		t.Fatal("the removal history was built without the step-up history it extends")
 	}
 }
 

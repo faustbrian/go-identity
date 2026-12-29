@@ -85,6 +85,10 @@ type referenceSecurityKeyAssertionFixture struct {
 	// adminResetPolicy is the graph's reset authorization.
 	adminReset       bool
 	adminResetPolicy *referenceAdminMFARecoveryIssuePolicy
+	// removal removes the key through the self-service factor-update
+	// route on the first security-key session instead of the session
+	// journeys, after proving initialization waits for validated storage.
+	removal, removalProven, removalReadinessProven bool
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -322,6 +326,11 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 	var sessionID string
 	if json.Unmarshal(out["sessionID"], &sessionID) != nil || sessionID == "" || csrf == "" {
 		t.Fatal("security-key session delivered no session or CSRF token")
+	}
+	if p.removal {
+		proveReferenceSecurityKeyRemoval(t, ctx, f, client, base, origin, user, issued, csrf, signer, credential)
+		p.removalProven, p.proven = true, true
+		return
 	}
 	if p.organizationStepUp {
 		proveReferenceOrganizationSecurityKeyStepUp(t, ctx, f, config, features, workers, messages, client, base, origin, user, issued, csrf, signer, credential, p.adminResetPolicy)

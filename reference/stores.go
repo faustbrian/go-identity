@@ -80,6 +80,13 @@ type StoreConfiguration struct {
 	// graph that retains the history with the step-up deselected and selects
 	// MFA material cleanup also sets SecurityKeys.RetainedStepUp.
 	RetainSecurityKeyStepUpHistory bool
+	// RetainSecurityKeyRemovalHistory keeps the self-service security-key
+	// removal history (identity_mfa_security_key versions 55 to 57: the
+	// step-up proof target expansion, its validation and the removal effect
+	// table) without selecting SecurityKeys.Removal. Keep it when deselecting
+	// the removal on a database that installed it. It requires the step-up
+	// history, selected or retained.
+	RetainSecurityKeyRemovalHistory bool
 	// CanonicalLifecycleOutboxHistory selects the upstream canonical identity
 	// outbox history for native lifecycle owners composed outside the graph,
 	// such as the managed HIBP lifecycle. Its steps are native-only: run

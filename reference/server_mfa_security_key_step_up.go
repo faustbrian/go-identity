@@ -11,6 +11,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	mfahttp "github.com/faustbrian/go-identity/http/mfa"
+	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -19,7 +20,8 @@ import (
 // authenticated X-MFA-Variant: step-up arms of the security-key assertion
 // options and verify routes. SecurityKeys.StepUp, sessions and the shared
 // strict rate owner are required. Purposes must be organization owner
-// actions the native step-up issues. Origins must be the native WebAuthn
+// actions the native step-up issues, or identity.mfa.factor-update when
+// SecurityKeys.Removal is selected. Origins must be the native WebAuthn
 // relying party's origins; namespace/key retain stable shared quota identity.
 type HTTPMFASecurityKeyStepUpConfiguration struct {
 	Purposes              []auth.Purpose
@@ -57,7 +59,7 @@ type mfaSecurityKeyStepUpHTTPState struct {
 	timeout  time.Duration
 }
 
-func composeMFASecurityKeyStepUpHTTP(c StoreConfiguration, owner *mfapg.SecurityKeyActiveStepUpService, rate *httpRateState) (*mfaSecurityKeyStepUpHTTPState, error) {
+func composeMFASecurityKeyStepUpHTTP(c StoreConfiguration, owner *mfapg.SecurityKeyActiveStepUpService, removal *mfapg.SecurityKeyFactorUpdateService, rate *httpRateState) (*mfaSecurityKeyStepUpHTTPState, error) {
 	if c.HTTPMFASecurityKeyStepUp == nil {
 		return nil, nil
 	}
@@ -67,13 +69,14 @@ func composeMFASecurityKeyStepUpHTTP(c StoreConfiguration, owner *mfapg.Security
 	}
 	native := c.SecurityKeys.StepUp.Native
 	h := *c.HTTPMFASecurityKeyStepUp
-	if len(h.Purposes) == 0 || len(h.Purposes) > 4 || len(h.TrustedOrigins) == 0 || len(h.TrustedOrigins) > 16 {
+	if len(h.Purposes) == 0 || len(h.Purposes) > 5 || len(h.TrustedOrigins) == 0 || len(h.TrustedOrigins) > 16 {
 		return nil, invalid
 	}
 	h.Purposes = slices.Clone(h.Purposes)
 	for i, purpose := range h.Purposes {
 		// HTTP selection cannot grant an action the native step-up withholds.
-		if !slices.Contains(native.OrganizationActions, purpose) || slices.Contains(h.Purposes[:i], purpose) {
+		factorUpdate := purpose == mfa.SecurityKeyFactorUpdatePurpose && native.FactorUpdate && removal != nil
+		if !slices.Contains(native.OrganizationActions, purpose) && !factorUpdate || slices.Contains(h.Purposes[:i], purpose) {
 			return nil, invalid
 		}
 	}

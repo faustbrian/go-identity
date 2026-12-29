@@ -32,6 +32,10 @@ type SecurityKeyConfiguration struct {
 	// StepUp selects security-key step-up proofs for organization owner
 	// actions; see SecurityKeyStepUpConfiguration.
 	StepUp *SecurityKeyStepUpConfiguration
+	// Removal selects the account holder's own removal of a confirmed
+	// security key; see SecurityKeyRemovalConfiguration. It requires StepUp
+	// with Native.FactorUpdate, and Native.FactorUpdate requires it.
+	Removal *SecurityKeyRemovalConfiguration
 	// RetainedStepUp erases the proofs a deselected step-up left behind; see
 	// SecurityKeyStepUpRetention. It requires RetainSecurityKeyStepUpHistory
 	// and no StepUp.

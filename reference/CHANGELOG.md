@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `SecurityKeyConfiguration.Removal` selects the account holder's own
+  security-key removal. It requires `StepUp.Native.FactorUpdate`, and
+  that requires it. The graph supplies the session owner, the session
+  effect and, with `EmailRecovery`, the email recovery a last-factor
+  removal keeps. The security-key factor history gains versions 55 to 57.
+  Initialize refuses the removal until the four step-up target CHECKs are
+  validated and the effect table exists.
+  `HTTPMFAFactorUpdateConfiguration.SecurityKeyRemoval` routes security-key
+  proofs on the factor-update route, and `HTTPMFASecurityKeyStepUpConfiguration`
+  admits identity.mfa.factor-update when the removal is selected.
+  `RetainSecurityKeyRemovalHistory` keeps that history when the removal is
+  deselected.
+
 - A graph that composes an MFA completion owner without the counter
   history its charge needs is refused wherever the migration catalog is
   assembled: readiness reports `schema_unavailable`, and migration check,

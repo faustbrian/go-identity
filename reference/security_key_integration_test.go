@@ -120,9 +120,15 @@ func installReferenceSecurityKeyMFAHistory(t *testing.T, ctx context.Context, f 
 	if err != nil || len(history) < 4 || history[1].TransactionMode() != migrations.TransactionModeNone {
 		t.Fatal("selected security-key history lost its concurrent subject index", err)
 	}
-	// A selected step-up appends exactly its proof storage at version 54.
-	if len(history) > 5 || len(history) == 5 && (history[4].Version() != 54 || history[4].TransactionMode() == migrations.TransactionModeNone) {
-		t.Fatal("selected security-key history gained more than the step-up proof storage", len(history))
+	// A selected step-up appends exactly its proof storage at version 54,
+	// and a selected removal then versions 55 to 57, all transactional.
+	if len(history) != 4 && len(history) != 5 && len(history) != 8 {
+		t.Fatal("selected security-key history gained unexpected steps", len(history))
+	}
+	for i, step := range history[4:] {
+		if step.Version() != migrations.Version(54+i) || step.TransactionMode() == migrations.TransactionModeNone {
+			t.Fatal("selected security-key history gained unexpected steps", step.Version(), step.Name())
+		}
 	}
 	db := stdlib.OpenDBFromPool(f.pool.Raw())
 	defer db.Close()

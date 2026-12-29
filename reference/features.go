@@ -282,6 +282,8 @@ type featureState struct {
 	securityKeyEnrollment              *securityKeyEnrollmentState
 	securityKeyAssertion               mfa.SecurityKeyAssertionService
 	securityKeyStepUp                  *mfapg.SecurityKeyActiveStepUpService
+	securityKeyRemoval                 *mfapg.SecurityKeyFactorUpdateService
+	retainSecurityKeyRemovalHistory    bool
 	securityKeyCompletion              *passwordpg.SecurityKeyCompletionService
 	retainSecurityKeyEnrollmentHistory bool
 	retainSecurityKeyStepUpHistory     bool
@@ -1268,6 +1270,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if err := validateSecurityKeyRemovalSelection(c); err != nil {
+		return err
+	}
+	securityKeyRemovalOwner, err := composeSecurityKeyRemoval(c, d, securityKeyStepUpOwner, resetOwner)
+	if err != nil {
+		return err
+	}
 	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner, mfaOTPEnrollmentOwner, securityKeyStepUpOwner, profiles)
 	if err != nil {
 		return err
@@ -2053,7 +2062,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			_ = httpMFADisable.rate.Close()
 		}
 	}()
-	httpMFAFactorUpdate, err := composeMFAFactorUpdateHTTP(c, d, mfaEnrollmentOwner, s.httpRate)
+	httpMFAFactorUpdate, err := composeMFAFactorUpdateHTTP(c, d, mfaEnrollmentOwner, securityKeyRemovalOwner, s.httpRate)
 	if err != nil {
 		return err
 	}
@@ -2093,7 +2102,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	httpMFASecurityKeyStepUp, err := composeMFASecurityKeyStepUpHTTP(c, securityKeyStepUpOwner, s.httpRate)
+	httpMFASecurityKeyStepUp, err := composeMFASecurityKeyStepUpHTTP(c, securityKeyStepUpOwner, securityKeyRemovalOwner, s.httpRate)
 	if err != nil {
 		return err
 	}
@@ -2518,6 +2527,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	s.features.securityKeyStepUp = securityKeyStepUpOwner
 	s.features.retainSecurityKeyStepUpHistory = c.RetainSecurityKeyStepUpHistory || securityKeyStepUpOwner != nil
+	s.features.securityKeyRemoval = securityKeyRemovalOwner
+	s.features.retainSecurityKeyRemovalHistory = c.RetainSecurityKeyRemovalHistory || securityKeyRemovalOwner != nil
 	if securityKeyCompletionOwner != nil {
 		s.features.securityKeyCompletion = securityKeyCompletionOwner
 	}
@@ -2775,6 +2786,13 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if owner := s.features.session; owner != nil && owner.familyCache != nil && owner.familyCache.history {
 		if err := (StoreSet{state: s}).requireSessionFamilyCacheMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.securityKeyRemoval != nil {
+		// Factor-management step-up proofs and removals wait for validated
+		// target CHECKs and the removal effect table.
+		if err := (StoreSet{state: s}).requireSecurityKeyRemovalMigrations(w); err != nil {
 			return err
 		}
 	}

@@ -65,7 +65,7 @@ func webauthnProtocolHistory(ctx context.Context) (migrationHistory, error) {
 // overlap identity_mfa_otp's version numbers, so they are no part of this
 // base. The base only validates the native sources; the history keeps just
 // the security-key suffix, whose steps and checksums do not depend on it.
-func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, stepUp bool) (migrationHistory, error) {
+func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, stepUp, removal bool) (migrationHistory, error) {
 	invalid := identity.InvalidInputError{Field: "reference_security_key_migrations"}
 	var prefix, references []migrations.Migration
 	for _, h := range catalog {
@@ -85,9 +85,18 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, step
 	var source migrations.Source = mfapg.SecurityKeyEnrollmentMigrationSource{Base: fixedMigrationSource(base), Version: securityKeyEnrollmentVersion}
 	source = mfapg.SecurityKeyFactorMigrationSource{Base: source, IndexVersion: securityKeyIndexVersion, Version: securityKeyFactorVersion}
 	source = mfapg.SecurityKeyActivationRequestMigrationSource{Base: source, Version: securityKeyActivationRequestVersion}
+	if removal && !stepUp {
+		return migrationHistory{}, invalid
+	}
 	if stepUp {
 		// Step-up proof storage follows the confirmed factors.
 		source = mfapg.SecurityKeyStepUpMigrationSource{Base: source, Version: securityKeyStepUpVersion}
+	}
+	if removal {
+		// Removal binds step-up proofs to a target factor, validates those
+		// CHECKs in a separate step, then adds its effect table.
+		source = mfapg.SecurityKeyStepUpTargetMigrationSource{Base: source, Version: securityKeyStepUpTargetVersion, ValidationVersion: securityKeyStepUpTargetValidateVersion}
+		source = mfapg.SecurityKeyFactorUpdateMigrationSource{Base: source, Version: securityKeyRemovalVersion}
 	}
 	full, err := source.Load(ctx)
 	if err != nil {
@@ -109,6 +118,13 @@ func securityKeyMFAHistory(ctx context.Context, catalog []migrationHistory, step
 	if stepUp {
 		h.owners[securityKeyStepUpVersion] = owner
 		h.guards = append(h.guards, migrationGuard{version: securityKeyStepUpVersion, schema: "identity_mfa", tables: []string{"security_key_factor_verifications"}})
+	}
+	if removal {
+		// Validation adds no object; readiness checks convalidated itself.
+		h.owners[securityKeyStepUpTargetVersion], h.owners[securityKeyStepUpTargetValidateVersion], h.owners[securityKeyRemovalVersion] = owner, owner, owner
+		h.guards = append(h.guards,
+			migrationGuard{version: securityKeyStepUpTargetVersion, schema: "identity_mfa", columns: []string{"security_key_factor_verifications.target_factor_id"}, constraints: []string{"security_key_factor_verifications.security_key_factor_verifications_one_record", "security_key_factor_verifications.security_key_factor_verifications_target_use", "security_key_factor_verifications.security_key_factor_verifications_target_format"}},
+			migrationGuard{version: securityKeyRemovalVersion, schema: "identity_mfa", tables: []string{"security_key_factor_update_effects"}})
 	}
 	return h, nil
 }
@@ -159,7 +175,7 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 		guards: []migrationGuard{{version: securityKeyWebAuthnVersion, schema: "webauthn", constraints: []string{"effects.effects_subject_namespace"}, constraintValue: "identity.mfa.security-key-assert-verify"}}})
 	// Selected step-up, or a retained history after deselection, keeps the
 	// proof storage the database installed.
-	factors, err := securityKeyMFAHistory(ctx, catalog, s.state.features.retainSecurityKeyStepUpHistory)
+	factors, err := securityKeyMFAHistory(ctx, catalog, s.state.features.retainSecurityKeyStepUpHistory, s.state.features.retainSecurityKeyRemovalHistory)
 	if err != nil {
 		return nil, err
 	}

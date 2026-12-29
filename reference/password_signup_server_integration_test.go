@@ -2870,7 +2870,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		} else if fixture.phone {
 			// The verified-phone owner offers the key; email login keeps TOTP.
 			configureReferenceSecurityKeyOwners(t, &c, origin, c.PasswordSignin.TOTP)
-		} else if fixture.adminReset {
+		} else if fixture.adminReset || fixture.removal {
 			// The key owner signs in with its key; the reset's administrator
 			// and approver sign in with TOTP, which administrative reset needs.
 			configureReferencePasswordMFA(t, &c, origin)
@@ -2881,6 +2881,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if fixture.organizationStepUp {
 			configureReferenceOrganizationSecurityKeyStepUp(t, &c, origin)
+		}
+		if fixture.removal {
+			configureReferenceSecurityKeyRemoval(t, &c, origin)
 		}
 	}
 	if extensions.adminMFARecoveryIssueHTTP {
@@ -4628,6 +4631,9 @@ END $$`); err != nil {
 	}
 	if extensions.securityKeys {
 		installReferenceSecurityKeyMFAHistory(t, ctx, f, stores)
+		if fixture := extensions.securityKeyAssertion; fixture != nil && fixture.removal {
+			proveReferenceSecurityKeyRemovalReadiness(t, ctx, f, features, fixture)
+		}
 	}
 	if witness := extensions.oauthDynamicRegistration; witness != nil {
 		witness.provisionAndCheckAdmission(t, ctx, c, deps, features, workerConfigs)

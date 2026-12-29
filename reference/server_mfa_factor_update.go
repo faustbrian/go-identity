@@ -25,14 +25,20 @@ type HTTPMFAFactorUpdateConfiguration struct {
 	RateNamespace  string
 	RateKey        [32]byte
 	// Empty selects rename only. Explicit Remove requires the selected native
-	// email-recovery owner; Replace requires native pending replacement and its
-	// URI/confirmation owners. Duplicates and unknown actions deny.
+	// email-recovery owner or SecurityKeyRemoval; Replace requires native
+	// pending replacement and its URI/confirmation owners. Duplicates and
+	// unknown actions deny.
 	Actions []mfa.FactorUpdateAction
+	// SecurityKeyRemoval routes security-key step-up proofs on this route to
+	// the selected SecurityKeys.Removal owner, as Remove only. It requires
+	// Remove among Actions.
+	SecurityKeyRemoval bool
 }
 
 type mfaFactorUpdateHTTPState struct {
 	config               HTTPMFAFactorUpdateConfiguration
 	proofs               auth.ReauthenticationSource
+	securityKeyProofs    auth.ReauthenticationSource
 	rate                 *identityhttp.KeyedSecretRateLimiter
 	now                  func() time.Time
 	revision             authorization.Revision
@@ -40,7 +46,7 @@ type mfaFactorUpdateHTTPState struct {
 	replacementCodeCount uint32
 }
 
-func composeMFAFactorUpdateHTTP(c StoreConfiguration, d ReferenceDependencies, owner *mfaEnrollmentState, rate *httpRateState) (*mfaFactorUpdateHTTPState, error) {
+func composeMFAFactorUpdateHTTP(c StoreConfiguration, d ReferenceDependencies, owner *mfaEnrollmentState, keys *mfapg.SecurityKeyFactorUpdateService, rate *httpRateState) (*mfaFactorUpdateHTTPState, error) {
 	if c.HTTPMFAFactorUpdate == nil {
 		return nil, nil
 	}
@@ -49,12 +55,12 @@ func composeMFAFactorUpdateHTTP(c StoreConfiguration, d ReferenceDependencies, o
 		return nil, invalid
 	}
 	h := *c.HTTPMFAFactorUpdate
-	if len(h.Actions) > 3 {
+	if len(h.Actions) > 3 || h.SecurityKeyRemoval && (keys == nil || !slices.Contains(h.Actions, mfa.Remove)) {
 		return nil, invalid
 	}
 	h.Actions = slices.Clone(h.Actions)
 	for i, action := range h.Actions {
-		if action != mfa.Rename && action != mfa.Remove && action != mfa.Replace || slices.Contains(h.Actions[:i], action) || action == mfa.Remove && !owner.manage.RemovalConfigured() || action == mfa.Replace && (!owner.manage.ReplacementConfigured() || owner.uri == nil || owner.confirm == nil || c.MFAEnrollment.FactorManagement.Replacement == nil) {
+		if action != mfa.Rename && action != mfa.Remove && action != mfa.Replace || slices.Contains(h.Actions[:i], action) || action == mfa.Remove && !owner.manage.RemovalConfigured() && !h.SecurityKeyRemoval || action == mfa.Replace && (!owner.manage.ReplacementConfigured() || owner.uri == nil || owner.confirm == nil || c.MFAEnrollment.FactorManagement.Replacement == nil) {
 			return nil, invalid
 		}
 	}
@@ -80,6 +86,15 @@ func composeMFAFactorUpdateHTTP(c StoreConfiguration, d ReferenceDependencies, o
 	if slices.Contains(h.Actions, mfa.Replace) {
 		state.replacementCodeCount = c.MFAEnrollment.FactorManagement.Replacement.RecoveryCodes
 	}
+	if h.SecurityKeyRemoval {
+		step := c.SecurityKeys.StepUp.Native
+		if state.securityKeyProofs, err = mfapg.NewSecurityKeyFactorVerificationSource(d.PostgreSQL, min(step.MaximumDuration, c.MFAEnrollment.Native.MaximumDuration)); err != nil {
+			return nil, invalid
+		}
+		// The route checks proof age before the owner; the removal's own
+		// bound is the stricter of the two.
+		state.maximumAge = min(state.maximumAge, c.SecurityKeys.Removal.MaximumAge)
+	}
 	return state, nil
 }
 
@@ -96,7 +111,15 @@ func (s *Server) mfaFactorUpdateHTTPConfig(network identityhttp.NetworkConfig, f
 		return nil, identity.InvalidInputError{Field: "reference_http_mfa_factor_update"}
 	}
 	sessions := s.state.features.session
-	return &mfahttp.FactorUpdateConfig{Network: network, Sessions: sessions.reader, Proofs: h.proofs, Service: owner, Rate: h.rate, Cookie: sessions.config.Cookie, TrustedOrigins: h.config.TrustedOrigins, PolicyRevision: h.revision, Now: h.now, MaximumDuration: h.timeout, MaximumAge: h.maximumAge, Actions: h.config.Actions, ReplacementCodeCount: h.replacementCodeCount}, nil
+	config := &mfahttp.FactorUpdateConfig{Network: network, Sessions: sessions.reader, Proofs: h.proofs, Service: owner, Rate: h.rate, Cookie: sessions.config.Cookie, TrustedOrigins: h.config.TrustedOrigins, PolicyRevision: h.revision, Now: h.now, MaximumDuration: h.timeout, MaximumAge: h.maximumAge, Actions: h.config.Actions, ReplacementCodeCount: h.replacementCodeCount}
+	if h.config.SecurityKeyRemoval {
+		keys, err := f.MFASecurityKeyFactorManagement()
+		if err != nil {
+			return nil, err
+		}
+		config.SecurityKeys, config.SecurityKeyProofs = keys, h.securityKeyProofs
+	}
+	return config, nil
 }
 
 // Format redacts borrowed rate keys and deployment policy.
