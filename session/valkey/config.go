@@ -299,9 +299,16 @@ func (c *Cache) client(ctx context.Context) (valkey.Client, error) {
 			if e != nil {
 				return nil, e
 			}
+			hooks := loadInterleavings()
+			if hooks != nil && hooks.afterDial != nil {
+				hooks.afterDial(sockets)
+			}
 			if !sockets.add(raw) {
 				_ = raw.Close()
 				return nil, ErrUnavailable
+			}
+			if hooks != nil && hooks.registered != nil {
+				hooks.registered(raw)
 			}
 			if deadline, ok := ctx.Deadline(); ok {
 				if e = raw.SetDeadline(deadline); e != nil {

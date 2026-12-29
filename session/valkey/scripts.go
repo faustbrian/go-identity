@@ -95,6 +95,9 @@ func (c *Cache) run(ctx context.Context, mode, marker string, entries, args []st
 	if err != nil {
 		return nil, issuedFailure(mode, "command", err)
 	}
+	if hooks := loadInterleavings(); hooks != nil && hooks.commandDone != nil {
+		hooks.commandDone()
+	}
 	if bounded.Err() != nil {
 		return nil, issuedFailure(mode, "command-context", bounded.Err())
 	}

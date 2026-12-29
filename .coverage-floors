@@ -63,5 +63,5 @@ risk/postgres = 80
 risk/valkey = 100
 session = 86
 session/postgres = 68
-session/valkey = 98
+session/valkey = 100
 username = 98
