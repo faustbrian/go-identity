@@ -477,7 +477,11 @@ type signupGraphExtensions struct {
 	anonymizeDeliveryCompletion bool
 	// anonymizeOTPCompletion selects the identity/otp completion and its
 	// owner application, applied before the settlement sweep.
-	anonymizeOTPCompletion          bool
+	anonymizeOTPCompletion bool
+	// anonymizeOTPOrigins erases the anonymous phone sign-in challenge an
+	// origin links to the user through the OTP completion, outside the
+	// settlement sweep.
+	anonymizeOTPOrigins             bool
 	anonymizeAbsentLocalePreference bool
 
 	anonymizeNativeTOTPFactorErasure                bool
@@ -1225,6 +1229,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.expiredDeliveryProof = extensions.anonymizeExpiredDelivery
 	f.deliveryCompletionProof = extensions.anonymizeDeliveryCompletion
 	f.otpCompletionProof = extensions.anonymizeOTPCompletion
+	f.otpOriginProof = extensions.anonymizeOTPOrigins
 	if extensions.anonymizeDeliveryCompletion {
 		f.deliveryCompletionReceipt = &referenceDeliveryReceiptProof{permit: new(bool)}
 	}
@@ -1709,7 +1714,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceUsernameSigninCaptchaPolicy{checks: &captcha.checks}
 	}
 	if extensions.phonePassword || extensions.phoneOTP != "" {
-		selectedAuthorization = referencePhoneSigninPolicy{}
+		selectedAuthorization = referencePhoneSigninPolicy{anonymization: userAnonymizationPolicy}
 	}
 	if extensions.phoneSigninCaptcha != nil {
 		selectedAuthorization = referencePhoneSigninCaptchaPolicy{checks: &extensions.phoneSigninCaptcha.checks}
@@ -2506,6 +2511,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferencePasskeyTOTP(t, &c)
 		if extensions.anonymizePhoneResetCompletionOutputs {
 			c.Passkey.SessionPredecessor = "session_issuances_purpose_phone_password_v1"
+		}
+		if extensions.anonymizeOTPOrigins {
+			// The phone OTP sign-in's issuance purpose precedes passkey's.
+			c.Passkey.SessionPredecessor = "session_issuances_purpose_phone_otp_v1"
 		}
 		if extensions.passkeyTOTPManagement {
 			c.Passkey.SessionManagement = &reference.PasskeySessionManagementConfiguration{Transport: session.CredentialCookie, TOTP: true}
@@ -4571,6 +4580,9 @@ END $$`); err != nil {
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
 	}
+	if extensions.anonymizeOTPOrigins {
+		f.otpOriginStores, f.otpOriginModules = stores, modules
+	}
 	if fixture := extensions.oneTapProviderEpoch; fixture != nil {
 		fixture.initialize(t, ctx, c, deps)
 	}
@@ -6438,12 +6450,17 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferenceDeviceReadiness(t, ctx, server, f.pool)
 	}
 	if extensions.phoneOTP != "" {
-		const rename = `ALTER TABLE session_store.session_issuances RENAME CONSTRAINT session_issuances_purpose_phone_otp_v1 TO phone_otp_fixture_missing`
-		if _, err := f.pool.Raw().Exec(ctx, rename); err != nil {
+		// Probe the installed final purpose constraint: a passkey history
+		// composed after phone OTP replaces the phone OTP one with its own.
+		final := "session_issuances_purpose_phone_otp_v1"
+		if c.Passkey != nil && c.Passkey.Standalone == nil {
+			final = "session_issuances_purpose_passkey_v1"
+		}
+		if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE session_store.session_issuances RENAME CONSTRAINT `+final+` TO phone_otp_fixture_missing`); err != nil {
 			t.Fatal(err)
 		}
 		missing := server.Readiness(ctx)
-		if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE session_store.session_issuances RENAME CONSTRAINT phone_otp_fixture_missing TO session_issuances_purpose_phone_otp_v1`); err != nil {
+		if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE session_store.session_issuances RENAME CONSTRAINT phone_otp_fixture_missing TO `+final); err != nil {
 			t.Fatal(err)
 		}
 		if missing.Ready || !server.Readiness(ctx).Ready {

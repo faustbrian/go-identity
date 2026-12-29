@@ -22,11 +22,19 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-type referencePhoneSigninPolicy struct{}
+// referencePhoneSigninPolicy admits the phone sign-in actions. With
+// anonymization composed it delegates the anonymization actions to that
+// graph's policy, as the phone reset policy does.
+type referencePhoneSigninPolicy struct {
+	anonymization *referenceUserAnonymizationPolicy
+}
 
-func (referencePhoneSigninPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+func (p referencePhoneSigninPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return authorization.Decision{}, err
+	}
+	if p.anonymization != nil && (c.Request.Action == identity.UserAnonymizeOperation || c.Request.Action == authorization.Action(identity.UserAnonymizeSettleOperation().OperationID)) {
+		return p.anonymization.Decide(ctx, c)
 	}
 	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectUser && (c.Request.Action == "identity.phone.remove" || c.Request.Action == "identity.phone.remove.recover") {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil

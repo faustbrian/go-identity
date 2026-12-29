@@ -58,6 +58,13 @@ type liveStores struct {
 	// otpCompletionProof completes identity/otp and applies its owner record
 	// before the settlement sweep.
 	otpCompletionProof bool
+	// otpOriginProof erases the user's origin-linked anonymous OTP challenges
+	// through the OTP completion after admission.
+	otpOriginProof bool
+	// otpOriginStores and otpOriginModules re-apply the graph's migrations in
+	// the origin proof's upgrade from a predecessor at erasure v2.
+	otpOriginStores  reference.StoreSet
+	otpOriginModules []reference.ModuleID
 	// deliveryCompletionReceipt records the provider receipt that settles the
 	// target's in-flight signup message before the completion.
 	deliveryCompletionReceipt             *referenceDeliveryReceiptProof

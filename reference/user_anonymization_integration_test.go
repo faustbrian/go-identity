@@ -552,6 +552,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
 		proveReferenceLocaleDoesNotUseMFASession(t, ctx, features, target, locale.changes[1])
 	}
+	if f.otpOriginProof {
+		seedReferenceAnonymousPhoneOrigin(t, ctx, f, client, url, origin, target.user)
+	}
 	policy.admin, policy.target = actor.user, target.user
 	if c.UserAnonymization.EnableUpdateSnapshotSweep && c.UserAnonymization.SessionCompletion == nil {
 		updates.freeze(t, ctx, f, target.user, actor.user)
@@ -1006,6 +1009,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	proveReferenceAuthorizationAnonymization(t, ctx, f, features, result)
 	proveReferenceAuditAnonymization(t, ctx, f, features, result)
+	if f.otpOriginProof {
+		proveReferenceOTPOriginErasure(t, ctx, f, features, result)
+	}
 	if settlementJourney {
 		if f.deliveryCompletionProof {
 			// The delivery consumer completes once every payload is erased,

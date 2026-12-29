@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- With the OTP anonymization completion composed, Reference now installs the
+  native OTP delivery origins (namespace `identity_otp_delivery_origins`)
+  and the origin erasure as erasure step 3, so anonymizing a user also
+  erases the anonymous phone sign-in challenges sent to them. A database at
+  erasure step 2 applies both forward-only; until ReferenceMigrationApply
+  installs them, readiness reports not ready.
+
 - Document the velocity prune as an operator obligation: Reference runs no
   background loop, so the deployment must call
   `VelocityRetentionWorker.Prune` for every velocity tenant on a schedule

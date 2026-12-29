@@ -111,8 +111,38 @@ func (f *featureState) registerOTPConsumer(name string, composed bool, recoverer
 	}
 }
 
+// UserAnonymizationOTPDeliveryOriginsMigrationNamespace owns the native OTP
+// delivery origins, composed with the OTP anonymization completion.
+const UserAnonymizationOTPDeliveryOriginsMigrationNamespace = "identity_otp_delivery_origins"
+
+// migration is the erasure history: the erasure and its validation, then
+// the origin erasure, which needs the delivery origins installed first.
 func (n *userAnonymizationOTPState) migration(ctx context.Context) ([]migrations.Migration, error) {
-	return (otppg.UserAnonymizeErasureMigrationSource{Schema: n.schema, Version: 1}).Load(ctx)
+	steps, err := (otppg.UserAnonymizeErasureMigrationSource{Schema: n.schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Installed databases hold the origin erasure at version 3. A change to
+	// the erasure's step count must not silently renumber it.
+	if len(steps) != 2 {
+		return nil, identity.UnavailableError{}
+	}
+	origin, err := (otppg.UserAnonymizeOriginErasureMigrationSource{Schema: n.schema, Version: 3}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(steps, origin...), nil
+}
+
+// originsMigration records each native send's recipient, so the erasure
+// reaches the subject-less challenges of anonymous sign-in. It installs
+// before the erasure history.
+func (n *userAnonymizationOTPState) originsMigration(ctx context.Context) ([]migrations.Migration, error) {
+	return (otppg.UserAnonymizeDeliveryOriginsMigrationSource{Schema: n.schema, Version: 1}).Load(ctx)
+}
+
+func otpDeliveryOriginsStorageGuard(schema string) migrationGuard {
+	return migrationGuard{version: 1, schema: schema, tables: []string{"user_anonymize_delivery_origins"}, functions: []string{"guard_delivery_origin"}}
 }
 
 func otpCompletionStorageGuards(schema string) []migrationGuard {

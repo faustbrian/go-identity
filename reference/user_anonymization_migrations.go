@@ -501,6 +501,11 @@ func (s StoreSet) userAnonymizationMigrationCatalog(ctx context.Context, catalog
 		appendOwned("identity_session_anonymization_completion", "identity/session/postgres", steps, sessionCompletionStorageGuard(n.sessionCompletionSchema))
 	}
 	if otp := s.state.features.userAnonymizationOTP; otp != nil {
+		origins, err := otp.originsMigration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		appendOwned(UserAnonymizationOTPDeliveryOriginsMigrationNamespace, "identity/otp/postgres", origins, otpDeliveryOriginsStorageGuard(otp.schema))
 		steps, err := otp.migration(ctx)
 		if err != nil {
 			return nil, err
