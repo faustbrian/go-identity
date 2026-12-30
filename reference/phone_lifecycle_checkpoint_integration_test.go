@@ -3,6 +3,7 @@
 package reference_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/reference"
+	"github.com/jackc/pgx/v5"
 )
 
 // proveReferencePhoneLifecycleCheckpoint runs the native identity/phone
@@ -158,6 +160,17 @@ func proveReferencePhoneLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	if err != nil || replay.ContentDigest != first.ContentDigest || replay.RetiredCount != 1 || replay.HistoryCount != 2 || replay.Acknowledgement.Record() != first.Acknowledgement.Record() {
 		t.Fatal("exact retry lost the original phone result", err)
 	}
+	// The synthetic SMS factor proved the pending refusal; remove it so no
+	// genuine MFA owner meets a factor with no enrollment behind it (the MFA
+	// output sweep refuses such an original as unproved).
+	for _, statement := range []string{
+		`DELETE FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`,
+		`DELETE FROM identity_mfa.factor_references WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND method='otp'`,
+	} {
+		if tag, err := f.pool.Raw().Exec(ctx, statement, tenant, target, factor); err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("remove the synthetic SMS factor", err)
+		}
+	}
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1,privacy_epoch=privacy_epoch+1 WHERE tenant_id=$1 AND user_id=$2`, tenant, target); err != nil {
 		t.Fatal(err)
 	}
@@ -283,10 +296,22 @@ func installReferencePhoneLifecycleSMSFactor(t *testing.T, ctx context.Context, 
 		}
 	}
 	const factor = "UGhvbmVMaWZlY3ljbGVTTQ"
+	// The factor's creating command is a dedicated committed enable command,
+	// never a real enrollment's: borrowing one would attach this synthetic
+	// factor to that enrollment's original (and, if the enrollment created an
+	// OTP factor, collide with it).
+	command := bytes.Repeat([]byte{0x5c}, 16)
+	if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ VALUES($1,$2,'identity.mfa.enable',decode(repeat('5c',32),'hex'),1,decode('a0','hex'));
+INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,attempt,lease_owner,lease_until,heartbeat_at,created_at,updated_at,result_version,terminal_class,result,terminal_at)
+ VALUES($1,$2,'identity.mfa.enable','committed',1,1,$1,now(),now(),now(),now(),1,'committed',decode('a0','hex'),now())`,
+		pgx.QueryExecModeSimpleProtocol, command, tenant); err != nil {
+		t.Fatal("the SMS factor fixture's own enable command", err)
+	}
 	tag, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity_mfa.otp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,identifier_id,identifier_version,verification_version,created_command_id,created_purpose,created_at,enrollment_expires_at)
- SELECT i.tenant_id,i.user_id,$3::text,1,1,1,'sms',i.identifier_id,i.version,i.verification_version,c.command_id,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '10 minutes'
- FROM identity.identifiers i, LATERAL (SELECT command_id FROM identity.commands WHERE tenant_id=$1::text AND purpose='identity.mfa.enable' ORDER BY command_id LIMIT 1) c
- WHERE i.tenant_id=$1::text AND i.user_id=$2::text AND i.identifier_id='email-lifecycle-phone-control'`, tenant, target, factor)
+ SELECT i.tenant_id,i.user_id,$3::text,1,1,1,'sms',i.identifier_id,i.version,i.verification_version,$4::bytea,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '10 minutes'
+ FROM identity.identifiers i
+ WHERE i.tenant_id=$1::text AND i.user_id=$2::text AND i.identifier_id='email-lifecycle-phone-control'`, tenant, target, factor, command)
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("pending SMS factor fixture", err)
 	}

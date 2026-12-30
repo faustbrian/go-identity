@@ -29,7 +29,7 @@ const referenceEmailLifecycleCheckpointTest = "TestReferencePostgresEmailAnonymi
 
 func selectedReferenceEmailLifecycleCheckpoint(t *testing.T) bool {
 	return t.Name() == referenceEmailLifecycleCheckpointTest || t.Name() == referenceUserAnonymizationSettlementTest ||
-		t.Name() == referenceUserAnonymizationSettlementNeverComposedTest
+		t.Name() == referenceUserAnonymizationSettlementNeverComposedTest || t.Name() == referenceUserAnonymizationMFASettlementTest
 }
 
 func TestReferencePostgresEmailAnonymizationLifecycleCheckpoint(t *testing.T) {
@@ -49,7 +49,16 @@ func configureReferenceEmailLifecycleCheckpointCounters(t *testing.T, c *referen
 		}
 		config.CommandCounters, config.PolicyVersion = &counter, admitted.PolicyVersion
 	}
+	// Every owner that charges an MFA operation binds this one counter set:
+	// two owners of one operation under different key material are refused
+	// by the counter key history at their second charge.
 	bind(&c.MFAEnrollment.Native.Counters, "identity.mfa.enable")
+	if c.MFAOTPEnrollment != nil {
+		bind(&c.MFAOTPEnrollment.Native.Counters, "identity.mfa.enable")
+	}
+	if c.PasswordSignin.OTP != nil {
+		bind(&c.PasswordSignin.OTP.Counters, "identity.mfa.otp-send")
+	}
 	if c.PasswordSignin.TOTP != nil {
 		bind(&c.PasswordSignin.TOTP.Counters, "identity.mfa.totp-verify")
 	}

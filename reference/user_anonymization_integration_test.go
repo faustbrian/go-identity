@@ -83,12 +83,11 @@ const (
 	referenceUserAnonymizationMFASettlementTest           = "TestReferencePostgresUserAnonymizationMFASettlement"
 )
 
-// TestReferencePostgresUserAnonymizationMFASettlement runs the settlement
-// journey on a graph that also composes the MFA owners (material cleanup and
-// completion): they apply the identity/mfa consumer alongside the password,
+// TestReferencePostgresUserAnonymizationMFASettlement commits a settlement
+// on the settlement graph that also composes the MFA owners (material cleanup
+// and completion): they apply identity/mfa alongside the email, password,
 // session, risk, otp, passkey, WebAuthn, delivery, authorization and audit
-// owners, so the sweep finds only identity/email open. It leaves out the
-// email lane, whose own settlement rows above apply identity/email.
+// owners, so the sweep settles with no composed consumer left open.
 func TestReferencePostgresUserAnonymizationMFASettlement(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
@@ -96,7 +95,8 @@ func TestReferencePostgresUserAnonymizationMFASettlement(t *testing.T) {
 		anonymizePasswordCompletion: true, anonymizeRisk: true,
 		anonymizeSessionCompletion: true,
 		anonymizeOTPCompletion:     true,
-		activeStepUp:               true, regeneration: true, anonymizeMFAMaterialCleanup: true, anonymizeMFACompletion: true,
+		emailManagementResend:      true, emailChangeCase: "graph",
+		activeStepUp: true, regeneration: true, anonymizeMFAMaterialCleanup: true, anonymizeMFACompletion: true,
 	}, true)
 }
 
@@ -1074,6 +1074,12 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 			proveReferenceRiskAnonymization(t, ctx, f, features, result, c)
 		}
 		// The settlement journey sweeps after every owner proof above.
+		if mfaSettlement {
+			// The MFA material block pointed the policy at its independent OTP
+			// target; the sweep's service account may settle only the
+			// journey's own target.
+			policy.target = result.Binding.UserID
+		}
 		proveReferenceUserAnonymizationSettlement(t, ctx, f, features, result)
 	}
 }
@@ -1174,17 +1180,15 @@ func proveReferenceUserAnonymizationSettlement(t *testing.T, ctx context.Context
 	}
 	// missingOwners is an explicit, sorted allowlist of composed consumers
 	// still open in this graph: an owner whose proof does not yet compose
-	// with this graph's (mfa; email in the MFA settlement row). It must equal
+	// with this graph's (mfa; none in the MFA settlement row). It must equal
 	// the composed
 	// but unapplied set exactly, so it can only shrink: a pinned consumer
 	// that its real worker now applies, or that this graph stops composing,
 	// fails here until its commit removes it. An empty list asserts settled.
 	missingOwners := []string{"identity/mfa"}
 	if t.Name() == referenceUserAnonymizationMFASettlementTest {
-		// This graph applies identity/mfa through its own owners. It leaves
-		// out the email lane, whose consumer the base graph still composes;
-		// the email settlement rows above apply identity/email.
-		missingOwners = []string{"identity/email"}
+		// This graph applies identity/mfa through its own owners too.
+		missingOwners = []string{}
 	}
 	if !pending || len(first.Settled) != 0 || len(first.Failed) != 0 {
 		t.Fatal("an open closure did not stay pending in the sweep", composed, blocked, first.Failed)
