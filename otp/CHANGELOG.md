@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `SigninResult.MFAContinuationBindings`: the same validation as
+  `ValidateMFAContinuation`, returning the validated continuation scope and
+  proof so transport never reads unvalidated bindings.
 - Add `NewDecoyChallenge`: an issued challenge for a suppressed send whose
   random code is discarded at once, so nothing can verify it.
 - Add `SigninDeniedError`, wrapping `identity.NotCommittedError`, for a

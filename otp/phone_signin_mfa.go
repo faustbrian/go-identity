@@ -67,27 +67,37 @@ func NewMFASigninResult(issuance session.IssueResult, recovery SigninRecovery, c
 // not inferred to be partial authentication. Validation is not current authority
 // or transport permission; the native owner authenticates durable provenance.
 func (r SigninResult) ValidateMFAContinuation() error {
+	_, _, err := r.MFAContinuationBindings()
+	return err
+}
+
+// MFAContinuationBindings validates r exactly as ValidateMFAContinuation does
+// and returns the validated continuation scope and proof custody, so trusted
+// transport never reads unvalidated bindings. A replayed result returns a zero
+// proof. Any refusal returns zero values and ErrInvalidAttempt. It reveals,
+// consumes and reauthenticates nothing.
+func (r SigninResult) MFAContinuationBindings() (mfa.ContinuationSpec, capability.Proof, error) {
 	b, err := r.Recovery.Bindings()
 	i := r.Issuance
 	if err != nil || i.CommandID != b.Attempt.CommandID || i.CommitOutcome != identity.CommitOutcomeCommitted || i.RetryAfter != 0 || !i.DeliveryValidUntil.IsZero() {
-		return ErrInvalidAttempt
+		return mfa.ContinuationSpec{}, capability.Proof{}, ErrInvalidAttempt
 	}
 	if r.SessionID != "" || i.Session != (session.Session{}) || i.Token != (session.Token{}) || r.CSRFToken != (session.CSRFToken{}) || !reflect.DeepEqual(i.Cookie, http.Cookie{}) {
-		return ErrInvalidAttempt
+		return mfa.ContinuationSpec{}, capability.Proof{}, ErrInvalidAttempt
 	}
-	switch next := r.Continuation.(type) {
-	case MFASigninContinuation:
-		continuation, proof, err := next.Bindings()
-		if err != nil || i.Replayed && proof != (capability.Proof{}) {
-			return ErrInvalidAttempt
-		}
-		scope, err := continuation.Bindings()
-		if err != nil || scope.TenantID != b.Attempt.TenantID || string(scope.PrimaryProofID) != string(b.Attempt.CommandID) || scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" || scope.State != mfa.Pending {
-			return ErrInvalidAttempt
-		}
-		return nil
+	next, ok := r.Continuation.(MFASigninContinuation)
+	if !ok {
+		return mfa.ContinuationSpec{}, capability.Proof{}, ErrInvalidAttempt
 	}
-	return ErrInvalidAttempt
+	continuation, proof, err := next.Bindings()
+	if err != nil || i.Replayed && proof != (capability.Proof{}) {
+		return mfa.ContinuationSpec{}, capability.Proof{}, ErrInvalidAttempt
+	}
+	scope, err := continuation.Bindings()
+	if err != nil || scope.TenantID != b.Attempt.TenantID || string(scope.PrimaryProofID) != string(b.Attempt.CommandID) || scope.VerificationCommandID != "" || scope.PasskeyCommandID != "" || scope.State != mfa.Pending {
+		return mfa.ContinuationSpec{}, capability.Proof{}, ErrInvalidAttempt
+	}
+	return scope, proof, nil
 }
 
 // Format redacts continuation scope and proof custody for every formatting verb.
