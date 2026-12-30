@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Account-set select-active, enroll and rebind answer
+  `session.ErrInvalidToken` with 400 `invalid_request` instead of 503
+  `unavailable`. That covers a malformed account-set slot cookie, so a
+  browser fixes its input instead of retrying, and the same error
+  returned by an owner callback such as rebind's ReadMember.
+
 - **Breaking:** the deletion request and confirm routes answer an outcome
   that may have committed with 503
   `{"commitOutcome":"unknown","error":"unavailable"}` instead of 202, like

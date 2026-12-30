@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-- http/session account-set select-active, enroll and rebind answer
-  `session.ErrInvalidToken` with 400 `invalid_request` instead of 503
-  `unavailable`. That covers a malformed account-set slot cookie, so a
-  browser fixes its input instead of retrying, and the same error
-  returned by an owner callback such as rebind's ReadMember.
-
 - **Breaking:** 30 key holders that redacted only through a pointer now
   redact by value too. Format, LogValue and the JSON and text refusals
   move to value receivers, so a copied value no longer prints or encodes
