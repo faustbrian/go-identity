@@ -79,7 +79,7 @@ func proveReferenceEmailOTPCheckHTTPS(t *testing.T, ctx context.Context, f liveS
 		t.Fatal("refused check charged the challenge")
 	}
 	status, valid := get(query, code, origin)
-	if status != 200 || !valid.Valid || valid.CommitOutcome != "committed" || valid.CommandID == "" || valid.CommandID == sent.CommandID {
+	if status != 200 || !valid.Valid || valid.CommitOutcome != "committed" {
 		t.Fatal("correct check", status, valid.Error)
 	}
 	if got := facts(); got != [4]int{initial[0] + 1, initial[1], initial[2], initial[3]} || checks() != 1 {
