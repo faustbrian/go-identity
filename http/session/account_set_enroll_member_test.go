@@ -162,6 +162,11 @@ func TestAccountSetEnrollmentByMemberBindsCallerSlot(t *testing.T) {
 		{"elapsed container", func() { readExpires = fixture.config.Now() }, request("1", true), http.StatusServiceUnavailable, "unavailable"},
 		{"caller slot not a member", nil, request("2", true), http.StatusForbidden, "enrollment_denied"},
 		{"caller slot cookie absent", nil, request("1", false), http.StatusForbidden, "enrollment_denied"},
+		{"caller slot cookie malformed", nil, func() *http.Request {
+			r := request("1", false)
+			r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: "not-a-token"})
+			return r
+		}(), http.StatusBadRequest, "invalid_request"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			readSet, readExpires, readErr = before, expires, nil

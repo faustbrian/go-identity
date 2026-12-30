@@ -169,6 +169,14 @@ func TestAccountSetSelectionRefusesEveryUnprovenPath(t *testing.T) {
 		{"target not a member", nil, request(nil, "stranger-session"), 403, "selection_denied", "none", "", 0},
 		{"caller cookie absent", nil, request(withoutCookie("__Host-identity-account-slot-1"), "target-session"), 403, "selection_denied", "none", "", 0},
 		{"target cookie absent", nil, request(withoutCookie("__Host-identity-account-slot-2"), "target-session"), 403, "selection_denied", "none", "", 0},
+		{"malformed caller cookie", nil, request(func(r *http.Request) {
+			withoutCookie("__Host-identity-account-slot-1")(r)
+			r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: "not-a-token"})
+		}, "target-session"), 400, "invalid_request", "none", "", 0},
+		{"malformed target cookie", nil, request(func(r *http.Request) {
+			withoutCookie("__Host-identity-account-slot-2")(r)
+			r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-2", Value: "not-a-token"})
+		}, "target-session"), 400, "invalid_request", "none", "", 0},
 		{"receipt for another actor", func() { result.Receipt.Binding.ActorID = "target-user" }, request(nil, "target-session"), 503, "unavailable", "none", "", 1},
 		{"native conflict outcome", func() {
 			receipt := committed().Receipt

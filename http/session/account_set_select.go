@@ -353,7 +353,8 @@ func accountSetSelectionStatus(outcome identity.CommitOutcome, err error) (int, 
 		return http.StatusForbidden, "selection_denied"
 	case errors.Is(err, session.ErrSessionSetConflict):
 		return http.StatusConflict, "conflict"
-	case errors.Is(err, identityhttp.ErrInvalidInput), errors.Is(err, session.ErrInvalidInput):
+	case errors.Is(err, identityhttp.ErrInvalidInput), errors.Is(err, session.ErrInvalidInput), errors.Is(err, session.ErrInvalidToken):
+		// A slot cookie that is not a canonical token is the client's error.
 		return http.StatusBadRequest, "invalid_request"
 	}
 	return http.StatusServiceUnavailable, "unavailable"

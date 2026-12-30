@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- http/session account-set select-active and enroll answer a malformed
+  account-set slot cookie with 400 `invalid_request` instead of 503
+  `unavailable`, so a browser fixes its input instead of retrying.
+
 - **Breaking:** 30 key holders that redacted only through a pointer now
   redact by value too. Format, LogValue and the JSON and text refusals
   move to value receivers, so a copied value no longer prints or encodes
