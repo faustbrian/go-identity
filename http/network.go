@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	identityidentifier "github.com/faustbrian/go-identifier/v2"
@@ -29,7 +30,7 @@ const (
 // TenantHost binds one exact canonical host to a tenant. Host has no port;
 // DNS names are lowercase UTS46 ASCII, IPv4 is canonical dotted decimal and
 // IPv6 is canonical bracketed text. Noncanonical configuration is rejected,
-// not silently merged. TenantID is nonempty, case-sensitive and <=128 UTF-8 bytes.
+// not silently merged. TenantID is nonempty, case-sensitive and <=128 UTF-8 bytes without control runes.
 type TenantHost struct {
 	Host     string
 	TenantID identity.TenantID
@@ -175,8 +176,10 @@ func networkTenant(tenant identity.TenantID) bool {
 	if len(tenant) == 0 || len(tenant) > 128 || !utf8.ValidString(string(tenant)) {
 		return false
 	}
+	// The native requests bound a tenant with unicode.IsControl, so a C1
+	// control admitted here would refuse every request instead.
 	for _, r := range tenant {
-		if r < 32 || r == 127 {
+		if unicode.IsControl(r) {
 			return false
 		}
 	}

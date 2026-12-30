@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
@@ -228,6 +229,12 @@ func TestNetworkConstructionBounds(t *testing.T) {
 		func(c *identityhttp.NetworkConfig) { c.TenantHosts[0].TenantID = "\xff" },
 		func(c *identityhttp.NetworkConfig) { c.TenantHosts[0].TenantID = "private\nvalue" },
 		func(c *identityhttp.NetworkConfig) { c.TenantHosts[0].TenantID = "private\x7fvalue" },
+		func(c *identityhttp.NetworkConfig) { c.TenantHosts[0].TenantID = "private\u0080value" },
+		func(c *identityhttp.NetworkConfig) { c.TenantHosts[0].TenantID = "private\u0085value" },
+		func(c *identityhttp.NetworkConfig) { c.TenantHosts[0].TenantID = "private\u009fvalue" },
+		func(c *identityhttp.NetworkConfig) {
+			c.TenantHosts[0].TenantID = identity.TenantID(strings.Repeat("t", 129))
+		},
 	} {
 		config := networkConfig()
 		change(&config)
@@ -397,5 +404,20 @@ func TestNetworkDirectIgnoresForwarding(t *testing.T) {
 	var invalid identityhttp.DecodeError
 	if !errors.As(err, &invalid) || facts.Valid() {
 		t.Fatal("unknown host produced realm authority")
+	}
+}
+
+func TestNetworkTenantAdmitsTheRequestBound(t *testing.T) {
+	for _, tenant := range []identity.TenantID{identity.TenantID(strings.Repeat("t", 128)), "tenant-\u00e4", "tenant-\u00a0"} {
+		config := networkConfig()
+		config.TenantHosts[0].TenantID = tenant
+		resolver, err := identityhttp.NewNetworkResolver(config)
+		if err != nil || resolver == nil {
+			t.Fatal("a tenant within the request bound was refused", tenant, err)
+		}
+		facts, err := resolver.Resolve(networkRequest("198.51.100.7:1234", "tenant.example", ""))
+		if err != nil || facts.TenantID() != tenant || facts.Realm() != identityhttp.RealmTenant {
+			t.Fatal("an admitted tenant was not resolved exactly", tenant, err)
+		}
 	}
 }
