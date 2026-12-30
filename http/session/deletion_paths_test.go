@@ -70,6 +70,15 @@ func TestDeletionRoutesRefuseEachStageBeforeOrAtAdmission(t *testing.T) {
 			r.Header.Del("Cookie")
 			r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: "not-a-token"})
 		}, 400, "invalid_request", "", "", 0},
+		{"request bearer", false, deletionProofBody, nil, func(r *http.Request) { r.Header.Set("Authorization", "Bearer unused") }, 400, "invalid_request", "", "", 0},
+		{"request duplicate cookie", false, deletionProofBody, nil, func(r *http.Request) { r.Header.Add("Cookie", r.Header.Get("Cookie")) }, 400, "invalid_request", "", "", 0},
+		{"request missing synchronizer", false, deletionProofBody, nil, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, 403, "origin_or_csrf_denied", "", "", 0},
+		{"confirm foreign Origin", true, `{"confirmationToken":"t"}`, nil, func(r *http.Request) { r.Header.Set("Origin", "https://other.example") }, 403, "origin_or_csrf_denied", "", "", 0},
+		{"request missing retry key", false, deletionProofBody, nil, func(r *http.Request) { r.Header.Del("Idempotency-Key") }, 400, "invalid_request", "", "", 0},
+		{"request extra field", false, strings.TrimSuffix(deletionProofBody, "}") + `,"reason":"x"}`, nil, nil, 400, "invalid_request", "", "", 0},
+		{"request proof not an object", false, `{"proof":"AgICAgICAgICAgICAgICAg"}`, nil, nil, 400, "invalid_request", "", "", 0},
+		{"confirm retry key", true, `{"confirmationToken":"t"}`, nil, func(r *http.Request) { r.Header.Set("Idempotency-Key", "Deletion-Key.1") }, 400, "invalid_request", "", "", 0},
+		{"confirm empty token", true, `{"confirmationToken":""}`, nil, nil, 400, "invalid_request", "", "", 0},
 		{"request zero proof instant", false, strings.Replace(deletionProofBody, `"issuedAt":"2026-12-23T12:00:00Z"`, `"issuedAt":"0001-01-01T00:00:00Z"`, 1), nil, nil, 400, "invalid_request", "", "", 0},
 		{"request proof missing audience", false, strings.Replace(deletionProofBody, `"audience":"identity"`, `"subject":"user-a"`, 1), nil, nil, 400, "invalid_request", "", "", 0},
 		{"request admits twice", false, deletionProofBody, admitTwice, nil, 503, "unavailable", "", "", 1},
