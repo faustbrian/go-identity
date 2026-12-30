@@ -8,7 +8,9 @@
   it. It needs the new `UserAnonymizeDeliveryOriginsMFALoginMigrationSource`,
   which widens the origins command purpose check in three lock-safe steps
   (add `NOT VALID`, validate, swap to `otp_delivery_origin_purpose`). Until
-  it has run, MFA login sends record no origin, as before.
+  it has run, MFA login sends record no origin, as before. Release it only
+  with the matching `delivery/postgres` change that exports MFA login
+  emails; don't tag `otp/postgres` alone.
 
 - Anonymization now erases a user's subject-less OTP challenges that a
   delivery origin links to them, such as anonymous email sign-in. Before,
