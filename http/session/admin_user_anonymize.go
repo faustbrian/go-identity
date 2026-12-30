@@ -265,8 +265,9 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		if !cancelled {
 			status, code = privacyArchiveHoldNativeError(err)
 		}
-		if status == 503 {
-			// Only a typed refusal proves nothing committed.
+		if status == 503 || errors.As(err, new(identity.InProgressError)) {
+			// Only a typed refusal proves nothing committed; an attempt still
+			// in progress may yet commit.
 			unknown()
 			return
 		}

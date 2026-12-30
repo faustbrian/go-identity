@@ -353,7 +353,8 @@ func TestAdminUserAnonymizePreservesOnlyBoundMatchingNoncommittedErrors(t *testi
 		{"wrong target", identity.CommitOutcomeUnknown, identity.UnknownCommitError{CommandID: adminStatusCommand}, func(r *identity.CommandResult) { r.Binding.UserID = "other-user" }, 503, false},
 		{"wrong error command", identity.CommitOutcomeUnknown, identity.UnknownCommitError{CommandID: "AgICAgICAgICAgICAgICAg"}, nil, 503, false},
 		{"wrong error class", identity.CommitOutcomeUnknown, identity.ConflictError{CommandID: adminStatusCommand}, nil, 409, false},
-		{"wrong retry delay", identity.CommitOutcomeInProgress, identity.InProgressError{CommandID: adminStatusCommand, RetryAfter: 2 * time.Second}, nil, 409, false},
+		// An unbound in-progress error may yet commit, so it is unknown.
+		{"wrong retry delay", identity.CommitOutcomeInProgress, identity.InProgressError{CommandID: adminStatusCommand, RetryAfter: 2 * time.Second}, nil, 503, false},
 		{"committed with error", identity.CommitOutcomeCommitted, identity.UnknownCommitError{CommandID: adminStatusCommand}, nil, 503, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

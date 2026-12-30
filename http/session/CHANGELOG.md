@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Administrative user anonymization answers an in-progress error it
+  cannot bind to the request with 503 commitOutcome `unknown` instead of
+  409 `conflict` with `none`: the attempt still in progress may yet
+  commit.
+
 - Pre-auth issuance answers a result bound to the original command but
   without a defined outcome with commitOutcome `unknown` instead of
   `none`. Such a result may describe a commit.
