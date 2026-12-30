@@ -292,6 +292,7 @@ func (h durableMethodHandler) decode(r, original *http.Request) (s durableMethod
 	if err != nil {
 		return s, err
 	}
+	durableMethodQueryStep()
 	query, err := h.decoder.Query(r)
 	if err != nil {
 		return s, err
@@ -351,6 +352,7 @@ func (h durableMethodHandler) decode(r, original *http.Request) (s durableMethod
 		}
 		return s, identityhttp.ErrInvalidInput
 	}
+	durableMethodBodyStep()
 	s.change.Proof, _, err = identityhttp.DecodeCSRF(h.csrf, r, session.ParseCSRFToken)
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -360,6 +362,16 @@ func (h durableMethodHandler) decode(r, original *http.Request) (s durableMethod
 	}
 	return s, nil
 }
+
+// durableMethodQueryStep runs just after the retry key is read and before the
+// query is decoded. It does nothing in production; tests replace it to end
+// the request inside that window.
+var durableMethodQueryStep = func() {}
+
+// durableMethodBodyStep runs just after a change decodes its body and before
+// its synchronizer is read. It does nothing in production; tests replace it
+// to end the request inside that window.
+var durableMethodBodyStep = func() {}
 
 func durableMethodChannel(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(name), "-", ""), "_", "")

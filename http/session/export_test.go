@@ -52,6 +52,24 @@ func SetLocalePreferenceDecodedStep(step func()) (restore func()) {
 	return func() { localePreferenceDecodedStep = previous }
 }
 
+// SetDurableMethodBodyStep replaces the step that runs after a durable
+// last-login-method change decodes its body and returns a function restoring
+// it. Tests that use it must not run in parallel.
+func SetDurableMethodBodyStep(step func()) (restore func()) {
+	previous := durableMethodBodyStep
+	durableMethodBodyStep = step
+	return func() { durableMethodBodyStep = previous }
+}
+
+// SetDurableMethodQueryStep replaces the step that runs after a durable
+// last-login-method request reads its retry key and returns a function
+// restoring it. Tests that use it must not run in parallel.
+func SetDurableMethodQueryStep(step func()) (restore func()) {
+	previous := durableMethodQueryStep
+	durableMethodQueryStep = step
+	return func() { durableMethodQueryStep = previous }
+}
+
 // AuthenticateGuest resolves r's tenant through network and runs the guest
 // admission for credential against guests, reporting whether the guest was
 // recognized.
