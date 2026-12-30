@@ -205,6 +205,9 @@ func TestSignupScreeningPreservesOriginalRiskBeforeHash(t *testing.T) {
 					if err != nil && strings.Contains(err.Error(), "private") {
 						t.Fatal("provider diagnostic escaped redaction")
 					}
+					if mode == "breached" && !errors.Is(err, password.ErrPasswordBreached) {
+						t.Fatal("a breached candidate was not the definite breach refusal", err)
+					}
 					if mode == "cancelled" && !errors.Is(err, context.Canceled) {
 						t.Fatal("cancellation classification lost")
 					}
