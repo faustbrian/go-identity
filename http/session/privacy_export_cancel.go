@@ -195,6 +195,7 @@ func handlePrivacyExportCancel(w http.ResponseWriter, ctx context.Context, c Pri
 		ErasureStatus    identity.PrivacyExportErasureStatus `json:"erasureStatus"`
 		ErasureOperation *privacyExportErasureWire           `json:"erasureOperation,omitempty"`
 	}{out.Status, out.ErasureStatus, op})
+	privacyExportCancelResponseStep()
 	if err != nil || ctx.Err() != nil {
 		rejectPrivacyExportCancellation(w, identityhttp.ErrUnavailable)
 		return
@@ -202,6 +203,11 @@ func handlePrivacyExportCancel(w http.ResponseWriter, ctx context.Context, c Pri
 	privacyDownloadHeaders(w)
 	response(w, http.StatusOK, string(wire))
 }
+
+// privacyExportCancelResponseStep runs just after a cancellation's response is
+// encoded and before the request's context is checked again. It does nothing
+// in production; tests replace it to end the request inside that window.
+var privacyExportCancelResponseStep = func() {}
 
 func rejectPrivacyExportCancellation(w http.ResponseWriter, err error) {
 	var conflict identity.ConflictError

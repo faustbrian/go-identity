@@ -185,3 +185,5 @@ http/session/deletion.go:NewDeletionOperations@3b62f4d7+2#e94278f3.7  NewCanonic
 http/session/deletion.go:NewDeletionOperations@3b62f4d7+2#e94278f3.8  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
 http/session/deletion.go:decodeDeletionCredentials@108db406+2#5c2f9501.6  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned
 http/session/deletion.go:writeDeletionJSON@cac055cf+3#8d25e766  json.Marshal cannot fail for its callers' bodies: two fixed structs of strings and an unsigned integer, and maps of strings
+http/session/privacy_export_cancel.go:NewPrivacyExportCancelOperation@a7251692+2#0451be8a.6  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/privacy_export_cancel.go:decodePrivacyExportCancel@5e223ee4+2#faa9fdde.6  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned

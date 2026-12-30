@@ -34,6 +34,15 @@ func LastMethodCSRF(r *http.Request) error {
 	return err
 }
 
+// SetPrivacyExportCancelResponseStep replaces the step that runs after a
+// privacy export cancellation encodes its response and returns a function
+// restoring it. Tests that use it must not run in parallel.
+func SetPrivacyExportCancelResponseStep(step func()) (restore func()) {
+	previous := privacyExportCancelResponseStep
+	privacyExportCancelResponseStep = step
+	return func() { privacyExportCancelResponseStep = previous }
+}
+
 // AuthenticateGuest resolves r's tenant through network and runs the guest
 // admission for credential against guests, reporting whether the guest was
 // recognized.
