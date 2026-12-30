@@ -137,7 +137,7 @@
   (operation, code) pair on the kernel's closed generation-refusal allowlist,
   the coordinator stages the denial audit, releases the original reserved
   capability generation and terminalizes the lease NotCommitted with the
-  code; the call and every same-key replay return
+  code; the call, every same-key replay and recovery return
   `TypedFeatureFailureError`. The first code is
   `FeatureFailurePasswordBreached`, allowed for password and username signup
   and the password, phone and email-OTP reset completions. Work can never

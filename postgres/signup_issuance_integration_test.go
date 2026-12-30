@@ -454,4 +454,20 @@ func proveSignupGenerationRefusal(t *testing.T, ctx context.Context, pool *datab
 	if !refused(err) || replay.Outcome != identity.CommitOutcomeNotCommitted || preparation.generated.Load() != 1 {
 		t.Fatal("a same-key replay did not return the journaled refusal without generating", err, replay.Outcome)
 	}
+	// Recovery reads the journaled refusal through the anonymous-flow query
+	// the signup owner uses, and answers the same typed refusal.
+	key, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
+	tx, err := pool.Raw().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	observed, err := readRecoveryObservation(ctx, tx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, AnonymousFlowID: b.AnonymousFlowID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID}
+	if recovered, err := commandReceipt(q, observed, nil); !refused(err) || recovered.Outcome != identity.CommitOutcomeNotCommitted {
+		t.Fatal("recovery did not return the journaled typed refusal", err, recovered.Outcome)
+	}
 }
