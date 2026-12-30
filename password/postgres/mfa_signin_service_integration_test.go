@@ -41,6 +41,17 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 			t.Fatal(err)
 		}
 	}
+	// The MFA continuation reader reads the journal's preparation columns for
+	// its OAuth origin branch, so a composed graph carries the kernel
+	// preparation history; install its own step on top of this fixture's
+	// kernel history.
+	preparation, err := (kernel.PreparationMigrationSource{Base: kernel.MigrationSource{}, Version: 100}).Load(ctx)
+	if err != nil || len(preparation) == 0 {
+		t.Fatal("kernel preparation history", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, preparation[len(preparation)-1].UpSQL()); err != nil {
+		t.Fatal("kernel preparation step", err)
+	}
 	files, err := fs.ReadDir(issuerpg.Migrations(), ".")
 	if err != nil {
 		t.Fatal(err)
