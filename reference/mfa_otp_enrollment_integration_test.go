@@ -92,6 +92,7 @@ func referenceMFAOTPEnrollmentConfig(t *testing.T, c *reference.StoreConfigurati
 // workflows. Only delivery provider IO is captured, at the supported sender seam.
 func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrfWire string, messages <-chan string, channel delivery.Channel, recipient identity.IdentifierID, replacement func(mfa.FactorUpdateRequest, [][]*http.Cookie)) {
 	t.Helper()
+	cookies = referenceSessionCookies(cookies)
 	if len(cookies) != 1 {
 		t.Fatal("original primary cookie missing")
 	}
@@ -395,7 +396,10 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 	// second delivery is queued. Only the plain journey runs it: each
 	// attempt is charged to the user's MFA send budget (five a quarter hour),
 	// which the step-up and rename journeys need for their own sends.
-	if original == nil && f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && f.config.MFAOTPEnrollment.ActiveStepUp == nil {
+	// The OIDC logout journey needs a second login send of its own from the
+	// same five-per-quarter-hour budget, so it skips this probe.
+	_, logout := ctx.Value(referencePasswordOTPLogoutContextKey{}).(*referencePasswordOTPLogoutWitness)
+	if original == nil && f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && f.config.MFAOTPEnrollment.ActiveStepUp == nil && !logout {
 		proveReferenceMFALoginResendLimited(t, ctx, f, invoke, sending, sendKey+"-resend", cookies)
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
@@ -443,10 +447,11 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 	response, data = invoke("/v1/mfa/otp-verify", completion, "", cookies)
 	var completed mfahttp.OTPVerifyResponse
 	decode = json.Unmarshal(data, &completed)
-	if response.StatusCode != http.StatusOK || decode != nil || !completed.SignedIn || completed.CommitOutcome != "committed" || len(response.Cookies()) != 1 || response.Header.Get("X-CSRF-Token") == "" {
+	if response.StatusCode != http.StatusOK || decode != nil || !completed.SignedIn || completed.CommitOutcome != "committed" || len(referenceSessionCookies(response.Cookies())) != 1 || response.Header.Get("X-CSRF-Token") == "" {
 		t.Fatal("OTP completion did not deliver session", response.StatusCode, completed.Error, completed.CommitOutcome)
 	}
-	issued, csrf := response.Cookies(), response.Header.Get("X-CSRF-Token")
+	delivered := response.Cookies()
+	issued, csrf := referenceSessionCookies(delivered), response.Header.Get("X-CSRF-Token")
 	token, err := session.ParseToken(issued[0].Value)
 	if err != nil {
 		t.Fatal(err)
@@ -466,6 +471,35 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 	binding, err := current.Session.Bindings()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if witness, ok := ctx.Value(referencePasswordOTPLogoutContextKey{}).(*referencePasswordOTPLogoutWitness); ok && original == nil {
+		if witness.run == nil {
+			t.Fatal("the password/OTP logout witness was not wired to the graph")
+		}
+		readOTPSession := func(browser []*http.Cookie) bool {
+			for _, cookie := range browser {
+				if cookie.Name != issued[0].Name {
+					continue
+				}
+				token, err := session.ParseToken(cookie.Value)
+				if err != nil {
+					return false
+				}
+				credential, err := session.NewCredential(session.CredentialCookie, token)
+				if err != nil {
+					return false
+				}
+				observed, err := reader.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
+				return err == nil && observed.Authenticated && observed.Session.MFAAuthentication() != session.MFAAuthentication{}
+			}
+			return false
+		}
+		sibling, siblingCSRF := referencePasswordOTPSecondLogin(t, ctx, f, invoke, workers, messages, origin, address, factor)
+		// RP-initiated logout reads the delivered logout synchronizer cookie
+		// beside the session cookie, so it gets every delivered cookie.
+		witness.run(binding.UserID, delivered, csrf, sibling, siblingCSRF, readOTPSession)
+		witness.completed = true
+		return
 	}
 	if original != nil {
 		if completed.CommandID != command || completed.SessionID != binding.SessionID {

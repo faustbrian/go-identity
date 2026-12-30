@@ -98,6 +98,12 @@ type referenceSecurityKeyAssertionFixture struct {
 	// all-target disable, and disableKeysOnly composes no TOTP disable: the
 	// disable route is security-key only.
 	disable, disableAll, disableKeysOnly, disableProven, disableReadinessProven bool
+	// oidcLogout, when selected, runs the managed confidential OIDC flow and
+	// its RP-initiated logout from the issued security-key session, with a
+	// second security-key session that must survive, instead of the session
+	// journeys.
+	oidcLogout       func(user identity.UserID, issued []*http.Cookie, csrf string, sibling []*http.Cookie, siblingCSRF string, readSession func([]*http.Cookie) bool)
+	oidcLogoutProven bool
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -386,6 +392,12 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		}
 		keyCSRF = response.Header.Get("X-CSRF-Token")
 		return response.Cookies()
+	}
+	if p.oidcLogout != nil {
+		sibling := keySession("reference-security-key-assert-l", 4)
+		p.oidcLogout(user, issued, csrf, sibling, keyCSRF, readSession)
+		p.oidcLogoutProven, p.proven = true, true
+		return
 	}
 	// Over HTTPS the security-key session revokes its sibling by ID and
 	// cannot revoke another user's session.

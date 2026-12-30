@@ -779,6 +779,14 @@ type signupGraphExtensions struct {
 	// its RP-initiated logout from a genuine password/TOTP session; a separate
 	// single-factor user registers the client.
 	oauthConfidentialOIDCTOTP bool
+	// oauthConfidentialOIDCSecurityKeyLogout runs the managed confidential
+	// OIDC flow and its RP-initiated logout from a genuine
+	// password/security-key session of the securityKeyAssertion journey.
+	oauthConfidentialOIDCSecurityKeyLogout bool
+	// oauthConfidentialOIDCOTPLogout runs the managed confidential OIDC flow
+	// and its RP-initiated logout from a genuine password/OTP session of the
+	// MFA OTP login journey.
+	oauthConfidentialOIDCOTPLogout *referencePasswordOTPLogoutWitness
 	// oauthConfidentialOIDCTOTPMode selects one password/TOTP issuer proof:
 	// "logout", "refusals" or "disable".
 	oauthConfidentialOIDCTOTPMode       string
@@ -1225,6 +1233,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.passwordOTPRefresh; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRefreshContextKey{}, witness)
+	}
+	if witness := extensions.oauthConfidentialOIDCOTPLogout; witness != nil {
+		ctx = context.WithValue(ctx, referencePasswordOTPLogoutContextKey{}, witness)
 	}
 	if witness := extensions.anonymizeMFAOTPOriginConsumer; witness != nil {
 		ctx = context.WithValue(ctx, referenceMFAOTPOriginConsumerContextKey{}, witness)
@@ -6630,10 +6641,22 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, user, cookies, csrf)
 		}
 	}
+	if w := extensions.oauthConfidentialOIDCOTPLogout; w != nil {
+		w.run = func(user identity.UserID, issued []*http.Cookie, csrf string, sibling []*http.Cookie, siblingCSRF string, readSession func([]*http.Cookie) bool) {
+			proveReferenceOIDCMFALogout(t, ctx, c, features, oidcManager, oidcLogout, client, origin, "otp", []string{"mfa", "otp", "pwd"}, user, issued, csrf, sibling, siblingCSRF, readSession)
+		}
+	}
 	if fixture := extensions.securityKeyAssertion; fixture != nil && !fixture.phone && !fixture.username {
 		if fixture.bearerOrganization {
 			fixture.bearerOrganizationJourney = func(user identity.UserID, signer *ecdsa.PrivateKey, credential []byte) {
 				proveReferenceOrganizationMFASecurityKeyBearerSelection(t, ctx, f, c, deps, workerConfigs, config, origin, user, signer, credential)
+			}
+		}
+		if extensions.oauthConfidentialOIDCSecurityKeyLogout {
+			fixture.oidcLogout = func(user identity.UserID, issued []*http.Cookie, csrf string, sibling []*http.Cookie, siblingCSRF string, readSession func([]*http.Cookie) bool) {
+				// The security-key graph serves its DNS origin from the local TLS
+				// listener, so the issuer is reached through that listener.
+				proveReferenceOIDCMFALogout(t, ctx, c, features, oidcManager, oidcLogout, referenceDNSOriginClient(t, client, network), origin, "security-key", []string{"hwk", "mfa", "pwd"}, user, issued, csrf, sibling, siblingCSRF, readSession)
 			}
 		}
 		if extensions.auditExportHTTPS {
@@ -8380,7 +8403,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 	}
-	if issuerOIDCSelected && !extensions.organizationDeletion && !extensions.oauthConfidentialOIDCTOTP && !extensions.oauthConfidentialOIDCLogoutPhone && !extensions.oauthConfidentialOIDCLogoutMFA {
+	if issuerOIDCSelected && !extensions.organizationDeletion && !extensions.oauthConfidentialOIDCTOTP && !extensions.oauthConfidentialOIDCLogoutPhone && !extensions.oauthConfidentialOIDCLogoutMFA && !extensions.oauthConfidentialOIDCSecurityKeyLogout && extensions.oauthConfidentialOIDCOTPLogout == nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if witness := extensions.oauthDynamicRegistration; witness != nil {
 				witness.prove(t, ctx, c, deps, client, origin)

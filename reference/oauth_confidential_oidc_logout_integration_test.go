@@ -4,11 +4,15 @@ package reference_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/xml"
 	"io"
 	"mime"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -18,6 +22,9 @@ import (
 	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	mfahttp "github.com/faustbrian/go-identity/http/mfa"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
@@ -81,6 +88,72 @@ func proveReferenceOIDCPasswordTOTP(t *testing.T, mode string) {
 		oauthConfidentialOIDCLogout: true, oauthConfidentialOIDCTOTP: true, oauthConfidentialOIDCTOTPMode: mode,
 	}, true)
 }
+
+// TestReferencePostgresManagedConfidentialOIDCPasswordSecurityKeyLogoutHTTPS
+// proves a genuine password/security-key session authorizes and exchanges
+// with amr hwk mfa pwd and ends through RP-initiated logout while a second
+// password/security-key session of the same user stays signed in.
+func TestReferencePostgresManagedConfidentialOIDCPasswordSecurityKeyLogoutHTTPS(t *testing.T) {
+	p := &referenceSecurityKeyAssertionFixture{}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyAssertion: p,
+		oauthConfidentialOIDCLogout: true, oauthConfidentialOIDCSecurityKeyLogout: true}, true)
+	if !p.oidcLogoutProven {
+		t.Fatal("the password/security-key OIDC logout journey was not reached")
+	}
+}
+
+// proveReferenceOIDCMFALogout registers the managed client from the issued
+// password/MFA session, keeps a live grant on a sibling session of the same
+// user, runs the full flow from the issued session with the method's amr and
+// ends it through RP-initiated logout. The end-session Work fences the
+// session's recorded factor (natively proven per method in session/postgres
+// TestSessionOwnedAdmissionsAcceptOTPAndSecurityKeySessionsPostgres); over
+// HTTPS the issued session is revoked and the sibling survives.
+func proveReferenceOIDCMFALogout(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, manager *referenceConfidentialOIDCPolicy, logout reference.OAuthConfidentialOIDCLogoutConfiguration,
+	client *http.Client, origin, label string, amr []string, user identity.UserID, issued []*http.Cookie, csrf string, sibling []*http.Cookie, siblingCSRF string, readSession func([]*http.Cookie) bool,
+) {
+	t.Helper()
+	if manager == nil || !readSession(issued) || !readSession(sibling) {
+		t.Fatal("the", label, "OIDC logout needs the graph's manager and two current MFA sessions")
+	}
+	subject := authorization.SubjectID(user)
+	manager.manager.Store(&subject)
+	proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, sibling, siblingCSRF, referenceConfidentialOIDCTrial{
+		Label: label + "-live", Redirect: referenceOIDCRedirect, InitializeSigning: true, AMR: amr,
+	})
+	proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, issued, csrf, referenceConfidentialOIDCTrial{
+		Label: label, Redirect: referenceOIDCRedirect, AMR: amr,
+	}, func(clientID, idToken string) {
+		proveReferenceConfidentialOIDCLogoutHTTPS(t, ctx, c, logout, client, origin, issued, csrf, clientID, idToken,
+			func(...string) ([]*http.Cookie, string) { return sibling, siblingCSRF }, readSession)
+	})
+	if !readSession(sibling) || readSession(issued) {
+		t.Fatal("RP-initiated logout did not end exactly the issued", label, "session")
+	}
+}
+
+// TestReferencePostgresManagedConfidentialOIDCPasswordOTPLogoutHTTPS proves a
+// genuine password/OTP session authorizes and exchanges with amr mfa otp pwd
+// and ends through RP-initiated logout while a second password/OTP session of
+// the same user stays signed in.
+func TestReferencePostgresManagedConfidentialOIDCPasswordOTPLogoutHTTPS(t *testing.T) {
+	witness := &referencePasswordOTPLogoutWitness{}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true,
+		oauthConfidentialOIDCLogout: true, oauthConfidentialOIDCOTPLogout: witness}, true)
+	if !witness.completed {
+		t.Fatal("the password/OTP OIDC logout journey was not reached")
+	}
+}
+
+// referencePasswordOTPLogoutWitness takes over the password/OTP login journey
+// right after its genuine completion and runs the OIDC logout from that
+// session, with a second genuine password/OTP session as the survivor.
+type referencePasswordOTPLogoutWitness struct {
+	run       func(user identity.UserID, issued []*http.Cookie, csrf string, sibling []*http.Cookie, siblingCSRF string, readSession func([]*http.Cookie) bool)
+	completed bool
+}
+
+type referencePasswordOTPLogoutContextKey struct{}
 
 func configureReferenceConfidentialOIDCLogout(t *testing.T, c *reference.StoreConfiguration) reference.OAuthConfidentialOIDCLogoutConfiguration {
 	t.Helper()
@@ -697,4 +770,80 @@ func proveReferenceOIDCClientCreateRefused(t *testing.T, ctx context.Context, c 
 	if err == nil || created.Completion.Outcome == identity.CommitOutcomeCommitted || created.Client.ID != "" {
 		t.Fatal("a session whose factor was disabled registered a managed client", err)
 	}
+}
+
+// referencePasswordOTPSecondLogin signs the same account in again with its
+// password and a delivered OTP code over HTTPS and returns the issued
+// password/OTP session cookies and synchronizer. It first waits out the
+// destination's resend interval after the last send, so its one fresh flow
+// sends exactly once and spends one unit of the user's send budget.
+func referencePasswordOTPSecondLogin(t *testing.T, ctx context.Context, f liveStores, invoke func(string, any, string, []*http.Cookie) (*http.Response, []byte), workers reference.WorkerSet, messages <-chan string, origin, address string, factor mfa.FactorID) ([]*http.Cookie, string) {
+	t.Helper()
+	var lastSent time.Time
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT max(sent_at[cardinality(sent_at)]) FROM otp_store.send_families WHERE tenant_id=$1`, otpTenant).Scan(&lastSent); err != nil {
+		t.Fatal("last OTP send observation", err)
+	}
+	timer := time.NewTimer(max(0, time.Until(lastSent.Add(profileResendInterval(t, f)+time.Second))))
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		timer.Stop()
+		t.Fatal("the resend interval exceeded the journey budget")
+	}
+	response, data := invoke("/v1/session/preauth-issue", map[string]any{"method": "password"}, "", nil)
+	var flow sessionhttp.PreAuthResponse
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &flow) != nil || !flow.Issued {
+		t.Fatal("second password/OTP flow unavailable", response.StatusCode)
+	}
+	cookies := response.Cookies()
+	response, data = invoke("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": address, "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", cookies)
+	var primary passwordhttp.SigninResponse
+	proof := response.Header.Get("X-MFA-Token")
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &primary) != nil || !primary.ChallengeRequired || proof == "" {
+		t.Fatal("second password/OTP primary was not challenge-only", response.StatusCode, primary.Error)
+	}
+	sending := map[string]any{"preAuthID": flow.FlowID, "continuationID": primary.ChallengeID, "factorID": factor, "channel": "email", "token": proof, "callbackURL": origin + "/reset"}
+	response, data = invoke("/v1/mfa/otp-send", sending, "reference-mfa-otp-logout-sibling", cookies)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatal("second password/OTP send refused", response.StatusCode, string(data))
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal("second password/OTP delivery worker", err)
+	}
+	var code string
+	select {
+	case code = <-messages:
+	case <-ctx.Done():
+		t.Fatal("second password/OTP code unavailable")
+	}
+	command, _ := identity.NewCommandID()
+	response, data = invoke("/v1/mfa/otp-verify", map[string]any{"commandID": command, "preAuthID": flow.FlowID, "continuationID": primary.ChallengeID, "token": proof, "code": code, "callbackURL": origin + "/reset", "trustDevice": false}, "", cookies)
+	var completed mfahttp.OTPVerifyResponse
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &completed) != nil || !completed.SignedIn || len(referenceSessionCookies(response.Cookies())) != 1 || response.Header.Get("X-CSRF-Token") == "" {
+		t.Fatal("second password/OTP completion did not deliver a session", response.StatusCode, completed.Error)
+	}
+	return response.Cookies(), response.Header.Get("X-CSRF-Token")
+}
+
+// referenceDNSOriginClient returns a copy of the graph's client that reaches
+// referenceDNSOrigin on the local TLS listener: it dials the listener and
+// verifies the listener's own certificate name, while each request keeps the
+// DNS origin's Host.
+func referenceDNSOriginClient(t *testing.T, client *http.Client, network *httptest.Server) *http.Client {
+	t.Helper()
+	roots := x509.NewCertPool()
+	roots.AddCert(network.Certificate())
+	address := network.Listener.Addr().String()
+	dns := &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
+		},
+		// The listener's own certificate names example.com, not the DNS origin.
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: "example.com"},
+		ForceAttemptHTTP2: true,
+	}
+	t.Cleanup(dns.CloseIdleConnections)
+	copied := *client
+	copied.Transport = dns
+	return &copied
 }
