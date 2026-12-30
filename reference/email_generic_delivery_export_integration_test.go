@@ -112,11 +112,25 @@ func (*referenceEmailGenericDeliveryExportFixture) prove(t *testing.T, ctx conte
 		return n
 	}
 	before := fragments()
-	if err := requestRefusedReferencePrivacyExport(t, ctx, f, features, c, target, genericExportEvidence(t), genericExportProjections(t, c, withoutEmail)); !errors.Is(err, delivery.ErrUnavailable) {
-		t.Fatalf("an unknown template version was not refused as unavailable: %T %v", err, err)
+	// The coordinator reports the refused export as not committed and keeps
+	// no cause. The positive control below isolates the cause to the missing
+	// template: the same staged request with the full catalog succeeds.
+	var refused identity.NotCommittedError
+	if err := requestRefusedReferencePrivacyExport(t, ctx, f, features, c, target, genericExportEvidence(t), genericExportProjections(t, c, withoutEmail)); !errors.As(err, &refused) {
+		t.Fatalf("an unknown template version was not refused as not committed: %T %v", err, err)
 	}
 	if after := fragments(); after != before {
 		t.Fatal("a refused export staged fragments", before, after)
+	}
+	again := captureGenericEmailExport(t, ctx, f, features, c, target, c.Delivery.Templates)
+	control := 0
+	for _, intent := range again.Delivery {
+		if intent.Purpose == "reference.generic-notice" && enqueued[intent.IntentID] {
+			control++
+		}
+	}
+	if control != genericExportEmails {
+		t.Fatal("the same export with the full template catalog did not succeed", control)
 	}
 }
 
