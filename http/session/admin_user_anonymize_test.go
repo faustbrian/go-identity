@@ -382,8 +382,17 @@ func TestAdminUserAnonymizePreservesOnlyBoundMatchingNoncommittedErrors(t *testi
 				if string(out["commandID"]) != `"`+adminStatusCommand+`"` || string(out["commitOutcome"]) != `"`+wantOutcome+`"` {
 					t.Fatal("authorized noncommitted result lost original command and known outcome", w.Body.String())
 				}
-			} else if out["commandID"] != nil || string(out["commitOutcome"]) != `"none"` {
-				t.Fatal("unverified or mismatched native result disclosed command correlation", w.Body.String())
+			} else {
+				// An unbacked answer after admission may still describe a
+				// commit, so a 503 is unknown; a typed 4xx refusal is none.
+				// Neither echoes the owner's command.
+				want := `"none"`
+				if tc.status == http.StatusServiceUnavailable {
+					want = `"unknown"`
+				}
+				if out["commandID"] != nil || string(out["commitOutcome"]) != want {
+					t.Fatal("unverified or mismatched native result disclosed command correlation or misreported its outcome", w.Body.String())
+				}
 			}
 		})
 	}

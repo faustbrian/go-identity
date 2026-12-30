@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Administrative user anonymization answers an admitted request whose
+  owner result it cannot back, an untyped owner failure without a bound
+  result, or an indefinite result after the admitted deadline with 503
+  commitOutcome `unknown` instead of `none`, without echoing the
+  owner's command. A typed refusal still answers its 4xx with `none`.
+
 - Account-set select-active and enroll answer an owner receipt the
   transport cannot tie to the request, or a bound receipt without a
   defined outcome, with commitOutcome `unknown` instead of `none`,

@@ -251,8 +251,13 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	// even when the admitted deadline, which never outlives the caller's, has
 	// passed since the owner returned, so it keeps its command and outcome.
 	definite := boundResult && (err == nil || adminUserAnonymizeOutcomeError(result, err))
+	// Once admitted, the owner may have committed: an answer it cannot back
+	// is unknown, never none, and its unbound command is not echoed.
+	unknown := func() {
+		writeAdminStatus(w, 503, adminStatusResponse{CommitOutcome: logoutOutcome(identity.CommitOutcomeUnknown), Error: "unavailable"})
+	}
 	if !definite && (admittedUntil.IsZero() || !time.Now().Before(admittedUntil)) {
-		deny(503, "unavailable")
+		unknown()
 		return
 	}
 	if err != nil && (!boundResult || !adminUserAnonymizeOutcomeError(result, err)) {
@@ -260,11 +265,16 @@ func (h adminUserAnonymizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		if !cancelled {
 			status, code = privacyArchiveHoldNativeError(err)
 		}
+		if status == 503 {
+			// Only a typed refusal proves nothing committed.
+			unknown()
+			return
+		}
 		deny(status, code)
 		return
 	}
 	if !boundResult {
-		deny(503, "unavailable")
+		unknown()
 		return
 	}
 	if result.Outcome != identity.CommitOutcomeCommitted {
