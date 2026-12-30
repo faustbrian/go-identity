@@ -187,3 +187,5 @@ http/session/deletion.go:decodeDeletionCredentials@108db406+2#5c2f9501.6  sessio
 http/session/deletion.go:writeDeletionJSON@cac055cf+3#8d25e766  json.Marshal cannot fail for its callers' bodies: two fixed structs of strings and an unsigned integer, and maps of strings
 http/session/privacy_export_cancel.go:NewPrivacyExportCancelOperation@a7251692+2#0451be8a.6  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
 http/session/privacy_export_cancel.go:decodePrivacyExportCancel@5e223ee4+2#faa9fdde.6  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned
+http/session/self_revoke.go:selfRevokeHandler.serve@12a1ceda+3#640b75c3.1  identity.NewCommandID fails only when crypto/rand fails, which Go no longer reports as an error
+http/session/self_revoke.go:selfRevokeHandler.decode@75c07a3b+2#276a3e3d.3  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned
