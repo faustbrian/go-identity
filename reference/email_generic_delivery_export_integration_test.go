@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -66,8 +67,9 @@ func (*referenceEmailGenericDeliveryExportFixture) prove(t *testing.T, ctx conte
 	other := registerCurrentAddressHuman(t, ctx, client, base, origin, "", workers, messages, "generic-export-other")
 
 	enqueue := referenceGenericEnqueue(t, ctx, f, c, user)
+	enqueued := map[string]bool{}
 	for i := range genericExportEmails {
-		enqueue(fmt.Sprintf("generic-email-%03d", i), emailID, delivery.ChannelEmail, "otp-code")
+		enqueued[string(enqueue(fmt.Sprintf("generic-email-%03d", i), emailID, delivery.ChannelEmail, "otp-code"))] = true
 	}
 	sms := enqueue("generic-sms-notice-0001", phoneID, delivery.ChannelSMS, "phone-code")
 	// Another genuine user's send to their own address never enters this
@@ -75,17 +77,23 @@ func (*referenceEmailGenericDeliveryExportFixture) prove(t *testing.T, ctx conte
 	foreign := referenceGenericEnqueue(t, ctx, f, c, other.user)("generic-other-user-notice", referenceVerifiedIdentifier(t, ctx, f, other.user, "email"), delivery.ChannelEmail, "otp-code")
 
 	exported := captureGenericEmailExport(t, ctx, f, features, c, target, c.Delivery.Templates)
-	generic := 0
+	// The exported generic intents are exactly the enqueued set: a duplicate
+	// and a skip at a page boundary cannot keep the count right.
+	generic := map[string]bool{}
 	for _, intent := range exported.Delivery {
 		if intent.IntentID == string(sms) || intent.IntentID == string(foreign) {
 			t.Fatal("an SMS or another user's generic send entered the email export")
 		}
-		if intent.Purpose == "reference.generic-notice" {
-			generic++
+		if intent.Purpose != "reference.generic-notice" {
+			continue
 		}
+		if generic[intent.IntentID] || !enqueued[intent.IntentID] {
+			t.Fatal("paged export repeated or invented a generic email intent", intent.IntentID)
+		}
+		generic[intent.IntentID] = true
 	}
-	if generic != genericExportEmails || len(exported.Delivery) != baseline+genericExportEmails {
-		t.Fatal("paged export lost or invented generic email intents", generic, len(exported.Delivery), baseline)
+	if len(generic) != len(enqueued) || len(enqueued) != genericExportEmails || len(exported.Delivery) != baseline+genericExportEmails {
+		t.Fatal("paged export lost generic email intents", len(generic), len(enqueued), len(exported.Delivery), baseline)
 	}
 
 	// A catalog missing the enqueued template version refuses the export
@@ -104,8 +112,8 @@ func (*referenceEmailGenericDeliveryExportFixture) prove(t *testing.T, ctx conte
 		return n
 	}
 	before := fragments()
-	if err := requestRefusedReferencePrivacyExport(t, ctx, f, features, c, target, genericExportEvidence(t), genericExportProjections(t, c, withoutEmail)); err == nil {
-		t.Fatal("an unknown template version was exported")
+	if err := requestRefusedReferencePrivacyExport(t, ctx, f, features, c, target, genericExportEvidence(t), genericExportProjections(t, c, withoutEmail)); !errors.Is(err, delivery.ErrUnavailable) {
+		t.Fatalf("an unknown template version was not refused as unavailable: %T %v", err, err)
 	}
 	if after := fragments(); after != before {
 		t.Fatal("a refused export staged fragments", before, after)
