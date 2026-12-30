@@ -162,11 +162,24 @@ func referenceHumanExchangeNativeStore(t *testing.T, c reference.StoreConfigurat
 	return store, composed, child
 }
 
-func proveReferenceConfidentialOIDCHumanExchangeHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, csrf string, user identity.UserID, fixture referenceHumanExchangeFixture) {
+// referenceHumanExchangeFactor runs the configured human flow from a
+// password/MFA session instead of a single-factor one: it skips the managed
+// OIDC trial, and after the first exchange it disables the session's factor
+// and requires the same exchange to be refused.
+type referenceHumanExchangeFactor struct {
+	disable func()
+}
+
+func proveReferenceConfidentialOIDCHumanExchangeHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, csrf string, user identity.UserID, fixture referenceHumanExchangeFixture, factor ...referenceHumanExchangeFactor) {
 	t.Helper()
-	// Exercise actual managed OIDC registration, consent, S256 code issuance and
-	// refresh rotation on this same endpoint before the configured human flow.
-	proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+	if len(factor) > 1 {
+		t.Fatal("ambiguous human exchange factor proof")
+	}
+	if len(factor) == 0 {
+		// Exercise actual managed OIDC registration, consent, S256 code issuance and
+		// refresh rotation on this same endpoint before the configured human flow.
+		proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+	}
 	browser := *client
 	browser.Jar = nil
 	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -299,6 +312,31 @@ func proveReferenceConfidentialOIDCHumanExchangeHTTPS(t *testing.T, ctx context.
 		}
 	}
 	proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t, ctx, client, origin, fixture, idTokenSubject, source.Access, child.Access)
+	if len(factor) == 1 {
+		// The exchange fences the source session's second factor in its Work:
+		// once that factor is disabled the same subject token no longer
+		// exchanges, and no access token is issued.
+		factor[0].disable()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/oauth2/token", strings.NewReader(exchange.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetBasicAuth(fixture.client.ID, fixture.secret)
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatal("local configured human HTTPS request failed")
+		}
+		defer resp.Body.Close()
+		var refused struct {
+			Error  string `json:"error"`
+			Access string `json:"access_token"`
+		}
+		if resp.StatusCode != http.StatusBadRequest || json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&refused) != nil || refused.Error != "invalid_grant" || refused.Access != "" {
+			t.Fatal("human exchange survived a disable of the source session's second factor", resp.StatusCode, refused.Error)
+		}
+		return
+	}
 	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {source.Refresh}}
 	wire, _ = call(http.MethodPost, "/oauth2/token", refresh.Encode(), requestCustody{basic: true}, http.StatusOK)
 	var rotated tokenResult

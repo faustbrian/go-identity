@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The managed confidential OIDC issuer's delegated human-code exchange admits
+  an access token from a password/TOTP session and stops once that
+  session's factor is disabled. The Reference pins go-oauth-server/postgres
+  c21d13a and go-identity/mfa/postgres 508f7f571.
+
 - A guard trigger can carry its WHEN condition, compared exactly with the
   condition pg_get_triggerdef deparses under search_path pg_catalog, so
   every name is schema-qualified. That text can change between PostgreSQL

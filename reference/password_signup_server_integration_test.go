@@ -8427,6 +8427,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				// The same session can no longer register a managed client once
 				// the factor it completed with is disabled.
 				proveReferenceOIDCClientCreateRefused(t, ctx, c, features, origin, cookies, csrf)
+			case "human-exchange":
+				proveReferenceConfidentialOIDCHumanExchangeHTTPS(t, ctx, c, deps, features, client, origin, cookies, csrf, identity.UserID(ownerSpec.UserID), humanExchange, referenceHumanExchangeFactor{disable: func() {
+					disableReferenceSessionTOTP(t, ctx, c, f, features, origin, factor, secret, cookies, csrf)
+				}})
 			default:
 				t.Fatal("unknown password/TOTP issuer mode", extensions.oauthConfidentialOIDCTOTPMode)
 			}

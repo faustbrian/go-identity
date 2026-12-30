@@ -81,6 +81,17 @@ func TestReferencePostgresManagedConfidentialOIDCPasswordTOTPDisableHTTPS(t *tes
 	proveReferenceOIDCPasswordTOTP(t, "disable")
 }
 
+// TestReferencePostgresConfidentialOIDCPasswordTOTPHumanExchangeHTTPS proves
+// a password/TOTP session's access token exchanges through delegated
+// human-code exchange, and stops exchanging once that session's TOTP factor
+// is disabled.
+func TestReferencePostgresConfidentialOIDCPasswordTOTPHumanExchangeHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true,
+		oauthConfidentialOIDCHumanExchange: true, oauthConfidentialOIDCTOTP: true, oauthConfidentialOIDCTOTPMode: "human-exchange",
+	}, true)
+}
+
 func proveReferenceOIDCPasswordTOTP(t *testing.T, mode string) {
 	t.Helper()
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
@@ -448,6 +459,20 @@ func proveReferenceOIDCTOTPDisableEndsGrant(t *testing.T, ctx context.Context, c
 	if status, code := refresh(); status != http.StatusOK || userInfo() != http.StatusOK {
 		t.Fatal("live password/TOTP grant did not refresh and read UserInfo before the disable", status, code)
 	}
+	disableReferenceSessionTOTP(t, ctx, c, f, features, origin, factor, secret, cookies, csrfWire)
+	if status, code := refresh(); status != http.StatusBadRequest || code != "invalid_grant" {
+		t.Fatal("refresh survived a genuine TOTP disable", status, code)
+	}
+	if userInfo() != http.StatusUnauthorized {
+		t.Fatal("UserInfo introspection survived a genuine TOTP disable")
+	}
+}
+
+// disableReferenceSessionTOTP disables the session's TOTP factor through the
+// genuine step-up and disable owners, as an account holder would.
+func disableReferenceSessionTOTP(t *testing.T, ctx context.Context, c reference.StoreConfiguration, f liveStores, features reference.FeatureSet, origin string,
+	factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrfWire string) {
+	t.Helper()
 	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
 	if err != nil {
 		t.Fatal(err)
@@ -500,12 +525,6 @@ func proveReferenceOIDCTOTPDisableEndsGrant(t *testing.T, ctx context.Context, c
 		Session: auth.NewBearerCredential(bearer), CSRFToken: csrf, Caller: decision("identity.mfa.disable"), Origin: origin, Network: "127.0.0.1", IdempotencyKey: key})
 	if err != nil || disabled.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine TOTP disable did not commit", err)
-	}
-	if status, code := refresh(); status != http.StatusBadRequest || code != "invalid_grant" {
-		t.Fatal("refresh survived a genuine TOTP disable", status, code)
-	}
-	if userInfo() != http.StatusUnauthorized {
-		t.Fatal("UserInfo introspection survived a genuine TOTP disable")
 	}
 }
 
