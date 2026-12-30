@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Breaking: 11 identity histories (user anonymization applications and the
+  password change, password reset, phone reset, phone reset request and
+  reset request progress histories, password change unclaimed retirement,
+  SCIM standalone preparation, and authorization, delivery and SSO
+  anonymization) now guard 15 more triggers, so readiness refuses a
+  deployment whose copy of any of them has drifted. Before upgrading, check
+  those triggers in pg_trigger, and re-create any saved, unapplied migration
+  plan that includes one of these histories: their source digests change.
+
 - Breaking: the six platform catalog histories (catalog, role impacts,
   deletions, builtin upgrades, bootstraps and deletion cancels) now guard
   their 21 immutability and revision triggers, so readiness refuses a
