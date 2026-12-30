@@ -200,7 +200,14 @@ func issuanceFixture(t *testing.T, phase risk.IssuancePhase, now time.Time, comm
 
 func issuanceFixtureWithCounters(t *testing.T, phase risk.IssuancePhase, now time.Time, commandID string, executor risk.EvidenceExecutor, forbidden bool, keys []risk.EvidenceKey, counterStore func(risk.Policy, []risk.CounterDigestKey) risk.CounterStore) (risk.PhoneEvidenceIssuer, risk.PhoneEvidenceRequest, risk.EvidenceKey) {
 	t.Helper()
-	pc := risk.PolicyConfig{Version: 3, Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour}, Profiles: []risk.Profile{
+	return issuanceFixtureAtPolicy(t, 3, phase, now, commandID, executor, forbidden, keys, counterStore)
+}
+
+// issuanceFixtureAtPolicy is issuanceFixtureWithCounters under the given
+// risk policy version.
+func issuanceFixtureAtPolicy(t *testing.T, version uint64, phase risk.IssuancePhase, now time.Time, commandID string, executor risk.EvidenceExecutor, forbidden bool, keys []risk.EvidenceKey, counterStore func(risk.Policy, []risk.CounterDigestKey) risk.CounterStore) (risk.PhoneEvidenceIssuer, risk.PhoneEvidenceRequest, risk.EvidenceKey) {
+	t.Helper()
+	pc := risk.PolicyConfig{Version: version, Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour}, Profiles: []risk.Profile{
 		{Class: risk.Authentication, Phase: risk.BeforeCredential, Dimensions: []risk.Dimension{risk.TenantDimension, risk.NetworkDimension, risk.DeviceDimension, risk.IdentifierDimension}, Window: 5 * time.Minute, Limit: 10, ThresholdAction: risk.Throttle, EvidenceTTL: 5 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4},
 		{Class: risk.CredentialMutation, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.SubjectDimension, risk.SessionDimension, risk.NetworkDimension}, Window: 15 * time.Minute, Limit: 5, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4},
 		{Class: risk.Privileged, Phase: risk.ReserveWithCommand, Dimensions: []risk.Dimension{risk.TenantDimension, risk.ActorDimension, risk.ResourceDimension, risk.NetworkDimension}, Window: time.Hour, Limit: 20, ThresholdAction: risk.Deny, EvidenceTTL: 15 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4},
@@ -244,7 +251,7 @@ func issuanceFixtureWithCounters(t *testing.T, phase risk.IssuancePhase, now tim
 	if err != nil {
 		t.Fatal(err)
 	}
-	cc := risk.CarrierEvaluatorConfig{Enabled: true, PolicyVersion: 3, Lifetime: 2 * time.Minute, Clock: fixtureClock, Timeout: time.Second}
+	cc := risk.CarrierEvaluatorConfig{Enabled: true, PolicyVersion: version, Lifetime: 2 * time.Minute, Clock: fixtureClock, Timeout: time.Second}
 	for _, kind := range []risk.CarrierKind{risk.SIMSwap, risk.NumberRecycling, risk.Carrier} {
 		cc.Sources = append(cc.Sources, risk.CarrierSource{Kind: kind, Version: "v1", Timeout: time.Second, Read: func(_ context.Context, r risk.CarrierRequest) (risk.CarrierObservation, error) {
 			if forbidden {
@@ -269,6 +276,6 @@ func issuanceFixtureWithCounters(t *testing.T, phase risk.IssuancePhase, now tim
 	if phase == risk.PhoneResetCompletion {
 		op = "identity.phone.password-reset-complete"
 	}
-	request := risk.PhoneEvidenceRequest{CommandID: commandID, Actor: "phone-service", Recovery: risk.CarrierRequest{Phase: phase, Binding: risk.PhoneRecoveryScope{Tenant: "tenant", Subject: "subject", RecoveryOperation: op, CanonicalNumber: "+358401234567", PreAuthTransaction: "preauth-transaction", Attempt: "attempt-identifier", PolicyVersion: 3}}, Subject: risk.Subject{Network: "2001:db8::1", Device: "device", IdentifierDigest: strings.Repeat("a", 64)}}
+	request := risk.PhoneEvidenceRequest{CommandID: commandID, Actor: "phone-service", Recovery: risk.CarrierRequest{Phase: phase, Binding: risk.PhoneRecoveryScope{Tenant: "tenant", Subject: "subject", RecoveryOperation: op, CanonicalNumber: "+358401234567", PreAuthTransaction: "preauth-transaction", Attempt: "attempt-identifier", PolicyVersion: version}}, Subject: risk.Subject{Network: "2001:db8::1", Device: "device", IdentifierDigest: strings.Repeat("a", 64)}}
 	return issuer, request, key
 }
