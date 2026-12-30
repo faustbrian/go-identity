@@ -11,7 +11,7 @@ import (
 )
 
 // withField returns c's feature command with the field name changed, or
-// dropped when change is nil, or added when absent.
+// dropped when change is nil. The field must exist.
 func withField(t *testing.T, c identity.Command, name string, change func(*identity.FeatureValue)) identity.Command {
 	t.Helper()
 	s, ok := c.Feature()
@@ -19,16 +19,29 @@ func withField(t *testing.T, c identity.Command, name string, change func(*ident
 		t.Fatal("not a feature command")
 	}
 	i := slices.IndexFunc(s.Fields, func(f identity.FeatureField) bool { return f.Name == name })
-	switch {
-	case change == nil:
+	if i < 0 {
+		t.Fatal("no field", name)
+	}
+	if change == nil {
 		s.Fields = slices.Delete(s.Fields, i, i+1)
-	case i < 0:
-		var v identity.FeatureValue
-		change(&v)
-		s.Fields = append(s.Fields, identity.FeatureField{Name: name, Value: v})
-	default:
+	} else {
 		change(&s.Fields[i].Value)
 	}
+	out, err := identity.NewFeatureCommand(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// withExtraField returns c's feature command with one more text field.
+func withExtraField(t *testing.T, c identity.Command, name, value string) identity.Command {
+	t.Helper()
+	s, ok := c.Feature()
+	if !ok || slices.ContainsFunc(s.Fields, func(f identity.FeatureField) bool { return f.Name == name }) {
+		t.Fatal("cannot add field", name)
+	}
+	s.Fields = append(s.Fields, identity.FeatureField{Name: name, Value: identity.FeatureValue{Kind: identity.FeatureText, Text: value}})
 	out, err := identity.NewFeatureCommand(s)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +130,7 @@ func assertExactDecode(t *testing.T, prepared identity.Command, b identity.Comma
 	foreign.TenantID = "BgYGBgYGBgYGBgYGBgYGBg"
 	for name, command := range map[string]identity.Command{
 		"another tenant's binding": rebuilt(func(s *identity.FeatureCommandSpec) { s.Binding = foreign }),
-		"an extra trailing field":  withField(t, prepared, "site.zzz", text("extra")),
+		"an extra trailing field":  withExtraField(t, prepared, "site.zzz", "extra"),
 		"a renamed field": rebuilt(func(s *identity.FeatureCommandSpec) {
 			for i := range s.Fields {
 				if s.Fields[i].Name == "site.revision" {
