@@ -116,7 +116,7 @@ func (h profileUpdateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	b, err := observed.Session.Bindings()
-	if err != nil || b.Authentication.Kind == session.AuthenticationAnonymous {
+	if !profileUpdateSubject(b, err) {
 		writeProfileUpdateError(w, 403, "denied")
 		return
 	}
@@ -153,6 +153,12 @@ func (h profileUpdateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeProfileGet(w, 200, body)
+}
+
+// profileUpdateSubject reports whether a session's bindings may update their
+// own profile: an anonymous session never may.
+func profileUpdateSubject(b session.SessionSpec, err error) bool {
+	return err == nil && b.Authentication.Kind != session.AuthenticationAnonymous
 }
 
 func (h profileUpdateHandler) decode(r *http.Request) (session.ProfileUpdateRequest, identityhttp.NetworkFacts, error) {
