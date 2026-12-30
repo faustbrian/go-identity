@@ -1856,3 +1856,14 @@ func TestEmailOTPRecoveryNamesOnlyTheOriginal(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailOTPSendRefusesACommitWithoutACommand(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		h := newEmailOTPHarness(t)
+		h.owner.send = otp.SendResult{Outcome: identity.CommitOutcomeCommitted}
+		status, out, _ := h.serve(change, 0, nil)
+		if status != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "unknown" || out.CommandID != "" || out.Accepted || h.owner.calls != 1 {
+			t.Fatal("a committed send without a command was accepted", change, status, out)
+		}
+	}
+}

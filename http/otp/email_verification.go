@@ -501,6 +501,13 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 					reject(w, r, signinFailure{status: 409, code: "in_progress", retry: result.RetryAfter})
 					return
 				}
+				// Completion needs the send command, so a commit without one
+				// is not an acceptance the client can use.
+				if s.out.CommandID == "" {
+					s.out.CommitOutcome = "unknown"
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
 				s.out.Accepted = true
 				write(w, r, 202, "")
 				return
