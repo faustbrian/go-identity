@@ -1,10 +1,10 @@
-# W1+: 67/67 · W2: closing (OAuth OTP/recovery/security-key completions, security-key disable Reference, logout for recovery-code and phone-SMS sessions, last-login for OTP/key, breached-signup recovery, counter-key composition check) · W3: mutation, coverage, fuzz and redaction gates under way · slots busy: 12 (2026-12-30 06:10 EET)
+# W1+: 67/67 · W2: closing (OAuth OTP/recovery completions, security-key rename/list/export, OTP-disable expired-enrollment fix, MFA token exchange and device grants, MFA-login OTP export, counter-key composition check, breached-signup recovery) · W3: mutation, coverage, fuzz and redaction gates under way · slots busy: 12 (2026-12-30 08:05 EET)
 
-Overall launch-scope estimate: W2 about 95% (judgment). W3: risk/valkey and session/valkey survivor batches 1-5 on main with a sharded CI mutation job that hard-fails on a missing report (cc4164c80); go-sso root (918ff1b), oauth2 and domain-verification pass their mutation gates, oidc and saml gates running; redaction sentinel tests over 1,995 types in 62 packages on main (7a4c5e94f..7e98dbd20). Rulings since 16:10: landed migration steps are never amended (forward-only successors); constraint swaps use expand, validate, then drop-and-rename to the canonical name; readiness CHECK parsing is fail-closed (ParseCheckValueSet); reviewers get a diff artifact with every request; pre-push glippy and redactguard on every changed module; frozen Reference test binaries run from reference/.
+Overall launch-scope estimate: W2 about 96% (judgment). W3 mutation gate met for risk/valkey and session/valkey: sharded fixture-backed gremlins (6+1 CI shards) settle every mutant, survivors killed by tests or reviewed equivalents in .mutation-dispositions, 0 unsettled on dispatch runs 52585733376 and 52586477196 (2026-12-29). risk/postgres unit survivor batches 1-19 on main (through d9217597e), CI confirmation run 52691068559 pending; session/postgres baseline started. go-sso root, oauth2 and domain-verification gates pass; oidc batch (42 killed, 17 reviewed equivalents) and saml batch 1 in progress. mutgate (go-identity and go-sso, byte-identical) fingerprints package-level values and blank specs and refuses unowned or absolute disposition IDs (9463d9e20, 27ff1cff3; go-sso 22cab8a, 45f068b). Coverage: http/session pre-auth, transfer, sign-out and cookie-label update at 100% after reviewed exclusions (885e0a467); rest of http/session next. Rulings today: a kernel readiness tightening that Reference consumes lands with its Reference fixture; a re-pick with any conflict resolution needs a confirming verdict; the OIDC issuer admits only password sessions (optionally MFA-completed with TOTP, OTP or security key), so logout synchronizers for other sign-in methods are not required.
 
-Open W2 defects: OAuth recovery-code completion (R3a, R4a in review; R4b, R3b Reference), OAuth OTP send/completion (3a-3c), redirect-callback MFA branch, sealed-output eraser; security-key disable Reference step (v58-v60 readiness, real-session journeys); logout synchronizer after recovery-code completion and phone SMS-code sign-in; last-login recording for OTP and security-key graphs (writers on main, Reference half next); breached-signup recovery returns the typed refusal (kernel fix iterating); composition must refuse owners charging one operation under different counter keys; OTP disable may also be blocked by an expired pending enrollment (unconfirmed). Main went red three more times since 16:10 (redactguard name hit, unguarded OTP-origin triggers plus a timing-sensitive Valkey test, http/mfa lint), each fixed forward; CI is green on 7e98dbd20.
+Open W2 defects: OAuth recovery-code R4a/R4c push, R4b and R3b Reference; OAuth OTP 3a-3c, redirect-callback MFA branch, sealed-output eraser; security-key rename (label column v61/v62), security keys missing from identity.mfa.list and from privacy export; OTP disable refused beside an expired pending TOTP enrollment (confirmed, fix in progress); MFA sessions refused by delegated token exchange and device grants (fix built, in review); MFA-login OTP sends not in email export (slice drafted); breached-signup recovery typed refusal (kernel fix 70a299432 in review); composition must refuse owners charging one operation under different counter keys; anonymization MFA-settlement sweep row failing in the counter-fixture rework. Main went red once more today (Reference export fixture lagged a kernel readiness change), fixed forward by 0e42cf84e.
 
-Landed since 16:10 (go-identity unless noted): OAuth MFA issuance v2 277c353d4 and composition 2e652a22a..c4538581b, b7c638bf1, real-enrollment row 349908a95/40dcc9fb3; OAuth OTP slices 021d01516..a4f3b6f30; OAuth recovery R1/R2 6267ed5fc..b3791d36e; security-key self removal end to end (d893e99c8..878e743cd) and keys-only route (8fee59e80, b91b578d2); security-key disable steps 1-6 (ebaa01927..25ca27d47) with go-webauthn e642ab4; trigger guards be67ea564; risk/valkey batches and mutation CI 2f2ad5fb2..cc4164c80; email export S2/S4 delivery 8b93b1133, 37b3a752c; OAuth signup race tests 5acefd07f; last-login writers 6e8f0e54a; anonymization MFA settlement 19dd9f448; go-sso root mutation 918ff1b.
+Landed today (go-identity unless noted): OAuth recovery R3a b83037dd1/a06c7dc53; security-key disable step 7 9290733d0/48290be9a (journeys green); logout slice 2 2caddc0e; Reference export index fix 0e42cf84e; identity trigger guard batches 2 and 3 (baseline 279); risk/postgres batches 3-19 and mutgate fixes; http/session coverage stack 885e0a467; go-sso mutgate 0000201, 22cab8a, 45f068b.
 
 ## Unit table
 
@@ -84,18 +84,18 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in decisions.log; deferred findings in deferred-findings.md.
 
-- onetap_retirement → OAuth recovery-code R3a/R4a/R4c push, R4b and R3b, then OAuth OTP 3a-3c
-- mfa_security_key → security-key disable step 7 (Reference) and LogValue fix
-- session_valkey_family → risk/postgres mutation (local survivors, CI shard probe), confirmation of the Valkey gates
-- sso_registry → go-sso oidc and saml mutation gates, oracle follow-up
-- email_current_address → L100 Reference slice 78636e911, then the MFA-login OTP export slice
-- password_change → breached-signup recovery kernel fix (typed refusal), then P1 rows
-- impersonation_status → counter fixture option a, then kernel typed counter conflict and composition counter-key check
-- linear_deferrals → logout slice 2 push 2b42a69a, then recovery-code and phone-SMS logout
-- phone_signin_ref → OTP/key OIDC logout journeys, last-login Reference half
-- onetap_link_c → trigger guard batch 1 (probe 1b) and batch 2
-- ci_lint_sweep → pointer-to-value redaction commit
-- journey_b → Reference re-pin 8bd4af0a6 with the OAuth signup race fix
+- onetap_retirement → OAuth recovery R4a then R4c push, R4b and R3b Reference, then OAuth OTP 3a-3c
+- mfa_security_key → OTP-disable expired-enrollment fix, then security-key rename series (label migration, list, export, rename owner, HTTP, Reference)
+- session_valkey_family → risk/postgres CI reconcile (run 52691068559), session/postgres mutation baseline and CI plan entry
+- sso_registry → go-sso oidc batch review, saml survivor batches
+- email_current_address → paged export fc18f57f9+4c40cfd74, MFA-login OTP export slice, then the WithOTPDeliveryOrigins graph proof slice
+- password_change → breached-signup kernel fix 70a299432 review, then P1 rows
+- impersonation_status → counter fixture option a (MFA settlement sweep row), kernel typed counter conflict, composition counter-key check
+- linear_deferrals → MFA token exchange (A0 mfa/postgres, A1 go-oauth-server, A2 Reference), then device grants
+- phone_signin_ref → bc68ff4ff push, OTP OIDC logout journey, last-login Reference half
+- onetap_link_c → identity trigger batches 2+3 push after probe 52686372368, then WHEN-clause guard support
+- ci_lint_sweep → coverage gate ec6604b7b push (after run 52679110106 and PR #42 probe), rest of http/session coverage
+- journey_b → shared database-time TOTP helper f5a680a32/85b1ff74a (68-test run), TOTP/Reference flake watch
 
 ## Ready
 
