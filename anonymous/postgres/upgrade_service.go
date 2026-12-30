@@ -362,13 +362,22 @@ func (s *UpgradeService) RecoverUpgrade(ctx context.Context, r anonymous.Upgrade
 		return out, err
 	}
 	caller := s.guest.caller(r.Recovery.TenantID, r.Recovery.UserID, r.Recovery.OperationID, "identity.user", string(r.Recovery.UserID))
+	// Recovery names an existing command, so a failed read is no outcome;
+	// only a definite refusal leaves the outcome empty.
+	unread := func(err error) (anonymous.UpgradeResult, error) {
+		var denied identity.ForbiddenError
+		if !errors.As(signinPublicError(ctx, err), &denied) {
+			out.Outcome = identity.CommitOutcomeUnknown
+		}
+		return out, err
+	}
 	k, wire, err := p.coordinator.QueryRequestPreparation(ctx, r.Preparation, caller, p.registration(), p)
 	if err != nil {
-		return out, err
+		return unread(err)
 	}
 	defer clear(wire)
 	if err = p.restoreInput(ctx, k, wire, identity.RequestIntent{}); err != nil {
-		return out, err
+		return unread(err)
 	}
 	if deletionQuery(p.input.Preparation) != r.Preparation || deletionQuery(p.input.Final.Binding) != r.Recovery {
 		return out, identity.ForbiddenError{}
@@ -376,7 +385,12 @@ func (s *UpgradeService) RecoverUpgrade(ctx context.Context, r anonymous.Upgrade
 	out.Preparation, out.Recovery, out.Outcome, out.Replayed = r.Preparation, r.Recovery, identity.CommitOutcomeUnknown, true
 	prepared, err := p.coordinator.RecoverFeatureCommand(ctx, r.Preparation, caller)
 	if err != nil || prepared.Outcome != identity.CommitOutcomeCommitted {
-		out.Outcome, out.RetryAfter = prepared.Outcome, prepared.RetryAfter
+		// A zero receipt from a failed read is no outcome; only a definite
+		// refusal replaces the unknown one.
+		var denied identity.ForbiddenError
+		if prepared.Outcome != identity.CommitOutcomeInvalid || errors.As(signinPublicError(ctx, err), &denied) {
+			out.Outcome, out.RetryAfter = prepared.Outcome, prepared.RetryAfter
+		}
 		return out, err
 	}
 	final, _, err := p.coordinatorFor(true)
