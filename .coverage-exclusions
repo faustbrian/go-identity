@@ -168,3 +168,5 @@ http/session/signout.go:NewSignOutHandlerWithMiddleware@b57e85d1+3#640b75c3.3  s
 http/session/signout.go:accountSetSlotDeletion@ca5d61ab+2#7623df2c.1  its only caller passes a slot decode already accepted through accountSetSlotCookieName, so the name is valid
 http/session/signout.go:accountSetSlotDeletion@ca5d61ab+2#7623df2c.2  NewCookiePolicy of a valid __Host- slot name with SameSite Strict cannot fail
 http/session/signout.go:sendSignOut@8218388e+6#801b953e  json.Marshal of SignOutResponse cannot fail: it holds strings, booleans and a pointer to a struct of strings and integers
+http/session/cookie_label_update.go:cookieLabelHandler.decode@9888e376+2#276a3e3d.6  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned
+http/session/cookie_label_update.go:writeCookieLabel@fe608ca3+3#83bae0ec  json.Marshal of cookieLabelResponse cannot fail: strings, an unsigned version, booleans and device times adminSessionListInstant keeps within years 1 through 9999
