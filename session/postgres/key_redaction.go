@@ -40,3 +40,32 @@ func (TransferGenerator) MarshalJSON() ([]byte, error)                   { retur
 func (x TransferGenerator) MarshalText() ([]byte, error)                 { return x.MarshalJSON() }
 func (x TransferGeneratorConfig) LogValue() slog.Value                   { return slog.StringValue(fmt.Sprint(x)) }
 func (x TransferGeneratorConfig) MarshalText() ([]byte, error)           { return x.MarshalJSON() }
+
+// Services and states below now redact by value as well as by pointer.
+func (x AdminMFAResetApprovalCapture) LogValue() slog.Value         { return slog.StringValue(fmt.Sprint(x)) }
+func (x AdminMFAResetApprovalCapture) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x AuditLegalHoldAdministrator) LogValue() slog.Value          { return slog.StringValue(fmt.Sprint(x)) }
+func (AuditLegalHoldAdministrator) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (x AuditLegalHoldAdministrator) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x AuditRetentionPolicyAdministrator) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprint(x))
+}
+func (AuditRetentionPolicyAdministrator) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (x AuditRetentionPolicyAdministrator) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x PrivacyArchiveHoldAdministrator) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprint(x))
+}
+func (PrivacyArchiveHoldAdministrator) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (x PrivacyArchiveHoldAdministrator) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x PrivacyExportCanceller) LogValue() slog.Value                  { return slog.StringValue(fmt.Sprint(x)) }
+func (PrivacyExportCanceller) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (x PrivacyExportCanceller) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x passwordActiveTOTPPrimary) LogValue() slog.Value      { return slog.StringValue(fmt.Sprint(x)) }

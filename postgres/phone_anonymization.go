@@ -110,7 +110,7 @@ type PhoneLifecycleContributor struct {
 }
 
 // Format hides keys and policy.
-func (*PhoneLifecycleContributor) Format(s fmt.State, _ rune) {
+func (PhoneLifecycleContributor) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.PhoneLifecycleContributor(redacted)"))
 }
 

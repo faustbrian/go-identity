@@ -584,12 +584,12 @@ var _ mfapg.RecoveryRegenerationPrimarySource = (*PasswordActiveTOTPPrimarySourc
 var _ mfapg.FactorUpdatePrimarySource = (*PasswordActiveTOTPPrimarySource)(nil)
 var _ mfapg.TOTPReplacementPrimarySource = (*PasswordActiveTOTPPrimarySource)(nil)
 
-func (*passwordActiveTOTPPrimary) Format(s fmt.State, _ rune) {
+func (passwordActiveTOTPPrimary) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.passwordActiveTOTPPrimary(redacted)"))
 }
-func (*passwordActiveTOTPPrimary) MarshalJSON() ([]byte, error) {
+func (passwordActiveTOTPPrimary) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
-func (*passwordActiveTOTPPrimary) MarshalText() ([]byte, error) {
+func (passwordActiveTOTPPrimary) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }

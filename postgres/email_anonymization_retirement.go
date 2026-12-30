@@ -184,7 +184,7 @@ func (EmailAnonymizationRetirementConfig) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.EmailAnonymizationRetirementConfig(redacted)"))
 }
 
-func (*EmailAnonymizationRetirementDomain) Format(s fmt.State, _ rune) {
+func (EmailAnonymizationRetirementDomain) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.EmailAnonymizationRetirementDomain(redacted)"))
 }
 

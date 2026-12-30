@@ -172,7 +172,7 @@ type LogoutService struct {
 }
 
 // Format redacts the service.
-func (*LogoutService) Format(s fmt.State, _ rune) {
+func (LogoutService) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("oauthpostgres.LogoutService(redacted)"))
 }
 

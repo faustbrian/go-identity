@@ -662,10 +662,10 @@ func (SigninConfig) MarshalText() ([]byte, error) { return nil, otp.ErrSensitive
 func (SigninConfig) LogValue() slog.Value {
 	return slog.StringValue("otp.postgres.SigninConfig(redacted)")
 }
-func (*SigninService) Format(f fmt.State, _ rune) {
+func (SigninService) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("otp.postgres.SigninService(redacted)"))
 }
-func (*SigninService) MarshalJSON() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
-func (*SigninService) MarshalText() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
+func (SigninService) MarshalJSON() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
+func (SigninService) MarshalText() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
 
 var _ otp.SigninService = (*SigninService)(nil)

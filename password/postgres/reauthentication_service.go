@@ -617,7 +617,7 @@ func (ReauthenticationRequest) Format(s fmt.State, _ rune) {
 }
 func (ReauthenticationRequest) MarshalJSON() ([]byte, error) { return nil, password.ErrPasswordWork }
 func (ReauthenticationRequest) MarshalText() ([]byte, error) { return nil, password.ErrPasswordWork }
-func (*ReauthenticationService) Format(s fmt.State, _ rune) {
+func (ReauthenticationService) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "passwordpostgres.ReauthenticationService(redacted)")
 }
 

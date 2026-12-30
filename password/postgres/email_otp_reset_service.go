@@ -335,12 +335,12 @@ func (EmailOTPResetConfig) MarshalJSON() ([]byte, error) {
 func (EmailOTPResetConfig) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
-func (*EmailOTPResetService) Format(s fmt.State, _ rune) {
+func (EmailOTPResetService) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("passwordpostgres.EmailOTPResetService(redacted)"))
 }
-func (*EmailOTPResetService) MarshalJSON() ([]byte, error) {
+func (EmailOTPResetService) MarshalJSON() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
-func (*EmailOTPResetService) MarshalText() ([]byte, error) {
+func (EmailOTPResetService) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }

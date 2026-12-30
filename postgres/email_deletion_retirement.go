@@ -74,7 +74,7 @@ func (EmailDeletionRetirementConfig) MarshalJSON() ([]byte, error) {
 func (EmailDeletionRetirementConfig) MarshalText() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "email_deletion"}
 }
-func (*EmailDeletionRetirementDomain) Format(s fmt.State, _ rune) {
+func (EmailDeletionRetirementDomain) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.EmailDeletionRetirementDomain(redacted)"))
 }
 func (EmailDeletionRetirementIntent) Format(s fmt.State, _ rune) {

@@ -35,7 +35,7 @@ type DeletionCheckpointContributor struct {
 
 var _ email.LifecycleCheckpointContributor = (*DeletionCheckpointContributor)(nil)
 
-func (*DeletionCheckpointContributor) Format(s fmt.State, _ rune) {
+func (DeletionCheckpointContributor) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.DeletionCheckpointContributor(redacted)"))
 }
 

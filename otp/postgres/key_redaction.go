@@ -22,3 +22,8 @@ func (x sendInitiationConfig) MarshalText() ([]byte, error)  { return x.MarshalJ
 func (x sendInitiationProfile) LogValue() slog.Value         { return slog.StringValue(fmt.Sprint(x)) }
 func (sendInitiationProfile) MarshalJSON() ([]byte, error)   { return nil, otp.ErrSensitiveSerialization }
 func (x sendInitiationProfile) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+
+// Services and states below now redact by value as well as by pointer.
+func (x *AttemptCodec) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(x)) }
+func (x *Contributor) LogValue() slog.Value  { return slog.StringValue(fmt.Sprint(x)) }
+func (x SigninService) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(x)) }

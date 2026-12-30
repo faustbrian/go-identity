@@ -73,7 +73,7 @@ func TestKeyFieldsNeverPrint(t *testing.T) {
 		{&SessionAdmissionConfig{}, true},
 		{&SigninCaptchaConfig{}, true},
 		{&SigninConfig{}, true},
-		{&SigninService{}, false},
+		{&SigninService{}, true},
 		{&authenticationSendAdmission{}, false},
 		{&authenticationSendContributor{}, false},
 		{&issuanceContributor{}, false},

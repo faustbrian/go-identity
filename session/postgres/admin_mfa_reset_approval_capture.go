@@ -51,11 +51,11 @@ type AdminMFAResetApprovalCapture struct {
 	config AdminMFAResetApprovalCaptureConfig
 }
 
-func (*AdminMFAResetApprovalCapture) Format(f fmt.State, _ rune) {
+func (AdminMFAResetApprovalCapture) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("postgres.AdminMFAResetApprovalCapture(redacted)"))
 }
 
-func (*AdminMFAResetApprovalCapture) MarshalJSON() ([]byte, error) {
+func (AdminMFAResetApprovalCapture) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 

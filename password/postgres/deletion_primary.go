@@ -58,7 +58,7 @@ func (DeletionPrimaryRequest) MarshalText() ([]byte, error) { return nil, passwo
 func (*DeletionPrimarySource) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("passwordpostgres.DeletionPrimarySource(redacted)"))
 }
-func (*deletionPrimaryAdmission) Format(s fmt.State, _ rune) {
+func (deletionPrimaryAdmission) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("passwordpostgres.DeletionPrimaryAdmission(redacted)"))
 }
 

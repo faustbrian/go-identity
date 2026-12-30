@@ -359,7 +359,7 @@ func (s *PasswordCompromiseService) Recover(ctx context.Context, q identity.Reco
 func (PasswordCompromiseConfig) Format(w fmt.State, _ rune) {
 	_, _ = w.Write([]byte("passwordpostgres.PasswordCompromiseConfig(redacted)"))
 }
-func (*PasswordCompromiseService) Format(w fmt.State, _ rune) {
+func (PasswordCompromiseService) Format(w fmt.State, _ rune) {
 	_, _ = w.Write([]byte("passwordpostgres.PasswordCompromiseService(redacted)"))
 }
 func (PasswordCompromiseRequest) Format(w fmt.State, _ rune) {

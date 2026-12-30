@@ -65,7 +65,7 @@ type AuditLegalHoldAdministrator struct {
 }
 
 // Format prevents diagnostics from traversing deployment custody.
-func (*AuditLegalHoldAdministrator) Format(f fmt.State, _ rune) {
+func (AuditLegalHoldAdministrator) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("postgres.AuditLegalHoldAdministrator(redacted)"))
 }
 

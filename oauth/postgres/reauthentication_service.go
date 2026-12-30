@@ -324,13 +324,13 @@ func (ReauthenticationConfig) MarshalJSON() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
 }
 func (c ReauthenticationConfig) MarshalText() ([]byte, error) { return c.MarshalJSON() }
-func (*ReauthenticationService) Format(s fmt.State, _ rune) {
+func (ReauthenticationService) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("oauthpostgres.ReauthenticationService(redacted)"))
 }
-func (*ReauthenticationService) MarshalJSON() ([]byte, error) {
+func (ReauthenticationService) MarshalJSON() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
 }
-func (s *ReauthenticationService) MarshalText() ([]byte, error) { return s.MarshalJSON() }
+func (s ReauthenticationService) MarshalText() ([]byte, error) { return s.MarshalJSON() }
 func (ReauthenticationResult) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("oauthpostgres.ReauthenticationResult(redacted)"))
 }

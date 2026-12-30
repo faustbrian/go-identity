@@ -112,8 +112,8 @@ type StatelessSessionCodec struct {
 	crypto *envelope.Service
 }
 
-func (*StatelessSessionCodec) Format(s fmt.State, _ rune) { io.WriteString(s, "[REDACTED]") }
-func (*StatelessSessionCodec) MarshalJSON() ([]byte, error) {
+func (StatelessSessionCodec) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "[REDACTED]") }
+func (StatelessSessionCodec) MarshalJSON() ([]byte, error) {
 	return nil, ErrSecretSerialization
 }
 

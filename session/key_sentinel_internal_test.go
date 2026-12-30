@@ -91,7 +91,7 @@ func TestKeyFieldsNeverPrint(t *testing.T) {
 		{&SessionUpdater{}, false},
 		{&SetRevocationService{}, false},
 		{&SignOutService{}, true},
-		{&StatelessSessionCodec{}, false},
+		{&StatelessSessionCodec{}, true},
 		{&StatelessSessionConfig{}, true},
 		{&StatelessSessionKey{}, true},
 		{&TeamSelectionCommand{}, true},

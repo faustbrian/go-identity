@@ -33,7 +33,7 @@ func TestKeyFieldsNeverPrint(t *testing.T) {
 		holder  any
 		byValue bool
 	}{
-		{&protocolInput{}, false},
+		{&protocolInput{}, true},
 	} {
 		holder := reflect.ValueOf(tc.holder).Elem()
 		if planted := plantSentinel(holder, false, &planting{active: map[reflect.Type]bool{}, reach: plantable(holder.Type())}); planted == 0 {

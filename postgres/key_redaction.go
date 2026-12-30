@@ -69,3 +69,25 @@ func (x UsernameRenameDomainConfig) MarshalText() ([]byte, error) { return x.Mar
 func (x identifierMutationPolicy) LogValue() slog.Value           { return slog.StringValue(fmt.Sprint(x)) }
 func (identifierMutationPolicy) MarshalJSON() ([]byte, error)     { return nil, identity.ForbiddenError{} }
 func (x identifierMutationPolicy) MarshalText() ([]byte, error)   { return x.MarshalJSON() }
+
+// Services and states below now redact by value as well as by pointer.
+func (x EmailAnonymizationRetirementDomain) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprint(x))
+}
+func (EmailAnonymizationRetirementDomain) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+func (x EmailAnonymizationRetirementDomain) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x EmailDeletionRetirementDomain) LogValue() slog.Value              { return slog.StringValue(fmt.Sprint(x)) }
+func (EmailDeletionRetirementDomain) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+func (x EmailDeletionRetirementDomain) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x PhoneLifecycleContributor) LogValue() slog.Value             { return slog.StringValue(fmt.Sprint(x)) }
+func (PhoneLifecycleContributor) MarshalJSON() ([]byte, error)       { return nil, identity.ForbiddenError{} }
+func (x PhoneLifecycleContributor) MarshalText() ([]byte, error)     { return x.MarshalJSON() }
+func (x UserAnonymizeAuthorization) LogValue() slog.Value            { return slog.StringValue(fmt.Sprint(x)) }
+func (UserAnonymizeAuthorization) MarshalJSON() ([]byte, error) {
+	return nil, identity.ForbiddenError{}
+}
+func (x UserAnonymizeAuthorization) MarshalText() ([]byte, error) { return x.MarshalJSON() }

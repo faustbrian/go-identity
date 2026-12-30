@@ -26,7 +26,7 @@ type protocolInput struct {
 	revoke     oauth.RevokeRequest
 }
 
-func (*protocolInput) Format(s fmt.State, _ rune) {
+func (protocolInput) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "oauthserverhttp.input(redacted)")
 }
 

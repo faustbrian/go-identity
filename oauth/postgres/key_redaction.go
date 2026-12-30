@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"fmt"
+	identity "github.com/faustbrian/go-identity"
 	"log/slog"
 )
 
@@ -35,3 +36,13 @@ func (x SigninServiceConfig) LogValue() slog.Value          { return slog.String
 func (x UnlinkRequest) LogValue() slog.Value                { return slog.StringValue(fmt.Sprint(x)) }
 func (x rpVerifierCustody) LogValue() slog.Value            { return slog.StringValue(fmt.Sprint(x)) }
 func (x rpVerifierKeyConfig) LogValue() slog.Value          { return slog.StringValue(fmt.Sprint(x)) }
+
+// Services and states below now redact by value as well as by pointer.
+func (x LogoutService) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(x)) }
+func (LogoutService) MarshalJSON() ([]byte, error) {
+	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
+}
+func (x LogoutService) MarshalText() ([]byte, error)   { return x.MarshalJSON() }
+func (x ProxyForwardService) LogValue() slog.Value     { return slog.StringValue(fmt.Sprint(x)) }
+func (x ReauthenticationService) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(x)) }
+func (x SigninService) LogValue() slog.Value           { return slog.StringValue(fmt.Sprint(x)) }

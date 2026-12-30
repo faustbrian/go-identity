@@ -315,13 +315,13 @@ func (SigninServiceConfig) MarshalJSON() ([]byte, error) {
 func (SigninServiceConfig) MarshalText() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
 }
-func (*SigninService) Format(s fmt.State, _ rune) {
+func (SigninService) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("oauthpostgres.SigninService(redacted)"))
 }
-func (*SigninService) MarshalJSON() ([]byte, error) {
+func (SigninService) MarshalJSON() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
 }
-func (*SigninService) MarshalText() ([]byte, error) {
+func (SigninService) MarshalText() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
 }
 

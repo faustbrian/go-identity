@@ -97,7 +97,7 @@ type AdminPasswordSetService struct {
 func (AdminPasswordSetConfig) Format(w fmt.State, _ rune) {
 	_, _ = w.Write([]byte("passwordpostgres.AdminPasswordSet(redacted)"))
 }
-func (*AdminPasswordSetService) Format(w fmt.State, _ rune) {
+func (AdminPasswordSetService) Format(w fmt.State, _ rune) {
 	_, _ = w.Write([]byte("passwordpostgres.AdminPasswordSet(redacted)"))
 }
 func (AdminPasswordSetConfig) MarshalJSON() ([]byte, error) {
@@ -106,10 +106,10 @@ func (AdminPasswordSetConfig) MarshalJSON() ([]byte, error) {
 func (AdminPasswordSetConfig) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
-func (*AdminPasswordSetService) MarshalJSON() ([]byte, error) {
+func (AdminPasswordSetService) MarshalJSON() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
-func (*AdminPasswordSetService) MarshalText() ([]byte, error) {
+func (AdminPasswordSetService) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
 

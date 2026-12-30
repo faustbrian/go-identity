@@ -203,15 +203,15 @@ func (AdminMFARecoveryIssueApprovalCaptureConfig) MarshalText() ([]byte, error) 
 func (AdminMFARecoveryIssueApprovalCaptureConfig) LogValue() slog.Value {
 	return slog.StringValue("postgres.AdminMFARecoveryIssueApprovalCaptureConfig(redacted)")
 }
-func (*AdminMFARecoveryIssueApprovalCapture) Format(s fmt.State, _ rune) {
+func (AdminMFARecoveryIssueApprovalCapture) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.AdminMFARecoveryIssueApprovalCapture(redacted)"))
 }
-func (*AdminMFARecoveryIssueApprovalCapture) MarshalJSON() ([]byte, error) {
+func (AdminMFARecoveryIssueApprovalCapture) MarshalJSON() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
-func (*AdminMFARecoveryIssueApprovalCapture) MarshalText() ([]byte, error) {
+func (AdminMFARecoveryIssueApprovalCapture) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
-func (*AdminMFARecoveryIssueApprovalCapture) LogValue() slog.Value {
+func (AdminMFARecoveryIssueApprovalCapture) LogValue() slog.Value {
 	return slog.StringValue("postgres.AdminMFARecoveryIssueApprovalCapture(redacted)")
 }

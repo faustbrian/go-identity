@@ -49,7 +49,7 @@ type AuditRetentionPolicyAdministrator struct {
 	config AuditRetentionPolicyAdministratorConfig
 }
 
-func (*AuditRetentionPolicyAdministrator) Format(f fmt.State, _ rune) {
+func (AuditRetentionPolicyAdministrator) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("postgres.AuditRetentionPolicyAdministrator(redacted)"))
 }
 

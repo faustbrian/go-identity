@@ -97,7 +97,7 @@ func NewUserAnonymization(primary *Service, c UserAnonymizationConfig) (*UserAno
 		cache:     kernel.UserAnonymizeConsumerSelection{ID: userAnonymizationCacheConsumerID, Contract: c.CacheConsumerContract, RetentionPolicyVersion: c.RetentionPolicyVersion}}, nil
 }
 
-func (*UserAnonymization) Format(s fmt.State, _ rune) {
+func (UserAnonymization) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "apikey/postgres.UserAnonymization(redacted)")
 }
 

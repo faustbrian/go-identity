@@ -838,6 +838,6 @@ func (SigninConfig) Format(w fmt.State, _ rune) {
 }
 func (SigninConfig) MarshalJSON() ([]byte, error) { return nil, password.ErrPasswordWork }
 func (SigninConfig) MarshalText() ([]byte, error) { return nil, password.ErrPasswordWork }
-func (*SigninService) Format(w fmt.State, _ rune) {
+func (SigninService) Format(w fmt.State, _ rune) {
 	_, _ = io.WriteString(w, "passwordpostgres.SigninService(redacted)")
 }

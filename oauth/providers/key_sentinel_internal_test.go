@@ -33,7 +33,7 @@ func TestKeyFieldsNeverPrint(t *testing.T) {
 		holder  any
 		byValue bool
 	}{
-		{&AppleClientSecretSigner{}, false},
+		{&AppleClientSecretSigner{}, true},
 		{&AppleClientSecretSignerConfig{}, true},
 		{&AppleSigningKeyEnvelope{}, true},
 		{&Auth0Config{}, true},

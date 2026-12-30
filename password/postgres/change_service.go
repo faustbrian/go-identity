@@ -521,7 +521,7 @@ func (PasswordChangeConfig) Format(s fmt.State, _ rune) {
 func (PasswordChangeRequest) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "passwordpostgres.PasswordChangeRequest(redacted)")
 }
-func (*PasswordChangeService) Format(s fmt.State, _ rune) {
+func (PasswordChangeService) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "passwordpostgres.PasswordChangeService(redacted)")
 }
 func (PasswordChangeConfig) MarshalJSON() ([]byte, error)  { return nil, password.ErrPasswordWork }

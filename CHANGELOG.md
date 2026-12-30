@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Breaking:** 30 key holders that redacted only through a pointer now
+  redact by value too. Format, LogValue and the JSON and text refusals
+  move to value receivers, so a copied value no longer prints or encodes
+  its keys. The values of these 27 exported types now refuse JSON and
+  text: apikey/postgres `DeletionContributor` and `UserAnonymization`;
+  email/postgres `DeletionCheckpointContributor` and
+  `LifecycleCheckpointContributor`; oauth/postgres `LogoutService`,
+  `ProxyForwardService`, `ReauthenticationService` and `SigninService`;
+  oauth/providers `AppleClientSecretSigner`; otp/postgres
+  `SigninService`; password/postgres `AdminPasswordSetService`,
+  `EmailOTPResetService`, `PasswordChangeService`,
+  `PasswordCompromiseService`, `ReauthenticationService` and
+  `SigninService`; postgres `EmailAnonymizationRetirementDomain`,
+  `EmailDeletionRetirementDomain`, `PhoneLifecycleContributor` and
+  `UserAnonymizeAuthorization`; session `StatelessSessionCodec`; and
+  session/postgres `AdminMFARecoveryIssueApprovalCapture`,
+  `AdminMFAResetApprovalCapture`, `AuditLegalHoldAdministrator`,
+  `AuditRetentionPolicyAdministrator`, `PrivacyArchiveHoldAdministrator`
+  and `PrivacyExportCanceller`. To migrate, stop JSON- or text-encoding
+  them: they have no supported serialized form. Holders that keep a lock, and otp/postgres
+  `Contributor`, `AttemptCodec` and `EmailChangeService`, whose nil
+  pointers redact, stay pointer-only.
+
 - `LifecycleAcknowledgementSpecV1` and `LifecycleAcknowledgementRecordV1`
   gain a LogValue that logs their redacted Format. slog's JSON handler
   encoded their fields, the limitation code included, despite the

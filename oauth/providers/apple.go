@@ -166,7 +166,7 @@ func NewAppleClientSecretSigner(c AppleClientSecretSignerConfig) (*AppleClientSe
 }
 
 // Format redacts signer internals and collaborators.
-func (*AppleClientSecretSigner) Format(s fmt.State, _ rune) { redact(s) }
+func (AppleClientSecretSigner) Format(s fmt.State, _ rune) { redact(s) }
 
 // AppleClientSecretRequest is exactly the selected Apple signing intent.
 // TeamID/KeyID are ten uppercase ASCII alphanumerics. ClientID preserves the

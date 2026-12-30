@@ -64,7 +64,7 @@ func NewDeletionContributor(primary *Service, c DeletionConfig) (*DeletionContri
 func (DeletionConfig) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "apikey/postgres.DeletionConfig(redacted)")
 }
-func (*DeletionContributor) Format(s fmt.State, _ rune) {
+func (DeletionContributor) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "apikey/postgres.DeletionContributor(redacted)")
 }
 func (DeletionConfig) MarshalJSON() ([]byte, error) { return nil, apikey.ErrDisclosure }

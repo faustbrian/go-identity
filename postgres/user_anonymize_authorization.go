@@ -87,7 +87,7 @@ func NewUserAnonymizeAuthorization(pool *database.Pool, c UserAnonymizeAuthoriza
 		cache:     UserAnonymizeConsumerSelection{ID: userAnonymizeAuthorizationCacheConsumer, Contract: c.CacheConsumerContract, RetentionPolicyVersion: c.RetentionPolicyVersion}}, nil
 }
 
-func (*UserAnonymizeAuthorization) Format(s fmt.State, _ rune) {
+func (UserAnonymizeAuthorization) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "postgres.UserAnonymizeAuthorization(redacted)")
 }
 

@@ -2,6 +2,7 @@ package passwordpostgres
 
 import (
 	"fmt"
+	password "github.com/faustbrian/go-identity/password"
 	"log/slog"
 )
 
@@ -36,3 +37,30 @@ func (x UserAnonymizePrimaryRequest) LogValue() slog.Value  { return slog.String
 func (x UsernameRenameConfig) LogValue() slog.Value         { return slog.StringValue(fmt.Sprint(x)) }
 func (x UsernameRenameConfig) MarshalText() ([]byte, error) { return x.MarshalJSON() }
 func (x mfaSigninPrimary) LogValue() slog.Value             { return slog.StringValue(fmt.Sprint(x)) }
+
+// Services and states below now redact by value as well as by pointer.
+func (x AdminPasswordSetService) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(x)) }
+func (x EmailOTPResetService) LogValue() slog.Value    { return slog.StringValue(fmt.Sprint(x)) }
+func (x PasswordChangeService) LogValue() slog.Value   { return slog.StringValue(fmt.Sprint(x)) }
+func (PasswordChangeService) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (x PasswordChangeService) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x PasswordCompromiseService) LogValue() slog.Value     { return slog.StringValue(fmt.Sprint(x)) }
+func (PasswordCompromiseService) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (x PasswordCompromiseService) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x ReauthenticationService) LogValue() slog.Value           { return slog.StringValue(fmt.Sprint(x)) }
+func (ReauthenticationService) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (x ReauthenticationService) MarshalText() ([]byte, error) { return x.MarshalJSON() }
+func (x SigninService) LogValue() slog.Value                   { return slog.StringValue(fmt.Sprint(x)) }
+func (SigninService) MarshalJSON() ([]byte, error)             { return nil, password.ErrSensitiveSerialization }
+func (x SigninService) MarshalText() ([]byte, error)           { return x.MarshalJSON() }
+func (x deletionPrimaryAdmission) LogValue() slog.Value        { return slog.StringValue(fmt.Sprint(x)) }
+func (deletionPrimaryAdmission) MarshalJSON() ([]byte, error) {
+	return nil, password.ErrSensitiveSerialization
+}
+func (x deletionPrimaryAdmission) MarshalText() ([]byte, error) { return x.MarshalJSON() }

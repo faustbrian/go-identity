@@ -53,7 +53,7 @@ type PrivacyArchiveHoldAdministrator struct {
 	config PrivacyArchiveHoldAdministratorConfig
 }
 
-func (*PrivacyArchiveHoldAdministrator) Format(f fmt.State, _ rune) {
+func (PrivacyArchiveHoldAdministrator) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("postgres.PrivacyArchiveHoldAdministrator(redacted)"))
 }
 

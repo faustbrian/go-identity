@@ -50,7 +50,7 @@ type PrivacyExportCanceller struct {
 }
 
 // Format prevents diagnostics from traversing retained configuration.
-func (*PrivacyExportCanceller) Format(f fmt.State, _ rune) {
+func (PrivacyExportCanceller) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("postgres.PrivacyExportCanceller(redacted)"))
 }
 

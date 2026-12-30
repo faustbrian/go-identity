@@ -34,10 +34,10 @@ func TestKeyFieldsNeverPrint(t *testing.T) {
 		byValue bool
 	}{
 		{&DeletionCheckpointConfig{}, true},
-		{&DeletionCheckpointContributor{}, false},
+		{&DeletionCheckpointContributor{}, true},
 		{&ExportLifecycleContributor{}, false},
 		{&LifecycleCheckpointConfig{}, true},
-		{&LifecycleCheckpointContributor{}, false},
+		{&LifecycleCheckpointContributor{}, true},
 	} {
 		holder := reflect.ValueOf(tc.holder).Elem()
 		if planted := plantSentinel(holder, false, &planting{active: map[reflect.Type]bool{}, reach: plantable(holder.Type())}); planted == 0 {
