@@ -42,6 +42,15 @@ custody create no origin. A failed challenge, delivery or final commit leaves
 no origin; exact replay does not add one. Older schemas preserve existing Send
 behavior without projection.
 
+The pre-auth MFA login OTP (`identity.mfa.otp-send` without a user) records
+its origin from the MFA owner's resolved recipient once
+`UserAnonymizeDeliveryOriginsMFALoginMigrationSource` has run. Its three
+forward steps add the widened command purpose check under a temporary name
+`NOT VALID`, validate it, then drop the original check and rename the new one
+to `otp_delivery_origin_purpose`; each holds a short lock bounded by a
+two-second timeout. Until the last step finishes, MFA login sends keep working
+and record no origin.
+
 `ReadUserAnonymizeDeliveryOrigins` borrows a finite caller-owned transaction and
 the frozen `identity/delivery` selection. The published kernel owner admits the
 exact pending account/generation and current hold before the indexed 1..16-row

@@ -123,21 +123,35 @@ const readUserAnonymizeDeliveryOriginsSQL = `SELECT o.command_id,o.command_finge
 func (p *issuanceContributor) persistNativeDeliveryOrigin(ctx context.Context, w kernel.Work, binding identity.CommandBinding, custody issuanceCustody) error {
 	// Legacy/private issuance without the genuine native recipient snapshot
 	// cannot be retrospectively classified from its destination or user binding.
-	if p.store.initiation == nil || custody.recipient == nil || binding.OperationID != "identity.otp.send" {
+	// The pre-auth MFA login send carries the MFA owner's resolved recipient
+	// instead of native initiation, and is recorded only once the projection
+	// admits its command purpose.
+	op, opErr := boundIssuanceOperation(binding)
+	login := opErr == nil && op == mfaLoginSendOperation()
+	if custody.recipient == nil || !login && (p.store.initiation == nil || binding.OperationID != "identity.otp.send") {
 		return nil
 	}
-	rows, err := w.Query(ctx, `SELECT pg_catalog.to_regclass($1) IS NOT NULL`, pgx.Identifier{p.store.schema}.Sanitize()+".user_anonymize_delivery_origins")
+	ready := `SELECT pg_catalog.to_regclass($1) IS NOT NULL,true`
+	if login {
+		ready = userAnonymizeDeliveryOriginsMFALoginReadySQL
+	}
+	rows, err := w.Query(ctx, ready, pgx.Identifier{p.store.schema}.Sanitize()+".user_anonymize_delivery_origins")
 	if err != nil {
 		return err
 	}
-	var installed bool
-	if !rows.Next() || rows.Scan(&installed) != nil || rows.Next() || rows.Err() != nil {
+	var installed, admitted bool
+	if !rows.Next() || rows.Scan(&installed, &admitted) != nil || rows.Next() || rows.Err() != nil {
 		rows.Close()
 		return ErrUnavailable
 	}
 	rows.Close()
-	if !installed {
+	if !installed || !admitted {
 		return nil
+	}
+	subject := string(binding.UserID)
+	if login {
+		// validateSendRecipient bound the recipient to the challenge subject.
+		subject = string(custody.recipient.User.ID)
 	}
 	challenge, err := custody.challenge.Bindings()
 	if err != nil {
@@ -162,7 +176,7 @@ func (p *issuanceContributor) persistNativeDeliveryOrigin(ctx context.Context, w
  JOIN identity.commands j ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.issue_command_id,c.issue_command_purpose)
  WHERE c.tenant_id=$3 AND c.challenge_id=$4 AND c.issue_command_id=$5 AND c.issue_command_purpose=$6
  AND c.subject_id=$7 AND j.state='pending'`, string(custody.recipient.User.ID), plan.Intents[0].EffectID,
-		string(binding.TenantID), continuation.Scope.ChallengeID, command, binding.OperationID, string(binding.UserID))
+		string(binding.TenantID), continuation.Scope.ChallengeID, command, binding.OperationID, subject)
 	if err != nil {
 		return err
 	}

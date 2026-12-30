@@ -31,6 +31,7 @@ type nativeOTPDeliveryOriginScenario struct {
 	erasure                      bool
 	decoy                        bool
 	decoySend                    bool
+	mfaLoginSwap                 bool
 }
 
 func (s *nativeOTPDeliveryOriginScenario) configure(t *testing.T, ctx context.Context, db *pgx.Conn, config *SendConfig) {
@@ -167,6 +168,9 @@ func (s *nativeOTPDeliveryOriginScenario) run(t *testing.T, ctx context.Context,
 	if s.decoy {
 		testNativeOTPDecoyStorage(t, ctx, db, service.pool)
 	}
+	if s.mfaLoginSwap {
+		testNativeDeliveryOriginMFALoginSwap(t, ctx, db, service, request, result)
+	}
 	if s.plans {
 		testNativeDeliveryOriginPlans(t, ctx, db, service, request, command)
 	}
@@ -190,6 +194,12 @@ func TestNativeAnonymousSMSDeliveryOriginLegacy(t *testing.T) {
 
 func TestNativeAnonymousSMSDeliveryOriginAdmittedDiscovery(t *testing.T) {
 	testPublicSendPostgresScenarioWithOrigin(t, false, false, nil, &nativeOTPDeliveryOriginScenario{discovery: true})
+}
+
+// The MFA login widening swaps the command purpose check on a populated
+// projection without touching its rows or the original replay.
+func TestNativeAnonymousSMSDeliveryOriginMFALoginSwap(t *testing.T) {
+	testPublicSendPostgresScenarioWithOrigin(t, false, false, nil, &nativeOTPDeliveryOriginScenario{mfaLoginSwap: true})
 }
 
 func TestNativeAnonymousSMSDeliveryOriginQueriesAtScale(t *testing.T) {
@@ -610,5 +620,41 @@ func testNativeDeliveryOriginDiscovery(t *testing.T, ctx context.Context, db *pg
 	var fingerprint []byte
 	if err := db.QueryRow(ctx, `SELECT command_fingerprint FROM otp_store.user_anonymize_delivery_origins WHERE command_id=$1`, oldKey).Scan(&fingerprint); err != nil || !bytes.Equal(fingerprint, first.CommandFingerprint[:]) {
 		t.Fatal("discovery changed original fingerprint", err)
+	}
+}
+
+func testNativeDeliveryOriginMFALoginSwap(t *testing.T, ctx context.Context, db *pgx.Conn, service *SendService, request otp.SendRequest, original otp.SendResult) {
+	t.Helper()
+	readiness := func(stage string, wantAdmitted bool) {
+		t.Helper()
+		var installed, admitted bool
+		if err := db.QueryRow(ctx, userAnonymizeDeliveryOriginsMFALoginReadySQL, `"otp_store".user_anonymize_delivery_origins`).Scan(&installed, &admitted); err != nil || !installed || admitted != wantAdmitted {
+			t.Fatalf("%s: MFA login origin readiness installed=%v admitted=%v error=%v", stage, installed, admitted, err)
+		}
+	}
+	// The real-send oracle for the purpose check (refused before the swap,
+	// recorded after it) runs on genuine MFA login sends in Reference's
+	// password login send integration; this row proves the populated swap.
+	readiness("before the swap", false)
+	steps, err := (UserAnonymizeDeliveryOriginsMFALoginMigrationSource{Schema: "otp_store", Version: 105, ValidationVersion: 106, SwapVersion: 107}).Load(ctx)
+	if err != nil || len(steps) != 3 {
+		t.Fatal("MFA login widening unavailable", err)
+	}
+	for i, step := range steps {
+		if _, err := db.Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("MFA login widening step failed", step.Name(), err)
+		}
+		readiness(step.Name(), i == len(steps)-1)
+	}
+	if _, err := db.Exec(ctx, `UPDATE otp_store.user_anonymize_delivery_origins SET command_purpose='identity.other'`); err == nil {
+		t.Fatal("widened projection lost its immutability guard")
+	}
+	var origins int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM otp_store.user_anonymize_delivery_origins WHERE command_purpose='identity.otp.send'`).Scan(&origins); err != nil || origins != 1 {
+		t.Fatal("swap changed the retained origin", origins, err)
+	}
+	again, err := service.Send(ctx, request)
+	if err != nil || again != original {
+		t.Fatal("swap changed the original replay", err)
 	}
 }

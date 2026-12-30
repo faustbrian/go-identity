@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Native Send now records a delivery origin for the pre-auth MFA login OTP
+  (`identity.mfa.otp-send` without a user), bound to the MFA owner's
+  resolved recipient, so anonymization and the email history export reach
+  it. It needs the new `UserAnonymizeDeliveryOriginsMFALoginMigrationSource`,
+  which widens the origins command purpose check in three lock-safe steps
+  (add `NOT VALID`, validate, swap to `otp_delivery_origin_purpose`). Until
+  it has run, MFA login sends record no origin, as before.
+
 - Anonymization now erases a user's subject-less OTP challenges that a
   delivery origin links to them, such as anonymous email sign-in. Before,
   `AnonymizedOTPCompletion` reached only challenges whose subject was the
