@@ -256,3 +256,54 @@ func TestUsernameRenameMapsProofDenialAndOutage(t *testing.T) {
 		}
 	}
 }
+
+// A rename whose owner result fails projection may still have committed, so
+// the answer is exactly "unknown" and carries no owner-supplied command.
+func TestUsernameRenameFailedProjectionAnswersUnknown(t *testing.T) {
+	for _, row := range []struct {
+		name   string
+		mutate func(*identity.CommandResult)
+	}{
+		{"foreign-subject", func(r *identity.CommandResult) { r.Binding.UserID, r.Binding.ActorID = "foreign-user", "foreign-user" }},
+		{"invalid-with-command", func(r *identity.CommandResult) { r.Outcome = identity.CommitOutcomeInvalid }},
+		{"out-of-range-outcome", func(r *identity.CommandResult) { r.Outcome = identity.CommitOutcome(250) }},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			_, owner, c, r := renameFixture(t)
+			owner.result = renameReceipt(t, identity.CommitOutcomeCommitted)
+			row.mutate(&owner.result)
+			owner.errorResult = nil
+			h, err := passwordhttp.NewUsernameRenameHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			var out map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != http.StatusServiceUnavailable || out["commitOutcome"] != "unknown" || out["error"] != "unavailable" || out["commandID"] != nil || out["recovery"] != nil || out["changed"] == true {
+				t.Fatal("a possibly committed rename answered other than a bare unknown", w.Code, out)
+			}
+		})
+	}
+}
+
+// An owner refusal that journaled nothing keeps the definite "none".
+func TestUsernameRenameOwnerRefusalBeforeJournalAnswersNone(t *testing.T) {
+	_, _, c, r := renameFixture(t)
+	h, err := passwordhttp.NewUsernameRenameHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusForbidden || out["commitOutcome"] != "none" || out["commandID"] != nil {
+		t.Fatal("a pre-journal owner refusal lost its definite none", w.Code, out)
+	}
+}

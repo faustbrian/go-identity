@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Username rename answers `commitOutcome` `"unknown"`, without a command or
+  recovery, once the rename owner has run and its result fails projection
+  (a foreign binding, `CommitOutcomeInvalid` with a command, or an
+  out-of-range outcome). It used to answer `"none"` although the rename may
+  have committed.
 - Add `NewUsernameFeatureWithSigninCSRFCookie` and
   `NewPhoneSigninFeatureWithSigninCSRFCookie`: username and phone password
   signin can deliver the original session synchronizer in a readable cookie

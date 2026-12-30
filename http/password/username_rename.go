@@ -253,12 +253,18 @@ func NewUsernameRenameHandlerWithMiddleware(c UsernameRenameConfig, m []identity
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s UsernameRenameState) {
 			s.attempt.attempted = true
+			// From here the owner may commit, so every answer that lacks a
+			// validated projection reports "unknown", never "none".
+			s.attempt.out.CommitOutcome = "unknown"
 			result, err := c.Service.Rename(r.Context(), s.request)
 			if result.Outcome != identity.CommitOutcomeInvalid || result.Binding.CommandID != "" || result.Feature != nil {
 				if !projectUsernameRename(s, result) {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
+			} else {
+				// The owner answered before journaling anything.
+				s.attempt.out.CommitOutcome = "none"
 			}
 			if r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
