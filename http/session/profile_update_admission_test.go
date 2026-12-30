@@ -45,6 +45,10 @@ func TestProfileUpdateRefusesAtSessionAndAdmission(t *testing.T) {
 		reads  int32
 	}{
 		{"unmapped host", nil, nil, func(r *http.Request) { r.Host = "foreign.example" }, 421, "misdirected_request", 0},
+		{"malformed session token", nil, nil, func(r *http.Request) {
+			r.Header.Del("Cookie")
+			r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: "not-a-token"})
+		}, 400, "invalid_request", 0},
 		{"session read fails", func(f *fixture, _ *sessionhttp.ProfileUpdateConfig) { f.fail.Store(true) }, nil, nil, 503, "unavailable", 1},
 		{"session elapsed", func(f *fixture, c *sessionhttp.ProfileUpdateConfig) {
 			until := f.observation.ValidUntil

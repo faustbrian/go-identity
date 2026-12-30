@@ -227,7 +227,7 @@ func (h profileUpdateHandler) decode(r *http.Request) (session.ProfileUpdateRequ
 	}
 	credentialToken, err := session.ParseToken(bearer.Token())
 	if err != nil {
-		return input, empty, err
+		return input, empty, identityhttp.ErrInvalidInput
 	}
 	credential, err := session.NewCredential(session.CredentialCookie, credentialToken)
 	if err != nil {

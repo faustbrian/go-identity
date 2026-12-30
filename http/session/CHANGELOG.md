@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Profile update answers a malformed session cookie with 400
+  `invalid_request` instead of 503 `unavailable`, so a browser fixes its
+  input instead of retrying.
+
 - Revoke-one, revoke-other and revoke-all answer an owner result that
   names a command but fails to match the original with commitOutcome
   `unknown` and the original commandID instead of `none`. Such an
