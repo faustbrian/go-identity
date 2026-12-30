@@ -99,3 +99,11 @@ func composesTOTPCompletion(f *featureState) bool {
 		f.phoneOTPSignin != nil && f.phoneOTPSignin.totp != nil ||
 		f.socialOAuth != nil && f.socialOAuth.signin != nil && f.socialOAuth.signin.totp != nil
 }
+
+// composesContinuationOwner reports whether the graph composes any MFA
+// continuation reader or completion fence: a TOTP, recovery-code or
+// secondary-OTP completion (each with its counter history) or the
+// security-key completion.
+func composesContinuationOwner(f *featureState) bool {
+	return f != nil && (len(mfaCompletionCounterHistories(f)) != 0 || f.securityKeyCompletion != nil)
+}

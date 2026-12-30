@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
@@ -152,6 +153,16 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	}
 	if err := stores.requireOAuthFirstPasswordPreparationGuard(bounded); err != nil {
 		return deny("schema_unavailable")
+	}
+	// Continuation readers and completion fences need the kernel terminal and
+	// preparation command columns.
+	if composesContinuationOwner(state.features) {
+		if err := mfapg.RequireContinuationKernelSchema(bounded, state.pool); err != nil {
+			if errors.As(err, new(mfapg.ContinuationKernelSchemaError)) {
+				return deny("schema_incompatible")
+			}
+			return deny("schema_unavailable")
+		}
 	}
 	// OAuth MFA continues signins into continuations and sessions that only
 	// the installed OAuth origin and session record branches admit.

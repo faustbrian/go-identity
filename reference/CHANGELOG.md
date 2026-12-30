@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A graph that composes any MFA continuation owner (TOTP, recovery-code,
+  secondary-OTP or security-key completion) now requires the kernel
+  terminal and preparation command columns: Initialize refuses with
+  mfapostgres.ContinuationKernelSchemaError naming the missing columns,
+  and Readiness reports schema_incompatible, instead of every MFA read
+  failing as unavailable at request time.
+
 - OAuth MFA signin can complete with a recovery code: set
   `SocialOAuthMFAConfiguration.Recovery` and `HTTPMFAConfiguration.OAuthRecoveryUse`,
   with the challenge's AllowedMethods exactly ["totp", "recovery-code"].

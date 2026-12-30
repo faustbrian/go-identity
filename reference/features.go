@@ -2790,6 +2790,14 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.features.initializing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
+	if composesContinuationOwner(s.features) {
+		// Every continuation reader and completion fence reads the kernel
+		// terminal and preparation command columns; without them each MFA
+		// read would fail at request time, so startup refuses naming them.
+		if err := mfapg.RequireContinuationKernelSchema(w, s.pool); err != nil {
+			return err
+		}
+	}
 	if owner := s.features.session; owner != nil && owner.canonicalCacheHistory {
 		if err := (StoreSet{state: s}).requireCanonicalSessionCacheMigrations(w); err != nil {
 			return err

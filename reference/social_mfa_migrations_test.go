@@ -9,6 +9,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -257,6 +258,30 @@ func TestOAuthRecoveryInstallsRecoveryCountersOnce(t *testing.T) {
 		}
 		if count != 1 {
 			t.Fatal("recovery counter history installs", count, "times:", name)
+		}
+	}
+}
+
+// Every MFA continuation owner requires the kernel command schema at startup;
+// a graph without one does not.
+func TestContinuationOwnersRequireKernelSchema(t *testing.T) {
+	totp := &magicLinkTOTPService{}
+	for name, f := range map[string]*featureState{
+		"password totp":    {passwordTOTP: totp},
+		"oauth totp":       {socialOAuth: &socialOAuthState{signin: &socialSigninState{totp: totp}}},
+		"passkey totp":     {passkey: &passkeyState{totp: totp}},
+		"phone totp":       {phoneSignin: &phoneSigninState{totp: totp}},
+		"password otp":     {passwordOTP: &PasswordOTPLoginCompletionService{}},
+		"password recover": {passwordRecovery: totp},
+		"security key":     {securityKeyCompletion: &passwordpg.SecurityKeyCompletionService{}},
+	} {
+		if !composesContinuationOwner(f) {
+			t.Fatal("a continuation owner skipped the kernel schema check:", name)
+		}
+	}
+	for name, f := range map[string]*featureState{"none": nil, "empty": {}, "oauth without mfa": {socialOAuth: &socialOAuthState{signin: &socialSigninState{}}}} {
+		if composesContinuationOwner(f) {
+			t.Fatal("a graph without continuation owners required the kernel schema:", name)
 		}
 	}
 }
