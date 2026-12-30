@@ -164,11 +164,11 @@ func TestEnforceExclusionsKeepsFloorsReportOnly(t *testing.T) {
 	exclusions := filepath.Join(root, "exclusions")
 	writeFile(t, exclusions, printedAnchor(t, root, "a.go:26-27")+"  make1 never fails here\n")
 	var b strings.Builder
-	if err := runWith(&b, root, floors, exclusions, "", false, true, []string{profile}); err != nil || !strings.Contains(b.String(), "below floor") {
+	if err := runWith(&b, root, floors, exclusions, "", false, true, false, []string{profile}); err != nil || !strings.Contains(b.String(), "below floor") {
 		t.Fatal("a module below its floor failed an exclusions-only run", err, b.String())
 	}
 	writeFile(t, exclusions, "a.go:T.Run@00000000+2#00000000  drifted\n")
-	if err := runWith(&strings.Builder{}, root, floors, exclusions, "", false, true, []string{profile}); err == nil || !strings.Contains(err.Error(), "anchor drifted") {
+	if err := runWith(&strings.Builder{}, root, floors, exclusions, "", false, true, false, []string{profile}); err == nil || !strings.Contains(err.Error(), "anchor drifted") {
 		t.Fatal("an exclusions-only run accepted a drifted entry", err)
 	}
 }

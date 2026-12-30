@@ -101,7 +101,9 @@ jobs:
           psql -h 127.0.0.1 -U test -d test -v ON_ERROR_STOP=1 -qc "SELECT pg_reload_conf()"
       - env:
           SERVICES: ${{ matrix.shard.services }}
-          COVER_DIR: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/cover', runner.temp) || '' }}
+          # Every run keeps unit profiles: the exclusions job checks them on
+          # each change and the scheduled coverage job merges them.
+          COVER_DIR: ${{ format('{0}/cover', runner.temp) }}
         run: |
           if [[ -z "$SERVICES" ]]; then
             exec scripts/check.sh
@@ -738,10 +740,44 @@ jobs:
   # The branch ruleset requires this one check, so jobs can change without
   # touching the ruleset. Skipped jobs (api and dependency-review outside pull
   # requests) count as passing.
+  # A change whose tests cover a block that .coverage-exclusions names
+  # fails here, at the change, instead of on the next scheduled coverage run.
+  # Only unit profiles exist on a change, so -partial skips an entry they
+  # never reach instead of calling it stale; a covered, overlapping or
+  # duplicate entry still fails.
+  exclusions:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cover-check-*
+          path: ${{ runner.temp }}/cover
+          merge-multiple: true
+      - name: Exclusions against unit coverage
+        env:
+          COVER_DIR: ${{ runner.temp }}/cover
+        run: |
+          # The report is piped through tee, so pipefail lets a refused
+          # exclusion fail the step.
+          set -o pipefail
+          (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/covmerge" ./cmd/covmerge)
+          profiles=("$COVER_DIR"/*.out)
+          [[ -e "${profiles[0]}" ]] || { echo "no unit coverage profiles were uploaded" >&2; exit 1; }
+          "$RUNNER_TEMP/covmerge" -root . -exclusions .coverage-exclusions -enforce-exclusions -partial "${profiles[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
   required:
     name: Required
     if: always()
-    needs: [prepare, check, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required, reference, risk-valkey-integration, coverage]
+    needs: [prepare, check, exclusions, fuzz, secrets, api, dependency-review, codeql, password-postgres, integration-required, reference, risk-valkey-integration, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
