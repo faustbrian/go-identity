@@ -195,3 +195,6 @@ http/session/refresh.go:handleRefresh@f393d9ea+3#8b05342a.3  identity.NewCommand
 http/session/refresh.go:handleRefresh@f393d9ea+3#8b05342a.4  SessionRotator.Rotate returns an error-free committed result only after LifetimeAcross succeeded on that same immutable result session (session/rotator.go:280), which fails for a session without state
 http/session/refresh.go:refreshCSRFKeyRetained@8c0d8198+2#76c74af9.1  session.ParseCSRFToken of this fixed, canonical 43-character token cannot fail
 http/session/refresh.go:refreshCSRFKeyRetained@8c0d8198+2#76c74af9.2  CSRFToken.Digest fails only for a zero token, a zero key or an invalid binding: the token was just parsed, the caller already refused a zero-version key and the binding is fixed and valid
+http/session/privacy_archive_hold.go:newPrivacyArchiveHoldOperation@596440aa+2#d5f127b2.5  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
+http/session/privacy_archive_hold.go:privacyArchiveHoldHandler.ServeHTTP@626732cd+3#8e33cdc2.2  json.Marshal of PrivacyArchiveHoldResult cannot fail: it holds only strings and an unsigned integer
+http/session/privacy_archive_hold.go:writePrivacyArchiveHoldError@2c2bc0eb+3#83bae0ec  json.Marshal of a struct holding one string cannot fail
