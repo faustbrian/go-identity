@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An OAuth signin's MFA challenge also offers "recovery-code" when it is
+  selected and completable, but only beside a primary factor: a selection
+  of recovery codes alone is never completable. A replayed challenge now
+  reports the methods sealed into its continuation
+  (mfapostgres.ReadOAuthContinuationReplay) instead of the service's
+  current selection, and propagates that read's refusal.
+
 - Add SigninCompletionService.ReadMFAOAuthPrimary and MFAOAuthPrimary: the
   completion owner of an OAuth MFA continuation authenticates the child
   issued by this signin's own derived challenge, the committed challenge,

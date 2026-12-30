@@ -380,7 +380,7 @@ func (s *SigninCompletionService) challenge(ctx context.Context, p *signinCallba
 // unknown outcome, and an ended one refuses.
 func (s *SigninCompletionService) existingChallenge(ctx context.Context, signin, b identity.CommandBinding, callback oauth.ValidatedCallbackURL) (oauth.SigninCallbackResult, bool, error) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
-	origin, e := base64.RawURLEncoding.Strict().DecodeString(string(signin.CommandID))
+	_, e := base64.RawURLEncoding.Strict().DecodeString(string(signin.CommandID))
 	if err != nil || e != nil {
 		return oauth.SigninCallbackResult{}, true, identity.ForbiddenError{}
 	}
@@ -399,13 +399,13 @@ func (s *SigninCompletionService) existingChallenge(ctx context.Context, signin,
 	default:
 		return oauth.SigninCallbackResult{}, true, identity.ForbiddenError{}
 	}
-	var id string
-	var expires time.Time
-	err = s.start.pool.Raw().QueryRow(ctx, `SELECT continuation_id,expires_at FROM identity_mfa.continuations WHERE tenant_id=$1 AND origin_purpose=$2 AND origin_command_id=$3`, string(signin.TenantID), signin.OperationID, origin).Scan(&id, &expires)
+	// The replay names the methods sealed into the continuation when the
+	// challenge committed, not the service's current selection.
+	replay, err := mfapg.ReadOAuthContinuationReplay(ctx, s.start.pool, signin.TenantID, signin.CommandID, min(s.start.config.MaximumDuration, 5*time.Second))
 	if err != nil {
-		return oauth.SigninCallbackResult{}, true, identity.UnavailableError{}
+		return oauth.SigninCallbackResult{}, true, err
 	}
-	challenge, err := oauth.NewSigninMFAChallenge(oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: identity.CommandID(id), Methods: s.offeredMethods(), ExpiresAt: expires.UTC(), Replayed: true, Callback: callback}, false)
+	challenge, err := oauth.NewSigninMFAChallenge(oauth.SigninMFAChallenge{SigninCommandID: signin.CommandID, ContinuationID: replay.ContinuationID, Methods: replay.Methods, ExpiresAt: replay.ExpiresAt, Replayed: true, Callback: callback}, false)
 	if err != nil {
 		return oauth.SigninCallbackResult{}, true, err
 	}
@@ -414,8 +414,8 @@ func (s *SigninCompletionService) existingChallenge(ctx context.Context, signin,
 
 // oauthMFACompletableMethods are the factors an OAuth MFA continuation can be
 // completed with today. Offering any other would hand out a continuation no
-// route completes.
-var oauthMFACompletableMethods = []string{"totp"}
+// route completes. A recovery code completes only beside a primary factor.
+var oauthMFACompletableMethods = []string{"totp", "recovery-code"}
 
 // completableMethods returns the selected methods that have an OAuth
 // completion and for which the user has a confirmed factor, in order.
@@ -439,7 +439,8 @@ func (s *SigninCompletionService) offeredMethods() []string {
 }
 
 // completableSelection reports whether a method selection includes at least
-// one method an OAuth continuation can complete.
+// one primary factor an OAuth continuation can complete; a recovery code alone
+// never satisfies the challenge.
 func completableSelection(methods []string) bool {
-	return slices.ContainsFunc(methods, func(m string) bool { return slices.Contains(oauthMFACompletableMethods, m) })
+	return slices.ContainsFunc(methods, func(m string) bool { return m != "recovery-code" && slices.Contains(oauthMFACompletableMethods, m) })
 }

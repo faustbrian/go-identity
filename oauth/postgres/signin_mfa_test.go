@@ -222,7 +222,7 @@ func TestSigninMFAMethodsAndComposition(t *testing.T) {
 	}
 	// Only a selection with a completable method composes: otherwise every
 	// enrolled user would be refused.
-	for selection, want := range map[string]bool{"totp": true, "otp,totp": true, "otp": false, "security-key": false, "otp,recovery-code": false} {
+	for selection, want := range map[string]bool{"totp": true, "otp,totp": true, "otp": false, "security-key": false, "otp,recovery-code": false, "totp,recovery-code": true, "recovery-code": false} {
 		if completableSelection(strings.Split(selection, ",")) != want {
 			t.Fatal("completable selection misjudged", selection)
 		}
