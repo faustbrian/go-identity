@@ -3,6 +3,7 @@ package reference
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -52,6 +53,9 @@ type HTTPMFAConfiguration struct {
 	PhonePasswordTOTPVerify bool
 	// PasswordRecoveryUse independently selects original password recovery.
 	PasswordRecoveryUse bool
+	// OAuthRecoveryUse independently selects recovery-code completion of an
+	// OAuth signin that required MFA, under X-MFA-Variant: oauth.
+	OAuthRecoveryUse bool
 	// PasswordOTPVerify independently selects the native original-send OTP owner.
 	// It selects no enrollment, active step-up or alternate-method fallback.
 	PasswordOTPVerify bool
@@ -84,13 +88,15 @@ type mfaHTTPState struct {
 	passkey      *passwordTOTPHTTPProfile
 	phoneOTP     *passwordTOTPHTTPProfile
 	oauth        *passwordTOTPHTTPProfile
-	phone        *passwordTOTPHTTPProfile
-	recovery     *passwordTOTPHTTPProfile
-	otp          *passwordTOTPHTTPProfile
-	send         *passwordTOTPHTTPProfile
-	delivery     *identityhttp.AuthRateLimiter
-	securityKey  *passwordTOTPHTTPProfile
-	keyVerify    *passwordTOTPHTTPProfile
+	// oauthRecovery is the OAuth signin's recovery-code completion route.
+	oauthRecovery *passwordTOTPHTTPProfile
+	phone         *passwordTOTPHTTPProfile
+	recovery      *passwordTOTPHTTPProfile
+	otp           *passwordTOTPHTTPProfile
+	send          *passwordTOTPHTTPProfile
+	delivery      *identityhttp.AuthRateLimiter
+	securityKey   *passwordTOTPHTTPProfile
+	keyVerify     *passwordTOTPHTTPProfile
 }
 
 type passwordTOTPHTTPProfile struct {
@@ -101,6 +107,9 @@ type passwordTOTPHTTPProfile struct {
 }
 
 func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRateState) (*mfaHTTPState, error) {
+	if err := requireOAuthMFAArms(c); err != nil {
+		return nil, err
+	}
 	if c.HTTPMFA == nil {
 		return nil, nil
 	}
@@ -111,7 +120,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 	if c.PasswordSignin != nil && c.PasswordSignin.Native.Transport != password.CookieSignin && (c.HTTPMFA.PasswordTOTPVerify || c.HTTPMFA.UsernameTOTPVerify || c.HTTPMFA.PhonePasswordTOTPVerify || c.HTTPMFA.PasswordRecoveryUse || c.HTTPMFA.PasswordOTPVerify || c.HTTPMFA.PasswordOTPSend || c.HTTPMFA.PasswordSecurityKeyOptions || c.HTTPMFA.PasswordSecurityKeyVerify) {
 		return nil, identity.InvalidInputError{Field: "reference_http_mfa_transport"}
 	}
-	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.OAuthTOTPVerify && !c.HTTPMFA.PhonePasswordTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend && !c.HTTPMFA.PasswordSecurityKeyOptions && !c.HTTPMFA.PasswordSecurityKeyVerify) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
+	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.OAuthTOTPVerify && !c.HTTPMFA.PhonePasswordTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.OAuthRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend && !c.HTTPMFA.PasswordSecurityKeyOptions && !c.HTTPMFA.PasswordSecurityKeyVerify) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
 		return nil, invalid
 	}
 	h := *c.HTTPMFA
@@ -139,6 +148,17 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 			return nil, err
 		}
 		out.oauth = profile
+	}
+	if h.OAuthRecoveryUse {
+		if c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.SocialOAuth.Signin.MFA == nil || c.SocialOAuth.Signin.MFA.Recovery == nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_mfa_oauth_recovery"}
+		}
+		profile, err := oauthTOTPHTTPProfile(c, base, h)
+		if err != nil {
+			return nil, err
+		}
+		profile.timeout = c.SocialOAuth.Signin.MFA.Recovery.MaximumDuration
+		out.oauthRecovery = profile
 	}
 	if h.UsernameTOTPVerify {
 		if c.Username == nil || !c.Username.Signin || c.Username.TOTP == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil {
@@ -240,7 +260,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 	if (authorization.DecisionContext{PolicyRevision: h.PolicyRevision, Request: authorization.Request{Tenant: "configuration", Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(h.ActorID)}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: "configuration"}}}).Validate() != nil {
 		return nil, invalid
 	}
-	if h.TOTPVerify || h.PasswordTOTPVerify || h.UsernameTOTPVerify || h.VerificationTOTPVerify || h.PasskeyTOTPVerify || h.PhoneOTPTOTPVerify || h.OAuthTOTPVerify || h.PhonePasswordTOTPVerify || h.PasswordRecoveryUse || h.PasswordOTPVerify || h.PasswordSecurityKeyVerify {
+	if h.TOTPVerify || h.PasswordTOTPVerify || h.UsernameTOTPVerify || h.VerificationTOTPVerify || h.PasskeyTOTPVerify || h.PhoneOTPTOTPVerify || h.OAuthTOTPVerify || h.PhonePasswordTOTPVerify || h.PasswordRecoveryUse || h.OAuthRecoveryUse || h.PasswordOTPVerify || h.PasswordSecurityKeyVerify {
 		limiter, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: h.VerificationNamespace, Key: h.VerificationKey, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
 		if err != nil {
 			return nil, invalid
@@ -434,6 +454,18 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 		selection := mfahttp.RecoveryUseConfig{PasswordPrimary: true, Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
 		config.RecoveryUse = &selection
 	}
+	if h != nil && h.oauthRecovery != nil {
+		owner, err := f.OAuthRecovery()
+		if err != nil {
+			return nil, err
+		}
+		native, ok := owner.(mfahttp.RecoveryUseService)
+		if !ok {
+			return nil, identity.InvalidInputError{Field: "reference_http_oauth_recovery"}
+		}
+		p := h.oauthRecovery
+		config.OAuthRecoveryUse = &mfahttp.RecoveryUseConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
+	}
 	if h != nil && h.otp != nil {
 		owner, err := f.PasswordOTP()
 		if err != nil {
@@ -566,4 +598,24 @@ func passwordTOTPHTTPProfileFor(c StoreConfiguration, base *preAuthHTTPState, h 
 		return nil, invalid
 	}
 	return &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.PasswordSignin.TOTP.MaximumDuration, trustedDevice: c.PasswordSignin.TrustedDevice != nil}, nil
+}
+
+// requireOAuthMFAArms refuses a graph whose signin-token advertises an OAuth
+// MFA method without the HTTP arm that completes it: every advertised method
+// must have its X-MFA-Variant: oauth route, and no OAuth arm may be selected
+// for a method the challenge never offers. A user is never told a method
+// works that no route completes.
+func requireOAuthMFAArms(c StoreConfiguration) error {
+	if c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.SocialOAuth.Signin.MFA == nil || c.HTTPSocialOAuth == nil || !c.HTTPSocialOAuth.SigninToken {
+		return nil
+	}
+	h := HTTPMFAConfiguration{}
+	if c.HTTPMFA != nil {
+		h = *c.HTTPMFA
+	}
+	methods := c.SocialOAuth.Signin.MFA.Challenge.AllowedMethods
+	if slices.Contains(methods, "totp") != h.OAuthTOTPVerify || slices.Contains(methods, "recovery-code") != h.OAuthRecoveryUse {
+		return identity.InvalidInputError{Field: "reference_http_mfa_oauth_arms"}
+	}
+	return nil
 }

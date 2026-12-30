@@ -32,17 +32,30 @@ func (p *magicTOTPPhase) RecordMFARecoveryAttemptDenial(ctx context.Context, w k
 	if err = p.browser(ctx, command, now); err != nil {
 		return 0, err
 	}
-	primary, err := p.input.primaryCommandID()
+	// The command that consumed the browser: the primary, or for an OAuth
+	// primary the signin's MFA challenge.
+	primary, err := p.input.browserCommandID()
 	if err != nil {
 		return 0, err
 	}
-	if err = sessionpg.RequireMFAConsumedPreAuthRecoveryAttempt(ctx, w, p, p.state.config.Session, p.input.flow, primary); err != nil {
+	browser := sessionpg.RequireMFAConsumedPreAuthRecoveryAttempt
+	if p.input.oauthPrimary != nil {
+		// The OAuth signin's MFA challenge, not a primary, consumed the browser.
+		browser = sessionpg.RequireMFAOAuthConsumedPreAuthRecoveryAttempt
+	}
+	if err = browser(ctx, w, p, p.state.config.Session, p.input.flow, primary); err != nil {
 		return 0, err
 	}
 	if err = w.RequireActiveDirectoryAuthority(ctx, p, p.directoryAdmission()); err != nil {
 		return 0, err
 	}
-	if err = w.RequireRecipient(ctx, p, p.input.recipient); err != nil {
+	if p.input.oauthPrimary != nil {
+		// An OAuth primary has no email recipient; its exact provider
+		// credential is fenced instead, before any comparison or charge.
+		if _, err = w.RequireOAuthCredential(ctx, p, p.input.oauthPrimary.Credential); err != nil {
+			return 0, err
+		}
+	} else if err = w.RequireRecipient(ctx, p, p.input.recipient); err != nil {
 		return 0, err
 	}
 	if p.input.passwordPrimary != nil {

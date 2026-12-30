@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -78,18 +79,25 @@ func configureReferenceSocialMFA(t *testing.T, c *reference.StoreConfiguration) 
 		t.Fatal(err)
 	}
 	counters.PolicyVersion = admitted.PolicyVersion
+	recoveryUse, err := policy.Policy.Admit("identity.mfa.recovery-use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryCounters := counters
+	recoveryCounters.PolicyVersion = recoveryUse.PolicyVersion
 	c.SocialOAuth.Signin.MFA = &reference.SocialOAuthMFAConfiguration{
-		Challenge:  oauthpg.SigninMFAConfig{AllowedMethods: []string{"totp"}, Lifetime: time.Minute, MaxAttempts: 3, IssuerURL: c.SocialOAuth.Origin, Issuer: issuer, Custody: c.PasswordSignup.Preparation},
+		Recovery:   &reference.PasswordRecoveryConfiguration{MaximumDuration: c.OTP.Timeout, ConfigurationID: "reference-oauth-recovery-v1", PolicyID: "oauth-recovery", Counters: recoveryCounters, RiskKeys: c.OTP.RiskKeys, VerificationKeys: map[uint32][32]byte{1: {182}}, ActiveEnvelopeKeyID: "issue-envelope"},
+		Challenge:  oauthpg.SigninMFAConfig{AllowedMethods: []string{"totp", "recovery-code"}, Lifetime: time.Minute, MaxAttempts: 3, IssuerURL: c.SocialOAuth.Origin, Issuer: issuer, Custody: c.PasswordSignup.Preparation},
 		Completion: reference.MagicLinkTOTPConfiguration{MaximumDuration: c.OTP.Timeout, ConfigurationID: "reference-oauth-totp-v1", PolicyID: "oauth-totp", Counters: counters, RiskKeys: c.OTP.RiskKeys, ComparisonKey: [32]byte{196}, ComparisonKeyVersion: 1, ActiveEnvelopeKeyID: "issue-envelope"},
 	}
-	c.HTTPMFA = &reference.HTTPMFAConfiguration{OAuthTOTPVerify: true, ActorID: c.SocialOAuth.Signin.ActorID, PolicyRevision: authorization.Revision(c.SocialOAuth.Coordinator.AdmissionPolicy.PolicyVersion), VerificationNamespace: "reference-oauth-totp-http", VerificationKey: [32]byte{187}}
+	c.HTTPMFA = &reference.HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true, ActorID: c.SocialOAuth.Signin.ActorID, PolicyRevision: authorization.Revision(c.SocialOAuth.Coordinator.AdmissionPolicy.PolicyVersion), VerificationNamespace: "reference-oauth-totp-http", VerificationKey: [32]byte{187}}
 }
 
 // proveReferenceSocialSigninTokenMFAHTTP drives the composed public server:
 // a signin-token for the MFA-enrolled linked user issues no session, its
 // fresh mfa_required reveals the continuation once, a wrong code is refused
 // and the right code with X-MFA-Variant: oauth issues the session.
-func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, c reference.StoreConfiguration, d reference.ReferenceDependencies, server *reference.Server, factor mfa.FactorID, secret []byte) {
+func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, c reference.StoreConfiguration, d reference.ReferenceDependencies, server *reference.Server, factor mfa.FactorID, secret []byte, recoveryCode string) {
 	t.Helper()
 	// The factor and secret come from the user's genuine HTTPS enrollment
 	// earlier in this journey, which enrollReferenceOAuthMFATOTP proved was
@@ -97,6 +105,19 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	// completes with it.
 	if c.DurableAdmission == nil {
 		t.Fatal("OAuth MFA graph without durable admission")
+	}
+	// A graph without the OAuth recovery-code completion must not seal
+	// "recovery-code" into its continuations: composition refuses that
+	// selection rather than hand out a method no route completes.
+	uncovered := c
+	uncoveredSignin, socialOAuth, socialMFA, httpMFA := *c.SocialOAuth.Signin, *c.SocialOAuth, *c.SocialOAuth.Signin.MFA, *c.HTTPMFA
+	socialMFA.Recovery, httpMFA.OAuthRecoveryUse = nil, false
+	uncoveredSignin.MFA, socialOAuth.Signin, uncovered.SocialOAuth, uncovered.HTTPMFA = &socialMFA, &uncoveredSignin, &socialOAuth, &httpMFA
+	if !slices.Equal(socialMFA.Challenge.AllowedMethods, []string{"totp", "recovery-code"}) {
+		t.Fatal("OAuth MFA fixture no longer selects recovery codes", socialMFA.Challenge.AllowedMethods)
+	}
+	if _, err := reference.ComposeStores(uncovered, d); !errors.As(err, new(identity.InvalidInputError)) {
+		t.Fatal("a graph without OAuth recovery completion selected recovery-code", err)
 	}
 	var active bool
 	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT encrypted_secret IS NOT NULL AND confirmed_at IS NOT NULL FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`, otpTenant, string(user), string(factor)).Scan(&active); err != nil || !active {
@@ -257,7 +278,7 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 		ChallengeExpiresAt string
 	}
 	proofWire := out.Header.Get("X-MFA-Token")
-	if out.StatusCode != 200 || json.Unmarshal(wire, &challenge) != nil || challenge.Status != "mfa_required" || challenge.Replayed || len(challenge.ChallengeMethods) != 1 || challenge.ChallengeMethods[0] != "totp" || proofWire == "" || len(out.Cookies()) != 0 {
+	if out.StatusCode != 200 || json.Unmarshal(wire, &challenge) != nil || challenge.Status != "mfa_required" || challenge.Replayed || !slices.Equal(challenge.ChallengeMethods, []string{"recovery-code", "totp"}) || proofWire == "" || len(out.Cookies()) != 0 {
 		t.Fatal("an MFA-enrolled signin-token did not answer a fresh continuation", out.StatusCode, string(wire))
 	}
 	if strings.Contains(string(wire), proofWire) || sessions() != before {
@@ -266,13 +287,28 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	// The same key and token replay the continuation without its bearer.
 	again, wire := post("/v1/oauth/signin-token", signin, map[string]string{"Idempotency-Key": "reference-signin-token-mfa"})
 	var replay struct {
-		Status      string
-		Replayed    bool
-		ChallengeID string
+		Status           string
+		Replayed         bool
+		ChallengeID      string
+		ChallengeMethods []string
 	}
-	if again.StatusCode != 200 || json.Unmarshal(wire, &replay) != nil || replay.Status != "mfa_required" || !replay.Replayed || replay.ChallengeID != challenge.ChallengeID || again.Header.Get("X-MFA-Token") != "" || len(again.Cookies()) != 0 {
+	// The replay names the methods sealed into the continuation.
+	if again.StatusCode != 200 || json.Unmarshal(wire, &replay) != nil || replay.Status != "mfa_required" || !replay.Replayed || replay.ChallengeID != challenge.ChallengeID || !slices.Equal(replay.ChallengeMethods, challenge.ChallengeMethods) || again.Header.Get("X-MFA-Token") != "" || len(again.Cookies()) != 0 {
 		t.Fatal("a replayed signin-token did not name the same continuation without its bearer", again.StatusCode, string(wire))
 	}
+	// Those are exactly the methods sealed into the continuation's stored
+	// original scope.
+	var scopeWire []byte
+	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT original_scope FROM identity_mfa.continuations WHERE tenant_id=$1 AND continuation_id=$2 AND origin_purpose='identity.oauth.callback'`, otpTenant, replay.ChallengeID).Scan(&scopeWire); err != nil {
+		t.Fatal("read the sealed OAuth continuation scope", err)
+	}
+	var sealed struct {
+		Scope struct{ AllowedMethods []string }
+	}
+	if json.Unmarshal(scopeWire, &sealed) != nil || !slices.Equal(replay.ChallengeMethods, sealed.Scope.AllowedMethods) {
+		t.Fatal("the replay did not name the sealed methods", replay.ChallengeMethods, sealed.Scope.AllowedMethods)
+	}
+	clear(scopeWire)
 	clear(token)
 	// A second signin from the same browser commits its own challenge and
 	// consumes its own flow. Neither continuation completes with the other
@@ -364,5 +400,65 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	reused, _ := verify("CAgICAgICAgICAgICAgICA", "oauth", code(0))
 	if reused.StatusCode == http.StatusOK || len(reused.Cookies()) != 0 || sessions() != before+1 {
 		t.Fatal("a consumed OAuth continuation completed again", reused.StatusCode)
+	}
+	// A further OAuth signin completes with one of the enrollment's recovery
+	// codes under X-MFA-Variant: oauth, issuing an OAuth-primary session.
+	third, wire := post("/v1/session/preauth-issue", map[string]any{"method": "oauth", "remember": false}, nil)
+	var thirdFlow struct {
+		FlowID string `json:"flowID"`
+	}
+	if third.StatusCode != 200 || json.Unmarshal(wire, &thirdFlow) != nil || thirdFlow.FlowID == "" {
+		t.Fatal("third OAuth browser flow failed", third.StatusCode)
+	}
+	thirdStart, wire := post("/v1/oauth/signin-start", map[string]any{"mode": "token", "flowID": thirdFlow.FlowID, "provider": "reference-oidc", "callback": callback, "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true, "remember": false}, map[string]string{"Idempotency-Key": "reference-http-token-mfa-recovery"})
+	var thirdStarted struct{ State, Nonce string }
+	if thirdStart.StatusCode != 200 || json.Unmarshal(wire, &thirdStarted) != nil || len(thirdStarted.State) != 43 {
+		t.Fatal("recovery token-mode initiation failed", thirdStart.StatusCode)
+	}
+	thirdToken := provider.platformIDToken(t, "stable-provider-subject", thirdStarted.Nonce)
+	thirdOut, wire := post("/v1/oauth/signin-token", map[string]any{"state": thirdStarted.State, "idToken": string(thirdToken), "audience": referencePlatformAudience}, map[string]string{"Idempotency-Key": "reference-signin-token-mfa-recovery"})
+	clear(thirdToken)
+	var thirdChallenge struct {
+		Status, ChallengeID string
+		ChallengeMethods    []string
+	}
+	thirdProof := thirdOut.Header.Get("X-MFA-Token")
+	if thirdOut.StatusCode != 200 || json.Unmarshal(wire, &thirdChallenge) != nil || thirdChallenge.Status != "mfa_required" || thirdProof == "" || !slices.Contains(thirdChallenge.ChallengeMethods, "recovery-code") {
+		t.Fatal("the recovery signin did not offer a recovery code", thirdOut.StatusCode, string(wire))
+	}
+	recover := func(command, variant string) (*http.Response, []byte) {
+		t.Helper()
+		headers := map[string]string{}
+		if variant != "" {
+			headers["X-MFA-Variant"] = variant
+		}
+		return post("/v1/mfa/recovery-use", map[string]any{"commandID": command, "preAuthID": thirdFlow.FlowID, "continuationID": thirdChallenge.ChallengeID, "token": thirdProof, "recoveryCode": recoveryCode, "callbackURL": callback}, headers)
+	}
+	if missing, _ := recover("CQkJCQkJCQkJCQkJCQkJCQ", ""); missing.StatusCode == http.StatusOK || sessions() != before+1 {
+		t.Fatal("recovery-use without X-MFA-Variant: oauth reached the OAuth owner", missing.StatusCode)
+	}
+	// Another signin's browser never completes this continuation: the fence
+	// refuses it before any recovery-code charge, so the code stays usable.
+	crossed, _ := post("/v1/mfa/recovery-use", map[string]any{"commandID": "DAwMDAwMDAwMDAwMDAwMDA", "preAuthID": flow.FlowID, "continuationID": thirdChallenge.ChallengeID, "token": thirdProof, "recoveryCode": recoveryCode, "callbackURL": callback}, map[string]string{"X-MFA-Variant": "oauth"})
+	if crossed.StatusCode == http.StatusOK || len(crossed.Cookies()) != 0 || sessions() != before+1 {
+		t.Fatal("an OAuth recovery continuation completed with another signin's browser", crossed.StatusCode)
+	}
+	recovered, wire := recover("CgoKCgoKCgoKCgoKCgoKCg", "oauth")
+	var recoveredOut struct {
+		SignedIn  bool
+		SessionID string
+	}
+	if recovered.StatusCode != 200 || json.Unmarshal(wire, &recoveredOut) != nil || !recoveredOut.SignedIn || recoveredOut.SessionID == "" || len(recovered.Cookies()) == 0 {
+		t.Fatal("a recovery code did not complete the OAuth signin", recovered.StatusCode, string(wire))
+	}
+	if sessions() != before+2 {
+		t.Fatal("OAuth recovery-code completion did not issue exactly one session")
+	}
+	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT record->'Authentication'->'Proof'->>'Method',record->'Authentication'->'Proof'->>'Purpose' FROM session_store.sessions WHERE tenant_id=$1 AND session_id=$2`, otpTenant, recoveredOut.SessionID).Scan(&method, &purpose); err != nil || method != "oauth" || purpose != "identity.oauth.mfa-primary" {
+		t.Fatal("the recovery-code session lost its OAuth MFA primary provenance", method, purpose, err)
+	}
+	// The recovery code was burnt: the same code cannot complete again.
+	if again, _ := recover("CwsLCwsLCwsLCwsLCwsLCw", "oauth"); again.StatusCode == http.StatusOK || sessions() != before+2 {
+		t.Fatal("a consumed OAuth recovery continuation completed again", again.StatusCode)
 	}
 }

@@ -82,7 +82,7 @@ func mfaCompletionCounterHistories(f *featureState) []string {
 	if composesTOTPCompletion(f) {
 		required = append(required, "identity_mfa_counters")
 	}
-	if f.passwordRecovery != nil {
+	if f.passwordRecovery != nil || f.socialOAuth != nil && f.socialOAuth.signin != nil && f.socialOAuth.signin.recovery != nil {
 		required = append(required, "identity_mfa_recovery_counters")
 	}
 	if f.passwordOTP != nil {

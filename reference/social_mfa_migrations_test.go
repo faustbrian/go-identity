@@ -8,6 +8,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -116,8 +117,9 @@ func TestMFACompletionCountersRequiredByEveryTOTPOwner(t *testing.T) {
 		f        *featureState
 		required string
 	}{
-		"recovery": {&featureState{passwordRecovery: totp}, "identity_mfa_recovery_counters"},
-		"otp":      {&featureState{passwordOTP: &PasswordOTPLoginCompletionService{}}, "identity_mfa_otp_counters"},
+		"recovery":       {&featureState{passwordRecovery: totp}, "identity_mfa_recovery_counters"},
+		"oauth recovery": {&featureState{socialOAuth: &socialOAuthState{signin: &socialSigninState{recovery: totp}}}, "identity_mfa_recovery_counters"},
+		"otp":            {&featureState{passwordOTP: &PasswordOTPLoginCompletionService{}}, "identity_mfa_otp_counters"},
 	} {
 		if err := requireMFACompletionCounters(row.f, with); err == nil {
 			t.Fatal("a completion owner composed without its counter history:", name)
@@ -185,5 +187,39 @@ func TestMigrationCatalogRefusesTOTPOwnerWithoutMFACounters(t *testing.T) {
 	selected.state.features.passwordOTP = &PasswordOTPLoginCompletionService{}
 	if _, err := selected.migrationCatalog(t.Context()); err != nil {
 		t.Fatal("migrationCatalog refused owners with their counter histories", err)
+	}
+}
+
+// signin-token never advertises an OAuth MFA method whose HTTP arm is not
+// composed, and no OAuth arm is selected for a method it never offers.
+func TestOAuthMFAArmsCoverEveryAdvertisedMethod(t *testing.T) {
+	graph := func(methods []string, h *HTTPMFAConfiguration, token bool) StoreConfiguration {
+		return StoreConfiguration{SocialOAuth: &SocialOAuthConfiguration{Signin: &SocialOAuthSigninConfiguration{MFA: &SocialOAuthMFAConfiguration{Challenge: oauthpg.SigninMFAConfig{AllowedMethods: methods}}}}, HTTPSocialOAuth: &HTTPSocialOAuthConfiguration{SigninToken: token}, HTTPMFA: h}
+	}
+	for name, row := range map[string]struct {
+		c    StoreConfiguration
+		want bool
+	}{
+		"totp with its arm":           {graph([]string{"totp"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true}, true), true},
+		"recovery with both arms":     {graph([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true}, true), true},
+		"recovery without its arm":    {graph([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true}, true), false},
+		"recovery arm, never offered": {graph([]string{"totp"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true}, true), false},
+		"no HTTP MFA at all":          {graph([]string{"totp"}, nil, true), false},
+		"no signin-token":             {graph([]string{"totp", "recovery-code"}, nil, false), true},
+	} {
+		if err := requireOAuthMFAArms(row.c); (err == nil) != row.want {
+			t.Fatal("OAuth MFA arm coverage", name, err)
+		}
+	}
+}
+
+// The OAuth signin's AllowedMethods name "recovery-code" only when its
+// recovery-code completion is composed, and TOTP alone otherwise.
+func TestOAuthMFAMethodsFollowComposedCompletions(t *testing.T) {
+	if got := (SocialOAuthMFAConfiguration{}).composedMethods(); !slices.Equal(got, []string{"totp"}) {
+		t.Fatal("recovery-code admitted without its completion", got)
+	}
+	if got := (SocialOAuthMFAConfiguration{Recovery: &PasswordRecoveryConfiguration{}}).composedMethods(); !slices.Equal(got, []string{"totp", "recovery-code"}) {
+		t.Fatal("composed recovery-code completion not selectable", got)
 	}
 }

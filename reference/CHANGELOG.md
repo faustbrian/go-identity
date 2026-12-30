@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- OAuth MFA signin can complete with a recovery code: set
+  `SocialOAuthMFAConfiguration.Recovery` and `HTTPMFAConfiguration.OAuthRecoveryUse`,
+  with the challenge's AllowedMethods exactly ["totp", "recovery-code"].
+  The OAuth browser's /v1/mfa/recovery-use arm completes the continuation
+  under the consumed-browser fence and shares the recovery-code counters.
+  Composition refuses AllowedMethods that the selected completions or
+  HTTP arms do not cover, so no continuation seals a method no route
+  completes.
+
 - Username and phone password sign-in now deliver the readable OIDC logout
   synchronizer when the confidential OIDC issuer selects RP-initiated logout,
   so those users can confirm logout, including after password TOTP. Selecting

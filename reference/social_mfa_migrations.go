@@ -55,6 +55,16 @@ func (s StoreSet) socialMFAMigrationCatalog(ctx context.Context, catalog []migra
 	if err != nil {
 		return nil, err
 	}
+	// Recovery-code completion charges identity.mfa.recovery-use with a
+	// capability dimension only the recovery counter history admits. Its
+	// session shapes are the OAuth MFA session records below, not the
+	// password recovery session history.
+	if f.socialOAuth.signin.recovery != nil && !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_mfa_recovery_counters" }) {
+		catalog, err = recoveryCounterMigrationCatalog(ctx, catalog, s.state.config.Schema, f.email != nil && f.email.change != nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 	schema := f.socialOAuth.signin.sessionSchema
 	sessions, err := (sessionpg.OAuthMFAMigrationSource{Schema: schema, Version: 1, ValidationVersion: 2}).Load(ctx)
 	if err != nil {

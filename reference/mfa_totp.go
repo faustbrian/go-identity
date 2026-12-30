@@ -203,6 +203,21 @@ func newOAuthTOTPService(pool *database.Pool, primary *oauthpg.SigninCompletionS
 	return service, nil
 }
 
+// newOAuthRecoveryService selects recovery-code completion of the same
+// original identity/oauth signin primary. recoveryKeys must retain every live
+// recovery-set key version.
+func newOAuthRecoveryService(pool *database.Pool, primary *oauthpg.SigninCompletionService, c MagicLinkTOTPCompletionConfig, profile sessionpg.IdentifierAdmissionConfig, policyVersion uint64, keys *keyring.Provider, recoveryKeys map[uint32][32]byte) (*magicLinkTOTPService, error) {
+	if primary == nil || policyVersion == 0 || recoveryKeys == nil {
+		return nil, invalidTOTPCompletion()
+	}
+	service, err := newNativeMFAServiceOrigin(pool, nil, nil, nil, nil, nil, primary, c, profile, sessionpg.MFAPasskeySessionAdmission{}, keys, recoveryKeys, false)
+	if err != nil {
+		return nil, err
+	}
+	service.state().oauthPolicyVersion = policyVersion
+	return service, nil
+}
+
 func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestService, passwordPrimary *passwordpg.SigninService, verification *passwordpg.VerificationSigninService, passkeyPrimary *passkeypg.SigninService, phoneOTPPrimary *otppg.PhoneSigninService, oauthPrimary *oauthpg.SigninCompletionService, c MagicLinkTOTPCompletionConfig, passwordProfile sessionpg.IdentifierAdmissionConfig, mapping sessionpg.MFAPasskeySessionAdmission, keys *keyring.Provider, recoveryKeys map[uint32][32]byte, phone bool) (*magicLinkTOTPService, error) {
 	recovery := recoveryKeys != nil
 	if !validTOTPOriginSelection(request != nil, passwordPrimary != nil, verification != nil, passkeyPrimary != nil, phoneOTPPrimary != nil, oauthPrimary != nil, recovery, phone) {
@@ -304,7 +319,11 @@ func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestServ
 		if passwordProfile.GlobalAuthorityID != c.Profile.GlobalAuthorityID || passwordProfile.PolicyNamespace != c.Profile.PolicyNamespace || passwordProfile.Audience != c.Profile.Audience {
 			return nil, invalidTOTPCompletion()
 		}
-		s.effect, err = sessionpg.NewMFAOAuthTOTPCompletionEffect(c.Session, passwordProfile)
+		if recovery {
+			s.recoveryEffect, err = sessionpg.NewMFAOAuthRecoveryCompletionEffect(c.Session, passwordProfile)
+		} else {
+			s.effect, err = sessionpg.NewMFAOAuthTOTPCompletionEffect(c.Session, passwordProfile)
+		}
 	} else if passwordPrimary != nil {
 		if passwordProfile.GlobalAuthorityID != c.Profile.GlobalAuthorityID || passwordProfile.PolicyNamespace != c.Profile.PolicyNamespace || passwordProfile.Audience != c.Profile.Audience {
 			return nil, invalidTOTPCompletion()
@@ -375,7 +394,7 @@ func validTOTPOriginSelection(request, password, verification, passkey, phoneOTP
 			origins++
 		}
 	}
-	if origins != 1 || recovery && (verification || passkey || phoneOTP || oauth) {
+	if origins != 1 || recovery && (verification || passkey || phoneOTP) {
 		return false
 	}
 	return !phone || password && !recovery

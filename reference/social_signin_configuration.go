@@ -44,13 +44,27 @@ type SocialOAuthSigninConfiguration struct {
 
 // SocialOAuthMFAConfiguration selects the OAuth MFA challenge and its native
 // TOTP completion. Challenge owns its issuer and preparation keys, lifetime
-// and attempts, with AllowedMethods exactly ["totp"]; its issuer audience is
+// and attempts, with AllowedMethods exactly ["totp"] (or ["totp",
+// "recovery-code"] with Recovery); its issuer audience is
 // the completion audience. Completion keeps the bounded counter, comparison
 // and encryption semantics of native TOTP completion. Inputs are borrowed and
 // immutable; construction performs no IO.
 type SocialOAuthMFAConfiguration struct {
 	Challenge  oauthpg.SigninMFAConfig
 	Completion MagicLinkTOTPConfiguration
+	// Recovery selects recovery-code completion of the same continuation,
+	// and then requires AllowedMethods exactly ["totp", "recovery-code"]. Nil
+	// keeps TOTP the only completion.
+	Recovery *PasswordRecoveryConfiguration
+}
+
+// composedMethods are the only AllowedMethods the composed completions
+// cover: "recovery-code" only when Recovery composes its completion.
+func (c SocialOAuthMFAConfiguration) composedMethods() []string {
+	if c.Recovery != nil {
+		return []string{"totp", "recovery-code"}
+	}
+	return []string{"totp"}
 }
 
 // Format redacts signing, comparison and encryption custody.
@@ -81,6 +95,8 @@ type socialSigninState struct {
 	sessionSchema string
 	// totp completes the OAuth MFA continuation; nil without MFA.
 	totp *magicLinkTOTPService
+	// recovery completes it with a recovery code; nil unless selected.
+	recovery *magicLinkTOTPService
 }
 
 func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator) (*socialSigninState, error) {
@@ -129,9 +145,9 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 	if err != nil {
 		return nil, err
 	}
-	var totp *magicLinkTOTPService
+	var totp, recovery *magicLinkTOTPService
 	if p.MFA != nil {
-		if p.Signup != nil || !slices.Equal(p.MFA.Challenge.AllowedMethods, []string{"totp"}) {
+		if p.Signup != nil || !slices.Equal(p.MFA.Challenge.AllowedMethods, p.MFA.composedMethods()) {
 			return nil, invalid
 		}
 		complete, err = complete.WithMFA(p.MFA.Challenge)
@@ -141,6 +157,12 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 		totp, err = composeSocialTOTP(c, d, complete, password.FlowKeys[p.FlowKeyIndex], completion, n.Coordinator.AdmissionPolicy.PolicyVersion, evaluation)
 		if err != nil {
 			return nil, err
+		}
+		if p.MFA.Recovery != nil {
+			recovery, err = composeSocialRecovery(c, d, complete, password.FlowKeys[p.FlowKeyIndex], completion, n.Coordinator.AdmissionPolicy.PolicyVersion, evaluation)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	var signup *oauthpg.SignupService
@@ -173,7 +195,7 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 			return nil, invalid
 		}
 	}
-	return &socialSigninState{start: start, complete: complete, signup: signup, preauth: preauth, actor: p.ActorID, callback: p.CallbackURL, flowCookie: p.FlowCookie, csrfCookie: p.CSRFCookie, audience: completion.Audience, sessionSchema: sessions.Repository.Schema, totp: totp}, nil
+	return &socialSigninState{start: start, complete: complete, signup: signup, preauth: preauth, actor: p.ActorID, callback: p.CallbackURL, flowCookie: p.FlowCookie, csrfCookie: p.CSRFCookie, audience: completion.Audience, sessionSchema: sessions.Repository.Schema, totp: totp, recovery: recovery}, nil
 }
 
 // Format redacts native configuration and borrowed secret custody.
@@ -223,4 +245,38 @@ func composeSocialTOTP(c StoreConfiguration, d ReferenceDependencies, primary *o
 	}
 	config.CookieKeys[digest.KeyVersion] = lookup
 	return newOAuthTOTPService(d.PostgreSQL, primary, config, profile, policyVersion, keys)
+}
+
+// composeSocialRecovery selects recovery-code completion of the OAuth MFA
+// continuation, with the same issuer, session admission and browser keys as
+// its TOTP completion and its own counted risk and recovery-set keys.
+func composeSocialRecovery(c StoreConfiguration, d ReferenceDependencies, primary *oauthpg.SigninCompletionService, lookup session.DigestKey, completion oauthpg.SigninCompletionConfig, policyVersion uint64, evaluator risk.Evaluator) (*magicLinkTOTPService, error) {
+	invalid := identity.InvalidInputError{Field: "reference_social_recovery"}
+	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
+	if !ok || keys == nil || primary == nil || c.Session == nil || c.SocialOAuth.Signin.MFA.Recovery == nil {
+		return nil, invalid
+	}
+	n, m, e := *c.SocialOAuth.Signin.MFA.Recovery, c.SocialOAuth.Signin.MFA, c.Session.Native.Execution
+	if n.MaximumDuration <= 0 || n.MaximumDuration > c.SocialOAuth.MaximumDuration || n.Counters.Schema != c.Velocity.Schema || n.Counters.CommandCounters == nil || n.Counters.CommandCounters.Policy != c.Velocity.Native.Policy || m.Challenge.Issuer.Audience != completion.Audience || len(n.VerificationKeys) == 0 {
+		return nil, invalid
+	}
+	admitted, err := n.Counters.CommandCounters.Policy.Admit("identity.mfa.recovery-use")
+	if err != nil || admitted.PolicyVersion != n.Counters.PolicyVersion {
+		return nil, invalid
+	}
+	// #nosec G101 -- credential kind and owner labels, not credentials.
+	profile := sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: e.Profile.GlobalAuthorityID, PolicyNamespace: completion.PolicyNamespace, Audience: completion.Audience, AuthenticationMethod: "oauth", CredentialKind: identity.CredentialProvider, CredentialOwner: "identity/oauth"}
+	issuance := completion.Issuer
+	issuance.Clock = e.Clock
+	config := MagicLinkTOTPCompletionConfig{MaximumDuration: n.MaximumDuration, ConfigurationID: n.ConfigurationID, PolicyID: n.PolicyID, Coordinator: e.Coordinator, Issuer: m.Challenge.Issuer, Session: e.Repository, Profile: sessionpg.MagicLinkAdmissionConfig{GlobalAuthorityID: profile.GlobalAuthorityID, PolicyNamespace: profile.PolicyNamespace, Audience: profile.Audience}, SessionIssuer: issuance, CSRF: completion.CSRF, CookieKeys: map[uint32]session.DigestKey{}, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: n.ConfigurationID, Keys: n.RiskKeys}, Counters: n.Counters, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID}
+	probe, err := session.ParseToken(strings.Repeat("A", 43))
+	if err != nil {
+		return nil, invalid
+	}
+	digest, err := probe.Digest(lookup, "mfa-configuration")
+	if err != nil || digest.KeyVersion == 0 {
+		return nil, invalid
+	}
+	config.CookieKeys[digest.KeyVersion] = lookup
+	return newOAuthRecoveryService(d.PostgreSQL, primary, config, profile, policyVersion, keys, n.VerificationKeys)
 }

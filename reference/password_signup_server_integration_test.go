@@ -5584,7 +5584,7 @@ END $$`); err != nil {
 			t.Fatal("selected magic-link routes missing")
 		}
 	}
-	if c.HTTPMFA != nil && c.HTTPMFA.PasswordRecoveryUse {
+	if c.HTTPMFA != nil && (c.HTTPMFA.PasswordRecoveryUse || c.HTTPMFA.OAuthRecoveryUse) {
 		wantOperations++
 		if !seen["identity.mfa.recovery-use"] {
 			t.Fatal("selected recovery route missing")
@@ -7439,8 +7439,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				// Earlier social proofs rotate the original session; enroll with a
 				// freshly signed-in one.
 				enrollCookies, enrollCSRF := fresh()
-				factor, secret := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
-				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server, factor, secret)
+				factor, secret, recoveryCode := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
+				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server, factor, secret, recoveryCode)
 				clear(secret)
 			} else if extensions.socialOIDCHTTPSigninToken {
 				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCSigninTokenAccountRefusals)
