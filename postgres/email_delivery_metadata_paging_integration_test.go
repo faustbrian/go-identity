@@ -496,7 +496,7 @@ func TestEmailDeliveryMetadataStandInReadPathOriginCapabilities(t *testing.T) {
 // user is read once, by subject. The pre-auth MFA login OTP binds through its
 // origin as well. Stand-in tables, read path only.
 func TestEmailDeliveryMetadataStandInReadPathOTPOrigins(t *testing.T) {
-	rows, readErr := readStandInOTPOrigins(t, `CONSTRAINT otp_delivery_origin_purpose CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send'))`)
+	rows, readErr := readStandInOTPOrigins(t, `CONSTRAINT `+OTPDeliveryOriginPurposeCheck+` CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send'))`)
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -527,8 +527,8 @@ func TestEmailDeliveryMetadataStandInReadPathOTPOrigins(t *testing.T) {
 // export never silently misses MFA login sends.
 func TestEmailDeliveryMetadataStandInOTPOriginsRequireMFALoginSwap(t *testing.T) {
 	for _, check := range []string{
-		`CONSTRAINT user_anonymize_delivery_origins_command_purpose_check CHECK(command_purpose='identity.otp.send')`,
-		`CONSTRAINT otp_delivery_origin_purpose_next CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send'))`,
+		`CONSTRAINT ` + OTPDeliveryOriginOriginalPurposeCheck + ` CHECK(command_purpose='identity.otp.send')`,
+		`CONSTRAINT ` + OTPDeliveryOriginTemporaryPurposeCheck + ` CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send'))`,
 	} {
 		rows, readErr := readStandInOTPOrigins(t, check)
 		var unavailable identity.UnavailableError

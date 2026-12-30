@@ -47,14 +47,23 @@ type emailDeliveryOTPOrigins struct {
 	table, pageSQL, intentsSQL, countSQL string
 }
 
+// The OTP store's delivery origins carry a command purpose check that its
+// MFA login widening swaps: the original identity.otp.send-only check is
+// replaced, through the temporary name, by the canonical widened one. The
+// email export's readiness here and the OTP store's own readiness both read
+// these names, so a rename cannot drift between them.
+const (
+	OTPDeliveryOriginPurposeCheck          = "otp_delivery_origin_purpose"
+	OTPDeliveryOriginOriginalPurposeCheck  = "user_anonymize_delivery_origins_command_purpose_check"
+	OTPDeliveryOriginTemporaryPurposeCheck = "otp_delivery_origin_purpose_next"
+)
+
 // emailDeliveryOTPOriginsReadySQL reports, for the quoted origins table in
 // $1, whether it exists with the OTP store's MFA login swap finished: the
-// validated otp_delivery_origin_purpose check is present and neither the
-// original identity.otp.send-only check nor the temporary one remains. The
-// OTP store's userAnonymizeDeliveryOriginsMFALoginReadySQL repeats these
-// constraint names; keep both in step.
+// validated canonical check ($2) is present and neither the original ($3)
+// nor the temporary ($4) check remains.
 const emailDeliveryOTPOriginsReadySQL = `SELECT pg_catalog.to_regclass($1) IS NOT NULL
  AND EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1) AND c.contype='c'
-  AND c.conname='otp_delivery_origin_purpose' AND c.convalidated)
+  AND c.conname=$2 AND c.convalidated)
  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1)
-  AND c.conname IN('user_anonymize_delivery_origins_command_purpose_check','otp_delivery_origin_purpose_next'))`
+  AND c.conname IN($3,$4))`

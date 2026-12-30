@@ -211,7 +211,7 @@ func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployme
 		return nil, work.fail(ctx, identity.UnavailableError{})
 	}
 	if w.state.otp != nil {
-		rows, err = work.Query(ctx, emailDeliveryOTPOriginsReadySQL, w.state.otp.table)
+		rows, err = work.Query(ctx, emailDeliveryOTPOriginsReadySQL, w.state.otp.table, OTPDeliveryOriginPurposeCheck, OTPDeliveryOriginOriginalPurposeCheck, OTPDeliveryOriginTemporaryPurposeCheck)
 		if err != nil {
 			return nil, err
 		}
