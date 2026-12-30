@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -309,7 +310,13 @@ func (s *UpgradeService) Upgrade(ctx context.Context, r anonymous.UpgradeRequest
 	}
 	receipt, err := p.coordinator.ExecutePreparedFeature(ctx, p.original, declaration)
 	if receipt.Outcome != identity.CommitOutcomeCommitted {
-		out.Outcome, out.RetryAfter = receipt.Outcome, receipt.RetryAfter
+		// A zero receipt is no outcome unless it is a definite refusal. The
+		// key mapping exists, so a failed read may follow an earlier
+		// attempt's commit, and the outcome stays unknown.
+		var denied identity.ForbiddenError
+		if receipt.Outcome != identity.CommitOutcomeInvalid || errors.As(signinPublicError(ctx, err), &denied) {
+			out.Outcome, out.RetryAfter = receipt.Outcome, receipt.RetryAfter
+		}
 		return out, err
 	}
 	if err != nil {
