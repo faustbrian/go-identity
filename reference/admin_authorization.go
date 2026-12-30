@@ -458,12 +458,45 @@ func (s StoreSet) adminAuthorizationMigrationCatalog(ctx context.Context, catalo
 		guard     migrationGuard
 	}{
 		{adminRoleAssignmentHistory, migrationGuard{version: adminRoleAssignmentVersion, schema: "identity", tables: []string{"user_role_assignments", "user_role_assignment_updates"}}},
-		{platformCatalogHistory, migrationGuard{version: platformCatalogVersion, schema: "identity", tables: []string{"platform_authorities", "platform_roles"}}},
-		{platformRoleImpactHistory, migrationGuard{version: platformRoleImpactVersion, schema: "identity", tables: []string{"platform_role_impacts"}}},
-		{platformDeletionHistory, migrationGuard{version: platformDeletionVersion, schema: "identity", tables: []string{"platform_deletion_starts", "platform_deletion_finishes"}}},
-		{platformBuiltinUpgradeHistory, migrationGuard{version: platformBuiltinUpgradeVersion, schema: "identity", tables: []string{"platform_builtin_upgrades"}}},
-		{platformBootstrapHistory, migrationGuard{version: platformBootstrapVersion, schema: "identity", tables: []string{"platform_bootstraps"}}},
-		{platformDeletionCancelHistory, migrationGuard{version: platformDeletionCancelVersion, schema: "identity", tables: []string{"platform_deletion_cancels"}}},
+		{platformCatalogHistory, migrationGuard{version: platformCatalogVersion, schema: "identity", tables: []string{"platform_authorities", "platform_roles"},
+			triggers: []migrationTrigger{
+				{table: "platform_policy_versions", name: "platform_policy_versions_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_policy_versions", name: "platform_policy_versions_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+				{table: "platform_role_statements", name: "platform_role_statements_require_revision", function: "platform_catalog_require_revision", row: true, insert: true, update: true, del: true},
+				{table: "platform_role_versions", name: "platform_role_versions_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_role_versions", name: "platform_role_versions_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+				{table: "platform_roles", name: "platform_roles_require_revision", function: "platform_catalog_require_revision", row: true, insert: true, update: true, del: true},
+				{table: "platform_statement_versions", name: "platform_statement_versions_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_statement_versions", name: "platform_statement_versions_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+				{table: "platform_statements", name: "platform_statements_require_revision", function: "platform_catalog_require_revision", row: true, insert: true, update: true, del: true},
+			}}},
+		{platformRoleImpactHistory, migrationGuard{version: platformRoleImpactVersion, schema: "identity", tables: []string{"platform_role_impacts"},
+			triggers: []migrationTrigger{
+				{table: "platform_role_impacts", name: "platform_role_impacts_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_role_impacts", name: "platform_role_impacts_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+			}}},
+		{platformDeletionHistory, migrationGuard{version: platformDeletionVersion, schema: "identity", tables: []string{"platform_deletion_starts", "platform_deletion_finishes"},
+			triggers: []migrationTrigger{
+				{table: "platform_deletion_finishes", name: "platform_deletion_finishes_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_deletion_finishes", name: "platform_deletion_finishes_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+				{table: "platform_deletion_starts", name: "platform_deletion_starts_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_deletion_starts", name: "platform_deletion_starts_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+			}}},
+		{platformBuiltinUpgradeHistory, migrationGuard{version: platformBuiltinUpgradeVersion, schema: "identity", tables: []string{"platform_builtin_upgrades"},
+			triggers: []migrationTrigger{
+				{table: "platform_builtin_upgrades", name: "platform_builtin_upgrades_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_builtin_upgrades", name: "platform_builtin_upgrades_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+			}}},
+		{platformBootstrapHistory, migrationGuard{version: platformBootstrapVersion, schema: "identity", tables: []string{"platform_bootstraps"},
+			triggers: []migrationTrigger{
+				{table: "platform_bootstraps", name: "platform_bootstraps_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_bootstraps", name: "platform_bootstraps_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+			}}},
+		{platformDeletionCancelHistory, migrationGuard{version: platformDeletionCancelVersion, schema: "identity", tables: []string{"platform_deletion_cancels"},
+			triggers: []migrationTrigger{
+				{table: "platform_deletion_cancels", name: "platform_deletion_cancels_immutable", function: "platform_catalog_history_immutable", before: true, row: true, update: true, del: true},
+				{table: "platform_deletion_cancels", name: "platform_deletion_cancels_no_truncate", function: "platform_catalog_history_immutable", before: true, truncate: true},
+			}}},
 	} {
 		step := steps[i]
 		if step.Version() != item.guard.version {
