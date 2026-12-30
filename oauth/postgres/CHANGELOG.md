@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Popup complete now also continues an enrolled user into the OAuth MFA
+  challenge, since its POST response can deliver the bearer; the redirect
+  and form-post callbacks still refuse without sealing one.
+
 - An MFA-composed completion continues an enrolled user into the OAuth MFA
   challenge only from signin-token, the one presentation that delivers the
   challenge bearer. The redirect callback, form-post callback and popup

@@ -215,8 +215,11 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	p := &signinCallbackPhase{service: s, request: r, flow: flow, original: original}
 	if token != nil {
 		p.token = &token.credential
-		p.mfaDeliverable = true
 	}
+	// Signin-token and popup complete answer a POST from the app itself, so
+	// they can hand the challenge bearer over; the redirect and form-post
+	// callbacks are top-level navigations that cannot.
+	p.mfaDeliverable = token != nil || popup != nil
 	p.issuer, err = session.NewOAuthSessionIssuerWithCSRF(p, s.config.Issuer, s.config.CSRF)
 	if err != nil {
 		return out, err

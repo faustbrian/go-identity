@@ -32,9 +32,10 @@ type signinCallbackPhase struct {
 	receipt           identity.CommandResult
 	deliverable       bool
 	// mfaDeliverable is set when this presentation can hand the MFA
-	// challenge bearer to the browser: only the signin-token response can.
-	// Other presentations refuse an enrolled user like any other account and
-	// never seal a challenge they cannot deliver.
+	// challenge bearer to the app: the signin-token and popup-complete
+	// responses can. The redirect and form-post callbacks refuse an enrolled
+	// user like any other account and never seal a challenge they cannot
+	// deliver.
 	mfaDeliverable bool
 }
 

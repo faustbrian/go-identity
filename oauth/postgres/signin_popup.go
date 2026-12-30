@@ -215,9 +215,12 @@ func samePopupCallbackState(ctx context.Context, sealed, parsed oauth.Callback) 
 // channel must be the original transaction's and the acknowledgement must
 // hash to the commitment frozen at start, checked before any reservation.
 // The original transaction then completes through the same reservation,
-// exchange, account, MFA, policy and session path as Callback, so an account
-// the redirect callback refuses is refused here too. A closed transaction is
-// oauth.PopupReplayedError. Only this first commit returns bearer and CSRF.
+// exchange, account, policy and session path as Callback, so an account the
+// redirect callback refuses is refused here too. With MFA composed, an
+// enrolled user continues into the OAuth MFA challenge as with signin-token:
+// the result carries MFA, whose one-time bearer the caller must deliver. A
+// closed transaction is oauth.PopupReplayedError. Only this first commit
+// returns bearer and CSRF, or the challenge bearer.
 func (s *SigninCompletionService) PopupComplete(ctx context.Context, r oauth.PopupCompleteRequest) (out oauth.SigninCallbackResult, err error) {
 	if ctx == nil || s == nil || s.start == nil || r.Validate() != nil || r.Origin != s.start.config.Origin {
 		return out, identity.InvalidInputError{Field: "oauth_popup_complete"}
