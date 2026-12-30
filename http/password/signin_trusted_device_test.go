@@ -263,3 +263,49 @@ func signinTrustedDeviceChallenge(t *testing.T, c passwordhttp.SigninConfig, own
 	owner.result.Challenge = challenge
 	return challenge
 }
+
+// Once the device command is minted the owner may commit it, so a cancelled,
+// failed, mismatched or zero-outcome completion answers exactly "unknown"
+// with the minted command, never "none" or an owner-supplied command.
+func TestTrustedDeviceSigninPossibleCommitAnswersUnknown(t *testing.T) {
+	const foreign identity.CommandID = "CQkJCQkJCQkJCQkJCQkJCQ"
+	for _, tc := range []struct {
+		name     string
+		complete func(context.Context, passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error)
+	}{
+		{"cancel", func(ctx context.Context, req passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+			<-ctx.Done()
+			return passwordhttp.TrustedDeviceSigninResult{}, ctx.Err()
+		}},
+		{"owner-error", func(context.Context, passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+			return passwordhttp.TrustedDeviceSigninResult{}, identity.UnavailableError{}
+		}},
+		{"mismatched-command", func(context.Context, passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+			return passwordhttp.TrustedDeviceSigninResult{Session: session.IssueResult{CommandID: foreign, CommitOutcome: identity.CommitOutcomeCommitted}}, nil
+		}},
+		{"zero-outcome", func(_ context.Context, req passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+			return passwordhttp.TrustedDeviceSigninResult{Session: session.IssueResult{CommandID: req.CommandID}}, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, c, primary, browser := newSignin(t)
+			c.MFAContinuation = true
+			signinTrustedDeviceChallenge(t, c, primary)
+			var minted identity.CommandID
+			c.Service = mustSelectTrustedDeviceSignin(t, primary, func(ctx context.Context, req passwordhttp.TrustedDeviceSigninRequest) (passwordhttp.TrustedDeviceSigninResult, error) {
+				minted = req.CommandID
+				return tc.complete(ctx, req)
+			})
+			r := signinRequest(f, browser)
+			r.AddCookie(&http.Cookie{Name: "__Host-identity_trusted_device", Value: strings.Repeat("A", 43)})
+			out := serveSignin(t, c, r)
+			var body map[string]any
+			if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if minted == "" || out.Code != http.StatusServiceUnavailable || body["commitOutcome"] != "unknown" || body["commandID"] != string(minted) || body["signedIn"] == true || strings.Contains(out.Body.String(), string(foreign)) {
+				t.Fatal("a possibly committed device completion answered other than unknown with the minted command", out.Code, body)
+			}
+		})
+	}
+}

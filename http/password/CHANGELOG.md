@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Trusted-device password signin answers `commitOutcome` `"unknown"` with the
+  minted device command once that command is minted, and upgrades only to an
+  outcome the owner reports for that command. A cancelled, failed,
+  mismatched or zero-outcome completion used to answer `"none"` although the
+  owner may have committed.
 - Password verify, change, first-password set and admin password set answer
   `commitOutcome` `"unknown"`, without a command or recovery, once the owner
   has run and its result fails projection. `CommitOutcomeInvalid` naming a

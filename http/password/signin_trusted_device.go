@@ -125,6 +125,9 @@ func completeTrustedDeviceSignin(ctx context.Context, c SigninConfig, csrfCookie
 	if err != nil || command == primary || command == challenge.ID {
 		return identityhttp.ErrUnavailable
 	}
+	// From here the owner may commit the minted command, so every answer
+	// names it as "unknown" until the owner reports an outcome for it.
+	s.attempt.out.CommandID, s.attempt.out.CommitOutcome = command, "unknown"
 	r := s.request
 	out, err := complete(ctx, TrustedDeviceSigninRequest{
 		TenantID: r.TenantID, CommandID: command, PrimaryCommandID: primary, ContinuationID: challenge.ID,
@@ -133,7 +136,6 @@ func completeTrustedDeviceSignin(ctx context.Context, c SigninConfig, csrfCookie
 	})
 	issuance := out.Session
 	if issuance.CommandID == command && issuance.CommitOutcome != 0 {
-		s.attempt.out.CommandID = command
 		s.attempt.out.CommitOutcome = signinOutcome(issuance.CommitOutcome)
 	}
 	if ctx.Err() != nil || err != nil || issuance.CommandID != command || issuance.CommitOutcome != identity.CommitOutcomeCommitted || issuance.Replayed {
