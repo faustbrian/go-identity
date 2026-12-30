@@ -36,7 +36,13 @@ func signinMFAFixture(t *testing.T) (*signinCallbackPhase, *oauthMFAChallengePha
 	}
 	service := &SigninCompletionService{start: start.service, profile: [32]byte{17}, mfa: &signinMFAComposition{methods: []string{"security-key", "totp"}, lifetime: time.Minute, maxAttempts: 3}}
 	service.config.Audience = "https://identity.example"
-	owner := &signinCallbackPhase{service: service, original: command, flow: flow, request: request}
+	// A redirect or form-post presentation cannot deliver the challenge, so it
+	// never seals mfa-required; the fixture is the deliverable signin-token one.
+	undeliverable := &signinCallbackPhase{service: service, original: command, flow: flow, request: request}
+	if _, err := undeliverable.sealMFARequired(context.Background(), 1, signinMFAAccount(), 7, 4); err == nil {
+		t.Fatal("an undeliverable presentation sealed mfa-required")
+	}
+	owner := &signinCallbackPhase{service: service, original: command, flow: flow, request: request, mfaDeliverable: true}
 	wire, err := owner.sealMFARequired(context.Background(), 1, signinMFAAccount(), 7, 4)
 	if err != nil {
 		t.Fatal("seal mfa-required output", err)
@@ -199,7 +205,7 @@ func TestOAuthMFAChallengeRefusesSubstitutedDeclarations(t *testing.T) {
 		})
 	}
 	foreign := *phase
-	foreign.signin = &signinCallbackPhase{service: phase.service, original: phase.signin.original, flow: phase.signin.flow, request: phase.signin.request}
+	foreign.signin = &signinCallbackPhase{service: phase.service, original: phase.signin.original, flow: phase.signin.flow, request: phase.signin.request, mfaDeliverable: true}
 	foreign.signin.request.FlowCookie = bearerauth.NewBearerCredential("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 	if foreign.matches(phase.command) {
 		t.Fatal("a challenge without the original browser cookie matched")
