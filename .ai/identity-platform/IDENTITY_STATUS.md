@@ -1,10 +1,10 @@
-# W1+: 67/67 · W2: closing (OAuth MFA completions, security-key reset rows, email export S2/S4 delivery, logout CSRF slice 2, trigger guard assertion) · W3: coverage, fuzz, mutation and redaction gates under way · slots busy: 12 (2026-12-29 16:10 EET)
+# W1+: 67/67 · W2: closing (OAuth OTP/recovery/security-key completions, security-key disable Reference, logout for recovery-code and phone-SMS sessions, last-login for OTP/key, breached-signup recovery, counter-key composition check) · W3: mutation, coverage, fuzz and redaction gates under way · slots busy: 12 (2026-12-30 06:10 EET)
 
-Overall launch-scope estimate: W2 about 93% (judgment). W3: risk/valkey and session/valkey 100% statement coverage with mutation pilot fixes on main (36eb5f552), first survivor batch approved; go-sso oauth2 and domain-verification pass the mutation gate (domain-verification 245 killed, 10 reviewed equivalents, d60bd60); go-sso root 43 survivors left. Rulings today: landed migration steps are never amended, defects get a forward-only successor history (OAuth MFA issuance v1 4bd571979 is deprecated in favour of a guarded v2 that binds cutover to its recorded predecessor); readiness checks over CHECK constraints parse the rendered definition and refuse every shape but equality/ANY lists (shared session/postgres ParseCheckValueSet); step versions are pinned, never derived from history length; mutation rechecks run with --test-selection=false; scripted edits must assert they matched.
+Overall launch-scope estimate: W2 about 95% (judgment). W3: risk/valkey and session/valkey survivor batches 1-5 on main with a sharded CI mutation job that hard-fails on a missing report (cc4164c80); go-sso root (918ff1b), oauth2 and domain-verification pass their mutation gates, oidc and saml gates running; redaction sentinel tests over 1,995 types in 62 packages on main (7a4c5e94f..7e98dbd20). Rulings since 16:10: landed migration steps are never amended (forward-only successors); constraint swaps use expand, validate, then drop-and-rename to the canonical name; readiness CHECK parsing is fail-closed (ParseCheckValueSet); reviewers get a diff artifact with every request; pre-push glippy and redactguard on every changed module; frozen Reference test binaries run from reference/.
 
-Open W2 defects: OAuth MFA completion (issuance v2, Reference composition, error-code split, TOTP counter-history check, then OTP/recovery/security-key completions and redirect branch); OAuth callback sealed provider output erasure; breached-signup P1 Reference rows (reset-disconnect row under bisect); OAuth signup identity race (approved, re-picked, pushing); L100 S2/S4 delivery (at-scale timing under comparison), S5 and the MFA-login OTP export gap; logout CSRF slice 2 (username TOTP cookie row failing); impersonation settlement rows (password journey hold released early); trigger guard assertion (probe 3, 349-entry baseline). Main was red twice today (Reference pin skew, glippy ineffassign), both fixed forward; one transient client-list 403 logged as a flake candidate.
+Open W2 defects: OAuth recovery-code completion (R3a, R4a in review; R4b, R3b Reference), OAuth OTP send/completion (3a-3c), redirect-callback MFA branch, sealed-output eraser; security-key disable Reference step (v58-v60 readiness, real-session journeys); logout synchronizer after recovery-code completion and phone SMS-code sign-in; last-login recording for OTP and security-key graphs (writers on main, Reference half next); breached-signup recovery returns the typed refusal (kernel fix iterating); composition must refuse owners charging one operation under different counter keys; OTP disable may also be blocked by an expired pending enrollment (unconfirmed). Main went red three more times since 16:10 (redactguard name hit, unguarded OTP-origin triggers plus a timing-sensitive Valkey test, http/mfa lint), each fixed forward; CI is green on 7e98dbd20.
 
-Landed today (go-identity unless noted): security-key step-up chain and eraser; session/valkey W3 784f1681e..301eac48b; mutation gate port df67498e3 and pilot fixes 36eb5f552; security keys keyed on factor references 3ce16efc5, ef818a412, Applied rows c80a2a409; L100 S4 kernel 71008f7b2..cae86ec4b; OAuth MFA issuance v1 4bd571979; Reference OTP delivery origins c96125232; trigger readiness report 5b14e6cf8; go-sso domain-verification mutation gate d60bd60 and oauth2 gate 17ac233.
+Landed since 16:10 (go-identity unless noted): OAuth MFA issuance v2 277c353d4 and composition 2e652a22a..c4538581b, b7c638bf1, real-enrollment row 349908a95/40dcc9fb3; OAuth OTP slices 021d01516..a4f3b6f30; OAuth recovery R1/R2 6267ed5fc..b3791d36e; security-key self removal end to end (d893e99c8..878e743cd) and keys-only route (8fee59e80, b91b578d2); security-key disable steps 1-6 (ebaa01927..25ca27d47) with go-webauthn e642ab4; trigger guards be67ea564; risk/valkey batches and mutation CI 2f2ad5fb2..cc4164c80; email export S2/S4 delivery 8b93b1133, 37b3a752c; OAuth signup race tests 5acefd07f; last-login writers 6e8f0e54a; anonymization MFA settlement 19dd9f448; go-sso root mutation 918ff1b.
 
 ## Unit table
 
@@ -82,20 +82,20 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 ## Running
 
-Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in decisions.log; deferred findings in deferred-findings.md. Heavy lock: one PostgreSQL/Valkey run at a time, priority blocks others only while its holder is queued.
+Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in decisions.log; deferred findings in deferred-findings.md.
 
-- onetap_retirement → OAuth MFA issuance v2, Reference composition with fail-closed continuation-origin readiness, error-code split, counter-history check
-- mfa_security_key → security-key reset rows 3b7554cec/a616ed66d (approved), exact-head regression then push
-- session_valkey_family → risk/valkey survivor batch 1 ec13b143b (approved, reason edits), further batches, session/valkey mutation
-- sso_registry → go-sso root: 43 surviving mutants to kill or disposition
-- email_current_address → L100 S2 delivery at-scale comparison, then S4 delivery, Reference rows, MFA-login OTP slice
-- password_change → P1 breached-signup rows; reset-disconnect row bisect
-- impersonation_status → user-anonymization MFA settlement rows (password journey hold)
-- linear_deferrals → logout CSRF slice 2 (username TOTP cookie row)
-- phone_signin_ref → phone OTP enumeration: profile-changed-after-send row passes, test commit to review
-- onetap_link_c → trigger guard assertion, probe 3 run 52533555949
-- ci_lint_sweep → LogValue leak fix c2df37881 and sentinel tests a580557d1 to review, then pointer-to-value redaction
-- journey_b → OAuth signup race fix 681c95891 push, then S7 and Reference repin
+- onetap_retirement → OAuth recovery-code R3a/R4a/R4c push, R4b and R3b, then OAuth OTP 3a-3c
+- mfa_security_key → security-key disable step 7 (Reference) and LogValue fix
+- session_valkey_family → risk/postgres mutation (local survivors, CI shard probe), confirmation of the Valkey gates
+- sso_registry → go-sso oidc and saml mutation gates, oracle follow-up
+- email_current_address → L100 Reference slice 78636e911, then the MFA-login OTP export slice
+- password_change → breached-signup recovery kernel fix (typed refusal), then P1 rows
+- impersonation_status → counter fixture option a, then kernel typed counter conflict and composition counter-key check
+- linear_deferrals → logout slice 2 push 2b42a69a, then recovery-code and phone-SMS logout
+- phone_signin_ref → OTP/key OIDC logout journeys, last-login Reference half
+- onetap_link_c → trigger guard batch 1 (probe 1b) and batch 2
+- ci_lint_sweep → pointer-to-value redaction commit
+- journey_b → Reference re-pin 8bd4af0a6 with the OAuth signup race fix
 
 ## Ready
 
