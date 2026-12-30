@@ -5,8 +5,9 @@
 - The email history export includes OTP emails for the user: signed-in sends
   by subject and pre-auth sends through the OTP store's delivery origins. OTP
   sends read their channel from the template catalog. The pre-auth MFA login
-  OTP (`identity.mfa.otp-send` without a user) is not exported yet: native
-  Send records no origin for it, which a follow-up OTP-store migration adds.
+  OTP (`identity.mfa.otp-send` without a user) binds through its origin too,
+  once the OTP store's `UserAnonymizeDeliveryOriginsMFALoginMigrationSource`
+  has run.
 
 - The email history export includes the current-address old-address
   challenge and admin MFA recovery emails for the target user, never for

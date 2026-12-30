@@ -40,8 +40,7 @@ var emailExportSites = map[string]emailExportSite{
 	"password/postgres/email_management_phase.go prepareDelivery":                  {channels: "email", exported: []string{"identity.email.verification-request", "identity.email.current-address-confirmation"}},
 	"password/postgres/reset_request_delivery.go generateResetRequestDeliveryMode": {channels: "email or sms", exported: []string{"identity.password.reset-request"}},
 	"magiclink/postgres/request_delivery.go generateDelivery":                      {channels: "email", exported: []string{"identity.magic-link.request"}},
-	// Its pre-auth MFA login sends are pending separately, in
-	// emailExportPendingProducers.
+	// Its pre-auth MFA login sends bind through their OTP delivery origin.
 	"otp/postgres/prepared_send.go generatePreparedSendWithPreparer":                         {channels: "email or sms", exported: []string{"otp-signin", "otp-password-reset", "otp-email-verification", "otp-email-change", "otp-step-up", "otp-mfa"}},
 	"mfa/postgres/admin_mfa_recovery_issue_delivery.go prepareAdminMFARecoveryIssueDelivery": {channels: "email or sms", exported: []string{"identity.admin.mfa-recovery-issue"}},
 	// Generic delivery.enqueue: any caller-defined purpose bound to the user,
@@ -244,73 +243,15 @@ func repositoryRoot(t *testing.T) string {
 	}
 }
 
-// emailExportPendingProducers names producers that share an exported site
-// but are not exported yet, keyed by repository-relative file and function.
-// The pre-auth MFA login OTP (otp-mfa under identity.mfa.otp-send without a
-// user) has no retained origin; the MFA login origin slice adds one and
-// removes this entry.
-var emailExportPendingProducers = map[string]string{
-	"otp/postgres/issuance_custody.go mfaLoginSendOperation": "pre-auth MFA login OTP has no retained origin yet",
-}
-
-// Every delivered email bound to the user is exported except the one named
-// pending producer, so any other pending entry fails here.
+// Every delivered email bound to the user is exported, so any pending
+// entry fails here.
 func TestEmailExportHasNoPendingProducer(t *testing.T) {
 	if len(emailExportPendingSites) != 0 {
 		t.Fatal("pending email export producers remain", emailExportPendingSites)
-	}
-	if len(emailExportPendingProducers) != 1 || emailExportPendingProducers["otp/postgres/issuance_custody.go mfaLoginSendOperation"] == "" {
-		t.Fatal("only the MFA login OTP may be pending", emailExportPendingProducers)
-	}
-	functions := repositoryFunctions(t)
-	for producer := range emailExportPendingProducers {
-		if !functions[producer] {
-			t.Fatal("pending producer no longer exists", producer)
-		}
 	}
 	for site, c := range emailExportSites {
 		if c.pending != "" {
 			t.Fatal(site, "is still pending", c.pending)
 		}
 	}
-}
-
-// repositoryFunctions lists every non-test function declaration in the
-// repository, keyed by repository-relative file and name.
-func repositoryFunctions(t *testing.T) map[string]bool {
-	t.Helper()
-	root := repositoryRoot(t)
-	found := map[string]bool{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if n := d.Name(); path != root && (strings.HasPrefix(n, ".") || n == "vendor" || n == "testdata" || n == "node_modules") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		for _, decl := range f.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok {
-				found[filepath.ToSlash(rel)+" "+fn.Name.Name] = true
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return found
 }

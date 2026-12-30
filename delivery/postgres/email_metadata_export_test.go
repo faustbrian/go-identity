@@ -263,33 +263,44 @@ func TestEmailDeliveryMetadataReaderScopesAdminRecoveryAndCurrentAddress(t *test
 	}
 }
 
-// A pre-auth OTP signin binds only through the kernel's OTP delivery origin;
-// without it the anonymous intent is refused.
+// A pre-auth OTP signin or MFA login binds only through the kernel's OTP
+// delivery origin; without it the anonymous intent is refused, as is a pair
+// native Send never records.
 func TestEmailDeliveryMetadataReaderBindsOTPSigninThroughItsOrigin(t *testing.T) {
-	row, tenant, user := nativeEmailMetadataReadFixture(t, true)
-	codec, b, payload := custodyFixture(t)
-	b.Deployment = "deployment-a"
-	b.Intent.EffectID = row.IntentID
-	b.Command.OperationID, b.Command.UserID, b.Command.AnonymousFlowID = "identity.otp.send", "", "otp-flow"
-	b.Intent.Purpose, b.Intent.SubjectID = "otp-signin", "otp-flow"
-	bound, envelope, err := codec.seal(context.Background(), b, payload, "envelope-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	clear(envelope.Ciphertext)
-	aad, err := custodyContext(bound, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, _ := base64.RawURLEncoding.DecodeString(string(bound.Command.CommandID))
-	row.CommandPurpose, row.Purpose, row.CommandKey, row.BindingAAD = bound.Command.OperationID, bound.Intent.Purpose, key, aad.AdditionalData()
-	row.SubjectID, row.EffectIndex, row.ExpiresAt = bound.Intent.SubjectID, int32(bound.Intent.EffectIndex), bound.Intent.ExpiresAt
-	row.RegistrationUserID, row.RegistrationAcceptedOnly = nil, nil
-	for origin, ok := range map[bool]bool{true: true, false: false} {
-		changed := row
-		changed.OTPOrigin = origin
-		if _, err := validateEmailMetadataIntent("deployment-a", tenant, user, changed); (err == nil) != ok {
-			t.Fatal("OTP signin with origin", origin, "accepted:", err == nil)
+	for _, c := range []struct {
+		command, purpose string
+		exported         bool
+	}{
+		{"identity.otp.send", "otp-signin", true},
+		{"identity.mfa.otp-send", "otp-mfa", true},
+		{"identity.otp.send", "otp-mfa", false},
+		{"identity.mfa.otp-send", "otp-signin", false},
+	} {
+		row, tenant, user := nativeEmailMetadataReadFixture(t, true)
+		codec, b, payload := custodyFixture(t)
+		b.Deployment = "deployment-a"
+		b.Intent.EffectID = row.IntentID
+		b.Command.OperationID, b.Command.UserID, b.Command.AnonymousFlowID = c.command, "", "otp-flow"
+		b.Intent.Purpose, b.Intent.SubjectID = c.purpose, "otp-flow"
+		bound, envelope, err := codec.seal(context.Background(), b, payload, "envelope-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(envelope.Ciphertext)
+		aad, err := custodyContext(bound, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, _ := base64.RawURLEncoding.DecodeString(string(bound.Command.CommandID))
+		row.CommandPurpose, row.Purpose, row.CommandKey, row.BindingAAD = bound.Command.OperationID, bound.Intent.Purpose, key, aad.AdditionalData()
+		row.SubjectID, row.EffectIndex, row.ExpiresAt = bound.Intent.SubjectID, int32(bound.Intent.EffectIndex), bound.Intent.ExpiresAt
+		row.RegistrationUserID, row.RegistrationAcceptedOnly = nil, nil
+		for origin, ok := range map[bool]bool{true: c.exported, false: false} {
+			changed := row
+			changed.OTPOrigin = origin
+			if _, err := validateEmailMetadataIntent("deployment-a", tenant, user, changed); (err == nil) != ok {
+				t.Fatal(c.command, c.purpose, "with origin", origin, "accepted:", err == nil)
+			}
 		}
 	}
 }
