@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Reference pins identity/postgres 5acefd07f: a social signup whose
+  mailbox or provider subject another signin attaches concurrently is
+  refused as 403 "denied" too, not 409.
+
 - `HTTPMFAFactorUpdateConfiguration.SecurityKeyRemoval` no longer needs
   TOTP management: without `MFAEnrollment.FactorManagement` the
   factor-update route is security-key only, with no TOTP Actions and the
