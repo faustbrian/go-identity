@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An MFA-composed completion continues an enrolled user into the OAuth MFA
+  challenge only from signin-token, the one presentation that delivers the
+  challenge bearer. The redirect callback, form-post callback and popup
+  complete now refuse that user like any other account and seal no
+  challenge or continuation, where they used to commit one the browser
+  could never receive. Delivery for those presentations comes later.
+
 - An OAuth signin's MFA challenge also offers "recovery-code" when it is
   selected and completable, but only beside a primary factor: a selection
   of recovery codes alone is never completable. A replayed challenge now

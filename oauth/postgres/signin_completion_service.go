@@ -215,6 +215,7 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	p := &signinCallbackPhase{service: s, request: r, flow: flow, original: original}
 	if token != nil {
 		p.token = &token.credential
+		p.mfaDeliverable = true
 	}
 	p.issuer, err = session.NewOAuthSessionIssuerWithCSRF(p, s.config.Issuer, s.config.CSRF)
 	if err != nil {
@@ -234,7 +235,7 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	// mfa-required output through the refusal terminal; its replay ends the
 	// same way. Either continues into that signin's single MFA challenge.
 	var refused identity.ForbiddenError
-	if s.mfa != nil && receipt.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, &refused)) {
+	if s.mfa != nil && p.mfaDeliverable && receipt.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, &refused)) {
 		if challenge, handled, e := s.continueMFA(ctx, p); handled {
 			if e != nil {
 				// Keep the signin's command identity for recovery.

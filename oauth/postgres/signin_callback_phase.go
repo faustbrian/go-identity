@@ -31,6 +31,11 @@ type signinCallbackPhase struct {
 	authenticatedAt   time.Time
 	receipt           identity.CommandResult
 	deliverable       bool
+	// mfaDeliverable is set when this presentation can hand the MFA
+	// challenge bearer to the browser: only the signin-token response can.
+	// Other presentations refuse an enrolled user like any other account and
+	// never seal a challenge they cannot deliver.
+	mfaDeliverable bool
 }
 
 type signinExecution struct {

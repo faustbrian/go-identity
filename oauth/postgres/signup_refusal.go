@@ -80,7 +80,7 @@ func (p *signinCallbackPhase) refusalSelected(reason string) bool {
 	case preparationRefusalFormPost:
 		return p.preview == nil && p.request.Callback.FormPost() && p.flow.binding.Provider.ResponseMode == "form_post"
 	case preparationRefusalMFA:
-		return p.service.mfa != nil && p.service.signup == nil && p.preview == nil
+		return p.service.mfa != nil && p.service.signup == nil && p.preview == nil && p.mfaDeliverable
 	}
 	return false
 }
