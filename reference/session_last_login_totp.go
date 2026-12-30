@@ -7,17 +7,58 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-// Both successful ordinary fallback and actual TOTP completion need their
-// original writers; a remembered-device sign-in records its primary method
-// through the device completion. Other factor/origin paths remain closed
-// rather than silently omitting their durable observation.
-func passwordTOTPLastLoginSelected(c StoreConfiguration) bool {
+// passwordMFALastLoginSelected reports that durable history records every
+// completion of the email/password MFA graph: ordinary fallback records
+// password and each allowed factor (TOTP, OTP or a security key) records its
+// own method through its completion writer, which must be composed and allowed
+// by the policy. A remembered-device sign-in records its primary method
+// through the device completion. Recovery codes and other factor/origin paths
+// have no writer and stay closed rather than silently omitting their durable
+// observation.
+func passwordMFALastLoginSelected(c StoreConfiguration) bool {
 	p := c.PasswordSignin
-	return c.Session != nil && c.Session.LastLoginMethodHistory && c.Session.LastLoginMethod != nil &&
-		c.Session.LastLoginMethod.Allows("password") && c.Session.LastLoginMethod.Allows("totp") &&
-		p != nil && p.MFA != nil && p.TOTP != nil && p.OTP == nil && p.Recovery == nil &&
-		p.Native.Transport == password.CookieSignin && p.Native.Username == nil && p.Native.Phone == nil &&
-		(len(p.MFA.AllowedMethods) == 0 || slices.Equal(p.MFA.AllowedMethods, []string{"totp"}))
+	if c.Session == nil || !c.Session.LastLoginMethodHistory || c.Session.LastLoginMethod == nil || !c.Session.LastLoginMethod.Allows("password") ||
+		p == nil || p.MFA == nil || p.Recovery != nil ||
+		p.Native.Transport != password.CookieSignin || p.Native.Username != nil || p.Native.Phone != nil {
+		return false
+	}
+	for _, method := range passwordMFAMethods(p) {
+		if !c.Session.LastLoginMethod.Allows(session.LoginMethodID(method)) {
+			return false
+		}
+		switch method {
+		case "totp":
+			if p.TOTP == nil {
+				return false
+			}
+		case "otp":
+			if p.OTP == nil {
+				return false
+			}
+		case "security-key":
+			if c.SecurityKeys == nil || c.SecurityKeys.Assertion == nil || c.SecurityKeys.Completion == nil {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// passwordMFAMethods is the password MFA challenge's allowed methods; none
+// selected means TOTP.
+func passwordMFAMethods(p *PasswordSigninConfiguration) []string {
+	if len(p.MFA.AllowedMethods) == 0 {
+		return []string{"totp"}
+	}
+	return p.MFA.AllowedMethods
+}
+
+// passwordMFALastLoginRecords reports that the selected email/password MFA
+// graph records method through its completion writer.
+func passwordMFALastLoginRecords(c StoreConfiguration, method string) bool {
+	return passwordMFALastLoginSelected(c) && slices.Contains(passwordMFAMethods(c.PasswordSignin), method)
 }
 
 // EmailOTPLoginMethod is the durable last-login method ID the graph records
@@ -80,7 +121,8 @@ func lastLoginMethodsRecorded(c StoreConfiguration) bool {
 	for _, method := range c.Session.LastLoginMethod.Methods() {
 		switch {
 		case method == "password":
-		case method == "totp" && (passwordTOTPLastLoginSelected(c) || identifierTOTPLastLoginRecorded(c)):
+		case method == "totp" && (passwordMFALastLoginRecords(c, "totp") || identifierTOTPLastLoginRecorded(c)):
+		case (method == "otp" || method == "security-key") && passwordMFALastLoginRecords(c, string(method)):
 		case method == EmailOTPLoginMethod && emailOTPLastLoginSelected(c):
 		case method == PhoneOTPLoginMethod && phoneOTPLastLoginSelected(c):
 		case method == PasskeyLoginMethod && passkeyLastLoginSelected(c):
@@ -152,5 +194,5 @@ func identifierTOTPLastLoginRecorded(c StoreConfiguration) bool {
 // accept current password/TOTP browser sessions: the email, username or
 // phone TOTP completion records into the same history.
 func passwordTOTPPreferencesSelected(c StoreConfiguration) bool {
-	return passwordTOTPLastLoginSelected(c) || identifierTOTPLastLoginRecorded(c)
+	return passwordMFALastLoginSelected(c) || identifierTOTPLastLoginRecorded(c)
 }

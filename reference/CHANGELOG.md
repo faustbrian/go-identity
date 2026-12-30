@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Durable last-login history now composes with password MFA graphs whose
+  allowed methods include OTP or a security key, not only TOTP. Each
+  allowed method must be in the policy and record through its completion:
+  an OTP completion records `otp` and an email/password security-key
+  completion records `security-key`. The last-login preference owner then
+  admits those MFA sessions. Recovery codes still refuse the composition.
+
 - A graph that composes any MFA continuation owner (TOTP, recovery-code,
   secondary-OTP or security-key completion) now requires the kernel
   terminal and preparation command columns: Initialize refuses with

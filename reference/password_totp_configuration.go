@@ -92,7 +92,7 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 	}
 	if c.Session != nil && c.Session.LastLoginMethod != nil {
 		identifier := p.Username != nil || p.Phone != nil
-		if identifier && !identifierPasswordTOTPLastLoginSelected(c) || !identifier && !passwordTOTPLastLoginSelected(c) {
+		if identifier && !identifierPasswordTOTPLastLoginSelected(c) || !identifier && !passwordMFALastLoginRecords(c, "totp") {
 			return nil, invalid
 		}
 		constructor := sessionpg.NewMFAPasswordTOTPCompletionEffectWithLastLoginMethod

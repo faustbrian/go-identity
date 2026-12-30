@@ -787,6 +787,9 @@ type signupGraphExtensions struct {
 	// and its RP-initiated logout from a genuine password/OTP session of the
 	// MFA OTP login journey.
 	oauthConfidentialOIDCOTPLogout *referencePasswordOTPLogoutWitness
+	// mfaLastLogin records durable last-login for a password/OTP or
+	// password/security-key graph and proves its completion writer.
+	mfaLastLogin *referenceMFALastLoginWitness
 	// oauthConfidentialOIDCTOTPMode selects one password/TOTP issuer proof:
 	// "logout", "refusals" or "disable".
 	oauthConfidentialOIDCTOTPMode       string
@@ -1213,6 +1216,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	defer cancel()
 	if witness := extensions.passwordTOTPLastLogin; witness != nil {
 		ctx = context.WithValue(ctx, passwordTOTPLastLoginContextKey{}, witness)
+	}
+	if witness := extensions.mfaLastLogin; witness != nil {
+		ctx = context.WithValue(ctx, referenceMFALastLoginContextKey{}, witness)
 	}
 	if witness := extensions.totpPreparationAttribution; witness != nil {
 		ctx = context.WithValue(ctx, referenceTOTPPreparationAttributionContextKey{}, witness)
@@ -3858,6 +3864,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceDurableLastLogin(t, &c)
 	}
 	if witness := extensions.passwordTOTPLastLogin; witness != nil {
+		witness.configure(t, &c)
+	}
+	if witness := extensions.mfaLastLogin; witness != nil {
 		witness.configure(t, &c)
 	}
 	if witness := extensions.emailOTPReset; witness != nil {
@@ -6660,6 +6669,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if fixture.bearerOrganization {
 			fixture.bearerOrganizationJourney = func(user identity.UserID, signer *ecdsa.PrivateKey, credential []byte) {
 				proveReferenceOrganizationMFASecurityKeyBearerSelection(t, ctx, f, c, deps, workerConfigs, config, origin, user, signer, credential)
+			}
+		}
+		if witness := extensions.mfaLastLogin; witness != nil {
+			fixture.lastLogin = func(issued []*http.Cookie, csrf string, again func() ([]*http.Cookie, string)) {
+				witness.afterCompletion(t, ctx, f, features, issued, csrf, again)
 			}
 		}
 		if extensions.oauthConfidentialOIDCSecurityKeyLogout {
@@ -9468,6 +9482,9 @@ func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores,
 	}
 	if witness, ok := ctx.Value(passwordTOTPLastLoginContextKey{}).(*passwordTOTPLastLoginFixture); ok {
 		witness.beforeEnrollment(t, ctx, f, features, client, base, origin, correlation.UserID, r.Cookies(), r.Header.Get("X-CSRF-Token"))
+	}
+	if witness, ok := ctx.Value(referenceMFALastLoginContextKey{}).(*referenceMFALastLoginWitness); ok {
+		witness.consent(t, ctx, f, features, correlation.UserID, r.Cookies(), r.Header.Get("X-CSRF-Token"))
 	}
 	if f.afterEmailSignin != nil {
 		freshLogin := func(address ...string) ([]*http.Cookie, string) {

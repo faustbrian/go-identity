@@ -399,6 +399,9 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 	// The OIDC logout journey needs a second login send of its own from the
 	// same five-per-quarter-hour budget, so it skips this probe.
 	_, logout := ctx.Value(referencePasswordOTPLogoutContextKey{}).(*referencePasswordOTPLogoutWitness)
+	if _, lastLogin := ctx.Value(referenceMFALastLoginContextKey{}).(*referenceMFALastLoginWitness); lastLogin {
+		logout = true
+	}
 	if original == nil && f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && f.config.MFAOTPEnrollment.ActiveStepUp == nil && !logout {
 		proveReferenceMFALoginResendLimited(t, ctx, f, invoke, sending, sendKey+"-resend", cookies)
 	}
@@ -471,6 +474,12 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 	binding, err := current.Session.Bindings()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if witness, ok := ctx.Value(referenceMFALastLoginContextKey{}).(*referenceMFALastLoginWitness); ok && original == nil {
+		witness.afterCompletion(t, ctx, f, features, delivered, csrf, func() ([]*http.Cookie, string) {
+			return referencePasswordOTPSecondLogin(t, ctx, f, invoke, workers, messages, origin, address, factor)
+		})
+		return
 	}
 	if witness, ok := ctx.Value(referencePasswordOTPLogoutContextKey{}).(*referencePasswordOTPLogoutWitness); ok && original == nil {
 		if witness.run == nil {

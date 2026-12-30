@@ -107,7 +107,16 @@ func composePasswordOTP(c StoreConfiguration, d ReferenceDependencies, primary *
 	if err != nil {
 		return nil, invalid
 	}
-	return NewPasswordOTPLoginCompletionService(PasswordOTPLoginCompletionConfig{Sender: sender, ConfigurationID: n.CompletionConfigurationID, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, AttemptKeyVersion: n.AttemptKeyVersion, BearerSessions: bearer})
+	completion := PasswordOTPLoginCompletionConfig{Sender: sender, ConfigurationID: n.CompletionConfigurationID, SessionIssuer: p.Issuance, CSRF: p.CSRFKey, AttemptKeyVersion: n.AttemptKeyVersion, BearerSessions: bearer}
+	if c.Session != nil && c.Session.LastLoginMethod != nil {
+		// Durable history records each OTP completion; a graph whose other
+		// completions do not all record is refused.
+		if !passwordMFALastLoginRecords(c, "otp") {
+			return nil, invalid
+		}
+		completion.LastLoginMethod = c.Session.LastLoginMethod
+	}
+	return NewPasswordOTPLoginCompletionService(completion)
 }
 
 // passwordOTPCompletionBearer selects the OTP completion's session issuance

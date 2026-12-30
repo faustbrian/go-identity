@@ -29,6 +29,10 @@ type PasswordOTPLoginCompletionConfig struct {
 	// BearerSessions selects bearer-only session issuance for a bearer
 	// password sign-in: no CSRF key is configured and none is delivered.
 	BearerSessions bool
+	// LastLoginMethod, when set, records an advisory "otp" last-login
+	// observation for each completed session in its completion transaction.
+	// The policy must allow "otp"; consent stays required.
+	LastLoginMethod *session.LastLoginMethodPolicy
 }
 
 // PasswordOTPLoginCompletionService supplies complete native secondary OTP
@@ -70,6 +74,9 @@ func NewPasswordOTPLoginCompletionService(c PasswordOTPLoginCompletionConfig) (*
 		return nil, invalidPasswordOTPCompletion()
 	}
 	effect, err := sessionpg.NewMFAPasswordOTPCompletionEffect(s.config.Session, s.config.Profile)
+	if c.LastLoginMethod != nil {
+		effect, err = sessionpg.NewMFAPasswordOTPCompletionEffectWithLastLoginMethod(s.config.Session, s.config.Profile, *c.LastLoginMethod)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -44,7 +44,17 @@ func composePasswordSecurityKeyLanes(c StoreConfiguration, d ReferenceDependenci
 		if phoneOrigin {
 			effect = passwordpg.SecurityKeyPhonePasswordEffect
 		}
-		lanes = append(lanes, passwordpg.SecurityKeyContinuationLane{Action: action, Primary: primary, IssuerURL: m.IssuerURL, Issuer: m.Issuer, Effect: effect})
+		lane := passwordpg.SecurityKeyContinuationLane{Action: action, Primary: primary, IssuerURL: m.IssuerURL, Issuer: m.Issuer, Effect: effect}
+		if c.Session != nil && c.Session.LastLoginMethod != nil && !phoneOrigin && action == "identity.password.signin" {
+			// Durable history records each email/password security-key
+			// completion; a graph whose other completions do not all record
+			// is refused.
+			if !passwordMFALastLoginRecords(c, "security-key") {
+				return invalid
+			}
+			lane.LastLoginMethod = c.Session.LastLoginMethod
+		}
+		lanes = append(lanes, lane)
 		return nil
 	}
 	if c.PasswordSignin.MFA != nil {

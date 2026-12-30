@@ -22,7 +22,7 @@ func TestPasswordTOTPDurableLastLoginRequiresBothOriginalWriters(t *testing.T) {
 		}
 		return &p
 	}
-	for _, variant := range []string{"selected", "explicit totp", "off", "history missing", "password only", "totp only", "MFA missing", "TOTP missing", "OTP mixed", "recovery", "phone", "username", "bearer", "trusted issuance", "trusted use"} {
+	for _, variant := range []string{"selected", "explicit totp", "off", "history missing", "password only", "totp only", "MFA missing", "TOTP missing", "OTP mixed", "OTP selected", "OTP not allowed", "security-key selected", "security-key missing", "recovery-code method", "recovery", "phone", "username", "bearer", "trusted issuance", "trusted use"} {
 		t.Run(variant, func(t *testing.T) {
 			c := StoreConfiguration{
 				Session:        &SessionConfiguration{LastLoginMethodHistory: true, LastLoginMethod: policy("password", "totp")},
@@ -45,6 +45,23 @@ func TestPasswordTOTPDurableLastLoginRequiresBothOriginalWriters(t *testing.T) {
 				c.PasswordSignin.TOTP = nil
 			case "OTP mixed":
 				c.PasswordSignin.MFA.AllowedMethods = []string{"totp", "otp"}
+			case "OTP selected":
+				c.PasswordSignin.MFA.AllowedMethods = []string{"totp", "otp"}
+				c.PasswordSignin.OTP = &PasswordOTPConfiguration{}
+				c.Session.LastLoginMethod = policy("password", "totp", "otp")
+			case "OTP not allowed":
+				c.PasswordSignin.MFA.AllowedMethods = []string{"totp", "otp"}
+				c.PasswordSignin.OTP = &PasswordOTPConfiguration{}
+			case "security-key selected":
+				c.PasswordSignin.MFA.AllowedMethods = []string{"security-key"}
+				c.PasswordSignin.TOTP = nil
+				c.SecurityKeys = &SecurityKeyConfiguration{Assertion: &SecurityKeyAssertionConfiguration{}, Completion: &SecurityKeyCompletionConfiguration{}}
+				c.Session.LastLoginMethod = policy("password", "security-key")
+			case "security-key missing":
+				c.PasswordSignin.MFA.AllowedMethods = []string{"security-key"}
+				c.Session.LastLoginMethod = policy("password", "security-key")
+			case "recovery-code method":
+				c.PasswordSignin.MFA.AllowedMethods = []string{"totp", "recovery-code"}
 			case "recovery":
 				c.PasswordSignin.Recovery = &PasswordRecoveryConfiguration{}
 			case "phone":
@@ -60,8 +77,9 @@ func TestPasswordTOTPDurableLastLoginRequiresBothOriginalWriters(t *testing.T) {
 			}
 			// A remembered device records its primary method through the device
 			// completion, so issuance and use compose with durable history.
-			want := variant == "selected" || variant == "explicit totp" || variant == "trusted issuance" || variant == "trusted use"
-			if got := passwordTOTPLastLoginSelected(c); got != want {
+			want := variant == "selected" || variant == "explicit totp" || variant == "trusted issuance" || variant == "trusted use" ||
+				variant == "OTP selected" || variant == "security-key selected"
+			if got := passwordMFALastLoginSelected(c); got != want {
 				t.Fatalf("durable original writer selection=%t wanted=%t", got, want)
 			}
 		})

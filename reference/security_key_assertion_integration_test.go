@@ -104,6 +104,10 @@ type referenceSecurityKeyAssertionFixture struct {
 	// journeys.
 	oidcLogout       func(user identity.UserID, issued []*http.Cookie, csrf string, sibling []*http.Cookie, siblingCSRF string, readSession func([]*http.Cookie) bool)
 	oidcLogoutProven bool
+	// lastLogin, when selected, proves the durable last-login writer on the
+	// issued security-key session instead of the session journeys; again
+	// signs in with the key once more.
+	lastLogin func(issued []*http.Cookie, csrf string, again func() ([]*http.Cookie, string))
 }
 
 func configureReferenceSecurityKeyAssertion(t *testing.T, c *reference.StoreConfiguration, origin string) {
@@ -392,6 +396,14 @@ func (p *referenceSecurityKeyAssertionFixture) prove(t *testing.T, ctx context.C
 		}
 		keyCSRF = response.Header.Get("X-CSRF-Token")
 		return response.Cookies()
+	}
+	if p.lastLogin != nil {
+		p.lastLogin(issued, csrf, func() ([]*http.Cookie, string) {
+			cookies := keySession("reference-security-key-assert-m", 4)
+			return cookies, keyCSRF
+		})
+		p.proven = true
+		return
 	}
 	if p.oidcLogout != nil {
 		sibling := keySession("reference-security-key-assert-l", 4)
