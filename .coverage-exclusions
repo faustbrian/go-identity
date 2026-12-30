@@ -183,7 +183,5 @@ http/session/deletion.go:NewDeletionOperations@3b62f4d7+2#e94278f3.5  NewOperati
 http/session/deletion.go:NewDeletionOperations@3b62f4d7+2#e94278f3.6  NewOperationPipeline cannot fail here: valid() bounds MaximumDuration to 1ms..30s, no middleware is passed and every stage is a non-nil closure
 http/session/deletion.go:NewDeletionOperations@3b62f4d7+2#e94278f3.7  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
 http/session/deletion.go:NewDeletionOperations@3b62f4d7+2#e94278f3.8  NewCanonicalOperation with a fixed owner, catalogued operation ID and constant serialized-byte bound cannot fail
-http/session/deletion.go:decodeDeletionCredentials@108db406+2#5c2f9501.1  both callers are pipeline Decode stages, and the pipeline refuses a nil request or URL before Decode runs (http/pipeline.go:223)
 http/session/deletion.go:decodeDeletionCredentials@108db406+2#5c2f9501.6  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned
-http/session/deletion.go:handleDeletionConfirm@0e85b0d9+3#8d25e766  serveDeletionConfirm installs the attempt on the request before the pipeline clones it, and Handle receives the pipeline's own frame request, whatever operation middleware passes on
 http/session/deletion.go:writeDeletionJSON@cac055cf+3#8d25e766  json.Marshal cannot fail for its callers' bodies: two fixed structs of strings and an unsigned integer, and maps of strings
