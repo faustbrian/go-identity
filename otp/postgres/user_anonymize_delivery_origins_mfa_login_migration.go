@@ -77,12 +77,12 @@ ALTER TABLE @schema@.user_anonymize_delivery_origins RENAME CONSTRAINT otp_deliv
 
 // userAnonymizeDeliveryOriginsMFALoginReadySQL reports, for the quoted
 // origins table in $1, whether the table exists and whether the swap
-// finished: the validated canonical check is present and the original
-// identity.otp.send-only check is gone. The kernel's
-// emailDeliveryOTPOriginsReadySQL repeats these constraint names; keep both
-// in step.
+// finished: the validated canonical check ($2) is present and neither the
+// original ($3) nor the temporary ($4) check remains. Pass the kernel's
+// OTPDeliveryOrigin*PurposeCheck names, which the email export's readiness
+// reads too.
 const userAnonymizeDeliveryOriginsMFALoginReadySQL = `SELECT pg_catalog.to_regclass($1) IS NOT NULL,
  EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1) AND c.contype='c'
-  AND c.conname='otp_delivery_origin_purpose' AND c.convalidated)
+  AND c.conname=$2 AND c.convalidated)
  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1)
-  AND c.conname IN('user_anonymize_delivery_origins_command_purpose_check','otp_delivery_origin_purpose_next'))`
+  AND c.conname IN($3,$4))`

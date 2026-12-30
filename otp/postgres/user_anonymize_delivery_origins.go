@@ -135,11 +135,12 @@ func (p *issuanceContributor) persistNativeDeliveryOrigin(ctx context.Context, w
 	if custody.recipient == nil || !login && (p.store.initiation == nil || binding.OperationID != "identity.otp.send") {
 		return nil
 	}
-	ready := `SELECT pg_catalog.to_regclass($1) IS NOT NULL,true`
+	ready, args := `SELECT pg_catalog.to_regclass($1) IS NOT NULL,true`, []any{pgx.Identifier{p.store.schema}.Sanitize() + ".user_anonymize_delivery_origins"}
 	if login {
 		ready = userAnonymizeDeliveryOriginsMFALoginReadySQL
+		args = append(args, kernel.OTPDeliveryOriginPurposeCheck, kernel.OTPDeliveryOriginOriginalPurposeCheck, kernel.OTPDeliveryOriginTemporaryPurposeCheck)
 	}
-	rows, err := w.Query(ctx, ready, pgx.Identifier{p.store.schema}.Sanitize()+".user_anonymize_delivery_origins")
+	rows, err := w.Query(ctx, ready, args...)
 	if err != nil {
 		return err
 	}

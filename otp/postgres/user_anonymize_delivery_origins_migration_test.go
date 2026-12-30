@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
@@ -69,9 +70,11 @@ func TestUserAnonymizeDeliveryOriginsMFALoginMigrationSwapsInOrder(t *testing.T)
 		name    string
 		has     []string
 	}{
-		{105, "identity_otp_delivery_origins_mfa_login_expand", []string{"lock_timeout", `ALTER TABLE "otp_store".user_anonymize_delivery_origins`, "otp_delivery_origin_purpose_next CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send')) NOT VALID"}},
-		{106, "identity_otp_delivery_origins_mfa_login_validate", []string{"lock_timeout", "VALIDATE CONSTRAINT otp_delivery_origin_purpose_next"}},
-		{107, "identity_otp_delivery_origins_mfa_login_swap", []string{"lock_timeout", "DROP CONSTRAINT user_anonymize_delivery_origins_command_purpose_check", "RENAME CONSTRAINT otp_delivery_origin_purpose_next TO otp_delivery_origin_purpose"}},
+		// The landed SQL spells the names out; they must stay the kernel's
+		// shared names, which both readiness queries read.
+		{105, "identity_otp_delivery_origins_mfa_login_expand", []string{"lock_timeout", `ALTER TABLE "otp_store".user_anonymize_delivery_origins`, kernel.OTPDeliveryOriginTemporaryPurposeCheck + " CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send')) NOT VALID"}},
+		{106, "identity_otp_delivery_origins_mfa_login_validate", []string{"lock_timeout", "VALIDATE CONSTRAINT " + kernel.OTPDeliveryOriginTemporaryPurposeCheck}},
+		{107, "identity_otp_delivery_origins_mfa_login_swap", []string{"lock_timeout", "DROP CONSTRAINT " + kernel.OTPDeliveryOriginOriginalPurposeCheck, "RENAME CONSTRAINT " + kernel.OTPDeliveryOriginTemporaryPurposeCheck + " TO " + kernel.OTPDeliveryOriginPurposeCheck}},
 	}
 	for i, step := range history {
 		if step.Version() != want[i].version || step.Name() != want[i].name || step.TransactionMode() != migrations.TransactionModeDefault || step.DownSQL() != "" {

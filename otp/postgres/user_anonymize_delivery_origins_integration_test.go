@@ -628,7 +628,7 @@ func testNativeDeliveryOriginMFALoginSwap(t *testing.T, ctx context.Context, db 
 	readiness := func(stage string, wantAdmitted bool) {
 		t.Helper()
 		var installed, admitted bool
-		if err := db.QueryRow(ctx, userAnonymizeDeliveryOriginsMFALoginReadySQL, `"otp_store".user_anonymize_delivery_origins`).Scan(&installed, &admitted); err != nil || !installed || admitted != wantAdmitted {
+		if err := db.QueryRow(ctx, userAnonymizeDeliveryOriginsMFALoginReadySQL, `"otp_store".user_anonymize_delivery_origins`, kernel.OTPDeliveryOriginPurposeCheck, kernel.OTPDeliveryOriginOriginalPurposeCheck, kernel.OTPDeliveryOriginTemporaryPurposeCheck).Scan(&installed, &admitted); err != nil || !installed || admitted != wantAdmitted {
 			t.Fatalf("%s: MFA login origin readiness installed=%v admitted=%v error=%v", stage, installed, admitted, err)
 		}
 	}
