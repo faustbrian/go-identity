@@ -381,3 +381,54 @@ func TestReadDispositionsOwnsRootModuleEntries(t *testing.T) {
 		}
 	}
 }
+
+// A mutant in a package-level constant or variable initializer is named
+// after the declared name, which fingerprints like a function: its own
+// spec's lines, apart from the other names in its block.
+func TestFingerprintsPackageLevelValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "values.go")
+	source := "package values\n\nconst Age = 3 + 4\n\nvar (\n\tLimit = 2 * 8\n\tOther = 1\n)\n\nfunc F() int { return 1 }\n"
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prints, err := fingerprints(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Age", "Limit", "Other", "F"} {
+		if len(prints[name]) != 8 {
+			t.Fatalf("%s has no fingerprint: %v", name, prints)
+		}
+	}
+	if prints["Limit"] == prints["Other"] {
+		t.Fatal("two specs of one block share a fingerprint")
+	}
+}
+
+// gremlins names every blank-identifier initializer's mutant "_" and numbers
+// them across the file, so the file's blank specs share one fingerprint
+// that follows their content, not their position.
+func TestFingerprintsBlankValues(t *testing.T) {
+	write := func(source string) map[string]string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "blank.go")
+		if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		prints, err := fingerprints(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return prints
+	}
+	base := write("package blank\n\nvar _ = 1 + 2\n\nvar _ = 3 * 4\n")
+	moved := write("package blank\n\n// a comment above\n\nvar _ = 1 + 2\n\nfunc F() {}\n\nvar _ = 3 * 4\n")
+	edited := write("package blank\n\nvar _ = 1 + 2\n\nvar _ = 3 * 5\n")
+	if len(base["_"]) != 8 || base["_"] != moved["_"] || base["_"] == edited["_"] {
+		t.Fatalf("blank specs fingerprint %q, moved %q, edited %q", base["_"], moved["_"], edited["_"])
+	}
+	// Beside a function named _, the shared name fails closed.
+	if shared, ok := write("package blank\n\nvar _ = 1 + 2\n\nfunc _() { _ = 3 + 4 }\n")["_"]; ok {
+		t.Fatalf("a blank spec beside func _ was fingerprinted %q", shared)
+	}
+}

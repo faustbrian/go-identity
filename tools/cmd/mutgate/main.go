@@ -25,10 +25,11 @@
 // prefix. A module owns no ID whose file sits in a nested module's
 // directory, root or not.
 //
-// Func is the enclosing function, or Type.Method, and function the first 8
-// hex digits of the SHA-256 of its trimmed, non-blank lines, as in the
-// coverage anchors, so any edit to Func makes the entry stale and forces a
-// new review. MUTATOR#N is gremlins' own ordinal of that mutator inside Func.
+// Func is the enclosing function, or Type.Method, or the declared name of a
+// package-level constant or variable whose initializer holds the mutant,
+// and function the first 8 hex digits of the SHA-256 of its trimmed,
+// non-blank lines, as in the coverage anchors, so any edit to Func makes
+// the entry stale and forces a new review. MUTATOR#N is gremlins' own ordinal of that mutator inside Func.
 // kind is equivalent, invalid or infinite-loop; reviewed and expires are YYYY-MM-DD dates.
 // An entry fails when it has expired, is reviewed in the future, names no
 // surviving mutant of the module's report, or repeats another.
@@ -432,21 +433,58 @@ func fingerprints(path string) (map[string]string, error) {
 	}
 	lines := strings.Split(string(data), "\n")
 	prints, seen := map[string]string{}, map[string]int{}
-	for _, decl := range parsed.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		name := functionName(fn)
-		seen[name]++
-		h := sha256.New()
-		for _, line := range lines[fset.Position(fn.Pos()).Line-1 : fset.Position(fn.End()).Line] {
+	write := func(h io.Writer, from, to token.Pos) {
+		for _, line := range lines[fset.Position(from).Line-1 : fset.Position(to).Line] {
 			if text := strings.TrimSpace(line); text != "" {
-				h.Write([]byte(text))
-				h.Write([]byte{'\n'})
+				_, _ = io.WriteString(h, text+"\n")
 			}
 		}
+	}
+	add := func(name string, from, to token.Pos) {
+		seen[name]++
+		h := sha256.New()
+		write(h, from, to)
 		prints[name] = hex.EncodeToString(h.Sum(nil))[:8]
+	}
+	// gremlins names every mutant in a blank-identifier initializer "_" and
+	// numbers them across all of the file's blank specs, so those specs
+	// fingerprint as one unit, in source order and by content alone.
+	var blanks []*ast.ValueSpec
+	for _, decl := range parsed.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Body != nil {
+				add(functionName(d), d.Pos(), d.End())
+			}
+		case *ast.GenDecl:
+			// gremlins names a mutant in a package-level constant or
+			// variable initializer after the declared name.
+			if d.Tok != token.CONST && d.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range d.Specs {
+				value := spec.(*ast.ValueSpec)
+				for _, name := range value.Names {
+					if name.Name == "_" {
+						blanks = append(blanks, value)
+						continue
+					}
+					add(name.Name, value.Pos(), value.End())
+				}
+			}
+		}
+	}
+	switch {
+	case len(blanks) > 0 && seen["_"] > 0:
+		// A function named _ would share that name with the blank specs;
+		// leave the name unfingerprinted so its mutants fail closed.
+		delete(prints, "_")
+	case len(blanks) > 0:
+		h := sha256.New()
+		for _, value := range blanks {
+			write(h, value.Pos(), value.End())
+		}
+		prints["_"] = hex.EncodeToString(h.Sum(nil))[:8]
 	}
 	for name, count := range seen {
 		if count > 1 {
