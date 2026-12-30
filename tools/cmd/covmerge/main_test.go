@@ -170,8 +170,13 @@ func TestExclusionsRefuseStaleUnreasonedOverlappingDuplicateOrLineEntries(t *tes
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Fatal(name, "exclusion not refused by its own guard", err)
 		}
-		// The unexcluded report is still written.
-		if !strings.Contains(b.String(), "| . | 3 |") {
+		// The report is still written; only a duplicate's first entry, which
+		// passes, still applies.
+		statements := "| . | 3 |"
+		if name == "duplicate" {
+			statements = "| . | 2 |"
+		}
+		if !strings.Contains(b.String(), statements) {
 			t.Fatal(name, "refused exclusions suppressed the report", b.String())
 		}
 		// Without -enforce a report-only run warns instead of failing.
@@ -221,5 +226,61 @@ func TestExclusionsSkipEntriesForModulesWithoutAProfile(t *testing.T) {
 	b.Reset()
 	if err := run(&b, root, "", exclusions, "", true, []string{profile}); err == nil || !strings.Contains(err.Error(), "stale exclusion") {
 		t.Fatal("a stale entry in a profiled module was not refused", err)
+	}
+}
+
+// A failing entry is reported before the table and left out, while the
+// passing entries still apply, so the floors count only the failing entry's
+// blocks: one covered entry must not show every module below its floor.
+func TestFailingExclusionLeavesTheOthersApplied(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	writeFile(t, filepath.Join(root, "sub", "go.mod"), "module example.com/root/sub\n")
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:6.3,7.3 1 0\nexample.com/root/a.go:12.2,13.12 2 1\nexample.com/root/sub/b.go:6.3,7.3 1 0\nexample.com/root/sub/b.go:12.2,13.12 2 1\n")
+	exclusions := filepath.Join(root, ".coverage-exclusions")
+	writeFile(t, exclusions, anchorOf(t, root, "sub/b.go", 12, 13)+"  names a covered block\n"+anchorOf(t, root, "a.go", 6, 7)+"  unreachable defensive check\n"+anchorOf(t, root, "sub/b.go", 6, 7)+"  unreachable defensive check\n")
+	floors := filepath.Join(root, "floors")
+	writeFile(t, floors, ". = 100\nsub = 100\n")
+	var b strings.Builder
+	err := runWith(&b, root, floors, exclusions, "", false, true, false, []string{profile})
+	if err == nil || !strings.Contains(err.Error(), "is covered") {
+		t.Fatal("the covered entry was not refused", err)
+	}
+	got := b.String()
+	failure, table := strings.Index(got, "Exclusions not applied: 1 of 3 entries failed:"), strings.Index(got, "| Module |")
+	if failure < 0 || table < 0 || failure > table {
+		t.Fatalf("the failure does not precede the table:\n%s", got)
+	}
+	for _, want := range []string{"applies the other 2 entries", "| . | 2 | 100.0% | 100.0% | ok |", "| sub | 2 | 100.0% | 100.0% | ok |", "Excluded 2 statements"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("report lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "below floor") {
+		t.Fatalf("one failing entry pushed modules below their floors:\n%s", got)
+	}
+}
+
+// With -partial the profiles hold only some test kinds, so an entry that
+// matches no block is skipped, while a covered entry still fails: a change's
+// unit profiles catch an exclusion its tests made covered.
+func TestPartialProfilesSkipUnmatchedEntriesButRefuseCoveredOnes(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:6.3,7.3 1 0\nexample.com/root/a.go:12.2,13.12 2 1\n")
+	exclusions := filepath.Join(root, "exclusions")
+	writeFile(t, exclusions, anchorOf(t, root, "a.go", 10, 11)+"  reached only by integration tests\n")
+	var b strings.Builder
+	if err := runWith(&b, root, "", exclusions, "", false, true, true, []string{profile}); err != nil || !strings.Contains(b.String(), "Skipped 1 exclusions") {
+		t.Fatal("a partial run called an unmatched entry stale", err, b.String())
+	}
+	if err := runWith(&strings.Builder{}, root, "", exclusions, "", false, true, false, []string{profile}); err == nil || !strings.Contains(err.Error(), "stale exclusion") {
+		t.Fatal("a complete run did not call the unmatched entry stale", err)
+	}
+	writeFile(t, exclusions, anchorOf(t, root, "a.go", 12, 13)+"  names a covered block\n")
+	if err := runWith(&strings.Builder{}, root, "", exclusions, "", false, true, true, []string{profile}); err == nil || !strings.Contains(err.Error(), "is covered") {
+		t.Fatal("a partial run accepted a covered entry", err)
 	}
 }

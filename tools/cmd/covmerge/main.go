@@ -26,7 +26,11 @@
 // the list cannot silently drift from the code it names. An entry whose
 // module has no block in any input profile is skipped with a note instead of
 // being called stale, so a run over some modules' profiles does not judge
-// entries for the others.
+// entries for the others. A failing entry is reported before the table and
+// left out while the other entries still apply, so the floors count only its
+// blocks. -partial marks profiles from only some test kinds: an entry
+// matching no block is then skipped, while a covered, overlapping or
+// duplicate entry still fails.
 package main
 
 import (
@@ -59,6 +63,7 @@ func main() {
 	enforceExclusions := flag.Bool("enforce-exclusions", false, "exit 1 on a drifted, stale, partial, covered or duplicate exclusion, while floors stay report-only")
 	checkAnchors := flag.Bool("check-anchors", false, "resolve every entry of the -exclusions file against the source, without profiles, and exit 1 on drift")
 	printAnchors := flag.Bool("print-anchors", false, "print the anchor naming each dir/file.go:start-end argument, then exit")
+	partial := flag.Bool("partial", false, "the profiles cover only some test kinds: skip an exclusion that matches no block instead of calling it stale")
 	flag.Parse()
 	if *checkAnchors {
 		if err := checkExclusionAnchors(os.Stdout, *root, *exclusions); err != nil {
@@ -74,7 +79,7 @@ func main() {
 		}
 		return
 	}
-	if err := runWith(os.Stdout, *root, *floors, *exclusions, *out, *enforce, *enforce || *enforceExclusions, flag.Args()); err != nil {
+	if err := runWith(os.Stdout, *root, *floors, *exclusions, *out, *enforce, *enforce || *enforceExclusions, *partial, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "covmerge:", err)
 		os.Exit(1)
 	}
@@ -82,12 +87,17 @@ func main() {
 
 // run enforces floors and exclusions together, as -enforce does.
 func run(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce bool, profiles []string) error {
-	return runWith(w, root, floorsFile, exclusionsFile, out, enforce, enforce, profiles)
+	return runWith(w, root, floorsFile, exclusionsFile, out, enforce, enforce, false, profiles)
 }
 
 // runWith enforces floors and exclusions separately, so CI can fail on a
-// drifted exclusion while a module below its floor only warns.
-func runWith(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce, enforceExclusions bool, profiles []string) error {
+// drifted exclusion while a module below its floor only warns. partial
+// marks profiles from only some test kinds, such as a change's unit tests:
+// an entry naming code they never compile may match no block there, so it
+// is skipped rather than called stale, while a covered, overlapping or
+// duplicate entry still fails, since any profile covering a block proves it
+// covered.
+func runWith(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce, enforceExclusions, partial bool, profiles []string) error {
 	if len(profiles) == 0 {
 		return errors.New("no coverage profiles")
 	}
@@ -101,23 +111,27 @@ func runWith(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce,
 			return err
 		}
 	}
-	// An exclusion error still yields the unexcluded report and merged
-	// profiles. It fails the run only with -enforce; a report-only run warns,
-	// so a stale entry never blanks a scheduled report.
+	// An exclusion error never blanks the report. An unreadable file applies
+	// no entry; a failing entry is left out while the others still apply, so
+	// the floors below count only the failing entries' blocks. The errors
+	// print before the table, which says what it excludes, so a stale entry
+	// is not mistaken for lost coverage. They fail the run only with
+	// -enforce or -enforce-exclusions; a report-only run warns.
 	var exclusionErr error
 	if exclusionsFile != "" {
 		entries, err := readExclusions(root, exclusionsFile)
-		dropped := 0
-		var skipped []string
-		if err == nil {
-			dropped, skipped, err = exclude(blocks, modules, entries)
-		}
-		if len(skipped) > 0 {
-			defer fmt.Fprintf(w, "\nSkipped %d exclusions for modules with no profile in this run: %s.\n", len(skipped), strings.Join(skipped, ", "))
-		}
 		if err != nil {
 			exclusionErr = err
+			fmt.Fprintf(w, "Exclusions not applied: %v\n\nThe table below applies no exclusion.\n\n", err)
 		} else {
+			dropped, skipped, failed, err := exclude(blocks, modules, entries, partial)
+			if err != nil {
+				exclusionErr = err
+				fmt.Fprintf(w, "Exclusions not applied: %d of %d entries failed:\n%v\n\nThe table below applies the other %d entries; each failed entry's blocks still count.\n\n", failed, len(entries), err, len(entries)-failed)
+			}
+			if len(skipped) > 0 {
+				defer fmt.Fprintf(w, "\nSkipped %d exclusions for modules with no profile in this run: %s.\n", len(skipped), strings.Join(skipped, ", "))
+			}
 			defer fmt.Fprintf(w, "\nExcluded %d statements named in %s.\n", dropped, filepath.Base(exclusionsFile))
 		}
 	}
@@ -130,8 +144,7 @@ func runWith(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce,
 	if err := report(w, modules, blocks, floors, out, enforce); err != nil {
 		return errors.Join(err, exclusionErr)
 	}
-	if exclusionErr != nil && !enforceExclusions {
-		fmt.Fprintf(w, "\nExclusions not applied: %v\n", exclusionErr)
+	if !enforceExclusions {
 		return nil
 	}
 	return exclusionErr
@@ -394,11 +407,13 @@ func readExclusions(root, name string) ([]exclusion, error) {
 	return entries, nil
 }
 
-// exclude drops every block lying wholly within an entry and returns the
-// statements dropped and the sources of entries it skipped because their
-// module has no block in the input. Stale entries, partial overlaps, covered
-// blocks and blocks matched twice are errors.
-func exclude(blocks map[string]block, modules map[string]string, entries []exclusion) (int, []string, error) {
+// exclude drops every block lying wholly within a passing entry and returns
+// the statements dropped, the sources of entries it skipped because their
+// module has no block in the input, how many entries failed, and every
+// failure joined. A stale entry, a partial overlap, a covered block or a
+// block another entry already matched fails its entry, which then drops
+// nothing. With partial, an entry matching no block is skipped, not stale.
+func exclude(blocks map[string]block, modules map[string]string, entries []exclusion, partial bool) (int, []string, int, error) {
 	profiled := map[string]bool{}
 	for key := range blocks {
 		file, _, _ := strings.Cut(key, ":")
@@ -406,52 +421,69 @@ func exclude(blocks map[string]block, modules map[string]string, entries []exclu
 			profiled[modules[module]] = true
 		}
 	}
-	matched := make([]int, len(entries))
-	drop := map[string]bool{}
-	dropped := 0
-	for key, b := range blocks {
-		file, position, _ := strings.Cut(key, ":")
-		rel, ok := relativeFile(file, modules)
-		if !ok {
-			continue
-		}
-		start, end, err := blockLines(position)
-		if err != nil {
-			return 0, nil, fmt.Errorf("block %s: %w", key, err)
-		}
-		for i, e := range entries {
-			if e.file != rel || end < e.start || start > e.end {
+	keys := make([]string, 0, len(blocks))
+	for key := range blocks {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	matches := make([][]string, len(entries))
+	failures := make([]error, len(entries))
+	claimed := map[string]bool{}
+	for i, e := range entries {
+		for _, key := range keys {
+			file, position, _ := strings.Cut(key, ":")
+			rel, ok := relativeFile(file, modules)
+			if !ok || rel != e.file {
 				continue
 			}
-			if start < e.start || end > e.end {
-				return 0, nil, fmt.Errorf("%s: block %s only partly overlaps the excluded lines", e.source, key)
+			start, end, err := blockLines(position)
+			if err != nil {
+				return 0, nil, 0, fmt.Errorf("block %s: %w", key, err)
 			}
-			if drop[key] {
-				return 0, nil, fmt.Errorf("%s: block %s is already excluded by another entry", e.source, key)
+			if end < e.start || start > e.end {
+				continue
 			}
-			if b.covered {
-				return 0, nil, fmt.Errorf("%s: block %s is covered, so it needs no exclusion", e.source, key)
+			switch {
+			case start < e.start || end > e.end:
+				failures[i] = fmt.Errorf("%s: block %s only partly overlaps the excluded lines", e.source, key)
+			case claimed[key]:
+				failures[i] = fmt.Errorf("%s: block %s is already excluded by another entry", e.source, key)
+			case blocks[key].covered:
+				failures[i] = fmt.Errorf("%s: block %s is covered, so it needs no exclusion", e.source, key)
 			}
-			drop[key] = true
-			matched[i]++
-			dropped += b.statements
+			if failures[i] != nil {
+				break
+			}
+			matches[i] = append(matches[i], key)
+		}
+		if failures[i] != nil {
+			continue
+		}
+		for _, key := range matches[i] {
+			claimed[key] = true
 		}
 	}
 	var skipped []string
+	var errs []error
+	dropped := 0
 	for i, e := range entries {
-		if matched[i] > 0 {
+		if failures[i] == nil && len(matches[i]) == 0 {
+			if partial || !profiled[entryModule(e.file, modules)] {
+				skipped = append(skipped, e.source)
+				continue
+			}
+			failures[i] = fmt.Errorf("%s: stale exclusion matches no block", e.source)
+		}
+		if failures[i] != nil {
+			errs = append(errs, failures[i])
 			continue
 		}
-		if !profiled[entryModule(e.file, modules)] {
-			skipped = append(skipped, e.source)
-			continue
+		for _, key := range matches[i] {
+			dropped += blocks[key].statements
+			delete(blocks, key)
 		}
-		return 0, nil, fmt.Errorf("%s: stale exclusion matches no block", e.source)
 	}
-	for key := range drop {
-		delete(blocks, key)
-	}
-	return dropped, skipped, nil
+	return dropped, skipped, len(errs), errors.Join(errs...)
 }
 
 // entryModule names the directory of the module owning a root-relative file:
