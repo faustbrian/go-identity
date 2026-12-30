@@ -575,3 +575,21 @@ func TestBreakGlassConsumeFeatureOptInAndOwnedWire(t *testing.T) {
 		t.Fatal("OpenAPI misclassified the observed pre-decode oversized envelope denial")
 	}
 }
+
+// An expiry inside year 9999 only in its own zone would reach the recovery
+// cookies as a five-digit-year HTTP date. It is refused before consumption.
+func TestBreakGlassConsumeRefusesAnExpiryOutsideUTCYears(t *testing.T) {
+	c, o, a, request, body := consumeFixture(t)
+	now := time.Date(9999, 12, 31, 18, 57, 0, 0, time.FixedZone("west", -5*3600))
+	c.Now = func() time.Time { return now }
+	o.observation.ExpiresAt = now.Add(4 * time.Minute)
+	o.result.ExpiresAt = now.Add(4 * time.Minute)
+	if o.observation.ExpiresAt.Year() != 9999 || o.observation.ExpiresAt.UTC().Year() != 10000 {
+		t.Fatal("fixture expiry does not straddle the UTC year boundary")
+	}
+	w := httptest.NewRecorder()
+	consumeHandler(t, c).ServeHTTP(w, request(body))
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable"}`+"\n" || len(w.Result().Cookies()) != 0 || o.consumed != 0 || a.calls != 0 {
+		t.Fatalf("status=%d consumed=%d rate=%d cookies=%q body=%q", w.Code, o.consumed, a.calls, w.Header().Values("Set-Cookie"), w.Body.String())
+	}
+}

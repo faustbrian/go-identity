@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Break-glass consume refuses, with 503 `unavailable` before anything is
+  consumed, an expiry whose UTC year falls outside 1 through 9999. Such an
+  expiry passed in its own zone and then set both recovery cookies with a
+  five-digit-year `Expires` date.
+
 - Enterprise sign-in callbacks (OIDC, including member linking, OAuth2,
   SAML ACS and IdP-initiated SAML) no longer create a session after an
   operation middleware has already committed the response. Before, the

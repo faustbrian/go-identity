@@ -352,8 +352,11 @@ func (h breakGlassConsumeHTTP) deliveryCookies(now, expiry time.Time) (http.Cook
 	csrf, err := h.config.CSRFCookie.Attributes(h.remember, now, expiry)
 	return auth, csrf, err
 }
+// breakGlassConsumeExpiry checks years in UTC: the recovery cookies carry the
+// expiry as a UTC HTTP date, which has no five-digit or negative year.
 func breakGlassConsumeExpiry(now, expiry time.Time) bool {
-	return !now.IsZero() && now.Year() >= 1 && now.Year() <= 9999 && !expiry.IsZero() && expiry.Year() >= 1 && expiry.Year() <= 9999 && expiry.Sub(now) >= time.Second && !expiry.After(now.Add(breakGlassConsumeMaximumLifetime))
+	u, e := now.UTC(), expiry.UTC()
+	return !now.IsZero() && u.Year() >= 1 && u.Year() <= 9999 && !expiry.IsZero() && e.Year() >= 1 && e.Year() <= 9999 && expiry.Sub(now) >= time.Second && !expiry.After(now.Add(breakGlassConsumeMaximumLifetime))
 }
 func rejectBreakGlassConsume(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Del("Content-Length")
