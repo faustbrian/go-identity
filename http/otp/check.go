@@ -62,6 +62,17 @@ type checkState struct {
 // CheckCodeHeader. Exactly one original flow cookie is required; a body,
 // Authorization, Idempotency-Key and trailers are refused. A request without
 // the header, such as a cross-site simple request, charges nothing.
+//
+// Outcomes deliberately differ from the consuming routes' 202 contract,
+// which answers an unknown or in-progress command with 202 and its
+// commandID so the client recovers that command. A check has no command of
+// its own (it takes no Idempotency-Key) and no recovery route: v1 defines
+// identity.otp.check as a read that validates without consuming
+// (API_OPERATIONS.md, identity.otp.check). So a 202 could name nothing to
+// recover. A possibly committed check answers 503 with commitOutcome
+// "unknown", a concurrent check of the same challenge answers 409
+// "in_progress" with Retry-After when the owner knows the wait, and the
+// client simply checks again, which charges one more attempt like any check.
 func NewCheckHandler(c CheckConfig) (http.Handler, error) {
 	return newCheckHandler(c, nil)
 }
@@ -281,7 +292,7 @@ func checkWire() *identityhttp.WireOperation {
 	}
 	definition, _ := json.Marshal(map[string]any{
 		"operationId": "identity.otp.check",
-		"description": "Non-consuming check of an original-flow OTP. The code travels only in the " + CheckCodeHeader + " header, which forces a CORS preflight; a code in the query is refused. The query holds exactly flowID and sendCommandID. Original __Host-identity_flow cookie required; an Origin, when sent, must be the configured origin. Each call that reaches the native owner charges one attempt and one check, right or wrong. No session, cookie or recovery is returned.",
+		"description": "Non-consuming check of an original-flow OTP. The code travels only in the " + CheckCodeHeader + " header, which forces a CORS preflight; a code in the query is refused. The query holds exactly flowID and sendCommandID. Original __Host-identity_flow cookie required; an Origin, when sent, must be the configured origin. Each call that reaches the native owner charges one attempt and one check, right or wrong. No session, cookie, command or recovery is returned: a possibly committed check answers 503 with commitOutcome unknown and a concurrent check 409 in_progress, and the client checks again rather than recovering a command, unlike the consuming routes' 202 contract.",
 		"security":    []any{map[string]any{"IdentityOTPOriginalFlow": []any{}}},
 		"parameters": []any{query("flowID"), query("sendCommandID"),
 			map[string]any{"name": CheckCodeHeader, "in": "header", "required": true, "schema": map[string]any{"type": "string", "pattern": "^[!-~]{4,128}$", "writeOnly": true}}},

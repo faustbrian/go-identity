@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The OTP check route documents why it keeps 503 `unknown` and 409
+  `in_progress` instead of the consuming routes' 202-with-commandID
+  contract: a check has no command of its own and no recovery, so the
+  client checks again. Behaviour is unchanged.
+
 - Breaking: `CheckResponse` drops `CommandID`, and no OTP check response
   carries `commandID` any more. The check request carries no command of its
   own and the route has no recovery, so the field only echoed an
