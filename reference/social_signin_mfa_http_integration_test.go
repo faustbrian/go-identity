@@ -32,6 +32,13 @@ func TestReferencePostgresConfiguredOIDCSigninTokenMFAHTTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSigninToken: true, socialOIDCSigninTokenMFA: true, mfaEnrollment: true}, true)
 }
 
+// The same OAuth MFA graph with popup signin: popup complete hands the
+// enrolled user's challenge to the opener, which completes it with the popup
+// flow's browser.
+func TestReferencePostgresConfiguredOIDCPopupMFAHTTP(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSigninToken: true, socialOIDCSigninTokenMFA: true, socialOIDCHTTPPopup: true, mfaEnrollment: true}, true)
+}
+
 // configureReferenceSocialMFA selects the OAuth MFA challenge and its TOTP
 // completion with their own issuer, and the oauth HTTP completion route.
 func configureReferenceSocialMFA(t *testing.T, c *reference.StoreConfiguration) {
@@ -488,5 +495,78 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	// The recovery code was burnt: the same code cannot complete again.
 	if again, _ := recover("CwsLCwsLCwsLCwsLCwsLCw", "oauth"); again.StatusCode == http.StatusOK || sessions() != before+2 {
 		t.Fatal("a consumed OAuth recovery continuation completed again", again.StatusCode)
+	}
+	if c.HTTPSocialOAuth.Popup {
+		provePopupMFAHTTP(t, base, endpoint, origin, callback, factor, secret, d, sessions, before+2)
+	}
+}
+
+// provePopupMFAHTTP signs the enrolled user in through popup complete: the
+// commit answers mfa_required with the one-time bearer and no session, a
+// replay is 409 with no second bearer, another browser cannot complete the
+// continuation, and the popup flow's own browser completes it with TOTP.
+func provePopupMFAHTTP(t *testing.T, base *http.Client, endpoint, origin, callback string, factor mfa.FactorID, secret []byte, d reference.ReferenceDependencies, sessions func() int, before int) {
+	t.Helper()
+	b := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
+	start := b.start("reference-popup-mfa")
+	popupCallback, _ := b.authorize(start)
+	page := b.page(popupCallback, "")
+	if page["channel"] != start.channel || page["result"] == "" || page["error"] != "" {
+		t.Fatal("the popup page did not carry its sealed result")
+	}
+	completed := b.complete(origin, start.channel, page["result"], start.ack, nil)
+	wire, err := io.ReadAll(completed.Body)
+	_ = completed.Body.Close()
+	var challenge struct {
+		Status           string
+		ChallengeID      string
+		ChallengeMethods []string
+	}
+	proof := completed.Header.Get("X-MFA-Token")
+	if err != nil || completed.StatusCode != http.StatusOK || json.Unmarshal(wire, &challenge) != nil || challenge.Status != "mfa_required" || challenge.ChallengeID == "" || !slices.Equal(challenge.ChallengeMethods, []string{"recovery-code", "totp"}) || proof == "" || strings.Contains(string(wire), proof) || len(completed.Cookies()) != 0 || sessions() != before {
+		t.Fatal("popup complete did not hand the enrolled user's challenge to the opener", completed.StatusCode, string(wire))
+	}
+	replay := b.complete(origin, start.channel, page["result"], start.ack, nil)
+	if replay.Header.Get("X-MFA-Token") != "" {
+		t.Fatal("a replayed popup completion repeated the MFA bearer")
+	}
+	referencePopupRefused(t, replay, http.StatusConflict, "replayed", "a completed popup MFA transaction completed again")
+	// The signin-token journey already spent the factor's admissible steps.
+	// Take the first step after its last one once the database clock admits
+	// it within skew: database time, never the test's clock.
+	unspent := func() string {
+		t.Helper()
+		for range 70 {
+			var last, now int64
+			if err := d.PostgreSQL.Raw().QueryRow(t.Context(), `SELECT last_step, floor(extract(epoch from clock_timestamp())/30)::bigint FROM identity_mfa.totp_factors WHERE factor_id=$1`, string(factor)).Scan(&last, &now); err != nil {
+				t.Fatal("factor step unavailable", err)
+			}
+			if now+1 > last {
+				return passwordMFAFixtureCode(secret, time.Unix((last+1)*30, 0))
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		t.Fatal("no unspent TOTP step became admissible")
+		return ""
+	}
+	value := unspent()
+	verify := func(browser *referencePopupBrowser, command string) *http.Response {
+		t.Helper()
+		return browser.post("/v1/mfa/totp-verify", origin, map[string]any{"commandID": command, "preAuthID": b.flowID, "challengeID": challenge.ChallengeID, "factorID": string(factor), "token": proof, "code": value, "callbackURL": callback, "trustDevice": false}, map[string]string{"X-MFA-Variant": "oauth"})
+	}
+	// Another browser holds a different flow cookie: the consumed-browser
+	// fence refuses it before the code is compared or spent.
+	other := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
+	crossed := verify(other, "EBAQEBAQEBAQEBAQEBAQEA")
+	_ = crossed.Body.Close()
+	if crossed.StatusCode == http.StatusOK || len(crossed.Cookies()) != 0 || sessions() != before {
+		t.Fatal("another browser completed the popup MFA continuation", crossed.StatusCode)
+	}
+	done := verify(b, "EREREREREREREREREREREQ")
+	doneWire, err := io.ReadAll(done.Body)
+	_ = done.Body.Close()
+	var signed struct{ SignedIn bool }
+	if err != nil || done.StatusCode != http.StatusOK || json.Unmarshal(doneWire, &signed) != nil || !signed.SignedIn || len(done.Cookies()) == 0 || sessions() != before+1 {
+		t.Fatal("the popup flow's browser did not complete its MFA continuation with TOTP", done.StatusCode, string(doneWire))
 	}
 }

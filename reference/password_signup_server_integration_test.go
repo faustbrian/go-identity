@@ -7492,7 +7492,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.socialOIDCHTTPSigninToken {
 				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCSigninTokenAccountRefusals)
 			}
-			if extensions.socialOIDCHTTPPopup {
+			// With OAuth MFA the popup user is enrolled; its MFA delivery is
+			// proven with the signin-token MFA journey instead.
+			if extensions.socialOIDCHTTPPopup && !extensions.socialOIDCSigninTokenMFA {
 				proveReferenceSocialPopupHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCPopupRefusals)
 			}
 			if extensions.socialOIDCHTTPSignin {

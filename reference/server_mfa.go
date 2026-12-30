@@ -606,7 +606,9 @@ func passwordTOTPHTTPProfileFor(c StoreConfiguration, base *preAuthHTTPState, h 
 // for a method the challenge never offers. A user is never told a method
 // works that no route completes.
 func requireOAuthMFAArms(c StoreConfiguration) error {
-	if c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.SocialOAuth.Signin.MFA == nil || c.HTTPSocialOAuth == nil || !c.HTTPSocialOAuth.SigninToken {
+	// Signin-token and popup complete deliver the OAuth MFA challenge; the
+	// redirect and form-post callbacks refuse enrolled users without one.
+	if c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.SocialOAuth.Signin.MFA == nil || c.HTTPSocialOAuth == nil || !c.HTTPSocialOAuth.SigninToken && !c.HTTPSocialOAuth.Popup {
 		return nil
 	}
 	h := HTTPMFAConfiguration{}

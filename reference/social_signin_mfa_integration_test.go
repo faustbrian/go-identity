@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/http"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -129,6 +131,62 @@ func proveNativeSocialSigninTokenMFA(t *testing.T, ctx context.Context, c refere
 		defer exec(`DROP TRIGGER oauth_mfa_test_hook ON identity.commands; DROP FUNCTION public.oauth_mfa_test_hook()`)
 		run()
 	}
+
+	// A redirect callback cannot hand the challenge bearer to the browser, so
+	// an enrolled user is refused like any other account there: no session,
+	// no challenge and no continuation stranded behind the signin.
+	redirect := func() {
+		t.Helper()
+		request := r
+		request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("oauth-mfa-redirect"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, err := owner.SigninStart(ctx, request)
+		if err != nil || start.RedirectURI.String() == "" {
+			t.Fatal("redirect-mode start", err)
+		}
+		challenges := func() int {
+			t.Helper()
+			var n int
+			if err := db.QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.oauth.mfa-challenge'`, string(r.TenantID)).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		before := challenges()
+		subject := "stable-provider-subject"
+		f.provider.authorizeSubject.Store(&subject)
+		defer f.provider.authorizeSubject.Store(nil)
+		client := *f.provider.server.Client()
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		authorize, err := http.NewRequestWithContext(ctx, http.MethodGet, start.RedirectURI.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.Do(authorize)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		location, err := url.Parse(response.Header.Get("Location"))
+		if err != nil || response.StatusCode != http.StatusSeeOther {
+			t.Fatal("provider authorization did not return a code", response.StatusCode, err)
+		}
+		parsed, err := oauth.ParseQueryCallback(ctx, location.RawQuery, c.SocialOAuth.Providers[0].Profile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer parsed.Destroy()
+		out, err := service.Callback(ctx, oauth.SigninCallbackRequest{Callback: parsed, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device})
+		if err == nil || out.MFA != nil || !noSession(out) || out.Session.CommandID == "" || continuations(out.Session.CommandID) != 0 {
+			t.Fatal("a redirect callback stranded an OAuth MFA challenge or issued a session", err, out.MFA != nil)
+		}
+		if challenges() != before {
+			t.Fatal("a redirect callback committed an OAuth MFA challenge")
+		}
+	}
+	redirect()
 
 	// Refusals first: none of them consumes the original browser, so every
 	// partition shares it. Each transaction has its own signin.

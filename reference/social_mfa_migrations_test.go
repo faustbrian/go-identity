@@ -198,6 +198,11 @@ func TestOAuthMFAArmsCoverEveryAdvertisedMethod(t *testing.T) {
 	graph := func(methods []string, h *HTTPMFAConfiguration, token bool) StoreConfiguration {
 		return StoreConfiguration{SocialOAuth: &SocialOAuthConfiguration{Signin: &SocialOAuthSigninConfiguration{MFA: &SocialOAuthMFAConfiguration{Challenge: oauthpg.SigninMFAConfig{AllowedMethods: methods}}}}, HTTPSocialOAuth: &HTTPSocialOAuthConfiguration{SigninToken: token}, HTTPMFA: h}
 	}
+	popup := func(methods []string, h *HTTPMFAConfiguration) StoreConfiguration {
+		c := graph(methods, h, false)
+		c.HTTPSocialOAuth.Popup = true
+		return c
+	}
 	for name, row := range map[string]struct {
 		c    StoreConfiguration
 		want bool
@@ -208,6 +213,9 @@ func TestOAuthMFAArmsCoverEveryAdvertisedMethod(t *testing.T) {
 		"recovery arm, never offered": {graph([]string{"totp"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true}, true), false},
 		"no HTTP MFA at all":          {graph([]string{"totp"}, nil, true), false},
 		"no signin-token":             {graph([]string{"totp", "recovery-code"}, nil, false), true},
+		"popup with both arms":        {popup([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true}), true},
+		"popup without its arms":      {popup([]string{"totp", "recovery-code"}, nil), false},
+		"popup recovery without arm":  {popup([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true}), false},
 	} {
 		if err := requireOAuthMFAArms(row.c); (err == nil) != row.want {
 			t.Fatal("OAuth MFA arm coverage", name, err)

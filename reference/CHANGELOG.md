@@ -9,6 +9,15 @@
   deparsed condition changed makes Reference not ready until its guard is
   updated.
 
+- With OAuth MFA composed, popup signin now hands an enrolled user's MFA
+  challenge to the opener: popup complete answers `mfa_required` with the
+  one-time `X-MFA-Token`, completed through the oauth http/mfa arms with
+  the popup flow's browser. The redirect and form-post callbacks refuse an
+  enrolled user without sealing a challenge until their delivery lands.
+  Composition requires the oauth http/mfa arms for every method advertised
+  through signin-token or popup. Pins oauth/postgres and http/oauth
+  together at the popup delivery.
+
 - Breaking: 11 identity histories (user anonymization applications and the
   password change, password reset, phone reset, phone reset request and
   reset request progress histories, password change unclaimed retirement,

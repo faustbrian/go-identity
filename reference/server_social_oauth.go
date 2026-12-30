@@ -73,7 +73,7 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 				return nil, identity.InvalidInputError{Field: "reference_http_social_popup"}
 			}
 			selection.SigninStart.PopupMode = true
-			selection.PopupComplete = &oauthhttp.PopupCompleteConfig{Network: network, Provider: n.profile, Popup: n.signin.complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration}
+			selection.PopupComplete = &oauthhttp.PopupCompleteConfig{Network: network, Provider: n.profile, Popup: n.signin.complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration, MFA: n.signin.totp != nil}
 		}
 	}
 	if n.http.Refresh {
