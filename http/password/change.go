@@ -450,6 +450,9 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.user)}, Tenant: authorization.TenantID(s.facts.TenantID()), Action: "identity.password.change", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}}}
 			request := password.ChangeRequest{TenantID: s.facts.TenantID(), Session: s.bearer, Proof: record.Proof, Password: s.attempt.secret, Caller: caller, Network: s.facts.ClientIP().String(), IdempotencyKey: s.key, RevokePolicy: s.revoke}
 			s.attempt.attempted = true
+			// From here the owner may commit, so an answer without a validated
+			// projection reports "unknown", never "none".
+			s.attempt.out.CommitOutcome = "unknown"
 			var result password.ChangeResult
 			if c.Transport == session.CredentialCookie {
 				result, err = c.CookieChange.Change(r.Context(), password.CookieChangeRequest{Request: request, CSRFToken: s.csrf})
@@ -560,19 +563,23 @@ func projectResult(s ChangeState, r password.ChangeResult) bool {
 	}
 	// A native prepared-key conflict precedes command creation. Never invent
 	// a recovery identity for that observation; actual command outcomes need one.
+	// Invalid naming a command is malformed: Invalid is only the owner's
+	// answer before anything was journaled.
 	requiresCommand := r.Outcome != identity.CommitOutcomeInvalid && r.Outcome != identity.CommitOutcomeConflict
-	if requiresCommand && !visible(string(r.CommandID), 1, 128) || r.CommandID != "" && !visible(string(r.CommandID), 1, 128) {
+	if requiresCommand && !visible(string(r.CommandID), 1, 128) || r.CommandID != "" && !visible(string(r.CommandID), 1, 128) || r.Outcome == identity.CommitOutcomeInvalid && r.CommandID != "" {
 		return false
 	}
-	s.attempt.out.CommandID = r.CommandID
-	s.attempt.out.CommitOutcome = name
+	var recovery *identity.RecoveryQuery
 	if r.CommandID != "" {
 		b, err := s.read.Session.Bindings()
 		if err != nil {
 			return false
 		}
-		s.attempt.out.Recovery = &identity.RecoveryQuery{CommandID: r.CommandID, TenantID: s.facts.TenantID(), UserID: s.user, ActorID: identity.ActorID(s.user), ActorKind: authorization.SubjectUser, OperationID: "identity.password.change", RecordID: b.Authentication.CredentialID}
+		recovery = &identity.RecoveryQuery{CommandID: r.CommandID, TenantID: s.facts.TenantID(), UserID: s.user, ActorID: identity.ActorID(s.user), ActorKind: authorization.SubjectUser, OperationID: "identity.password.change", RecordID: b.Authentication.CredentialID}
 	}
+	s.attempt.out.CommandID = r.CommandID
+	s.attempt.out.CommitOutcome = name
+	s.attempt.out.Recovery = recovery
 	return true
 }
 

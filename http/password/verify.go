@@ -353,6 +353,9 @@ func newVerificationHandler(c BearerVerificationConfig, middleware []identityhtt
 			}
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.user)}, Tenant: authorization.TenantID(s.facts.TenantID()), Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}}}
 			s.attempt.attempted = true
+			// From here the owner may commit, so an answer without a validated
+			// observation reports "unknown", never "none".
+			s.attempt.out.CommitOutcome = "unknown"
 			request := password.VerificationRequest{TenantID: s.facts.TenantID(), Session: s.bearer, Password: s.attempt.secret, Target: s.target, Caller: caller, Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
 			var result password.VerificationResult
 			var err error
@@ -419,12 +422,15 @@ func verificationObservation(s VerificationState, r password.VerificationResult)
 	default:
 		return false
 	}
+	// Invalid is valid only without a command: it is the owner's answer
+	// before anything was journaled. Invalid naming a command is malformed.
+	if (r.CommandID == "") != (r.Outcome == identity.CommitOutcomeInvalid) {
+		return false
+	}
 	if r.CommandID != "" {
 		if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil {
 			return false
 		}
-	} else if r.Outcome != identity.CommitOutcomeInvalid {
-		return false
 	}
 	s.attempt.out.CommandID, s.attempt.out.CommitOutcome = r.CommandID, name
 	return true

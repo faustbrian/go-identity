@@ -306,6 +306,9 @@ func NewFirstPasswordHandlerWithMiddleware(c FirstPasswordConfig, middleware []i
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(s.facts.TenantID()), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.user)}, Action: "identity.password.set", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(s.user)}}}
 			request := password.KeyedFirstPasswordRequest{TenantID: s.facts.TenantID(), UserID: s.user, SendCommandID: s.send, Flow: s.flow, Code: s.code, Password: s.attempt.secret, Caller: caller, Network: s.facts.ClientIP().String(), IdempotencyKey: s.key}
 			s.attempt.attempted = true
+			// From here the owner may commit, so an answer without a validated
+			// projection reports "unknown", never "none".
+			s.attempt.out.CommitOutcome = "unknown"
 			result, err := c.Service.SetFirstPassword(r.Context(), request)
 			if !projectFirstPasswordResult(s.attempt, result) {
 				reject(w, r, identityhttp.ErrUnavailable)
@@ -375,9 +378,11 @@ func projectFirstPasswordResult(a *firstPasswordAttempt, r password.KeyedFirstPa
 		return false
 	}
 	// Prepared-key conflicts can precede command creation; do not invent one.
+	// Invalid naming a command is malformed: Invalid is only the owner's
+	// answer before anything was journaled.
 	requiresCommand := r.Outcome != identity.CommitOutcomeInvalid && r.Outcome != identity.CommitOutcomeConflict
 	if r.CommandID != "" {
-		if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil {
+		if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil || r.Outcome == identity.CommitOutcomeInvalid {
 			return false
 		}
 	} else if requiresCommand {

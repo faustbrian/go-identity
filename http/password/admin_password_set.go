@@ -184,6 +184,9 @@ func (h *adminPasswordSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	var attempted, expired bool
 	var admissionErr error
 	var retry time.Duration
+	// From here the owner may commit, so an answer without a validated
+	// projection reports "unknown", never "none".
+	out.CommitOutcome = "unknown"
 	result, err := h.c.Service.SetWithAdmission(ctx, input, func(bounded context.Context, user identity.UserID) error {
 		if attempted || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || user != actor.UserID {
 			attempted = true

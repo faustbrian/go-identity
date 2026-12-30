@@ -141,7 +141,7 @@ func TestChangeLocalizationPreservesEveryExistingErrorEnvelope(t *testing.T) {
 				case "proof-outage":
 					f.work.proofErr = errors.New("private proof diagnostic")
 				case "native-denied":
-					f.work.result.Outcome, f.work.err = identity.CommitOutcomeInvalid, identity.ForbiddenError{}
+					f.work.result.Outcome, f.work.result.CommandID, f.work.err = identity.CommitOutcomeInvalid, "", identity.ForbiddenError{}
 				case "native-error":
 					f.work.err = errors.New("private account diagnostic")
 				case "unknown":

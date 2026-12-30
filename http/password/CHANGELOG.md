@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Password verify, change, first-password set and admin password set answer
+  `commitOutcome` `"unknown"`, without a command or recovery, once the owner
+  has run and its result fails projection. `CommitOutcomeInvalid` naming a
+  command is now such a failure instead of `"none"` plus that command. Both
+  used to answer `"none"` although the owner may have committed. An owner
+  denial before journaling (`CommitOutcomeInvalid` without a command) still
+  answers `"none"`.
 - Username rename answers `commitOutcome` `"unknown"`, without a command or
   recovery, once the rename owner has run and its result fails projection
   (a foreign binding, `CommitOutcomeInvalid` with a command, or an

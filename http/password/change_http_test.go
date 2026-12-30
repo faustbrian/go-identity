@@ -296,8 +296,9 @@ func TestPasswordChangeMapsNativeDeniedAndBusyOutcomes(t *testing.T) {
 		f := newChange(t, session.CredentialBearer)
 		f.work.err = row.err
 		f.work.result.Outcome = row.outcome
-		if row.code == "conflict" {
-			// Native prepared-key conflicts occur before a command exists.
+		if row.code == "conflict" || row.code == "denied" {
+			// Native prepared-key conflicts and pre-journal denials occur
+			// before a command exists.
 			f.work.result.CommandID = ""
 		}
 		w := serveChange(t, f, changeRequest(f))
