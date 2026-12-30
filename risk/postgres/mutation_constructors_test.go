@@ -102,7 +102,9 @@ func TestNewUserAnonymizeContributorBounds(t *testing.T) {
 	} {
 		c := base()
 		tc.change(&c)
-		if _, err := NewUserAnonymizeContributor(pool, c); tc.ok != (err == nil) {
+		var invalid identity.InvalidInputError
+		_, err := NewUserAnonymizeContributor(pool, c)
+		if tc.ok != (err == nil) || !tc.ok && (!errors.As(err, &invalid) || invalid.Field != "risk_user_anonymize") {
 			t.Fatal("a user anonymize bound moved", name, err)
 		}
 	}
