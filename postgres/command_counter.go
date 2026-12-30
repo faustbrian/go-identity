@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"time"
@@ -242,6 +243,11 @@ func (c *Coordinator) reserveCommandCounters(ctx context.Context, tx pgx.Tx, com
 	}
 	choice, err := c.reserveCounterInWork(ctx, work, participant, command)
 	if err != nil {
+		if errors.As(err, new(identity.ConflictError)) {
+			// A definite counter conflict (for example two owners charging one
+			// operation under different key material) is not a transient outage.
+			return false, identity.ConflictError{CommandID: p.binding.CommandID}
+		}
 		return false, identity.UnavailableError{}
 	}
 	if work.state.rows != nil || work.usable() != nil || choice != CommandCounterAllowed && choice != CommandCounterDenied {
@@ -298,6 +304,9 @@ func (c *Coordinator) reserveCounterInWork(ctx context.Context, work Work, parti
 	}()
 	choice, err = participant.ReserveCommandCounters(ctx, CommandCounterWork{state: state})
 	if err != nil {
+		if errors.As(err, new(identity.ConflictError)) {
+			return 0, identity.ConflictError{}
+		}
 		return 0, identity.UnavailableError{}
 	}
 	if work.state.rows != nil || work.usable() != nil || choice != CommandCounterAllowed && choice != CommandCounterDenied {

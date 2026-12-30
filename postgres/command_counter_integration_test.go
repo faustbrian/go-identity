@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"testing"
 	"time"
 
@@ -90,6 +91,8 @@ func (p *sqlCommandCounter) reserveCounters(ctx context.Context, w CommandCounte
 	switch p.mode {
 	case "error":
 		return 0, identity.UnavailableError{}
+	case "conflict":
+		return 0, identity.ConflictError{}
 	case "panic":
 		panic("private counter details")
 	case "rows":
@@ -155,7 +158,7 @@ func testCommandCounterReservation(t *testing.T, ctx context.Context, pool *data
 	}
 	t.Run("current admission", func(t *testing.T) { testCommandCounterAdmission(t, ctx, pool, repo) })
 	t.Run("prepared generation", func(t *testing.T) { testPreparedCommandCounters(t, ctx, pool, repo) })
-	for _, mode := range []string{"allow-deny-replay", "takeover", "error", "panic", "rows", "poison", "zero", "audit-failure", "commit-failure"} {
+	for _, mode := range []string{"allow-deny-replay", "takeover", "error", "conflict", "panic", "rows", "poison", "zero", "audit-failure", "commit-failure"} {
 		t.Run(mode, func(t *testing.T) {
 			participant := &sqlCommandCounter{mode: mode}
 			phase := &scopeFeatureParticipant{operations: featureRegistryInput().operations}
@@ -214,6 +217,12 @@ func testCommandCounterReservation(t *testing.T, ctx context.Context, pool *data
 				}
 				if mode == "commit-failure" && result.Outcome != identity.CommitOutcomeUnknown {
 					t.Fatal("commit attempt failure was called rollback")
+				}
+				// A definite counter conflict stays a typed conflict naming the
+				// command; every other participant failure stays unavailable.
+				var conflict identity.ConflictError
+				if isConflict := errors.As(err, &conflict); isConflict != (mode == "conflict") || isConflict && conflict.CommandID != b.CommandID {
+					t.Fatal("counter participant failure was reported as the wrong class", mode, err)
 				}
 				return
 			}
