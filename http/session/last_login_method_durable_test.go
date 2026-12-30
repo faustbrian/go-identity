@@ -353,8 +353,10 @@ func TestDurableLastLoginMethodValidatesExactCommandScope(t *testing.T) {
 			f, o, c, proof := durableMethodConfig(t)
 			alter(&o.command)
 			w := durableMethodServe(t, f, proof, durableMethodHandler(t, c, "opt-in"), durableMethodRequest(f, proof, "opt-in"))
-			if w.Code != 503 || strings.Contains(w.Body.String(), "commandID") {
-				t.Fatalf("wrong scope exposed metadata: status=%d body=%s", w.Code, w.Body.String())
+			// The owner ran and may have committed: unknown, never a bare
+			// refusal, and the unbound command is not echoed.
+			if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"commitOutcome":"unknown","error":"unavailable"}`+"\n" || o.calls != 1 {
+				t.Fatalf("wrong scope exposed metadata or hid a possible commit: status=%d body=%s", w.Code, w.Body.String())
 			}
 		})
 	}

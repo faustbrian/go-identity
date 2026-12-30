@@ -394,7 +394,9 @@ func (h durableMethodHandler) writeCommand(w http.ResponseWriter, input DurableL
 	op, _ := input.Kind.Operation()
 	b := result.Binding
 	if result.Validate() != nil || b.ValidateFor(op) != nil || b.TenantID != input.Source.TenantID || b.UserID != actor || b.ActorID != identity.ActorID(actor) || b.ActorKind != authorization.SubjectUser || result.Feature == nil || result.Feature.Operation != op {
-		rejectDurableMethod(w, identityhttp.ErrUnavailable)
+		// The owner ran and may have committed, so a result the transport
+		// cannot back is unknown, and its unbound command is not echoed.
+		writeDurableMethod(w, http.StatusServiceUnavailable, durableMethodResponse{CommitOutcome: "unknown", Error: "unavailable"})
 		return
 	}
 	out := durableMethodResponse{CommandID: string(b.CommandID)}

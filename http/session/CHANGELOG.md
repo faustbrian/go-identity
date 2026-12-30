@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Durable last-login-method opt-in, clear and withdraw answer an owner
+  command result the transport cannot bind to the request with 503
+  commitOutcome `unknown` instead of a bare `unavailable`, without
+  echoing the owner's command. The owner may have committed.
+
 - Administrative user anonymization answers an in-progress error it
   cannot bind to the request with 503 commitOutcome `unknown` instead of
   409 `conflict` with `none`: the attempt still in progress may yet
