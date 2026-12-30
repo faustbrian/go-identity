@@ -119,19 +119,9 @@ func NewPrivacyExportRequestOperation(c PrivacyExportRequestConfig) (identityhtt
 	}
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[privacyExportRequestIngress]{
 		MaximumDuration: c.MaximumDuration,
-		Decode: func(r *http.Request) (privacyExportRequestIngress, error) {
-			in, err := decodePrivacyExportRequest(r, c.Origin, cookie.Name, network, decoder, csrf)
-			if err != nil {
-				return in, err
-			}
-			attempt, ok := r.Context().Value(privacyExportRequestAttemptKey{}).(*privacyExportRequestAttempt)
-			if !ok {
-				in.input.Password.Destroy()
-				return privacyExportRequestIngress{}, identityhttp.ErrUnavailable
-			}
-			attempt.password = in.input.Password
-			return in, nil
-		},
+		Decode: privacyExportRequestCustody(func(r *http.Request) (privacyExportRequestIngress, error) {
+			return decodePrivacyExportRequest(r, c.Origin, cookie.Name, network, decoder, csrf)
+		}),
 		Authenticate: func(_ *http.Request, in privacyExportRequestIngress) (privacyExportRequestIngress, error) {
 			return in, nil
 		},
@@ -157,6 +147,25 @@ func NewPrivacyExportRequestOperation(c PrivacyExportRequestConfig) (identityhtt
 		op.Wire = privacyExportRequestWire(cookie.Name, c.Network.Limits.MaximumDecodedBytes)
 	}
 	return op, err
+}
+
+// privacyExportRequestCustody hands each decoded password to its request's
+// custody attempt, which destroys it when the request ends. A request
+// without an attempt has no custody, so its password is destroyed at once.
+func privacyExportRequestCustody(decode func(*http.Request) (privacyExportRequestIngress, error)) func(*http.Request) (privacyExportRequestIngress, error) {
+	return func(r *http.Request) (privacyExportRequestIngress, error) {
+		in, err := decode(r)
+		if err != nil {
+			return in, err
+		}
+		attempt, ok := r.Context().Value(privacyExportRequestAttemptKey{}).(*privacyExportRequestAttempt)
+		if !ok {
+			in.input.Password.Destroy()
+			return privacyExportRequestIngress{}, identityhttp.ErrUnavailable
+		}
+		attempt.password = in.input.Password
+		return in, nil
+	}
 }
 
 func servePrivacyExportRequest(pipeline http.Handler, w http.ResponseWriter, r *http.Request) {

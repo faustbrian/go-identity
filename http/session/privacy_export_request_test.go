@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -222,5 +223,46 @@ func TestPrivacyExportRequestEnvelopeRejectsMissingOrAmbiguousCustody(t *testing
 				t.Fatal("request rejection disclosed credentials")
 			}
 		})
+	}
+}
+
+// The decoder refuses a missing request or URL itself, before any custody.
+func TestPrivacyExportRequestEnvelopeRefusesAMissingRequestOrURL(t *testing.T) {
+	f := newPrivacyRequestEnvelope(t)
+	if _, err := f.decode(nil); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("a nil request was decoded", err)
+	}
+	r := f.request(`{"scope":"subject","format":"identity-portable-json-v1"}`)
+	r.URL = nil
+	if _, err := f.decode(r); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("a request without a URL was decoded", err)
+	}
+}
+
+// A decoded password is handed to the request's custody attempt; a request
+// without one is refused and its password destroyed at once.
+func TestPrivacyExportRequestCustodyDestroysAPasswordWithoutAnAttempt(t *testing.T) {
+	f := newPrivacyRequestEnvelope(t)
+	body := `{"scope":"subject","format":"identity-portable-json-v1"}`
+	var decoded privacyExportRequestIngress
+	custody := privacyExportRequestCustody(func(r *http.Request) (privacyExportRequestIngress, error) {
+		in, err := f.decode(r)
+		decoded = in
+		return in, err
+	})
+	out, err := custody(f.request(body))
+	if !errors.Is(err, identityhttp.ErrUnavailable) || !reflect.DeepEqual(out, privacyExportRequestIngress{}) || decoded.input.Password.Len() != 0 {
+		t.Fatalf("a request without custody kept its password: err=%v len=%d", err, decoded.input.Password.Len())
+	}
+	attempt := &privacyExportRequestAttempt{}
+	r := f.request(body)
+	r = r.WithContext(context.WithValue(r.Context(), privacyExportRequestAttemptKey{}, attempt))
+	out, err = custody(r)
+	if err != nil || out.input.Password.Len() == 0 || attempt.password.Len() != out.input.Password.Len() {
+		t.Fatal("the custody attempt did not receive the password", err)
+	}
+	attempt.password.Destroy()
+	if out.input.Password.Len() != 0 {
+		t.Fatal("the attempt does not own the request's password")
 	}
 }
