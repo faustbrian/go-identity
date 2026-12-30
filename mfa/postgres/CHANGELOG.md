@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `SecurityKeyLabelMigrationSource` adds, after the security-key disable
+  cutover, a label and a label version to confirmed security keys in two
+  steps: columns with constant defaults ('' and 1) and their bounds (label
+  at most 128 bytes without control characters, label version at least 1)
+  as CHECKs NOT VALID, then a step that validates them. The row version
+  that sessions fence stays 2. Code on the previous schema keeps working:
+  its inserts get the defaults.
+
 - OTP disable no longer refuses an account holding a pending TOTP
   enrollment whose window has passed. It counts a TOTP factor as live only
   when it is confirmed or pending inside its enrollment window on the
