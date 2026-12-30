@@ -88,7 +88,7 @@ Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in deci
 - mfa_security_key → OTP-disable expired-enrollment fix, then security-key rename series (label migration, list, export, rename owner, HTTP, Reference)
 - session_valkey_family → risk/postgres CI reconcile (run 52691068559), session/postgres mutation baseline and CI plan entry
 - sso_registry → go-sso oidc batch review, saml survivor batches
-- email_current_address → paged export fc18f57f9+4c40cfd74, MFA-login OTP export slice, then the WithOTPDeliveryOrigins graph proof slice
+- email_current_address → L100 MFA-login OTP origin slice (otp, kernel, delivery pins, Reference origins v2-4), then the Reference graph proof: WithOTPDeliveryOrigins export over a real email OTP sign-in plus an MFA login send, then anonymization
 - password_change → breached-signup kernel fix 70a299432 review, then P1 rows
 - impersonation_status → counter fixture option a (MFA settlement sweep row), kernel typed counter conflict, composition counter-key check
 - linear_deferrals → MFA token exchange (A0 mfa/postgres, A1 go-oauth-server, A2 Reference), then device grants
