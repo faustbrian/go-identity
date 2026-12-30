@@ -1795,12 +1795,64 @@ func (w *informationalRecorder) WriteHeader(status int) {
 	w.ResponseRecorder.WriteHeader(status)
 }
 
-func TestEmailOTPResponseOverTheSizeCapIsUnavailable(t *testing.T) {
-	h := newEmailOTPHarness(t)
-	h.owner.send = otp.SendResult{CommandID: identity.CommandID(strings.Repeat("A", 16384)), Outcome: identity.CommitOutcomeCommitted}
-	w := httptest.NewRecorder()
-	h.handler(false, 0).ServeHTTP(w, h.request(false, 0, h.body[0], nil))
-	if w.Code != http.StatusServiceUnavailable || w.Body.String() != "{\"error\":\"unavailable\"}\n" || len(w.Result().Cookies()) != 0 {
-		t.Fatal("an oversized email OTP response was not replaced", w.Code, len(w.Body.String()))
+func TestEmailOTPRoutesNameOnlyValidatedCommands(t *testing.T) {
+	malformed := identity.CommandID("not-a-command")
+	for _, change := range []bool{false, true} {
+		h := newEmailOTPHarness(t)
+		h.owner.send = otp.SendResult{CommandID: malformed, Outcome: identity.CommitOutcomeCommitted}
+		status, out, _ := h.serve(change, 0, nil)
+		if status != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "unknown" || out.CommandID != "" || out.Accepted || h.owner.calls != 1 {
+			t.Fatal("send echoed a malformed owner command", change, status, out)
+		}
+		h = newEmailOTPHarness(t)
+		h.completion(change)
+		h.owner.verify.CommandID, h.owner.change.CommandID = malformed, malformed
+		status, out, _ = h.serve(change, 1, nil)
+		if status != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "unknown" || out.CommandID != "" || out.Recovery != nil || out.AddressID != "" {
+			t.Fatal("completion echoed a malformed owner command", change, status, out)
+		}
+	}
+}
+
+func TestEmailOTPCompletionProjectsOnlyItsOwnRecovery(t *testing.T) {
+	other, _ := identity.NewCommandID()
+	rows := []struct {
+		name string
+		edit func(*otp.CheckRecoveryBindings)
+	}{
+		{"other attempt", func(b *otp.CheckRecoveryBindings) { b.Attempt.CommandID = other }},
+		{"other send", func(b *otp.CheckRecoveryBindings) { b.SendCommandID = other }},
+		{"other tenant", func(b *otp.CheckRecoveryBindings) { b.Attempt.TenantID = "tenant-b" }},
+	}
+	for _, change := range []bool{false, true} {
+		for _, row := range rows {
+			h := newEmailOTPHarness(t)
+			h.completion(change)
+			b, _ := h.owner.verify.Recovery.Bindings()
+			row.edit(&b)
+			h.owner.verify.Recovery, _ = otp.NewEmailVerifyRecovery(b)
+			h.owner.change.Recovery, _ = otp.NewEmailChangeRecovery(b)
+			status, out, _ := h.serve(change, 1, nil)
+			if status != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "committed" || out.CommandID != h.owner.verify.CommandID || out.Recovery != nil || out.AddressID != "" {
+				t.Fatal("completion projected a recovery of another attempt", change, row.name, status, out)
+			}
+		}
+	}
+}
+
+func TestEmailOTPRecoveryNamesOnlyTheOriginal(t *testing.T) {
+	foreign, _ := identity.NewCommandID()
+	for _, change := range []bool{false, true} {
+		h := newEmailOTPHarness(t)
+		b := h.recovery
+		b.Attempt.CommandID, b.ExpectedVersion = foreign, 2
+		h.owner.verify = otp.EmailVerifyResult{CommandID: foreign, Outcome: identity.CommitOutcomeCommitted, Replayed: true}
+		h.owner.verify.Recovery, _ = otp.NewEmailVerifyRecovery(b)
+		h.owner.change = otp.EmailChangeResult{CommandID: foreign, Outcome: identity.CommitOutcomeCommitted, Replayed: true}
+		h.owner.change.Recovery, _ = otp.NewEmailChangeRecovery(b)
+		status, out, _ := h.serve(change, 2, nil)
+		if status != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "unknown" || out.CommandID != h.recovery.Attempt.CommandID || out.Recovery == nil || *out.Recovery != wireRecovery(h.recovery) {
+			t.Fatal("recovery named the owner's command or correlation", change, status, out)
+		}
 	}
 }

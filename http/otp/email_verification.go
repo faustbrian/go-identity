@@ -482,7 +482,17 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 				} else {
 					result, err = c.Service.SendEmailVerification(r.Context(), asSend(s))
 				}
-				s.out.CommandID, s.out.CommitOutcome = result.CommandID, outcome(result.Outcome)
+				s.out.CommitOutcome = outcome(result.Outcome)
+				if result.CommandID != "" {
+					// Only a validated owner command is named; a malformed one
+					// may follow a commit, so the outcome stays unknown.
+					if _, e := identity.ParseCommandID(string(result.CommandID)); e != nil {
+						s.out.CommitOutcome = "unknown"
+						reject(w, r, identityhttp.ErrUnavailable)
+						return
+					}
+					s.out.CommandID = result.CommandID
+				}
 				if err != nil {
 					reject(w, r, err)
 					return
@@ -515,26 +525,41 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 			} else {
 				result, err = c.Service.RecoverEmailVerify(r.Context(), otp.EmailVerifyRecoveryRequest{TenantID: s.facts.TenantID(), UserID: s.user, Caller: s.caller, Flow: s.flow, Recovery: s.recovery})
 			}
-			s.out.CommandID, s.out.CommitOutcome = result.CommandID, outcome(result.Outcome)
-			if b, e := result.Recovery.Bindings(); e == nil {
-				s.out.Recovery = emailVerificationRecovery(b)
-			}
 			if mode == 2 {
+				// Recovery names only the caller's validated original, never
+				// the owner's command or correlation.
 				original, _ := s.recovery.Bindings()
 				if change != nil {
 					original, _ = s.changeRecovery.Bindings()
 				}
+				s.out.CommandID, s.out.Recovery = original.Attempt.CommandID, emailVerificationRecovery(original)
 				observed, e := result.Recovery.Bindings()
 				if e != nil || observed != original || result.CommandID != original.Attempt.CommandID || !result.Replayed || result.Address != (identity.IdentifierProjection{}) || err != nil {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
+				s.out.CommitOutcome = outcome(result.Outcome)
 				if result.Outcome != identity.CommitOutcomeCommitted && result.Outcome != identity.CommitOutcomeNotCommitted {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
 				write(w, r, 200, "")
 				return
+			}
+			// Completion names its attempt command only once it parses, and
+			// projects only the recovery that correlates that attempt with
+			// the submitted send.
+			s.out.CommitOutcome = outcome(result.Outcome)
+			if result.CommandID != "" {
+				if _, e := identity.ParseCommandID(string(result.CommandID)); e != nil {
+					s.out.CommitOutcome = "unknown"
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				s.out.CommandID = result.CommandID
+				if b, e := result.Recovery.Bindings(); e == nil && b.Attempt.CommandID == result.CommandID && b.SendCommandID == s.send && b.Attempt.TenantID == s.facts.TenantID() {
+					s.out.Recovery = emailVerificationRecovery(b)
+				}
 			}
 			if err != nil {
 				reject(w, r, err)
