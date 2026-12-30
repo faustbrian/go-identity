@@ -198,3 +198,22 @@ func TestGetHTTPRefusedDeliveryFailuresAtTheWriter(t *testing.T) {
 		}
 	})
 }
+
+// The handler, not the consumer's reader, enforces the request tenant: a
+// read-only reader that returns another tenant's session is refused.
+func TestGetHTTPRefusesAReaderSessionFromAnotherTenant(t *testing.T) {
+	f := newFixture(t, session.CredentialCookie)
+	f.config.Network.TenantHosts = append(f.config.Network.TenantHosts, identityhttp.TenantHost{Host: "other.example", TenantID: "tenant-b"})
+	reads := 0
+	sessions := f.config.Sessions
+	f.config.ReadOnly = getSession(func(ctx context.Context, r session.GetRequest) (session.GetResult, error) {
+		reads++
+		return sessions.Get(ctx, session.GetRequest{TenantID: "tenant-a", Credential: r.Credential})
+	})
+	r := request(f, true)
+	r.Host = "other.example"
+	w := serve(t, f, r)
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable"}`+"\n" || reads != 1 {
+		t.Fatalf("a tenant-a session answered a tenant-b read: status=%d body=%s reads=%d", w.Code, w.Body, reads)
+	}
+}
