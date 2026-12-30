@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `RequireOAuthDeviceSessionFactors` fences, in the issuer's device Work, the
+  original TOTP, OTP or security-key factor of the password/MFA session
+  behind a device grant: when it issues a device code, approves one, and when
+  a poll issues the grant's tokens. Issuance and polling run as the client on
+  the device's anonymous flow, so the human comes from the source session.
+  Denial, cancellation, expiry, empty polls and recovery-code sessions are
+  refused.
+
 - `NewSecurityKeyListReader` and `NewOTPSecurityKeyListReader` add the
   account's security keys to the TOTP or TOTP/OTP factor list in the same
   statement: confirmed keys as active and unexpired unconfirmed ones as

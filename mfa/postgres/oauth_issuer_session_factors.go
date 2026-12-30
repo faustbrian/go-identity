@@ -45,6 +45,56 @@ func RequireOAuthIssuerSessionFactors(ctx context.Context, w kernel.Work, owner 
 		b.AnonymousFlowID != "" || b.ActorKind != authorization.SubjectUser || b.ActorID != identity.ActorID(spec.UserID) {
 		return invalidAuthority()
 	}
+	return requireOAuthSessionFactor(ctx, w, b, spec, factor)
+}
+
+// RequireOAuthDeviceSessionFactors fences, inside the native OAuth issuer's
+// device Work, the original confirmed TOTP, OTP or security-key enrollment and
+// factor generation of the password/MFA session behind a device grant: when
+// the session issues a device code, when it approves one, and when a poll
+// issues the approved grant's tokens. Issuance and polling run as the client
+// on the device's anonymous flow; the human comes from the frozen source
+// session, never from the binding. Disabling, replacing or resetting the
+// factor therefore ends issuance, approval and token issuance alike.
+//
+// Denial, cancellation, expiry and polls that issue nothing deny here, as do
+// recovery-code, passkey, organization and continued sessions and every other
+// operation; those transitions only reduce access and need no live factor.
+// The issuer must still fence the source's directory, credential and
+// authorization through the session owner's device derivations. Locks and
+// errors follow RequireOAuthIssuerSessionFactors.
+func RequireOAuthDeviceSessionFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, record session.Session) error {
+	if ctx == nil {
+		return invalidAuthority()
+	}
+	if err := identity.CallerCause(ctx); err != nil {
+		return err
+	}
+	spec, factor, err := oauthIssuerSessionFactor(record)
+	if err != nil {
+		return err
+	}
+	b, f, life, err := w.FeatureScope(owner)
+	if err != nil || !oauthDeviceFactorConsumer(b, f, life) || !oauthDeviceSessionBinding(b, f, spec) {
+		return invalidAuthority()
+	}
+	return requireOAuthSessionFactor(ctx, w, b, spec, factor)
+}
+
+// oauthDeviceSessionBinding ties the device command to its source session:
+// approval runs as that same human; issuance and polling run as a client on
+// the device's own anonymous flow and name no user.
+func oauthDeviceSessionBinding(b identity.CommandBinding, f kernel.FeatureRegistration, spec session.SessionSpec) bool {
+	if b.TenantID != spec.TenantID {
+		return false
+	}
+	if f.Operation.OperationID == "identity.oauth-server.device-approve" {
+		return b.UserID == spec.UserID && b.AnonymousFlowID == "" && b.ActorKind == authorization.SubjectUser && b.ActorID == identity.ActorID(spec.UserID)
+	}
+	return b.UserID == "" && b.ActorKind == authorization.SubjectServiceAccount && b.ActorID != "" && b.AnonymousFlowID != "" && b.AnonymousFlowID == b.RecordID
+}
+
+func requireOAuthSessionFactor(ctx context.Context, w kernel.Work, b identity.CommandBinding, spec session.SessionSpec, factor session.MFAAuthenticationSpec) error {
 	if _, err := identity.ParseCommandID(factor.FactorID); err != nil {
 		return invalidAuthority()
 	}
@@ -58,6 +108,29 @@ func RequireOAuthIssuerSessionFactors(ctx context.Context, w kernel.Work, owner 
 	default:
 		return invalidAuthority()
 	}
+}
+
+// oauthDeviceFactorConsumer admits only the device lifecycles that grant
+// access: a new device code, its approval, and a poll that issues the
+// approved grant's tokens. Each advances its record by exactly one version.
+func oauthDeviceFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	if f.Contributor != (kernel.ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) {
+		return false
+	}
+	events := map[string]string{
+		"identity.oauth-server.device-authorize": "oauth_device.created.v1",
+		"identity.oauth-server.device-approve":   "grant.authorized.v1",
+		"identity.oauth-server.device-token":     "grant.code_exchanged.v1",
+	}
+	event, ok := events[f.Operation.OperationID]
+	operation := identity.FeatureOperation{Owner: "oauth-server/device", OperationID: f.Operation.OperationID, SchemaID: f.Operation.OperationID + ".native-device-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	if f.Operation.OperationID != "identity.oauth-server.device-approve" {
+		operation.SubjectRequirement = identity.FeatureSubjectAnonymousFlow
+	}
+	if !ok || f.Operation != operation || b.ValidateFor(operation) != nil || b.RecordID == "" {
+		return false
+	}
+	return life.EventType == event && life.EventIndex == 0 && life.BeforeVersion != ^uint64(0) && life.AfterVersion == life.BeforeVersion+1
 }
 
 // ReadOAuthIssuerSessionFactors reports, outside Work, whether the factor a
