@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `RequireOAuthIssuerSessionFactors` admits the issuer's delegated human-code
+  exchange (`identity.oauth-server.token` recording
+  `oauth_access.exchanged.v1`), so that exchange can fence the second factor
+  of the password/MFA session behind its grant. A recovery-code session is
+  still refused.
+
 - Add RequireContinuationKernelSchema and ContinuationKernelSchemaError:
   the startup readiness check that identity.commands carries the kernel
   terminal and preparation columns (terminal_class,

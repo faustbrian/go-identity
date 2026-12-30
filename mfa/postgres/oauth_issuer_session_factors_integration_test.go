@@ -87,7 +87,7 @@ func TestOAuthIssuerSessionFactorUsesExactNativeWorkPostgres(t *testing.T) {
 	if err := pool.Raw().QueryRow(ctx, `SELECT factor_id FROM identity_mfa.totp_factors WHERE tenant_id='tenant-a' AND user_id='issuer-owner'`).Scan(&factorID); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"exact", "code-exchange", "refresh-rotation", "foreign-invocation", "foreign-actor", "revocation", "other-schema", "other-contributor", "event-index", "stale-authority", "stale-enrollment", "missing-original-factor", "password-recovery-code"} {
+	for _, mode := range []string{"exact", "code-exchange", "refresh-rotation", "human-exchange", "human-exchange-recovery-code", "foreign-invocation", "foreign-actor", "revocation", "other-schema", "other-contributor", "event-index", "stale-authority", "stale-enrollment", "missing-original-factor", "password-recovery-code"} {
 		t.Run(mode, func(t *testing.T) {
 			if _, err := pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=9 WHERE user_id='issuer-owner'; UPDATE identity_mfa.totp_factors SET enrollment_version=7 WHERE user_id='issuer-owner'`); err != nil {
 				t.Fatal(err)
@@ -100,7 +100,7 @@ func TestOAuthIssuerSessionFactorUsesExactNativeWorkPostgres(t *testing.T) {
 			}
 			binding.CommandID, binding.CorrelationID = id, string(id)
 			record := passwordMFALocaleFactorSession(t, "totp", factorID, 7, 9)
-			if mode == "password-recovery-code" {
+			if mode == "password-recovery-code" || mode == "human-exchange-recovery-code" {
 				record = passwordMFALocaleFactorSession(t, "recovery-code", factorID, 7, 9)
 			}
 			s, _ := record.Bindings()
@@ -121,6 +121,9 @@ func TestOAuthIssuerSessionFactorUsesExactNativeWorkPostgres(t *testing.T) {
 				binding, feature, life = oauthIssuerFactorScope("identity.oauth-server.token", "grant.code_exchanged.v1")
 			case "refresh-rotation":
 				binding, feature, life = oauthIssuerFactorScope("identity.oauth-server.token", "grant.refresh_rotated.v1")
+			case "human-exchange", "human-exchange-recovery-code":
+				binding, feature, life = oauthIssuerFactorScope("identity.oauth-server.token", "oauth_access.exchanged.v1")
+				life.BeforeVersion, life.AfterVersion = 0, 1
 			case "foreign-invocation":
 				probe.foreign = true
 			case "foreign-actor":
@@ -203,7 +206,7 @@ func TestOAuthIssuerSessionFactorUsesExactNativeWorkPostgres(t *testing.T) {
 			if !probe.entered {
 				t.Fatal("did not enter registered issuer consumer", applyErr)
 			}
-			if mode == "exact" || mode == "code-exchange" || mode == "refresh-rotation" {
+			if mode == "exact" || mode == "code-exchange" || mode == "refresh-rotation" || mode == "human-exchange" {
 				if probe.guardErr != nil || !probe.locked {
 					t.Fatal("original factor was not admitted and locked", probe.guardErr, probe.locked)
 				}

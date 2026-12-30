@@ -158,7 +158,9 @@ func oauthIssuerFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegist
 	events := map[string][]string{
 		"identity.oauth-server.authorize": {"grant.created.v1", "grant.authorized.v1", "grant.scope_changed.v1"},
 		"identity.oauth-server.continue":  {"grant.authorized.v1", "grant.scope_changed.v1"},
-		"identity.oauth-server.token":     {"grant.code_exchanged.v1", "grant.refresh_rotated.v1"},
+		// Code exchange, refresh rotation and delegated human-code exchange,
+		// which issues a child access token from the session's grant.
+		"identity.oauth-server.token": {"grant.code_exchanged.v1", "grant.refresh_rotated.v1", "oauth_access.exchanged.v1"},
 		// Managed client registration and its changes from the owner's
 		// browser session; each advances the client by one version.
 		"identity.oauth-server.client-create":        {"oauth_client.created.v1"},
