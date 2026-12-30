@@ -38,6 +38,7 @@ func referencePasswordSignupLocalization(t *testing.T) *passwordhttp.SignupLocal
 		{"conflict", "Signup conflicts with an existing request."},
 		{"in_progress", "Signup is already in progress."},
 		{"rejected", "Signup was not accepted."},
+		{"password_breached", "This password has appeared in a data breach. Choose a different password."},
 	} {
 		english = append(english, i18n.Message{ID: i18n.MessageID("identity.password.signup." + message.code), Template: message.text})
 	}
