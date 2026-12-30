@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
@@ -163,6 +164,11 @@ func TestCookieRefreshConstructionRefusesInvalidConfiguration(t *testing.T) {
 		"invalid reader configuration": func(c *sessionhttp.RefreshConfig) { c.GetConfig.Now = nil },
 		"duplicate key version":        func(c *sessionhttp.RefreshConfig) { c.CSRFKeys = append(c.CSRFKeys, c.CSRFKey) },
 		"issuing key not retained":     func(c *sessionhttp.RefreshConfig) { c.CSRFKeys = []session.CSRFKey{other} },
+		"issuing key material not retained": func(c *sessionhttp.RefreshConfig) {
+			if c.CSRFKeys[0], err = session.NewCSRFKey(1, []byte(strings.Repeat("b", 32))); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"synchronizer reuses the session cookie": func(c *sessionhttp.RefreshConfig) {
 			cookie, err := session.NewCSRFCookiePolicy(session.CookieConfig{Name: "__Host-identity_session", SameSite: http.SameSiteLaxMode})
 			if err == nil {
@@ -178,5 +184,146 @@ func TestCookieRefreshConstructionRefusesInvalidConfiguration(t *testing.T) {
 				t.Fatal("invalid refresh configuration constructed a handler")
 			}
 		})
+	}
+}
+
+func (p *refreshPaths) committedExecutor(command *identity.CommandID) {
+	p.config.Executor = refreshExecution(func(_ context.Context, input session.RotationRequest) (session.RotationExecution, error) {
+		p.executions++
+		rotationCommand, _ := input.Command()
+		rotation, _ := rotationCommand.Rotation()
+		source, _ := rotation.Source.Bindings()
+		*command = rotation.Binding.CommandID
+		receipt := identity.CommandResult{Binding: rotation.Binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: "refresh-audit",
+			Feature: &identity.FeatureReceipt{Operation: session.RotateOperation(), BeforeVersion: source.Version, AfterVersion: source.Version + 1}}
+		return session.RotationExecution{Receipt: receipt, Session: rotation.Successor}, nil
+	})
+}
+
+// handlerClock reads start until it has been read reads times, then the
+// original session's last valid instant.
+func (p *refreshPaths) handlerClock(reads int, count *int) {
+	start, until := p.config.Now(), p.f.observation.ValidUntil
+	p.config.Now = func() time.Time {
+		*count++
+		if *count > reads {
+			return until
+		}
+		return start
+	}
+}
+
+// The session is checked again when the handler starts and after the commit;
+// either expiry withholds the replacement cookies.
+func TestCookieRefreshRechecksTheOriginalSession(t *testing.T) {
+	t.Run("at handler start", func(t *testing.T) {
+		p := newRefreshPaths(t)
+		reads := 0
+		p.handlerClock(1, &reads)
+		r := p.request(t)
+		r.RequestURI = r.URL.RequestURI()
+		w := p.serve(t, r)
+		if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"commitOutcome":"none","error":"unavailable"}`+"\n" || reads != 2 || p.executions != 0 || p.f.calls.Load() != 1 {
+			t.Fatalf("status=%d reads=%d executions=%d body=%s", w.Code, reads, p.executions, w.Body.String())
+		}
+	})
+	t.Run("after commit", func(t *testing.T) {
+		p := newRefreshPaths(t)
+		var command identity.CommandID
+		p.committedExecutor(&command)
+		reads := 0
+		p.handlerClock(2, &reads)
+		r := p.request(t)
+		r.RequestURI = r.URL.RequestURI()
+		w := p.serve(t, r)
+		want := `{"commandID":"` + string(command) + `","commitOutcome":"committed","error":"unavailable"}` + "\n"
+		if w.Code != http.StatusServiceUnavailable || command == "" || w.Body.String() != want || p.executions != 1 {
+			t.Fatalf("status=%d executions=%d body=%s", w.Code, p.executions, w.Body.String())
+		}
+	})
+}
+
+// A session already at the largest version cannot be rotated to a successor.
+func TestCookieRefreshMaximalVersionIsUnavailable(t *testing.T) {
+	p := newRefreshPaths(t)
+	spec, err := p.f.observation.Session.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Version = ^uint64(0)
+	vector, err := spec.Authority.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vector.Session.Version = spec.Version
+	if spec.Authority, err = session.NewAuthoritySnapshot(vector); err != nil {
+		t.Fatal(err)
+	}
+	p.f.observation.Current = spec.Authority
+	token, err := session.ParseCSRFToken(p.csrf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := token.Digest(p.config.CSRFKey, session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.f.observation.Session, err = session.NewSessionWithCSRF(spec, state); err != nil {
+		t.Fatal(err)
+	}
+	r := p.request(t)
+	setRefreshBody(r, `{"expectedVersion":18446744073709551615}`)
+	r.RequestURI = r.URL.RequestURI()
+	w := p.serve(t, r)
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"commitOutcome":"none","error":"unavailable"}`+"\n" || p.executions != 0 || p.f.calls.Load() != 1 {
+		t.Fatalf("status=%d executions=%d body=%s", w.Code, p.executions, w.Body.String())
+	}
+}
+
+func TestCookieRefreshRateLimitedCarriesRetryAfter(t *testing.T) {
+	p := newRefreshPaths(t)
+	h, err := sessionhttp.NewRefreshHandler(p.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 1000 {
+		r := p.request(t)
+		r.Header.Del("Cookie")
+		r.RequestURI = r.URL.RequestURI()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusTooManyRequests {
+			continue
+		}
+		if w.Body.String() != `{"commitOutcome":"none","error":"rate_limited"}`+"\n" || !wholeSecondRetry(w.Header().Get("Retry-After")) || i == 0 || p.executions != 0 {
+			t.Fatalf("request %d: retry=%q body=%s", i, w.Header().Get("Retry-After"), w.Body.String())
+		}
+		return
+	}
+	t.Fatal("refresh budget never ran out")
+}
+
+// An executor that reports its commit together with a refusal leaves no
+// successor to deliver: the answer is the refusal and names the committed
+// command, without replacement cookies.
+func TestCookieRefreshCommitWithRefusalIsDenied(t *testing.T) {
+	p := newRefreshPaths(t)
+	var command identity.CommandID
+	p.config.Executor = refreshExecution(func(_ context.Context, input session.RotationRequest) (session.RotationExecution, error) {
+		p.executions++
+		rotationCommand, _ := input.Command()
+		rotation, _ := rotationCommand.Rotation()
+		source, _ := rotation.Source.Bindings()
+		command = rotation.Binding.CommandID
+		receipt := identity.CommandResult{Binding: rotation.Binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: "refresh-audit",
+			Feature: &identity.FeatureReceipt{Operation: session.RotateOperation(), BeforeVersion: source.Version, AfterVersion: source.Version + 1}}
+		return session.RotationExecution{Receipt: receipt}, identity.ForbiddenError{}
+	})
+	r := p.request(t)
+	r.RequestURI = r.URL.RequestURI()
+	w := p.serve(t, r)
+	want := `{"commandID":"` + string(command) + `","commitOutcome":"committed","error":"denied"}` + "\n"
+	if w.Code != http.StatusForbidden || command == "" || w.Body.String() != want || p.executions != 1 {
+		t.Fatalf("status=%d executions=%d body=%s", w.Code, p.executions, w.Body.String())
 	}
 }
