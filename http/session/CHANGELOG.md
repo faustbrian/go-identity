@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Transfer generate and consume answer an owner receipt the transport
+  cannot tie to the request, or a bound receipt without a defined
+  outcome, with commitOutcome `unknown` instead of `none`, without
+  echoing the owner's command. Such a receipt may describe a commit.
+
 - Administrative user status, create and update answer an owner result
   that claims a commit the transport cannot back with commitOutcome
   `unknown` instead of `none`, still without echoing the owner's

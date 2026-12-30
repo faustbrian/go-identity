@@ -153,7 +153,7 @@ http/session/sso_recovery_preauth.go:handleSSORecoveryPreAuth@6912dd35+3#fe5f9d9
 http/session/sso_recovery_preauth.go:handleSSORecoveryPreAuth@6912dd35+2#2bc439e7.4  session.ParseToken of the wire a session.Token revealed cannot fail: tokens are only minted or parsed in that canonical form
 http/session/sso_recovery_preauth.go:ssoRecoveryPreAuthWire@8d9259fe+2#d7fed8ff.1  its only caller passes the pre-auth operation's own wire, which is never nil and always holds a JSON object definition
 http/session/sso_recovery_preauth.go:ssoRecoveryPreAuthWire@8d9259fe+2#d7fed8ff.2  json.Marshal of a map decoded from JSON and extended only with strings and maps of strings cannot fail
-http/session/transfer.go:handleTransfer@efa3d083+3#e30f1991  session.NewCredential fails only for a nil token, and decodeTransfer only stores a token session.ParseToken returned
+http/session/transfer.go:handleTransfer@38b1a8bc+3#e30f1991  session.NewCredential fails only for a nil token, and decodeTransfer only stores a token session.ParseToken returned
 http/session/transfer_get.go:withTransferredTarget@885ea060+2#e94278f3.1  NewNetworkResolver(c.Network) cannot fail here: the ordinary reader NewGetHandler built just before already resolved the same network
 http/session/transfer_get.go:withTransferredTarget@885ea060+3#fe5f9d9c.2  json.Marshal of GetResponse cannot fail, and its session-validated identifiers (session IDs at most 128 bytes) and times stay far below 16 KiB
 http/session/transfer_get.go:withTransferredTarget@885ea060+2#e94278f3.4  NewOperationPipeline cannot fail here: the ordinary reader NewGetHandler built just before accepted the same MaximumDuration

@@ -305,10 +305,22 @@ func handleTransfer(w http.ResponseWriter, ctx context.Context, in transferIngre
 	}
 	command, _ := identity.ParseCommandID(string(receipt.Binding.CommandID))
 	if command == "" || receipt.Binding.TenantID != in.facts.TenantID() || receipt.Binding.OperationID != operation {
+		if receipt.Binding.CommandID != "" || receipt.Outcome != identity.CommitOutcomeInvalid {
+			// The owner answered with a receipt the transport cannot tie to
+			// this request, so it may have committed: the outcome is unknown,
+			// and the owner's command is not echoed.
+			sendTransfer(w, http.StatusServiceUnavailable, transferResponse{CommitOutcome: logoutOutcome(identity.CommitOutcomeUnknown), Error: "unavailable"})
+			return
+		}
 		sendTransferFailure(w, err)
 		return
 	}
 	out := transferResponse{CommitOutcome: logoutOutcome(receipt.Outcome), CommandID: command}
+	if receipt.Outcome == identity.CommitOutcomeInvalid {
+		// A receipt bound to this request but without a defined outcome may
+		// still describe a commit.
+		out.CommitOutcome = logoutOutcome(identity.CommitOutcomeUnknown)
+	}
 	if receipt.Outcome != identity.CommitOutcomeCommitted || err != nil || ctx.Err() != nil {
 		status, code := transferNativeFailure(receipt.Outcome, err)
 		out.Error = code

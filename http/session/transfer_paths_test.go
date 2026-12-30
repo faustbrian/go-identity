@@ -151,36 +151,48 @@ func TestTransferGenerateDeliversOnlyAFreshLiveCapability(t *testing.T) {
 		t.Fatal("fresh generation did not deliver its capability", status, out)
 	}
 	for _, tc := range []struct {
-		name   string
-		setup  func()
-		status int
-		code   string
-		commit string
+		name      string
+		setup     func()
+		status    int
+		code      string
+		commit    string
+		noCommand bool
 	}{
-		{"elapsed capability", func() { result.ExpiresAt = p.now() }, 503, "unavailable", "committed"},
-		{"foreign operation", func() { result.Receipt.Binding.OperationID = "identity.session.transfer-consume" }, 503, "unavailable", "none"},
-		{"foreign tenant", func() { result.Receipt.Binding.TenantID = "tenant-b" }, 503, "unavailable", "none"},
+		{"elapsed capability", func() { result.ExpiresAt = p.now() }, 503, "unavailable", "committed", false},
+		// A receipt the transport cannot tie to this request may still
+		// describe a commit: unknown, never none, and its command is not echoed.
+		{"foreign operation", func() { result.Receipt.Binding.OperationID = "identity.session.transfer-consume" }, 503, "unavailable", "unknown", true},
+		{"foreign tenant", func() { result.Receipt.Binding.TenantID = "tenant-b" }, 503, "unavailable", "unknown", true},
+		{"bound receipt without an outcome", func() {
+			result = sessionhttp.TransferGeneration{Receipt: p.receipt("identity.session.transfer-generate", identity.CommitOutcomeInvalid)}
+		}, 503, "unavailable", "unknown", false},
+		{"refused before any command", func() {
+			result, nativeErr = sessionhttp.TransferGeneration{}, identity.ForbiddenError{}
+		}, 403, "transfer_denied", "none", false},
 		{"conflict", func() {
 			result = sessionhttp.TransferGeneration{Receipt: p.receipt("identity.session.transfer-generate", identity.CommitOutcomeConflict)}
 			nativeErr = identity.ConflictError{}
-		}, 409, "conflict", "conflict"},
+		}, 409, "conflict", "conflict", false},
 		{"in progress", func() {
 			result = sessionhttp.TransferGeneration{Receipt: p.receipt("identity.session.transfer-generate", identity.CommitOutcomeInProgress)}
 			nativeErr = identity.InProgressError{}
-		}, 409, "in_progress", "in_progress"},
+		}, 409, "in_progress", "in_progress", false},
 		{"unknown", func() {
 			result = sessionhttp.TransferGeneration{Receipt: p.receipt("identity.session.transfer-generate", identity.CommitOutcomeUnknown)}
 			nativeErr = identity.UnknownCommitError{CommandID: adminStatusCommand}
-		}, 503, "unavailable", "unknown"},
+		}, 503, "unavailable", "unknown", false},
 		{"denied", func() {
 			result = sessionhttp.TransferGeneration{Receipt: p.receipt("identity.session.transfer-generate", identity.CommitOutcomeNotCommitted)}
 			nativeErr = identity.ForbiddenError{}
-		}, 403, "transfer_denied", "not_committed"},
+		}, 403, "transfer_denied", "not_committed", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, nativeErr = fresh(), nil
 			tc.setup()
 			status, out := p.serve(t, true, "")
+			if tc.noCommand && out["commandID"] != nil {
+				t.Fatal("unbound receipt echoed the owner's command", out)
+			}
 			if status != tc.status || out["error"] != tc.code || out["commitOutcome"] != tc.commit || out["proof"] != nil || out["expiresAt"] != nil || out["commandID"] == adminStatusCommand {
 				t.Fatal("refused generation returned the wrong category or a capability", status, out)
 			}
