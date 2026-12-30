@@ -189,65 +189,59 @@ jobs:
       - name: Exclusion anchors
         run: (cd tools && GOWORK=off go run ./cmd/covmerge -root .. -check-anchors -exclusions ../.coverage-exclusions)
 
+  # The mutation job's matrix: one entry per shard of each module, so a
+  # module's shard count is one number. Per module:
+  # - risk/valkey: coverage run 12-13s on the sharded probe 52546028622.
+  # - session/valkey: coverage run 36s on the same probe.
+  # - risk/postgres: on the regular integration jobs' fixture, reference-ci.sh's
+  #   task-owned PostgreSQL 18 cluster; its suite takes about 48s. Four shards
+  #   each finished only 558-762 of its ~7,400 mutants in 120 minutes (probe
+  #   52586477196), so it runs as 20.
+  mutation-plan:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        run: |
+          matrix=$(jq -c '[.[] | . as $m | range(1; $m.shards + 1) | $m + {shard: .}]' <<'EOF'
+          [
+            {"module": "risk/valkey", "shards": 6, "timeout": "5m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "", "tags": "integration",
+             "env": "IDENTITY_RISK_VALKEY_TEST_ENDPOINT=@VALKEY_TLS_STANDALONE_ENDPOINT IDENTITY_RISK_VALKEY_TEST_CA=@VALKEY_TLS_STANDALONE_CA_FILE IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE=@VALKEY_TLS_STANDALONE_PASSWORD_FILE IDENTITY_RISK_VALKEY_MUTATION=1"},
+            {"module": "session/valkey", "shards": 1, "timeout": "5m", "services": "valkey-tls", "fixture": "", "tags": "integration", "env": ""},
+            {"module": "risk/postgres", "shards": 20, "timeout": "5m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "reference", "tags": "integration", "env": ""}
+          ]
+          EOF
+          )
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+
   # Mutation testing with gremlins on scheduled and dispatched runs, one
-  # module per job. Not required: it fails when a mutant survives without a
+  # module shard per job. Not required: it fails when a mutant survives without a
   # current, reviewed entry in .mutation-dispositions, and uploads the
   # gremlins report. Each module runs its tagged tests under tools/testenv
   # with the disposable PostgreSQL service, or, with fixture: reference, on
   # reference-ci.sh's task-owned cluster as the integration jobs do, so
   # blocks only live rows reach are covered rather than reported NOT COVERED.
   mutation:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: mutation-plan
     name: mutation (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     # Unsettled mutants mark the Mutants step failed without failing the
     # job, as the gate is not required yet; a shard that produced no report,
-    # or whose gate could not read it, fails the job.
-    # A module runs as matrix.shards shards; mutgate places its files in
-    # groups of similar mutant counts, so each shard stays under the timeout.
+    # or whose gate could not read it, fails the job. mutgate places a
+    # module's files in groups of similar mutant counts, so each shard stays
+    # under the timeout.
+    # At most six shards run at once, so the scheduled run (Mondays 03:17
+    # UTC) or a dispatch cannot take every runner main CI needs; the 27
+    # shards then finish in about five hours.
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        module: [risk/valkey, session/valkey, risk/postgres]
-        shard: [1, 2, 3, 4, 5, 6]
-        exclude:
-          - {module: session/valkey, shard: 2}
-          - {module: session/valkey, shard: 3}
-          - {module: session/valkey, shard: 4}
-          - {module: session/valkey, shard: 5}
-          - {module: session/valkey, shard: 6}
-          - {module: risk/postgres, shard: 5}
-          - {module: risk/postgres, shard: 6}
-        include:
-          - module: risk/valkey
-            shards: 6
-            # Its coverage run took 12-13s on the sharded probe, 52546028622.
-            timeout: 5m
-            services: valkey-tls,valkey-tls-standalone
-            tags: integration
-            env: >-
-              IDENTITY_RISK_VALKEY_TEST_ENDPOINT=@VALKEY_TLS_STANDALONE_ENDPOINT
-              IDENTITY_RISK_VALKEY_TEST_CA=@VALKEY_TLS_STANDALONE_CA_FILE
-              IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE=@VALKEY_TLS_STANDALONE_PASSWORD_FILE
-              IDENTITY_RISK_VALKEY_MUTATION=1
-          - module: session/valkey
-            shards: 1
-            # Its coverage run took 36s on the sharded probe, 52546028622.
-            timeout: 5m
-            services: valkey-tls
-            tags: integration
-            env: ''
-          # On the regular integration jobs' fixture: reference-ci.sh's
-          # task-owned PostgreSQL 18 cluster and environment.
-          - module: risk/postgres
-            shards: 4
-            # The integration suite takes about 48s across its CI shards.
-            timeout: 5m
-            services: valkey-tls,valkey-tls-standalone
-            fixture: reference
-            tags: integration
-            env: ''
+        include: ${{ fromJSON(needs.mutation-plan.outputs.matrix) }}
     services:
       postgres:
         image: postgres:18.4-alpine
