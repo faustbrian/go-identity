@@ -18,6 +18,22 @@ func SetPreAuthAccountSetCookieStep(step func()) (restore func()) {
 	return func() { preAuthAccountSetCookieStep = previous }
 }
 
+// SetLastMethodReadStep replaces the step that runs after an advisory
+// last-login-method read decodes its hint and returns a function restoring
+// it. Tests that use it must not run in parallel.
+func SetLastMethodReadStep(step func()) (restore func()) {
+	previous := lastMethodReadStep
+	lastMethodReadStep = step
+	return func() { lastMethodReadStep = previous }
+}
+
+// LastMethodCSRF reads r's synchronizer header as the last-method clear
+// does, reporting only whether it was refused and why.
+func LastMethodCSRF(r *http.Request) error {
+	_, err := lastMethodCSRF(r)
+	return err
+}
+
 // AuthenticateGuest resolves r's tenant through network and runs the guest
 // admission for credential against guests, reporting whether the guest was
 // recognized.

@@ -246,6 +246,7 @@ func newLastMethodHandler(c LastLoginMethodConfig, route lastMethodRoute, networ
 				return
 			}
 			method, _ := c.Codec.Read(r.Context(), now, s.facts.TenantID(), s.facts.Origin(), s.wire)
+			lastMethodReadStep()
 			if r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
@@ -261,6 +262,11 @@ func newLastMethodHandler(c LastLoginMethodConfig, route lastMethodRoute, networ
 		},
 	})
 }
+
+// lastMethodReadStep runs just after an advisory read decodes the hint and
+// before the request's context is checked again. It does nothing in
+// production; tests replace it to end the request inside that window.
+var lastMethodReadStep = func() {}
 
 func lastMethodCSRF(r *http.Request) (session.CSRFToken, error) {
 	seen, wire := false, ""
