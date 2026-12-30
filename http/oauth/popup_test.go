@@ -451,3 +451,16 @@ func TestPopupCompleteRefusesAnMFAChallengeItDidNotSelect(t *testing.T) {
 		t.Fatal("an unselected popup MFA challenge was delivered", w.Code, w.Body.String())
 	}
 }
+
+// A replayed challenge is the closed one-use transaction: 409 replayed, never
+// a second mfa_required or bearer.
+func TestPopupCompleteAnswersAReplayedMFAChallengeAsReplayed(t *testing.T) {
+	c, _, owner, r := popupCompleteFixture(t)
+	c.MFA = true
+	challenge, _ := signinTokenMFAChallenge(t, c.Now(), c.CallbackAllowlist[0], false)
+	owner.complete = oauth.SigninCallbackResult{MFA: &challenge}
+	w := servePopupComplete(t, c, r)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "replayed") || strings.Contains(w.Body.String(), "mfa_required") || w.Header().Get("X-MFA-Token") != "" || len(w.Result().Cookies()) != 0 {
+		t.Fatal("a replayed popup MFA challenge was answered again", w.Code, w.Body.String())
+	}
+}

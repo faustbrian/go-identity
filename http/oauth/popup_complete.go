@@ -225,6 +225,12 @@ func NewPopupCompleteHandler(c PopupCompleteConfig) (http.Handler, error) {
 					popupCompleteReject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
+				if out.MFA.Replayed {
+					// The one-use transaction already delivered its challenge;
+					// a replay never repeats the bearer or the challenge.
+					popupCompleteReject(w, r, oauth.PopupReplayedError{})
+					return
+				}
 				oauthMFAChallenge(w, r, c.Now, popupCompleteReject, owner, s.device, *out.MFA)
 				return
 			}
