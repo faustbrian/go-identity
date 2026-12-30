@@ -125,6 +125,9 @@ func proveReferenceOTPOriginErasure(t *testing.T, ctx context.Context, f liveSto
 		}
 		t.Fatal("the anonymous phone sign-in recorded no origin for the user", rows.Err(), diagnosis)
 	}
+	// The anonymous sign-in's real origin populates the projection, so the
+	// MFA login widening upgrades it before the completion deletes that row.
+	proveReferenceOTPOriginMFALoginUpgrade(t, ctx, f)
 	worker, err := features.UserAnonymizationOTPCompletion()
 	if err != nil {
 		t.Fatal("otp worker is not composed with user anonymization", err)
@@ -238,7 +241,6 @@ func proveReferenceOTPOriginUpgrade(t *testing.T, ctx context.Context, f liveSto
 	if err != nil || again.State != otppg.OTPAnonymizationApplied || again.Acknowledgement.Record().Digest != ack.Record().Digest {
 		t.Fatal("the upgraded schema was not ready for the OTP completion", again.State, err)
 	}
-	proveReferenceOTPOriginMFALoginUpgrade(t, ctx, f)
 }
 
 // proveReferenceOTPOriginMFALoginUpgrade returns a populated origins
