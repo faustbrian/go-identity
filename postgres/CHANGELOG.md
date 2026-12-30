@@ -8,11 +8,13 @@
   `user_anonymize_delivery_origins`, the immutable record native Send writes
   from the resolved recipient, when the contributor is built with
   `WithOTPDeliveryOrigins(schema)` (a new variadic
-  `EmailDeliveryHistoryOption`); readiness then requires that table. Pre-auth
-  OTP sends made before that history was installed, or without a resolved
-  recipient, carry no origin and are not exported. The pre-auth MFA login OTP
-  (otp-mfa under `identity.mfa.otp-send` without a user) has no origin yet
-  and is not exported until a follow-up records one.
+  `EmailDeliveryHistoryOption`). The pre-auth MFA login OTP (otp-mfa under
+  `identity.mfa.otp-send` without a user) binds the same way, so readiness
+  requires that table with the OTP store's
+  `UserAnonymizeDeliveryOriginsMFALoginMigrationSource` finished: its
+  `otp_delivery_origin_purpose` check validated and the original check gone.
+  Pre-auth OTP sends made before that history was installed, or without a
+  resolved recipient, carry no origin and are not exported.
 
 - The email history export also selects the current-address old-address
   challenge (`identity.email.current-address-confirmation`) and admin MFA

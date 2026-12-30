@@ -33,8 +33,10 @@ func TestEmailDeliveryMetadataSQLFollowsPurposeTable(t *testing.T) {
 			}
 		case EmailDeliveryMetadataOTPOrigin:
 			otpPurposes = append(otpPurposes, p.Purpose)
-			if !slices.Equal(p.CommandPurposes, []string{"identity.otp.send"}) {
-				t.Fatal("an OTP origin entry must come from identity.otp.send", p.Purpose)
+			// Native Send records origins only for identity.otp.send and
+			// the pre-auth MFA login send, which carries otp-mfa.
+			if !slices.Equal(p.CommandPurposes, []string{"identity.otp.send"}) && (p.Purpose != "otp-mfa" || !slices.Equal(p.CommandPurposes, []string{"identity.mfa.otp-send"})) {
+				t.Fatal("an OTP origin entry must come from native Send", p.Purpose)
 			}
 		case EmailDeliveryMetadataGenericEnqueue:
 			if p.Purpose != "" {
@@ -115,9 +117,22 @@ func TestWithOTPDeliveryOriginsBuildsFromTheTable(t *testing.T) {
 			t.Fatal("OTP origin statement lost its quoted table or direct exclusion")
 		}
 		for _, entry := range EmailDeliveryMetadataPurposes() {
-			if entry.Binding == EmailDeliveryMetadataOTPOrigin && !strings.Contains(sql, "'"+entry.Purpose+"'") {
-				t.Fatal("OTP origin statement misses", entry.Purpose)
+			for _, command := range entry.CommandPurposes {
+				if entry.Binding == EmailDeliveryMetadataOTPOrigin && !strings.Contains(sql, "('"+entry.Purpose+"','"+command+"')") {
+					t.Fatal("OTP origin statement misses", entry.Purpose, command)
+				}
 			}
+		}
+		// Only native Send's exact pairs: never otp-mfa under identity.otp.send
+		// nor otp-signin under the MFA send, and the intent's command purpose
+		// must be the origin's.
+		for _, never := range []string{"('otp-mfa','identity.otp.send')", "('otp-signin','identity.mfa.otp-send')"} {
+			if strings.Contains(sql, never) {
+				t.Fatal("OTP origin statement selects a pair native Send never records", never)
+			}
+		}
+		if !strings.Contains(sql, "i.command_purpose=o.command_purpose") {
+			t.Fatal("OTP origin statement does not bind the intent to the origin's command purpose")
 		}
 	}
 	if !strings.HasPrefix(p.otp.countSQL, emailDeliveryMetadataCountSQL) {

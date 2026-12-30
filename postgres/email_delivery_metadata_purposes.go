@@ -55,6 +55,7 @@ var emailDeliveryMetadataPurposes = []EmailDeliveryMetadataPurpose{
 	{Purpose: "otp-email-verification", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
 	{Purpose: "otp-email-change", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
 	{Purpose: "otp-step-up", CommandPurposes: []string{"identity.otp.send"}, Binding: EmailDeliveryMetadataOTPOrigin},
+	{Purpose: "otp-mfa", CommandPurposes: []string{"identity.mfa.otp-send"}, Binding: EmailDeliveryMetadataOTPOrigin},
 	{Purpose: "identity.email.verification-request", CommandPurposes: []string{"identity.password.signup", "identity.username.signup"}, Binding: EmailDeliveryMetadataSignupBirth},
 	{CommandPurposes: []string{"identity.delivery.enqueue"}, Binding: EmailDeliveryMetadataGenericEnqueue},
 	{Purpose: "identity.password.reset-request", CommandPurposes: []string{"identity.password.reset-request"}, Binding: EmailDeliveryMetadataOriginCapability, CapabilityPurpose: "identity.password.reset-complete"},
@@ -100,17 +101,22 @@ func emailDeliveryMetadataOriginCapability(command string) string {
 	return ""
 }
 
-// emailDeliveryMetadataOTPOriginPurposes lists the OTP intent purposes bound
-// through the OTP store's delivery origins, quoted for SQL.
-func emailDeliveryMetadataOTPOriginPurposes() string {
-	var quoted []string
+// emailDeliveryMetadataOTPOriginPairs is the exact (purpose, command
+// purpose) row-value list of the intents bound through the OTP store's
+// delivery origins.
+var emailDeliveryMetadataOTPOriginPairs = func() string {
+	var pairs []string
 	for _, p := range emailDeliveryMetadataPurposes {
-		if p.Binding == EmailDeliveryMetadataOTPOrigin {
-			quoted = append(quoted, "'"+p.Purpose+"'")
+		if p.Binding != EmailDeliveryMetadataOTPOrigin {
+			continue
+		}
+		for _, command := range p.CommandPurposes {
+			pairs = append(pairs, "('"+p.Purpose+"','"+command+"')")
 		}
 	}
-	return strings.Join(quoted, ",")
-}
+	slices.Sort(pairs)
+	return strings.Join(slices.Compact(pairs), ",")
+}()
 
 // emailDeliveryMetadataDirectPairs is the exact (purpose, command purpose)
 // row-value list the subject read selects: every Direct pair and, so that a

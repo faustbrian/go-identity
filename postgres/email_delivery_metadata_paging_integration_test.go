@@ -493,46 +493,10 @@ func TestEmailDeliveryMetadataStandInReadPathOriginCapabilities(t *testing.T) {
 
 // A pre-auth OTP send binds to the user only through their own OTP delivery
 // origin; another user's origin never binds, and a signed-in OTP send to the
-// user is read once, by subject. Stand-in tables, read path only.
+// user is read once, by subject. The pre-auth MFA login OTP binds through its
+// origin as well. Stand-in tables, read path only.
 func TestEmailDeliveryMetadataStandInReadPathOTPOrigins(t *testing.T) {
-	ctx, _, open := emailDeliveryPagingPool(t)
-	var rows []EmailDeliveryMetadataIntentRead
-	var readErr error
-	access, _, tx := open(t, 2, 0, readIntentsSource{&rows, &readErr})
-	if err := WithOTPDeliveryOrigins("otp_store")(access.state.participant.(*privacyEmailDeliveryExportContributor)); err != nil {
-		t.Fatal(err)
-	}
-	for _, query := range []string{
-		`CREATE SCHEMA otp_store`,
-		`CREATE TABLE otp_store.user_anonymize_delivery_origins(tenant_id text NOT NULL,user_id text NOT NULL,command_id bytea NOT NULL,effect_id text NOT NULL,PRIMARY KEY(tenant_id,command_id))`,
-	} {
-		if _, err := tx.Exec(ctx, query); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, c := range []struct {
-		subject, purpose, origin string
-		command                  byte
-		effect                   int
-	}{
-		{"anonymous-flow", "otp-signin", emailDeliveryPagingFixtureID, 0x21, 0x200},
-		{"anonymous-flow", "otp-signin", "another-user", 0x22, 0x201},
-		{emailDeliveryPagingFixtureID, "otp-step-up", emailDeliveryPagingFixtureID, 0x23, 0x202},
-	} {
-		command := bytes.Repeat([]byte{c.command}, 16)
-		effect := fmt.Sprintf("%064x", c.effect)
-		if _, err := tx.Exec(ctx, `INSERT INTO identity.delivery_intents(deployment,tenant_id,effect_id,subject_id,purpose,command_purpose,command_id,effect_index,state,binding_aad,status_version,created_at,expires_at)
- VALUES('deployment',$1,$2,$3,$4,'identity.otp.send',$5,0,'planned','\x00'::bytea,1,clock_timestamp(),clock_timestamp()+interval '1 hour')`, emailDeliveryPagingFixtureID, effect, c.subject, c.purpose, command); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO otp_store.user_anonymize_delivery_origins(tenant_id,user_id,command_id,effect_id) VALUES($1,$2,$3,$4)`, emailDeliveryPagingFixtureID, c.origin, command, effect); err != nil {
-			t.Fatal(err)
-		}
-	}
-	p := access.state.participant.(*privacyEmailDeliveryExportContributor)
-	if _, err := p.CapturePrivacyExportCut(access.state.work.state.ctx, access); err == nil {
-		t.Fatal("recording source did not stop the cut")
-	}
+	rows, readErr := readStandInOTPOrigins(t, `CONSTRAINT otp_delivery_origin_purpose CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send'))`)
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -543,9 +507,12 @@ func TestEmailDeliveryMetadataStandInReadPathOTPOrigins(t *testing.T) {
 		}
 		got[row.IntentID] = row.OTPOrigin
 	}
-	signin, foreign, stepUp := fmt.Sprintf("%064x", 0x200), fmt.Sprintf("%064x", 0x201), fmt.Sprintf("%064x", 0x202)
-	if len(rows) != 4 || !got[signin] {
+	signin, foreign, stepUp, login := fmt.Sprintf("%064x", 0x200), fmt.Sprintf("%064x", 0x201), fmt.Sprintf("%064x", 0x202), fmt.Sprintf("%064x", 0x203)
+	if len(rows) != 5 || !got[signin] {
 		t.Fatal("the user's pre-auth OTP signin was not bound through its origin", len(rows), got)
+	}
+	if !got[login] {
+		t.Fatal("the user's pre-auth MFA login OTP was not bound through its origin", got)
 	}
 	if origin, ok := got[stepUp]; !ok || origin {
 		t.Fatal("the signed-in OTP send was not read once, by subject", ok, origin)
@@ -553,4 +520,71 @@ func TestEmailDeliveryMetadataStandInReadPathOTPOrigins(t *testing.T) {
 	if _, ok := got[foreign]; ok {
 		t.Fatal("another user's OTP origin bound to this user")
 	}
+}
+
+// Until the OTP store's MFA login swap finishes, the origins table still
+// carries the identity.otp.send-only check and readiness refuses it, so an
+// export never silently misses MFA login sends.
+func TestEmailDeliveryMetadataStandInOTPOriginsRequireMFALoginSwap(t *testing.T) {
+	for _, check := range []string{
+		`CONSTRAINT user_anonymize_delivery_origins_command_purpose_check CHECK(command_purpose='identity.otp.send')`,
+		`CONSTRAINT otp_delivery_origin_purpose_next CHECK(command_purpose IN('identity.otp.send','identity.mfa.otp-send'))`,
+	} {
+		rows, readErr := readStandInOTPOrigins(t, check)
+		var unavailable identity.UnavailableError
+		if !errors.As(readErr, &unavailable) || len(rows) != 0 {
+			t.Fatal("readiness accepted origins without the finished MFA login swap", check, readErr, len(rows))
+		}
+	}
+}
+
+// readStandInOTPOrigins reads the fixture user's intents through stand-in
+// origins whose command purpose carries check.
+func readStandInOTPOrigins(t *testing.T, check string) ([]EmailDeliveryMetadataIntentRead, error) {
+	t.Helper()
+	ctx, _, open := emailDeliveryPagingPool(t)
+	var rows []EmailDeliveryMetadataIntentRead
+	var readErr error
+	access, _, tx := open(t, 2, 0, readIntentsSource{&rows, &readErr})
+	if err := WithOTPDeliveryOrigins("otp_store")(access.state.participant.(*privacyEmailDeliveryExportContributor)); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		`CREATE SCHEMA otp_store`,
+		`CREATE TABLE otp_store.user_anonymize_delivery_origins(tenant_id text NOT NULL,user_id text NOT NULL,command_id bytea NOT NULL,command_purpose text NOT NULL,effect_id text NOT NULL,PRIMARY KEY(tenant_id,command_id),` + check + `)`,
+	} {
+		if _, err := tx.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		subject, purpose, command, origin string
+		id                                byte
+		effect                            int
+	}{
+		{"anonymous-flow", "otp-signin", "identity.otp.send", emailDeliveryPagingFixtureID, 0x21, 0x200},
+		{"anonymous-flow", "otp-signin", "identity.otp.send", "another-user", 0x22, 0x201},
+		{emailDeliveryPagingFixtureID, "otp-step-up", "identity.otp.send", emailDeliveryPagingFixtureID, 0x23, 0x202},
+		{"anonymous-flow", "otp-mfa", "identity.mfa.otp-send", emailDeliveryPagingFixtureID, 0x24, 0x203},
+	} {
+		command := bytes.Repeat([]byte{c.id}, 16)
+		effect := fmt.Sprintf("%064x", c.effect)
+		if _, err := tx.Exec(ctx, `INSERT INTO identity.delivery_intents(deployment,tenant_id,effect_id,subject_id,purpose,command_purpose,command_id,effect_index,state,binding_aad,status_version,created_at,expires_at)
+ VALUES('deployment',$1,$2,$3,$4,$5,$6,0,'planned','\x00'::bytea,1,clock_timestamp(),clock_timestamp()+interval '1 hour')`, emailDeliveryPagingFixtureID, effect, c.subject, c.purpose, c.command, command); err != nil {
+			t.Fatal(err)
+		}
+		// The original check refuses the MFA login origin, as the real table
+		// does before the swap; the read must still refuse readiness.
+		if c.command == "identity.mfa.otp-send" && strings.Contains(check, "command_purpose='identity.otp.send'") {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO otp_store.user_anonymize_delivery_origins(tenant_id,user_id,command_id,command_purpose,effect_id) VALUES($1,$2,$3,$4,$5)`, emailDeliveryPagingFixtureID, c.origin, command, c.command, effect); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := access.state.participant.(*privacyEmailDeliveryExportContributor)
+	if _, err := p.CapturePrivacyExportCut(access.state.work.state.ctx, access); err == nil {
+		t.Fatal("recording source did not stop the cut")
+	}
+	return rows, readErr
 }
