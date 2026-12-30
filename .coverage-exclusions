@@ -160,3 +160,12 @@ http/session/transfer_get.go:withTransferredTarget@c69a9da4+2#e94278f3.1  NewNet
 http/session/transfer_get.go:withTransferredTarget@c69a9da4+2#2f3a388d  the wrapper sends only requests whose resolved origin is the target to this pipeline, and decode resolves the same request with the same network
 http/session/transfer_get.go:withTransferredTarget@c69a9da4+3#fe5f9d9c.2  json.Marshal of GetResponse cannot fail, and its session-validated identifiers (session IDs at most 128 bytes) and times stay far below 16 KiB
 http/session/transfer_get.go:withTransferredTarget@c69a9da4+2#e94278f3.4  NewOperationPipeline cannot fail here: the ordinary reader NewGetHandler built just before accepted the same MaximumDuration
+http/session/signout.go:NewSignOutHandlerWithMiddleware@b57e85d1+2#e47e1b4d.1  CookieCache.Deletion cannot fail for the companion newCookieCompanion just built: its deletion cookie is valid and far below the 512-byte minimum MaximumCookieBytes
+http/session/signout.go:NewSignOutHandlerWithMiddleware@b57e85d1+2#e47e1b4d.2  HeaderValue of a CacheCookie Deletion returned without error cannot fail: Deletion only returns a cookie with its header framed
+http/session/signout.go:NewSignOutHandlerWithMiddleware@b57e85d1+2#e94278f3.4  newAccountSetGetProfile cannot fail here: NewGetHandler(base) above already built the same profile from the same AccountSet and network limits
+http/session/signout.go:NewSignOutHandlerWithMiddleware@b57e85d1+3#8b05342a.1  accountSetSlotDeletion cannot fail for the selected slot: decode already read its cookie through accountSetSlotCookieName, which refuses every slot outside 1 through 8
+http/session/signout.go:NewSignOutHandlerWithMiddleware@b57e85d1+3#640b75c3.1  identity.NewCommandID fails only when crypto/rand fails, which Go no longer reports as an error
+http/session/signout.go:NewSignOutHandlerWithMiddleware@b57e85d1+3#640b75c3.3  session.SignOutService reports every signed-out bearer result through signedOut, which sets ClearBearer and never ClearCookie
+http/session/signout.go:accountSetSlotDeletion@ca5d61ab+2#7623df2c.1  its only caller passes a slot decode already accepted through accountSetSlotCookieName, so the name is valid
+http/session/signout.go:accountSetSlotDeletion@ca5d61ab+2#7623df2c.2  NewCookiePolicy of a valid __Host- slot name with SameSite Strict cannot fail
+http/session/signout.go:sendSignOut@8218388e+6#801b953e  json.Marshal of SignOutResponse cannot fail: it holds strings, booleans and a pointer to a struct of strings and integers
