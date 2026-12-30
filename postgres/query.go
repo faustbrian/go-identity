@@ -445,6 +445,11 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 		if preparationDenialCode(failureCode) {
 			return result, preparationDenialError(failureCode, retryAt, observed.now)
 		}
+		if generationRefusalCode(failureCode) {
+			// A journaled generation refusal recovers as the typed refusal its
+			// call and same-key replays return.
+			return result, featureFailureError(failureCode)
+		}
 		return result, identity.ForbiddenError{}
 	case "conflict":
 		if failureCode != 0 {
