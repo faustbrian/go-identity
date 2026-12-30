@@ -225,6 +225,7 @@ jobs:
   # reference-ci.sh's task-owned cluster as the integration jobs do, so
   # blocks only live rows reach are covered rather than reported NOT COVERED.
   mutation:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: mutation-plan
     name: mutation (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-24.04
