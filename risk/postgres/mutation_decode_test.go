@@ -86,6 +86,60 @@ func TestCaptchaSiteDisableDecodeRefusesEachTamperedField(t *testing.T) {
 	}
 }
 
+// assertExactDecode requires decode to accept prepared and to refuse each
+// single tampering of a ten-field captcha site command: another tenant's
+// binding, an extra or missing field, a renamed field, another value of a
+// text, number or bytes field, a zero actor epoch, and an event that is a
+// number, unparsable or the command's own ID.
+func assertExactDecode(t *testing.T, prepared identity.Command, b identity.CommandBinding, decode func(identity.Command) error) {
+	t.Helper()
+	if err := decode(prepared); err != nil {
+		t.Fatal("the prepared command did not decode", err)
+	}
+	text := func(value string) func(*identity.FeatureValue) {
+		return func(v *identity.FeatureValue) { *v = identity.FeatureValue{Kind: identity.FeatureText, Text: value} }
+	}
+	number := func(value uint64) func(*identity.FeatureValue) {
+		return func(v *identity.FeatureValue) {
+			*v = identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: value}
+		}
+	}
+	rebuilt := func(change func(*identity.FeatureCommandSpec)) identity.Command {
+		s, _ := prepared.Feature()
+		change(&s)
+		c, err := identity.NewFeatureCommand(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	foreign := b
+	foreign.TenantID = "BgYGBgYGBgYGBgYGBgYGBg"
+	for name, command := range map[string]identity.Command{
+		"another tenant's binding": rebuilt(func(s *identity.FeatureCommandSpec) { s.Binding = foreign }),
+		"an extra trailing field":  withField(t, prepared, "site.zzz", text("extra")),
+		"a renamed field": rebuilt(func(s *identity.FeatureCommandSpec) {
+			for i := range s.Fields {
+				if s.Fields[i].Name == "site.revision" {
+					s.Fields[i].Name = "site.revisioo"
+				}
+			}
+		}),
+		"another provider":            withField(t, prepared, "site.provider", text("other-provider")),
+		"another revision":            withField(t, prepared, "site.revision", number(99)),
+		"another verifier commitment": withField(t, prepared, "site.verifier-before", func(v *identity.FeatureValue) { v.Bytes = bytes.Repeat([]byte{0xee}, 32) }),
+		"a zero actor epoch":          withField(t, prepared, "site.actor-epoch", number(0)),
+		"an event as a number":        withField(t, prepared, "site.event-id", number(1)),
+		"an unparsable event":         withField(t, prepared, "site.event-id", text("not-an-event")),
+		"the command's own id":        withField(t, prepared, "site.event-id", text(string(b.CommandID))),
+		"a missing field":             withField(t, prepared, "site.revision", nil),
+	} {
+		if err := decode(command); err == nil {
+			t.Fatal("a tampered command decoded", name)
+		}
+	}
+}
+
 // The captcha secret rotation command decodes only as the rotation prepared
 // it, field for field.
 func TestCaptchaSecretRotationDecodeRefusesEachTamperedField(t *testing.T) {
@@ -108,8 +162,64 @@ func TestCaptchaSecretRotationDecodeRefusesEachTamperedField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, event, epoch, err := rotation.decode(prepared); err != nil || event == "" || epoch != 7 {
-		t.Fatal("the prepared rotation did not decode", err, epoch)
+	var none *CaptchaSiteSecretRotation
+	if _, _, _, err := none.decode(prepared); err == nil {
+		t.Fatal("a nil rotation decoded a command")
+	}
+	assertExactDecode(t, prepared, b, func(c identity.Command) error {
+		_, event, epoch, err := rotation.decode(c)
+		if err == nil && (event == "" || epoch != 7) {
+			t.Fatal("a decoded rotation lost its event or epoch")
+		}
+		return err
+	})
+}
+
+// The captcha site configuration change command decodes only as the change
+// prepared it, field for field.
+func TestCaptchaConfigurationChangeDecodeRefusesEachTamperedField(t *testing.T) {
+	change, _, _, _ := configurationFixture(t)
+	op := identity.CaptchaSiteConfigurationChangeOperation()
+	b := identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", CorrelationID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: change.site.config.TenantID, ActorID: "AwMDAwMDAwMDAwMDAwMDAw", ActorKind: authorization.SubjectServiceAccount, RecordID: string(change.site.config.SiteID), OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: 1, PolicyID: change.site.config.PolicyID, PolicyVersion: change.site.config.PolicyVersion}
+	prepared, err := change.PrepareChange(b, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var none *CaptchaSiteConfigurationChange
+	if _, _, _, err := none.decode(prepared); err == nil {
+		t.Fatal("a nil change decoded a command")
+	}
+	assertExactDecode(t, prepared, b, func(c identity.Command) error {
+		_, event, epoch, err := change.decode(c)
+		if err == nil && (event == "" || epoch != 7) {
+			t.Fatal("a decoded change lost its event or epoch")
+		}
+		return err
+	})
+}
+
+// The risk policy change command decodes only with each field as the
+// authority prepared it and a revision and actor epoch inside their bounds.
+func TestRiskPolicyChangeDecodeRefusesEachTamperedField(t *testing.T) {
+	config := policyChangeConfig(t)
+	a, err := NewRiskPolicyChangeAuthority(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := policyChangeBinding(config)
+	prepared, err := a.PrepareChange(b, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, event, epoch, before, err := a.decode(prepared); err != nil || event == "" || epoch != 1 || before != 1 {
+		t.Fatal("the prepared change did not decode", err, epoch, before)
+	}
+	last, err := a.PrepareChange(b, ^uint64(0)-1, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, before, err := a.decode(last); err != nil || before != ^uint64(0)-1 {
+		t.Fatal("the largest revision did not decode", err)
 	}
 	text := func(value string) func(*identity.FeatureValue) {
 		return func(v *identity.FeatureValue) { *v = identity.FeatureValue{Kind: identity.FeatureText, Text: value} }
@@ -119,19 +229,8 @@ func TestCaptchaSecretRotationDecodeRefusesEachTamperedField(t *testing.T) {
 			*v = identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: value}
 		}
 	}
-	renamed := func(from, to string) identity.Command {
-		s, _ := prepared.Feature()
-		for i := range s.Fields {
-			if s.Fields[i].Name == from {
-				s.Fields[i].Name = to
-			}
-		}
-		c, err := identity.NewFeatureCommand(s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
+	other := func(v *identity.FeatureValue) { v.Bytes = bytes.Repeat([]byte{0xee}, len(v.Bytes)) }
+	bump := func(v *identity.FeatureValue) { v.Uint64++ }
 	foreign := b
 	foreign.TenantID = "BgYGBgYGBgYGBgYGBgYGBg"
 	foreignSpec, _ := prepared.Feature()
@@ -140,25 +239,24 @@ func TestCaptchaSecretRotationDecodeRefusesEachTamperedField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var none *CaptchaSiteSecretRotation
-	if _, _, _, err := none.decode(prepared); err == nil {
-		t.Fatal("a nil rotation decoded a command")
-	}
 	for name, command := range map[string]identity.Command{
-		"another tenant's binding":    foreignCommand,
-		"an extra trailing field":     withField(t, prepared, "site.zzz", text("extra")),
-		"another provider":            withField(t, prepared, "site.provider", text("other-provider")),
-		"revision 2":                  withField(t, prepared, "site.revision", number(2)),
-		"another verifier commitment": withField(t, prepared, "site.verifier-before", func(v *identity.FeatureValue) { v.Bytes = bytes.Repeat([]byte{0xee}, 32) }),
-		"a renamed field":             renamed("site.revision", "site.revisioo"),
-		"a zero actor epoch":          withField(t, prepared, "site.actor-epoch", number(0)),
-		"an event as a number":        withField(t, prepared, "site.event-id", number(1)),
-		"an unparsable event":         withField(t, prepared, "site.event-id", text("not-an-event")),
-		"the command's own id":        withField(t, prepared, "site.event-id", text(string(b.CommandID))),
-		"a missing field":             withField(t, prepared, "site.revision", nil),
+		"another tenant's binding":      foreignCommand,
+		"a missing field":               withField(t, prepared, "risk-policy.generation", nil),
+		"another before version":        withField(t, prepared, "risk-policy.before-version", bump),
+		"another policy version":        withField(t, prepared, "risk-policy.policy-version", bump),
+		"other before settings":         withField(t, prepared, "risk-policy.before-settings", other),
+		"other settings":                withField(t, prepared, "risk-policy.settings", other),
+		"another generation":            withField(t, prepared, "risk-policy.generation", bump),
+		"another digest key reference":  withField(t, prepared, "risk-policy.digest-key-reference", text("other-reference")),
+		"another digest key generation": withField(t, prepared, "risk-policy.digest-key-generation", bump),
+		"revision 0":                    withField(t, prepared, "risk-policy.revision", number(0)),
+		"the largest revision plus one": withField(t, prepared, "risk-policy.revision", number(^uint64(0))),
+		"actor epoch 0":                 withField(t, prepared, "risk-policy.actor-epoch", number(0)),
+		"an unparsable event":           withField(t, prepared, "risk-policy.event-id", text("not-an-event")),
+		"the command's own id":          withField(t, prepared, "risk-policy.event-id", text(string(b.CommandID))),
 	} {
-		if _, _, _, err := rotation.decode(command); err == nil {
-			t.Fatal("a tampered rotation command decoded", name)
+		if _, _, _, _, err := a.decode(command); err == nil {
+			t.Fatal("a tampered policy change decoded", name)
 		}
 	}
 }
