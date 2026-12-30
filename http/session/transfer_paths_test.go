@@ -29,6 +29,13 @@ type transferPaths struct {
 
 func newTransferPaths(t *testing.T, generate func(sessionhttp.TransferGenerateInput) (sessionhttp.TransferGeneration, error), consume func(sessionhttp.TransferConsumeInput) (sessionhttp.TransferConsumption, error)) transferPaths {
 	t.Helper()
+	return newTransferPathsWith(t, generate, consume, nil)
+}
+
+// newTransferPathsWith is newTransferPaths with edit applied to the
+// operations' configuration before they are built.
+func newTransferPathsWith(t *testing.T, generate func(sessionhttp.TransferGenerateInput) (sessionhttp.TransferGeneration, error), consume func(sessionhttp.TransferConsumeInput) (sessionhttp.TransferConsumption, error), edit func(*sessionhttp.TransferOperationsConfig)) transferPaths {
+	t.Helper()
 	f := newFixture(t, session.CredentialCookie)
 	f.config.Network.TenantHosts = append(f.config.Network.TenantHosts, identityhttp.TenantHost{Host: "target.example", TenantID: "tenant-a"})
 	flow, err := identity.NewPreAuthTransactionID()
@@ -47,7 +54,7 @@ func newTransferPaths(t *testing.T, generate func(sessionhttp.TransferGenerateIn
 	}
 	t.Cleanup(func() { rate.Close() })
 	targetCookie, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-identity_flow", SameSite: http.SameSiteLaxMode})
-	ops, err := sessionhttp.NewTransferOperations(sessionhttp.TransferOperationsConfig{
+	config := sessionhttp.TransferOperationsConfig{
 		Network: f.config.Network, SourceOrigin: "https://tenant.example", TargetOrigin: "https://target.example",
 		SourceCookie: f.config.Cookie, TargetCookie: targetCookie, Rate: rate, Now: f.config.Now, MaximumDuration: time.Second,
 		Generate: func(_ context.Context, in sessionhttp.TransferGenerateInput) (sessionhttp.TransferGeneration, error) {
@@ -56,7 +63,11 @@ func newTransferPaths(t *testing.T, generate func(sessionhttp.TransferGenerateIn
 		Consume: func(_ context.Context, in sessionhttp.TransferConsumeInput) (sessionhttp.TransferConsumption, error) {
 			return consume(in)
 		},
-	})
+	}
+	if edit != nil {
+		edit(&config)
+	}
+	ops, err := sessionhttp.NewTransferOperations(config)
 	if err != nil || len(ops) != 2 {
 		t.Fatal(err)
 	}
