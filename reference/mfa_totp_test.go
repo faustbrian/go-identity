@@ -279,7 +279,7 @@ func TestTOTPOriginSelectionAdmitsExactlyOneCompatiblePrimary(t *testing.T) {
 		recovery, phone := bit(6), bit(7)
 		want := len(selected) == 1
 		if want && recovery {
-			want = selected[0] == "magic-link" || selected[0] == "password"
+			want = selected[0] == "magic-link" || selected[0] == "password" || selected[0] == "oauth"
 		}
 		if want && phone {
 			want = selected[0] == "password" && !recovery
