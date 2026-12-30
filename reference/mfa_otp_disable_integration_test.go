@@ -5,6 +5,7 @@ package reference_test
 import (
 	"context"
 	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +97,49 @@ func proveReferenceOTPDisable(t *testing.T, ctx context.Context, f liveStores, f
 	if _, e := f.pool.Raw().Exec(ctx, `UPDATE identity.identifiers SET verified=true,verification_state=2,verified_at=$4 WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3`, otpTenant, string(user), recipient, verified); e != nil {
 		t.Fatal(e)
 	}
+	// A pending TOTP enrollment inside its window is a live factor this
+	// profile does not erase, so it refuses OTP disable, one or all; once
+	// its window has passed it is no factor, and neither its row nor its
+	// recovery set keeps the disable below from committing. Each is seeded
+	// as enrollment writes it: the pending factor, its pending recovery set
+	// and the set's codes.
+	pendingTOTP := func(name, expires string) string {
+		t.Helper()
+		command := "decode(md5('otp-disable-pending-totp-" + name + "'),'hex')"
+		factor := "translate(rtrim(encode(" + command + ",'base64'),'='),'+/','-_')"
+		for _, sql := range []string{
+			`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES(` + command + `,$1,'identity.mfa.enable',decode(repeat('01',32),'hex'),1,decode('01','hex'))`,
+			`INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES(` + command + `,$1,'identity.mfa.enable')`,
+			`INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at)
+ VALUES($1,$2,` + factor + `,1,1,1,'SHA1',6,30,1,'synthetic issuer',decode('01','hex'),` + command + `,'identity.mfa.enable',clock_timestamp()-interval '10 minutes',clock_timestamp()` + expires + `)`,
+			`INSERT INTO identity_mfa.recovery_sets(tenant_id,user_id,set_id,factor_id,set_version,row_version,state,code_count,key_version,created_command_id,created_purpose,created_at)
+ SELECT tenant_id,user_id,factor_id,factor_id,1,1,1,2,1,created_command_id,'identity.mfa.enable',created_at FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=` + factor,
+			`INSERT INTO identity_mfa.recovery_codes(tenant_id,set_id,code_index,digest) SELECT $1,` + factor + `,i,decode(md5(` + factor + `||i::text)||md5(i::text||` + factor + `),'hex') FROM generate_series(0,1) i`,
+		} {
+			args := []any{otpTenant}
+			if strings.Contains(sql, "$2") {
+				args = append(args, string(user))
+			}
+			if _, e := f.pool.Raw().Exec(ctx, sql, args...); e != nil {
+				t.Fatal(name, e)
+			}
+		}
+		var id string
+		if e := f.pool.Raw().QueryRow(ctx, `SELECT `+factor).Scan(&id); e != nil {
+			t.Fatal(e)
+		}
+		return id
+	}
+	livePending := pendingTOTP("live", "+interval '4 minutes'")
+	before = otpDisableSnapshot(t, ctx, f)
+	deny("live-pending-totp", r)
+	for _, sql := range []string{`DELETE FROM identity_mfa.recovery_codes WHERE tenant_id=$1 AND set_id=$2`, `DELETE FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND set_id=$2`, `DELETE FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`} {
+		if _, e := f.pool.Raw().Exec(ctx, sql, otpTenant, livePending); e != nil {
+			t.Fatal(e)
+		}
+	}
+	pendingTOTP("expired", "-interval '5 minutes'")
+	before = otpDisableSnapshot(t, ctx, f)
 	if _, e := f.pool.Raw().Exec(ctx, `CREATE FUNCTION public.otp_disable_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic OTP disable rollback'; END $$; CREATE TRIGGER otp_disable_fixture_fail BEFORE INSERT ON public.identity_outbox_bindings FOR EACH ROW EXECUTE FUNCTION public.otp_disable_fixture_fail()`); e != nil {
 		t.Fatal(e)
 	}
