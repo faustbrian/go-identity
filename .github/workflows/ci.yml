@@ -680,8 +680,8 @@ jobs:
 
   # Statement coverage per module, merged from every test job's profile.
   # The per-module table goes to the step summary and the merged profiles to
-  # an artifact. Floors stay report-only; an exclusion that no longer names a
-  # whole uncovered block fails the job, and Required with it. Profiling runs
+  # an artifact. Floors and exclusions are enforced, and a failed or missing
+  # shard fails the job before merging, and Required with it. Profiling runs
   # only on scheduled and dispatched runs: on every push it cost the slowest
   # check shard its timeout headroom. On other events the job is skipped,
   # which Required accepts, and the fuzz job's anchor check covers drift.
@@ -690,6 +690,11 @@ jobs:
     needs: [check, password-postgres, integration-required, reference, risk-valkey-integration]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # actions: read lists this run's jobs and artifacts, so a failed or
+    # missing test shard is named before any coverage is merged.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -702,28 +707,35 @@ jobs:
           pattern: cover-*
           path: ${{ runner.temp }}/cover
           merge-multiple: true
+      # A failed or cancelled test shard leaves partial profiles, which can
+      # neither be held to the floors nor judge the exclusions, so the job
+      # fails and names the shard instead of reporting partial coverage.
+      - name: Complete coverage inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          if ! jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            { echo "### Coverage not enforced: a test job did not succeed"; jq -r 'to_entries[] | select(.value.result != "success") | "- \(.key): \(.value.result)"' <<<"$NEEDS"; } | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --paginate --jq '.jobs[]' >"$RUNNER_TEMP/jobs.ndjson"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --paginate --jq '.artifacts[]' >"$RUNNER_TEMP/artifacts.ndjson"
+          if ! scripts/coverage-inputs.sh "$RUNNER_TEMP/jobs.ndjson" "$RUNNER_TEMP/artifacts.ndjson" >"$RUNNER_TEMP/incomplete.txt"; then
+            { echo "### Coverage not enforced: incomplete test shards"; sed 's/^/- /' "$RUNNER_TEMP/incomplete.txt"; } | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: Merge coverage
         env:
           COVER_DIR: ${{ runner.temp }}/cover
           MERGED_DIR: ${{ runner.temp }}/coverage
-          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          # Floors are keyed by module directory. A failed or cancelled test
-          # job leaves partial profiles, so the floors apply only when every
-          # needed job succeeded.
+          # Floors are keyed by module directory and enforced: a module below
+          # its floor fails the job, as does a drifted, stale, partial,
+          # covered or duplicate exclusion.
           floors=()
-          complete=true
-          for result in $RESULTS; do [[ "$result" == success ]] || complete=false; done
-          if [[ -f .coverage-floors && "$complete" == true ]]; then
-            floors=(-floors .coverage-floors)
-            # Exclusions are checked against every block, so they also apply
-            # only when the profiles are complete. A drifted, stale, partial,
-            # covered or duplicate entry fails the job; floors stay
-            # report-only.
-            [[ -f .coverage-exclusions ]] && floors+=(-exclusions .coverage-exclusions -enforce-exclusions)
-          elif [[ "$complete" != true ]]; then
-            echo "Some test jobs did not succeed; coverage below is partial and floors are not applied." >>"$GITHUB_STEP_SUMMARY"
-          fi
+          [[ -f .coverage-floors ]] && floors=(-floors .coverage-floors -enforce)
+          [[ -f .coverage-exclusions ]] && floors+=(-exclusions .coverage-exclusions -enforce-exclusions)
           shopt -s nullglob
           # The report is piped through tee, so pipefail lets a refused
           # exclusion fail the step.
