@@ -463,9 +463,16 @@ func (p *factorUpdatePhase) admit(ctx context.Context, w kernel.Work, c identity
 		// This selected profile owns OTP pending erasure only. Reject a mixed
 		// live TOTP inventory rather than silently dropping it from one-target
 		// projections or claiming all-target completion while retaining it.
+		// Live is confirmed, or pending inside its enrollment window on the
+		// Work's database clock: an abandoned enrollment whose window has
+		// passed is no factor and must not block disable forever.
 		// Native factor writers share this Work's tenant serialization.
 		b := p.input.Binding
-		rows, err := w.Query(ctx, `SELECT NOT EXISTS(SELECT 1 FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state<>3)`, string(b.TenantID), string(b.UserID))
+		now, err := w.DatabaseTime(ctx)
+		if err != nil {
+			return err
+		}
+		rows, err := w.Query(ctx, `SELECT NOT EXISTS(SELECT 1 FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND (state=2 OR state=1 AND enrollment_expires_at>$3))`, string(b.TenantID), string(b.UserID), now)
 		if err != nil {
 			return err
 		}
@@ -935,11 +942,22 @@ func (p *factorUpdatePhase) checkRemoval(ctx context.Context, w kernel.Work) err
 	}
 	if p.disable != nil && p.disable.Target == mfa.AllFactors {
 		rows.Close()
-		sql := `SELECT NOT EXISTS(SELECT 1 FROM ` + p.state.factorTable() + ` WHERE tenant_id=$1 AND user_id=$2 AND state<>3) AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state<>3)`
+		// A recovery set left by an abandoned enrollment whose window has
+		// passed belongs to no factor, so it does not keep the account
+		// enrolled; every other unretired set does, in either factor table.
+		now, err := w.DatabaseTime(ctx)
+		if err != nil {
+			return err
+		}
+		expired := ` AND NOT EXISTS(SELECT 1 FROM identity_mfa.totp_factors t WHERE t.tenant_id=r.tenant_id AND t.factor_id=r.factor_id AND t.state=1 AND t.enrollment_expires_at<=$3)`
+		if p.state.otp != nil || p.state.shared.config.Profiles.OTP {
+			expired += ` AND NOT EXISTS(SELECT 1 FROM identity_mfa.otp_factors o WHERE o.tenant_id=r.tenant_id AND o.factor_id=r.factor_id AND o.state=1 AND o.enrollment_expires_at<=$3)`
+		}
+		sql := `SELECT NOT EXISTS(SELECT 1 FROM ` + p.state.factorTable() + ` WHERE tenant_id=$1 AND user_id=$2 AND state<>3) AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets r WHERE r.tenant_id=$1 AND r.user_id=$2 AND r.state<>3` + expired + `)`
 		if p.state.shared.config.Profiles.SecurityKeys {
 			sql += ` AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id))`
 		}
-		all, err := w.Query(ctx, sql, string(b.TenantID), string(b.UserID))
+		all, err := w.Query(ctx, sql, string(b.TenantID), string(b.UserID), now)
 		if err != nil {
 			return err
 		}

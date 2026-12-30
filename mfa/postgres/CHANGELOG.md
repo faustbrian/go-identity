@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- OTP disable no longer refuses an account holding a pending TOTP
+  enrollment whose window has passed. It counts a TOTP factor as live only
+  when it is confirmed or pending inside its enrollment window on the
+  Work's database clock, and all-target disable, OTP or TOTP, no longer
+  counts the recovery set of an enrollment in either factor table whose
+  window has passed. An abandoned enrollment no longer blocks the disable
+  forever; a pending enrollment inside its window still refuses.
+
 - `RequireOAuthIssuerSessionFactors` admits the issuer's delegated human-code
   exchange (`identity.oauth-server.token` recording
   `oauth_access.exchanged.v1`), so that exchange can fence the second factor
