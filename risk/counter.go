@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -65,6 +66,36 @@ func NewCounterDigestKey(version uint32, secret []byte) (CounterDigestKey, error
 // Version returns non-secret rotation metadata, or zero for the invalid key.
 // Version equality alone does not authenticate key custody or a counter scope.
 func (k CounterDigestKey) Version() uint32 { return k.version }
+
+// SameCounterDigestKeys reports whether a and b hold the same keys: the same
+// versions, each with the same secret. Owners that charge one operation must
+// hold the same keys, or the second owner's charge is refused by the counter
+// key history. It compares secrets in constant time, never discloses them,
+// and answers false for an empty, invalid or repeated-version key set.
+func SameCounterDigestKeys(a, b []CounterDigestKey) bool {
+	if len(a) == 0 || len(a) != len(b) {
+		return false
+	}
+	index := make(map[uint32][]byte, len(a))
+	for _, k := range a {
+		if k.version == 0 || len(k.secret) == 0 {
+			return false
+		}
+		if _, repeated := index[k.version]; repeated {
+			return false
+		}
+		index[k.version] = k.secret
+	}
+	matched := make(map[uint32]bool, len(b))
+	for _, k := range b {
+		secret, ok := index[k.version]
+		if !ok || matched[k.version] || subtle.ConstantTimeCompare(secret, k.secret) != 1 {
+			return false
+		}
+		matched[k.version] = true
+	}
+	return true
+}
 
 func (CounterDigestKey) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "risk.CounterDigestKey(redacted)")

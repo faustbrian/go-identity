@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `SameCounterDigestKeys`, which reports whether two counter digest key
+  sets hold the same versions with the same secrets, comparing secrets in
+  constant time and never disclosing them. Owners that charge one counted
+  operation must hold the same keys, since the counter key history keeps one
+  key set per tenant and operation.
+
 - Add `Policy.AdmitHistory`, `Admit` for authenticated journal history.
   It admits SSO discovery with its Authentication profile even while the
   policy denies SSO discovery, and `AdmitsHistoryDimensions` now admits the
