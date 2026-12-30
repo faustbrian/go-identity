@@ -229,7 +229,7 @@ func NewSigninTokenHandler(c SigninTokenConfig) (http.Handler, error) {
 					signinTokenReject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
-				signinTokenMFA(w, r, c, owner, s, *out.MFA)
+				oauthMFAChallenge(w, r, c.Now, signinTokenReject, owner, s.device, *out.MFA)
 				return
 			}
 			callback, ok := out.Outcome.RedirectURI()
@@ -374,19 +374,21 @@ type signinTokenMFAResponse struct {
 	ChallengeExpiresAt string             `json:"challengeExpiresAt"`
 }
 
-// signinTokenMFA answers an MFA continuation. Only the exact fresh commit
-// reveals its bearer, once, as X-MFA-Token at the 200 commit; a replay
+// oauthMFAChallenge answers a committed OAuth MFA challenge for the
+// signin-token and popup-complete responses: 200 mfa_required naming the
+// continuation. Only the exact fresh commit reveals its bearer, once, as
+// X-MFA-Token, which the shared commit gate emits only on that 200; a replay
 // names the same continuation without it, and nothing sets a cookie.
-func signinTokenMFA(w http.ResponseWriter, r *http.Request, c SigninTokenConfig, owner *oneTapCallbackDelivery, s signinTokenState, challenge oauth.SigninMFAChallenge) {
+func oauthMFAChallenge(w http.ResponseWriter, r *http.Request, now func() time.Time, reject func(http.ResponseWriter, *http.Request, error), owner *oneTapCallbackDelivery, device session.BrowserDevice, challenge oauth.SigninMFAChallenge) {
 	// Only factors with an OAuth completion route may be advertised; any
 	// other would hand the client a continuation nothing can complete.
 	if len(challenge.Methods) == 0 || slices.ContainsFunc(challenge.Methods, func(m string) bool { return !slices.Contains(signinTokenMFAMethods, m) }) {
-		signinTokenReject(w, r, identityhttp.ErrUnavailable)
+		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}
-	now := c.Now()
-	if now.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.ExpiresAt.After(now.Add(5*time.Minute+identity.MaximumStampLead)) {
-		signinTokenReject(w, r, identityhttp.ErrUnavailable)
+	at := now()
+	if at.IsZero() || !at.Before(challenge.ExpiresAt) || challenge.ExpiresAt.After(at.Add(5*time.Minute+identity.MaximumStampLead)) {
+		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}
 	body := signinTokenMFAResponse{Status: "mfa_required", Replayed: challenge.Replayed, ChallengeID: challenge.ContinuationID, ChallengeMethods: challenge.Methods, ChallengeExpiresAt: challenge.ExpiresAt.UTC().Format(time.RFC3339)}
@@ -399,18 +401,18 @@ func signinTokenMFA(w http.ResponseWriter, r *http.Request, c SigninTokenConfig,
 			token = string(wire)
 			return nil
 		}); err != nil {
-			signinTokenReject(w, r, identityhttp.ErrUnavailable)
+			reject(w, r, identityhttp.ErrUnavailable)
 			return
 		}
 	}
 	wire, err := json.Marshal(body)
 	if err != nil {
-		signinTokenReject(w, r, identityhttp.ErrUnavailable)
+		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}
 	owner.emit = func() ([]string, error) {
-		at := c.Now()
-		if r.Context().Err() != nil || !s.device.ExpiresAt().After(at) || !at.Before(challenge.ExpiresAt) {
+		at := now()
+		if r.Context().Err() != nil || !device.ExpiresAt().After(at) || !at.Before(challenge.ExpiresAt) {
 			return nil, identityhttp.ErrUnavailable
 		}
 		owner.mfaToken = token

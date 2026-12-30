@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `PopupCompleteConfig.MFA`. With it, popup complete answers an
+  enrolled user's OAuth MFA challenge like signin-token: 200
+  `mfa_required` naming the continuation, with the one-time bearer only
+  in `X-MFA-Token`, completed through the oauth http/mfa arms. Without it a
+  challenge result is refused as unavailable. The popup-complete wire
+  documents the second 200 shape when selected.
+
 - signin-token advertises `recovery-code` beside `totp` in
   `challengeMethods` (at most two, documented in the schema), since an
   OAuth continuation can now be completed with a recovery code through

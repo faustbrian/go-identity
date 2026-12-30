@@ -39,6 +39,11 @@ type PopupCompleteConfig struct {
 	Audience          string
 	Now               func() time.Time
 	MaximumDuration   time.Duration
+	// MFA answers an enrolled user's OAuth MFA challenge as 200 mfa_required
+	// with its one-time X-MFA-Token, exactly as signin-token does. Select it
+	// only with Popup's MFA composition and the oauth http/mfa completion
+	// arms; without it a challenge result is refused as unavailable.
+	MFA bool
 }
 
 // Format redacts borrowed owners and browser-device custody.
@@ -73,9 +78,12 @@ func (popupCompleteState) Format(s fmt.State, _ rune) {
 // completed, refused or denied transaction is 409 replayed, a wrong
 // acknowledgement 403 denied, and every response is no-store and redacted.
 //
-// An account the redirect callback refuses, such as one whose user has MFA
-// factors, is refused the same way: 403 denied, which closes the transaction,
-// then 409 replayed; there is no MFA continuation. Admission is the shared
+// An account the redirect callback refuses is refused the same way: 403
+// denied, which closes the transaction, then 409 replayed. With MFA selected,
+// an enrolled user's commit answers 200 {status:"mfa_required",
+// challengeID, challengeMethods, challengeExpiresAt} with the one-time
+// X-MFA-Token header, completed through the oauth http/mfa arms; the closed
+// transaction then answers 409 replayed and never repeats the bearer. Admission is the shared
 // provider/IP budget only: the transaction is unknown until the sealed result
 // opens, so no per-transaction budget applies. The sealed result has no
 // lifetime of its own; it is usable exactly as long as its transaction, the
@@ -210,6 +218,14 @@ func NewPopupCompleteHandler(c PopupCompleteConfig) (http.Handler, error) {
 			out, err := c.Popup.PopupComplete(r.Context(), s.request)
 			if err != nil {
 				popupCompleteReject(w, r, err)
+				return
+			}
+			if out.MFA != nil {
+				if !c.MFA {
+					popupCompleteReject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				oauthMFAChallenge(w, r, c.Now, popupCompleteReject, owner, s.device, *out.MFA)
 				return
 			}
 			if out.Session.Replayed {

@@ -417,3 +417,37 @@ func TestPopupFeatureRequiresCompleteComposition(t *testing.T) {
 		})
 	}
 }
+
+// With MFA selected, an enrolled user's popup commit answers the OAuth MFA
+// challenge like signin-token: 200 mfa_required naming the continuation, its
+// one-time bearer only in X-MFA-Token, and no session or synchronizer.
+func TestPopupCompleteDeliversTheMFAChallenge(t *testing.T) {
+	c, _, owner, r := popupCompleteFixture(t)
+	c.MFA = true
+	challenge, wire := signinTokenMFAChallenge(t, c.Now(), c.CallbackAllowlist[0], true)
+	owner.complete = oauth.SigninCallbackResult{MFA: &challenge}
+	w := servePopupComplete(t, c, r)
+	var body struct {
+		Status             string
+		ChallengeID        string
+		ChallengeMethods   []string
+		ChallengeExpiresAt string
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Status != "mfa_required" || body.ChallengeID != "AwMDAwMDAwMDAwMDAwMDAw" || len(body.ChallengeMethods) != 1 || body.ChallengeExpiresAt == "" {
+		t.Fatal("the popup MFA challenge was not answered", w.Code, w.Body.String())
+	}
+	if w.Header().Get("X-MFA-Token") != wire || strings.Contains(w.Body.String(), wire) || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" {
+		t.Fatal("the popup MFA bearer was not delivered once in its header alone")
+	}
+}
+
+// Without MFA selected, a challenge result is refused and never delivered.
+func TestPopupCompleteRefusesAnMFAChallengeItDidNotSelect(t *testing.T) {
+	c, _, owner, r := popupCompleteFixture(t)
+	challenge, wire := signinTokenMFAChallenge(t, c.Now(), c.CallbackAllowlist[0], true)
+	owner.complete = oauth.SigninCallbackResult{MFA: &challenge}
+	w := servePopupComplete(t, c, r)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("X-MFA-Token") != "" || strings.Contains(w.Body.String(), wire) || strings.Contains(w.Body.String(), "mfa_required") || len(w.Result().Cookies()) != 0 {
+		t.Fatal("an unselected popup MFA challenge was delivered", w.Code, w.Body.String())
+	}
+}
