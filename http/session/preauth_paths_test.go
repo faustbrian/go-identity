@@ -24,7 +24,7 @@ import (
 func preAuthHostRequest(host, body string) *http.Request {
 	r := preAuthHTTPRequest(body)
 	r.Host = host
-	r.Header.Set("Origin", "https://" + host)
+	r.Header.Set("Origin", "https://"+host)
 	return r
 }
 
@@ -53,8 +53,7 @@ func TestPreAuthHandlerRefusesInvalidDeviceAndNetworkConfiguration(t *testing.T)
 		c,
 		session.BrowserDeviceConfig{},
 		nil,
-	);
-		h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
+	); h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("an invalid browser-device configuration was admitted", err)
 	}
 	c.Network = identityhttp.NetworkConfig{}
@@ -62,8 +61,7 @@ func TestPreAuthHandlerRefusesInvalidDeviceAndNetworkConfiguration(t *testing.T)
 	if want == nil {
 		t.Fatal("the empty network configuration resolves")
 	}
-	if h, err := sessionhttp.NewPreAuthHandler(c);
-		h != nil || err == nil || err.Error() != want.Error() {
+	if h, err := sessionhttp.NewPreAuthHandler(c); h != nil || err == nil || err.Error() != want.Error() {
 		t.Fatal("the network resolver's refusal was not returned", err)
 	}
 	if owner.prepares.Load() != 0 || executor.calls.Load() != 0 {
@@ -77,28 +75,27 @@ func TestPreAuthHTTPRoutesOnlyItsPathAndMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range
-		[]struct {
-			name, method, path, code, allow string
-			status int
-		}{
-			{
-				"foreign path",
-				http.MethodPost,
-				"/v1/session/preauth-other",
-				"not_found",
-				"",
-				404,
-			},
-			{
-				"wrong method",
-				http.MethodGet,
-				"/v1/session/preauth-issue",
-				"method_not_allowed",
-				http.MethodPost,
-				405,
-			},
-		} {
+	for _, test := range []struct {
+		name, method, path, code, allow string
+		status                          int
+	}{
+		{
+			"foreign path",
+			http.MethodPost,
+			"/v1/session/preauth-other",
+			"not_found",
+			"",
+			404,
+		},
+		{
+			"wrong method",
+			http.MethodGet,
+			"/v1/session/preauth-issue",
+			"method_not_allowed",
+			http.MethodPost,
+			405,
+		},
+	} {
 		r := preAuthHTTPRequest(`{}`)
 		r.Method, r.URL.Path = test.method, test.path
 		w := httptest.NewRecorder()
@@ -246,10 +243,10 @@ func TestPreAuthHTTPRateDependencyFailureIsUnavailable(t *testing.T) {
 	)
 	rate, err := identityhttp.NewAuthRateLimiter(
 		identityhttp.AuthRateConfig{
-			Shared: &failingShared{store},
-			Namespace: "preauth-failing",
-			Now: c.Now,
-			IdentifierKey: [32]byte{1},
+			Shared:          &failingShared{store},
+			Namespace:       "preauth-failing",
+			Now:             c.Now,
+			IdentifierKey:   [32]byte{1},
 			MaximumDuration: time.Second,
 		},
 	)
@@ -355,31 +352,29 @@ func TestPreAuthHTTPValueOwnerIsAccepted(t *testing.T) {
 		executor.calls.Load() != 1 {
 		t.Fatalf("a value owner did not issue: status=%d body=%s", w.Code, w.Body)
 	}
-	if cookies := w.Result().Cookies();
-		len(cookies) != 1 ||
-			cookies[0].Name != "__Host-identity_flow" ||
-			cookies[0].MaxAge != 300 {
+	if cookies := w.Result().Cookies(); len(cookies) != 1 ||
+		cookies[0].Name != "__Host-identity_flow" ||
+		cookies[0].MaxAge != 300 {
 		t.Fatalf("a value owner's flow cookie is missing: %v", cookies)
 	}
 }
 
 func TestPreAuthHTTPConflictAndInProgressAreRetryableWithoutCookie(t *testing.T) {
-	for _, test := range
-		[]struct {
-			outcome identity.CommitOutcome
-			code, want string
-			retry time.Duration
-			header string
-		}{
-			{identity.CommitOutcomeConflict, "conflict", "conflict", 0, ""},
-			{
-				identity.CommitOutcomeInProgress,
-				"in_progress",
-				"in_progress",
-				1500 * time.Millisecond,
-				"2",
-			},
-		} {
+	for _, test := range []struct {
+		outcome    identity.CommitOutcome
+		code, want string
+		retry      time.Duration
+		header     string
+	}{
+		{identity.CommitOutcomeConflict, "conflict", "conflict", 0, ""},
+		{
+			identity.CommitOutcomeInProgress,
+			"in_progress",
+			"in_progress",
+			1500 * time.Millisecond,
+			"2",
+		},
+	} {
 		c, owner, executor := preAuthHTTPFixture(t)
 		owner.mutate = func(out session.PreAuthIssueResult) session.PreAuthIssueResult {
 			out.CommitOutcome, out.RetryAfter = test.outcome, test.retry
@@ -420,21 +415,18 @@ func TestPreAuthHandlerRefusesInvalidLimitsTargetOriginAndMiddleware(t *testing.
 	if wantLimits == nil {
 		t.Fatal("zero depth limits are accepted")
 	}
-	if h, err := sessionhttp.NewPreAuthHandler(limits);
-		h != nil || err == nil || err.Error() != wantLimits.Error() {
+	if h, err := sessionhttp.NewPreAuthHandler(limits); h != nil || err == nil || err.Error() != wantLimits.Error() {
 		t.Fatal("the request decoder's refusal was not returned", err)
 	}
 	unlisted := c
 	method, _, _ := transferTargetPreAuthHTTPMethod(t, unlisted)
 	method.Origin = "https://TARGET.example"
 	unlisted.Methods = []sessionhttp.PreAuthMethod{method}
-	if h, err := sessionhttp.NewPreAuthHandler(unlisted);
-		h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
+	if h, err := sessionhttp.NewPreAuthHandler(unlisted); h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("a non-canonical transfer target origin was admitted", err)
 	}
 	broken := []identityhttp.MiddlewareDescriptor{{}}
-	if h, err := sessionhttp.NewPreAuthHandlerWithMiddleware(c, broken);
-		h != nil || err == nil {
+	if h, err := sessionhttp.NewPreAuthHandlerWithMiddleware(c, broken); h != nil || err == nil {
 		t.Fatal("an unattributed middleware was admitted", err)
 	}
 	if owner.prepares.Load() != 0 || executor.calls.Load() != 0 {
@@ -443,23 +435,22 @@ func TestPreAuthHandlerRefusesInvalidLimitsTargetOriginAndMiddleware(t *testing.
 }
 
 func TestPreAuthHTTPUnrevealableTokenIsUnavailableWithoutCookie(t *testing.T) {
-	for name, spoil := range
-		map[string]func(
-			session.PreAuthIssueResult,
-		) session.PreAuthIssueResult{
-			"zero token": func(
-				out session.PreAuthIssueResult,
-			) session.PreAuthIssueResult {
-				out.Token = session.Token{}
-				return out
-			},
-			"already revealed": func(
-				out session.PreAuthIssueResult,
-			) session.PreAuthIssueResult {
-				_, _ = out.Token.Reveal()
-				return out
-			},
-		} {
+	for name, spoil := range map[string]func(
+		session.PreAuthIssueResult,
+	) session.PreAuthIssueResult{
+		"zero token": func(
+			out session.PreAuthIssueResult,
+		) session.PreAuthIssueResult {
+			out.Token = session.Token{}
+			return out
+		},
+		"already revealed": func(
+			out session.PreAuthIssueResult,
+		) session.PreAuthIssueResult {
+			_, _ = out.Token.Reveal()
+			return out
+		},
+	} {
 		c, owner, executor := preAuthHTTPFixture(t)
 		owner.mutate = spoil
 		h, err := sessionhttp.NewPreAuthHandler(c)
@@ -509,9 +500,9 @@ func TestPreAuthBrowserDeviceExpiringBeforeHandleIsRefused(t *testing.T) {
 			{
 				Owner: "identity/session",
 				Middleware: identityhttp.Middleware{
-					Name: "clock",
-					Phase: identityhttp.MiddlewareBeforeHandler,
-					Order: 1,
+					Name:    "clock",
+					Phase:   identityhttp.MiddlewareBeforeHandler,
+					Order:   1,
 					Handler: advance,
 				},
 			},
@@ -576,8 +567,7 @@ func TestPreAuthFeaturesRefuseInvalidDeviceAndProfiles(t *testing.T) {
 	if feature, err := sessionhttp.NewPreAuthFeatureWithBrowserDevice(
 		c,
 		session.BrowserDeviceConfig{},
-	);
-		feature.ID() != "" || !errors.Is(err, identityhttp.ErrInvalidInput) {
+	); feature.ID() != "" || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("an invalid device configuration exposed a feature", err)
 	}
 	if feature, err := sessionhttp.NewPreAuthFeatureWithAccountSet(
@@ -586,22 +576,46 @@ func TestPreAuthFeaturesRefuseInvalidDeviceAndProfiles(t *testing.T) {
 		accountSetBootstrapKey(t),
 		accountSetBrowserScope().Audience,
 		nil,
-	);
-		feature.ID() != "" || !errors.Is(err, identityhttp.ErrInvalidInput) {
+	); feature.ID() != "" || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("an invalid account-set device configuration exposed a feature", err)
 	}
 	f := newLogout(t, session.CredentialCookie)
-	if feature, err := sessionhttp.NewFeatureWithPreAuth(sessionhttp.SignOutConfig{}, c);
-		feature.ID() != "" || err == nil {
+	if feature, err := sessionhttp.NewFeatureWithPreAuth(sessionhttp.SignOutConfig{}, c); feature.ID() != "" || err == nil {
 		t.Fatal("an invalid session profile exposed a combined feature", err)
 	}
 	invalid := c
 	invalid.Service = nil
-	if feature, err := sessionhttp.NewFeatureWithPreAuth(f.config, invalid);
-		feature.ID() != "" || !errors.Is(err, identityhttp.ErrInvalidInput) {
+	if feature, err := sessionhttp.NewFeatureWithPreAuth(f.config, invalid); feature.ID() != "" || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("an invalid pre-auth profile exposed a combined feature", err)
 	}
 	if owner.prepares.Load() != 0 || executor.calls.Load() != 0 {
 		t.Fatal("a refused feature performed IO")
+	}
+}
+
+// A request cancelled at the account-set cookie step, after issuance
+// committed, is answered unavailable and delivers neither cookie.
+func TestPreAuthAccountSetCancelledAtTheCookieStepDeliversNothing(t *testing.T) {
+	c, owner, executor := preAuthAccountSetConfig(t)
+	feature, err := sessionhttp.NewPreAuthFeatureWithAccountSet(c, nil, accountSetBootstrapKey(t), accountSetBrowserScope().Audience, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Identity", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	steps := 0
+	t.Cleanup(sessionhttp.SetPreAuthAccountSetCookieStep(func() {
+		steps++
+		cancel()
+	}))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, preAuthHTTPRequest(`{"method":"password"}`).WithContext(ctx))
+	var out sessionhttp.PreAuthResponse
+	if steps != 1 || w.Code != http.StatusServiceUnavailable || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "unavailable" || out.Issued || out.CommitOutcome != "committed" || owner.prepares.Load() != 1 || executor.calls.Load() != 1 || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("steps=%d status=%d body=%s", steps, w.Code, w.Body)
 	}
 }

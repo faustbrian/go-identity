@@ -17,7 +17,7 @@ import (
 // editedRecoveryOwner runs the fixture owner, then edits its result.
 type editedRecoveryOwner struct {
 	inner *ssoRecoveryPreAuthOwner
-	edit func(*sessionhttp.SSORecoveryPreAuthResult)
+	edit  func(*sessionhttp.SSORecoveryPreAuthResult)
 }
 
 func (o editedRecoveryOwner) BeginSSORecoveryPreAuth(
@@ -50,17 +50,16 @@ func TestSSORecoveryPreAuthRefusesMalformedMembersBeforeTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, sent := range
-		map[string]string{
-			"numeric organization": recoveryBody(t, body, "organizationID", 7),
-			"empty organization": recoveryBody(t, body, "organizationID", ""),
-			"long organization": recoveryBody(
-				t,
-				body,
-				"organizationID",
-				strings.Repeat("o", 129),
-			),
-		} {
+	for name, sent := range map[string]string{
+		"numeric organization": recoveryBody(t, body, "organizationID", 7),
+		"empty organization":   recoveryBody(t, body, "organizationID", ""),
+		"long organization": recoveryBody(
+			t,
+			body,
+			"organizationID",
+			strings.Repeat("o", 129),
+		),
+	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, preAuthHTTPRequest(sent))
 		if w.Code != 400 ||
@@ -76,7 +75,7 @@ func TestSSORecoveryPreAuthInProgressIsRetryableWithoutCookie(t *testing.T) {
 	c.SSORecovery.Owner = editedRecoveryOwner{
 		inner: owner,
 		edit: func(out *sessionhttp.SSORecoveryPreAuthResult) {
-			out.CommitOutcome, out.RetryAfter = identity.CommitOutcomeInProgress, 1500 *
+			out.CommitOutcome, out.RetryAfter = identity.CommitOutcomeInProgress, 1500*
 				time.Millisecond
 		},
 	}

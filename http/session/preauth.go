@@ -610,6 +610,7 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
+				preAuthAccountSetCookieStep()
 				cookie, err := pending.Cookie()
 				if err != nil || r.Context().Err() != nil {
 					reject(w, r, identityhttp.ErrUnavailable)
@@ -642,6 +643,11 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 		}, &a.delivery)
 	}}, nil
 }
+
+// preAuthAccountSetCookieStep runs just before the account-set cookie is
+// revealed. It does nothing; a test replaces it to cancel the request at
+// exactly this step, which no dependency call reaches.
+var preAuthAccountSetCookieStep = func() {}
 
 func sendPreAuth(w http.ResponseWriter, a *preAuthAttempt, status int, code string) {
 	a.out.Error = code
