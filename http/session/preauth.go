@@ -571,7 +571,9 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 			a.out.ExpiresAt = spec.Binding.ExpiresAt
 			a.out.CommitOutcome = "unknown"
 			out, err := profile.Service.Issue(r.Context(), p)
-			if out.CommandID == id {
+			if out.CommandID == id && out.CommitOutcome != identity.CommitOutcomeInvalid {
+				// A bound result without a defined outcome may still describe a
+				// commit, so it keeps the unknown outcome set above.
 				a.out.CommitOutcome = logoutOutcome(out.CommitOutcome)
 			}
 			if err != nil || out.CommandID != id || r.Context().Err() != nil || out.CommitOutcome != identity.CommitOutcomeCommitted || out.Replayed {

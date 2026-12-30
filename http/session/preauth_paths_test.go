@@ -407,6 +407,27 @@ func TestPreAuthHTTPConflictAndInProgressAreRetryableWithoutCookie(t *testing.T)
 	}
 }
 
+// A result bound to the original command but without a defined outcome may
+// still describe a commit: it answers unknown with that command, never none.
+func TestPreAuthHTTPBoundResultWithoutOutcomeIsUnknown(t *testing.T) {
+	c, owner, executor := preAuthHTTPFixture(t)
+	owner.mutate = func(out session.PreAuthIssueResult) session.PreAuthIssueResult {
+		out.CommitOutcome = identity.CommitOutcomeInvalid
+		return out
+	}
+	h, err := sessionhttp.NewPreAuthHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, preAuthHTTPRequest(`{}`))
+	var out sessionhttp.PreAuthResponse
+	if w.Code != http.StatusServiceUnavailable || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "unavailable" ||
+		out.CommitOutcome != "unknown" || out.Issued || out.CommandID == "" || out.CommandID != executor.last.CommandID || len(w.Header().Values("Set-Cookie")) != 0 {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body)
+	}
+}
+
 func TestPreAuthHandlerRefusesInvalidLimitsTargetOriginAndMiddleware(t *testing.T) {
 	c, owner, executor := preAuthHTTPFixture(t)
 	limits := c

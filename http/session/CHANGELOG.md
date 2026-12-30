@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pre-auth issuance answers a result bound to the original command but
+  without a defined outcome with commitOutcome `unknown` instead of
+  `none`. Such a result may describe a commit.
+
 - Administrative user anonymization answers an admitted request whose
   owner result it cannot back, an untyped owner failure without a bound
   result, or an indefinite result after the admitted deadline with 503
