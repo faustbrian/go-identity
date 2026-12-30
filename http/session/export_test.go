@@ -70,6 +70,21 @@ func SetDurableMethodQueryStep(step func()) (restore func()) {
 	return func() { durableMethodQueryStep = previous }
 }
 
+// SetAdminSessionListSteps replaces the steps that run before the session
+// list decodes its query and after it projects a page, and returns a function
+// restoring both. A nil step keeps the current one. Tests that use it must not
+// run in parallel.
+func SetAdminSessionListSteps(query, projected func()) (restore func()) {
+	previousQuery, previousProjected := adminSessionListQueryStep, adminSessionListProjectedStep
+	if query != nil {
+		adminSessionListQueryStep = query
+	}
+	if projected != nil {
+		adminSessionListProjectedStep = projected
+	}
+	return func() { adminSessionListQueryStep, adminSessionListProjectedStep = previousQuery, previousProjected }
+}
+
 // AuthenticateGuest resolves r's tenant through network and runs the guest
 // admission for credential against guests, reporting whether the guest was
 // recognized.

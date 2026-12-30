@@ -32,6 +32,7 @@ type adminSessionListPort struct {
 	actor             identity.UserID
 	err               error
 	ignoreAdmission   bool
+	cancel            context.CancelFunc
 }
 
 func (p *adminSessionListPort) AdminSessionListWithAdmission(ctx context.Context, in session.AdminSessionListRequest, admit func(context.Context, identity.UserID) error) (session.AdminSessionListResult, error) {

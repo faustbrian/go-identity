@@ -175,6 +175,7 @@ func (h adminSessionListHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 			writeAdminSessionListError(w, 503, "unavailable")
 			return
 		}
+		adminSessionListProjectedStep()
 		body, marshalErr := json.Marshal(out)
 		if marshalErr != nil || ctx.Err() != nil {
 			writeAdminSessionListError(w, 503, "unavailable")
@@ -201,6 +202,7 @@ func (h adminSessionListHandler) decode(r *http.Request) (session.AdminSessionLi
 	if _, _, err := h.decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
 		return empty, noFacts, err
 	}
+	adminSessionListQueryStep()
 	query, err := h.decoder.Query(r)
 	if err != nil {
 		return empty, noFacts, err
@@ -256,6 +258,16 @@ func (h adminSessionListHandler) decode(r *http.Request) (session.AdminSessionLi
 	}
 	return session.AdminSessionListRequest{TenantID: facts.TenantID(), Credential: credential, TargetSubjectID: identity.SubjectID(query.Get("targetSubjectID")), Cursor: cursor, Limit: uint16(limit)}, facts, nil
 }
+
+// adminSessionListQueryStep runs just after the retry-key check and before the
+// query is decoded, and adminSessionListProjectedStep just after the page is
+// projected and before the request's context is checked again. They do
+// nothing in production; tests replace them to end the request inside those
+// windows.
+var (
+	adminSessionListQueryStep     = func() {}
+	adminSessionListProjectedStep = func() {}
+)
 
 func adminSessionListID(value string) bool {
 	if len(value) < 1 || len(value) > 128 {
