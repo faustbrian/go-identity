@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Breaking: the six platform catalog histories (catalog, role impacts,
+  deletions, builtin upgrades, bootstraps and deletion cancels) now guard
+  their 21 immutability and revision triggers, so readiness refuses a
+  deployment whose copy of any of them is dropped, disabled, replica-only,
+  conditional, argument-carrying or repointed. Before upgrading, check those
+  triggers in pg_trigger, and re-create any saved, unapplied migration plan
+  that includes a platform catalog history: their source digests change.
+
 - Durable last-login history now composes with password MFA graphs whose
   allowed methods include OTP or a security key, not only TOTP. Each
   allowed method must be in the policy and record through its completion:
