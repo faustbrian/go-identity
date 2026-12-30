@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,7 @@ func TestSelfRevokeRefusesEachStage(t *testing.T) {
 		})
 	}
 	none := func(sessionhttp.SelfRevokeInput) sessionhttp.SelfRevokeResult { return sessionhttp.SelfRevokeResult{} }
+	var sent, claimed identity.CommandID
 	for _, tc := range []struct {
 		name        string
 		owner       sessionhttp.SelfRevokeOwner
@@ -94,9 +96,16 @@ func TestSelfRevokeRefusesEachStage(t *testing.T) {
 		{"subject refused without error", &selfRevokeOwner{}, &refusingSubjectRate{}, nil, 503, `{"commitOutcome":"none","error":"unavailable"}`, ""},
 		{"recovery for another tenant", answer(func(in sessionhttp.SelfRevokeInput) sessionhttp.SelfRevokeResult {
 			q := recovery(in)
-			q.TenantID = "tenant-b"
+			q.TenantID, sent = "tenant-b", in.CommandID
 			return sessionhttp.SelfRevokeResult{Revoked: true, CommandID: in.CommandID, CommitOutcome: identity.CommitOutcomeCommitted, Recovery: q}
-		}, nil), &selfRevokeRate{}, nil, 503, `{"commitOutcome":"none","error":"unavailable"}`, ""},
+		}, nil), &selfRevokeRate{}, nil, 503, `{"commandID":"ID","commitOutcome":"unknown","error":"unavailable"}`, ""},
+		{"another command", answer(func(in sessionhttp.SelfRevokeInput) sessionhttp.SelfRevokeResult {
+			other, _ := identity.NewCommandID()
+			sent, claimed = in.CommandID, other
+			q := recovery(in)
+			q.CommandID = other
+			return sessionhttp.SelfRevokeResult{Revoked: true, CommandID: other, CommitOutcome: identity.CommitOutcomeCommitted, Recovery: q}
+		}, nil), &selfRevokeRate{}, nil, 503, `{"commandID":"ID","commitOutcome":"unknown","error":"unavailable"}`, ""},
 		{"owner conflict", answer(none, identity.ConflictError{}), &selfRevokeRate{}, nil, 409, `{"commitOutcome":"none","error":"conflict"}`, ""},
 		{"conflict outcome", answer(func(sessionhttp.SelfRevokeInput) sessionhttp.SelfRevokeResult {
 			return sessionhttp.SelfRevokeResult{CommitOutcome: identity.CommitOutcomeConflict}
@@ -106,6 +115,7 @@ func TestSelfRevokeRefusesEachStage(t *testing.T) {
 		}, identityhttp.ErrUnavailable), &selfRevokeRate{}, nil, 409, `{"commitOutcome":"none","error":"in_progress"}`, "2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			sent, claimed = "", ""
 			op, err := sessionhttp.NewSelfRevokeOperation(selfRevokeConfig(t, tc.owner, tc.rate))
 			r := selfRevokeRequest()
 			if tc.mutate != nil {
@@ -113,7 +123,13 @@ func TestSelfRevokeRefusesEachStage(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			descriptorHandler(t, op, err).ServeHTTP(w, r)
-			if w.Code != tc.status || w.Body.String() != tc.body+"\n" || w.Header().Get("Retry-After") != tc.retry || len(w.Header().Values("Set-Cookie")) != 0 {
+			if claimed != "" && strings.Contains(w.Body.String(), string(claimed)) {
+				t.Fatalf("ambiguous answer named the owner's command: %s", w.Body.String())
+			}
+			if sent != "" && !strings.Contains(w.Body.String(), `"commandID":"`+string(sent)+`"`) {
+				t.Fatalf("ambiguous answer did not name the original command: %s", w.Body.String())
+			}
+			if w.Code != tc.status || commandIDs(w.Body.String()) != tc.body || w.Header().Get("Retry-After") != tc.retry || len(w.Header().Values("Set-Cookie")) != 0 {
 				t.Fatalf("status=%d retry=%q body=%s", w.Code, w.Header().Get("Retry-After"), w.Body.String())
 			}
 		})

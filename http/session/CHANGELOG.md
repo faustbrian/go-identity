@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Revoke-one, revoke-other and revoke-all answer an owner result that
+  names a command but fails to match the original with commitOutcome
+  `unknown` and the original commandID instead of `none`. Such an
+  answer may have committed, so it no longer reads as nothing having
+  happened.
+
 - Account-set select-active, enroll and rebind answer
   `session.ErrInvalidToken` with 400 `invalid_request` instead of 503
   `unavailable`. That covers a malformed account-set slot cookie, so a

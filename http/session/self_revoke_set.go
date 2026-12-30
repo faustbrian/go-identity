@@ -231,6 +231,9 @@ func (h selfRevokeSetHandler) serve(w http.ResponseWriter, r *http.Request, cook
 	if result.CommandID != "" {
 		q := result.Recovery
 		if result.CommandID != input.CommandID || q.CommandID != input.CommandID || q.TenantID != input.TenantID || q.UserID != actor || q.ActorID != identity.ActorID(actor) || q.ActorKind != authorization.SubjectUser || q.OperationID != h.operation || q.RecordID != input.CurrentSessionID || q.LinkMode != 0 || q.AnonymousFlowID != "" {
+			// An answer that names a command but does not match the original
+			// may still have committed it, so its outcome is unknown.
+			out.CommandID, out.CommitOutcome = input.CommandID, logoutOutcome(identity.CommitOutcomeUnknown)
 			send(503, "unavailable")
 			return
 		}

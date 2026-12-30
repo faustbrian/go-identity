@@ -24,6 +24,7 @@ type revokeSetScript struct {
 	ipErr, subjectErr                 error
 	admit                             func(context.Context, func(context.Context, identity.UserID) error) error
 	result                            func(sessionhttp.SelfRevokeSetInput) (session.RevokeSetResult, error)
+	sent, claimed                     identity.CommandID
 }
 
 func (*revokeSetScript) Configured() bool { return true }
@@ -137,6 +138,27 @@ func TestSelfRevokeSetAnswersEachLimiterAdmissionAndOutcome(t *testing.T) {
 				return revokeSetOutcome(in, identity.CommitOutcomeNotCommitted), nil
 			}
 		}, 503, `{"commandID":"ID","commitOutcome":"not_committed",` + revokeSetRecovery + `,"error":"unavailable"}`, "", 1, 1},
+		// An answer that names a command but not the original may still have
+		// committed it, so it never reads as nothing having happened.
+		{"recovery for another tenant", func(s *revokeSetScript) {
+			s.result = func(in sessionhttp.SelfRevokeSetInput) (session.RevokeSetResult, error) {
+				out := revokeSetOutcome(in, identity.CommitOutcomeCommitted)
+				out.Recovery.TenantID = "tenant-b"
+				return out, nil
+			}
+		}, 503, `{"commandID":"ID","commitOutcome":"unknown","error":"unavailable"}`, "", 1, 1},
+		{"another command", func(s *revokeSetScript) {
+			s.result = func(in sessionhttp.SelfRevokeSetInput) (session.RevokeSetResult, error) {
+				out := revokeSetOutcome(in, identity.CommitOutcomeCommitted)
+				other, err := identity.NewCommandID()
+				if err != nil {
+					return session.RevokeSetResult{}, err
+				}
+				out.CommandID, out.Recovery.CommandID = other, other
+				s.claimed, s.sent = other, in.CommandID
+				return out, nil
+			}
+		}, 503, `{"commandID":"ID","commitOutcome":"unknown","error":"unavailable"}`, "", 1, 1},
 		{"freshness required", func(s *revokeSetScript) {
 			s.result = func(sessionhttp.SelfRevokeSetInput) (session.RevokeSetResult, error) {
 				return session.RevokeSetResult{}, session.ErrFreshnessRequired
@@ -148,6 +170,9 @@ func TestSelfRevokeSetAnswersEachLimiterAdmissionAndOutcome(t *testing.T) {
 			tc.script(s)
 			w := httptest.NewRecorder()
 			revokeSetHandler(t, revokeSetConfig(t, s), false).ServeHTTP(w, selfRevokeSetRequest(false, false))
+			if s.claimed != "" && (strings.Contains(w.Body.String(), string(s.claimed)) || !strings.Contains(w.Body.String(), `"commandID":"`+string(s.sent)+`"`)) {
+				t.Fatalf("ambiguous answer did not name only the original command: %s", w.Body.String())
+			}
 			if w.Code != tc.status || commandIDs(w.Body.String()) != tc.body || w.Header().Get("Retry-After") != tc.retry || s.ipCalls != 1 || s.ownerCalls != tc.owner || s.subjectCalls != tc.subject || len(w.Header().Values("Set-Cookie")) != 0 {
 				t.Fatalf("status=%d retry=%q ip=%d owner=%d subject=%d body=%s", w.Code, w.Header().Get("Retry-After"), s.ipCalls, s.ownerCalls, s.subjectCalls, w.Body.String())
 			}
