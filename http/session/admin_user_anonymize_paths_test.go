@@ -101,3 +101,54 @@ func TestAdminUserAnonymizeRefusesEachStage(t *testing.T) {
 		})
 	}
 }
+
+// anonymizeAfterDeadline admits under a bounded context of its own and, when
+// wait is set, returns only once that admitted deadline has passed, with an
+// unbound result and err: an owner whose answer arrives after the window.
+type anonymizeAfterDeadline struct {
+	*anonymizeNative
+	wait bool
+	err  error
+}
+
+func (n anonymizeAfterDeadline) AnonymizeUserWithAdmission(ctx context.Context, _ sessionhttp.AdminUserAnonymizeInput, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
+	n.calls++
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if err := admit(bounded, n.actor); err != nil {
+		return identity.CommandResult{}, err
+	}
+	if n.wait {
+		<-bounded.Done()
+	}
+	return identity.CommandResult{}, n.err
+}
+
+// After the admitted deadline, an answer the owner cannot back is unknown,
+// never a definite refusal: the owner may have committed. Within the window
+// the same typed refusal is a definite 403 with nothing committed.
+func TestAdminUserAnonymizeUnboundAnswerAfterAdmittedDeadlineIsUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		wait   bool
+		err    error
+		status int
+		body   string
+	}{
+		{"typed refusal after the deadline", true, identity.ForbiddenError{}, 503, `{"commitOutcome":"unknown","error":"unavailable"}`},
+		{"no answer after the deadline", true, nil, 503, `{"commitOutcome":"unknown","error":"unavailable"}`},
+		{"typed refusal within the window", false, identity.ForbiddenError{}, 403, `{"commitOutcome":"none","error":"denied"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, _, c := anonymizeFixture(t)
+			c.Native = anonymizeAfterDeadline{anonymizeNative: n, wait: tc.wait, err: tc.err}
+			f, err := sessionhttp.NewAdminUserAnonymizeFeature(c)
+			h := featureHandler(t, f, err)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, anonymizeRequest(anonymizeBody).WithContext(t.Context()))
+			if w.Code != tc.status || strings.TrimSuffix(w.Body.String(), "\n") != tc.body || n.calls != 1 || len(w.Header().Values("Set-Cookie")) != 0 {
+				t.Fatalf("status=%d owner=%d body=%s", w.Code, n.calls, w.Body.String())
+			}
+		})
+	}
+}
