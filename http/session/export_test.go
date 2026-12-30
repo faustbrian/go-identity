@@ -43,6 +43,15 @@ func SetPrivacyExportCancelResponseStep(step func()) (restore func()) {
 	return func() { privacyExportCancelResponseStep = previous }
 }
 
+// SetLocalePreferenceDecodedStep replaces the step that runs after a locale
+// preference write decodes and returns a function restoring it. Tests that
+// use it must not run in parallel.
+func SetLocalePreferenceDecodedStep(step func()) (restore func()) {
+	previous := localePreferenceDecodedStep
+	localePreferenceDecodedStep = step
+	return func() { localePreferenceDecodedStep = previous }
+}
+
 // AuthenticateGuest resolves r's tenant through network and runs the guest
 // admission for credential against guests, reporting whether the guest was
 // recognized.

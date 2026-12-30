@@ -238,6 +238,7 @@ func (h localePreferenceSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 		writeLocalePreferenceError(w, status, code)
 		return
 	}
+	localePreferenceDecodedStep()
 	if ctx.Err() != nil {
 		writeLocalePreferenceError(w, 503, "unavailable")
 		return
@@ -307,6 +308,11 @@ func (h localePreferenceSetHandler) decode(r *http.Request) (LocalePreferenceSet
 	}
 	return LocalePreferenceSetInput{Bearer: bearer, CSRF: proof, CommandID: command, Locale: locale, NoticeVersion: notice, ExpectedVersion: expected}, facts, nil
 }
+
+// localePreferenceDecodedStep runs just after a write decodes and before the
+// request's context is checked again. It does nothing in production; tests
+// replace it to end the request inside that window.
+var localePreferenceDecodedStep = func() {}
 
 func localePreferenceRoute(w http.ResponseWriter, r *http.Request, method string) bool {
 	if r == nil || r.URL == nil {
