@@ -184,7 +184,11 @@ func handleBearerIssue(w http.ResponseWriter, ctx context.Context, c BearerIssue
 		return
 	}
 	now := c.Now()
-	if ctx.Err() != nil || now.IsZero() || !out.NoStore || out.Transport != c.Transport || !now.Before(out.ExpiresAt) || out.ExpiresAt.Year() < 0 || out.ExpiresAt.Year() > 9999 {
+	// The expiry is delivered in UTC, so its UTC year must stay within 0 through
+	// 9999: a value inside that range only in its own zone would format as an
+	// invalid RFC 3339 header or fail to encode.
+	expires := out.ExpiresAt.UTC()
+	if ctx.Err() != nil || now.IsZero() || !out.NoStore || out.Transport != c.Transport || !now.Before(out.ExpiresAt) || expires.Year() < 0 || expires.Year() > 9999 {
 		rejectBearerIssue(w, identityhttp.ErrUnavailable)
 		return
 	}

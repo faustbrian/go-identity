@@ -427,3 +427,44 @@ func TestBearerIssueHTTPRequiresExplicitValidComposition(t *testing.T) {
 		}
 	}
 }
+
+// An expiry inside years 0 through 9999 only in its own zone leaves that range
+// in UTC, where it is delivered, so it is refused before the bearer is shown.
+func TestBearerIssueHTTPRefusesAnExpiryOutsideUTCYears(t *testing.T) {
+	for _, transport := range []session.BearerTransport{session.BearerTransportBody, session.BearerTransportResponseHeader} {
+		for name, expires := range map[string]time.Time{
+			"after year 9999": time.Date(9999, 12, 31, 23, 0, 0, 0, time.FixedZone("west", -5*3600)),
+			"before year 0":   time.Date(0, 1, 1, 1, 0, 0, 0, time.FixedZone("east", 5*3600)),
+		} {
+			t.Run(string(transport)+"/"+name, func(t *testing.T) {
+				c, _ := bearerIssueConfig(t, transport)
+				token, err := session.NewToken(32)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bearer, err := session.NewBearerIssueToken(token)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if name == "before year 0" {
+					c.Now = func() time.Time { return expires.Add(-time.Hour) }
+				}
+				c.Issue = func(context.Context, identityhttp.NetworkFacts, session.BearerIssueRequest) (session.BearerIssueResult, error) {
+					return session.BearerIssueResult{Bearer: bearer, ExpiresAt: expires, NoStore: true, Transport: transport}, nil
+				}
+				w := httptest.NewRecorder()
+				bearerIssueRouter(t, c).ServeHTTP(w, bearerIssueRequest(`{"continuation":"`+strings.Repeat("c", 32)+`"}`))
+				assertBearerIssueProtected(t, w)
+				if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable"}`+"\n" ||
+					w.Header().Get("X-Identity-Session-Bearer") != "" || w.Header().Get("X-Identity-Session-Bearer-Expires-At") != "" {
+					t.Fatalf("status=%d headers=%v body=%s", w.Code, w.Header(), w.Body.String())
+				}
+				// The refusal precedes the one-time reveal, so the bearer is
+				// still unrevealed.
+				if _, err := bearer.Reveal(); err != nil {
+					t.Fatal("the refused bearer was revealed before the refusal", err)
+				}
+			})
+		}
+	}
+}

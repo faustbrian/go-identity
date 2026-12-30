@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Bearer issuance refuses, with 503 `unavailable` and before revealing
+  the bearer, an owner expiry whose UTC year falls outside 0 through
+  9999. Such an expiry passed in its own zone, then was delivered as an
+  invalid RFC 3339 header or failed to encode after the one-time
+  reveal.
+
 - Durable last-login-method opt-in, clear and withdraw answer an owner
   command result the transport cannot bind to the request with 503
   commitOutcome `unknown` instead of a bare `unavailable`, without
