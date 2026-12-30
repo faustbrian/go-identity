@@ -54,6 +54,14 @@ func testSecurityKeyCompletionRefusals(t *testing.T, ctx context.Context, pool *
 	otherKey, _ := session.NewDigestKey(digest.KeyVersion, bytes.Repeat([]byte{0xa8}, 32))
 	otherProfile := c.Profile
 	otherProfile.PolicyNamespace = "other-namespace"
+	lastLoginPolicy := func(methods ...session.LoginMethodID) *session.LastLoginMethodPolicy {
+		t.Helper()
+		out, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{Namespace: "application", NoticeVersion: "explicit-v1", Methods: methods, Retention: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &out
+	}
 	for name, mutate := range map[string]func(*SecurityKeyContinuationsConfig){
 		"two lanes for one action": func(x *SecurityKeyContinuationsConfig) { x.Lanes = []SecurityKeyContinuationLane{lane, lane} },
 		"unknown lane effect": func(x *SecurityKeyContinuationsConfig) {
@@ -69,12 +77,31 @@ func testSecurityKeyCompletionRefusals(t *testing.T, ctx context.Context, pool *
 		"an extra flow key": func(x *SecurityKeyContinuationsConfig) {
 			x.CookieKeys = map[uint32]session.DigestKey{digest.KeyVersion: c.FlowKeys[0], digest.KeyVersion + 1: otherKey}
 		},
+		// Only the email/password lane records last login, and only under a
+		// policy that allows security-key.
+		"last login on a phone lane": func(x *SecurityKeyContinuationsConfig) {
+			phone := lane
+			phone.Action, phone.Effect, phone.LastLoginMethod = "identity.phone.password-signin", SecurityKeyPhonePasswordEffect, lastLoginPolicy("password", "security-key")
+			x.Lanes = []SecurityKeyContinuationLane{phone}
+		},
+		"last login without security-key": func(x *SecurityKeyContinuationsConfig) {
+			recorded := lane
+			recorded.LastLoginMethod = lastLoginPolicy("password", "totp")
+			x.Lanes = []SecurityKeyContinuationLane{recorded}
+		},
 	} {
 		candidate := continuationsConfig
 		mutate(&candidate)
 		if got, err := NewSecurityKeyContinuations(pool, candidate); got != nil || err == nil {
 			t.Fatal("continuations composed with", name)
 		}
+	}
+	recorded := continuationsConfig
+	recordedLane := lane
+	recordedLane.LastLoginMethod = lastLoginPolicy("password", "security-key")
+	recorded.Lanes = []SecurityKeyContinuationLane{recordedLane}
+	if got, err := NewSecurityKeyContinuations(pool, recorded); got == nil || err != nil {
+		t.Fatal("an email/password lane refused a policy that allows security-key", err)
 	}
 	continuations, err := NewSecurityKeyContinuations(pool, continuationsConfig)
 	if err != nil {

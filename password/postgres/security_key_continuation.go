@@ -288,6 +288,11 @@ type SecurityKeyContinuationLane struct {
 	IssuerURL string
 	Issuer    capabilitypg.IssuerConfig
 	Effect    SecurityKeyLaneEffect
+	// LastLoginMethod, when set, records an advisory "security-key"
+	// observation for each completed email/password session of the lane in
+	// its completion transaction. The policy must allow "security-key"; only
+	// SecurityKeyPasswordEffect selects it. Consent stays required.
+	LastLoginMethod *session.LastLoginMethodPolicy
 }
 
 // SecurityKeyContinuationsConfig is the password flow custody every lane
@@ -333,6 +338,15 @@ func NewSecurityKeyContinuations(pool *database.Pool, c SecurityKeyContinuations
 			constructor = sessionpg.NewMFAPhonePasswordSecurityKeyCompletionEffect
 		default:
 			return nil, invalid
+		}
+		if l.LastLoginMethod != nil {
+			if l.Effect != SecurityKeyPasswordEffect {
+				return nil, invalid
+			}
+			policy := *l.LastLoginMethod
+			constructor = func(c sessionpg.Config, p sessionpg.IdentifierAdmissionConfig) (*sessionpg.MFASecurityKeyCompletionEffect, error) {
+				return sessionpg.NewMFAPasswordSecurityKeyCompletionEffectWithLastLoginMethod(c, p, policy)
+			}
 		}
 		effect, err := constructor(c.Session, c.Profile)
 		if err != nil {

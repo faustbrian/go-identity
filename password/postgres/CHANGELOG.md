@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `SecurityKeyContinuationLane` gains `LastLoginMethod`. When set on a
+  `SecurityKeyPasswordEffect` lane, each completed email/password
+  security-key session records an advisory `security-key` last-login
+  observation in its completion transaction; other effects refuse it.
+
 - `FactorRemovalRecoverySource` admits security-key disable (disable schema
   `mfa-security-key-disable`) with the same one/all target rule as TOTP and
   OTP disable.
