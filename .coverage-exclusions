@@ -170,3 +170,9 @@ http/session/signout.go:accountSetSlotDeletion@ca5d61ab+2#7623df2c.2  NewCookieP
 http/session/signout.go:sendSignOut@8218388e+6#801b953e  json.Marshal of SignOutResponse cannot fail: it holds strings, booleans and a pointer to a struct of strings and integers
 http/session/cookie_label_update.go:cookieLabelHandler.decode@9888e376+2#276a3e3d.6  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned
 http/session/cookie_label_update.go:writeCookieLabel@fe608ca3+3#83bae0ec  json.Marshal of cookieLabelResponse cannot fail: strings, an unsigned version, booleans and device times adminSessionListInstant keeps within years 1 through 9999
+http/session/get.go:NewGetHandlerWithMiddleware@8f6d3701+3#fe5f9d9c.2  an authenticated result's Session already passed Bindings inside session.SessionService.Get, so it cannot fail here
+http/session/get.go:NewGetHandlerWithMiddleware@8f6d3701+3#fe5f9d9c.6  json.Marshal of GetResponse cannot fail, and GET caps enrichment values and field names at 1024 bytes each, so even six-byte JSON escapes and the bounded session fields stay below 16 KiB
+http/session/get.go:authenticateSessionWithReader@7f7eeb87+2#167c5583.1  a guest is selected only when Anonymous is configured and its cookie was found, which also sets present
+http/session/get.go:authenticateSessionWithReader@7f7eeb87+2#167c5583.4  AnonymousSessionService.Get recognizes only a session session.SessionService.Get matched to the request tenant
+http/session/get.go:authenticateSessionWithReader@7f7eeb87+2#167c5583.7  session.SessionService.Get authenticates only a session whose bindings match the request tenant
+http/session/get.go:serveSessionCookiesChecked@dff1f630+2#543016aa  no caller writes through ReadFrom after a refusal: handlers with a delivery check write through Write, the pipeline refuses middleware writes after the handler, and before the handler no validity check can refuse
