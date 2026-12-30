@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	passkeyhttp "github.com/faustbrian/go-identity/http/passkey"
@@ -80,7 +79,7 @@ func proveReferencePasskeyTOTPHTTPDeletion(t *testing.T, ctx context.Context, f 
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := map[string]any{"commandID": command, "preAuthID": flowID, "challengeID": child.ID, "factorID": factor, "token": proof, "code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": c.Passkey.Flow.CallbackURL, "trustDevice": false}
+		body := map[string]any{"commandID": command, "preAuthID": flowID, "challengeID": child.ID, "factorID": factor, "token": proof, "code": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "callbackURL": c.Passkey.Flow.CallbackURL, "trustDevice": false}
 		out := request("/v1/mfa/totp-verify", body, cookies, "passkey", "", origin)
 		var result struct {
 			SignedIn  bool   `json:"signedIn"`

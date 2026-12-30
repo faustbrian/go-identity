@@ -196,7 +196,7 @@ func proveReferencePasskeyTOTPHTTPS(t *testing.T, ctx context.Context, f liveSto
 	}
 	before := observe()
 	command, _ := identity.NewCommandID()
-	completion := map[string]any{"commandID": command, "preAuthID": original.FlowID, "challengeID": child.ID, "factorID": factor, "token": proof, "code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": c.Passkey.Flow.CallbackURL, "trustDevice": false}
+	completion := map[string]any{"commandID": command, "preAuthID": original.FlowID, "challengeID": child.ID, "factorID": factor, "token": proof, "code": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "callbackURL": c.Passkey.Flow.CallbackURL, "trustDevice": false}
 	deny := func(name, variant, trusted string, selected []*http.Cookie, want int) {
 		t.Helper()
 		out := request("/v1/mfa/totp-verify", completion, selected, variant, "", trusted)
@@ -258,7 +258,7 @@ func proveReferencePasskeyTOTPHTTPS(t *testing.T, ctx context.Context, f liveSto
 		t.Fatal("wrong TOTP HTTP code effects", bad.status)
 	}
 	completion["commandID"], _ = identity.NewCommandID()
-	completion["code"] = passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second))
+	completion["code"] = referenceNextTOTPCode(t, ctx, f.pool, factor, secret)
 	issued := request("/v1/mfa/totp-verify", completion, cookies, "passkey", "", origin)
 	var result struct {
 		SignedIn  bool   `json:"signedIn"`

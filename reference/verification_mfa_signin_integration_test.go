@@ -407,7 +407,7 @@ func proveReferenceVerificationMFASignin(t *testing.T, ctx context.Context, f li
 	caller.CorrelationID = string(id)
 	caller.Request.Action = "identity.mfa.totp-verify"
 	caller.Request.Resource = authorization.Resource{Type: "identity.mfa-continuation", ID: authorization.ResourceID(scope.ID)}
-	code, err := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)))
+	code, err := proofauth.NewOneTimeCode(referenceNextTOTPCode(t, ctx, f.pool, factor, secret))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,11 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha1" // #nosec G505 -- RFC 6238 test vector algorithm, not a security boundary.
-	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -303,14 +299,7 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 		t.Fatal("the second signin did not commit its own continuation", otherOut.StatusCode, string(wire))
 	}
 	code := func(offset int64) string {
-		var step [8]byte
-		binary.BigEndian.PutUint64(step[:], uint64(time.Now().Unix()/30+offset))
-		h := hmac.New(sha1.New, secret)
-		_, _ = h.Write(step[:])
-		digest := h.Sum(nil)
-		at := int(digest[len(digest)-1] & 15)
-		value := (binary.BigEndian.Uint32(digest[at:at+4]) & 0x7fffffff) % 1000000
-		return fmt.Sprintf("%06d", value)
+		return passwordMFAFixtureCode(secret, time.Now().Add(time.Duration(offset)*30*time.Second))
 	}
 	verifyWith := func(command, variant, value, flowID, challengeID, proof string) (*http.Response, []byte) {
 		t.Helper()

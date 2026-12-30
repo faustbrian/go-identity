@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"testing"
-	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
@@ -55,7 +54,7 @@ func proveReferenceCaptchaTOTPCompletion(t *testing.T, ctx context.Context, f li
 		t.Fatal(err)
 	}
 	body, err := json.Marshal(map[string]any{"commandID": command, "preAuthID": challenge.flow, "challengeID": challenge.out.ChallengeID, "factorID": factor, "token": challenge.response.Header.Get("X-MFA-Token"),
-		"code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": callback, "trustDevice": false})
+		"code": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "callbackURL": callback, "trustDevice": false})
 	if err != nil {
 		t.Fatal(err)
 	}

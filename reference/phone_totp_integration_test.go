@@ -114,7 +114,7 @@ func proveReferencePhoneTOTP(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("phone comparison issued session before factor", err)
 	}
 	command, _ := identity.NewCommandID()
-	code, err := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().UTC().Add(30*time.Second)))
+	code, err := proofauth.NewOneTimeCode(referenceNextTOTPCode(t, ctx, f.pool, factor, secret))
 	if err != nil {
 		t.Fatal(err)
 	}

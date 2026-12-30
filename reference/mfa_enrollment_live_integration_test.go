@@ -4,12 +4,8 @@ package reference_test
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha1"
 	"encoding/base32"
-	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -377,14 +373,7 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	if f.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now) != nil {
 		t.Fatal("native comparison time unavailable")
 	}
-	var counter [8]byte
-	binary.BigEndian.PutUint64(counter[:], uint64(now.Unix()/30))
-	mac := hmac.New(sha1.New, secret)
-	_, _ = mac.Write(counter[:])
-	digest := mac.Sum(nil)
-	defer clear(digest)
-	offset := digest[len(digest)-1] & 15
-	code := fmt.Sprintf("%06d", (binary.BigEndian.Uint32(digest[offset:offset+4])&0x7fffffff)%1000000)
+	code := passwordMFAFixtureCode(secret, now)
 	command, _ = identity.NewCommandID()
 	confirmBody, _ := json.Marshal(map[string]any{"commandID": command, "factorID": pending.Enrollment.ID, "code": code})
 	defer clear(confirmBody)

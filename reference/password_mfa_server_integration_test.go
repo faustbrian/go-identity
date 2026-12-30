@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	database "github.com/faustbrian/go-postgres"
 )
 
 func TestReferenceServerHTTPPasswordTOTPFromRealEnrollment(t *testing.T) {
@@ -64,6 +66,42 @@ func configureReferencePasswordMFA(t *testing.T, c *reference.StoreConfiguration
 	counters.PolicyVersion = admitted.PolicyVersion
 	c.PasswordSignin.TOTP = &reference.PasswordTOTPConfiguration{MaximumDuration: c.OTP.Timeout, ConfigurationID: "reference-password-totp-v1", PolicyID: "password-totp", Counters: counters, RiskKeys: c.OTP.RiskKeys, ComparisonKey: [32]byte{188}, ComparisonKeyVersion: 1, ActiveEnvelopeKeyID: "issue-envelope"}
 	c.HTTPMFA = &reference.HTTPMFAConfiguration{PasswordTOTPVerify: true, ActorID: c.HTTPPasswordSignin.ActorID, PolicyRevision: c.HTTPPasswordSignin.PolicyRevision, VerificationNamespace: "reference-password-totp-http", VerificationKey: [32]byte{189}}
+}
+
+// referenceNextTOTPCode returns the factor's code for the step after the
+// current one on database time, the clock the verifier compares against;
+// the configured one-step skew admits it for the whole current step, so a
+// request that crosses a 30s boundary still lands inside the window. When the
+// factor already used that step, it waits outside protected SQL until the
+// database clock passes the last used step, so the code is never a replay.
+// Native skew, replay state and clocks stay unchanged.
+func referenceNextTOTPCode(t *testing.T, ctx context.Context, pool *database.Pool, factor mfa.FactorID, secret []byte) string {
+	t.Helper()
+	for {
+		var now time.Time
+		var previous *string
+		if err := pool.Raw().QueryRow(ctx, `SELECT clock_timestamp(),last_step::text FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(factor)).Scan(&now, &previous); err != nil {
+			t.Fatal("actual enrolled factor replay state unavailable", err)
+		}
+		next := now.Unix()/30 + 1
+		if previous == nil {
+			return passwordMFAFixtureCode(secret, time.Unix(next*30, 0))
+		}
+		last, err := strconv.ParseInt(*previous, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next > last {
+			return passwordMFAFixtureCode(secret, time.Unix(next*30, 0))
+		}
+		timer := time.NewTimer(time.Unix(last*30, 0).Add(100 * time.Millisecond).Sub(now))
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			t.Fatal("genuine factor proof did not reach a later replay period", ctx.Err())
+		}
+	}
 }
 
 func passwordMFAFixtureCode(secret []byte, at time.Time) string {
@@ -211,7 +249,7 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		f.usernamePrimaryRecovery(challenge, cookies)
 	}
 	command, _ := identity.NewCommandID()
-	code := passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second))
+	code := referenceNextTOTPCode(t, ctx, f.pool, factor, secret)
 	body := map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": factor, "token": proof, "code": code, "callbackURL": origin + "/reset", "trustDevice": false}
 	body["trustDevice"] = trustedDevice.requested()
 	if method == "username" {

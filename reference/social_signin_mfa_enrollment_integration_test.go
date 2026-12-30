@@ -4,12 +4,8 @@ package reference_test
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha1" // #nosec G505 -- RFC 6238 TOTP, not a security boundary in this test.
 	"encoding/base32"
-	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -128,13 +124,7 @@ func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features ref
 	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
 		t.Fatal(err)
 	}
-	var step [8]byte
-	binary.BigEndian.PutUint64(step[:], uint64(now.Unix()/30-1))
-	mac := hmac.New(sha1.New, secret)
-	_, _ = mac.Write(step[:])
-	digest := mac.Sum(nil)
-	at := digest[len(digest)-1] & 15
-	code := fmt.Sprintf("%06d", (binary.BigEndian.Uint32(digest[at:at+4])&0x7fffffff)%1000000)
+	code := passwordMFAFixtureCode(secret, now.Add(-30*time.Second))
 	confirmCommand, _ := identity.NewCommandID()
 	var activated struct {
 		Activated     bool

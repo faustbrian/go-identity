@@ -448,32 +448,7 @@ func (p *referenceTrustedDeviceRevokeFixture) stepUp(t *testing.T, ctx context.C
 
 func referenceTrustedDeviceRevokeNextCode(t *testing.T, ctx context.Context, stores liveStores, factor mfa.FactorID, secret []byte) string {
 	t.Helper()
-	for {
-		var now time.Time
-		var previous *string
-		if err := stores.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp(),last_step::text FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(factor)).Scan(&now, &previous); err != nil {
-			t.Fatal("actual enrolled factor replay state unavailable", err)
-		}
-		if previous == nil {
-			return passwordMFAFixtureCode(secret, now.Add(30*time.Second))
-		}
-		last, err := strconv.ParseInt(*previous, 10, 64)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if now.Unix()/30+1 > last {
-			return passwordMFAFixtureCode(secret, now.Add(30*time.Second))
-		}
-		// Wait outside protected SQL for the next genuinely admissible period.
-		// Neither native skew/replay policy nor the database clock is modified.
-		timer := time.NewTimer(time.Unix(last*30, 0).Add(100 * time.Millisecond).Sub(now))
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			t.Fatal("genuine factor proof did not reach a later replay period", ctx.Err())
-		}
-	}
+	return referenceNextTOTPCode(t, ctx, stores.pool, factor, secret)
 }
 
 func referenceTrustedDeviceRevokeCaller(user identity.UserID, action authorization.Action) authorization.DecisionContext {

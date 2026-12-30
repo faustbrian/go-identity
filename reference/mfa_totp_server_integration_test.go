@@ -4,12 +4,8 @@ package reference_test
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha1"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -136,15 +132,7 @@ func proveReferenceTOTPCompletion(t *testing.T, ctx context.Context, f liveStore
 	}
 	var codeWire string
 	code := func() proofauth.OneTimeCode {
-		var step [8]byte
-		binary.BigEndian.PutUint64(step[:], uint64(time.Now().Unix()/30))
-		h := hmac.New(sha1.New, secret)
-		_, _ = h.Write(step[:])
-		digest := h.Sum(nil)
-		offset := int(digest[len(digest)-1] & 15)
-		value := (binary.BigEndian.Uint32(digest[offset:offset+4]) & 0x7fffffff) % 1000000
-		clear(digest)
-		codeWire = fmt.Sprintf("%06d", value)
+		codeWire = passwordMFAFixtureCode(secret, time.Now())
 		out, err := proofauth.NewOneTimeCode(codeWire)
 		if err != nil {
 			t.Fatal(err)

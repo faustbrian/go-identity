@@ -488,7 +488,7 @@ func proveReferenceFactorReplacementBegin(t *testing.T, ctx context.Context, f l
 	confirmCaller := caller
 	confirmCaller.Request.Action = "identity.mfa.totp-verify"
 	confirmCommand, _ := identity.NewCommandID()
-	codeWire := passwordMFAFixtureCode(secret, time.Now())
+	codeWire := referenceNextTOTPCode(t, ctx, f.pool, out.Factor.ID, secret)
 	code, _ := proofauth.NewOneTimeCode(codeWire)
 	confirmRequest := mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: confirmCommand, FactorID: out.Factor.ID, Code: code, Caller: confirmCaller, Origin: origin, Network: r.Network, Enrollment: &mfa.TOTPEnrollmentConfirmation{Session: r.Session, CSRFToken: csrf}}
 	confirmationBearer, confirmationCSRF := bearer, csrfWire
@@ -982,7 +982,7 @@ func proveReplacementPasswordLogin(t *testing.T, ctx context.Context, f liveStor
 	clear(data)
 	challengeToken = response.Header.Get("X-MFA-Token")
 	command, _ := identity.NewCommandID()
-	body := map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": factor, "token": challengeToken, "code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": origin + "/reset", "trustDevice": false}
+	body := map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": factor, "token": challengeToken, "code": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "callbackURL": origin + "/reset", "trustDevice": false}
 	owner, ownerErr := features.PasswordTOTP()
 	source, ok := owner.(interface {
 		TotpVerificationRateSource(context.Context, mfa.TotpVerifyRequest) (identity.UserID, string, time.Duration, error)

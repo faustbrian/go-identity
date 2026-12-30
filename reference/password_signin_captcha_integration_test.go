@@ -785,7 +785,7 @@ func (j *referenceSigninCaptchaJourney) proveLastLoginTOTP(t *testing.T, ctx con
 		t.Fatal(err)
 	}
 	body := map[string]any{"commandID": command, "preAuthID": challenge.flow, "challengeID": challenge.out.ChallengeID, "factorID": factor, "token": challenge.response.Header.Get("X-MFA-Token"),
-		"code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": origin + "/reset", "trustDevice": false}
+		"code": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "callbackURL": origin + "/reset", "trustDevice": false}
 	response, wire := invoke(http.MethodPost, "/v1/mfa/totp-verify", body, "", "", challenge.cookies)
 	if response.StatusCode != http.StatusOK || !bytes.Contains(wire, []byte(`"signedIn":true`)) {
 		t.Fatal("TOTP completion of a CAPTCHA-verified challenge failed", response.StatusCode, string(wire))

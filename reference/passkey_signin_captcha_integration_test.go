@@ -346,7 +346,7 @@ func (j *referencePasskeySigninCaptchaJourney) proveHTTPS(t *testing.T, ctx cont
 		if err != nil {
 			t.Fatal(err)
 		}
-		completion := map[string]any{"commandID": childCommand, "preAuthID": original.FlowID, "challengeID": result.ChallengeID, "factorID": factor, "token": signed.header.Get("X-MFA-Token"), "code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": c.Passkey.Flow.CallbackURL, "trustDevice": false}
+		completion := map[string]any{"commandID": childCommand, "preAuthID": original.FlowID, "challengeID": result.ChallengeID, "factorID": factor, "token": signed.header.Get("X-MFA-Token"), "code": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "callbackURL": c.Passkey.Flow.CallbackURL, "trustDevice": false}
 		signed = request(http.MethodPost, "/v1/mfa/totp-verify", completion, cookies, "", "passkey")
 		if signed.status != 200 || json.Unmarshal(signed.body, &result) != nil || !result.SignedIn || result.CommitOutcome != "committed" {
 			t.Fatal("selected CAPTCHA primary could not complete real TOTP", signed.status)

@@ -319,7 +319,7 @@ func proveReferencePhonePasswordReset(t *testing.T, ctx context.Context, f liveS
 	}
 	completed, _ := identity.NewCommandID()
 	completionRisk, _ := identity.NewCommandID()
-	body := map[string]any{"commandID": completed, "riskIssuanceCommandID": completionRisk, "flowID": flow.FlowID, "token": uri.Query().Get("token"), "phoneCode": code, "totpCode": passwordMFAFixtureCode(secret, time.Now().UTC().Add(30*time.Second)), "newPassword": referencePhoneResetPassword}
+	body := map[string]any{"commandID": completed, "riskIssuanceCommandID": completionRisk, "flowID": flow.FlowID, "token": uri.Query().Get("token"), "phoneCode": code, "totpCode": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "newPassword": referencePhoneResetPassword}
 	readProtected := func() (string, string, int, int) {
 		t.Helper()
 		var version, step string

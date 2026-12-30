@@ -259,7 +259,7 @@ func proveReferencePasskeyTOTP(t *testing.T, ctx context.Context, f liveStores, 
 		t.Fatal("selected real passkey TOTP owner unavailable", err)
 	}
 	command, _ := identity.NewCommandID()
-	code, _ := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)))
+	code, _ := proofauth.NewOneTimeCode(referenceNextTOTPCode(t, ctx, f.pool, factor, secret))
 	request := mfa.TotpVerifyRequest{TenantID: otpTenant, CommandID: command, ChallengeID: mfa.ChallengeID(challenge.Challenge.ID), FactorID: factor, Proof: challenge.Challenge.Proof, Code: code, PreAuthID: input.FlowID, Cookie: auth.NewBearerCredential(cookie), Origin: input.Origin, Callback: c.Passkey.Flow.CallbackURL, Network: input.Network, Device: input.Device, Caller: authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: authorization.ResourceID(challenge.Challenge.ID)}}}}
 	if request.Validate() != nil {
 		t.Fatal("real native completion fixture is structurally invalid")

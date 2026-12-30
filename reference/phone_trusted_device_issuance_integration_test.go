@@ -85,7 +85,7 @@ func proveReferencePhoneTrustedDeviceIssuance(t *testing.T, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().UTC().Add(30*time.Second)))
+	code, err := proofauth.NewOneTimeCode(referenceNextTOTPCode(t, ctx, stores.pool, factor, secret))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ CREATE CONSTRAINT TRIGGER reference_phone_device_commit_failure
 	request.Caller = primary.Caller.Clone()
 	request.Caller.Request.Action = "identity.mfa.totp-verify"
 	request.Origin, request.Callback, request.Network = primary.Origin, primary.Callback, primary.Network
-	request.Code, err = proofauth.NewOneTimeCode(passwordMFAFixtureCode(secret, time.Now().UTC().Add(30*time.Second)))
+	request.Code, err = proofauth.NewOneTimeCode(referenceNextTOTPCode(t, ctx, stores.pool, request.FactorID, secret))
 	if err != nil {
 		t.Fatal(err)
 	}

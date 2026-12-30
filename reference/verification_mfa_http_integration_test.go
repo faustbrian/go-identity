@@ -141,7 +141,7 @@ func proveReferenceVerificationMFAHTTPS(t *testing.T, ctx context.Context, f liv
 		t.Fatal("HTTP continuation lost original confirmation/scope", err)
 	}
 	id, _ := identity.NewCommandID()
-	completion := map[string]any{"commandID": id, "preAuthID": scope.SourcePreAuthID, "challengeID": scope.ID, "factorID": factor, "token": r.header.Get("X-MFA-Token"), "code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": request.Confirmation.Callback.String(), "trustDevice": false}
+	completion := map[string]any{"commandID": id, "preAuthID": scope.SourcePreAuthID, "challengeID": scope.ID, "factorID": factor, "token": r.header.Get("X-MFA-Token"), "code": referenceNextTOTPCode(t, ctx, f.pool, factor, secret), "callbackURL": request.Confirmation.Callback.String(), "trustDevice": false}
 	assertNoDelivery := func(r response) {
 		t.Helper()
 		if r.err != nil || r.status == http.StatusOK || len(r.cookies) != 0 || r.header.Get("X-CSRF-Token") != "" || r.header.Get("X-MFA-Token") != "" {
