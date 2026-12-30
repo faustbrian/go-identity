@@ -965,6 +965,7 @@ type signupGraphExtensions struct {
 	emailHistoryPrivacyExport          *referenceEmailHistoryPrivacyExportFixture
 	emailDeliveryMetadataExport        *referenceEmailDeliveryMetadataExportFixture
 	phoneHistoryPrivacyExport          *referencePhoneHistoryPrivacyExportFixture
+	emailGenericDeliveryExport         *referenceEmailGenericDeliveryExportFixture
 	auditRetentionPolicyAdmin          bool
 	auditRetentionPolicyHTTP           bool
 	auditLegalHoldHTTP                 bool
@@ -3275,6 +3276,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			fixture.configure(t, &c)
 		}
 		if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
+			fixture.configure(t, &c)
+		}
+		if fixture := extensions.emailGenericDeliveryExport; fixture != nil {
 			fixture.configure(t, &c)
 		}
 		if extensions.phoneVerificationLocale != nil {
@@ -5973,6 +5977,9 @@ END $$`); err != nil {
 	if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f)
 	}
+	if fixture := extensions.emailGenericDeliveryExport; fixture != nil {
+		fixture.install(t, ctx, f)
+	}
 	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil && fixture.eraseAfterAdmission {
 		installReferenceAbortedPasswordChangeCustodyHistory(t, ctx, f, stores, features, fixture.discoverAfterAdmission)
 	}
@@ -7760,6 +7767,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
 				fixture.prove(t, ctx, f, features, c, user, fresh)
+			}
+			if fixture := extensions.emailGenericDeliveryExport; fixture != nil {
+				fixture.prove(t, ctx, f, features, c, workers, messages, client, network.URL, origin, user, fresh)
 			}
 			if fixture := extensions.mfaOTPEnrollmentLocale; fixture != nil && fixture.sms {
 				fixture.proveVerifiedPhone(t, ctx, f, features, workers, client, network.URL, origin, user, fresh, messages)

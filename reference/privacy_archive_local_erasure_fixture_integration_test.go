@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"testing"
@@ -119,6 +121,26 @@ func prepareReferenceLocalErasureArchive(t *testing.T, ctx context.Context, f li
 }
 
 func prepareReferenceStagedPrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor, journalOwners ...string) referenceStagedPrivacyExport {
+	t.Helper()
+	staged, err := stageReferencePrivacyExport(t, ctx, f, features, c, target, artifactTTL, passwordText, evidence, projections, journalOwners, false)
+	if err != nil {
+		t.Fatal("original cookie/password child did not admit its own real export", err)
+	}
+	return staged
+}
+
+// requestRefusedReferencePrivacyExport runs the same genuine export request
+// and returns its refusal, for rows where a projection must refuse the cut.
+func requestRefusedReferencePrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor) error {
+	t.Helper()
+	_, err := stageReferencePrivacyExport(t, ctx, f, features, c, target, time.Hour, "synthetic-registration-password", evidence, projections, nil, true)
+	if err == nil {
+		t.Fatal("the export request was admitted")
+	}
+	return err
+}
+
+func stageReferencePrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor, journalOwners []string, refusal bool) (referenceStagedPrivacyExport, error) {
 	t.Helper()
 	if len(evidence) == 0 || c.PasswordVerification == nil || c.PasswordSignup == nil || c.DurableAdmission == nil || len(target.cookies) != 1 {
 		t.Fatal("staged export requires the original selected PostgreSQL password graph and evidence")
@@ -300,8 +322,14 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	}
 	caller.Request.Action = "identity.privacy-export.request"
 	queued, err := queue.Request(ctx, identity.PrivacyExportRequest{Intent: intent, Proof: issued.Proof, ActorScope: caller})
+	if refusal {
+		if err == nil {
+			return referenceStagedPrivacyExport{}, nil
+		}
+		return referenceStagedPrivacyExport{}, err
+	}
 	if err != nil || queued.CommitOutcome != identity.CommitOutcomeCommitted || queued.Status != identity.PrivacyExportQueued || queued.CommandID != commandID || queued.ExportID == "" {
-		t.Fatal("original cookie/password child did not admit its own real export", err)
+		return referenceStagedPrivacyExport{}, fmt.Errorf("export not admitted: %w", errors.Join(err, errors.New(string(queued.Status))))
 	}
 	retained, err := queueOwner.RecoverPrivacyExport(ctx, intent)
 	if err != nil || retained.Validate() != nil || retained.Outcome != identity.CommitOutcomeCommitted || retained.Binding != intent.Binding || retained.PrivacyExport == nil || retained.PrivacyExport.Snapshot.ExportID != queued.ExportID {
@@ -326,7 +354,7 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil || !valid || leased.Job != job || leased.Generation != 1 || leased.Snapshot.Record().CommandID != commandID || leased.Snapshot.Record().PrivacyEpoch != epoch+1 {
 		t.Fatal("native worker did not claim the original password-origin queue", err)
 	}
-	return referenceStagedPrivacyExport{Intent: intent, Retained: retained, Store: store, Reader: reader, Lease: lease, IdentityRow: identityRow, Registry: registry}
+	return referenceStagedPrivacyExport{Intent: intent, Retained: retained, Store: store, Reader: reader, Lease: lease, IdentityRow: identityRow, Registry: registry}, nil
 }
 
 type referenceStagedPrivacyExport struct {
