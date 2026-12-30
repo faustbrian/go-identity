@@ -372,3 +372,29 @@ func TestBearerAuthorizeHTTPRouterKeepsOriginalInputAndResponseOwnership(t *test
 		}
 	}
 }
+
+// A consumer clock within the continuation's minute of the year-10000 UTC
+// boundary can yield a deadline inside year 9999 only in its own zone. It is
+// refused before the one-time continuation is revealed.
+func TestBearerAuthorizeHTTPRefusesADeadlineOutsideUTCYears(t *testing.T) {
+	c, _ := bearerAuthorizeConfig(t)
+	now := time.Date(9999, 12, 31, 18, 59, 30, 0, time.FixedZone("west", -5*3600))
+	c.Now = func() time.Time { return now }
+	out := bearerAuthorizedResult(t, c)
+	out.Authorization.ExpiresAt = now.Add(30 * time.Second)
+	if out.Authorization.ExpiresAt.Year() != 9999 || out.Authorization.ExpiresAt.UTC().Year() != 10000 {
+		t.Fatal("fixture deadline does not straddle the UTC year boundary")
+	}
+	c.Authorize = func(context.Context, sessionhttp.BearerAuthorizeInput) (sessionhttp.BearerAuthorization, error) {
+		return out, nil
+	}
+	w := httptest.NewRecorder()
+	bearerAuthorizeHandler(t, c).ServeHTTP(w, bearerAuthorizeRequest(bearerAuthorizeBody))
+	assertBearerIssueProtected(t, w)
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable"}`+"\n" {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if _, err := out.Authorization.Continuation.Reveal(); err != nil {
+		t.Fatal("the refused continuation was revealed before the refusal", err)
+	}
+}

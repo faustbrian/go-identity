@@ -287,7 +287,9 @@ func handleBearerAuthorize(w http.ResponseWriter, ctx context.Context, c BearerA
 	expires := out.Authorization.ExpiresAt
 	// REFERENCE_CONFIGURATION.md struct:ref.session.bearer_issuance bounds the
 	// continuation to 60 seconds; HTTP never extends or substitutes that deadline.
-	if ctx.Err() != nil || now.IsZero() || !now.Before(expires) || expires.After(now.Add(time.Minute)) || expires.Year() < 0 || expires.Year() > 9999 {
+	// The deadline is delivered in UTC, so its UTC year must stay within 0
+	// through 9999, or it would fail to encode after the one-time reveal.
+	if ctx.Err() != nil || now.IsZero() || !now.Before(expires) || expires.After(now.Add(time.Minute)) || expires.UTC().Year() < 0 || expires.UTC().Year() > 9999 {
 		rejectBearerIssue(w, identityhttp.ErrUnavailable)
 		return
 	}

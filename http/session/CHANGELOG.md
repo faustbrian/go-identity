@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bearer authorization refuses, before revealing the continuation, an
+  owner deadline whose UTC year falls outside 0 through 9999. Such a
+  deadline passed in its own zone and then failed to encode after the
+  one-time reveal.
+
 - Bearer issuance refuses, with 503 `unavailable` and before revealing
   the bearer, an owner expiry whose UTC year falls outside 0 through
   9999. Such an expiry passed in its own zone, then was delivered as an
