@@ -3,6 +3,7 @@ package postgres
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -41,6 +42,9 @@ func TestNewRepositoryConfigurationEdges(t *testing.T) {
 			return c
 		}, false},
 		"lockout mutations without enforced lockouts": {func() Config { c := lockoutMutationConfig(t); c.EnforceLockouts = false; return c }, false},
+		// Custodies are counted, not deduplicated, so copies reach the bound.
+		"thirty-two captcha custodies":   {func() Config { c := captcha(); c.CaptchaCustody = slices.Repeat(c.CaptchaCustody, 32); return c }, true},
+		"thirty-three captcha custodies": {func() Config { c := captcha(); c.CaptchaCustody = slices.Repeat(c.CaptchaCustody, 33); return c }, false},
 	} {
 		_, err := NewRepository(tc.config())
 		if tc.ok != (err == nil) || !tc.ok && !errors.Is(err, risk.ErrInvalidPolicy) {
@@ -74,8 +78,43 @@ func TestNewRepositoryCaptchaConfigurationChangeEdges(t *testing.T) {
 		"another schema":                        {func() Config { c := base(); c.Schema = "risk_other"; return c }, false},
 	} {
 		_, err := NewRepository(tc.config())
-		if tc.ok != (err == nil) {
+		if tc.ok != (err == nil) || !tc.ok && !errors.Is(err, risk.ErrInvalidPolicy) {
 			t.Fatal("a captcha configuration change edge moved", name, err)
+		}
+	}
+}
+
+// A captcha secret rotation is accepted beside exactly one reviewed
+// custody, and refused beside a site authority.
+func TestNewRepositoryCaptchaSecretRotationEdges(t *testing.T) {
+	site, key, _, currentConfig, nextConfig := secretNativeConfiguration(t)
+	current, err := risk.NewCaptchaEvidenceCustody(currentConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := risk.NewCaptchaEvidenceCustody(nextConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotation, err := NewCaptchaSiteSecretRotation(CaptchaSiteSecretRotationConfig{Authority: site, Current: current, Next: next, EvidenceKeys: []risk.EvidenceKey{key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := func() Config {
+		return Config{Schema: site.config.Schema, PolicyVersion: 3, EvidenceKeys: []risk.EvidenceKey{key}, EnvelopeKeys: map[string][]byte{"wrapping_v1": wrappingKey(1)}, CurrentEnvelopeKey: "wrapping_v1", CaptchaCustody: []risk.CaptchaEvidenceCustody{current}, CaptchaSiteSecretRotation: rotation}
+	}
+	for name, tc := range map[string]struct {
+		config func() Config
+		ok     bool
+	}{
+		"the rotation beside its current custody": {base, true},
+		"a site authority beside the rotation":    {func() Config { c := base(); c.CaptchaSiteAuthority = site; return c }, false},
+		"two custodies":                           {func() Config { c := base(); c.CaptchaCustody = append(c.CaptchaCustody, next); return c }, false},
+		"another schema":                          {func() Config { c := base(); c.Schema = "risk_other"; return c }, false},
+	} {
+		_, err := NewRepository(tc.config())
+		if tc.ok != (err == nil) || !tc.ok && !errors.Is(err, risk.ErrInvalidPolicy) {
+			t.Fatal("a captcha secret rotation edge moved", name, err)
 		}
 	}
 }
