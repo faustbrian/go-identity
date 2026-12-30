@@ -334,8 +334,15 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	if otherOut.StatusCode != 200 || json.Unmarshal(wire, &otherChallenge) != nil || otherChallenge.Status != "mfa_required" || otherProof == "" || otherChallenge.ChallengeID == challenge.ChallengeID {
 		t.Fatal("the second signin did not commit its own continuation", otherOut.StatusCode, string(wire))
 	}
+	// Codes are stepped from database time, the verifier's clock; the
+	// accepted completion takes the factor's next admissible step.
 	code := func(offset int64) string {
-		return passwordMFAFixtureCode(secret, time.Now().Add(time.Duration(offset)*30*time.Second))
+		t.Helper()
+		var now time.Time
+		if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			t.Fatal("database time unavailable", err)
+		}
+		return passwordMFAFixtureCode(secret, now.Add(time.Duration(offset)*30*time.Second))
 	}
 	verifyWith := func(command, variant, value, flowID, challengeID, proof string) (*http.Response, []byte) {
 		t.Helper()
@@ -381,7 +388,7 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	if wrong.StatusCode != http.StatusForbidden || json.Unmarshal(wrongWire, &refused) != nil || refused.SignedIn || refused.Error != "denied" || refused.CommitOutcome != "not_committed" || len(wrong.Cookies()) != 0 || sessions() != before {
 		t.Fatal("a wrong TOTP code was not the generic denial", wrong.StatusCode, string(wrongWire))
 	}
-	done, wire := verify("BwcHBwcHBwcHBwcHBwcHBw", "oauth", code(0))
+	done, wire := verify("BwcHBwcHBwcHBwcHBwcHBw", "oauth", referenceNextTOTPCode(t, ctx, d.PostgreSQL, factor, secret))
 	var signed struct {
 		SignedIn  bool
 		SessionID string

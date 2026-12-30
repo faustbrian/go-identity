@@ -132,7 +132,7 @@ func proveReferenceTOTPCompletion(t *testing.T, ctx context.Context, f liveStore
 	}
 	var codeWire string
 	code := func() proofauth.OneTimeCode {
-		codeWire = passwordMFAFixtureCode(secret, time.Now())
+		codeWire = referenceNextTOTPCode(t, ctx, f.pool, referenceTOTPFactor, secret)
 		out, err := proofauth.NewOneTimeCode(codeWire)
 		if err != nil {
 			t.Fatal(err)
