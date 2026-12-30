@@ -223,3 +223,40 @@ func TestOAuthMFAMethodsFollowComposedCompletions(t *testing.T) {
 		t.Fatal("composed recovery-code completion not selectable", got)
 	}
 }
+
+// An OAuth signin that composes recovery-code completion installs the
+// recovery counter history itself, exactly once, and still exactly once when
+// password recovery already installed it.
+func TestOAuthRecoveryInstallsRecoveryCountersOnce(t *testing.T) {
+	for name, passwordRecovery := range map[string]bool{"oauth recovery only": false, "with password recovery": true} {
+		stores := mfaClockLeadFixture()
+		// Password OTP also installs the recovery counters, so the OAuth-only
+		// graph selects neither.
+		stores.state.features.migrations.passwordRecovery, stores.state.features.migrations.passwordOTP = passwordRecovery, passwordRecovery
+		stores.state.features.passwordTOTP = &magicLinkTOTPService{}
+		if passwordRecovery {
+			stores.state.features.passwordRecovery = &magicLinkTOTPService{}
+		}
+		base, err := stores.migrationCatalog(t.Context())
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if passwordRecovery != slices.ContainsFunc(base, func(h migrationHistory) bool { return h.namespace == "identity_mfa_recovery_counters" }) {
+			t.Fatal("base catalog recovery counters do not follow password recovery:", name)
+		}
+		stores.state.features.socialOAuth = &socialOAuthState{signin: &socialSigninState{sessionSchema: "session_store", totp: &magicLinkTOTPService{}, recovery: &magicLinkTOTPService{}}}
+		catalog, err := stores.socialMFAMigrationCatalog(t.Context(), base)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		count := 0
+		for _, h := range catalog {
+			if h.namespace == "identity_mfa_recovery_counters" {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatal("recovery counter history installs", count, "times:", name)
+		}
+	}
+}

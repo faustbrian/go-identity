@@ -426,13 +426,17 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	if thirdOut.StatusCode != 200 || json.Unmarshal(wire, &thirdChallenge) != nil || thirdChallenge.Status != "mfa_required" || thirdProof == "" || !slices.Contains(thirdChallenge.ChallengeMethods, "recovery-code") {
 		t.Fatal("the recovery signin did not offer a recovery code", thirdOut.StatusCode, string(wire))
 	}
-	recover := func(command, variant string) (*http.Response, []byte) {
+	recoverWith := func(command, variant, code string) (*http.Response, []byte) {
 		t.Helper()
 		headers := map[string]string{}
 		if variant != "" {
 			headers["X-MFA-Variant"] = variant
 		}
-		return post("/v1/mfa/recovery-use", map[string]any{"commandID": command, "preAuthID": thirdFlow.FlowID, "continuationID": thirdChallenge.ChallengeID, "token": thirdProof, "recoveryCode": recoveryCode, "callbackURL": callback}, headers)
+		return post("/v1/mfa/recovery-use", map[string]any{"commandID": command, "preAuthID": thirdFlow.FlowID, "continuationID": thirdChallenge.ChallengeID, "token": thirdProof, "recoveryCode": code, "callbackURL": callback}, headers)
+	}
+	recover := func(command, variant string) (*http.Response, []byte) {
+		t.Helper()
+		return recoverWith(command, variant, recoveryCode)
 	}
 	if missing, _ := recover("CQkJCQkJCQkJCQkJCQkJCQ", ""); missing.StatusCode == http.StatusOK || sessions() != before+1 {
 		t.Fatal("recovery-use without X-MFA-Variant: oauth reached the OAuth owner", missing.StatusCode)
@@ -442,6 +446,23 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	crossed, _ := post("/v1/mfa/recovery-use", map[string]any{"commandID": "DAwMDAwMDAwMDAwMDAwMDA", "preAuthID": flow.FlowID, "continuationID": thirdChallenge.ChallengeID, "token": thirdProof, "recoveryCode": recoveryCode, "callbackURL": callback}, map[string]string{"X-MFA-Variant": "oauth"})
 	if crossed.StatusCode == http.StatusOK || len(crossed.Cookies()) != 0 || sessions() != before+1 {
 		t.Fatal("an OAuth recovery continuation completed with another signin's browser", crossed.StatusCode)
+	}
+	// A wrong, well-formed code is the counted generic denial, never an
+	// outage: a non-200 check alone could hide an unavailable recovery
+	// counter reservation.
+	last := recoveryCode[len(recoveryCode)-1]
+	substitute := recoveryCode[0]
+	if substitute == last {
+		substitute = recoveryCode[strings.IndexFunc(recoveryCode, func(r rune) bool { return byte(r) != last })]
+	}
+	wrongRecovery, wrongWire := recoverWith("Dg4ODg4ODg4ODg4ODg4ODg", "oauth", recoveryCode[:len(recoveryCode)-1]+string(substitute))
+	var recoveryRefused struct {
+		SignedIn      bool
+		CommitOutcome string
+		Error         string
+	}
+	if wrongRecovery.StatusCode != http.StatusForbidden || json.Unmarshal(wrongWire, &recoveryRefused) != nil || recoveryRefused.SignedIn || recoveryRefused.Error != "denied" || recoveryRefused.CommitOutcome != "not_committed" || len(wrongRecovery.Cookies()) != 0 || sessions() != before+1 {
+		t.Fatal("a wrong recovery code was not the generic denial", wrongRecovery.StatusCode, string(wrongWire))
 	}
 	recovered, wire := recover("CgoKCgoKCgoKCgoKCgoKCg", "oauth")
 	var recoveredOut struct {
