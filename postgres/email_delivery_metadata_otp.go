@@ -50,7 +50,9 @@ type emailDeliveryOTPOrigins struct {
 // emailDeliveryOTPOriginsReadySQL reports, for the quoted origins table in
 // $1, whether it exists with the OTP store's MFA login swap finished: the
 // validated otp_delivery_origin_purpose check is present and neither the
-// original identity.otp.send-only check nor the temporary one remains.
+// original identity.otp.send-only check nor the temporary one remains. The
+// OTP store's userAnonymizeDeliveryOriginsMFALoginReadySQL repeats these
+// constraint names; keep both in step.
 const emailDeliveryOTPOriginsReadySQL = `SELECT pg_catalog.to_regclass($1) IS NOT NULL
  AND EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid=pg_catalog.to_regclass($1) AND c.contype='c'
   AND c.conname='otp_delivery_origin_purpose' AND c.convalidated)

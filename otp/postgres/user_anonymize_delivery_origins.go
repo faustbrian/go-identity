@@ -50,6 +50,10 @@ func (UserAnonymizeDeliveryOrigins) Format(s fmt.State, _ rune) {
 // identity/delivery contract from trusted worker configuration. Pass an empty
 // after initially; limit bounds the indexed origin window to 1..16.
 //
+// Once UserAnonymizeDeliveryOriginsMFALoginMigrationSource has run, origins
+// also name pre-auth MFA login sends (identity.mfa.otp-send) besides
+// identity.otp.send; a consumer must handle both command purposes.
+//
 // Install UserAnonymizeDeliveryOriginsMigrationSource first. Missing historical
 // origins, suppressed sends and recipient-free custody remain unclassified.
 // This function never matches addresses, reads payloads, starts transactions,
