@@ -23,7 +23,10 @@
 //
 // The root module, ".", writes file.go:Func@function:MUTATOR#N with no
 // prefix. A module owns no ID whose file sits in a nested module's
-// directory, root or not.
+// directory, root or not. Every module refuses, as an input error, an ID
+// that is not a clean repository-relative Go file in an existing
+// directory of some module, so entries left behind by a deleted package
+// directory fail every module's run until they are removed.
 //
 // Func is the enclosing function, or Type.Method, or the declared name of a
 // package-level constant or variable whose initializer holds the mutant,
