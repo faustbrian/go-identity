@@ -226,7 +226,7 @@ func proveReferenceOTPOriginUpgrade(t *testing.T, ctx context.Context, f liveSto
 	}
 	var originsVersions, erasureVersions string
 	if err := db.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version)::text FROM public.golib_migrations_identity_otp_delivery_origins),
- (SELECT array_agg(version ORDER BY version)::text FROM public.golib_migrations_identity_otp_user_anonymization_erasure)`).Scan(&originsVersions, &erasureVersions); err != nil || originsVersions != "{1}" || erasureVersions != "{1,2,3}" {
+ (SELECT array_agg(version ORDER BY version)::text FROM public.golib_migrations_identity_otp_user_anonymization_erasure)`).Scan(&originsVersions, &erasureVersions); err != nil || originsVersions != "{1,2,3,4}" || erasureVersions != "{1,2,3}" {
 		t.Fatal("the upgrade did not record the origins namespace and erasure v3", originsVersions, erasureVersions, err)
 	}
 	if snapshot() != before {
@@ -237,6 +237,69 @@ func proveReferenceOTPOriginUpgrade(t *testing.T, ctx context.Context, f liveSto
 	again, err := worker.Complete(ctx, scope)
 	if err != nil || again.State != otppg.OTPAnonymizationApplied || again.Acknowledgement.Record().Digest != ack.Record().Digest {
 		t.Fatal("the upgraded schema was not ready for the OTP completion", again.State, err)
+	}
+	proveReferenceOTPOriginMFALoginUpgrade(t, ctx, f)
+}
+
+// proveReferenceOTPOriginMFALoginUpgrade returns a populated origins
+// namespace to v1, with the original identity.otp.send-only check and an
+// origin row, and lets the graph's own apply widen it forward-only: versions
+// 2 to 4 swap the check without touching a row.
+func proveReferenceOTPOriginMFALoginUpgrade(t *testing.T, ctx context.Context, f liveStores) {
+	t.Helper()
+	db := f.pool.Raw()
+	var origins int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM otp_store.user_anonymize_delivery_origins`).Scan(&origins); err != nil || origins == 0 {
+		t.Fatal("the MFA login upgrade needs a populated origins table", origins, err)
+	}
+	rows := func() string {
+		t.Helper()
+		var out string
+		if err := db.QueryRow(ctx, `SELECT coalesce(jsonb_agg(to_jsonb(o) ORDER BY o.tenant_id,o.command_id)::text,'[]') FROM otp_store.user_anonymize_delivery_origins o`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := rows()
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, statement := range []string{
+		`ALTER TABLE otp_store.user_anonymize_delivery_origins DROP CONSTRAINT otp_delivery_origin_purpose`,
+		`ALTER TABLE otp_store.user_anonymize_delivery_origins ADD CONSTRAINT user_anonymize_delivery_origins_command_purpose_check CHECK(command_purpose='identity.otp.send')`,
+		`DELETE FROM public.golib_migrations_identity_otp_delivery_origins WHERE version>1`,
+	} {
+		if _, err := tx.Exec(ctx, statement); err != nil {
+			t.Fatal("return the origins namespace to v1", statement, err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checked, err := f.otpOriginStores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"identity/otp/postgres"}})
+	if err != nil || len(checked.Statuses) != 1 || checked.Statuses[0].Compatibility == reference.MigrationCompatible {
+		t.Fatal("origins at v1 did not require the MFA login widening", err)
+	}
+	apply := applyRequest(t, ctx, f.otpOriginStores, f.otpOriginModules)
+	apply.CommandID = "migration_command_0409"
+	apply.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("otp-origins-mfa-login-upgrade"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.otpOriginStores.ReferenceMigrationApply(ctx, apply); err != nil || out.Result.State() != reference.MigrationApplied {
+		t.Fatal("the MFA login widening did not apply forward-only", err)
+	}
+	var versions string
+	var admitted bool
+	if err := db.QueryRow(ctx, `SELECT (SELECT array_agg(version ORDER BY version)::text FROM public.golib_migrations_identity_otp_delivery_origins),
+ EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='otp_store.user_anonymize_delivery_origins'::regclass AND conname='otp_delivery_origin_purpose' AND convalidated)
+ AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='otp_store.user_anonymize_delivery_origins'::regclass AND conname IN('user_anonymize_delivery_origins_command_purpose_check','otp_delivery_origin_purpose_next'))`).Scan(&versions, &admitted); err != nil || versions != "{1,2,3,4}" || !admitted {
+		t.Fatal("the widening did not swap the purpose check", versions, admitted, err)
+	}
+	if rows() != before {
+		t.Fatal("the widening changed origin rows")
 	}
 }
 

@@ -136,9 +136,18 @@ func (n *userAnonymizationOTPState) migration(ctx context.Context) ([]migrations
 
 // originsMigration records each native send's recipient, so the erasure
 // reaches the subject-less challenges of anonymous sign-in. It installs
-// before the erasure history.
+// before the erasure history. Versions 2 to 4 widen the projection to the
+// pre-auth MFA login send, so its email is bound to the user as well.
 func (n *userAnonymizationOTPState) originsMigration(ctx context.Context) ([]migrations.Migration, error) {
-	return (otppg.UserAnonymizeDeliveryOriginsMigrationSource{Schema: n.schema, Version: 1}).Load(ctx)
+	origins, err := (otppg.UserAnonymizeDeliveryOriginsMigrationSource{Schema: n.schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	login, err := (otppg.UserAnonymizeDeliveryOriginsMFALoginMigrationSource{Schema: n.schema, Version: 2, ValidationVersion: 3, SwapVersion: 4}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append(origins, login...), nil
 }
 
 func otpDeliveryOriginsStorageGuard(schema string) migrationGuard {

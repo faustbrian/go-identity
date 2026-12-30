@@ -41,6 +41,7 @@ import (
 	database "github.com/faustbrian/go-postgres"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Only original browser initiation is seeded; later custody uses native Work.
@@ -75,6 +76,24 @@ func testPublicPasswordOTPLoginSend(t *testing.T, ctx context.Context, pool *dat
 		for _, migration := range history {
 			if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
 				t.Fatal("login-send selected history unavailable", err)
+			}
+		}
+	}
+	// Delivery origins bind the pre-auth login send to the user. Login-http
+	// keeps the projection at its original identity.otp.send-only check,
+	// where the send still commits and records no origin.
+	origins := []migrations.Source{otppg.UserAnonymizeDeliveryOriginsMigrationSource{Schema: "mfa_otp", Version: 104}}
+	if mode != "login-http" {
+		origins = append(origins, otppg.UserAnonymizeDeliveryOriginsMFALoginMigrationSource{Schema: "mfa_otp", Version: 105, ValidationVersion: 106, SwapVersion: 107})
+	}
+	for _, selected := range origins {
+		history, err := selected.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, migration := range history {
+			if _, err := pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
+				t.Fatal("login-send delivery origins unavailable", err)
 			}
 		}
 	}
@@ -281,9 +300,9 @@ func testPublicPasswordOTPLoginSend(t *testing.T, ctx context.Context, pool *dat
 	if rollbackErr == nil || rollback.Outcome != identity.CommitOutcomeNotCommitted || rollback.ChallengeID != "" || rollback.DeliveryState != 0 {
 		t.Fatal("failed login send retained or disclosed partial effects", rollbackErr)
 	}
-	var challenges, intents int
-	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM mfa_otp.challenges),(SELECT count(*) FROM identity.delivery_intents)`).Scan(&challenges, &intents); err != nil || challenges != 1 || intents != 1 {
-		t.Fatal("failed/foreign login sends retained OTP or delivery", err)
+	var challenges, intents, failedOrigins int
+	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM mfa_otp.challenges),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM mfa_otp.user_anonymize_delivery_origins)`).Scan(&challenges, &intents, &failedOrigins); err != nil || challenges != 1 || intents != 1 || failedOrigins != 0 {
+		t.Fatal("failed/foreign login sends retained OTP, delivery or origin", err)
 	}
 	send.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("actual-password-otp-send-after-cooldown"))
 	var queued mfa.OtpSendResult
@@ -298,6 +317,7 @@ func testPublicPasswordOTPLoginSend(t *testing.T, ctx context.Context, pool *dat
 		errors.As(err, &invalid)
 		t.Fatalf("public password OTP did not queue: outcome=%d error=%v field=%s", queued.Outcome, err, invalid.Field)
 	}
+	assertPasswordOTPLoginOrigin(t, ctx, pool, queued, identity.UserID(enrolled.Caller.Request.Subject.ID), mode != "login-http")
 	originalSend, err := factorReader.ReadLoginSend(ctx, grant, challenge.IssuerURL)
 	if err != nil || originalSend.CommandID != queued.CommandID || originalSend.FactorID != send.FactorID || originalSend.ContinuationID != send.ContinuationID {
 		t.Fatal("verification cannot restore the child's exact original committed send", err)
@@ -695,5 +715,56 @@ func awaitPasswordOTPLoginRecovery(t *testing.T, ctx context.Context, pool *data
 			t.Fatalf("OTP-login recovery did not reach its durable outcome: outcome=%d error=%T journal=%s declaration=%t started=%t output=%t final=%t live=%t inspection=%T", out.Outcome, err, state, declared, started, output, attached, live, inspection)
 		case <-tick.C:
 		}
+	}
+}
+
+// assertPasswordOTPLoginOrigin proves the committed pre-auth login send
+// recorded exactly one delivery origin naming the enrolled user, bound to
+// its own challenge, command and anonymous email intent, or none while the
+// projection has not admitted identity.mfa.otp-send.
+func assertPasswordOTPLoginOrigin(t *testing.T, ctx context.Context, pool *database.Pool, queued mfa.OtpSendResult, user identity.UserID, admitted bool) {
+	t.Helper()
+	command, err := base64.RawURLEncoding.Strict().DecodeString(string(queued.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var origins, exact int
+	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM mfa_otp.user_anonymize_delivery_origins),
+ (SELECT count(*) FROM mfa_otp.user_anonymize_delivery_origins o
+  JOIN mfa_otp.challenges c ON (c.tenant_id,c.challenge_id,c.issue_command_id,c.issue_command_purpose,c.issue_fingerprint)
+   =(o.tenant_id,o.challenge_id,o.command_id,o.command_purpose,o.command_fingerprint)
+  JOIN identity.delivery_intents d ON (d.tenant_id,d.command_id,d.command_purpose,d.effect_id,d.effect_index)
+   =(o.tenant_id,o.command_id,o.command_purpose,o.effect_id,o.effect_index)
+  WHERE o.user_id=$1 AND o.command_id=$2 AND o.command_purpose='identity.mfa.otp-send' AND c.challenge_id=$3
+  AND d.purpose='otp-mfa' AND d.subject_id<>o.user_id)`, string(user), command, string(queued.ChallengeID)).Scan(&origins, &exact); err != nil {
+		t.Fatal(err)
+	}
+	want := 0
+	if admitted {
+		want = 1
+	}
+	if origins != want || exact != want {
+		t.Fatalf("pre-auth login send origin: origins=%d exact=%d want=%d", origins, exact, want)
+	}
+	if admitted {
+		return
+	}
+	// Before the swap, an origin naming this real committed send, its real
+	// challenge, command and intent satisfies every other constraint, and the
+	// original identity.otp.send-only check alone refuses it.
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	_, err = tx.Exec(ctx, `INSERT INTO mfa_otp.user_anonymize_delivery_origins(tenant_id,user_id,command_id,command_purpose,command_fingerprint,command_generation,challenge_id,effect_id,effect_index)
+ SELECT c.tenant_id,$1,c.issue_command_id,c.issue_command_purpose,c.issue_fingerprint,j.generation,c.challenge_id,d.effect_id,0
+ FROM mfa_otp.challenges c
+ JOIN identity.commands j ON (j.tenant_id,j.command_id,j.purpose)=(c.tenant_id,c.issue_command_id,c.issue_command_purpose)
+ JOIN identity.delivery_intents d ON (d.tenant_id,d.command_id,d.command_purpose,d.effect_index)=(c.tenant_id,c.issue_command_id,c.issue_command_purpose,0)
+ WHERE c.issue_command_id=$2 AND c.challenge_id=$3 AND c.issue_command_purpose='identity.mfa.otp-send' AND j.state='committed'`, string(user), command, string(queued.ChallengeID))
+	var refused *pgconn.PgError
+	if !errors.As(err, &refused) || refused.Code != "23514" || refused.ConstraintName != "user_anonymize_delivery_origins_command_purpose_check" {
+		t.Fatal("the original check did not alone refuse the real login send's origin", err)
 	}
 }
