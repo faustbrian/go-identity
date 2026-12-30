@@ -415,3 +415,45 @@ func FuzzAdminSessionListBoundedQuery(f *testing.F) {
 		}
 	})
 }
+
+// FuzzAdminSessionListCursor reaches the owner only with the canonical v1
+// locator: unpadded strict base64url of version 1, a 32-byte scope digest
+// and a visible ASCII marker, carried byte-exact. Anything else is refused
+// before the owner runs.
+func FuzzAdminSessionListCursor(f *testing.F) {
+	valid := append(append([]byte{1}, make([]byte, 32)...), []byte("target-a")...)
+	for _, seed := range []string{
+		base64.RawURLEncoding.EncodeToString(valid), base64.URLEncoding.EncodeToString(valid),
+		base64.RawURLEncoding.EncodeToString(append([]byte{2}, valid[1:]...)), base64.RawURLEncoding.EncodeToString(valid[:33]),
+		base64.RawURLEncoding.EncodeToString(append(valid[:33:33], []byte(strings.Repeat("m", 129))...)),
+		base64.RawURLEncoding.EncodeToString(append(valid[:33:33], ' ', 'a')), base64.StdEncoding.EncodeToString(valid), "bad", "",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		if len(raw) > 2048 {
+			return
+		}
+		p, _, c := adminSessionListFixture(t)
+		feature, err := sessionhttp.NewAdminSessionListFeature(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := adminSessionListServe(t, feature.Operations()[0].Handler, adminSessionListRequest("targetSubjectID=target-user&limit=1&cursor="+url.QueryEscape(raw)))
+		if p.calls == 0 {
+			if w.Code < 400 {
+				t.Fatal("a refused cursor succeeded without the owner")
+			}
+			return
+		}
+		data, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+		if err != nil || p.input.Cursor != raw || len(data) < 34 || len(data) > 161 || data[0] != 1 || base64.RawURLEncoding.EncodeToString(data) != raw {
+			t.Fatal("a noncanonical cursor reached the owner", raw)
+		}
+		for _, b := range data[33:] {
+			if b < '!' || b > '~' {
+				t.Fatal("a cursor marker with an invisible byte reached the owner", raw)
+			}
+		}
+	})
+}

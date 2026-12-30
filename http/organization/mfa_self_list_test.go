@@ -448,3 +448,34 @@ func FuzzMFAPasswordSelfListQuery(f *testing.F) {
 		}
 	})
 }
+
+// organizationCursorShape is the documented opaque cursor: 1..512 bytes of
+// base64url letters, digits, '-' and '_'.
+var organizationCursorShape = regexp.MustCompile(`^[A-Za-z0-9_-]{1,512}$`)
+
+// FuzzMFAPasswordSelfListCursor passes exactly the cursors of the documented
+// shape to the owner, byte-exact, and refuses every other one before it.
+func FuzzMFAPasswordSelfListCursor(f *testing.F) {
+	for _, seed := range []string{"cHJldmlvdXM", "a", strings.Repeat("a", 512), strings.Repeat("a", 513), "bad/cursor", "bad+cursor", "bad=", "é", " a", ""} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		if len(raw) > 2048 {
+			return
+		}
+		// A fresh fixture per input: the shared one's rate limiter would
+		// refuse later inputs with 429.
+		fx := newMFAReadFixture(t)
+		p := newMFASelfListPort()
+		w := serve(t, mfaSelfListHandler(t, fx, p), fx.request("/v1/organization/list?limit=2&cursor="+url.QueryEscape(raw)))
+		if organizationCursorShape.MatchString(raw) {
+			if w.Code != 200 || p.calls != 1 || string(p.last.Cursor) != raw {
+				t.Fatal("a cursor of the documented shape did not reach the owner byte-exact", w.Code, raw)
+			}
+			return
+		}
+		if w.Code != 400 || p.calls != 0 {
+			t.Fatal("a cursor outside the documented shape reached the owner", w.Code, raw)
+		}
+	})
+}
