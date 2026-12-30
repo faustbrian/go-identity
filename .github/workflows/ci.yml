@@ -197,6 +197,11 @@ jobs:
   #   task-owned PostgreSQL 18 cluster; its suite takes about 48s. Four shards
   #   each finished only 558-762 of its ~7,400 mutants in 120 minutes (probe
   #   52586477196), so it runs as 20.
+  # - session/postgres: on the same fixture. Its integration suite runs as four
+  #   integration-required shards of about two minutes each (run 52600014221),
+  #   about 8 minutes in one coverage run, so it gets 30m. A gremlins dry run
+  #   on d9217597e finds 19,497 mutants, 2.6 times risk/postgres's; the 52
+  #   shards are provisional until a dispatched probe measures them.
   mutation-plan:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -211,7 +216,8 @@ jobs:
             {"module": "risk/valkey", "shards": 6, "timeout": "5m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "", "tags": "integration",
              "env": "IDENTITY_RISK_VALKEY_TEST_ENDPOINT=@VALKEY_TLS_STANDALONE_ENDPOINT IDENTITY_RISK_VALKEY_TEST_CA=@VALKEY_TLS_STANDALONE_CA_FILE IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE=@VALKEY_TLS_STANDALONE_PASSWORD_FILE IDENTITY_RISK_VALKEY_MUTATION=1"},
             {"module": "session/valkey", "shards": 1, "timeout": "5m", "services": "valkey-tls", "fixture": "", "tags": "integration", "env": ""},
-            {"module": "risk/postgres", "shards": 20, "timeout": "5m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "reference", "tags": "integration", "env": ""}
+            {"module": "risk/postgres", "shards": 20, "timeout": "5m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "reference", "tags": "integration", "env": ""},
+            {"module": "session/postgres", "shards": 52, "timeout": "30m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "reference", "tags": "integration", "env": ""}
           ]
           EOF
           )
