@@ -195,7 +195,7 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 	caller := func(tenant identity.TenantID) authorization.DecisionContext {
 		return authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(c.ActorID)}, Tenant: authorization.TenantID(tenant), Action: action, Resource: authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(action)}}}
 	}
-	if caller("configuration").Validate() != nil || len(c.Audience) > 256 {
+	if caller("configuration").Validate() != nil || !validActorID(c.ActorID) || len(c.Audience) > 256 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 

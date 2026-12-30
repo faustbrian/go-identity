@@ -209,7 +209,7 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 	caller := func(tenant identity.TenantID) authorization.DecisionContext {
 		return authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(c.ActorID)}, Action: action, Resource: authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(operation)}}}
 	}
-	if caller("configuration").Validate() != nil {
+	if caller("configuration").Validate() != nil || !validActorID(c.ActorID) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	attemptFor := func(r *http.Request) *sendAttempt {

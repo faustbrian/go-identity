@@ -160,7 +160,7 @@ func newPasswordResetHandler(c PasswordResetConfig, recovery bool, middleware []
 	// may supply the user. Validate the rest without inventing account authority.
 	probe := caller("configuration")
 	probe.Request.Resource.ID = "configuration"
-	if probe.Validate() != nil {
+	if probe.Validate() != nil || !validActorID(c.ActorID) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	attempt := func(r *http.Request) *passwordResetAttempt {
