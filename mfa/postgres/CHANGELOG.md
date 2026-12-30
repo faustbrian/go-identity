@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `NewSecurityKeyListReader` and `NewOTPSecurityKeyListReader` add the
+  account's security keys to the TOTP or TOTP/OTP factor list in the same
+  statement: confirmed keys as active and unexpired unconfirmed ones as
+  pending, the states the TOTP list shows, in factor-ID order with the same
+  fields. A key's label is read once the label column exists, and its
+  version advances with each rename the label version counts. Before this
+  the list refused any account whose active factors included a key. No
+  credential ID or public key is read.
+
 - `SecurityKeyLabelMigrationSource` adds, after the security-key disable
   cutover, a label and a label version to confirmed security keys in two
   steps: columns with constant defaults ('' and 1) and their bounds (label
