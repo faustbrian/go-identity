@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add RequireContinuationKernelSchema and ContinuationKernelSchemaError:
+  the startup readiness check that identity.commands carries the kernel
+  terminal and preparation columns (terminal_class,
+  preparation_ciphertext, preparation_ciphertext_generation) that
+  ContinuationReader and every continuation completion fence read. A
+  composition without the kernel terminal schema or
+  PreparationMigrationSource is refused at startup with the missing
+  columns named, instead of every continuation read failing as
+  unavailable at request time.
+
 - `SecurityKeyDisableService` gains a `LogValue` that delegates to its
   redacted `Format`, as its `SecurityKeyDisableConfig` has.
 

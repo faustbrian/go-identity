@@ -25,6 +25,9 @@ type ContinuationReader struct {
 
 // NewContinuationReader borrows a primary pool and limits each read to at most
 // five seconds. Earlier caller deadlines win. No database work occurs here.
+// Reads need the kernel terminal schema and PreparationMigrationSource on
+// identity.commands; compositions must gate startup on
+// RequireContinuationKernelSchema, since without them every read fails.
 func NewContinuationReader(pool *database.Pool, maximumDuration time.Duration) (*ContinuationReader, error) {
 	if pool == nil || pool.Raw() == nil || maximumDuration <= 0 || maximumDuration > 5*time.Second {
 		return nil, invalidAuthority()
