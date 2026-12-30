@@ -426,7 +426,7 @@ func TestPreAuthHandlerRefusesInvalidLimitsTargetOriginAndMiddleware(t *testing.
 		t.Fatal("a non-canonical transfer target origin was admitted", err)
 	}
 	broken := []identityhttp.MiddlewareDescriptor{{}}
-	if h, err := sessionhttp.NewPreAuthHandlerWithMiddleware(c, broken); h != nil || err == nil {
+	if h, err := sessionhttp.NewPreAuthHandlerWithMiddleware(c, broken); h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("an unattributed middleware was admitted", err)
 	}
 	if owner.prepares.Load() != 0 || executor.calls.Load() != 0 {
@@ -473,7 +473,9 @@ func TestPreAuthHTTPUnrevealableTokenIsUnavailableWithoutCookie(t *testing.T) {
 }
 
 // The device is resolved while decoding and checked again before issuing:
-// custody that expires in between is refused, not renewed.
+// custody that expires in between is refused, not renewed. The clock moves
+// in a MiddlewareBeforeHandler hook, which the pipeline runs after Decode and
+// Admit (http/pipeline.go), so Decode resolved the device while it was live.
 func TestPreAuthBrowserDeviceExpiringBeforeHandleIsRefused(t *testing.T) {
 	c, owner, executor := preAuthHTTPFixture(t)
 	start := c.Now()
@@ -580,7 +582,7 @@ func TestPreAuthFeaturesRefuseInvalidDeviceAndProfiles(t *testing.T) {
 		t.Fatal("an invalid account-set device configuration exposed a feature", err)
 	}
 	f := newLogout(t, session.CredentialCookie)
-	if feature, err := sessionhttp.NewFeatureWithPreAuth(sessionhttp.SignOutConfig{}, c); feature.ID() != "" || err == nil {
+	if feature, err := sessionhttp.NewFeatureWithPreAuth(sessionhttp.SignOutConfig{}, c); feature.ID() != "" || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("an invalid session profile exposed a combined feature", err)
 	}
 	invalid := c
@@ -617,5 +619,28 @@ func TestPreAuthAccountSetCancelledAtTheCookieStepDeliversNothing(t *testing.T) 
 	var out sessionhttp.PreAuthResponse
 	if steps != 1 || w.Code != http.StatusServiceUnavailable || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "unavailable" || out.Issued || out.CommitOutcome != "committed" || owner.prepares.Load() != 1 || executor.calls.Load() != 1 || len(w.Result().Cookies()) != 0 {
 		t.Fatalf("steps=%d status=%d body=%s", steps, w.Code, w.Body)
+	}
+}
+
+// The account-set password flow is bound to the configured origin itself:
+// a request to another host of the same tenant is refused even when its
+// Origin header names the configured origin.
+func TestPreAuthAccountSetRefusesAnotherHostOfTheTenant(t *testing.T) {
+	c, owner, executor := preAuthAccountSetConfig(t)
+	c.Network.TenantHosts = append(c.Network.TenantHosts, identityhttp.TenantHost{Host: "second.example", TenantID: "tenant-a"})
+	feature, err := sessionhttp.NewPreAuthFeatureWithAccountSet(c, nil, accountSetBootstrapKey(t), accountSetBrowserScope().Audience, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Identity", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := preAuthHTTPRequest(`{"method":"password"}`)
+	r.Host = "second.example"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || w.Body.String() != preAuthErrorBody(t, "origin_denied") || len(w.Result().Cookies()) != 0 || owner.prepares.Load() != 0 || executor.calls.Load() != 0 {
+		t.Fatalf("account-set custody opened on another host: status=%d body=%s", w.Code, w.Body)
 	}
 }

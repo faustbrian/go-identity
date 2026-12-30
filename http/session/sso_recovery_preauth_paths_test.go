@@ -104,6 +104,16 @@ func TestSSORecoveryPreAuthInProgressIsRetryableWithoutCookie(t *testing.T) {
 }
 
 func TestSSORecoveryPreAuthRefusesAFlowForAnotherPolicyRevision(t *testing.T) {
+	control, controlOwner, controlBody := ssoRecoveryPreAuthFixture(t)
+	controlHandler, err := sessionhttp.NewPreAuthHandler(control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := httptest.NewRecorder()
+	controlHandler.ServeHTTP(issued, preAuthHTTPRequest(controlBody))
+	if issued.Code != http.StatusOK || len(issued.Result().Cookies()) != 1 || controlOwner.calls != 1 {
+		t.Fatalf("the matching revision did not issue: status=%d", issued.Code)
+	}
 	c, owner, body := ssoRecoveryPreAuthFixture(t)
 	c.SSORecovery.PolicyVersion = 4
 	h, err := sessionhttp.NewPreAuthHandler(c)

@@ -146,7 +146,7 @@ func TestTransferIngressRateLimitedAndFailingAdmission(t *testing.T) {
 			c.Rate = rate
 		})
 		w := transferExchange(t, p, true, nil)
-		if w.Code != tc.status || w.Body.String() != transferRefusal(tc.code) || w.Header().Get("Retry-After") != tc.retry || strings.Contains(w.Body.String(), "diagnostic") || calls != 0 {
+		if w.Code != tc.status || w.Body.String() != transferRefusal(tc.code) || w.Header().Get("Retry-After") != tc.retry || w.Header().Get("Set-Cookie") != "" || strings.Contains(w.Body.String(), "diagnostic") || calls != 0 {
 			t.Fatalf("%s: status=%d retry=%q body=%s", tc.name, w.Code, w.Header().Get("Retry-After"), w.Body)
 		}
 	}
@@ -203,12 +203,12 @@ func TestTransferOperationsRefuseInvalidConfiguration(t *testing.T) {
 		"network":            {func(c *sessionhttp.TransferOperationsConfig) { c.Network = identityhttp.NetworkConfig{} }, networkErr},
 		"source origin":      {func(c *sessionhttp.TransferOperationsConfig) { c.SourceOrigin = "https://TENANT.example" }, identityhttp.ErrInvalidInput},
 		"target origin":      {func(c *sessionhttp.TransferOperationsConfig) { c.TargetOrigin = "https://TARGET.example" }, identityhttp.ErrInvalidInput},
-		"duration":           {func(c *sessionhttp.TransferOperationsConfig) { c.MaximumDuration = 0 }, nil},
+		"duration":           {func(c *sessionhttp.TransferOperationsConfig) { c.MaximumDuration = 0 }, identityhttp.ErrInvalidInput},
 	} {
 		c := base
 		tc.edit(&c)
 		ops, err := sessionhttp.NewTransferOperations(c)
-		if ops != nil || err == nil || tc.want != nil && !errors.Is(err, tc.want) && err.Error() != tc.want.Error() {
+		if ops != nil || err == nil || !errors.Is(err, tc.want) && err.Error() != tc.want.Error() {
 			t.Fatalf("%s: ops=%d err=%v", name, len(ops), err)
 		}
 	}

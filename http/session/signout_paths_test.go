@@ -106,7 +106,7 @@ func TestSignOutHTTPRateDependencyFailureIsUnavailable(t *testing.T) {
 
 func TestSignOutHandlerRefusesBrokenMiddlewareAndABearerCompanion(t *testing.T) {
 	f := newLogout(t, session.CredentialCookie)
-	if h, err := sessionhttp.NewSignOutHandlerWithMiddleware(f.config, []identityhttp.MiddlewareDescriptor{{}}); h != nil || err == nil {
+	if h, err := sessionhttp.NewSignOutHandlerWithMiddleware(f.config, []identityhttp.MiddlewareDescriptor{{}}); h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("an unattributed middleware was admitted", err)
 	}
 	bearer := newLogout(t, session.CredentialBearer)
