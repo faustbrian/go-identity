@@ -944,7 +944,7 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 	}
 	denied, err := c.reserveCommandCounters(ctx, tx, original, q, p, r.journal, owner)
 	if err != nil {
-		return preparationReservation{}, result, err
+		return preparationReservation{}, counterFailureResult(result, p.binding, q.feature, err), err
 	}
 	if denied {
 		// A denied attempt has no generated command. Persist its original frozen

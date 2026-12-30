@@ -603,7 +603,8 @@ func (c *Coordinator) reservePreparedCommand(ctx context.Context, binding identi
 	}
 	denied, err := c.reserveCommandCounters(bounded, tx, command, q, admitted, journal, owner)
 	if err != nil {
-		return c.failedReservation(tx, binding, identity.CommandResult{}, err)
+		//glippy:ignore callee-drops-context -- failedReservation must survive caller cancellation and bounds its rollback with maximumDuration.
+		return c.failedReservation(tx, binding, counterFailureResult(identity.CommandResult{}, binding, q.feature, err), err)
 	}
 	if err = c.reserveRisk(bounded, tx, q, admitted, journal, owner); err != nil {
 		return c.failedReservation(tx, binding, identity.CommandResult{}, err)

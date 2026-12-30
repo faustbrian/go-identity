@@ -54,7 +54,7 @@ func (c *Coordinator) startAccountUnlinkPreparation(ctx context.Context, origina
 	}
 	denied, err := c.reserveCommandCounters(ctx, tx, original, q, p, r.journal, owner)
 	if err != nil {
-		return preparationReservation{}, result, err
+		return preparationReservation{}, counterFailureResult(result, p.binding, q.feature, err), err
 	}
 	if denied {
 		if _, err := c.freezePlanMode(ctx, tx, p.binding, q, claimNew, p.snapshot(), true); err != nil {

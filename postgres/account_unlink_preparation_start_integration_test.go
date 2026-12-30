@@ -26,6 +26,9 @@ func (p *unlinkPreparationSQLCounter) ReserveCommandCounters(ctx context.Context
 		return 0, err
 	}
 	_, err = h.Exec(ctx, `INSERT INTO public.unlink_preparation_charge(command_id) VALUES($1) ON CONFLICT DO NOTHING`, string(bound.Command.CommandID))
+	if err == nil && p.conflict {
+		return 0, identity.ConflictError{}
+	}
 	return CommandCounterAllowed, err
 }
 
@@ -104,5 +107,44 @@ func TestAccountUnlinkPreparationStartRequiresCommitAcknowledgment(t *testing.T)
 				t.Fatal("uncertain start charged a second protected attempt", err)
 			}
 		})
+	}
+}
+
+// A definite counter conflict during the unlink start rolls the start back
+// and reaches the caller as a typed conflict with a conflict outcome.
+func TestAccountUnlinkPreparationStartPairsCounterConflict(t *testing.T) {
+	ctx, pool, repo := newAccountAuthorityStore(t)
+	prefix := unlinkPreparationInstalledPrefix()
+	expansion := AccountUnlinkPreparationMigrationSource{Base: prefix, Version: 20}
+	installUnlinkPreparationHistory(t, ctx, pool, AccountUnlinkPreparationValidationMigrationSource{Base: expansion, Version: 21})
+	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.unlink_preparation_charge(command_id text PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	_, original, declaration, phase := unlinkPreparationFixture(t)
+	counter := &unlinkPreparationSQLCounter{}
+	counter.conflict = true
+	registry, err := NewContributorRegistry([]Contributor{repo, &accountLinkSQLAudit{}, &recoveryLifecyclePhase{}, &capabilityExecutionProbe{}, counter, phase})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration.Contributors = registry.Descriptors()
+	q, admitted, _, err := c.prepareAccountUnlinkPreparation(original, declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	r, result, err := c.startAccountUnlinkPreparation(bounded, original, q, admitted, phase, [16]byte{1})
+	var conflict identity.ConflictError
+	if !errors.As(err, &conflict) || conflict.CommandID != q.commandID || result.Outcome != identity.CommitOutcomeConflict || r.journal.disposition == journalOwned || r.generate {
+		t.Fatal("an unlink start counter conflict was not a typed conflict outcome", result.Outcome, err)
+	}
+	var commands, charges int
+	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.commands),(SELECT count(*) FROM public.unlink_preparation_charge)`).Scan(&commands, &charges); err != nil || commands != 0 || charges != 0 {
+		t.Fatal("a refused unlink start left its journal or charge", commands, charges, err)
 	}
 }

@@ -16,7 +16,7 @@ import (
 
 type accountLinkCounterProbe struct {
 	commandCounterProbe
-	deny                 bool
+	deny, conflict       bool
 	evidenceTTL          time.Duration
 	expiresAt, checkedAt time.Time
 }
@@ -27,6 +27,9 @@ func (p *accountLinkCounterProbe) ReserveCommandCounters(ctx context.Context, h 
 	}
 	if p.deny {
 		return CommandCounterDenied, nil
+	}
+	if p.conflict {
+		return 0, identity.ConflictError{}
 	}
 	if p.evidenceTTL > 0 {
 		now, err := h.DatabaseTime(ctx)

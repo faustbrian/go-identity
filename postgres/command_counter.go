@@ -314,3 +314,13 @@ func (c *Coordinator) reserveCounterInWork(ctx context.Context, work Work, parti
 	}
 	return choice, nil
 }
+
+// counterFailureResult answers a failed counter reservation. A counter
+// ConflictError means the command conflicts with its committed counter
+// history, so it carries a conflict outcome; any other failure keeps result.
+func counterFailureResult(result identity.CommandResult, b identity.CommandBinding, f *identity.FeatureOperation, err error) identity.CommandResult {
+	if errors.As(err, new(identity.ConflictError)) {
+		return featureOutcome(b, f, identity.CommitOutcomeConflict, 0)
+	}
+	return result
+}

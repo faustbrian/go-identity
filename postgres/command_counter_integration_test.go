@@ -224,6 +224,11 @@ func testCommandCounterReservation(t *testing.T, ctx context.Context, pool *data
 				if isConflict := errors.As(err, &conflict); isConflict != (mode == "conflict") || isConflict && conflict.CommandID != b.CommandID {
 					t.Fatal("counter participant failure was reported as the wrong class", mode, err)
 				}
+				// The conflict is also the command's outcome, as for a plan
+				// conflict, so callers that read the outcome see it too.
+				if (mode == "conflict") != (result.Outcome == identity.CommitOutcomeConflict) {
+					t.Fatal("counter conflict outcome does not match its error", mode, result.Outcome)
+				}
 				return
 			}
 			if err != nil || r.state == nil || result.Outcome != identity.CommitOutcomeInProgress || total != 1 || charges != 1 || audits != 0 {

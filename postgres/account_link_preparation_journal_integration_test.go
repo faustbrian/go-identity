@@ -273,3 +273,39 @@ func TestAccountLinkPreparationStartRequiresCommitAcknowledgment(t *testing.T) {
 		})
 	}
 }
+
+// A definite counter conflict during the link start rolls the start back and
+// reaches the caller as a typed conflict with a conflict outcome.
+func TestAccountLinkPreparationStartPairsCounterConflict(t *testing.T) {
+	ctx, pool, repo := newAccountAuthorityStore(t)
+	for _, schema := range []string{preparationSchemaSQL, admissionPreparationSchemaSQL, counterPreparationSchemaSQL, accountLinkPreparationSchemaSQL, `CREATE TABLE public.link_capability_effect(command_id text PRIMARY KEY,state text NOT NULL)`} {
+		if _, err := pool.Raw().Exec(ctx, schema); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, original, _, declaration, phase := preparedAccountLinkPlanFixture(t)
+	registry, err := NewContributorRegistry([]Contributor{repo, &accountLinkSQLAudit{}, &recoveryLifecyclePhase{}, &accountLinkSQLCapability{}, &accountLinkCounterProbe{conflict: true}, phase})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewCoordinator(pool, registry, CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration.Contributors = registry.Descriptors()
+	q, plan, _, err := c.prepareAccountLinkPreparation(original, declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	r, result, err := c.startAccountLinkPreparation(bounded, original, q, plan, phase, [16]byte{1})
+	var conflict identity.ConflictError
+	if !errors.As(err, &conflict) || conflict.CommandID != q.commandID || result.Outcome != identity.CommitOutcomeConflict || r.journal.disposition == journalOwned || r.generate {
+		t.Fatal("a link start counter conflict was not a typed conflict outcome", result.Outcome, err)
+	}
+	var commands int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands`).Scan(&commands); err != nil || commands != 0 {
+		t.Fatal("a refused link start left its journal", commands, err)
+	}
+}
