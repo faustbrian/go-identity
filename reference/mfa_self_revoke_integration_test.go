@@ -16,6 +16,7 @@ import (
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/reference"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // A password/TOTP session revokes another of the same user's sessions by ID
@@ -33,7 +34,7 @@ type referenceMFASelfRevokeFixture struct{ proven bool }
 // proveTOTP signs in a second time with the genuine factor for a sibling
 // session, registers a second user, then proves revoke-one from the
 // original TOTP session.
-func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, factor mfa.FactorID, secret []byte, caller []*http.Cookie, csrf string, budget func()) {
+func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Context, pool *database.Pool, client *http.Client, base, origin string, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, factor mfa.FactorID, secret []byte, caller []*http.Cookie, csrf string, budget func()) {
 	t.Helper()
 	// The enrollment journey completes TOTP for more than one primary
 	// profile; prove self-revoke once, on the first.
@@ -89,7 +90,7 @@ func (p *referenceMFASelfRevokeFixture) proveTOTP(t *testing.T, ctx context.Cont
 			t.Fatal("sibling sign-in did not require TOTP", response.StatusCode)
 		}
 		command, _ := identity.NewCommandID()
-		body := map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": factor, "token": response.Header.Get("X-MFA-Token"), "code": passwordMFAFixtureCode(secret, time.Now().Add(30*time.Second)), "callbackURL": origin + "/reset", "trustDevice": false}
+		body := map[string]any{"commandID": command, "preAuthID": flow.FlowID, "challengeID": challenge.ChallengeID, "factorID": factor, "token": response.Header.Get("X-MFA-Token"), "code": referenceNextTOTPCode(t, ctx, pool, factor, secret), "callbackURL": origin + "/reset", "trustDevice": false}
 		response, data = post("/v1/mfa/totp-verify", body, cookies)
 		if response.StatusCode != http.StatusOK || len(response.Cookies()) == 0 {
 			t.Fatal("sibling TOTP completion failed", response.StatusCode, string(data))

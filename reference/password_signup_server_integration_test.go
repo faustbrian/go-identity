@@ -6653,7 +6653,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if previous != nil {
 				previous(factor, secret, cookies, csrf)
 			}
-			fixture.proveTOTP(t, ctx, client, network.URL, origin, features, workers, messages, factor, secret, cookies, csrf, func() { waitReferenceAdminMFARecoveryIssueSetupBudget(t, ctx, c) })
+			fixture.proveTOTP(t, ctx, f.pool, client, network.URL, origin, features, workers, messages, factor, secret, cookies, csrf, func() { waitReferenceAdminMFARecoveryIssueSetupBudget(t, ctx, c) })
 		}
 	}
 	if witness := extensions.emailOTPReset; witness != nil {
