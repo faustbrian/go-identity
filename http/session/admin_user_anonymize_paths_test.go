@@ -102,24 +102,36 @@ func TestAdminUserAnonymizeRefusesEachStage(t *testing.T) {
 	}
 }
 
-// anonymizeAfterDeadline admits under a bounded context of its own and, when
-// wait is set, returns only once that admitted deadline has passed, with an
-// unbound result and err: an owner whose answer arrives after the window.
+// reachedDeadline is a bounded context whose deadline instant has already
+// passed while its expiry is not yet delivered: Err is nil and Done is not
+// closed, the moment between a deadline and the runtime noticing it. It
+// makes "the admitted deadline has passed" hold without waiting on a clock.
+type reachedDeadline struct {
+	context.Context
+	at time.Time
+}
+
+func (c reachedDeadline) Deadline() (time.Time, bool) { return c.at, true }
+func (reachedDeadline) Done() <-chan struct{}         { return nil }
+func (reachedDeadline) Err() error                    { return nil }
+
+// anonymizeAfterDeadline admits under a bounded context and returns an
+// unbound result with err. When reached is set, that context's deadline has
+// already passed, so the owner's answer arrives after the admitted window.
 type anonymizeAfterDeadline struct {
 	*anonymizeNative
-	wait bool
-	err  error
+	reached bool
+	err     error
 }
 
 func (n anonymizeAfterDeadline) AnonymizeUserWithAdmission(ctx context.Context, _ sessionhttp.AdminUserAnonymizeInput, admit func(context.Context, identity.UserID) error) (identity.CommandResult, error) {
 	n.calls++
-	bounded, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-	defer cancel()
+	bounded := ctx
+	if n.reached {
+		bounded = reachedDeadline{Context: ctx, at: time.Now().Add(-time.Nanosecond)}
+	}
 	if err := admit(bounded, n.actor); err != nil {
 		return identity.CommandResult{}, err
-	}
-	if n.wait {
-		<-bounded.Done()
 	}
 	return identity.CommandResult{}, n.err
 }
@@ -129,11 +141,11 @@ func (n anonymizeAfterDeadline) AnonymizeUserWithAdmission(ctx context.Context, 
 // the same typed refusal is a definite 403 with nothing committed.
 func TestAdminUserAnonymizeUnboundAnswerAfterAdmittedDeadlineIsUnknown(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		wait   bool
-		err    error
-		status int
-		body   string
+		name    string
+		reached bool
+		err     error
+		status  int
+		body    string
 	}{
 		{"typed refusal after the deadline", true, identity.ForbiddenError{}, 503, `{"commitOutcome":"unknown","error":"unavailable"}`},
 		{"no answer after the deadline", true, nil, 503, `{"commitOutcome":"unknown","error":"unavailable"}`},
@@ -141,7 +153,7 @@ func TestAdminUserAnonymizeUnboundAnswerAfterAdmittedDeadlineIsUnknown(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n, _, c := anonymizeFixture(t)
-			c.Native = anonymizeAfterDeadline{anonymizeNative: n, wait: tc.wait, err: tc.err}
+			c.Native = anonymizeAfterDeadline{anonymizeNative: n, reached: tc.reached, err: tc.err}
 			f, err := sessionhttp.NewAdminUserAnonymizeFeature(c)
 			h := featureHandler(t, f, err)
 			w := httptest.NewRecorder()
