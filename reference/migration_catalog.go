@@ -155,6 +155,9 @@ type migrationTrigger struct {
 	insert, update, del   bool
 	truncate              bool
 	columns               []string // UPDATE OF columns, if the step names any
+	// when is the trigger's WHEN condition exactly as pg_get_triggerdef
+	// deparses it; empty for an unconditional trigger.
+	when string
 }
 
 // PostgreSQL pg_trigger.tgtype bits.
@@ -185,7 +188,12 @@ func (t migrationTrigger) readinessIdentity(schema string) string {
 	}
 	columns := slices.Clone(t.columns)
 	slices.Sort(columns)
-	return schema + "." + t.table + "." + t.name + "|" + function + "|" + strconv.Itoa(kind) + "|" + strings.Join(columns, ",")
+	identity := schema + "." + t.table + "." + t.name + "|" + function + "|" + strconv.Itoa(kind) + "|" + strings.Join(columns, ",")
+	// An unconditional trigger keeps its identity, so its digest is unchanged.
+	if t.when != "" {
+		identity += "|when=" + t.when
+	}
+	return identity
 }
 
 func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, error) {

@@ -475,9 +475,10 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 	 AND NOT EXISTS(SELECT 1 FROM unnest($9::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_trigger t
 	 JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
 	 JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace
-	 WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND t.tgqual IS NULL AND t.tgnargs=0
+	 WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND t.tgnargs=0
 	 AND n.nspname::text||'.'||c.relname::text||'.'||t.tgname::text||'|'||pn.nspname::text||'.'||p.proname::text||'|'||t.tgtype::text||'|'||
-	 COALESCE((SELECT string_agg(a.attname::text,',' ORDER BY a.attname::text COLLATE "C") FROM unnest(t.tgattr::int2[]) k JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k),'')=x))`, schemas, tables, roles, columns, functions, constraints, trustedDeviceUse, state.config.Schema, triggers).Scan(&present)
+	 COALESCE((SELECT string_agg(a.attname::text,',' ORDER BY a.attname::text COLLATE "C") FROM unnest(t.tgattr::int2[]) k JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k),'')||
+	 CASE WHEN t.tgqual IS NULL THEN '' ELSE '|when='||substring(pg_catalog.pg_get_triggerdef(t.oid) from ' WHEN \((.*)\) EXECUTE FUNCTION ') END=x))`, schemas, tables, roles, columns, functions, constraints, trustedDeviceUse, state.config.Schema, triggers).Scan(&present)
 	return present, err
 }
 

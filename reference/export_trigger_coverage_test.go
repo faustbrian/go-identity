@@ -108,14 +108,14 @@ func (s StoreSet) TriggerGuardProposalsForTest(ctx context.Context) ([]string, e
 		var function string
 		var kind int
 		var columns []string
-		var conditional bool
+		var when string
 		var arguments int
-		row := s.state.pool.Raw().QueryRow(ctx, `SELECT pn.nspname::text||'.'||p.proname::text,t.tgtype::int,t.tgqual IS NOT NULL,t.tgnargs::int,
+		row := s.state.pool.Raw().QueryRow(ctx, `SELECT pn.nspname::text||'.'||p.proname::text,t.tgtype::int,CASE WHEN t.tgqual IS NULL THEN '' ELSE substring(pg_catalog.pg_get_triggerdef(t.oid) from ' WHEN \((.*)\) EXECUTE FUNCTION ') END,t.tgnargs::int,
  COALESCE((SELECT array_agg(a.attname::text ORDER BY a.attname::text COLLATE "C") FROM unnest(t.tgattr::int2[]) k JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k),'{}')
  FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
  JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace
  WHERE NOT t.tgisinternal AND n.nspname=$1 AND c.relname=$2 AND t.tgname=$3`, schema, table, trigger)
-		if err := row.Scan(&function, &kind, &conditional, &arguments, &columns); err != nil {
+		if err := row.Scan(&function, &kind, &when, &arguments, &columns); err != nil {
 			return nil, err
 		}
 		origin := "UNKNOWN"
@@ -144,10 +144,10 @@ func (s StoreSet) TriggerGuardProposalsForTest(ctx context.Context) ([]string, e
 		if len(columns) != 0 {
 			literal += ", columns: []string{\"" + strings.Join(columns, "\", \"") + "\"}"
 		}
-		// Readiness refuses a guard trigger with a WHEN clause or arguments.
-		if conditional {
-			literal += ", /* has a WHEN clause readiness refuses */"
+		if when != "" {
+			literal += ", when: " + strconv.Quote(when)
 		}
+		// Readiness refuses a guard trigger with arguments.
 		if arguments != 0 {
 			literal += ", /* has " + strconv.Itoa(arguments) + " arguments readiness refuses */"
 		}
