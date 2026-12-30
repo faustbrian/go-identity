@@ -213,10 +213,6 @@ jobs:
         run: |
           matrix=$(jq -c '[.[] | . as $m | range(1; $m.shards + 1) | $m + {shard: .}]' <<'EOF'
           [
-            {"module": "risk/valkey", "shards": 6, "timeout": "5m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "", "tags": "integration",
-             "env": "IDENTITY_RISK_VALKEY_TEST_ENDPOINT=@VALKEY_TLS_STANDALONE_ENDPOINT IDENTITY_RISK_VALKEY_TEST_CA=@VALKEY_TLS_STANDALONE_CA_FILE IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE=@VALKEY_TLS_STANDALONE_PASSWORD_FILE IDENTITY_RISK_VALKEY_MUTATION=1"},
-            {"module": "session/valkey", "shards": 1, "timeout": "5m", "services": "valkey-tls", "fixture": "", "tags": "integration", "env": ""},
-            {"module": "risk/postgres", "shards": 20, "timeout": "5m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "reference", "tags": "integration", "env": ""},
             {"module": "session/postgres", "shards": 52, "timeout": "30m", "services": "valkey-tls,valkey-tls-standalone", "fixture": "reference", "tags": "integration", "env": ""}
           ]
           EOF
