@@ -460,15 +460,8 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 // TOTP continuation. The pipeline delivers it only if the challenge is still
 // live when the response commits; any failure leaves no custody behind.
 func deliverSigninChallenge(ctx context.Context, a *signinAttempt, result otp.SigninResult, tenant identity.TenantID, clock func() time.Time) error {
-	next, ok := result.Continuation.(otp.MFASigninContinuation)
-	if !ok || result.ValidateMFAContinuation() != nil {
-		return identityhttp.ErrUnavailable
-	}
-	continuation, proof, err := next.Bindings()
-	if err != nil {
-		return identityhttp.ErrUnavailable
-	}
-	scope, err := continuation.Bindings()
+	// The validator's refusal is the only one: no unvalidated binding is read.
+	scope, proof, err := result.MFAContinuationBindings()
 	now := clock()
 	// The database stamped the challenge expiry, at most five minutes after
 	// its own issue time, which may lead this host by identity.MaximumStampLead.

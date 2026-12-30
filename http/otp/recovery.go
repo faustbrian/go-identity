@@ -294,14 +294,10 @@ func newSigninRecoveryHandler(c SigninRecoveryConfig, middleware []identityhttp.
 			if result.Continuation != nil {
 				// A committed SMS-code primary that still needed TOTP has no
 				// session. Report its frozen challenge metadata, never proof.
-				next, ok := result.Continuation.(otp.MFASigninContinuation)
-				if !ok || !phone || result.ValidateMFAContinuation() != nil {
-					signinResponse(w, a, 503, "unavailable")
-					return
-				}
-				continuation, proof, e := next.Bindings()
-				scope, se := continuation.Bindings()
-				if e != nil || se != nil || proof != (capability.Proof{}) || scope.TenantID != s.request.TenantID {
+				// The validator's refusal is the only one: no unvalidated
+				// binding is read.
+				scope, proof, e := result.MFAContinuationBindings()
+				if !phone || e != nil || proof != (capability.Proof{}) || scope.TenantID != s.request.TenantID {
 					signinResponse(w, a, 503, "unavailable")
 					return
 				}

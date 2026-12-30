@@ -32,8 +32,8 @@ github.com/faustbrian/go-identity/i18n v0.0.0-20261216091803-deb27db79ad2 h1:SbK
 github.com/faustbrian/go-identity/i18n v0.0.0-20261216091803-deb27db79ad2/go.mod h1:c/qeqBkM7G0DHhwfzhIQegS4/3ZgE5QiItzMLReQ4Jg=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261225215013-5c7a179770e6 h1:hHodIlfAVVIcAmRAnxgdDfidR9zxtvr/UilDFNpa4b4=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261225215013-5c7a179770e6/go.mod h1:M7pKveMIdUo5tgXy3q5RPDWz2pqblg9aR5+50fHFcZ0=
-github.com/faustbrian/go-identity/otp v0.0.0-20261225121522-4a2271703ad0 h1:LU56/5DEBPxGcnFFoK0bVtaI1dJ6ORV2DZsBpvz3JBk=
-github.com/faustbrian/go-identity/otp v0.0.0-20261225121522-4a2271703ad0/go.mod h1:IWUTgp7ZoGe9BJTfK9ayzV9NGbvkmk5DLan+zfDcea8=
+github.com/faustbrian/go-identity/otp v0.0.0-20261230132227-b62674443fee h1:1Sczm0MjeHku9Qb+f3QUf7KqaOGuDK5QU1cp0jAhe8Q=
+github.com/faustbrian/go-identity/otp v0.0.0-20261230132227-b62674443fee/go.mod h1:/T/4b5sJMuOO3LRu3u2wr7ELBt2rqk40ngz8OK1vQ/Y=
 github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a h1:TWcOrg6dP79ssBpKv7HROQVyrE9yWESi2LVtPRFQAMA=
 github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a/go.mod h1:K2jfWCzPKiN56IXLdZ2twfWrJ1u34Bhp98qTyp3xdJQ=
 github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d h1:6CQow7Y1+gX9xfI5SVUpfe2mHzYYHzrTa3WOIRfdmAg=
