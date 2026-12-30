@@ -336,8 +336,20 @@ func testPublicResetRequest(t *testing.T, ctx context.Context, previous *ResetSe
 			request.Caller.CorrelationID = string(request.CommandID)
 			request.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("synthetic-reset-request-" + name))
 			original, e := interrupted.ResetRequest(ctx, request)
-			if e == nil || !fault.hit.Load() || original.Accepted || original.Outcome != identity.CommitOutcomeUnknown || original.CommandID == "" {
-				t.Fatal("request disconnect fabricated acceptance or outcome", e)
+			if e == nil {
+				t.Fatal("request disconnect reported no error")
+			}
+			if !fault.hit.Load() {
+				t.Fatal("request disconnect never reached its fault marker", e)
+			}
+			if original.Accepted {
+				t.Fatal("request disconnect fabricated acceptance", e)
+			}
+			if original.Outcome != identity.CommitOutcomeUnknown {
+				t.Fatal("request disconnect fabricated an outcome", original.Outcome, e)
+			}
+			if original.CommandID == "" {
+				t.Fatal("request disconnect lost the original command", e)
 			}
 			command, e := base64.RawURLEncoding.DecodeString(string(original.CommandID))
 			if e != nil || len(command) != 16 {

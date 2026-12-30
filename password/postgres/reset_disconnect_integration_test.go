@@ -158,8 +158,23 @@ func testResetCompletionDisconnect(t *testing.T, ctx context.Context, service *R
 			secret, _ := primitive.NewSecret([]byte(replacement))
 			defer secret.Destroy()
 			original, err := interrupted.ResetComplete(ctx, password.ResetCompleteRequest{TenantID: request.TenantID, CommandID: id, Token: proof, NewPassword: secret, Caller: caller, Origin: request.Origin, Network: request.Network, Device: request.Device})
-			if err == nil || !fault.hit.Load() || original.CommandID != id || original.Outcome != identity.CommitOutcomeUnknown || original.Validate() != nil || collected != 1 {
-				t.Fatal("completion disconnect fabricated commitment or lost original identity", err)
+			if err == nil {
+				t.Fatal("completion disconnect reported no error")
+			}
+			if !fault.hit.Load() {
+				t.Fatal("completion disconnect never reached its fault marker", err)
+			}
+			if original.CommandID != id {
+				t.Fatal("completion disconnect lost the original command", err)
+			}
+			if original.Outcome != identity.CommitOutcomeUnknown {
+				t.Fatal("completion disconnect fabricated an outcome", original.Outcome, err)
+			}
+			if original.Validate() != nil {
+				t.Fatal("completion disconnect returned an invalid result", err)
+			}
+			if collected != 1 {
+				t.Fatal("completion disconnect collected other than once", collected, err)
 			}
 			command, _ := base64.RawURLEncoding.DecodeString(string(id))
 			if retained {
