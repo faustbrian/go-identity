@@ -183,7 +183,8 @@ func newCheckHandler(c CheckConfig, middleware []identityhttp.MiddlewareDescript
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			s.request = otp.CheckRequest{TenantID: facts.TenantID(), Caller: caller(facts.TenantID()), Flow: flow, SendCommandID: command, Code: code}
+			tenant := requestTenant(facts)
+			s.request = otp.CheckRequest{TenantID: tenant, Caller: caller(tenant), Flow: flow, SendCommandID: command, Code: code}
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}

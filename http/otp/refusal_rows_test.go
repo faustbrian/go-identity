@@ -1,16 +1,19 @@
 package otphttp_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
+	ratelimit "github.com/faustbrian/go-rate-limit/v2"
 )
 
 func TestSendRefusesAFlowCookieThatIsNotASessionToken(t *testing.T) {
@@ -75,28 +78,46 @@ func TestOTPConstructorsRefuseAnActorOutsideTheRequestBound(t *testing.T) {
 	}
 }
 
-// controlTenant is a tenant ID the network resolver admits, since it refuses
-// only C0 controls and DEL, but the OTP request bounds refuse for its C1
-// control rune.
+// controlTenant is a tenant the network resolver refuses since it holds a C1
+// control rune. The routes' own request bound must refuse it too, so these
+// rows hand it to the request through OverrideRequestTenant.
 const controlTenant = identity.TenantID("tenant-\u0085")
 
-func withControlTenant(n identityhttp.NetworkConfig) identityhttp.NetworkConfig {
-	n.TenantHosts = []identityhttp.TenantHost{{Host: "tenant.example", TenantID: controlTenant}}
-	return n
+// countingCheckRate admits every budget and counts each charge.
+type countingCheckRate struct {
+	*shared
+	charges int
 }
 
-func TestCheckRefusesATenantOutsideTheRequestBound(t *testing.T) {
+func (r *countingCheckRate) AdmitAtomicStrict(_ context.Context, request ratelimit.AtomicBatchRequest) (ratelimit.AtomicBatchDecision, error) {
+	r.charges++
+	out := ratelimit.AtomicBatchDecision{CommandID: request.CommandID, Allowed: true, Decisions: make([]ratelimit.Decision, len(request.Requests))}
+	for n, item := range request.Requests {
+		out.Decisions[n] = ratelimit.Decision{Allowed: true, Remaining: item.Policy.Limit() - item.Cost, Limit: item.Policy.Limit(), Reset: item.Now.Add(item.Policy.Period()), Reason: ratelimit.ReasonAllowed}
+	}
+	return out, nil
+}
+
+func TestCheckRequestBoundRefusesAControlTenant(t *testing.T) {
 	c, owner, build := checkFixture(t)
-	c.Network = withControlTenant(c.Network)
+	_, ordinary, _ := fixture(t)
+	backend := &countingCheckRate{shared: &shared{ordinary.backend}}
+	rate, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: backend, Namespace: "check-control-tenant", Key: [32]byte{5}, Now: time.Now, MaximumDuration: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rate.Close() })
+	c.Rate = rate
+	otphttp.OverrideRequestTenant(t, controlTenant)
 	status, out, _ := serveCheck(t, c, build(""))
-	if status != http.StatusBadRequest || out.Valid || out.Error != "invalid_request" || out.CommitOutcome != "none" || owner.calls != 0 {
-		t.Fatal("a tenant outside the request bound reached the check owner", status, out)
+	if status != http.StatusBadRequest || out.Valid || out.Error != "invalid_request" || out.CommitOutcome != "none" || owner.calls != 0 || backend.charges != 0 {
+		t.Fatal("a control tenant passed the check request bound or was charged", status, out, backend.charges)
 	}
 }
 
-func TestSigninRefusesATenantOutsideTheRequestBound(t *testing.T) {
+func TestSigninRequestBoundRefusesAControlTenant(t *testing.T) {
 	c, owner, body := fixture(t)
-	c.Network = withControlTenant(c.Network)
+	otphttp.OverrideRequestTenant(t, controlTenant)
 	h, err := otphttp.NewSigninHandler(c)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +125,8 @@ func TestSigninRefusesATenantOutsideTheRequestBound(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, request(body))
 	var out otphttp.SigninResponse
-	if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "invalid_request" || out.CommitOutcome != "none" || out.SignedIn || owner.sources != 0 || owner.attempts != 0 || len(w.Result().Cookies()) != 0 {
-		t.Fatal("a tenant outside the request bound reached the signin owner", w.Code, w.Body.String())
+	if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "invalid_request" || out.CommitOutcome != "none" || out.SignedIn ||
+		owner.sources != 0 || owner.attempts != 0 || owner.backend.Len() != 0 || len(w.Result().Cookies()) != 0 {
+		t.Fatal("a control tenant passed the signin request bound or was charged", w.Code, w.Body.String(), owner.backend.Len())
 	}
 }

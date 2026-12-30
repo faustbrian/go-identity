@@ -295,7 +295,8 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 			if err != nil {
 				return s, signinFailure{status: 400, code: "invalid_request"}
 			}
-			s.request = otp.SigninRequest{TenantID: facts.TenantID(), Caller: caller(facts.TenantID()), Flow: flow, SendCommandID: command, Code: opaqueCode}
+			tenant := requestTenant(facts)
+			s.request = otp.SigninRequest{TenantID: tenant, Caller: caller(tenant), Flow: flow, SendCommandID: command, Code: opaqueCode}
 			if s.request.Validate() != nil {
 				return s, signinFailure{status: 400, code: "invalid_request"}
 			}
