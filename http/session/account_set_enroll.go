@@ -282,10 +282,22 @@ func sendAccountSetEnrollment(w http.ResponseWriter, ctx context.Context, now fu
 	id, idErr := identity.ParseCommandID(string(receipt.Binding.CommandID))
 	if idErr != nil || receipt.Binding.TenantID != in.Scope.TenantID || receipt.Binding.OperationID != accountSetEnrollOperation || receipt.Binding.RecordID != in.Scope.ContainerID ||
 		(current.Slot == 0 && receipt.Binding.ActorID != identity.ActorID(receipt.Binding.UserID)) || (current.Slot != 0 && receipt.Binding.ActorID != identity.ActorID(current.UserID)) {
+		if receipt.Binding.CommandID != "" || receipt.Outcome != identity.CommitOutcomeInvalid {
+			// The owner answered with a receipt the transport cannot tie to
+			// this request, so it may have committed: the outcome is unknown,
+			// and the owner's command is not echoed.
+			writeAccountSetEnrollment(w, http.StatusServiceUnavailable, accountSetEnrollResponse{CommitOutcome: logoutOutcome(identity.CommitOutcomeUnknown), Error: "unavailable"})
+			return
+		}
 		rejectAccountSetEnrollment(w, err)
 		return
 	}
 	result := accountSetEnrollResponse{CommitOutcome: logoutOutcome(receipt.Outcome), CommandID: id}
+	if receipt.Outcome == identity.CommitOutcomeInvalid {
+		// A receipt bound to this request but without a defined outcome may
+		// still describe a commit.
+		result.CommitOutcome = logoutOutcome(identity.CommitOutcomeUnknown)
+	}
 	if receipt.Outcome != identity.CommitOutcomeCommitted || err != nil || ctx.Err() != nil {
 		status, code := accountSetEnrollmentStatus(receipt.Outcome, err)
 		result.Error = code

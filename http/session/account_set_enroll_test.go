@@ -152,6 +152,21 @@ func TestAccountSetEnrollmentDeliversOriginalOnceAfterAcknowledgedCommit(t *test
 	if w.Code != http.StatusConflict || result["error"] != "account_set_full" || len(w.Result().Cookies()) != 0 {
 		t.Fatal("a full account set did not preserve the non-enrolling outcome", w.Code)
 	}
+	// A receipt the transport cannot tie to this request, or one without a
+	// defined outcome, may still describe a commit: both answer unknown, and
+	// the unbound one does not echo the owner's command.
+	native, nativeErr = confirmed, nil
+	native.Receipt.Binding.TenantID = "tenant-b"
+	w, _ = serve()
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"commitOutcome":"unknown","error":"unavailable"}`+"\n" || len(w.Result().Cookies()) != 0 {
+		t.Fatal("an unbound enrollment receipt read as nothing committed or echoed its command", w.Code, w.Body.String())
+	}
+	native = confirmed
+	native.Receipt.Outcome = identity.CommitOutcomeInvalid
+	w, result = serve()
+	if w.Code != http.StatusServiceUnavailable || result["commitOutcome"] != "unknown" || result["commandID"] != string(command) || result["cookieSlot"] != nil || len(w.Result().Cookies()) != 0 {
+		t.Fatal("a bound enrollment receipt without an outcome read as nothing committed", w.Code, w.Body.String())
+	}
 	// The same composition without middleware succeeds, so the refusal below
 	// is the middleware's, not the configuration's.
 	if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: fixture.config.Network, HandlerTimeout: time.Second, Document: identityhttp.DocumentConfig{Title: "Identity", Version: "1"}},

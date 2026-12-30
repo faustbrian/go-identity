@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Account-set select-active and enroll answer an owner receipt the
+  transport cannot tie to the request, or a bound receipt without a
+  defined outcome, with commitOutcome `unknown` instead of `none`,
+  without echoing the owner's command. Such a receipt may describe a
+  commit.
+
 - Transfer generate and consume answer an owner receipt the transport
   cannot tie to the request, or a bound receipt without a defined
   outcome, with commitOutcome `unknown` instead of `none`, without

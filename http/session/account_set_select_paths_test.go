@@ -196,7 +196,14 @@ func TestAccountSetSelectionRefusesEveryUnprovenPath(t *testing.T) {
 			withoutCookie("__Host-identity-account-slot-2")(r)
 			r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-2", Value: "not-a-token"})
 		}, "target-session"), 400, "invalid_request", "none", "", 0},
-		{"receipt for another actor", func() { result.Receipt.Binding.ActorID = "target-user" }, request(nil, "target-session"), 503, "unavailable", "none", "", 1},
+		// A receipt the transport cannot tie to this request may still
+		// describe a commit: unknown, never none, and its command is not echoed.
+		{"receipt for another actor", func() { result.Receipt.Binding.ActorID = "target-user" }, request(nil, "target-session"), 503, "unavailable", "unknown", "", 1},
+		{"bound receipt without an outcome", func() {
+			receipt := committed().Receipt
+			receipt.Outcome = identity.CommitOutcomeInvalid
+			result = sessionhttp.AccountSetSelectionResult{Receipt: receipt}
+		}, request(nil, "target-session"), 503, "unavailable", "unknown", "", 1},
 		{"native conflict outcome", func() {
 			receipt := committed().Receipt
 			receipt.Outcome = identity.CommitOutcomeConflict
@@ -238,6 +245,9 @@ func TestAccountSetSelectionRefusesEveryUnprovenPath(t *testing.T) {
 				t.Fatalf("Retry-After=%q, want %q", got, retry)
 			}
 			var body map[string]any
+			if tc.name == "receipt for another actor" && strings.Contains(w.Body.String(), "commandID") {
+				t.Fatalf("unbound receipt echoed the owner's command: %s", w.Body.String())
+			}
 			if json.Unmarshal(w.Body.Bytes(), &body) != nil || w.Code != tc.status || body["error"] != tc.code || body["commitOutcome"] != tc.commit ||
 				body["sessionID"] != nil || body["cookieSlot"] != nil || w.Header().Get("Allow") != tc.allow || selects != tc.natives || w.Header().Get("Set-Cookie") != "" {
 				t.Fatalf("status=%d selects=%d allow=%q body=%s", w.Code, selects, w.Header().Get("Allow"), w.Body.String())

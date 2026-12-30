@@ -303,10 +303,22 @@ func sendAccountSetSelectionResult(w http.ResponseWriter, ctx context.Context, n
 	id, idErr := identity.ParseCommandID(string(receipt.Binding.CommandID))
 	if idErr != nil || receipt.Binding.TenantID != in.scope.TenantID || receipt.Binding.OperationID != accountSetSelectOperation ||
 		receipt.Binding.RecordID != in.scope.ContainerID || receipt.Binding.ActorID != identity.ActorID(caller.UserID) || receipt.Binding.UserID != target.UserID {
+		if receipt.Binding.CommandID != "" || receipt.Outcome != identity.CommitOutcomeInvalid {
+			// The owner answered with a receipt the transport cannot tie to
+			// this request, so it may have committed: the outcome is unknown,
+			// and the owner's command is not echoed.
+			writeAccountSetSelection(w, http.StatusServiceUnavailable, accountSetSelectionResponse{CommitOutcome: logoutOutcome(identity.CommitOutcomeUnknown), Error: "unavailable"})
+			return
+		}
 		rejectAccountSetSelection(w, err)
 		return
 	}
 	result := accountSetSelectionResponse{CommitOutcome: logoutOutcome(receipt.Outcome), CommandID: id}
+	if receipt.Outcome == identity.CommitOutcomeInvalid {
+		// A receipt bound to this request but without a defined outcome may
+		// still describe a commit.
+		result.CommitOutcome = logoutOutcome(identity.CommitOutcomeUnknown)
+	}
 	if receipt.Outcome != identity.CommitOutcomeCommitted || err != nil || ctx.Err() != nil {
 		status, code := accountSetSelectionStatus(receipt.Outcome, err)
 		result.Error = code
