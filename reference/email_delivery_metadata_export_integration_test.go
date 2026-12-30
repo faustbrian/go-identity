@@ -44,6 +44,13 @@ func (*referenceEmailDeliveryMetadataExportFixture) install(t *testing.T, ctx co
 	if _, err := f.pool.Raw().Exec(ctx, steps[len(steps)-1].UpSQL()); err != nil {
 		t.Fatal("concurrent retained metadata index", err)
 	}
+	subject, err := (deliverypg.EmailExportSubjectIndexMigrationSource{Base: base, Version: 4801}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, subject[len(subject)-1].UpSQL()); err != nil {
+		t.Fatal("concurrent export subject index", err)
+	}
 }
 
 type referenceEmailDeliveryProjection struct {
@@ -63,7 +70,7 @@ func (*referenceEmailDeliveryMetadataExportFixture) capture(t *testing.T, ctx co
 	if target.user != user {
 		t.Fatal("delivery export changed authenticated subject")
 	}
-	source, err := deliverypg.NewEmailDeliveryMetadataSource(c.Delivery.Enqueue.Custody.Deployment)
+	source, err := deliverypg.NewEmailDeliveryMetadataSource(c.Delivery.Enqueue.Custody.Deployment, c.Delivery.Templates)
 	if err != nil {
 		t.Fatal(err)
 	}
