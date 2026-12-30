@@ -10,6 +10,7 @@ import (
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -274,12 +275,13 @@ func TestContinuationOwnersRequireKernelSchema(t *testing.T) {
 		"password otp":     {passwordOTP: &PasswordOTPLoginCompletionService{}},
 		"password recover": {passwordRecovery: totp},
 		"security key":     {securityKeyCompletion: &passwordpg.SecurityKeyCompletionService{}},
+		"scope sweep":      {userAnonymization: &userAnonymizationState{mfaContinuationScopeSelection: &kernel.UserAnonymizeConsumerSelection{}}},
 	} {
 		if !composesContinuationOwner(f) {
 			t.Fatal("a continuation owner skipped the kernel schema check:", name)
 		}
 	}
-	for name, f := range map[string]*featureState{"none": nil, "empty": {}, "oauth without mfa": {socialOAuth: &socialOAuthState{signin: &socialSigninState{}}}} {
+	for name, f := range map[string]*featureState{"none": nil, "empty": {}, "oauth without mfa": {socialOAuth: &socialOAuthState{signin: &socialSigninState{}}}, "anonymization without the sweep": {userAnonymization: &userAnonymizationState{}}} {
 		if composesContinuationOwner(f) {
 			t.Fatal("a graph without continuation owners required the kernel schema:", name)
 		}

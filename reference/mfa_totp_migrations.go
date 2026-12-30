@@ -100,10 +100,11 @@ func composesTOTPCompletion(f *featureState) bool {
 		f.socialOAuth != nil && f.socialOAuth.signin != nil && f.socialOAuth.signin.totp != nil
 }
 
-// composesContinuationOwner reports whether the graph composes any MFA
-// continuation reader or completion fence: a TOTP, recovery-code or
-// secondary-OTP completion (each with its counter history) or the
-// security-key completion.
+// composesContinuationOwner reports whether the graph composes any reader of
+// MFA continuation origins: a TOTP, recovery-code or secondary-OTP completion
+// (each with its counter history), the security-key completion, or the user
+// anonymization continuation-scope sweep, which is selected independently.
 func composesContinuationOwner(f *featureState) bool {
-	return f != nil && (len(mfaCompletionCounterHistories(f)) != 0 || f.securityKeyCompletion != nil)
+	return f != nil && (len(mfaCompletionCounterHistories(f)) != 0 || f.securityKeyCompletion != nil ||
+		f.userAnonymization != nil && f.userAnonymization.mfaContinuationScopeSelection != nil)
 }
