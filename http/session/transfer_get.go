@@ -24,6 +24,18 @@ type transferredRead struct {
 	principal Principal
 }
 
+// transferredDecode decodes a transferred read and refuses any request whose
+// resolved origin is not the target, whatever routed it here.
+func transferredDecode(decode func(*http.Request) (GetState, error), origin identityhttp.Origin) func(*http.Request) (transferredRead, error) {
+	return func(r *http.Request) (transferredRead, error) {
+		input, err := decode(r)
+		if err == nil && input.facts.Origin() != string(origin) {
+			err = getFailure{status: http.StatusMisdirectedRequest, code: "misdirected_request"}
+		}
+		return transferredRead{input: input}, err
+	}
+}
+
 func withTransferredTarget(ordinary http.Handler, c GetConfig, target TransferredGetSelection) (http.Handler, error) {
 	if target.Sessions == nil {
 		return nil, identityhttp.ErrInvalidInput
@@ -59,14 +71,8 @@ func withTransferredTarget(ordinary http.Handler, c GetConfig, target Transferre
 	}
 	read, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[transferredRead]{
 		MaximumDuration: c.MaximumDuration,
-		Decode: func(r *http.Request) (transferredRead, error) {
-			input, err := decode(r)
-			if err == nil && input.facts.Origin() != string(target.Origin) {
-				err = getFailure{status: http.StatusMisdirectedRequest, code: "misdirected_request"}
-			}
-			return transferredRead{input: input}, err
-		},
-		Reject: reject,
+		Decode:          transferredDecode(decode, target.Origin),
+		Reject:          reject,
 		Authenticate: func(r *http.Request, state transferredRead) (transferredRead, error) {
 			if !state.input.present {
 				return state, nil

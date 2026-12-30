@@ -237,3 +237,19 @@ func TestTransferredGetRefusesAnAccountSetSelection(t *testing.T) {
 		t.Fatal("construction performed a read")
 	}
 }
+
+// The transferred read refuses any request whose resolved origin is not its
+// target, whatever routed the request to it.
+func TestTransferredDecodeRefusesAnotherOrigin(t *testing.T) {
+	f := newTransferredGetFixture(t)
+	target := f.request()
+	if err := sessionhttp.TransferredDecode(target, f.config.Network, "https://target.example"); err != nil {
+		t.Fatal("the target origin was refused", err)
+	}
+	source := f.request()
+	source.Host = "tenant.example"
+	err := sessionhttp.TransferredDecode(source, f.config.Network, "https://target.example")
+	if err == nil || err.Error() != "sessionhttp: misdirected_request" {
+		t.Fatalf("another origin was decoded: %v", err)
+	}
+}

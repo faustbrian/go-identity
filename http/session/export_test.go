@@ -1,5 +1,14 @@
 package sessionhttp
 
+import (
+	"context"
+	"net/http"
+	"time"
+
+	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/session"
+)
+
 // SetPreAuthAccountSetCookieStep replaces the step that runs before the
 // account-set cookie is revealed and returns a function restoring it. Tests
 // that use it must not run in parallel.
@@ -7,4 +16,36 @@ func SetPreAuthAccountSetCookieStep(step func()) (restore func()) {
 	previous := preAuthAccountSetCookieStep
 	preAuthAccountSetCookieStep = step
 	return func() { preAuthAccountSetCookieStep = previous }
+}
+
+// AuthenticateGuest resolves r's tenant through network and runs the guest
+// admission for credential against guests, reporting whether the guest was
+// recognized.
+func AuthenticateGuest(r *http.Request, network identityhttp.NetworkConfig, credential session.Credential, guests interface {
+	Get(context.Context, session.GetRequest) (session.AnonymousGetResult, error)
+}, now func() time.Time) (bool, error) {
+	resolver, err := identityhttp.NewNetworkResolver(network)
+	if err != nil {
+		return false, err
+	}
+	facts, err := resolver.Resolve(r)
+	if err != nil {
+		return false, err
+	}
+	state, err := authenticateGuest(r, GetState{facts: facts, credential: credential, present: true, anonymousSelected: true}, guests, now)
+	return state.anonymous.Recognized, err
+}
+
+// TransferredDecode runs the transferred read's decode for target over a
+// decoder that only resolves r through network.
+func TransferredDecode(r *http.Request, network identityhttp.NetworkConfig, target identityhttp.Origin) error {
+	resolver, err := identityhttp.NewNetworkResolver(network)
+	if err != nil {
+		return err
+	}
+	_, err = transferredDecode(func(r *http.Request) (GetState, error) {
+		facts, err := resolver.Resolve(r)
+		return GetState{facts: facts}, err
+	}, target)(r)
+	return err
 }

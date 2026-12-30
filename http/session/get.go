@@ -468,28 +468,41 @@ func authenticateSession(c GetConfig, r *http.Request, state GetState) (GetState
 	return authenticateSessionWithReader(c, r, state, c.Sessions)
 }
 
+// guestSessionGetter is the guest read authenticateGuest needs. The
+// configured *session.AnonymousSessionService is the only production one; a
+// test supplies another to reach the tenant check below.
+type guestSessionGetter interface {
+	Get(context.Context, session.GetRequest) (session.AnonymousGetResult, error)
+}
+
+// authenticateGuest reads the selected guest session and admits it only for
+// the request tenant, whatever the guest reader returned.
+func authenticateGuest(r *http.Request, state GetState, guests guestSessionGetter, now func() time.Time) (GetState, error) {
+	var err error
+	state.anonymous, err = guests.Get(r.Context(), session.GetRequest{TenantID: state.facts.TenantID(), Credential: state.credential})
+	if err != nil {
+		return state, identityhttp.ErrUnavailable
+	}
+	if state.anonymous.Recognized {
+		if state.anonymous.ValidateAt(now()) != nil {
+			return state, identityhttp.ErrUnavailable
+		}
+		spec, err := state.anonymous.Session.Bindings()
+		if err != nil || spec.TenantID != state.facts.TenantID() {
+			return state, identityhttp.ErrUnavailable
+		}
+		state.anonymousPrincipal = Principal{TenantID: spec.TenantID, UserID: spec.UserID}
+	}
+	return state, nil
+}
+
 func authenticateSessionWithReader(c GetConfig, r *http.Request, state GetState, reader SessionGetter) (GetState, error) {
 	state.delivery, _ = r.Context().Value(readDeliveryKey{}).(*readDelivery)
 	if state.anonymousSelected {
 		if c.Anonymous == nil || !state.present {
 			return state, identityhttp.ErrUnavailable
 		}
-		var err error
-		state.anonymous, err = c.Anonymous.Sessions.Get(r.Context(), session.GetRequest{TenantID: state.facts.TenantID(), Credential: state.credential})
-		if err != nil {
-			return state, identityhttp.ErrUnavailable
-		}
-		if state.anonymous.Recognized {
-			if state.anonymous.ValidateAt(c.Now()) != nil {
-				return state, identityhttp.ErrUnavailable
-			}
-			spec, err := state.anonymous.Session.Bindings()
-			if err != nil || spec.TenantID != state.facts.TenantID() {
-				return state, identityhttp.ErrUnavailable
-			}
-			state.anonymousPrincipal = Principal{TenantID: spec.TenantID, UserID: spec.UserID}
-		}
-		return state, nil
+		return authenticateGuest(r, state, c.Anonymous.Sessions, c.Now)
 	}
 	if state.present {
 		var err error

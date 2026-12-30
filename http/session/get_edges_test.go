@@ -217,3 +217,39 @@ func TestGetHTTPRefusesAReaderSessionFromAnotherTenant(t *testing.T) {
 		t.Fatalf("a tenant-a session answered a tenant-b read: status=%d body=%s reads=%d", w.Code, w.Body, reads)
 	}
 }
+
+// Guest admission enforces the request tenant itself: a guest reader that
+// answers with another tenant's recognized session is refused.
+func TestGetGuestAdmissionRefusesAGuestFromAnotherTenant(t *testing.T) {
+	g := newGuestReadFixture(t)
+	network := g.base.config.Network
+	network.TenantHosts = append(network.TenantHosts, identityhttp.TenantHost{Host: "other.example", TenantID: "tenant-b"})
+	token, err := session.ParseToken(g.wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, err := session.NewCredential(session.CredentialCookie, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	guests := guestReader(func(ctx context.Context, r session.GetRequest) (session.AnonymousGetResult, error) {
+		reads++
+		return g.base.config.Anonymous.Sessions.Get(ctx, session.GetRequest{TenantID: "tenant-a", Credential: r.Credential})
+	})
+	same := request(g.base, false)
+	if recognized, err := sessionhttp.AuthenticateGuest(same, network, credential, guests, g.base.config.Now); err != nil || !recognized {
+		t.Fatal("the guest was not recognized on its own tenant", err)
+	}
+	other := request(g.base, false)
+	other.Host = "other.example"
+	if _, err := sessionhttp.AuthenticateGuest(other, network, credential, guests, g.base.config.Now); !errors.Is(err, identityhttp.ErrUnavailable) || reads != 2 {
+		t.Fatalf("a tenant-a guest was admitted for tenant-b: err=%v reads=%d", err, reads)
+	}
+}
+
+type guestReader func(context.Context, session.GetRequest) (session.AnonymousGetResult, error)
+
+func (g guestReader) Get(ctx context.Context, r session.GetRequest) (session.AnonymousGetResult, error) {
+	return g(ctx, r)
+}
