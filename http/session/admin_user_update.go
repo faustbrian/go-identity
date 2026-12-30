@@ -149,11 +149,14 @@ func (h adminUpdateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status, code := adminStatusError(err)
 		out.Error = code
 		writeAdminUpdate(w, status, out)
-	case result.CommitOutcome != identity.CommitOutcomeCommitted || out.CommandID == "":
+	case result.CommitOutcome != identity.CommitOutcomeCommitted:
 		out.Error = "conflict"
 		writeAdminUpdate(w, 409, out)
-	case result.User.Validate(input.TenantID) != nil || result.User.ID != input.UserID || result.User.Version != input.ExpectedVersion+1:
-		writeAdminUpdate(w, 503, adminUpdateResponse{CommitOutcome: "none", Error: "unavailable"})
+	case out.CommandID == "" || result.User.Validate(input.TenantID) != nil || result.User.ID != input.UserID || result.User.Version != input.ExpectedVersion+1:
+		// A committed claim the transport cannot back may still have
+		// committed, so the outcome is unknown, never none. The owner's
+		// command is not echoed: nothing ties it to this request.
+		writeAdminUpdate(w, 503, adminUpdateResponse{CommitOutcome: logoutOutcome(identity.CommitOutcomeUnknown), Error: "unavailable"})
 	default:
 		out.User = &adminStatusUser{ID: result.User.ID, TenantID: result.User.TenantID, Status: result.User.Status, Version: result.User.Version}
 		writeAdminUpdate(w, 200, out)

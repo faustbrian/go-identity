@@ -388,16 +388,19 @@ func TestAdminUserStatusRejectsUnbanVersionOverflow(t *testing.T) {
 	}
 }
 
-func TestAdminUserStatusWithholdsCorrelationWithoutAdmissionOrValidCommittedProjection(t *testing.T) {
+func TestAdminUserStatusWithholdsOwnerCommandWithoutAdmissionOrValidProjection(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		admissions  int
 		err         error
 		foreignUser bool
 		status      int
+		outcome     string
 	}{
-		{"no-admission-error", 0, identity.ForbiddenError{}, false, http.StatusForbidden},
-		{"foreign-committed-user", 1, nil, true, http.StatusServiceUnavailable},
+		{"no-admission-error", 0, identity.ForbiddenError{}, false, http.StatusForbidden, "none"},
+		// A committed result for another user may still have committed, so
+		// its outcome is unknown, but its command is never echoed.
+		{"foreign-committed-user", 1, nil, true, http.StatusServiceUnavailable, "unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, _, c := adminStatusFixture(t)
@@ -408,14 +411,14 @@ func TestAdminUserStatusWithholdsCorrelationWithoutAdmissionOrValidCommittedProj
 			h, _ := adminStatusHandler(t, c)
 			w := serveAdminStatus(t, h, adminStatusRequest(true, `{"userID":"target-user","reason":"policy-reason"}`))
 			var out map[string]json.RawMessage
-			if w.Code != tc.status || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["commandID"] != nil || string(out["commitOutcome"]) != `"none"` || out["user"] != nil || out["revocation"] != nil {
+			if w.Code != tc.status || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["commandID"] != nil || string(out["commitOutcome"]) != `"`+tc.outcome+`"` || out["user"] != nil || out["revocation"] != nil {
 				t.Fatalf("unadmitted or malformed native output disclosed correlation: status=%d", w.Code)
 			}
 		})
 	}
 }
 
-func TestAdminUserStatusValidatesCommittedErrorProjectionBeforeCorrelation(t *testing.T) {
+func TestAdminUserStatusAnswersUnbackedCommittedErrorProjectionUnknown(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		change      func(*identity.UserStatusResult)
@@ -449,8 +452,8 @@ func TestAdminUserStatusValidatesCommittedErrorProjectionBeforeCorrelation(t *te
 				if string(out["commandID"]) != `"`+adminStatusCommand+`"` || string(out["commitOutcome"]) != `"committed"` {
 					t.Fatal("legitimate withheld result lost original correlation")
 				}
-			} else if out["commandID"] != nil || string(out["commitOutcome"]) != `"none"` {
-				t.Fatal("malformed committed error projection disclosed correlation")
+			} else if out["commandID"] != nil || string(out["commitOutcome"]) != `"unknown"` {
+				t.Fatal("malformed committed error projection disclosed correlation or read as nothing committed")
 			}
 		})
 	}
@@ -469,14 +472,14 @@ func TestAdminUserStatusRejectsCrossTenantApprovedOrigin(t *testing.T) {
 	}
 }
 
-func TestAdminUserStatusRejectsProjectedNoncommittedError(t *testing.T) {
+func TestAdminUserStatusAnswersProjectedNoncommittedErrorUnknown(t *testing.T) {
 	p, rate, c := adminStatusFixture(t)
 	p.err = identity.ForbiddenError{}
 	p.change = func(result *identity.UserStatusResult) { result.CommitOutcome = identity.CommitOutcomeUnknown }
 	h, _ := adminStatusHandler(t, c)
 	w := serveAdminStatus(t, h, adminStatusRequest(true, `{"userID":"target-user","reason":"policy-reason"}`))
 	var out map[string]json.RawMessage
-	if w.Code != http.StatusServiceUnavailable || p.calls != 1 || rate.calls != 1 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["commandID"] != nil || string(out["commitOutcome"]) != `"none"` || out["user"] != nil || out["revocation"] != nil {
-		t.Fatalf("projected noncommitted error disclosed correlation: status=%d", w.Code)
+	if w.Code != http.StatusServiceUnavailable || p.calls != 1 || rate.calls != 1 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["commandID"] != nil || string(out["commitOutcome"]) != `"unknown"` || out["user"] != nil || out["revocation"] != nil {
+		t.Fatalf("projected noncommitted error disclosed correlation or read as nothing committed: status=%d", w.Code)
 	}
 }

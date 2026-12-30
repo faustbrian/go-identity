@@ -437,6 +437,10 @@ func (h adminStatusHandler) writeResult(w http.ResponseWriter, input AdminUserSt
 	status := 503
 	validateProjection := adminStatusHasProjection(result) || err == nil && result.CommitOutcome == identity.CommitOutcomeCommitted
 	if validateProjection && (result.CommitOutcome != identity.CommitOutcomeCommitted || !h.validResult(result, input)) {
+		// A projection the owner cannot back may still describe a commit, so
+		// the outcome is unknown, never none. The owner's command is not
+		// echoed: nothing ties it to this request.
+		out.CommitOutcome = logoutOutcome(identity.CommitOutcomeUnknown)
 		writeAdminStatus(w, status, out)
 		return
 	}

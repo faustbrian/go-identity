@@ -119,6 +119,11 @@ func TestAdminUserMutationsMapEveryPath(t *testing.T) {
 			{name: "malformed command", change: func(_ *http.Request, p *adminMutationPort, _ *adminStatusRate) {
 				p.command, p.outcome = "not-a-command", identity.CommitOutcomeNotCommitted
 			}, status: 409, code: "conflict", commit: "none", calls: 1},
+			// A committed claim without a valid command may still have
+			// committed: its outcome is unknown, and the command is not echoed.
+			{name: "committed malformed command", change: func(_ *http.Request, p *adminMutationPort, _ *adminStatusRate) {
+				p.command = "not-a-command"
+			}, status: 503, code: "unavailable", commit: "unknown", calls: 1},
 		}
 		for _, tc := range cases {
 			t.Run(op.path+"/"+tc.name, func(t *testing.T) {
@@ -149,6 +154,9 @@ func TestAdminUserMutationsMapEveryPath(t *testing.T) {
 				}
 				if tc.commit == "committed" && jsonString(out["commandID"]) != adminStatusCommand {
 					t.Fatal("committed mutation lost its command", w.Body.String())
+				}
+				if tc.commit == "unknown" && out["commandID"] != nil {
+					t.Fatal("unbacked commit echoed the owner's command", w.Body.String())
 				}
 			})
 		}

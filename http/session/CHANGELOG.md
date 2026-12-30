@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Administrative user status, create and update answer an owner result
+  that claims a commit the transport cannot back with commitOutcome
+  `unknown` instead of `none`, still without echoing the owner's
+  commandID. That covers a status projection that fails validation and
+  a create or update commit without a valid command, which now answers
+  503 `unavailable` instead of 409 `conflict`. Such an answer may have
+  committed, so it no longer reads as nothing having happened.
+
 - Profile update answers a malformed session cookie with 400
   `invalid_request` instead of 503 `unavailable`, so a browser fixes its
   input instead of retrying.
