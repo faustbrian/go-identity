@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"errors"
+	"github.com/jackc/pgx/v5"
 	"os"
 	"regexp"
 	"slices"
@@ -110,12 +111,23 @@ func (s StoreSet) TriggerGuardProposalsForTest(ctx context.Context) ([]string, e
 		var columns []string
 		var when string
 		var arguments int
-		row := s.state.pool.Raw().QueryRow(ctx, `SELECT pn.nspname::text||'.'||p.proname::text,t.tgtype::int,CASE WHEN t.tgqual IS NULL THEN '' ELSE substring(pg_catalog.pg_get_triggerdef(t.oid) from ' WHEN \((.*)\) EXECUTE FUNCTION ') END,t.tgnargs::int,
+		tx, err := s.state.pool.Raw().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			return nil, err
+		}
+		// Deparse WHEN as readiness does, with every name qualified.
+		if _, err := tx.Exec(ctx, "SET LOCAL search_path = pg_catalog"); err != nil {
+			_ = tx.Rollback(ctx)
+			return nil, err
+		}
+		row := tx.QueryRow(ctx, `SELECT pn.nspname::text||'.'||p.proname::text,t.tgtype::int,CASE WHEN t.tgqual IS NULL THEN '' ELSE substring(pg_catalog.pg_get_triggerdef(t.oid) from ' WHEN \((.*)\) EXECUTE FUNCTION ') END,t.tgnargs::int,
  COALESCE((SELECT array_agg(a.attname::text ORDER BY a.attname::text COLLATE "C") FROM unnest(t.tgattr::int2[]) k JOIN pg_catalog.pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k),'{}')
  FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
  JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace
  WHERE NOT t.tgisinternal AND n.nspname=$1 AND c.relname=$2 AND t.tgname=$3`, schema, table, trigger)
-		if err := row.Scan(&function, &kind, &when, &arguments, &columns); err != nil {
+		err = row.Scan(&function, &kind, &when, &arguments, &columns)
+		_ = tx.Rollback(ctx)
+		if err != nil {
 			return nil, err
 		}
 		origin := "UNKNOWN"

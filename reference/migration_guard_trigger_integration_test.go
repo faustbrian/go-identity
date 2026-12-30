@@ -41,7 +41,7 @@ func TestMigrationGuardTriggerReadiness(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
-		if _, err := pool.Raw().Exec(cleanup, `DROP SCHEMA IF EXISTS trigger_guard CASCADE`); err != nil {
+		if _, err := pool.Raw().Exec(cleanup, `DROP SCHEMA IF EXISTS trigger_guard CASCADE; DROP FUNCTION IF EXISTS public.trigger_guard_locked(text)`); err != nil {
 			t.Error("trigger guard schema cleanup failed", err)
 		}
 		if err := pool.Close(cleanup); err != nil {
@@ -60,12 +60,17 @@ CREATE FUNCTION trigger_guard.keep_ledger() RETURNS trigger LANGUAGE plpgsql AS 
 CREATE FUNCTION trigger_guard.allow_ledger() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$;
 CREATE TRIGGER keep_ledger BEFORE UPDATE OR DELETE ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger();
 CREATE TRIGGER keep_columns BEFORE UPDATE OF b,a ON trigger_guard.ledger FOR EACH ROW EXECUTE FUNCTION trigger_guard.keep_ledger();
-CREATE TRIGGER keep_conditional BEFORE UPDATE ON trigger_guard.ledger FOR EACH ROW WHEN (OLD.c IS DISTINCT FROM NEW.c) EXECUTE FUNCTION trigger_guard.keep_ledger();`)
+CREATE TRIGGER keep_conditional BEFORE UPDATE ON trigger_guard.ledger FOR EACH ROW WHEN (OLD.c IS DISTINCT FROM NEW.c) EXECUTE FUNCTION trigger_guard.keep_ledger();
+CREATE FUNCTION public.trigger_guard_locked(value text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$SELECT value IS NOT NULL$$;
+CREATE TRIGGER keep_qualified BEFORE UPDATE ON trigger_guard.ledger FOR EACH ROW WHEN (public.trigger_guard_locked(OLD.a)) EXECUTE FUNCTION trigger_guard.keep_ledger();`)
 	state := &storeState{pool: pool, config: VelocityStoreConfiguration{Schema: "trigger_guard_risk"}}
 	guard := migrationGuard{version: 1, schema: "trigger_guard", tables: []string{"ledger"}, functions: []string{"keep_ledger"}, triggers: []migrationTrigger{
 		{table: "ledger", name: "keep_ledger", function: "keep_ledger", before: true, row: true, update: true, del: true},
 		{table: "ledger", name: "keep_columns", function: "keep_ledger", before: true, row: true, update: true, columns: []string{"a", "b"}},
 		{table: "ledger", name: "keep_conditional", function: "keep_ledger", before: true, row: true, update: true, when: "(old.c IS DISTINCT FROM new.c)"},
+		// Readiness deparses with search_path pinned to pg_catalog, so a
+		// function on the session's search_path is still schema-qualified.
+		{table: "ledger", name: "keep_qualified", function: "keep_ledger", before: true, row: true, update: true, when: "public.trigger_guard_locked(old.a)"},
 	}}
 	catalog := []migrationHistory{{namespace: "trigger_guard", owners: map[migrations.Version]ModuleID{1: "identity/postgres"}, guards: []migrationGuard{guard}}}
 	ready := func(want bool, row string) {
@@ -78,6 +83,10 @@ CREATE TRIGGER keep_conditional BEFORE UPDATE ON trigger_guard.ledger FOR EACH R
 	var deparsed string
 	if err := pool.Raw().QueryRow(ctx, `SELECT substring(pg_catalog.pg_get_triggerdef(t.oid) from ' WHEN \((.*)\) EXECUTE FUNCTION ') FROM pg_catalog.pg_trigger t WHERE t.tgname='keep_conditional'`).Scan(&deparsed); err != nil || deparsed != "(old.c IS DISTINCT FROM new.c)" {
 		t.Fatal("a guard's WHEN is PostgreSQL's deparsed condition", deparsed, err)
+	}
+	var unpinned string
+	if err := pool.Raw().QueryRow(ctx, `SELECT substring(pg_catalog.pg_get_triggerdef(t.oid) from ' WHEN \((.*)\) EXECUTE FUNCTION ') FROM pg_catalog.pg_trigger t WHERE t.tgname='keep_qualified'`).Scan(&unpinned); err != nil || unpinned == "public.trigger_guard_locked(old.a)" {
+		t.Fatal("the session search_path must change the deparsed WHEN for this row to prove the pin", unpinned, err)
 	}
 	ready(true, "attached enabled guard triggers are ready")
 	exec(`ALTER TABLE trigger_guard.ledger ENABLE ALWAYS TRIGGER keep_ledger`)

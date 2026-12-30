@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -13,6 +14,7 @@ import (
 	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	"github.com/jackc/pgx/v5"
 )
 
 // Only successful native recovery creates this immutable original-journal
@@ -461,7 +463,22 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 	// alone cannot establish that capability counters support device completion.
 	trustedDeviceUse := trustedDeviceSchema != ""
 	var present bool
-	err := state.pool.Raw().QueryRow(ctx, `SELECT
+	// Guard trigger WHEN conditions are compared as pg_get_triggerdef deparses
+	// them, which depends on search_path: pin it so every name is qualified.
+	tx, err := state.pool.Raw().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		//glippy:ignore context/no-background -- release the read-only readiness transaction even after caller cancellation.
+		rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = tx.Rollback(rollback)
+	}()
+	if _, err := tx.Exec(ctx, "SET LOCAL search_path = pg_catalog"); err != nil {
+		return false, err
+	}
+	err = tx.QueryRow(ctx, `SELECT
  NOT EXISTS(SELECT 1 FROM unnest($1::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n WHERE n.nspname=x))
  AND NOT EXISTS(SELECT 1 FROM unnest($2::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname::text||'.'||c.relname::text=x))
  AND NOT EXISTS(SELECT 1 FROM unnest($3::text[]) x WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname=x))

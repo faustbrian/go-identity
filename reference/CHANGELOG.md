@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A guard trigger can carry its WHEN condition, compared exactly with the
+  condition pg_get_triggerdef deparses under search_path pg_catalog, so
+  every name is schema-qualified. That text can change between PostgreSQL
+  major versions: after a major upgrade, a conditional guard trigger whose
+  deparsed condition changed makes Reference not ready until its guard is
+  updated.
+
 - Breaking: 11 identity histories (user anonymization applications and the
   password change, password reset, phone reset, phone reset request and
   reset request progress histories, password change unclaimed retirement,
