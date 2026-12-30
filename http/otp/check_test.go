@@ -68,6 +68,12 @@ func serveCheck(t *testing.T, c otphttp.CheckConfig, r *http.Request) (int, otph
 	if w.Header().Get("Cache-Control") != "no-store" || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), "123456") {
 		t.Fatal("check response is cacheable or carries authority")
 	}
+	// The check route has no command of its own and no recovery, so no
+	// response, success or failure, ever names one.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil || fields["commandID"] != nil {
+		t.Fatal("check response named a command", w.Body.String())
+	}
 	return w.Code, out, w.Header()
 }
 
@@ -117,13 +123,52 @@ func TestCheckHTTPHeaderOnlyCode(t *testing.T) {
 func TestCheckHTTPWrongCodeIsDefiniteDenial(t *testing.T) {
 	c, owner, build := checkFixture(t)
 	owner.result.Outcome, owner.result.Valid, owner.err = identity.CommitOutcomeNotCommitted, false, otp.ErrInvalidAttempt
-	if status, out, _ := serveCheck(t, c, build("")); status != 403 || out.Valid || out.Error != "invalid_code" || out.CommandID == "" {
+	if status, out, _ := serveCheck(t, c, build("")); status != 403 || out.Valid || out.Error != "invalid_code" || out.CommitOutcome != "not_committed" {
 		t.Fatal("wrong code disposition", status, out)
 	}
-	owner.result = otp.CheckResult{Outcome: identity.CommitOutcomeUnknown}
-	owner.err = identity.UnavailableError{}
-	if status, out, _ := serveCheck(t, c, build("")); status != 503 || out.Valid {
-		t.Fatal("unknown outcome claimed a result", status)
+	// A not-committed result without a well-formed command is no definite
+	// denial: it may not have been counted.
+	owner.result, owner.err = otp.CheckResult{CommandID: "not-a-command", Outcome: identity.CommitOutcomeNotCommitted}, otp.ErrInvalidAttempt
+	if status, out, _ := serveCheck(t, c, build("")); status != 503 || out.Valid || out.CommitOutcome != "none" {
+		t.Fatal("a not-committed result without a command was a definite denial", status, out)
+	}
+	// An outage without any commit outcome reports none.
+	owner.result, owner.err = otp.CheckResult{}, identity.UnavailableError{}
+	if status, out, _ := serveCheck(t, c, build("")); status != 503 || out.Valid || out.CommitOutcome != "none" {
+		t.Fatal("an outage without an outcome claimed a possible commit", status, out)
+	}
+	// A possibly committed answer reports unknown, never none, whatever
+	// command the owner reports: this check's own, a foreign one, a malformed
+	// one or none. serveCheck refuses any response that names a command.
+	own, _ := identity.NewCommandID()
+	foreign, _ := identity.NewCommandID()
+	for _, command := range []identity.CommandID{own, foreign, "not-a-command", ""} {
+		for name, result := range map[string]struct {
+			result otp.CheckResult
+			err    error
+		}{
+			"committed with an error": {otp.CheckResult{CommandID: command, Outcome: identity.CommitOutcomeCommitted, Valid: true}, identity.UnavailableError{}},
+			"committed but not valid": {otp.CheckResult{CommandID: command, Outcome: identity.CommitOutcomeCommitted}, nil},
+			"unknown":                 {otp.CheckResult{CommandID: command, Outcome: identity.CommitOutcomeUnknown}, identity.UnavailableError{}},
+		} {
+			owner.result, owner.err = result.result, result.err
+			if status, out, _ := serveCheck(t, c, build("")); status != 503 || out.Valid || out.Error != "unavailable" || out.CommitOutcome != "unknown" {
+				t.Fatal(name, "with command", command, "did not report unknown", status, out)
+			}
+		}
+	}
+	// A valid committed check answers committed whatever command the owner
+	// reports, as its schema promises.
+	for _, command := range []identity.CommandID{foreign, "not-a-command", ""} {
+		owner.result, owner.err = otp.CheckResult{CommandID: command, Outcome: identity.CommitOutcomeCommitted, Valid: true}, nil
+		if status, out, _ := serveCheck(t, c, build("")); status != 200 || !out.Valid || out.CommitOutcome != "committed" {
+			t.Fatal("a valid committed check with command", command, "did not answer committed", status, out)
+		}
+	}
+	// In progress names no command either.
+	owner.result, owner.err = otp.CheckResult{CommandID: foreign, Outcome: identity.CommitOutcomeInProgress}, nil
+	if status, out, _ := serveCheck(t, c, build("")); status != 409 || out.Error != "in_progress" {
+		t.Fatal("in-progress disposition", status, out)
 	}
 	if _, err := otphttp.NewCheckHandler(otphttp.CheckConfig{}); err == nil {
 		t.Fatal("absent owners selected check")

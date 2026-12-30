@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Breaking: `CheckResponse` drops `CommandID`, and no OTP check response
+  carries `commandID` any more. The check request carries no command of its
+  own and the route has no recovery, so the field only echoed an
+  owner-reported value the route never validated.
+- OTP check answers a possibly committed outcome with `commitOutcome`
+  `unknown` instead of `none`: a committed result that came back with an
+  error or was not a valid check, and an unknown outcome. A not-committed
+  result counts as a definite denial (403) only when the owner reports a
+  well-formed command.
+
 - OTP sign-in and its recovery never claim a sign-in they did not
   deliver. A flush by operation middleware before any status no longer
   commits a 200, so the fresh sign-in is delivered in full. After a real

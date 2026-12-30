@@ -46,10 +46,9 @@ type CheckConfig struct {
 // that reaches the native owner charges one counted attempt and one check,
 // whether the code is right or wrong; a valid check consumes nothing else.
 type CheckResponse struct {
-	Valid         bool               `json:"valid"`
-	CommandID     identity.CommandID `json:"commandID,omitempty"`
-	CommitOutcome string             `json:"commitOutcome"`
-	Error         string             `json:"error,omitempty"`
+	Valid         bool   `json:"valid"`
+	CommitOutcome string `json:"commitOutcome"`
+	Error         string `json:"error,omitempty"`
 }
 
 type checkState struct {
@@ -189,9 +188,13 @@ func newCheckHandler(c CheckConfig, middleware []identityhttp.MiddlewareDescript
 		Admit: func(*http.Request, checkState) error { return nil },
 		Handle: func(w http.ResponseWriter, r *http.Request, s checkState) {
 			result, err := c.Service.Check(r.Context(), s.request)
+			// The check request carries no command of its own and the route
+			// has no recovery, so no owner-reported command is ever named; a
+			// well-formed one only lets a not-committed result count as a
+			// definite denial.
+			_, malformed := identity.ParseCommandID(string(result.CommandID))
 			out := CheckResponse{CommitOutcome: "unknown"}
-			if _, e := identity.ParseCommandID(string(result.CommandID)); e == nil {
-				out.CommandID = result.CommandID
+			if malformed == nil {
 				out.CommitOutcome = outcome(result.Outcome)
 			}
 			switch {
@@ -205,16 +208,18 @@ func newCheckHandler(c CheckConfig, middleware []identityhttp.MiddlewareDescript
 				out.Error = "in_progress"
 				write(w, 409, out)
 			case err == nil && result.Outcome == identity.CommitOutcomeCommitted && result.Valid:
-				out.Valid = true
+				out.Valid, out.CommitOutcome = true, "committed"
 				write(w, 200, out)
-			case result.Outcome == identity.CommitOutcomeNotCommitted && out.CommandID != "":
+			case result.Outcome == identity.CommitOutcomeNotCommitted && malformed == nil:
 				// A counted wrong, exhausted or expired code: a definite denial.
 				out.Error = "invalid_code"
 				write(w, 403, out)
 			default:
-				out.CommandID, out.CommitOutcome, out.Error = "", "none", "unavailable"
-				if result.Outcome == identity.CommitOutcomeUnknown && result.CommandID != "" {
-					out.CommandID, out.CommitOutcome = result.CommandID, "unknown"
+				out.CommitOutcome, out.Error = "none", "unavailable"
+				// A committed or unknown outcome that did not end as a valid
+				// check may have committed: it reports unknown, never none.
+				if result.Outcome == identity.CommitOutcomeUnknown || result.Outcome == identity.CommitOutcomeCommitted {
+					out.CommitOutcome = "unknown"
 				}
 				write(w, 503, out)
 			}
@@ -262,8 +267,8 @@ func checkWire() *identityhttp.WireOperation {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
 	}
 	outcomes := map[string]any{"type": "string", "enum": []string{"none", "not_committed", "committed", "unknown", "conflict", "in_progress"}}
-	success := object([]string{"valid", "commandID", "commitOutcome"}, map[string]any{"valid": map[string]any{"const": true}, "commandID": id, "commitOutcome": map[string]any{"const": "committed"}})
-	failure := object([]string{"valid", "commitOutcome", "error"}, map[string]any{"valid": map[string]any{"const": false}, "commandID": id, "commitOutcome": outcomes, "error": map[string]any{"type": "string", "enum": []string{"invalid_request", "invalid_code", "not_found", "method_not_allowed", "misdirected_request", "origin_denied", "in_progress", "rate_limited", "unavailable"}}})
+	success := object([]string{"valid", "commitOutcome"}, map[string]any{"valid": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}})
+	failure := object([]string{"valid", "commitOutcome", "error"}, map[string]any{"valid": map[string]any{"const": false}, "commitOutcome": outcomes, "error": map[string]any{"type": "string", "enum": []string{"invalid_request", "invalid_code", "not_found", "method_not_allowed", "misdirected_request", "origin_denied", "in_progress", "rate_limited", "unavailable"}}})
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "No-store result; never a code, destination, session or recovery authority.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
