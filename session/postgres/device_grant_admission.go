@@ -38,15 +38,68 @@ func originalDeviceSourceAdmission(profile IdentifierAdmissionConfig, original s
 	deny := func() (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
 		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
 	}
+	s, lookup, ok := deviceSourceLookup(profile, original, binding, purpose)
+	if !ok {
+		return deny()
+	}
+	return sessionAdmissionBindings(profile, original, lookup, s.SessionID, s.Version)
+}
+
+// OriginalMFADeviceGrantAdmission is OriginalDeviceGrantAdmission for an
+// approved source session that completed password/MFA with TOTP, OTP or a
+// security key. It derives the same client-preserving expectations, plus the
+// session's factor-authority generation; a single-factor, recovery-code,
+// organization or passkey source denies. The native owner must still fence the
+// source's original factor in the same Work.
+func OriginalMFADeviceGrantAdmission(profile IdentifierAdmissionConfig, original session.Session, binding identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+	return originalMFADeviceSourceAdmission(profile, original, binding, "identity.oauth-server.device-token")
+}
+
+// OriginalMFADeviceIssuanceAdmission is OriginalDeviceIssuanceAdmission for an
+// issuance session that completed password/MFA with TOTP, OTP or a security
+// key; every other source denies, as for OriginalMFADeviceGrantAdmission.
+func OriginalMFADeviceIssuanceAdmission(profile IdentifierAdmissionConfig, original session.Session, binding identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+	return originalMFADeviceSourceAdmission(profile, original, binding, "identity.oauth-server.device-authorize")
+}
+
+func originalMFADeviceSourceAdmission(profile IdentifierAdmissionConfig, original session.Session, binding identity.CommandBinding, purpose string) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+	deny := func() (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error) {
+		return kernel.DirectoryAuthorityAdmission{}, kernel.CredentialAdmission{}, kernel.UserAuthorizationAdmission{}, identity.ForbiddenError{}
+	}
+	s, lookup, ok := deviceSourceLookup(profile, original, binding, purpose)
+	if !ok {
+		return deny()
+	}
+	factor, err := original.MFAAuthentication().Bindings()
+	if err != nil {
+		return deny()
+	}
+	// A recovery code never meets the issuer's factor policy, so a device
+	// grant cannot rest on a session completed with one.
+	switch factor.Method {
+	case "totp", "otp", "security-key":
+	default:
+		return deny()
+	}
+	directory, credential, policy, err := passwordMFASessionAdmissionMethod(profile, original, lookup, s.SessionID, s.Version, factor.Method)
+	if err != nil {
+		return deny()
+	}
+	return directory, credential, policy, nil
+}
+
+// deviceSourceLookup validates a device command against its frozen source and
+// returns the source bindings and the owner lookup binding.
+func deviceSourceLookup(profile IdentifierAdmissionConfig, original session.Session, binding identity.CommandBinding, purpose string) (session.SessionSpec, identity.CommandBinding, bool) {
 	op := identity.FeatureOperation{Owner: "oauth-server/device", OperationID: purpose, SchemaID: purpose + ".native-device-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 	s, err := original.Bindings()
 	if err != nil || binding.ValidateFor(op) != nil || binding.ActorKind != authorization.SubjectServiceAccount || binding.UserID != "" || binding.AnonymousFlowID != binding.RecordID || s.TenantID != binding.TenantID || profile.CredentialKind != identity.CredentialPassword || profile.CredentialOwner != "identity/password" || profile.AuthenticationMethod != "password" {
-		return deny()
+		return session.SessionSpec{}, identity.CommandBinding{}, false
 	}
 	// Only the existing owner's pure scope-key validator sees this local lookup
 	// key. No command is constructed or relabeled; the caller's binding, native
 	// command identity, audit actor and recovery scope remain client-owned.
 	lookup := binding
 	lookup.UserID, lookup.ActorID, lookup.ActorKind, lookup.AnonymousFlowID = s.UserID, identity.ActorID(s.UserID), authorization.SubjectUser, ""
-	return sessionAdmissionBindings(profile, original, lookup, s.SessionID, s.Version)
+	return s, lookup, true
 }

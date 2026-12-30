@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `OriginalMFADeviceGrantAdmission` and `OriginalMFADeviceIssuanceAdmission`
+  derive the device poll's and device issuance's owner expectations from a
+  source session that completed password/MFA with TOTP, OTP or a security
+  key, keeping the client's command and adding the factor generation. A
+  single-factor, recovery-code, organization or passkey source is refused;
+  the single-factor derivations still refuse every MFA source.
+
 - The password MFA action session guard and the disable session effect
   admit security-key disable (disable schema `mfa-security-key-disable`),
   the effect only under factor.removed.v1. Add
