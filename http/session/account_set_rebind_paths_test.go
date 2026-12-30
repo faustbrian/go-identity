@@ -160,6 +160,7 @@ func TestAccountSetRebindRefusesEachStageWithoutDelivery(t *testing.T) {
 			r.AddCookie(&http.Cookie{Name: p.marker.Name, Value: "not-a-container"})
 		}, 400, "invalid_request", "", "", 0, 1},
 		{"member read unavailable", func(p *rebindPaths, _ *http.Request) { p.readErr = errors.New("private member diagnostic") }, 503, "unavailable", "", "", 1, 1},
+		{"member read refuses a malformed token", func(p *rebindPaths, _ *http.Request) { p.readErr = session.ErrInvalidToken }, 400, "invalid_request", "", "", 1, 1},
 		{"member read for another session", func(p *rebindPaths, _ *http.Request) {
 			spec, _ := p.result.Session.Bindings()
 			spec.SessionID = "session-z"
