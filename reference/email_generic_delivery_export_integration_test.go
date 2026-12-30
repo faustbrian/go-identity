@@ -180,7 +180,9 @@ func referenceGenericEnqueue(t *testing.T, ctx context.Context, f liveStores, c 
 					Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}},
 			Message: delivery.Message{Purpose: "reference.generic-notice", Channel: channel, TemplateID: template, TemplateVersion: 1, LocaleChain: []string{"en"},
 				Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", CodeValue: "generic-notice", Sensitive: true}}},
-			IdempotencyKey: key, ExpiresAt: time.Now().Add(time.Hour),
+			// PostgreSQL keeps microseconds, so Enqueue refuses a finer
+			// expiry; Linux clocks carry nanoseconds.
+			IdempotencyKey: key, ExpiresAt: time.Now().Add(time.Hour).Truncate(time.Microsecond),
 		})
 		if err != nil || queued.State != delivery.CommitCommitted || !queued.Queued || queued.IntentID == "" {
 			t.Fatal("native generic enqueue did not commit", key, err)
