@@ -29,7 +29,7 @@ import (
 // password re-verification, POST /v1/mfa/enable, the reveal-once
 // /v1/mfa/totp-uri and enrollment confirmation through /v1/mfa/totp-verify.
 // It returns the active factor and its secret.
-func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features reference.FeatureSet, d reference.ReferenceDependencies, counterSchema string, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, csrfWire string) (mfa.FactorID, []byte, string) {
+func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features reference.FeatureSet, d reference.ReferenceDependencies, counterSchema string, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, csrfWire string) (mfa.FactorID, []byte, []string) {
 	t.Helper()
 	// This enrollment's own identity.mfa.enable charge: the count rises by
 	// exactly one across it, so the check is scoped to this subject's command
@@ -136,9 +136,10 @@ func enrollReferenceOAuthMFATOTP(t *testing.T, ctx context.Context, features ref
 	if after := enableCharges(); after != chargesBefore+1 {
 		t.Fatal("this enrollment did not charge identity.mfa.enable exactly once against the durable counters", chargesBefore, after)
 	}
-	// One reveal-once recovery code is kept for the OAuth recovery-code
-	// completion; the rest are cleared.
-	recoveryCode := enabled.RecoveryCodes[0]
-	clear(enabled.RecoveryCodes[1:])
-	return mfa.FactorID(enabled.EnrollmentID), secret, recoveryCode
+	// Three reveal-once recovery codes are kept for the OAuth recovery-code
+	// completions (signin-token, redirect and form_post handoffs).
+	if len(enabled.RecoveryCodes) < 3 {
+		t.Fatal("enrollment revealed fewer than three recovery codes", len(enabled.RecoveryCodes))
+	}
+	return mfa.FactorID(enabled.EnrollmentID), secret, enabled.RecoveryCodes[:3]
 }

@@ -7378,8 +7378,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceSocialFormPostLinkHTTP(t, ctx, client, network.URL, origin, socialIssuer, c, deps, user, cookies, csrf, fresh, second)
 				if extensions.socialOIDCFormPostMFA {
 					enrollCookies, enrollCSRF := fresh()
-					factor, secret, _ := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
-					proveFormPostMFAHandoffHTTP(t, client, network.URL, origin, socialIssuer, factor, secret, deps)
+					factor, secret, recoveryCodes := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
+					proveFormPostMFAHandoffHTTP(t, client, network.URL, origin, socialIssuer, factor, secret, recoveryCodes[0], deps)
 					clear(secret)
 				}
 				return
@@ -7532,8 +7532,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				// Earlier social proofs rotate the original session; enroll with a
 				// freshly signed-in one.
 				enrollCookies, enrollCSRF := fresh()
-				factor, secret, recoveryCode := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
-				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server, factor, secret, recoveryCode)
+				factor, secret, recoveryCodes := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
+				proveReferenceSocialSigninTokenMFAHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, c, deps, server, factor, secret, recoveryCodes)
 				clear(secret)
 			} else if extensions.socialOIDCHTTPSigninToken {
 				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCSigninTokenAccountRefusals)

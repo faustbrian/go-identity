@@ -359,27 +359,15 @@ func TestReferencePostgresConfiguredOIDCFormPostMFAHandoffHTTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCFormPostLinkHTTP: true, socialOIDCFormPostMFA: true, mfaEnrollment: true}, true)
 }
 
-// proveFormPostMFAHandoffHTTP signs the linked, enrolled user in through
-// the form_post callback: the provider's cross-site POST answers a 303 to
-// the app callback carrying status=mfa_required and the continuation, the
-// bearer only in the Secure HttpOnly Lax handoff cookie scoped to /v1/mfa,
-// and spends the frontchannel cookie. A replayed POST hands off no second
-// bearer; another browser is refused; the flow's browser completes with
-// TOTP from the handoff cookie, which the sign-in clears.
-func proveFormPostMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, factor mfa.FactorID, secret []byte, d reference.ReferenceDependencies) {
+// startFormPostMFAHandoff runs one form_post signin of the enrolled user up
+// to the handoff: the provider's cross-site POST answers a 303 carrying the
+// continuation, the bearer only in the handoff cookie, and spends the
+// frontchannel cookie. The browser's jar then holds the handoff cookie the
+// 303 set. post replays the provider's POST.
+func startFormPostMFAHandoff(t *testing.T, base *http.Client, endpoint, origin, callback, key string, provider *referenceSocialOIDCIssuer, sessions func() int, before int) (*referencePopupBrowser, url.Values, *http.Cookie, func() *http.Response) {
 	t.Helper()
-	callback := origin + "/social/complete"
-	sessions := func() int {
-		t.Helper()
-		var n int
-		if err := d.PostgreSQL.Raw().QueryRow(t.Context(), `SELECT count(*) FROM session_store.sessions`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	before := sessions()
 	b := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
-	start := b.post("/v1/oauth/signin-start", origin, map[string]any{"flowID": b.flowID, "provider": "reference-oidc", "callback": callback, "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true, "remember": false}, map[string]string{"Idempotency-Key": "reference-form-post-mfa"})
+	start := b.post("/v1/oauth/signin-start", origin, map[string]any{"flowID": b.flowID, "provider": "reference-oidc", "callback": callback, "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true, "remember": false}, map[string]string{"Idempotency-Key": key})
 	var started struct{ RedirectURI string }
 	err := json.NewDecoder(start.Body).Decode(&started)
 	_ = start.Body.Close()
@@ -441,6 +429,37 @@ func proveFormPostMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	if handoff == nil || handoff.Value == "" || handoff.Path != "/v1/mfa" || handoff.Domain != "" || !handoff.Secure || !handoff.HttpOnly || handoff.SameSite != http.SameSiteLaxMode || handoff.MaxAge < 1 || handoff.MaxAge > 300 || strings.Contains(target.String(), handoff.Value) || !spent {
 		t.Fatal("the form_post handoff cookie is missing or weakened, or the correlation was not spent", handoff)
 	}
+	// The provider's POST reached the server without the browser's jar; the
+	// browser then holds the handoff cookie the 303 set.
+	mfaPath, err := url.Parse(endpoint + "/v1/mfa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.client.Jar.SetCookies(mfaPath, []*http.Cookie{{Name: handoff.Name, Value: handoff.Value, Path: "/v1/mfa", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}})
+	return b, q, handoff, post
+}
+
+// proveFormPostMFAHandoffHTTP signs the linked, enrolled user in through
+// the form_post callback: the provider's cross-site POST answers a 303 to
+// the app callback carrying status=mfa_required and the continuation, the
+// bearer only in the Secure HttpOnly Lax handoff cookie scoped to /v1/mfa,
+// and spends the frontchannel cookie. A replayed POST hands off no second
+// bearer; another browser is refused; the flow's browser completes with
+// TOTP from the handoff cookie, which the sign-in clears. A second form_post
+// signin then completes with a recovery code from its handoff cookie.
+func proveFormPostMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, factor mfa.FactorID, secret []byte, recoveryCode string, d reference.ReferenceDependencies) {
+	t.Helper()
+	callback := origin + "/social/complete"
+	sessions := func() int {
+		t.Helper()
+		var n int
+		if err := d.PostgreSQL.Raw().QueryRow(t.Context(), `SELECT count(*) FROM session_store.sessions`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := sessions()
+	b, q, _, post := startFormPostMFAHandoff(t, base, endpoint, origin, callback, "reference-form-post-mfa", provider, sessions, before)
 	// Replaying the provider's POST hands off no second bearer.
 	again := post()
 	for _, cookie := range again.Cookies() {
@@ -462,13 +481,6 @@ func proveFormPostMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	if crossed.StatusCode == http.StatusOK || sessions() != before {
 		t.Fatal("another browser completed the form_post MFA continuation", crossed.StatusCode)
 	}
-	// The provider's POST reached the server without the browser's jar; the
-	// browser then holds the handoff cookie the 303 set.
-	mfaPath, err := url.Parse(endpoint + "/v1/mfa/totp-verify")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.client.Jar.SetCookies(mfaPath, []*http.Cookie{{Name: handoff.Name, Value: handoff.Value, Path: "/v1/mfa", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}})
 	done := verify(b, "FhYWFhYWFhYWFhYWFhYWFg")
 	doneWire, err := io.ReadAll(done.Body)
 	_ = done.Body.Close()
@@ -483,4 +495,6 @@ func proveFormPostMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	if !cleared {
 		t.Fatal("the sign-in did not clear the handoff cookie")
 	}
+	recovering, rq, _, _ := startFormPostMFAHandoff(t, base, endpoint, origin, callback, "reference-form-post-mfa-recovery", provider, sessions, before+1)
+	completeMFAHandoffWithRecoveryCode(t, recovering, origin, callback, rq, recoveryCode, sessions, before+1)
 }

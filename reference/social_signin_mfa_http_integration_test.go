@@ -105,8 +105,9 @@ func configureReferenceSocialMFA(t *testing.T, c *reference.StoreConfiguration) 
 // a signin-token for the MFA-enrolled linked user issues no session, its
 // fresh mfa_required reveals the continuation once, a wrong code is refused
 // and the right code with X-MFA-Variant: oauth issues the session.
-func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, c reference.StoreConfiguration, d reference.ReferenceDependencies, server *reference.Server, factor mfa.FactorID, secret []byte, recoveryCode string) {
+func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, c reference.StoreConfiguration, d reference.ReferenceDependencies, server *reference.Server, factor mfa.FactorID, secret []byte, recoveryCodes []string) {
 	t.Helper()
+	recoveryCode := recoveryCodes[0]
 	// The factor and secret come from the user's genuine HTTPS enrollment
 	// earlier in this journey, which enrollReferenceOAuthMFATOTP proved was
 	// charged once through identity.mfa.enable; the OAuth MFA signin below
@@ -502,7 +503,7 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 		provePopupMFAHTTP(t, base, endpoint, origin, callback, factor, secret, d, sessions, completed)
 		completed++
 	}
-	proveRedirectMFAHandoffHTTP(t, base, endpoint, origin, callback, factor, secret, d, sessions, completed)
+	proveRedirectMFAHandoffHTTP(t, base, endpoint, origin, callback, factor, secret, recoveryCodes[1], d, sessions, completed)
 }
 
 // unspentTOTPCode is the first TOTP step after the factor's last spent one,
@@ -524,16 +525,13 @@ func unspentTOTPCode(t *testing.T, d reference.ReferenceDependencies, factor mfa
 	return ""
 }
 
-// proveRedirectMFAHandoffHTTP signs the enrolled user in through the redirect
-// callback: it answers a 303 to the app callback carrying status=mfa_required
-// and the continuation, never the bearer, which goes only into the Secure
-// HttpOnly Lax handoff cookie scoped to /v1/mfa. The browser sends that
-// cookie to the oauth TOTP arm with no body token, another browser is
-// refused, and the sign-in clears the cookie.
-func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, origin, callback string, factor mfa.FactorID, secret []byte, d reference.ReferenceDependencies, sessions func() int, before int) {
+// startRedirectMFAHandoff runs one redirect signin of the enrolled user up
+// to the handoff: a 303 to the app callback carrying the continuation, the
+// bearer only in the handoff cookie, which the browser's jar now holds.
+func startRedirectMFAHandoff(t *testing.T, base *http.Client, endpoint, origin, callback, key string, sessions func() int, before int) (*referencePopupBrowser, url.Values, *http.Cookie, string) {
 	t.Helper()
 	b := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
-	start := b.post("/v1/oauth/signin-start", origin, map[string]any{"flowID": b.flowID, "provider": "reference-oidc", "callback": callback, "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true, "remember": false}, map[string]string{"Idempotency-Key": "reference-redirect-mfa"})
+	start := b.post("/v1/oauth/signin-start", origin, map[string]any{"flowID": b.flowID, "provider": "reference-oidc", "callback": callback, "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true, "remember": false}, map[string]string{"Idempotency-Key": key})
 	var started struct{ RedirectURI string }
 	err := json.NewDecoder(start.Body).Decode(&started)
 	_ = start.Body.Close()
@@ -567,6 +565,52 @@ func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	if handoff == nil || handoff.Value == "" || handoff.Path != "/v1/mfa" || handoff.Domain != "" || !handoff.Secure || !handoff.HttpOnly || handoff.SameSite != http.SameSiteLaxMode || handoff.MaxAge < 1 || handoff.MaxAge > 300 || strings.Contains(target.String(), handoff.Value) {
 		t.Fatal("the handoff cookie is missing or weakened", handoff)
 	}
+	return b, q, handoff, callbackURL
+}
+
+// completeMFAHandoffWithRecoveryCode completes a handed-off OAuth MFA
+// continuation with a recovery code: recovery-use with X-MFA-Variant: oauth
+// and no body token, the bearer coming from the browser's handoff cookie.
+// It signs in once and clears the cookie; the spent continuation then issues
+// nothing.
+func completeMFAHandoffWithRecoveryCode(t *testing.T, b *referencePopupBrowser, origin, callback string, q url.Values, recoveryCode string, sessions func() int, before int) {
+	t.Helper()
+	recover := func(command string) (*http.Response, []byte) {
+		t.Helper()
+		out := b.post("/v1/mfa/recovery-use", origin, map[string]any{"commandID": command, "preAuthID": b.flowID, "continuationID": q.Get("challengeID"), "recoveryCode": recoveryCode, "callbackURL": callback}, map[string]string{"X-MFA-Variant": "oauth"})
+		wire, err := io.ReadAll(out.Body)
+		_ = out.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, wire
+	}
+	done, wire := recover("FxcXFxcXFxcXFxcXFxcXFw")
+	var signed struct{ SignedIn bool }
+	if done.StatusCode != http.StatusOK || json.Unmarshal(wire, &signed) != nil || !signed.SignedIn || sessions() != before+1 {
+		t.Fatal("the handoff cookie did not complete the continuation with a recovery code", done.StatusCode, string(wire))
+	}
+	cleared := false
+	for _, set := range done.Header.Values("Set-Cookie") {
+		cleared = cleared || strings.HasPrefix(set, "__Secure-identity_mfa_handoff=;") && strings.Contains(set, "Max-Age=0")
+	}
+	if !cleared {
+		t.Fatal("the recovery-code sign-in did not clear the handoff cookie")
+	}
+	if again, _ := recover("GBgYGBgYGBgYGBgYGBgYGA"); again.StatusCode == http.StatusOK || sessions() != before+1 {
+		t.Fatal("a spent recovery-code continuation signed in again", again.StatusCode)
+	}
+}
+
+// proveRedirectMFAHandoffHTTP signs the enrolled user in through the redirect
+// callback: it answers a 303 to the app callback carrying status=mfa_required
+// and the continuation, never the bearer, which goes only into the Secure
+// HttpOnly Lax handoff cookie scoped to /v1/mfa. The browser sends that
+// cookie to the oauth TOTP arm with no body token, another browser is
+// refused, and the sign-in clears the cookie.
+func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, origin, callback string, factor mfa.FactorID, secret []byte, recoveryCode string, d reference.ReferenceDependencies, sessions func() int, before int) {
+	t.Helper()
+	b, q, handoff, callbackURL := startRedirectMFAHandoff(t, base, endpoint, origin, callback, "reference-redirect-mfa", sessions, before)
 	// Replaying the provider's callback hands off no second bearer.
 	again := b.get(callbackURL)
 	_ = again.Body.Close()
@@ -594,7 +638,7 @@ func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	// browser is refused by the consumed-browser fence before the code is
 	// compared, so the flow's own browser still completes with that code.
 	thief := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
-	target, err = url.Parse(endpoint + "/v1/mfa/totp-verify")
+	target, err := url.Parse(endpoint + "/v1/mfa/totp-verify")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,6 +672,10 @@ func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	if !cleared {
 		t.Fatal("the sign-in did not clear the handoff cookie")
 	}
+	// A second redirect signin completes with a recovery code from its
+	// handoff cookie.
+	recovering, rq, _, _ := startRedirectMFAHandoff(t, base, endpoint, origin, callback, "reference-redirect-mfa-recovery", sessions, before+1)
+	completeMFAHandoffWithRecoveryCode(t, recovering, origin, callback, rq, recoveryCode, sessions, before+1)
 }
 
 // provePopupMFAHTTP signs the enrolled user in through popup complete: the
