@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
+	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	"github.com/faustbrian/go-authorization/v3"
@@ -123,6 +124,19 @@ type linkTokenPresentation struct {
 }
 
 func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *linkTokenPresentation, csrf session.CSRFToken) (out oauth.CallbackResult, err error) {
+	return s.linkExpecting(ctx, r, token, csrf, "", time.Time{})
+}
+
+// linkSealed completes a form_post link's second step: the callback must
+// resolve to the sealed transaction and load before the sealed expiry.
+func (s *LinkService) linkSealed(ctx context.Context, r oauth.CallbackRequest, transaction string, expires time.Time) (oauth.CallbackResult, error) {
+	if transaction == "" || expires.IsZero() {
+		return oauth.CallbackResult{}, identity.ForbiddenError{}
+	}
+	return s.linkExpecting(ctx, r, nil, session.CSRFToken{}, transaction, expires)
+}
+
+func (s *LinkService) linkExpecting(ctx context.Context, r oauth.CallbackRequest, token *linkTokenPresentation, csrf session.CSRFToken, transaction string, expires time.Time) (out oauth.CallbackResult, err error) {
 	ctx, stop := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer stop()
 	defer func() {
@@ -135,6 +149,9 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 		return out, err
 	}
 	defer flow.destroyWith(ctx)
+	if transaction != "" && (flow.binding.Input.binding().RecordID != transaction || !flow.loadedAt.Before(expires)) {
+		return out, identity.ForbiddenError{}
+	}
 	if token != nil && !s.possesses(r.TenantID, r.Session, csrf, flow.original) {
 		return out, identity.ForbiddenError{}
 	}

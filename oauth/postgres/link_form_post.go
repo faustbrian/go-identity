@@ -17,7 +17,6 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
-	"github.com/faustbrian/go-identity/session"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
@@ -166,13 +165,6 @@ func (s *LinkService) SealFormPostLinkResult(ctx context.Context, r oauth.FormPo
 	if received || subtle.ConstantTimeCompare(want, got) != 1 {
 		return "", identity.ForbiddenError{}
 	}
-	n, err := s.pool.Raw().Exec(ctx, `UPDATE `+rpQuotedSchema(s.config().Schema)+`.transactions SET form_post_received_at=clock_timestamp() WHERE tenant_id=$1 AND transaction_id=$2 AND operation='identity.account.link-start' AND response_mode='form_post' AND version=1 AND secrets_erased_at IS NULL AND form_post_received_at IS NULL AND expires_at>clock_timestamp()`, string(r.TenantID), transaction)
-	if err != nil {
-		return "", contextOr(ctx, identity.UnavailableError{})
-	}
-	if n.RowsAffected() != 1 {
-		return "", identity.ForbiddenError{}
-	}
 	until := now.Add(formPostLinkResultLifetime)
 	if expires.Before(until) {
 		until = expires
@@ -193,6 +185,15 @@ func (s *LinkService) SealFormPostLinkResult(ctx context.Context, r oauth.FormPo
 	defer clear(wire)
 	if len(wire) == 0 || len(wire) > formPostLinkResultWireLimit {
 		return "", identity.UnavailableError{}
+	}
+	// The receipt is recorded only once the result is sealed, so a seal
+	// failure never burns the transaction's one callback.
+	n, err := s.pool.Raw().Exec(ctx, `UPDATE `+rpQuotedSchema(s.config().Schema)+`.transactions SET form_post_received_at=clock_timestamp() WHERE tenant_id=$1 AND transaction_id=$2 AND operation='identity.account.link-start' AND response_mode='form_post' AND version=1 AND secrets_erased_at IS NULL AND form_post_received_at IS NULL AND expires_at>clock_timestamp()`, string(r.TenantID), transaction)
+	if err != nil {
+		return "", contextOr(ctx, identity.UnavailableError{})
+	}
+	if n.RowsAffected() != 1 {
+		return "", identity.ForbiddenError{}
 	}
 	return oauth.EncryptedIdentityResult(base64.RawURLEncoding.EncodeToString(wire)), nil
 }
@@ -235,14 +236,33 @@ func (s *LinkService) CompleteFormPostLink(ctx context.Context, r oauth.FormPost
 		return oauth.CallbackResult{}, identity.ForbiddenError{}
 	}
 	defer callback.Destroy()
-	transaction, _, _, received, now, err := s.formPostLinkRow(ctx, r.TenantID, callback)
+	// The unchanged link path resolves the received transaction, live or
+	// already linked, so a retry after a committed link replays its journal
+	// outcome; it must be the sealed transaction and inside the sealed expiry.
+	return s.linkSealed(ctx, oauth.CallbackRequest{Callback: callback, TenantID: r.TenantID, Session: r.Session, Origin: r.Origin, Network: r.Network}, sealed.Transaction, sealed.ExpiresAt)
+}
+
+// FormPostLinkCallbackRateSource authenticates a form_post link callback's
+// state and correlation without effect and names its provider and
+// transaction for the transport's budgets.
+func (s *LinkService) FormPostLinkCallbackRateSource(ctx context.Context, r oauth.FormPostCallbackRequest) (oauth.CallbackRateContext, error) {
+	if ctx == nil || s == nil || s.config == nil || s.pool == nil || r.Validate() != nil || r.Origin != s.config().Origin {
+		return oauth.CallbackRateContext{}, identity.InvalidInputError{Field: "oauth_form_post_link"}
+	}
+	ctx, stop := context.WithTimeout(ctx, s.config().MaximumDuration)
+	defer stop()
+	transaction, digest, _, received, _, err := s.formPostLinkRow(ctx, r.TenantID, r.Callback)
 	if err != nil {
-		return oauth.CallbackResult{}, err
+		return oauth.CallbackRateContext{}, err
 	}
-	if transaction != sealed.Transaction || !received || !now.Before(sealed.ExpiresAt) {
-		return oauth.CallbackResult{}, identity.ForbiddenError{}
+	want := []byte(s.formPostLinkCorrelation(r.TenantID, transaction, digest).Token())
+	got := []byte(r.Correlation.Token())
+	defer clear(want)
+	defer clear(got)
+	if received || subtle.ConstantTimeCompare(want, got) != 1 {
+		return oauth.CallbackRateContext{}, identity.ForbiddenError{}
 	}
-	return s.link(ctx, oauth.CallbackRequest{Callback: callback, TenantID: r.TenantID, Session: r.Session, Origin: r.Origin, Network: r.Network}, nil, session.CSRFToken{})
+	return oauth.CallbackRateContext{ProviderID: r.Callback.Profile().ID, TransactionID: transaction, Lifetime: s.config().StateLifetime}, nil
 }
 
 var _ oauth.FormPostLink = (*LinkService)(nil)
