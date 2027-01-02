@@ -86,8 +86,12 @@ func TestEmailOTPWireBindsEachArmExactly(t *testing.T) {
 			if slices.Contains(success.Required, "recovery") != (mode != 0) || (success.Properties["recovery"] != nil) != (mode != 0) {
 				t.Fatal("success schema misstates recovery", op.id)
 			}
-			if slices.Contains(success.Required, "addressID") != (mode == 1) || (success.Properties["addressVersion"] != nil) != (mode == 1) {
-				t.Fatal("success schema misstates the address", op.id)
+			wantAddressID, wantAddressVersion := "", ""
+			if mode == 1 {
+				wantAddressID, wantAddressVersion = `{"maxLength":128,"minLength":1,"type":"string"}`, `{"maximum":18446744073709551615,"minimum":1,"type":"integer"}`
+			}
+			if slices.Contains(success.Required, "addressID") != (mode == 1) || const0("addressID") != wantAddressID || const0("addressVersion") != wantAddressVersion {
+				t.Fatal("success schema misstates the address", op.id, const0("addressID"), const0("addressVersion"))
 			}
 			outcome := const0("commitOutcome")
 			if (mode == 2) != (outcome == `{"enum":["committed","not_committed"],"type":"string"}`) || (mode != 2) != (outcome == `{"const":"committed"}`) {
