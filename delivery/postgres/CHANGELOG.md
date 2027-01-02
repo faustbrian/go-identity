@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - The email history export includes OTP emails for the user: signed-in sends
   by subject and pre-auth sends through the OTP store's delivery origins. OTP
   sends read their channel from the template catalog. The pre-auth MFA login

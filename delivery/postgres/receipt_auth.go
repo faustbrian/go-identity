@@ -60,7 +60,7 @@ func newReceiptAuthenticator(deployment string, profiles []receiptAuthProfile, m
 }
 
 func receiptUTCTime(t time.Time) bool {
-	return !t.IsZero() && t.Location() == time.UTC && t.Year() >= 1 && t.Year() <= 9999
+	return !t.IsZero() && t.Location() == time.UTC && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999
 }
 
 // now is the owning service's current trusted clock observation, never callback

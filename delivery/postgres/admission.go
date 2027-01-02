@@ -343,7 +343,7 @@ func (s *EnqueueService) Enqueue(ctx context.Context, r EnqueueCommandRequest) (
 	if err := s.startupCheck(ctx); err != nil {
 		return out, err
 	}
-	if ctx == nil || s == nil || s.executor == nil || r.Binding.RecordID != "" || r.Message.Recipient != (delivery.Recipient{}) || len(r.IdempotencyKey) < 16 || !safeID(r.IdempotencyKey, false) || r.ProviderConfigVersion == 0 || r.Message.TemplateVersion > 4294967295 || r.ExpiresAt.IsZero() || r.ExpiresAt.Year() > 9999 || r.ExpiresAt.Nanosecond()%1000 != 0 {
+	if ctx == nil || s == nil || s.executor == nil || r.Binding.RecordID != "" || r.Message.Recipient != (delivery.Recipient{}) || len(r.IdempotencyKey) < 16 || !safeID(r.IdempotencyKey, false) || r.ProviderConfigVersion == 0 || r.Message.TemplateVersion > 4294967295 || r.ExpiresAt.IsZero() || r.ExpiresAt.UTC().Year() > 9999 || r.ExpiresAt.Nanosecond()%1000 != 0 {
 		return out, delivery.ErrInvalidInput
 	}
 	w, stop := context.WithTimeout(ctx, s.executor.timeout)
