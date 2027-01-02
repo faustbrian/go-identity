@@ -456,6 +456,24 @@ func FuzzAdminSessionListCursor(f *testing.F) {
 				if p.calls != 1 || p.input.Cursor != cursor {
 					t.Fatal("a canonical cursor did not reach the owner byte-exact", w.Code, cursor)
 				}
+			}
+			if p.calls != 0 {
+				// Independently of the handler's rule: what reaches the owner
+				// is a strict v1 locator whose marker is 1..128 visible bytes.
+				if err != nil || len(data) < 34 || len(data) > 161 || data[0] != 1 || base64.RawURLEncoding.EncodeToString(data) != cursor {
+					t.Fatal("a cursor that is not a strict v1 locator reached the owner", cursor)
+				}
+				marker := data[33:]
+				if len(marker) > 128 {
+					t.Fatal("a cursor with an oversized marker reached the owner", cursor)
+				}
+				for _, b := range marker {
+					if b < '!' || b > '~' {
+						t.Fatal("a cursor marker with an invisible byte reached the owner", cursor)
+					}
+				}
+			}
+			if canonical {
 				continue
 			}
 			if p.calls != 0 || w.Code < 400 {
