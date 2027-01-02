@@ -2,6 +2,7 @@ package oauthhttp_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,7 +66,9 @@ func TestSharedCallbackCompletesLinksThroughTheLinkOwner(t *testing.T) {
 			owner := &sharedLinkOwner{source: oauth.CallbackRateContext{ProviderID: "configured", TransactionID: "AQEBAQEBAQEBAQEBAQEBAQ", Lifetime: 300e9}, result: linkedResult(t)}
 			edit(owner)
 			c.Callback = owner
-			if w := serveShared(t, c, r); w.Code < 400 || w.Header().Get("Location") != "" || len(w.Result().Cookies()) != 0 {
+			w := serveShared(t, c, r)
+			requireRefusal(t, w, map[string]int{"other provider": 403, "conflict": 409, "rate limited": 429, "no redirect": 503}[name])
+			if w.Header().Get("Location") != "" || len(w.Result().Cookies()) != 0 {
 				t.Fatal("a refused link was delivered", w.Code)
 			}
 		})
@@ -90,7 +93,9 @@ func TestSharedCallbackRefusesOpenRequests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c, _, signin, _, r, _ := sharedCallbackFixture(t, "identity.oauth.signin-start")
 			mutate(r)
-			if w := serveShared(t, c, r); w.Code < 400 || signin.callbacks != 0 || len(w.Result().Cookies()) != 0 {
+			w := serveShared(t, c, r)
+			requireRefusal(t, w, map[string]int{"post": 400, "foreign host": 403, "no flow cookie": 400, "bad flow": 400, "no device": 400, "bad device": 403}[name])
+			if signin.callbacks != 0 || len(w.Result().Cookies()) != 0 {
 				t.Fatal("an open request reached signin completion", w.Code)
 			}
 		})
@@ -158,4 +163,15 @@ func dropCookie(r *http.Request, name string) {
 func replaceCookie(r *http.Request, name, value string) {
 	dropCookie(r, name)
 	r.AddCookie(&http.Cookie{Name: name, Value: value})
+}
+
+// requireRefusal pins a refusal's exact status and its matching JSON error
+// code.
+func requireRefusal(t *testing.T, w *httptest.ResponseRecorder, status int) {
+	t.Helper()
+	code := map[int]string{400: "invalid_request", 403: "denied", 409: "conflict", 429: "rate_limited", 503: "unavailable"}[status]
+	var body struct{ Error string }
+	if status == 0 || w.Code != status || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Error != code {
+		t.Fatal("the refusal was not pinned", status, w.Code, w.Body.String())
+	}
 }

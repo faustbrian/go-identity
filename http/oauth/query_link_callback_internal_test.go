@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -160,8 +161,12 @@ func TestQueryLinkCallbackRefusesBeforeAttribution(t *testing.T) {
 		"idempotency":    func(r *http.Request) { r.Header.Set("Idempotency-Key", "k") },
 	} {
 		c, owner, _ := queryLinkFixture(t)
-		if w := serveQueryLink(t, c, queryLinkRequest(mutate)); w.Code < 400 || owner.sources != 0 {
-			t.Fatal(name, "reached attribution", w.Code)
+		w := serveQueryLink(t, c, queryLinkRequest(mutate))
+		want := map[string]int{"foreign origin": 403, "no cookie": 400, "idempotency": 400}[name]
+		code := map[int]string{400: "invalid_request", 403: "denied"}[want]
+		var body struct{ Error string }
+		if w.Code != want || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Error != code || owner.sources != 0 {
+			t.Fatal(name, "was not the pinned refusal before attribution", w.Code, w.Body.String())
 		}
 	}
 }

@@ -1,8 +1,10 @@
 package oauthhttp
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,7 +18,7 @@ func TestLogoutFeatureRefusesIncompleteConfiguration(t *testing.T) {
 	for name, edit := range map[string]func(*LogoutConfig){
 		"no service":      func(c *LogoutConfig) { c.Service = nil },
 		"no rate":         func(c *LogoutConfig) { c.Rate = nil },
-		"too many finals": func(c *LogoutConfig) { c.FinalRedirectAllowlist = make([]string, 65) },
+		"too many finals": func(c *LogoutConfig) { c.FinalRedirectAllowlist = logoutFinals(65) },
 		"bad final":       func(c *LogoutConfig) { c.FinalRedirectAllowlist = []string{"not a url"} },
 		"unnamed cookie":  func(c *LogoutConfig) { c.Cookie = session.CookiePolicy{} },
 		"no network":      func(c *LogoutConfig) { c.Network = identityhttp.NetworkConfig{} },
@@ -31,6 +33,22 @@ func TestLogoutFeatureRefusesIncompleteConfiguration(t *testing.T) {
 			}
 		})
 	}
+	// The count bound admits exactly 64 distinct finals.
+	service := &logoutTestService{finals: []string{logoutTestFinal}}
+	c := logoutTestConfig(t, service)
+	c.FinalRedirectAllowlist = logoutFinals(64)
+	if _, err := NewLogoutFeature(c); err != nil {
+		t.Fatal("64 distinct finals were refused", err)
+	}
+}
+
+// logoutFinals returns n distinct valid finals, the first the test final.
+func logoutFinals(n int) []string {
+	finals := []string{logoutTestFinal}
+	for i := 1; i < n; i++ {
+		finals = append(finals, logoutTestFinal+"-"+strconv.Itoa(i))
+	}
+	return finals
 }
 
 // Logout start refuses open requests before the owner.
@@ -74,21 +92,26 @@ func TestLogoutStartRefusesOpenRequests(t *testing.T) {
 // Logout completion refuses open requests before the owner and answers only
 // completion outcomes.
 func TestLogoutCompleteRefusalsAndOutcomes(t *testing.T) {
-	for name, mutate := range map[string]func(*http.Request){
-		"foreign host":    func(r *http.Request) { r.Host = "other.example" },
-		"idempotency key": func(r *http.Request) { r.Header.Set("Idempotency-Key", "k") },
-		"bearer header":   func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") },
-		"foreign origin":  func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+	for name, tc := range map[string]struct {
+		mutate func(*http.Request)
+		status int
+		code   string
+	}{
+		"foreign host":    {func(r *http.Request) { r.Host = "other.example" }, http.StatusForbidden, "denied"},
+		"idempotency key": {func(r *http.Request) { r.Header.Set("Idempotency-Key", "k") }, http.StatusBadRequest, "invalid_request"},
+		"bearer header":   {func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, http.StatusBadRequest, "invalid_request"},
+		"foreign origin":  {func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }, http.StatusForbidden, "denied"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			service := &logoutTestService{finals: []string{logoutTestFinal}}
 			h := logoutOperation(t, logoutTestConfig(t, service), logoutCompleteOperation)
 			r := logoutCompleteRequest("state=x")
-			mutate(r)
+			tc.mutate(r)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			if w.Code < 400 || service.sources != 0 {
-				t.Fatal("the completion reached the owner", w.Code)
+			var body struct{ Error string }
+			if w.Code != tc.status || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Error != tc.code || service.sources != 0 {
+				t.Fatal("the completion was not the pinned refusal", w.Code, w.Body.String())
 			}
 		})
 	}

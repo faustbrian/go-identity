@@ -82,7 +82,8 @@ func TestFormPostCallbackRefusesForeignOrCredentialBearingRequests(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			config, signin, link := formPostLinkFixture(t)
 			w := serveFormPost(t, config, formPostRequest(t, formPostSuccess(), mutate))
-			if w.Code < 400 || signin.sources != 0 || link.transactions != 0 {
+			requireRefusal(t, w, map[string]int{"foreign host": 403, "csrf header": 400, "authorization": 400}[name])
+			if signin.sources != 0 || link.transactions != 0 {
 				t.Fatal("the request reached attribution", w.Code)
 			}
 		})
