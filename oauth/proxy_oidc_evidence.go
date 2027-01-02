@@ -230,7 +230,7 @@ func (b ProxyOIDCEvidenceBinding) valid() bool {
 		!identifier(b.ProviderID) || b.ProviderVersion == 0 || !httpsURL(b.Issuer) || !visible(b.ClientID, 1, 1024) ||
 		!identifier(b.Recipient) || !identifier(b.ClaimsProfile) || b.ClaimsVersion == 0 || !proxyOIDCPreviewTarget(b.PreviewOrigin, b.PreviewRedirect) ||
 		b.RequestFingerprint == ([32]byte{}) || b.StateDigest == ([32]byte{}) || b.PKCEChallengeDigest == ([32]byte{}) ||
-		b.IssuedAt.IsZero() || b.IssuedAt.Year() < 1 || b.ExpiresAt.Year() > 9999 || !b.ExpiresAt.After(b.IssuedAt) || b.ExpiresAt.Sub(b.IssuedAt) > proxyOIDCLifetime {
+		b.IssuedAt.IsZero() || b.IssuedAt.UTC().Year() < 1 || b.ExpiresAt.UTC().Year() > 9999 || !b.ExpiresAt.After(b.IssuedAt) || b.ExpiresAt.Sub(b.IssuedAt) > proxyOIDCLifetime {
 		return false
 	}
 	_, tenant := identity.ParseIdentifierID(string(b.TenantID))

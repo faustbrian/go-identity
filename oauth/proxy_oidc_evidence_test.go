@@ -347,3 +347,20 @@ func TestProxyOIDCEvidenceReadsOnlyExplicitlyRetainedKeys(t *testing.T) {
 		t.Fatal("available but unretained original key disclosed provider identity")
 	}
 }
+
+// The binding's times are framed in UTC, so a lifetime inside year 9999 only
+// in its own zone is refused by validation instead of failing to encode.
+func TestProxyOIDCEvidenceBindingRefusesTimesOutsideUTCYears(t *testing.T) {
+	_, _, _, binding, _ := proxyOIDCEvidenceFixture(t)
+	if !binding.valid() {
+		t.Fatal("fixture binding is invalid")
+	}
+	binding.IssuedAt = time.Date(9999, 12, 31, 18, 58, 0, 0, time.FixedZone("west", -5*3600))
+	binding.ExpiresAt = binding.IssuedAt.Add(2 * time.Minute)
+	if binding.ExpiresAt.Year() != 9999 || binding.ExpiresAt.UTC().Year() != 10000 {
+		t.Fatal("fixture does not straddle the UTC year boundary")
+	}
+	if binding.valid() {
+		t.Fatal("a binding whose UTC expiry is year 10000 was accepted")
+	}
+}

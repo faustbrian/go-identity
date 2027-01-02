@@ -74,7 +74,7 @@ func identifier(s string) bool {
 
 func validRecord(b oauth.ProxyOIDCEvidenceBinding) bool {
 	if !identifier(b.ClaimsProfile) || b.ClaimsVersion == 0 || b.RequestFingerprint == ([32]byte{}) ||
-		b.IssuedAt.IsZero() || b.IssuedAt.Year() < 1 || b.ExpiresAt.Year() > 9999 || !b.ExpiresAt.After(b.IssuedAt) || b.ExpiresAt.Sub(b.IssuedAt) > 5*time.Minute {
+		b.IssuedAt.IsZero() || b.IssuedAt.UTC().Year() < 1 || b.ExpiresAt.UTC().Year() > 9999 || !b.ExpiresAt.After(b.IssuedAt) || b.ExpiresAt.Sub(b.IssuedAt) > 5*time.Minute {
 		return false
 	}
 	_, tenant := identity.ParseIdentifierID(string(b.TenantID))

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Proxy OIDC evidence refuses a binding whose UTC issue or expiry year
+  falls outside 1 through 9999. Such a lifetime, inside year 9999 only in
+  its own zone, passed validation and then failed to encode.
+
 - `OIDCProvider.ReauthenticationExchange` judges its window at
   `identity.DeadlineInstant(now, startedAt)` and accepts a provider auth_time
   up to `identity.MaximumStampLead` before `startedAt`, which is database

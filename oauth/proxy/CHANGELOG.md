@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A stored proxy OIDC record whose UTC issue or expiry year falls outside
+  1 through 9999 is refused. Such a lifetime passed in its own zone though
+  the evidence is framed in UTC.
+
 - Judge the production callback binding, which the production database clock
   issues, at `identity.DeadlineInstant` in the callback, its command owner and
   preview completion: an issue time up to `identity.MaximumStampLead` ahead of
