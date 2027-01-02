@@ -391,7 +391,7 @@ func invitationView(in *invitationInput, i organization.Invitation, mine bool) (
 		issued = 1
 	}
 	versionValid := issued < ^uint64(0) && ((i.Status == organization.InvitationPending || i.Status == organization.InvitationExpired) && i.Version == issued || (i.Status == organization.InvitationAccepted || i.Status == organization.InvitationCancelled || i.Status == organization.InvitationRejected || i.Status == organization.InvitationExpired) && i.Version == issued+1)
-	if i.TenantID != in.auth.TenantID || !boundedID(string(i.ID)) || !boundedID(string(i.OrganizationID)) || !boundedID(string(i.RecipientUserID)) || !boundedID(string(i.RecipientIdentifierID)) || i.RecipientIdentifierVersion == 0 || !boundedID(string(i.CreatedBy)) || i.Role != organization.RoleMember || !versionValid || i.ExpiresAt.IsZero() || !i.ExpiresAt.Equal(i.ExpiresAt.UTC().Truncate(time.Second)) || i.ExpiresAt.Year() < 1 || i.ExpiresAt.Year() > 9999 || mine && i.RecipientUserID != in.actor || !mine && (i.OrganizationID != in.org || i.ID != in.id) {
+	if i.TenantID != in.auth.TenantID || !boundedID(string(i.ID)) || !boundedID(string(i.OrganizationID)) || !boundedID(string(i.RecipientUserID)) || !boundedID(string(i.RecipientIdentifierID)) || i.RecipientIdentifierVersion == 0 || !boundedID(string(i.CreatedBy)) || i.Role != organization.RoleMember || !versionValid || i.ExpiresAt.IsZero() || !i.ExpiresAt.Equal(i.ExpiresAt.UTC().Truncate(time.Second)) || i.ExpiresAt.UTC().Year() < 1 || i.ExpiresAt.UTC().Year() > 9999 || mine && i.RecipientUserID != in.actor || !mine && (i.OrganizationID != in.org || i.ID != in.id) {
 		return InvitationView{}, organization.ErrUnavailable
 	}
 	if in.recipientView && i.ID != in.id {
