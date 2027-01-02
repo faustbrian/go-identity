@@ -214,11 +214,8 @@ func decodeAccountSetEnrollment(r *http.Request, c AccountSetEnrollmentConfig, o
 		return zero, session.ErrSessionSetForbidden
 	}
 	original, err := session.ParseToken(wire.Token())
-	if err != nil {
-		return zero, identityhttp.ErrInvalidInput
-	}
-	joining, err := session.NewCredential(session.CredentialCookie, original)
-	if err != nil {
+	joining, ok := cookieCredential(original, err)
+	if !ok {
 		return zero, identityhttp.ErrInvalidInput
 	}
 	in.Joining = session.GetRequest{TenantID: in.Scope.TenantID, Credential: joining}

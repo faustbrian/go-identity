@@ -26,13 +26,9 @@ func readAccountSetSlotCookie(decoder *identityhttp.RequestDecoder, r *http.Requ
 	if err != nil || !present {
 		return session.Credential{}, false, err
 	}
-	token, err := session.ParseToken(bearer.Token())
-	if err != nil {
-		return session.Credential{}, false, err
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
-		return session.Credential{}, false, err
+	credential, ok := cookieCredential(session.ParseToken(bearer.Token()))
+	if !ok {
+		return session.Credential{}, false, session.ErrInvalidToken
 	}
 	return credential, true, nil
 }

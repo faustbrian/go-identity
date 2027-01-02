@@ -186,3 +186,16 @@ func TestSelfSessionListConstructionRefusesInvalidOwners(t *testing.T) {
 		})
 	}
 }
+
+// A session cookie that does not parse as a session token is a malformed
+// request, refused before the owner reads anything.
+func TestSelfSessionListRefusesAnUnparsableSessionCookie(t *testing.T) {
+	f, owner, c := m38SelfListConfig(t)
+	r := m38SelfListRequest(f, "limit=1")
+	r.Header.Del("Cookie")
+	r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: strings.Repeat("A", 42)})
+	w := m38SelfListServe(t, f, m38SelfListHandler(t, c), r)
+	if w.Code != http.StatusBadRequest || owner.calls != 0 {
+		t.Fatal("an unparsable session cookie reached the owner", w.Code, w.Body.String(), owner.calls)
+	}
+}

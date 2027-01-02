@@ -148,12 +148,12 @@ func decodeProfileGet(r *http.Request, network *identityhttp.NetworkResolver, de
 	if !present {
 		return input, identity.ForbiddenError{}
 	}
-	token, err := session.ParseToken(bearer.Token())
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(bearer.Token()))
+	if !ok {
 		return input, identityhttp.ErrInvalidInput
 	}
-	input.credential, err = session.NewCredential(session.CredentialCookie, token)
-	return input, err
+	input.credential = credential
+	return input, nil
 }
 
 func (c ProfileGetConfig) authenticateProfileGet(r *http.Request, input profileGetInput) (profileGetInput, error) {

@@ -244,12 +244,8 @@ func (h selfSessionListHandler) decode(r *http.Request) (session.ListRequest, id
 	if !present {
 		return empty, noFacts, session.ErrUnauthenticated
 	}
-	token, err := session.ParseToken(bearer.Token())
-	if err != nil {
-		return empty, noFacts, identityhttp.DecodeError{}
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(bearer.Token()))
+	if !ok {
 		return empty, noFacts, identityhttp.DecodeError{}
 	}
 	correlation, err := identity.NewCommandID()

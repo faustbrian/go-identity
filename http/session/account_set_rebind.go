@@ -171,11 +171,8 @@ func decodeAccountSetRebind(r *http.Request, c AccountSetRebindConfig, ordinaryC
 		return zero, session.ErrSessionSetForbidden
 	}
 	token, err := session.ParseToken(wire.Token())
-	if err != nil {
-		return zero, identityhttp.ErrInvalidInput
-	}
-	original, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	original, ok := cookieCredential(token, err)
+	if !ok {
 		return zero, identityhttp.ErrInvalidInput
 	}
 	in := AccountSetRebindInput{Scope: session.SessionSetScope{TenantID: facts.TenantID(), Origin: facts.Origin(), Audience: c.Audience}, Network: facts.ClientIP(),

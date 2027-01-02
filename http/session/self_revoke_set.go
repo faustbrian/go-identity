@@ -310,12 +310,8 @@ func (h selfRevokeSetHandler) decode(r *http.Request) (SelfRevokeSetInput, ident
 	if err != nil {
 		return zero, none, err
 	}
-	token, err := session.ParseToken(bearer.Token())
-	if err != nil {
-		return zero, none, identityhttp.ErrInvalidInput
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(bearer.Token()))
+	if !ok {
 		return zero, none, identityhttp.ErrInvalidInput
 	}
 	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](h.decoder, r)

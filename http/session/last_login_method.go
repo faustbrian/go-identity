@@ -191,12 +191,12 @@ func newLastMethodHandler(c LastLoginMethodConfig, route lastMethodRoute, networ
 			if !present {
 				return s, getFailure{status: http.StatusForbidden, code: "denied"}
 			}
-			token, err := session.ParseToken(value.Token())
-			if err != nil {
+			credential, ok := cookieCredential(session.ParseToken(value.Token()))
+			if !ok {
 				return s, identityhttp.ErrInvalidInput
 			}
-			s.credential, err = session.NewCredential(session.CredentialCookie, token)
-			return s, err
+			s.credential = credential
+			return s, nil
 		},
 		Authenticate: func(r *http.Request, s lastMethodState) (lastMethodState, error) {
 			if !clear {
