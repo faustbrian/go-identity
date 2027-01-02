@@ -21,12 +21,12 @@ func entropyExclusionReason(line string) bool {
 	if !found {
 		_, reason, _ = strings.Cut(line, "\t")
 	}
-	for _, premise := range []string{"NewCommandID", "NewSubjectID", "NewLifecycleEventID", "NewPreAuthTransactionID", "crypto/rand", "rand.Reader", "entropy"} {
+	for _, premise := range []string{"NewCommandID", "NewSubjectID", "NewLifecycleEventID", "NewPreAuthTransactionID", "NewPrivacyExportJobID", "NewCascadeID", "crypto/rand", "rand.Reader"} {
 		if strings.Contains(reason, premise) {
 			return true
 		}
 	}
-	return false
+	return strings.Contains(strings.ToLower(reason), "entropy")
 }
 
 // TestCoverageExclusionsDoNotAssumeEntropy fails on any .coverage-exclusions
@@ -61,6 +61,10 @@ func TestEntropyExclusionReasonVerdicts(t *testing.T) {
 		"a/b.go:F@1+2#3  NewPreAuthTransactionID cannot fail":                     true,
 		"a/b.go:F@1+2#3  NewLifecycleEventID cannot fail":                         true,
 		"a/b.go:F@1+2#3  the entropy source never runs dry":                       true,
+		"a/b.go:F@1+2#3  NewPrivacyExportJobID cannot fail":                       true,
+		"a/b.go:F@1+2#3  NewCascadeID cannot fail":                                true,
+		"a/b.go:F@1+2#3  Entropy never runs out":                                  true,
+		"a/b.go:F@1+2#3  only on ErrCommandIDEntropy":                             true,
 		"a/b.go:F@1+2#3  json.Marshal of a struct of strings cannot fail":         false,
 		"# a comment naming NewCommandID":                                         false,
 		"":                                                                        false,
