@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The phone sign-up send guard also hooks `FlushError`, so a flush
+  through `http.ResponseController` behind a writer with `FlushError` but
+  no `http.Flusher` no longer commits a planted cookie.
+
 - Phone signup verification never claims a session it did not deliver.
   A flush by operation middleware before any status no longer commits a
   200, so the fresh signup is delivered in full. After a real early
