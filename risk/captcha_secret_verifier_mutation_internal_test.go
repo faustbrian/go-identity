@@ -293,3 +293,71 @@ func TestCaptchaSecretVerifierMatchRefusesEachSetting(t *testing.T) {
 		t.Error("the verifier matched configuration with another token bound")
 	}
 }
+
+// Rotation refuses each changed credential or replay setting on its own,
+// even in custody built around the constructor, so the check holds without
+// relying on how custody was made.
+func TestProviderSecretRotationRefusesEachTermAlone(t *testing.T) {
+	c, p := turnstileSecretFixture(t)
+	bind := func(secret string) CaptchaSecretVerifier {
+		bound, err := c.Keys[0].BindCaptchaSecretVerifier(&secretFixtureOwner{p, []byte(secret), func(context.Context, CaptchaVerificationRequest) (CaptchaObservation, error) {
+			return CaptchaObservation{}, ErrEvidenceUnavailable
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bound
+	}
+	c.SecretVerifier = bind("synthetic-old-turnstile-secret")
+	current, err := NewCaptchaEvidenceCustody(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextConfig := c
+	nextConfig.SecretVerifier = bind("synthetic-next-turnstile-secret")
+	next, err := NewCaptchaEvidenceCustody(nextConfig)
+	if err != nil || current.ValidateProviderSecretRotation(next) != nil {
+		t.Fatal("fixture: the credential successor was refused", err)
+	}
+	forge := func(base CaptchaEvidenceCustody, edit func(*captchaEvidenceIssuerState)) CaptchaEvidenceCustody {
+		s := *base.state
+		edit(&s)
+		return CaptchaEvidenceCustody{state: &s}
+	}
+	credential := func(edit func(*CaptchaProviderCredential)) func(*captchaEvidenceIssuerState) {
+		return func(s *captchaEvidenceIssuerState) {
+			v := *s.config.SecretVerifier.state
+			edit(&v.credential)
+			s.config.SecretVerifier = CaptchaSecretVerifier{state: &v}
+		}
+	}
+	replay := func(edit func(*CaptchaReplayPolicyConfig)) func(*captchaEvidenceIssuerState) {
+		return func(s *captchaEvidenceIssuerState) {
+			r := s.config.Replay.state.config
+			edit(&r)
+			s.config.Replay = CaptchaReplayPolicy{state: &captchaReplayPolicyState{config: r}}
+		}
+	}
+	otherKey, err := NewEvidenceKey(9, []byte(strings.Repeat("k", 32)), []byte(strings.Repeat("d", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unbound := credential(func(c *CaptchaProviderCredential) { c.state = nil })
+	for name, row := range map[string]struct{ from, to CaptchaEvidenceCustody }{
+		"unbound current credential": {forge(current, unbound), next},
+		"unbound next credential":    {current, forge(next, unbound)},
+		"credential under another key": {current, forge(next, credential(func(c *CaptchaProviderCredential) {
+			s := *c.state
+			s.key = otherKey
+			c.state = &s
+		}))},
+		"replay provider":              {current, forge(next, replay(func(r *CaptchaReplayPolicyConfig) { r.Provider = "hcaptcha" }))},
+		"replay site":                  {current, forge(next, replay(func(r *CaptchaReplayPolicyConfig) { r.Site = "other-site" }))},
+		"replay API profile":           {current, forge(next, replay(func(r *CaptchaReplayPolicyConfig) { r.APIProfile = "other/v1" }))},
+		"replay configuration version": {current, forge(next, replay(func(r *CaptchaReplayPolicyConfig) { r.ConfigurationVersion = "other" }))},
+	} {
+		if err := row.from.ValidateProviderSecretRotation(row.to); !errors.Is(err, ErrInvalidPolicy) {
+			t.Error("a rotation with", name, "was accepted", err)
+		}
+	}
+}

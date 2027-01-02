@@ -200,10 +200,8 @@ func (k EvidenceKey) BindCaptchaSecretVerifier(owner CaptchaSecretVerifierOwner)
 	if owner == nil {
 		return CaptchaSecretVerifier{}, ErrInvalidPolicy
 	}
-	// reflect.ValueOf never reports an interface kind, so only the concrete
-	// nilable kinds can hold a typed nil here.
 	v := reflect.ValueOf(owner)
-	if kind := v.Kind(); (kind == reflect.Pointer || kind == reflect.Map || kind == reflect.Slice || kind == reflect.Func || kind == reflect.Chan) && v.IsNil() {
+	if kind := v.Kind(); (kind == reflect.Pointer || kind == reflect.Interface || kind == reflect.Map || kind == reflect.Slice || kind == reflect.Func || kind == reflect.Chan) && v.IsNil() {
 		return CaptchaSecretVerifier{}, ErrInvalidPolicy
 	}
 	credential, err := owner.CaptchaSecretCredential(k)
@@ -245,20 +243,13 @@ func (c CaptchaEvidenceCustody) ValidateProviderSecretRotation(next CaptchaEvide
 		return ErrInvalidPolicy
 	}
 	a, b := c.state.config, next.state.config
-	// Custody construction (newCaptchaEvidenceIssuer) accepts a verifier only
-	// through matches, so each credential is bound (BindCaptchaSecretVerifier
-	// refuses one without custody), its key is its configuration's only
-	// evidence key, and its profile fields carry the replay provider, site,
-	// API profile and configuration version. Equal profile fields, equal
-	// evidence-key configuration and equal replay keys therefore leave only
-	// the secret identity to differ.
 	old, new := a.SecretVerifier.state.credential.state, b.SecretVerifier.state.credential.state
-	if old.secretID == new.secretID || !slices.Equal(old.profile.fields(), new.profile.fields()) || c.ValidateConfiguration(b.Replay.state.config.Policy.state.version, b.Keys) != nil {
+	if old == nil || new == nil || old.key != new.key || old.secretID == new.secretID || !slices.Equal(old.profile.fields(), new.profile.fields()) || c.ValidateConfiguration(b.Replay.state.config.Policy.state.version, b.Keys) != nil {
 		return ErrInvalidPolicy
 	}
 	x, _ := c.ReplayKeyCustody()
 	y, _ := next.ReplayKeyCustody()
-	if !slices.Equal(x.Keys, y.Keys) {
+	if x.Provider != y.Provider || x.Site != y.Site || x.APIProfile != y.APIProfile || x.ConfigurationVersion != y.ConfigurationVersion || !slices.Equal(x.Keys, y.Keys) {
 		return ErrInvalidPolicy
 	}
 	a.SecretVerifier, b.SecretVerifier = CaptchaSecretVerifier{}, CaptchaSecretVerifier{}
