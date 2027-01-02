@@ -838,20 +838,29 @@ type signupGraphExtensions struct {
 	socialNativeTokenOptionalExpiry bool
 	socialOAuth2HTTP                *referenceSocialOAuth2HTTPFixture
 
-	socialOIDC                           bool
-	socialDiscord                        *referenceSocialDiscordFixture
-	socialNativeWitness                  func(*testing.T, context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, string, identity.UserID, []*http.Cookie, string)
-	socialOIDCPersistent                 bool
-	socialOIDCLinkOnly                   bool
-	socialOIDCRotateCounters             bool
-	socialOIDCCollision                  bool
-	socialOIDCStartupSnapshot            bool
-	socialOIDCFailure                    socialOIDCFailure
-	socialOIDCConcurrent                 bool
-	socialOIDCRejectSignin               bool
-	socialOIDCNativeStart                string
-	socialOIDCNativeSignin               bool
-	socialOIDCNativeMode                 string
+	socialOIDC                bool
+	socialDiscord             *referenceSocialDiscordFixture
+	socialNativeWitness       func(*testing.T, context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, string, identity.UserID, []*http.Cookie, string)
+	socialOIDCPersistent      bool
+	socialOIDCLinkOnly        bool
+	socialOIDCRotateCounters  bool
+	socialOIDCCollision       bool
+	socialOIDCStartupSnapshot bool
+	socialOIDCFailure         socialOIDCFailure
+	socialOIDCConcurrent      bool
+	socialOIDCRejectSignin    bool
+	socialOIDCNativeStart     string
+	socialOIDCNativeSignin    bool
+	socialOIDCNativeMode      string
+	// socialOIDCNativeFormPostLink drives the native form_post account link
+	// (DEVELOP-9415) through real PostgreSQL in place of the query journey.
+	socialOIDCNativeFormPostLink bool
+	// socialOIDCFormPostLinkHTTP links a form_post provider over the public
+	// HTTPS server (DEVELOP-9415) in place of the query journey.
+	socialOIDCFormPostLinkHTTP bool
+	// socialOIDCFormPostMFA adds OAuth MFA to the form_post link graph and
+	// proves the form_post MFA handoff over HTTPS (DEVELOP-9363).
+	socialOIDCFormPostMFA                bool
 	socialOIDCUnlink                     string
 	socialOIDCUnlinkHTTPS                bool
 	linkedAccountList                    bool
@@ -3818,6 +3827,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.socialOIDCSignup != "" {
 		configureReferenceSocialSignup(t, &c, socialIssuer, extensions.socialOIDCSignup)
 		rejectReferenceFormPost(t, &c, extensions.socialOIDCFormPostReject)
+	}
+	if extensions.socialOIDCFormPostLinkHTTP {
+		configureReferenceSocialFormPostLink(t, &c, socialIssuer)
+		if extensions.socialOIDCFormPostMFA {
+			configureReferenceSocialMFA(t, &c)
+		}
 	}
 	var proxyPreview *referenceOAuthProxyPreviewProof
 	if extensions.oauthProxyPreview {
@@ -7353,6 +7368,24 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if fixture := extensions.socialOAuth2HTTP; fixture != nil {
 				fixture.prove(t, ctx, client, network.URL, origin, user, cookies, csrf)
+				return
+			}
+			if extensions.socialOIDCFormPostLinkHTTP {
+				second := func() ([]*http.Cookie, string) {
+					human := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "form-post-link-second")
+					return human.cookies, human.csrf
+				}
+				proveReferenceSocialFormPostLinkHTTP(t, ctx, client, network.URL, origin, socialIssuer, c, deps, user, cookies, csrf, fresh, second)
+				if extensions.socialOIDCFormPostMFA {
+					enrollCookies, enrollCSRF := fresh()
+					factor, secret, _ := enrollReferenceOAuthMFATOTP(t, ctx, features, deps, c.DurableAdmission.Schema, client, network.URL, origin, user, enrollCookies, enrollCSRF)
+					proveFormPostMFAHandoffHTTP(t, client, network.URL, origin, socialIssuer, factor, secret, deps)
+					clear(secret)
+				}
+				return
+			}
+			if extensions.socialOIDCNativeFormPostLink {
+				proveNativeSocialFormPostLink(t, ctx, c, deps, origin, socialIssuer, user, cookies, csrf, fresh)
 				return
 			}
 			if witness := extensions.socialNativeWitness; witness != nil {

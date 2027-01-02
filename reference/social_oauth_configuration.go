@@ -82,6 +82,9 @@ type HTTPSocialOAuthConfiguration struct {
 	// FormPost adds POST /v1/oauth/callback/form-post for the configured
 	// form_post provider and installs the form_post response mode. It
 	// requires SigninStart and a provider whose profile selects form_post.
+	// With LinkStart and Callback it also links accounts: the form-post
+	// callback seals a link transaction's provider form and the session-
+	// bearing browser completes the link at GET /v1/oauth/callback.
 	FormPost bool
 	// Popup adds POST /v1/oauth/popup-complete, the popup mode of
 	// signin-start and the popup result page at the callback. It requires
@@ -141,9 +144,11 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh && !h.ProviderInfo && !h.AccessToken && !h.Logout || len(n.Providers) != 1 || c.HTTPRate == nil {
 			return nil, invalid
 		}
-		// A query provider completes at the shared callback; a form_post
-		// provider only at its form_post callback.
-		if h.SigninStart && (n.Signin == nil || h.Callback == h.FormPost || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
+		// A query provider completes signin at the shared callback; a
+		// form_post provider completes signin at its form_post callback, and
+		// explicit links there and then at the shared callback.
+		formPost := n.Providers[0].Profile().ResponseMode == "form_post"
+		if h.SigninStart && (n.Signin == nil || !formPost && !h.Callback || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
 			return nil, invalid
 		}
 		if h.LinkToken {
@@ -158,7 +163,7 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 				return nil, invalid
 			}
 		}
-		if formPost := n.Providers[0].Profile().ResponseMode == "form_post"; h.FormPost != formPost || formPost && (!h.SigninStart || h.LinkStart || h.LinkToken || h.SigninToken || h.Popup) {
+		if h.FormPost != formPost || formPost && (!h.SigninStart || h.Callback != h.LinkStart || h.LinkToken || h.SigninToken || h.Popup) {
 			return nil, invalid
 		}
 		if h.Popup && (!h.SigninStart || n.Signin.Signup != nil) {

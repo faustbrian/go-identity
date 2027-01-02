@@ -184,6 +184,21 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		// deployment interrupted after version 1 keeps the constraint with
 		// version 2 pending; that must stay a pending step, not a collision.
 		catalog = append(catalog, migrationHistory{namespace: "identity_social_form_post", history: formPost, owners: map[migrations.Version]ModuleID{1: "identity/oauth/postgres", 2: "identity/oauth/postgres"}, guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"transactions.transactions_response_mode_form_post_check"}}}})
+		if h.LinkStart {
+			link, err := (oauthpg.FormPostLinkMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+			if err != nil {
+				return nil, err
+			}
+			// The cutover keeps the canonical CHECK name and widens its
+			// allowance to explicit linking; the guard recognises the wider
+			// value, never the signin-only one under the same name.
+			catalog = append(catalog, migrationHistory{namespace: "identity_social_form_post_link", history: link, owners: map[migrations.Version]ModuleID{1: "identity/oauth/postgres", 2: "identity/oauth/postgres", 3: "identity/oauth/postgres"}, guards: []migrationGuard{{version: 3, schema: schema, constraints: []string{"transactions.transactions_response_mode_form_post_check"}, constraintValue: "identity.account.link-start"}}})
+			receipt, err := (oauthpg.FormPostLinkReceiptMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+			if err != nil {
+				return nil, err
+			}
+			catalog = append(catalog, migrationHistory{namespace: "identity_social_form_post_link_receipt", history: receipt, owners: map[migrations.Version]ModuleID{1: "identity/oauth/postgres", 2: "identity/oauth/postgres"}, guards: []migrationGuard{{version: 1, schema: schema, columns: []string{"transactions.form_post_received_at"}, constraints: []string{"transactions.transactions_form_post_received_check"}}}})
+		}
 	}
 	if refreshHistory {
 		refresh, err := socialOAuthRefreshMigrationHistory(ctx, schema)

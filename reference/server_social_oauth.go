@@ -22,7 +22,10 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 	}
 	config := oauthhttp.Config{Network: network, Provider: n.profile, Start: n.owner, Callback: n.owner, Sessions: f.session.reader, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, PolicyRevision: n.version, Now: time.Now, MaximumDuration: n.duration}
 	config.OAuth2 = n.oauth2
-	if n.signin != nil && n.http.Callback {
+	// A form_post provider's shared callback only completes explicit links
+	// whose provider form the form-post callback sealed.
+	formPost := n.profile.ResponseMode == "form_post"
+	if n.signin != nil && n.http.Callback && !formPost {
 		if f.httpPreAuth == nil || f.httpPreAuth.device == nil {
 			return nil, identity.InvalidInputError{Field: "reference_http_social_signin"}
 		}
@@ -45,7 +48,11 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		selection.LinkToken = &oauthhttp.LinkTokenConfig{Network: network, Provider: n.profile, Source: n.owner, Complete: n.owner, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Now: time.Now, MaximumDuration: n.duration}
 	}
 	if n.http.Callback {
-		selection.Callback = &config
+		callback := config
+		if formPost {
+			callback.Callback, callback.FormPostLink = nil, n.owner
+		}
+		selection.Callback = &callback
 	}
 	if n.http.SigninStart {
 		if n.signin == nil || f.httpPreAuth == nil || f.httpPreAuth.device == nil {
@@ -68,6 +75,9 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 				complete = n.signin.signup
 			}
 			selection.FormPostCallback = &oauthhttp.FormPostCallbackConfig{Network: network, Provider: n.profile, Complete: complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration, MFAHandoff: n.signin.totp != nil}
+			if n.http.LinkStart {
+				selection.FormPostCallback.Link = n.owner
+			}
 		}
 		if n.http.Popup {
 			if n.signin.signup != nil {
