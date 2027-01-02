@@ -214,6 +214,48 @@ type FormPostSignin interface {
 	FormPostCallback(context.Context, FormPostCallbackRequest) (SigninCallbackResult, error)
 }
 
+// FormPostLinkCompleteRequest completes an explicit account link whose
+// form_post provider answered with a cross-site POST. That POST carries no
+// signed-in session, so the form-post transport only verifies its one-use
+// frontchannel correlation and seals the provider response
+// (FormPostLink.SealFormPostLinkResult); a 303 then brings the same browser,
+// with its Lax session cookie, to the ordinary callback, which presents the
+// sealed Result together with the Session here. Nothing in Result is usable
+// without the session that owns its link transaction.
+type FormPostLinkCompleteRequest struct {
+	Result          EncryptedIdentityResult
+	TenantID        identity.TenantID
+	Provider        ProviderID
+	Session         auth.BearerCredential
+	Origin, Network string
+}
+
+// Validate requires a bounded sealed result, the provider and a canonical
+// session bearer with bounded browser attribution, without IO.
+func (r FormPostLinkCompleteRequest) Validate() error {
+	if len(r.Result) == 0 || len(r.Result) > MaxEncryptedIdentityResultBytes || r.Provider == "" {
+		return failure(InvalidInput, nil)
+	}
+	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
+}
+
+// FormPostLink links an account through a form_post provider in two steps.
+// SealFormPostLinkResult runs at the form-post callback: it authenticates
+// the link transaction by its state and the one-use correlation bound to it,
+// stores nothing, and seals the exact raw form body with the transaction and
+// a short expiry; a signin transaction is refused. CompleteFormPostLink runs
+// at the ordinary callback with the signed-in session and completes the link
+// through the same path as a query callback: the session must own the
+// transaction, the commit fences it, and the sealed result is spent with the
+// transaction. FormPostLinkTransaction reports without effect whether a
+// form_post callback's state names a link transaction, so a transport can
+// route one form_post route to signin or link.
+type FormPostLink interface {
+	FormPostLinkTransaction(context.Context, FormPostCallbackRequest) (bool, error)
+	SealFormPostLinkResult(ctx context.Context, r FormPostCallbackRequest, raw string) (EncryptedIdentityResult, error)
+	CompleteFormPostLink(context.Context, FormPostLinkCompleteRequest) (CallbackResult, error)
+}
+
 // formPostTokenAlgorithm reads the unverified header alg; the validator then
 // verifies the signature with the pinned algorithms.
 func formPostTokenAlgorithm(token []byte) (string, bool) {

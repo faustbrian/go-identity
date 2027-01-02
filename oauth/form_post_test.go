@@ -428,3 +428,52 @@ func TestOAuth2ProfilesRefuseTheUnadvertisedIssuerFlag(t *testing.T) {
 		t.Fatal("control: distinct-route OAuth2 profile invalid")
 	}
 }
+
+// The second step of a form_post link admits only a reparsed form_post
+// callback with the signed-in session, and a bounded sealed result.
+func TestFormPostLinkRequestShapes(t *testing.T) {
+	start := signinStartRequest(t)
+	callback := parseFormPost(t, formPostProfile(), formPostBody(url.Values{"code": {formPostCode}, "id_token": {"a.b.c"}}))
+	link := oauth.CallbackRequest{Callback: callback, TenantID: start.TenantID, Session: start.FlowCookie, Origin: start.Origin, Network: start.Network}
+	if err := link.ValidateFormPostLink(); err != nil {
+		t.Fatal("reparsed form_post link callback refused", err)
+	}
+	if link.Validate() == nil {
+		t.Fatal("an ordinary callback request admitted a form_post callback")
+	}
+	query, err := oauth.ParseQueryCallback(context.Background(), formPostBody(url.Values{"code": {formPostCode}}), queryProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer query.Destroy()
+	for name, change := range map[string]func(*oauth.CallbackRequest){
+		"query callback": func(r *oauth.CallbackRequest) { r.Callback = query },
+		"no session":     func(r *oauth.CallbackRequest) { r.Session = auth.BearerCredential{} },
+		"network port":   func(r *oauth.CallbackRequest) { r.Network += ":443" },
+	} {
+		bad := link
+		change(&bad)
+		if bad.ValidateFormPostLink() == nil {
+			t.Fatalf("form_post link %s accepted", name)
+		}
+	}
+	complete := oauth.FormPostLinkCompleteRequest{Result: "sealed", TenantID: start.TenantID, Provider: "apple", Session: start.FlowCookie, Origin: start.Origin, Network: start.Network}
+	if err := complete.Validate(); err != nil {
+		t.Fatal("complete form_post link request refused", err)
+	}
+	for name, change := range map[string]func(*oauth.FormPostLinkCompleteRequest){
+		"no result": func(r *oauth.FormPostLinkCompleteRequest) { r.Result = "" },
+		"huge result": func(r *oauth.FormPostLinkCompleteRequest) {
+			r.Result = oauth.EncryptedIdentityResult(strings.Repeat("A", oauth.MaxEncryptedIdentityResultBytes+1))
+		},
+		"no provider": func(r *oauth.FormPostLinkCompleteRequest) { r.Provider = "" },
+		"no session":  func(r *oauth.FormPostLinkCompleteRequest) { r.Session = auth.BearerCredential{} },
+		"origin path": func(r *oauth.FormPostLinkCompleteRequest) { r.Origin += "/" },
+	} {
+		bad := complete
+		change(&bad)
+		if bad.Validate() == nil {
+			t.Fatalf("form_post link completion %s accepted", name)
+		}
+	}
+}

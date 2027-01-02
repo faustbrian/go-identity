@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Form_post account linking (v1 requires it for the Apple profile). Add
+  `LinkStartResult.FormPostCorrelation`, `FormPostLinkCompleteRequest`,
+  `CallbackRequest.ValidateFormPostLink` and the `FormPostLink` interface:
+  the form-post callback seals the provider response after proving the
+  link transaction's one-use correlation, and the ordinary callback
+  completes the link with the signed-in session from that sealed result.
+
 - `NewAccessTokenResult` refuses an expiry whose UTC year falls outside
   1 through 9999. Such an expiry, inside year 9999 only in its own zone,
   was accepted and held as year 10000, which the access token response

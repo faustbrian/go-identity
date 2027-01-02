@@ -50,6 +50,20 @@ func (r CallbackRequest) Validate() error {
 	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
 }
 
+// ValidateFormPostLink is Validate for the second step of a form_post link
+// (FormPostLink.CompleteFormPostLink): the same browser checks, admitting
+// only a form_post success or denial callback reparsed from a sealed result,
+// which a transport never presents as an ordinary callback.
+func (r CallbackRequest) ValidateFormPostLink() error {
+	if !r.Callback.validProfile() || !r.Callback.FormPost() || r.Callback.Token() {
+		return failure(InvalidInput, nil)
+	}
+	if _, success := r.Callback.Input(); success == r.Callback.Denied() {
+		return failure(InvalidInput, nil)
+	}
+	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
+}
+
 // Format refuses implicit disclosure of original provider/browser input.
 func (CallbackRequest) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("oauth.CallbackRequest(redacted)"))

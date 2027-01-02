@@ -158,11 +158,17 @@ func validateRPBrowser(tenant identity.TenantID, bearer auth.BearerCredential, o
 // the browser and must never be logged. Expiry is the original UTC deadline.
 // A token-mode start returns State and Nonce instead and leaves RedirectURI
 // zero; both are one-use secrets.
+// A form_post start (the Apple profile) also returns FormPostCorrelation,
+// the secret that binds the provider's cross-site POST to this browser for
+// this one link transaction. The transport delivers it only in the
+// path-scoped frontchannel cookie and never returns or logs it otherwise; it
+// is zero for every other mode.
 type LinkStartResult struct {
-	RedirectURI   url.URL
-	State, Nonce  string
-	TransactionID string
-	ExpiresAt     time.Time
+	RedirectURI         url.URL
+	State, Nonce        string
+	FormPostCorrelation auth.BearerCredential
+	TransactionID       string
+	ExpiresAt           time.Time
 }
 
 // LinkTokenRequest completes a token-mode link-start with a provider ID token
