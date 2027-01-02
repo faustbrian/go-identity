@@ -14,7 +14,10 @@ func TestParseCredentialHasOneRefusalPath(t *testing.T) {
 		got, err := session.ParseCredential(kind, wire)
 		token, _ := session.ParseToken(wire)
 		want, _ := session.NewCredential(kind, token)
-		if err != nil || got.Kind() != kind || got.Kind() != want.Kind() {
+		key, _ := session.NewDigestKey(1, make([]byte, 32))
+		gotDigest, gotErr := got.Digest(key, "tenant-a")
+		wantDigest, wantErr := want.Digest(key, "tenant-a")
+		if err != nil || got.Kind() != kind || got.Kind() != want.Kind() || gotErr != nil || wantErr != nil || gotDigest != wantDigest {
 			t.Fatal("a canonical wire was not selected exactly", kind, err)
 		}
 	}
