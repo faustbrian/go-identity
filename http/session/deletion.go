@@ -351,8 +351,8 @@ func decodeDeletionRequest(r *http.Request, origin identityhttp.Origin, cookie s
 	if err != nil {
 		return zero, err
 	}
-	key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-	if err != nil || !present {
+	key, err := decoder.RequiredIdempotencyKey(r)
+	if err != nil {
 		return zero, identityhttp.ErrInvalidInput
 	}
 	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)

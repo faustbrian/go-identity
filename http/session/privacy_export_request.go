@@ -195,8 +195,8 @@ func decodePrivacyExportRequest(r *http.Request, origin identityhttp.Origin, coo
 	if err != nil || facts.Realm() != identityhttp.RealmTenant || facts.Origin() != string(origin) || facts.Scheme() != "https" {
 		return zero, getFailure{status: 421, code: "misdirected_request"}
 	}
-	key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-	if err != nil || !present {
+	key, err := decoder.RequiredIdempotencyKey(r)
+	if err != nil {
 		return zero, identityhttp.ErrInvalidInput
 	}
 	if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
