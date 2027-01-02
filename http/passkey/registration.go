@@ -138,11 +138,7 @@ func newRegistrationHandler(c RegistrationConfig, m []identityhttp.MiddlewareDes
 			if err != nil {
 				return s, failure{status: 403, code: "origin_or_csrf_denied"}
 			}
-			token, err := session.ParseToken(bearer.Token())
-			if err != nil {
-				return s, identityhttp.ErrInvalidInput
-			}
-			s.credential, err = session.NewCredential(session.CredentialCookie, token)
+			s.credential, err = cookieCredential(bearer.Token())
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
@@ -297,6 +293,17 @@ func newRegistrationHandler(c RegistrationConfig, m []identityhttp.MiddlewareDes
 	}
 	return &protectedPipeline{pipeline: h, maximum: c.MaximumDuration}, nil
 }
+
+// cookieCredential parses a session cookie's wire token into the cookie
+// credential the session owner reads; a malformed token is refused.
+func cookieCredential(wire string) (session.Credential, error) {
+	token, err := session.ParseToken(wire)
+	if err != nil {
+		return session.Credential{}, err
+	}
+	return session.NewCredential(session.CredentialCookie, token)
+}
+
 func registrationFresh(c RegistrationConfig, s RegistrationState) bool {
 	return s.registrationState != nil && s.read.ValidateAt(c.Now()) == nil && c.Now().Before(s.device.ExpiresAt())
 }

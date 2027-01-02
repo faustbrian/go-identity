@@ -12,6 +12,15 @@ import (
 	passkey "github.com/faustbrian/go-passkey"
 )
 
+// challengeWire admits only a bounded visible challenge token of at least 32
+// bytes for the X-MFA-Token header.
+func challengeWire(wire []byte) (string, error) {
+	if len(wire) < 32 || !visible(string(wire), 4096) {
+		return "", identityhttp.ErrUnavailable
+	}
+	return string(wire), nil
+}
+
 func deliverSigninMFAChallenge(c SigninConfig, w http.ResponseWriter, r *http.Request, s SigninState, out passkey.SigninResult) {
 	receipt, b := out.Receipt, out.Receipt.Binding
 	op := identity.FeatureOperation{Owner: "passkey", OperationID: "identity.passkey.signin-verify", SchemaID: "identity.passkey.signin-verify.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
@@ -33,11 +42,9 @@ func deliverSigninMFAChallenge(c SigninConfig, w http.ResponseWriter, r *http.Re
 	}
 	var token string
 	if err := child.Proof.Transfer(r.Context(), func(_ context.Context, wire []byte) error {
-		if len(wire) < 32 || !visible(string(wire), 4096) {
-			return identityhttp.ErrUnavailable
-		}
-		token = string(wire)
-		return nil
+		var err error
+		token, err = challengeWire(wire)
+		return err
 	}); err != nil {
 		reject(w, r, identityhttp.ErrUnavailable)
 		return

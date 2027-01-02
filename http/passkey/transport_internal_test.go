@@ -21,17 +21,19 @@ func TestDomainFailureMapsEveryNativeClass(t *testing.T) {
 		status  int
 		code    string
 		command identity.CommandID
+		outcome string
+		retry   time.Duration
 	}{
-		"unknown":             {identity.UnknownCommitError{CommandID: id}, 503, "unknown", id},
-		"not committed":       {identity.NotCommittedError{CommandID: id}, 503, "not_committed", id},
-		"denied":              {identity.ForbiddenError{}, 403, "denied", ""},
-		"invalid":             {identity.InvalidInputError{Field: "x"}, 400, "invalid_request", ""},
-		"transport invalid":   {identityhttp.ErrInvalidInput, 400, "invalid_request", ""},
-		"conflict":            {identity.ConflictError{CommandID: id}, 409, "conflict", id},
-		"anonymous conflict":  {identity.ConflictError{}, 409, "conflict", ""},
-		"in progress":         {identity.InProgressError{CommandID: id, RetryAfter: time.Second}, 409, "in_progress", id},
-		"unknown unparseable": {identity.UnknownCommitError{CommandID: "bad"}, 0, "", ""},
-		"other":               {errors.New("synthetic"), 0, "", ""},
+		"unknown":             {identity.UnknownCommitError{CommandID: id}, 503, "unknown", id, "unknown", 0},
+		"not committed":       {identity.NotCommittedError{CommandID: id}, 503, "not_committed", id, "not_committed", 0},
+		"denied":              {identity.ForbiddenError{}, 403, "denied", "", "", 0},
+		"invalid":             {identity.InvalidInputError{Field: "x"}, 400, "invalid_request", "", "", 0},
+		"transport invalid":   {identityhttp.ErrInvalidInput, 400, "invalid_request", "", "", 0},
+		"conflict":            {identity.ConflictError{CommandID: id}, 409, "conflict", id, "conflict", 0},
+		"anonymous conflict":  {identity.ConflictError{}, 409, "conflict", "", "conflict", 0},
+		"in progress":         {identity.InProgressError{CommandID: id, RetryAfter: 2 * time.Second}, 409, "in_progress", id, "in_progress", 2 * time.Second},
+		"unknown unparseable": {identity.UnknownCommitError{CommandID: "bad"}, 0, "", "", "", 0},
+		"other":               {errors.New("synthetic"), 0, "", "", "", 0},
 	} {
 		got := domainFailure(tc.err)
 		var f failure
@@ -41,7 +43,7 @@ func TestDomainFailureMapsEveryNativeClass(t *testing.T) {
 			}
 			continue
 		}
-		if !errors.As(got, &f) || f.status != tc.status || f.code != tc.code || f.commandID != tc.command {
+		if !errors.As(got, &f) || f.status != tc.status || f.code != tc.code || f.commandID != tc.command || f.outcome != tc.outcome || f.retry != tc.retry {
 			t.Fatal("a native error mapped to the wrong class", name, got)
 		}
 		if f.Error() != "passkeyhttp: "+tc.code {
@@ -62,6 +64,11 @@ func TestRejectWritesOnlyTheClosedFailure(t *testing.T) {
 	reject(w, nil, failure{status: 429, code: "rate_limited", retry: time.Millisecond})
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "1" {
 		t.Fatal("a retry bound was not clamped to a second", w.Header())
+	}
+	w = httptest.NewRecorder()
+	reject(w, nil, failure{status: 429, code: "rate_limited", retry: 3 * time.Hour})
+	if w.Header().Get("Retry-After") != "3600" {
+		t.Fatal("a retry bound was not capped at an hour", w.Header())
 	}
 	w = httptest.NewRecorder()
 	writeJSON(w, 200, map[string]any{"bad": func() {}})

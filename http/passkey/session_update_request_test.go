@@ -30,22 +30,38 @@ func (s discoverableOptionsStore) CreateCeremony(ctx context.Context, creation w
 }
 
 // protocolAssertion generates genuine assertion options through the public
-// WebAuthn owner for the given ceremony context.
-func protocolAssertion(t *testing.T, now time.Time, context webauthn.CeremonyContext) webauthn.AssertionOptions {
+// WebAuthn owner for the given ceremony context, on tenant-a and the fixture
+// origin.
+func protocolAssertion(t *testing.T, now time.Time, ceremony webauthn.CeremonyContext) webauthn.AssertionOptions {
+	t.Helper()
+	return protocolAssertionFor(t, now, ceremony, "https://tenant.example")
+}
+
+// protocolAssertionFor generates genuine assertion options for the ceremony
+// context's tenant and the given relying-party origin, so a row can vary the
+// tenant or origin alone.
+func protocolAssertionFor(t *testing.T, now time.Time, ceremony webauthn.CeremonyContext, origin string) webauthn.AssertionOptions {
+	t.Helper()
+	return protocolAssertionAllowing(t, now, ceremony, origin, [][]byte{{6}})
+}
+
+// protocolAssertionAllowing generates genuine identified assertion options
+// with the given allowed credential list.
+func protocolAssertionAllowing(t *testing.T, now time.Time, ceremony webauthn.CeremonyContext, origin string, allowed [][]byte) webauthn.AssertionOptions {
 	t.Helper()
 	key, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{4}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := webauthn.Config{TenantID: "tenant-a", RelyingParty: webauthn.RelyingParty{ID: "tenant.example", Name: "Example", Origins: []string{"https://tenant.example"}, Version: 1}, ChallengeKey: key, MaximumDuration: time.Second}
-	if context.UserID == "" {
+	config := webauthn.Config{TenantID: ceremony.TenantID, RelyingParty: webauthn.RelyingParty{ID: "tenant.example", Name: "Example", Origins: []string{origin}, Version: 1}, ChallengeKey: key, MaximumDuration: time.Second}
+	if ceremony.UserID == "" {
 		// Usernameless signin uses the discoverable owner: no user handle or
 		// allowlist is known before the browser selects a resident key.
 		discoverable, err := webauthn.NewDiscoverable(config, webauthn.Dependencies{Store: discoverableOptionsStore{now: now}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		options, err := discoverable.BeginDiscoverableAssertion(t.Context(), webauthn.BeginDiscoverableAssertionRequest{Context: context, Origin: "https://tenant.example"})
+		options, err := discoverable.BeginDiscoverableAssertion(t.Context(), webauthn.BeginDiscoverableAssertionRequest{Context: ceremony, Origin: origin})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,8 +71,7 @@ func protocolAssertion(t *testing.T, now time.Time, context webauthn.CeremonyCon
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := webauthn.BeginAssertionRequest{Context: context, Origin: "https://tenant.example", AllowedCredentials: [][]byte{{6}}, UserHandle: bytes.Repeat([]byte{5}, 32)}
-	options, err := protocol.BeginAssertion(t.Context(), request)
+	options, err := protocol.BeginAssertion(t.Context(), webauthn.BeginAssertionRequest{Context: ceremony, Origin: origin, AllowedCredentials: allowed, UserHandle: bytes.Repeat([]byte{5}, 32)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +187,8 @@ func TestSessionUpdateDeliversOnlyTheRenamedCredential(t *testing.T) {
 			out := updateObservation(t, identity.CommitOutcomeCommitted)
 			out.Receipt.Binding.SchemaID = "identity.passkey.update.assertion-v1"
 			out.Receipt.Feature.Operation.SchemaID = out.Receipt.Binding.SchemaID
-			out.Credential = &passkey.CredentialMetadata{ReferenceID: "AAAAAAAAAAAAAAAAAAAAAg", Version: 2, State: "active", Label: "Personal key", CreatedAt: c.Now().Add(-time.Minute)}
+			used := c.Now().Add(-30 * time.Second)
+			out.Credential = &passkey.CredentialMetadata{ReferenceID: "AAAAAAAAAAAAAAAAAAAAAg", Version: 2, State: "active", Label: "Personal key", AAGUID: [16]byte{9, 8, 7, 6, 5, 4, 3, 2, 1, 10, 11, 12, 13, 14, 15, 16}, BackupEligible: false, BackupState: true, CreatedAt: c.Now().Add(-time.Minute), LastUsedAt: &used}
 			if tc.mutate != nil {
 				tc.mutate(out.Credential)
 			}
@@ -186,6 +202,23 @@ func TestSessionUpdateDeliversOnlyTheRenamedCredential(t *testing.T) {
 			if w.Code != tc.status || owner.completions != 1 {
 				t.Fatal("session update delivered the wrong credential", w.Code, w.Body.String())
 			}
+			if tc.status != http.StatusOK {
+				return
+			}
+			var body struct {
+				CommandID     identity.CommandID  `json:"commandID"`
+				CommitOutcome string              `json:"commitOutcome"`
+				Replayed      bool                `json:"replayed"`
+				Credential    *CredentialMetadata `json:"credential"`
+			}
+			native := out.Credential
+			if json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Credential == nil || body.CommandID != out.CommandID || body.CommitOutcome != "committed" || body.Replayed {
+				t.Fatal("the renamed credential was not delivered", w.Body.String())
+			}
+			got := *body.Credential
+			if got.ReferenceID != native.ReferenceID || got.Version != native.Version || got.State != native.State || got.Label != native.Label || got.AAGUID != native.AAGUID || got.BackupEligible != native.BackupEligible || got.BackupState != native.BackupState || !got.CreatedAt.Equal(native.CreatedAt) || got.LastUsedAt == nil || !got.LastUsedAt.Equal(*native.LastUsedAt) {
+				t.Fatal("a delivered credential field differs from the native one", got, *native)
+			}
 		})
 	}
 }
@@ -197,6 +230,7 @@ func TestSessionUpdateOptionsDeliversOnlyTheOriginalCeremony(t *testing.T) {
 	for name, tc := range map[string]struct {
 		replayed    bool
 		uncommitted bool
+		origin      string
 		context     *webauthn.CeremonyContext
 		err         error
 		status      int
@@ -205,6 +239,8 @@ func TestSessionUpdateOptionsDeliversOnlyTheOriginalCeremony(t *testing.T) {
 		"replay with ceremony":   {replayed: true, context: &webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, status: 503},
 		"fresh without ceremony": {status: 503},
 		"uncommitted":            {replayed: true, uncommitted: true, status: 503},
+		"other tenant":           {context: &webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-b", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, status: 503},
+		"other origin":           {origin: "https://login.tenant.example", context: &webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, status: 503},
 		"other user":             {context: &webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-b", ActorID: "user-b", CorrelationID: "original"}, status: 503},
 		"other command":          {context: &webauthn.CeremonyContext{CommandID: "AAAAAAAAAAAAAAAAAAAABQ", TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, status: 503},
 		"native failure":         {err: errors.New("synthetic"), status: 503},
@@ -223,7 +259,11 @@ func TestSessionUpdateOptionsDeliversOnlyTheOriginalCeremony(t *testing.T) {
 			}
 			result := passkey.KeyedAssertionOptionsResult{CommandID: id, Receipt: receipt, Replayed: tc.replayed}
 			if tc.context != nil {
-				result.Options = protocolAssertion(t, now, *tc.context)
+				origin := "https://tenant.example"
+				if tc.origin != "" {
+					origin = tc.origin
+				}
+				result.Options = protocolAssertionFor(t, now, *tc.context, origin)
 			}
 			owner.optionsResult, owner.err = &result, tc.err
 			h, err := NewSessionUpdateHandler(c)

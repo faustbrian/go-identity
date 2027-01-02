@@ -402,6 +402,17 @@ func synchronizerBoundTo(binding session.CSRFBinding, spec session.SessionSpec) 
 	return binding == session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}
 }
 
+// revealedSessionWire reveals an issued session token for its cookie and
+// refuses any wire the session owner itself would not parse.
+func revealedSessionWire(token session.Token) (string, error) {
+	wire, err := token.Reveal()
+	if err != nil {
+		return "", err
+	}
+	_, err = session.ParseToken(wire)
+	return wire, err
+}
+
 func deliverPasskeySession(w http.ResponseWriter, r *http.Request, c authenticationDelivery, issued session.IssueResult, csrfToken session.CSRFToken, counterRisk, signup bool) {
 	if issued.CommitOutcome != identity.CommitOutcomeCommitted || issued.Replayed || issued.CommandID != c.command {
 		reject(w, r, identityhttp.ErrUnavailable)
@@ -438,12 +449,8 @@ func deliverPasskeySession(w http.ResponseWriter, r *http.Request, c authenticat
 		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}
-	token, err := issued.Token.Reveal()
+	token, err := revealedSessionWire(issued.Token)
 	if err != nil {
-		reject(w, r, identityhttp.ErrUnavailable)
-		return
-	}
-	if _, err := session.ParseToken(token); err != nil {
 		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}

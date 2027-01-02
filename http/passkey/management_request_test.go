@@ -13,6 +13,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/session"
+	passkey "github.com/faustbrian/go-passkey"
 )
 
 // distinctCSRFKeys returns n keys with versions 1 through n.
@@ -78,8 +79,7 @@ func managementCases() []managementCase {
 			}, proofs, reader, func() int { return owner.calls }, cookie, csrf
 		}},
 		{action: "identity.passkey.delete", wire: deleteWire, req: deletionRequest, build: func(t *testing.T) (func(func(*managementConfig)) (http.Handler, error), *deniedEnrollment, *observedSession, func() int, *http.Cookie, string) {
-			// The deletion fixture does not expose its session reader, so the
-			// session-shaped rows run for update only.
+			// The deletion fixture exposes no session reader; no row needs one.
 			var reader *observedSession
 			c, owner, proofs, cookie, csrf := deletionFixture(t)
 			return func(mutate func(*managementConfig)) (http.Handler, error) {
@@ -217,6 +217,7 @@ func TestUpdateReportsEveryNativeOutcomeWithItsCommand(t *testing.T) {
 		status  int
 		code    string
 	}{
+		{identity.CommitOutcomeUnknown, 503, "unknown"},
 		{identity.CommitOutcomeNotCommitted, 503, "not_committed"},
 		{identity.CommitOutcomeConflict, 409, "conflict"},
 		{identity.CommitOutcomeInProgress, 409, "in_progress"},
@@ -238,8 +239,49 @@ func TestUpdateReportsEveryNativeOutcomeWithItsCommand(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, updateRequest(updateWire, cookie, csrf))
-			if w.Code != tc.status || !strings.Contains(w.Body.String(), `"`+tc.code+`"`) || !strings.Contains(w.Body.String(), string(out.CommandID)) || strings.Contains(w.Body.String(), "private-") {
+			if w.Code != tc.status || !strings.Contains(w.Body.String(), `"commitOutcome":"`+tc.code+`"`) || !strings.Contains(w.Body.String(), `"commandID":"`+string(out.CommandID)+`"`) || strings.Contains(w.Body.String(), "private-") {
 				t.Fatal("a native outcome was not reported with its command", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+// Delete reports each non-committed native outcome with its own class and the
+// original command, and never as success or as a generic outage.
+func TestDeleteReportsEveryNativeOutcomeWithItsCommand(t *testing.T) {
+	for _, tc := range []struct {
+		outcome identity.CommitOutcome
+		status  int
+		code    string
+	}{
+		{identity.CommitOutcomeUnknown, 503, "unknown"},
+		{identity.CommitOutcomeNotCommitted, 503, "not_committed"},
+		{identity.CommitOutcomeConflict, 409, "conflict"},
+		{identity.CommitOutcomeInProgress, 409, "in_progress"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			c, owner, _, cookie, csrf := deletionFixture(t)
+			u := updateObservation(t, identity.CommitOutcomeNotCommitted)
+			receipt := u.Receipt
+			receipt.Binding.OperationID, receipt.Binding.SchemaID = "identity.passkey.delete", "identity.passkey.delete.native-v1"
+			receipt.Feature.Operation.OperationID, receipt.Feature.Operation.SchemaID = receipt.Binding.OperationID, receipt.Binding.SchemaID
+			receipt.Outcome = tc.outcome
+			if tc.outcome == identity.CommitOutcomeInProgress {
+				receipt.RetryAfter = time.Second
+			}
+			if err := receipt.Validate(); err != nil {
+				t.Fatal("invalid receipt fixture", err)
+			}
+			owner.out, owner.err = passkey.DeleteResult{CommandID: receipt.Binding.CommandID, Outcome: tc.outcome, Receipt: receipt}, errors.New("private-native-failure")
+			h, err := NewDeleteHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, deletionRequest(deleteWire, cookie, csrf))
+			body := w.Body.String()
+			if w.Code != tc.status || !strings.Contains(body, `"commitOutcome":"`+tc.code+`"`) || !strings.Contains(body, `"commandID":"`+string(receipt.Binding.CommandID)+`"`) || strings.Contains(body, "private-") {
+				t.Fatal("a native delete outcome was not reported with its command", w.Code, body)
 			}
 		})
 	}

@@ -167,11 +167,14 @@ func TestSessionEnrollmentRefusesEveryForeignRequest(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if tc.closeRate {
-					if err := c.OptionsRate.Close(); err != nil {
+				// Close only the rate owner this phase admits through, so the
+				// row refuses for that owner alone.
+				if tc.closeRate && p.operation == "register-verify" {
+					if err := c.VerificationRate.Close(); err != nil {
 						t.Fatal(err)
 					}
-					if err := c.VerificationRate.Close(); err != nil {
+				} else if tc.closeRate {
+					if err := c.OptionsRate.Close(); err != nil {
 						t.Fatal(err)
 					}
 				}

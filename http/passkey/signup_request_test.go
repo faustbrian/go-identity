@@ -19,18 +19,26 @@ import (
 )
 
 // protocolRegistration generates genuine registration options through the
-// public WebAuthn owner for the given ceremony context.
-func protocolRegistration(t *testing.T, now time.Time, context webauthn.CeremonyContext, residentKey bool) webauthn.RegistrationOptions {
+// public WebAuthn owner for the given ceremony context, on its tenant and the
+// fixture origin.
+func protocolRegistration(t *testing.T, now time.Time, ceremony webauthn.CeremonyContext, residentKey bool) webauthn.RegistrationOptions {
+	t.Helper()
+	return protocolRegistrationFor(t, now, ceremony, residentKey, "https://tenant.example")
+}
+
+// protocolRegistrationFor generates genuine registration options for the
+// ceremony context's tenant and the given relying-party origin.
+func protocolRegistrationFor(t *testing.T, now time.Time, ceremony webauthn.CeremonyContext, residentKey bool, origin string) webauthn.RegistrationOptions {
 	t.Helper()
 	key, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{4}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol, err := webauthn.New(webauthn.Config{TenantID: "tenant-a", RelyingParty: webauthn.RelyingParty{ID: "tenant.example", Name: "Example", Origins: []string{"https://tenant.example"}, Version: 1}, ChallengeKey: key, MaximumDuration: time.Second}, webauthn.Dependencies{Store: deletionOptionsStore{now: now}})
+	protocol, err := webauthn.New(webauthn.Config{TenantID: ceremony.TenantID, RelyingParty: webauthn.RelyingParty{ID: "tenant.example", Name: "Example", Origins: []string{origin}, Version: 1}, ChallengeKey: key, MaximumDuration: time.Second}, webauthn.Dependencies{Store: deletionOptionsStore{now: now}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	options, err := protocol.BeginRegistration(t.Context(), webauthn.BeginRegistrationRequest{Context: context, UserHandle: bytes.Repeat([]byte{5}, 32), Origin: "https://tenant.example", ResidentKeyRequired: residentKey})
+	options, err := protocol.BeginRegistration(t.Context(), webauthn.BeginRegistrationRequest{Context: ceremony, UserHandle: bytes.Repeat([]byte{5}, 32), Origin: origin, ResidentKeyRequired: residentKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +224,7 @@ func TestSignupOptionsDeliversOnlyTheOriginalCeremony(t *testing.T) {
 		receipt     func(*identity.CommandResult)
 		context     *webauthn.CeremonyContext
 		residentKey bool
+		origin      string
 		status      int
 	}{
 		"replayed original":      {replayed: true, status: 200},
@@ -230,6 +239,8 @@ func TestSignupOptionsDeliversOnlyTheOriginalCeremony(t *testing.T) {
 		"no resident key":        {context: &genuine, status: 503},
 		"other ceremony actor":   {context: &webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "new-user", ActorID: "service-b", CorrelationID: "original"}, residentKey: true, status: 503},
 		"other command":          {context: &webauthn.CeremonyContext{CommandID: "AAAAAAAAAAAAAAAAAAAABQ", TenantID: "tenant-a", UserID: "new-user", ActorID: "service-a", CorrelationID: "original"}, residentKey: true, status: 503},
+		"ceremony other tenant":  {context: &webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-b", UserID: "new-user", ActorID: "service-a", CorrelationID: "original"}, residentKey: true, status: 503},
+		"ceremony other origin":  {context: &genuine, residentKey: true, origin: "https://login.tenant.example", status: 503},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, denied, flow, device := signupFixture(t)
@@ -243,7 +254,11 @@ func TestSignupOptionsDeliversOnlyTheOriginalCeremony(t *testing.T) {
 			}
 			result := passkey.KeyedRegistrationOptionsResult{CommandID: id, Receipt: receipt, Replayed: tc.replayed}
 			if tc.context != nil {
-				result.Options = protocolRegistration(t, now, *tc.context, tc.residentKey)
+				origin := "https://tenant.example"
+				if tc.origin != "" {
+					origin = tc.origin
+				}
+				result.Options = protocolRegistrationFor(t, now, *tc.context, tc.residentKey, origin)
 			}
 			owner.options = &result
 			h, err := newSignupHandler(c, nil, false)

@@ -23,13 +23,19 @@ func TestRegistrationOptionsDeliversOnlyAGenuineFreshCeremony(t *testing.T) {
 		"fresh original": {&webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, 200},
 		"other user":     {&webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-b", ActorID: "user-b", CorrelationID: "original"}, 503},
 		"other command":  {&webauthn.CeremonyContext{CommandID: "AAAAAAAAAAAAAAAAAAAABQ", TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, 503},
+		"other tenant":   {&webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-b", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, 503},
+		"other origin":   {&webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "origin"}, 503},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, owner, _, cookie, device, csrf := scriptedRegistrationFixture(t)
 			now := c.Now()
 			c.Now = func() time.Time { return now }
 			receipt := registrationOptionsReceipt(t)
-			out := passkey.KeyedRegistrationOptionsResult{CommandID: id, Receipt: receipt, Options: protocolRegistration(t, now, *tc.context, false)}
+			origin := "https://tenant.example"
+			if tc.context.CorrelationID == "origin" {
+				origin = "https://login.tenant.example"
+			}
+			out := passkey.KeyedRegistrationOptionsResult{CommandID: id, Receipt: receipt, Options: protocolRegistrationFor(t, now, *tc.context, false, origin)}
 			owner.options = &out
 			h, err := NewRegistrationOptionsHandler(c)
 			if err != nil {
@@ -60,13 +66,19 @@ func TestSigninOptionsDeliversOnlyAGenuineFreshCeremony(t *testing.T) {
 		"other flow":     {webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAg", ActorID: "service-a", CorrelationID: "original"}, 503},
 		"user subject":   {webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "original"}, 503},
 		"other command":  {webauthn.CeremonyContext{CommandID: "AAAAAAAAAAAAAAAAAAAABQ", TenantID: "tenant-a", AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAQ", ActorID: "service-a", CorrelationID: "original"}, 503},
+		"other tenant":   {webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-b", AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAQ", ActorID: "service-a", CorrelationID: "original"}, 503},
+		"other origin":   {webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAQ", ActorID: "service-a", CorrelationID: "origin"}, 503},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, owner, flow, device := scriptedSigninFixture(t)
 			now := c.Now()
 			c.Now = func() time.Time { return now }
 			receipt := signinOptionsReceipt(t)
-			out := passkey.KeyedAssertionOptionsResult{CommandID: id, Receipt: receipt, Options: protocolAssertion(t, now, tc.context)}
+			origin := "https://tenant.example"
+			if tc.context.CorrelationID == "origin" {
+				origin = "https://login.tenant.example"
+			}
+			out := passkey.KeyedAssertionOptionsResult{CommandID: id, Receipt: receipt, Options: protocolAssertionFor(t, now, tc.context, origin)}
 			owner.options = &out
 			h, err := NewSigninOptionsHandler(c)
 			if err != nil {
@@ -97,6 +109,9 @@ func TestSessionEnrollmentOptionsDeliversOnlyGenuineFreshCeremonies(t *testing.T
 		ceremony     bool
 		residentKey  bool
 		ceiling      time.Duration
+		tenant       identity.TenantID
+		origin       string
+		twoKeys      bool
 		status       int
 	}{
 		"fresh assertion":                    {ceremony: true, status: 200},
@@ -108,6 +123,11 @@ func TestSessionEnrollmentOptionsDeliversOnlyGenuineFreshCeremonies(t *testing.T
 		"registration no ceiling":            {registration: true, ceremony: true, residentKey: true, status: 503},
 		"registration past ceiling":          {registration: true, ceremony: true, residentKey: true, ceiling: -time.Second, status: 503},
 		"replayed registration with ceiling": {registration: true, replayed: true, ceiling: time.Minute, status: 503},
+		"assertion other tenant":             {ceremony: true, tenant: "tenant-b", status: 503},
+		"assertion two allowed keys":         {ceremony: true, twoKeys: true, status: 503},
+		"registration other tenant":          {registration: true, ceremony: true, residentKey: true, ceiling: time.Minute, tenant: "tenant-b", status: 503},
+		"registration other origin":          {registration: true, ceremony: true, residentKey: true, ceiling: time.Minute, origin: "https://login.tenant.example", status: 503},
+		"assertion other origin":             {ceremony: true, origin: "https://login.tenant.example", status: 503},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, owner, _, cookie, csrf := sessionEnrollmentFixture(t)
@@ -122,7 +142,14 @@ func TestSessionEnrollmentOptionsDeliversOnlyGenuineFreshCeremonies(t *testing.T
 			if tc.registration {
 				owner.registrationResult = passkey.KeyedRegistrationOptionsResult{CommandID: id, Receipt: receipt, Replayed: tc.replayed}
 				if tc.ceremony {
-					owner.registrationResult.Options = protocolRegistration(t, now, user, tc.residentKey)
+					ceremony, origin := user, "https://tenant.example"
+					if tc.tenant != "" {
+						ceremony.TenantID = tc.tenant
+					}
+					if tc.origin != "" {
+						origin = tc.origin
+					}
+					owner.registrationResult.Options = protocolRegistrationFor(t, now, ceremony, tc.residentKey, origin)
 				}
 				if tc.ceiling != 0 {
 					owner.ceiling = now.Add(tc.ceiling)
@@ -130,7 +157,18 @@ func TestSessionEnrollmentOptionsDeliversOnlyGenuineFreshCeremonies(t *testing.T
 			} else {
 				owner.assertionResult = passkey.KeyedAssertionOptionsResult{CommandID: id, Receipt: receipt, Replayed: tc.replayed}
 				if tc.ceremony {
-					owner.assertionResult.Options = protocolAssertion(t, now, user)
+					ceremony, origin := user, "https://tenant.example"
+					if tc.tenant != "" {
+						ceremony.TenantID = tc.tenant
+					}
+					if tc.origin != "" {
+						origin = tc.origin
+					}
+					allowed := [][]byte{{6}}
+					if tc.twoKeys {
+						allowed = [][]byte{{6}, {7}}
+					}
+					owner.assertionResult.Options = protocolAssertionAllowing(t, now, ceremony, origin, allowed)
 				}
 			}
 			h, err := NewSessionEnrollmentOptionsHandler(c)
@@ -181,7 +219,8 @@ func TestSessionEnrollmentVerifyRefusesForeignSourcesAndCredentials(t *testing.T
 			if tc.source != nil {
 				tc.source(&owner.source)
 			}
-			credential := passkey.CredentialMetadata{ReferenceID: string(id), Version: 1, State: "active", Label: "Additional key", CreatedAt: c.Now().Add(-time.Minute)}
+			used := c.Now().Add(-30 * time.Second)
+			credential := passkey.CredentialMetadata{ReferenceID: string(id), Version: 1, State: "active", Label: "Additional key", AAGUID: [16]byte{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3}, BackupEligible: true, BackupState: false, CreatedAt: c.Now().Add(-time.Minute), LastUsedAt: &used}
 			if tc.credential != nil {
 				tc.credential(&credential)
 			}
@@ -195,6 +234,50 @@ func TestSessionEnrollmentVerifyRefusesForeignSourcesAndCredentials(t *testing.T
 			h.ServeHTTP(w, enrollmentRequest("register-verify", enrollmentCompleteWire, cookie, csrf))
 			if w.Code != tc.status || owner.completions != tc.completions {
 				t.Fatal("session enrollment completion delivered the wrong outcome", w.Code, owner.completions, w.Body.String())
+			}
+			if tc.status != http.StatusOK {
+				return
+			}
+			var out SessionEnrollmentResponse
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Registered || out.CommandID != id || out.CommitOutcome != "committed" || out.Replayed || out.Credential == nil {
+				t.Fatal("the enrollment was not delivered exactly", w.Body.String())
+			}
+			got := *out.Credential
+			if got.ReferenceID != credential.ReferenceID || got.Version != credential.Version || got.State != credential.State || got.Label != credential.Label || got.AAGUID != credential.AAGUID || got.BackupEligible != credential.BackupEligible || got.BackupState != credential.BackupState || !got.CreatedAt.Equal(credential.CreatedAt) || got.LastUsedAt == nil || !got.LastUsedAt.Equal(*credential.LastUsedAt) {
+				t.Fatal("a delivered credential field differs from the native one", got, credential)
+			}
+		})
+	}
+}
+
+// Fresh session deletion options are delivered only for a genuine ceremony
+// of this tenant and origin.
+func TestSessionDeletionOptionsRefusesForeignTenantAndOrigin(t *testing.T) {
+	const id = identity.CommandID("AAAAAAAAAAAAAAAAAAAABA")
+	for name, tc := range map[string]struct {
+		tenant identity.TenantID
+		origin string
+		status int
+	}{
+		"original":     {"tenant-a", "https://tenant.example", 200},
+		"other tenant": {"tenant-b", "https://tenant.example", 503},
+		"other origin": {"tenant-a", "https://login.tenant.example", 503},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, owner, _, _, cookie, csrf := sessionDeletionFixture(t)
+			now := c.Now()
+			c.Now = func() time.Time { return now }
+			out := sessionDeletionObservation(t, identity.CommitOutcomeCommitted, true)
+			owner.err = nil
+			owner.optionsResult = passkey.KeyedAssertionOptionsResult{CommandID: out.CommandID, Receipt: out.Receipt, Options: protocolAssertionFor(t, now, webauthn.CeremonyContext{CommandID: id, TenantID: tc.tenant, UserID: "user-a", ActorID: "user-a", CorrelationID: "original-deletion"}, tc.origin)}
+			h, err := NewSessionDeletionHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, deletionRequest(sessionDeletionOptionsWire, cookie, csrf))
+			if w.Code != tc.status || owner.options != 1 {
+				t.Fatal("session deletion options delivered the wrong outcome", w.Code, w.Body.String())
 			}
 		})
 	}

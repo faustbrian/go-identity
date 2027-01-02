@@ -63,6 +63,12 @@ func inventoryItem(created time.Time) passkey.CredentialMetadata {
 	return passkey.CredentialMetadata{ReferenceID: "AAAAAAAAAAAAAAAAAAAAAg", Version: 1, State: "active", Label: "Personal key", CreatedAt: created}
 }
 
+// distinctItem gives every metadata field a value no other field shares.
+func distinctItem(now time.Time) passkey.CredentialMetadata {
+	used := now.Add(-2 * time.Minute)
+	return passkey.CredentialMetadata{ReferenceID: "AAAAAAAAAAAAAAAAAAAAAg", Version: 7, State: "active", Label: "Distinct label", AAGUID: [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, BackupEligible: true, BackupState: false, CreatedAt: now.Add(-5 * time.Minute), LastUsedAt: &used}
+}
+
 func TestListHandlerRefusesEveryInvalidConfiguration(t *testing.T) {
 	base, _, _, _ := inventoryFixture(t)
 	if _, err := NewListHandler(base); err != nil {
@@ -192,7 +198,7 @@ func TestListHandlerDeliversOnlyAValidOwnedPage(t *testing.T) {
 			return passkey.InventoryPage{Credentials: []passkey.CredentialMetadata{inventoryItem(time.Time{})}}
 		}, status: 503, calls: 1},
 		"valid page": {query: "after=AAAAAAAAAAAAAAAAAAAAAQ&limit=2", page: func(now time.Time) passkey.InventoryPage {
-			return passkey.InventoryPage{Credentials: []passkey.CredentialMetadata{inventoryItem(now)}, Next: "AAAAAAAAAAAAAAAAAAAAAw"}
+			return passkey.InventoryPage{Credentials: []passkey.CredentialMetadata{distinctItem(now)}, Next: "AAAAAAAAAAAAAAAAAAAAAw"}
 		}, status: 200, calls: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -226,8 +232,16 @@ func TestListHandlerDeliversOnlyAValidOwnedPage(t *testing.T) {
 				return
 			}
 			var out InventoryResponse
-			if json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Credentials) != 1 || out.Credentials[0].ReferenceID != "AAAAAAAAAAAAAAAAAAAAAg" || out.Next != "AAAAAAAAAAAAAAAAAAAAAw" || owner.last.After != "AAAAAAAAAAAAAAAAAAAAAQ" || owner.last.Limit != 2 || owner.last.Caller.Request.Subject.ID != "user-a" {
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Credentials) != 1 || out.Next != "AAAAAAAAAAAAAAAAAAAAAw" || owner.last.After != "AAAAAAAAAAAAAAAAAAAAAQ" || owner.last.Limit != 2 || owner.last.Caller.Request.Subject.ID != "user-a" {
 				t.Fatal("the native page was not delivered exactly", w.Body.String(), owner.last.After, owner.last.Limit)
+			}
+			// Every field carries a distinct value, so a swapped positional copy
+			// in the handler cannot pass.
+			native := distinctItem(now)
+			want := CredentialMetadata{ReferenceID: native.ReferenceID, Version: native.Version, State: native.State, Label: native.Label, AAGUID: native.AAGUID, BackupEligible: native.BackupEligible, BackupState: native.BackupState, CreatedAt: native.CreatedAt.UTC(), LastUsedAt: native.LastUsedAt}
+			got := out.Credentials[0]
+			if got.ReferenceID != want.ReferenceID || got.Version != want.Version || got.State != want.State || got.Label != want.Label || got.AAGUID != want.AAGUID || got.BackupEligible != want.BackupEligible || got.BackupState != want.BackupState || !got.CreatedAt.Equal(want.CreatedAt) || got.LastUsedAt == nil || !got.LastUsedAt.Equal(*want.LastUsedAt) {
+				t.Fatal("a delivered item field differs from the native item", got, want)
 			}
 		})
 	}

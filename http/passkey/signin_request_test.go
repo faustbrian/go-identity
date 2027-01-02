@@ -26,6 +26,14 @@ type scriptedSignin struct {
 	signin  *passkey.SigninResult
 }
 
+func (s *scriptedSignin) DiscoverableSignin(ctx context.Context, r passkey.DiscoverableSigninCompletion) (passkey.SigninResult, error) {
+	if s.signin == nil {
+		return s.deniedSignin.DiscoverableSignin(ctx, r)
+	}
+	s.completions++
+	return *s.signin, nil
+}
+
 func (s *scriptedSignin) Signin(ctx context.Context, r passkey.SigninCompletion) (passkey.SigninResult, error) {
 	if s.signin == nil {
 		return s.deniedSignin.Signin(ctx, r)
@@ -275,6 +283,28 @@ func TestSigninVerifyRefusesEveryForeignSource(t *testing.T) {
 	const discoverable = `{"mode":"discoverable","flowID":"AAAAAAAAAAAAAAAAAAAAAQ","commandID":"AAAAAAAAAAAAAAAAAAAAAg","ceremonyID":"AAAAAAAAAAAAAAAAAAAAAw","response":{}}`
 	byIdentifier := passkey.CeremonyRateSource{CeremonyID: "AAAAAAAAAAAAAAAAAAAAAw", Kind: passkey.RateSourceIdentifier, Identifier: "person@example.invalid", Lifetime: 5 * time.Minute}
 	byFlow := passkey.CeremonyRateSource{CeremonyID: "AAAAAAAAAAAAAAAAAAAAAw", Kind: passkey.RateSourceAnonymousFlow, AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAQ", Lifetime: 5 * time.Minute}
+	// Positive controls: each unmutated source reaches native completion once,
+	// so every refusal row below fails only for its own mutated field.
+	for name, tc := range map[string]struct {
+		body   string
+		source passkey.CeremonyRateSource
+	}{"identified control": {identified, byIdentifier}, "discoverable control": {discoverable, byFlow}} {
+		t.Run(name, func(t *testing.T) {
+			c, owner, flow, device := scriptedSigninFixture(t)
+			c.Discoverable = true
+			source := tc.source
+			owner.source = &source
+			h, err := NewSigninVerifyHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, signinRequest("signin-verify", tc.body, flow, device))
+			if w.Code != http.StatusForbidden || owner.sources != 1 || owner.completions != 1 {
+				t.Fatal("an exact signin source did not reach native completion", w.Code, owner.completions, w.Body.String())
+			}
+		})
+	}
 	for name, tc := range map[string]struct {
 		body   string
 		source passkey.CeremonyRateSource

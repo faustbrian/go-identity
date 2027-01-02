@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,8 +77,8 @@ func TestSpentOptionsAreNeverDelivered(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, updateRequest(sessionUpdateOptionsWire, cookie, csrf))
-		if w.Code == http.StatusOK {
-			t.Fatal("spent session update options were delivered", w.Body.String())
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"options"`) || !strings.Contains(w.Body.String(), `"commitOutcome":"committed"`) {
+			t.Fatal("spent session update options were delivered", w.Code, w.Body.String())
 		}
 	})
 	t.Run("session deletion", func(t *testing.T) {
@@ -97,8 +98,8 @@ func TestSpentOptionsAreNeverDelivered(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, deletionRequest(sessionDeletionOptionsWire, cookie, csrf))
-		if w.Code == http.StatusOK {
-			t.Fatal("spent session deletion options were delivered", w.Body.String())
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"options"`) || !strings.Contains(w.Body.String(), `"commitOutcome":"committed"`) {
+			t.Fatal("spent session deletion options were delivered", w.Code, w.Body.String())
 		}
 	})
 	t.Run("registration", func(t *testing.T) {
@@ -114,8 +115,8 @@ func TestSpentOptionsAreNeverDelivered(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, registrationRequest("register-options", registrationOptionsWire, cookie, device, csrf))
-		if w.Code == http.StatusOK {
-			t.Fatal("spent registration options were delivered", w.Body.String())
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"options"`) || !strings.Contains(w.Body.String(), `"commitOutcome":"committed"`) {
+			t.Fatal("spent registration options were delivered", w.Code, w.Body.String())
 		}
 	})
 	t.Run("signin", func(t *testing.T) {
@@ -131,8 +132,8 @@ func TestSpentOptionsAreNeverDelivered(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, signinRequest("signin-options", signinIdentifiedWire, flow, device))
-		if w.Code == http.StatusOK {
-			t.Fatal("spent signin options were delivered", w.Body.String())
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"options"`) || !strings.Contains(w.Body.String(), `"commitOutcome":"committed"`) {
+			t.Fatal("spent signin options were delivered", w.Code, w.Body.String())
 		}
 	})
 	t.Run("signup", func(t *testing.T) {
@@ -149,8 +150,8 @@ func TestSpentOptionsAreNeverDelivered(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, signupRequest("register-options", signupOptionsWire, flow, device))
-		if w.Code == http.StatusOK {
-			t.Fatal("spent signup options were delivered", w.Body.String())
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"options"`) || !strings.Contains(w.Body.String(), `"commitOutcome":"committed"`) {
+			t.Fatal("spent signup options were delivered", w.Code, w.Body.String())
 		}
 	})
 	t.Run("session enrollment", func(t *testing.T) {
@@ -167,8 +168,8 @@ func TestSpentOptionsAreNeverDelivered(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, enrollmentRequest("register-options", enrollmentAssertionWire, cookie, csrf))
-		if w.Code == http.StatusOK {
-			t.Fatal("spent enrollment options were delivered", w.Body.String())
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"options"`) || !strings.Contains(w.Body.String(), `"commitOutcome":"committed"`) {
+			t.Fatal("spent enrollment options were delivered", w.Code, w.Body.String())
 		}
 	})
 }

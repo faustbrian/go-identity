@@ -2,6 +2,7 @@ package passkeyhttp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -166,8 +167,26 @@ func TestCompletionsDeliverTheIssuedPasskeySession(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, signinRequest("signin-verify", `{"mode":"identified","flowID":"AAAAAAAAAAAAAAAAAAAAAQ","identifier":"person@example.invalid","commandID":"AAAAAAAAAAAAAAAAAAAAAg","ceremonyID":"AAAAAAAAAAAAAAAAAAAAAw","response":{}}`, flow, device))
-		if w.Code != http.StatusOK || w.Header().Get("Set-Cookie") == "" || w.Header().Get("X-CSRF-Token") == "" {
+		if w.Code != http.StatusOK || owner.completions != 1 || w.Header().Get("Set-Cookie") == "" || w.Header().Get("X-CSRF-Token") == "" || !deliveredSignin(w.Body.Bytes(), command, false) {
 			t.Fatal("a committed signin was not delivered", w.Code, w.Body.String())
+		}
+	})
+	t.Run("discoverable signin", func(t *testing.T) {
+		c, owner, flow, device := scriptedSigninFixture(t)
+		c.Discoverable = true
+		now := c.Now()
+		c.Now = func() time.Time { return now }
+		owner.source = &passkey.CeremonyRateSource{CeremonyID: "AAAAAAAAAAAAAAAAAAAAAw", Kind: passkey.RateSourceAnonymousFlow, AnonymousFlowID: "AAAAAAAAAAAAAAAAAAAAAQ", Lifetime: 5 * time.Minute}
+		issued, csrf := passkeyIssue(t, c.SessionCookie, now, func(s *issuedSessionSpec) { s.command, s.proof.ID = command, auth.ProofID(command) })
+		owner.signin = &passkey.SigninResult{Session: issued, CSRF: csrf}
+		h, err := NewSigninVerifyHandler(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, signinRequest("signin-verify", `{"mode":"discoverable","flowID":"AAAAAAAAAAAAAAAAAAAAAQ","commandID":"AAAAAAAAAAAAAAAAAAAAAg","ceremonyID":"AAAAAAAAAAAAAAAAAAAAAw","response":{}}`, flow, device))
+		if w.Code != http.StatusOK || owner.completions != 1 || w.Header().Get("Set-Cookie") == "" || !deliveredSignin(w.Body.Bytes(), command, false) {
+			t.Fatal("a committed discoverable signin was not delivered", w.Code, w.Body.String())
 		}
 	})
 	t.Run("signup", func(t *testing.T) {
@@ -184,8 +203,21 @@ func TestCompletionsDeliverTheIssuedPasskeySession(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, signupRequest("register-verify", `{"mode":"signup","flowID":"AAAAAAAAAAAAAAAAAAAAAQ","commandID":"AAAAAAAAAAAAAAAAAAAAAg","ceremonyID":"AAAAAAAAAAAAAAAAAAAAAw","response":{}}`, flow, device))
-		if w.Code != http.StatusOK || w.Header().Get("Set-Cookie") == "" {
+		if w.Code != http.StatusOK || owner.completions != 1 || w.Header().Get("Set-Cookie") == "" || !deliveredSignin(w.Body.Bytes(), command, true) {
 			t.Fatal("a committed signup was not delivered", w.Code, w.Body.String())
 		}
 	})
+}
+
+// deliveredSignin reports whether a body is the committed session delivery
+// of command, marked registered exactly for signup.
+func deliveredSignin(body []byte, command identity.CommandID, signup bool) bool {
+	var out struct {
+		SignedIn      bool               `json:"signedIn"`
+		CommandID     identity.CommandID `json:"commandID"`
+		CommitOutcome string             `json:"commitOutcome"`
+		SessionID     string             `json:"sessionID"`
+		Registered    bool               `json:"registered"`
+	}
+	return json.Unmarshal(body, &out) == nil && out.SignedIn && out.CommandID == command && out.CommitOutcome == "committed" && out.SessionID == "session-a" && out.Registered == signup
 }

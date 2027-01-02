@@ -49,6 +49,19 @@ type inventoryState struct {
 	request    passkey.InventoryRequest
 }
 
+// currentSessionIn is the tenant-isolation refusal for a read session: it
+// must still be valid now and belong to the request's tenant.
+func currentSessionIn(read session.GetResult, now time.Time, tenant identity.TenantID) (session.SessionSpec, bool) {
+	if read.ValidateAt(now) != nil {
+		return session.SessionSpec{}, false
+	}
+	spec, err := read.Session.Bindings()
+	if err != nil || spec.TenantID != tenant {
+		return session.SessionSpec{}, false
+	}
+	return spec, true
+}
+
 // Principal returns detached credential-free metadata, never reusable authority.
 func (s InventoryState) Principal() (identity.TenantID, identity.UserID, bool) {
 	if s.inventoryState == nil || !s.read.Authenticated {
@@ -177,11 +190,8 @@ func NewListHandlerWithMiddleware(c InventoryConfig, m []identityhttp.Middleware
 			if !s.read.Authenticated {
 				return s, nil
 			}
-			if s.read.ValidateAt(c.Now()) != nil {
-				return s, identityhttp.ErrUnavailable
-			}
-			spec, err := s.read.Session.Bindings()
-			if err != nil || spec.TenantID != s.facts.TenantID() {
+			spec, ok := currentSessionIn(s.read, c.Now(), s.facts.TenantID())
+			if !ok {
 				return s, identityhttp.ErrUnavailable
 			}
 			attempt, err := identity.NewCommandID()

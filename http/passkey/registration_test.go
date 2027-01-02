@@ -195,17 +195,6 @@ func TestInventoryUsesActualSessionAndRejectsAlternateScope(t *testing.T) {
 	if w.Code != 403 || owner.calls != 1 || owner.last.Caller.Request.Subject.ID != "user-a" || owner.last.Credential.Kind() != session.CredentialCookie || owner.last.AttemptID == "" {
 		t.Fatal("list bypassed original session or selected a target", w.Code)
 	}
-	for _, query := range []string{"userID=other", "tenantID=other", "limit=101", "limit=0", "limit=1&limit=2", "after=bad%00cursor"} {
-		r := signinRequest("list", "", cookie, nil)
-		r.Method = http.MethodGet
-		r.Body = http.NoBody
-		r.Header.Del("Content-Type")
-		r.Header.Del("Origin")
-		r.URL.RawQuery = query
-		w = httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		if w.Code < 400 || owner.calls != 1 {
-			t.Fatal("alternate list scope reached native inventory", w.Code)
-		}
-	}
+	// Each alternate query scope has its own row, reaching its own rule with
+	// an exact status, in TestListHandlerRefusesEveryForeignRequest.
 }

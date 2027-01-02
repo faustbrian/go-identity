@@ -47,22 +47,22 @@ func TestFailedSessionReadsStopEverySessionHandler(t *testing.T) {
 			return h, registrationRequest("register-options", registrationOptionsWire, cookie, device, csrf), func() int { return owner.proofReads + owner.deniedEnrollment.options }
 		},
 		"update": func(t *testing.T) (http.Handler, *http.Request, func() int) {
-			c, owner, _, _, cookie, csrf := updateFixture(t)
+			c, owner, proofs, _, cookie, csrf := updateFixture(t)
 			c.Sessions = unreadableSessions(t, c.Now)
 			h, err := NewUpdateHandler(c)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return h, updateRequest(updateWire, cookie, csrf), func() int { return owner.calls }
+			return h, updateRequest(updateWire, cookie, csrf), func() int { return owner.calls + proofs.proofReads }
 		},
 		"delete": func(t *testing.T) (http.Handler, *http.Request, func() int) {
-			c, owner, _, cookie, csrf := deletionFixture(t)
+			c, owner, proofs, cookie, csrf := deletionFixture(t)
 			c.Sessions = unreadableSessions(t, c.Now)
 			h, err := NewDeleteHandler(c)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return h, deletionRequest(deleteWire, cookie, csrf), func() int { return owner.calls }
+			return h, deletionRequest(deleteWire, cookie, csrf), func() int { return owner.calls + proofs.proofReads }
 		},
 		"session update": func(t *testing.T) (http.Handler, *http.Request, func() int) {
 			c, owner, _, _, cookie, csrf := sessionUpdateFixture(t)
