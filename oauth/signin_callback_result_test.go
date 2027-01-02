@@ -67,4 +67,30 @@ func TestSigninCallbackOutcomeRequiresExactCommittedOriginalSession(t *testing.T
 	if _, err := oauth.NewSigninCallbackResult(receipt, foreign, callback, issued, session.CSRFToken{}); err == nil {
 		t.Fatal("foreign identity adopted original session")
 	}
+	otherRemember, err := session.ResolveRememberPolicy(session.PersistentSession, session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: 2 * time.Hour, IdleTTL: time.Hour, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*oauth.IdentityResult){
+		"provider id":         func(r *oauth.IdentityResult) { r.ProviderID = "not an identifier" },
+		"empty subject":       func(r *oauth.IdentityResult) { r.ProviderSubject = "" },
+		"account id":          func(r *oauth.IdentityResult) { r.AccountID = "has space" },
+		"control subject":     func(r *oauth.IdentityResult) { r.ProviderSubject = "subject\u0007" },
+		"other remember":      func(r *oauth.IdentityResult) { r.RememberPolicy = otherRemember },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := identityResult
+			change(&changed)
+			if _, err := oauth.NewSigninCallbackResult(receipt, changed, callback, issued, session.CSRFToken{}); err == nil {
+				t.Fatal("an invalid identity projection became successful signin")
+			}
+		})
+	}
+	csrf, err := session.ParseCSRFToken("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oauth.NewSigninCallbackResult(receipt, identityResult, callback, issued, csrf); err == nil {
+		t.Fatal("a replayed signin redelivered a synchronizer token")
+	}
 }

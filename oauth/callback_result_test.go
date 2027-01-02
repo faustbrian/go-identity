@@ -72,6 +72,7 @@ func TestCallbackLinkResultRequiresCommittedMatchingReceipt(t *testing.T) {
 		"subject":           func(r *oauth.IdentityResult) { r.ProviderSubject = "" },
 		"remember":          func(r *oauth.IdentityResult) { r.RememberPolicy = session.RememberPolicy{} },
 		"different outcome": func(r *oauth.IdentityResult) { r.Outcome = "signin" },
+		"control subject":   func(r *oauth.IdentityResult) { r.ProviderSubject = "subject\u0007" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := summary
