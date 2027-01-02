@@ -23,6 +23,17 @@ const (
 	HeaderRequired
 )
 
+// RequiredIdempotencyKey is IdempotencyKey with HeaderRequired for a route
+// that cannot run without replay protection. A missing key is an error, so
+// the caller has one refusal path and never holds an absent key with a nil
+// error. Every IdempotencyKey rule applies unchanged.
+func (d *RequestDecoder) RequiredIdempotencyKey(r *http.Request) (identity.IdempotencyKey, error) {
+	// Under HeaderRequired selectedHeader refuses a missing header with
+	// DecodeError, so a nil error always carries a parsed key.
+	key, _, err := d.IdempotencyKey(r, HeaderRequired)
+	return key, err
+}
+
 // IdempotencyKey copies one exact Idempotency-Key into the kernel's existing
 // opaque custody type. It applies the immutable envelope limits, rejects query,
 // cookie and trailer alternatives, and never trims or normalizes key bytes.

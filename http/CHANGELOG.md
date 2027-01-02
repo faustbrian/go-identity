@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `RequestDecoder.RequiredIdempotencyKey`: `IdempotencyKey` with
+  `HeaderRequired` returning only the key and an error, so a route has one
+  refusal path for a missing required key.
 - Add `RequestDecoder.RequiredCookieBearer`: `CookieBearer` with
   `HeaderRequired` returning only the credential and an error, so a route
   has one refusal path for a missing required cookie.
