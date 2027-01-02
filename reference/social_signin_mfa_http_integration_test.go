@@ -500,8 +500,11 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	}
 	completed := before + 2
 	if c.HTTPSocialOAuth.Popup {
-		provePopupMFAHTTP(t, base, endpoint, origin, callback, factor, secret, d, sessions, completed)
-		completed++
+		if len(recoveryCodes) < 3 {
+			t.Fatal("the popup MFA journey needs a third unspent recovery code", len(recoveryCodes))
+		}
+		provePopupMFAHTTP(t, base, endpoint, origin, callback, factor, secret, recoveryCodes[2], d, sessions, completed)
+		completed += 2
 	}
 	proveRedirectMFAHandoffHTTP(t, base, endpoint, origin, callback, factor, secret, recoveryCodes[1], d, sessions, completed)
 }
@@ -695,7 +698,7 @@ func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 // commit answers mfa_required with the one-time bearer and no session, a
 // replay is 409 with no second bearer, another browser cannot complete the
 // continuation, and the popup flow's own browser completes it with TOTP.
-func provePopupMFAHTTP(t *testing.T, base *http.Client, endpoint, origin, callback string, factor mfa.FactorID, secret []byte, d reference.ReferenceDependencies, sessions func() int, before int) {
+func provePopupMFAHTTP(t *testing.T, base *http.Client, endpoint, origin, callback string, factor mfa.FactorID, secret []byte, recoveryCode string, d reference.ReferenceDependencies, sessions func() int, before int) {
 	t.Helper()
 	b := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
 	start := b.start("reference-popup-mfa")
@@ -741,5 +744,57 @@ func provePopupMFAHTTP(t *testing.T, base *http.Client, endpoint, origin, callba
 	var signed struct{ SignedIn bool }
 	if err != nil || done.StatusCode != http.StatusOK || json.Unmarshal(doneWire, &signed) != nil || !signed.SignedIn || len(done.Cookies()) == 0 || sessions() != before+1 {
 		t.Fatal("the popup flow's browser did not complete its MFA continuation with TOTP", done.StatusCode, string(doneWire))
+	}
+	provePopupMFARecoveryHTTP(t, base, endpoint, origin, callback, recoveryCode, sessions, before+1)
+}
+
+// provePopupMFARecoveryHTTP completes a second popup signin's OAuth MFA
+// continuation with a recovery code: recovery-use with X-MFA-Variant: oauth,
+// the popup's X-MFA-Token as the body token and the challenge ID as the
+// continuation. It signs in once; presenting the spent bearer again is a
+// definite 403 denied with commitOutcome none.
+func provePopupMFARecoveryHTTP(t *testing.T, base *http.Client, endpoint, origin, callback, recoveryCode string, sessions func() int, before int) {
+	t.Helper()
+	b := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
+	start := b.start("reference-popup-mfa-recovery")
+	popupCallback, _ := b.authorize(start)
+	page := b.page(popupCallback, "")
+	if page["channel"] != start.channel || page["result"] == "" || page["error"] != "" {
+		t.Fatal("the recovery popup page did not carry its sealed result")
+	}
+	completed := b.complete(origin, start.channel, page["result"], start.ack, nil)
+	wire, err := io.ReadAll(completed.Body)
+	_ = completed.Body.Close()
+	var challenge struct {
+		Status      string
+		ChallengeID string
+	}
+	proof := completed.Header.Get("X-MFA-Token")
+	if err != nil || completed.StatusCode != http.StatusOK || json.Unmarshal(wire, &challenge) != nil || challenge.Status != "mfa_required" || challenge.ChallengeID == "" || proof == "" || sessions() != before {
+		t.Fatal("popup complete did not hand the recovery journey's challenge to the opener", completed.StatusCode, string(wire))
+	}
+	recover := func(command string) (*http.Response, []byte) {
+		t.Helper()
+		out := b.post("/v1/mfa/recovery-use", origin, map[string]any{"commandID": command, "preAuthID": b.flowID, "continuationID": challenge.ChallengeID, "token": proof, "recoveryCode": recoveryCode, "callbackURL": callback}, map[string]string{"X-MFA-Variant": "oauth"})
+		body, err := io.ReadAll(out.Body)
+		_ = out.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, body
+	}
+	done, doneWire := recover("GRkZGRkZGRkZGRkZGRkZGQ")
+	var signed struct{ SignedIn bool }
+	if done.StatusCode != http.StatusOK || json.Unmarshal(doneWire, &signed) != nil || !signed.SignedIn || len(done.Cookies()) == 0 || sessions() != before+1 {
+		t.Fatal("the popup flow's browser did not complete its MFA continuation with a recovery code", done.StatusCode, string(doneWire))
+	}
+	again, againWire := recover("GhoaGhoaGhoaGhoaGhoaGg")
+	var replayed struct {
+		SignedIn      bool
+		CommitOutcome string
+		Error         string
+	}
+	if json.Unmarshal(againWire, &replayed) != nil || again.StatusCode != http.StatusForbidden || replayed.Error != "denied" || replayed.CommitOutcome != "none" || replayed.SignedIn || len(again.Cookies()) != 0 || sessions() != before+1 {
+		t.Fatal("a spent popup recovery-code continuation was not the pinned replay refusal", again.StatusCode, string(againWire))
 	}
 }
