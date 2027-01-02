@@ -2,12 +2,16 @@ package reference
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"testing"
 
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // counterKeyOwnerFields selects each owner on its own, its counters bound to
@@ -144,4 +148,28 @@ func TestCounterKeyConsistencyRefusesEachOwnerPair(t *testing.T) {
 		t.Fatal("no owner pair shares an operation")
 	}
 	t.Log(pairs, "owner pairs charge a shared operation")
+}
+
+// An owner holds counter key material, so it formats only as its redacted
+// name, logs as redacted and refuses every serialization.
+func TestCounterKeyOwnerRedactsItsKeyMaterial(t *testing.T) {
+	k, err := risk.NewCounterDigestKey(1, bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := counterKeyOwner{name: "MFAEnrollment", counters: riskpg.Config{CommandCounters: &risk.CommandCounterPolicyConfig{Keys: []risk.CounterDigestKey{k}}}, operations: []string{"identity.mfa.enable"}}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+		if got := fmt.Sprintf(verb, owner); got != "reference.counterKeyOwner(redacted)" {
+			t.Errorf("%s formatted the owner as %q", verb, got)
+		}
+	}
+	if got := owner.LogValue(); got.Kind() != slog.KindString || got.String() != "[REDACTED]" {
+		t.Error("the owner logged", got)
+	}
+	if out, err := json.Marshal(owner); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
+		t.Error("the owner JSON-encoded", err)
+	}
+	if out, err := owner.MarshalText(); out != nil || !errors.Is(err, session.ErrSecretSerialization) {
+		t.Error("the owner text-encoded", err)
+	}
 }

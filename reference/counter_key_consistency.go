@@ -1,10 +1,13 @@
 package reference
 
 import (
+	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // CounterKeyMismatchError refuses a graph in which two selected owners charge
@@ -27,6 +30,20 @@ type counterKeyOwner struct {
 	counters   riskpg.Config
 	operations []string
 }
+
+// Format omits the owner's counter configuration, which holds key material.
+func (counterKeyOwner) Format(w fmt.State, _ rune) {
+	_, _ = w.Write([]byte("reference.counterKeyOwner(redacted)"))
+}
+
+// LogValue redacts structured diagnostics.
+func (counterKeyOwner) LogValue() slog.Value { return slog.StringValue("[REDACTED]") }
+
+// MarshalJSON refuses implicit export of the owner's key material.
+func (counterKeyOwner) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
+
+// MarshalText refuses implicit export of the owner's key material.
+func (counterKeyOwner) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
 
 // counterKeyOwners lists the selected owners whose command counters charge an
 // operation another owner may also charge, with the operations each charges.
